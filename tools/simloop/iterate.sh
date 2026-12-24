@@ -317,7 +317,7 @@ raw_bytes=0
 # `cargo check --lib --target wasm32` and stops there; the workflow that runs
 # the real script is `workflow_dispatch` only, deliberately, because publishing
 # is a judgement call. So the assembly half — the viewer copy, its asset
-# rewrites, the "every atlas the page asks for must ship" check and the 25 MiB
+# rewrites, the "every atlas the page asks for must ship" check and the
 # bundle budget — is exercised for the first time when somebody publishes.
 #
 # That half asserts on the exact shape of `web/index.html`, and `web/` is

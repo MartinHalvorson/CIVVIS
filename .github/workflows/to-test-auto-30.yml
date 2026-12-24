@@ -11,7 +11,7 @@ name: to-test-auto-30
 #            since 2026-11-23 and for now, every six hours when
 #            to-prod-auto-6h puts the tag on the commit /test is serving.
 #   /test    the HEAD lane: the same complete set of pages from origin/main
-#            as of this run — /test, /test/home, /test/download —
+#            as its publish job starts — /test, /test/home, /test/download —
 #            republished on a schedule. It exists so the newest site is
 #            always reviewable without anyone deciding anything, and every
 #            link inside it stays inside it: clicking around /test never
@@ -119,13 +119,24 @@ jobs:
             exit 0
           fi
 
+          # `main` as it is now, which is what the job below would publish, and
+          # not GITHUB_SHA: a tick can wait an hour for a runner, and by then
+          # the publish before it may have sent this commit and later ones.
+          head="$(gh api -H "Accept: application/vnd.github.sha" \
+                  "repos/$GITHUB_REPOSITORY/commits/main" 2>/dev/null || true)"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head="$GITHUB_SHA"
+
           # Nothing new: the test lane already serves this commit. pages.dev
           # rather than the custom domain, so a domain hiccup cannot make
           # every run look novel. An unreachable site reads as "new" — the
           # deploy is then the corrective act, not a waste.
-          live="$(curl -fsS --max-time 10 https://civvis.pages.dev/test/build.json \
+          live_json="$(curl -fsS --max-time 10 https://civvis.pages.dev/test/build.json 2>/dev/null || true)"
+          live="$(printf '%s' "$live_json" \
                   | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
                   2>/dev/null || echo unknown)"
+          live_ledger="$(printf '%s' "$live_json" \
+                  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ledger", ""))' \
+                  2>/dev/null || true)"
 
           # A promotion waiting: site-stable names a commit the front page is
           # not serving. A promotion deploys for itself, but its deploy waits
@@ -147,9 +158,22 @@ jobs:
             echo "site-stable names $promoted and / serves $front; a promotion is waiting"
           fi
 
-          if [ "$live" = "$GITHUB_SHA" ] && [ -z "$promotion" ]; then
+          # New live games on the ledger branch: even when main has no new
+          # commits, refresh the site inside the normal monthly deploy pace so
+          # the benchmark win-rate and ELO tables stay current as games land.
+          ledger_moved=""
+          if [[ "$live_ledger" =~ ^[0-9a-f]{40}$ ]]; then
+            ledger_head="$(gh api -H "Accept: application/vnd.github.sha" \
+                           "repos/$GITHUB_REPOSITORY/commits/ledger" 2>/dev/null || echo unknown)"
+            if [[ "$ledger_head" =~ ^[0-9a-f]{40}$ && "$ledger_head" != "$live_ledger" ]]; then
+              ledger_moved="yes"
+              echo "ledger moved ($live_ledger -> $ledger_head); refreshing benchmark figures"
+            fi
+          fi
+
+          if [ "$live" = "$head" ] && [ -z "$promotion" ] && [ -z "$ledger_moved" ]; then
             echo "go=false" >> "$GITHUB_OUTPUT"
-            echo "/test already serves $GITHUB_SHA; nothing to do"
+            echo "/test already serves $head; nothing to do"
             exit 0
           fi
 
@@ -252,11 +276,11 @@ jobs:
             # no count is not a licence to spend.
             waiting=""
             if [ "$used" -lt "$stretch" ]; then
-              waiting="$(LIVE="$live" python3 - <<'PY'
+              waiting="$(LIVE="$live" HEAD="$head" python3 - <<'PY'
           import json, os, urllib.request
 
           repo = os.environ["GITHUB_REPOSITORY"]
-          head = os.environ["GITHUB_SHA"]
+          head = os.environ["HEAD"]
           live = os.environ["LIVE"]
 
           def api(path):
@@ -308,11 +332,26 @@ jobs:
       # both start warm from the last run's.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
+      # The commit this run publishes, and then what a publish reads beyond
+      # it: the promoted revision and the ledger's tip without its game logs
+      # (`.github/scripts/publish-fetch.sh`, which says why). Until
+      # 2026-12-14 this was `fetch-depth: 0`, every branch and tag with its
+      # history: five to ten minutes and 36 GB of each run, to read two
+      # commits and the ledger's small files. It is half a minute now, and
+      # the same site.
+      #
+      # A run of `main` takes `main` as it is when this job starts, and not the
+      # commit the run was created with (what checkout does unasked). Runners
+      # can be an hour away, and the site then showed the hour before: of the
+      # 73 publishes of 2026-12-22 to 24, 41 left out a merge already on
+      # `main`, 8 of them one more than half an hour old, and the longest wait
+      # left out 19. A run somebody started on another branch still builds
+      # that branch.
       - uses: actions/checkout@v4
         with:
-          # The stable lane is built from whatever `site-stable` names, which
-          # can be any commit — so the whole history, and the tags.
-          fetch-depth: 0
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.sha }}
+      - name: Fetch what the two lanes read
+        run: bash .github/scripts/publish-fetch.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -346,19 +385,93 @@ jobs:
           echo "stable lane: $stable"
           echo "test lane:   $head"
 
+      - name: Name the compiler
+        id: compiler
+        run: echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # What the compiler is told about a game: which code runs, and how often
+      # (tools/engine_profile.py). The newest one this compiler made, by
+      # engine-profile-auto-daily. With none, the engine is built without.
+      - name: The newest record of a game this compiler can read
+        uses: actions/cache/restore@v4
+        with:
+          path: engine-profile
+          key: engine-profile-${{ steps.compiler.outputs.key }}-
+          restore-keys: engine-profile-${{ steps.compiler.outputs.key }}-
+
+      # A revision's engine is built once. The promoted lane is built from
+      # one revision for hours of half-hourly runs, and compiling its engine
+      # was 385 s of each of them, for the same file every time
+      # (tools/engine_cache.py says what makes two builds the same build, and
+      # how that was seen). So each lane first takes the newest engine kept
+      # for exactly its revision, whichever lane built it: the promoted
+      # revision was the head of `main` once, and its engine was kept then.
+      # A lane that had to build keeps what it built, under the revision and
+      # this run, so that no two runs ever write one key.
+      #
+      # Both lanes keep engines in ONE directory, `engines/kept`, and it is
+      # emptied between them. The path is part of what a cache is found by:
+      # one saved from `engines/test` is not there for a restore into
+      # `engines/stable`, whatever its key. Each lane had its own until
+      # 2026-12-23, so no promotion ever found the engine /test had built and
+      # each compiled it again (396 s of the run of 2026-12-22 18:12, for the
+      # file kept at 12:44).
+      - name: The promoted revision's engine, if a run has built it
+        id: engine-stable
+        uses: actions/cache/restore@v4
+        with:
+          path: engines/kept
+          key: publish-engine-${{ steps.lanes.outputs.stable }}-
+          restore-keys: publish-engine-${{ steps.lanes.outputs.stable }}-
+
       - name: Build the stable lane
-        run: ./beta/publish.sh --commit "${{ steps.lanes.outputs.stable }}" --out "$PWD/lane-stable" --symbols-out "$PWD/wasm-symbols/stable"
+        id: stable
+        run: |
+          mkdir -p engines/kept
+          had="$(ls engines/kept | sort)"
+          ./beta/publish.sh --commit "${{ steps.lanes.outputs.stable }}" --out "$PWD/lane-stable" --symbols-out "$PWD/wasm-symbols/stable" --engine-cache "$PWD/engines/kept" --engine-profile "$PWD/engine-profile/engine.profdata"
+          [ "$(ls engines/kept | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the engine the stable lane built
+        if: steps.stable.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engines/kept
+          key: publish-engine-${{ steps.lanes.outputs.stable }}-${{ github.run_id }}
+
+      # Or the head's engine would be kept with the promoted one beside it,
+      # and each promotion would carry the one before along.
+      - name: Empty the engines' directory for the test lane
+        run: rm -rf engines/kept
+
+      - name: The head revision's engine, if a run has built it
+        id: engine-test
+        uses: actions/cache/restore@v4
+        with:
+          path: engines/kept
+          key: publish-engine-${{ steps.lanes.outputs.head }}-
+          restore-keys: publish-engine-${{ steps.lanes.outputs.head }}-
 
       - name: Build the test lane
+        id: test
         run: |
+          mkdir -p engines/kept
+          had="$(ls engines/kept | sort)"
           if [ "${{ steps.lanes.outputs.stable }}" = "${{ steps.lanes.outputs.head }}" ]; then
             # Same commit, same bundle; a second three-minute wasm build would
             # prove nothing. cp keeps the two-lane assembly identical either way.
             cp -R lane-stable lane-test
             cp -R wasm-symbols/stable wasm-symbols/test
           else
-            ./beta/publish.sh --commit "${{ steps.lanes.outputs.head }}" --out "$PWD/lane-test" --symbols-out "$PWD/wasm-symbols/test"
+            ./beta/publish.sh --commit "${{ steps.lanes.outputs.head }}" --out "$PWD/lane-test" --symbols-out "$PWD/wasm-symbols/test" --engine-cache "$PWD/engines/kept" --engine-profile "$PWD/engine-profile/engine.profdata"
           fi
+          [ "$(ls engines/kept | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the engine the test lane built
+        if: steps.test.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engines/kept
+          key: publish-engine-${{ steps.lanes.outputs.head }}-${{ github.run_id }}
 
       # One site from the two lanes. publish.sh emits a complete lane —
       # viewer at its root, /home and /download beside it, every link
@@ -413,6 +526,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Cloudflare Pages takes no file over 25 MiB, and the engine is one
+      # file on its way there (17.9 MB on 2026-12-15, about a megabyte more
+      # each day). The site does not need it uploaded: every request for the
+      # engine is answered from its brotli or its gzip copy, and the
+      # deployment is never asked for the file (`engineFromItsGzipCopy` in
+      # beta/_worker.js). So the head lane's engine is left out of what is
+      # uploaded, every time, and any engine over the limit with it. The
+      # script takes an engine out only when the tree's Worker serves copies
+      # and both copies decode to that engine, and it fails the run, by name,
+      # on any file left that Pages would refuse.
+      #
+      # Here and nowhere earlier: the checks above serve each lane from disk
+      # with a file server that knows nothing of copies, and the site kept
+      # above has both engines, which the function maps kept beside it are
+      # read against.
+      - name: Leave out of the upload the engine the site serves from its copies
+        run: python3 beta/upload_tree.py site --serve-from-copies test
+
       - name: Refuse a requested deploy without credentials
         if: ${{ env.WANT_DEPLOY == 'true' && env.CLOUDFLARE_API_TOKEN == '' && github.event_name != 'schedule' }}
         run: |
@@ -461,3 +592,27 @@ jobs:
             echo "- https://civvis.ai/home and /test/home — the landing pages"
             echo "- https://civvis.ai/download/ and /test/download/ — the native binaries"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Everything above this run checked on its own disk: the lanes are
+      # played from a plain file server. What a visitor is sent is decided
+      # after that, by what was uploaded, by the Worker and by Cloudflare in
+      # front of both, and until 2026-12-15 nothing looked. That day the head
+      # lane's engine was left out of the upload for the first time, and a
+      # request at /test/civvis.wasm that read no compression was sent an
+      # earlier deployment's engine with a 200 (Pages goes on answering an
+      # address with a file it has served there after a deployment drops the
+      # file). It was found by hand.
+      #
+      # So the site is asked: each lane's engine, at the address its page
+      # asks for it at and at the plain one, reading brotli, gzip and
+      # neither, and each answer has to be the engine this run built. An
+      # answer that is not fails the run, by name. The deploy has happened by
+      # then; failing is how it is said, and `start` and `ship` repeat a
+      # failed publish with the step it stopped at. Whatever the script could
+      # not learn (a site that does not show this run's builds yet, a request
+      # that kept failing, a fault of its own) is a warning and passes.
+      #
+      # Last, so that nothing else this run reports waits on it.
+      - name: Check the live site serves the engines that were built
+        if: ${{ env.WANT_DEPLOY == 'true' && env.CLOUDFLARE_API_TOKEN != '' }}
+        run: python3 beta/live_check.py site --url https://civvis.ai

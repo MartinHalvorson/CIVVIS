@@ -83,32 +83,6 @@ fn the_one_sanctuary_and_the_held_bank() {
     assert_eq!(ai.counterweight_bank_held(&quiet, 0), 0.0);
 }
 
-/// A completed source protects its priced Missionary shortfall rather than
-/// indefinitely reserving the growing bank while the rival faith persists.
-#[test]
-fn completed_source_releases_surplus_and_keeps_missionary_reserve() {
-    let (mut g, mut ai, caracas) = g425_turn_88();
-    ai.enable_counterweight_finishes_one_shrine();
-    ai.enable_counterweight_spends_the_bank();
-    let third = g.player_city_ids(0)[2];
-    g.cities
-        .get_mut(&third)
-        .unwrap()
-        .pressure
-        .insert("Orthodoxy".into(), 100.0);
-    g.cities
-        .get_mut(&caracas)
-        .unwrap()
-        .buildings
-        .push(crate::name!("shrine"));
-    g.players[0].faith = 2_179.0;
-    assert!(ai.rival_faith_presses_us(&g, 0).is_some());
-    assert_eq!(ai.counterweight_shrine_city(&g, 0), None);
-    assert_eq!(ai.counterweight_bank_held(&g, 0), 0.0);
-    let reserve = ai.counterweight_faith_reserve(&g, 0);
-    assert!(reserve > 0.0 && reserve < g.players[0].faith);
-}
-
 /// Native run 20261008T233904Z offered military purchases without an unfinished source:
 /// warning-level religious pressure must not make the whole bank unusable.
 #[test]
@@ -130,7 +104,6 @@ fn unavailable_counterweight_source_releases_the_bank() {
 fn finished_counterweight_source_allows_a_solvent_faith_army_purchase() {
     let (mut g, mut ai, caracas) = g425_turn_88();
     ai.enable_counterweight_finishes_one_shrine();
-    ai.enable_counterweight_spends_the_bank();
     ai.enable_solvent_faith_army();
     let third = g.player_city_ids(0)[2];
     g.cities
@@ -153,7 +126,6 @@ fn finished_counterweight_source_allows_a_solvent_faith_army_purchase() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     let before = g.units.len();
     assert!(ai.rival_faith_presses_us(&g, 0).is_some());
@@ -194,7 +166,6 @@ fn the_shrine_takes_a_held_queue_and_the_siege_leaves_it() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
     assert_eq!(g.cities[&caracas].queue.first(), Some(&shrine));
@@ -217,7 +188,6 @@ fn a_covered_shrine_is_bought() {
         threatened_city: None,
         desired_cities: 5,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
     assert!(
@@ -231,46 +201,4 @@ fn a_covered_shrine_is_bought() {
         None,
         "the Shrine stands"
     );
-}
-
-/// `purchases-keep-the-upkeep-reserve`: the Gold branch leaves one and a half
-/// turns of the army's bill behind. With a 100-Gold unit bill the Shrine
-/// waits at its bare price and is bought once the bank covers price and 150.
-#[test]
-fn a_covered_shrine_keeps_the_upkeep_reserve() {
-    let (mut g, mut ai, caracas) = g425_turn_88();
-    ai.enable_counterweight_finishes_one_shrine();
-    ai.enable_purchases_keep_the_upkeep_reserve();
-    Arc::make_mut(&mut g.host_maintenance).insert(
-        0,
-        crate::game::HostMaintenance {
-            units: Some(100.0),
-            buildings: None,
-            districts: None,
-        },
-    );
-    let price = g
-        .building_gold_purchase_cost(0, caracas, "shrine")
-        .expect("Caracas can buy its Shrine");
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 5,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    g.players[0].gold = price;
-    ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
-    assert!(
-        !has_shrine(&g, caracas),
-        "the bare price would leave no bill"
-    );
-    assert_eq!(g.players[0].gold, price);
-
-    g.players[0].gold = price + 150.0;
-    ai.reserve_adopted_faith_sanctuary(&mut g, 0, &plan);
-    assert!(has_shrine(&g, caracas));
-    assert!(g.players[0].gold + f64::EPSILON >= 150.0);
 }

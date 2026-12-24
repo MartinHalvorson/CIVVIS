@@ -15,6 +15,7 @@ import tempfile
 import unittest
 import unittest.mock
 
+import elo_page
 import home_rankings
 import performance_page
 import research_page
@@ -31,9 +32,10 @@ ROOT = BETA.parent
 # with the Firaxis Civ 6 AI benchmark copied over them from Win Analytics
 # and, over that since 2026-11-27, ELO Rankings (`elo_table_test.py`).
 CHARTS = (BETA / "research.html").read_text(encoding="utf-8")
-ELO = (BETA / "elo.html").read_text(encoding="utf-8")
+ELO = elo_page.with_scoreboard((BETA / "elo.html").read_text(encoding="utf-8"))
 CIVS = (BETA / "civs.html").read_text(encoding="utf-8")
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
+TOURNAMENTS = (BETA / "tournaments.html").read_text(encoding="utf-8")
 PAGES = {
     name: (BETA / f"{name}.html").read_text(encoding="utf-8")
     for name in ("landing", "research", "elo", "civs", "performance", "tournaments")
@@ -117,7 +119,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(margins["jack"], 78)
         self.assertEqual(margins["holy"], 50.0)
         self.assertEqual((ranking["runs"], ranking["latest_run"]), (2, "2026-11-23"))
-        self.assertIn('" ± is the 95% margin of error, white where it rests on more than " + FIRM + " games."', ELO)
+        self.assertIn('["±", "95% margin of error, white over " + UNSURE,', ELO)
 
     def test_the_agents_are_ranked_by_published_elo_under_their_handles(self):
         published = json.loads((ROOT / "data" / "strategy_elo.json").read_text(encoding="utf-8"))
@@ -291,6 +293,45 @@ class HomeRankings(unittest.TestCase):
         ):
             self.assertIn(line, CIVS)
 
+    def test_a_civ_s_par_is_the_games_its_own_were_played_among(self):
+        rows, tables = [], {}
+        def played(day, table, civ, wins, losses):
+            for n in range(wins + losses):
+                tag = f"civvis-202611{day}T{len(rows):06}Z"
+                rows.append(run(tag, "win" if n < wins else "defeat", civ, victory="VICTORY_SCORE", utc=f"2026-11-{day}T23:00:00Z"))
+                tables[tag] = table
+        # One week, 1 of 20 won with the Religious victory off and 10 of 20
+        # with it on. Rome's games were mostly the first kind and Greece's the
+        # second, and each won what its games did.
+        played(17, "religion_off", "ROME", 1, 15)
+        played(17, "religion_off", "GREECE", 0, 4)
+        played(17, "off", "ROME", 2, 2)
+        played(17, "off", "GREECE", 8, 8)
+        ranking = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables)
+        self.assertEqual({row["name"]: (row["wins"], row["losses"], row["par"]) for row in ranking["rows"]},
+                         {"Greece": (8, 12, round((4 * 0.05 + 16 * 0.5) / 20, 4)), "Rome": (3, 17, round((16 * 0.05 + 4 * 0.5) / 20, 4))})
+        self.assertEqual((ranking["spread"]["tested"], ranking["spread"]["clear"]), (0, []))
+        # Every civ's games by cohort, for a reader who asks: Mali, which won
+        # none and is in no row of the table, is among them.
+        played(17, "off", "MALI", 0, 3)
+        by_cohort: dict = {}
+        ranking = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, by_cohort=by_cohort)
+        self.assertNotIn("Mali", [row["name"] for row in ranking["rows"]])
+        week = "2026-11-16"
+        self.assertEqual(by_cohort, {"Rome": {("religion_off", week, None): [16, 1], ("off", week, None): [4, 2]},
+                                     "Greece": {("religion_off", week, None): [4, 0], ("off", week, None): [16, 8]}, "Mali": {("off", week, None): [3, 0]}})
+        # So with the victory each was told to aim for, the switches alike.
+        aims = {tag: {"religion_off": "science", "off": "religious"}[table] for tag, table in tables.items()}
+        rows, tables = rows[:-3], dict.fromkeys(tables, "off")
+        by_aim = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables, aims=aims)
+        self.assertEqual({row["name"]: row["par"] for row in by_aim["rows"]}, {"Greece": 0.41, "Rome": 0.14})
+        together = home_rankings.civ_ranking(rows, ["Rome", "Greece"], tables=tables)
+        self.assertEqual({row["name"]: row["par"] for row in together["rows"]}, {"Greece": 0.275, "Rome": 0.275})
+        # Without the runs' victories there is no par, and nothing says so.
+        bare = home_rankings.civ_ranking(rows, ["Rome", "Greece"])
+        self.assertNotIn("spread", bare)
+        self.assertNotIn("par", bare["rows"][0])
+
     def test_the_civ_table_shows_the_winners_and_stops_at_its_length(self):
         rows = [run(f"w{n}", "win", f"CIV_{n:02}", victory="VICTORY_SCORE") for n in range(home_rankings.TOP_CIVS + 3)]
         rows += [run(f"w{n}-again", "win", f"CIV_{n:02}", victory="VICTORY_SCORE") for n in range(2)]
@@ -298,6 +339,13 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(len(ranking["rows"]), home_rankings.TOP_CIVS)
         self.assertEqual(ranking["winners"], home_rankings.TOP_CIVS + 3)
         self.assertEqual([row["name"] for row in ranking["rows"][:3]], ["Civ 00", "Civ 01", "Civ 02"])
+        # Civs with >= 10 games rank ahead of tiny 1-0 samples so tested civs
+        # are never bumped off the TOP_CIVS slice; limit=None keeps every winner.
+        tested = [run(f"t{i}", "win" if i < 2 else "defeat", "TESTED_CIV") for i in range(10)]
+        mixed = home_rankings.civ_ranking(rows + tested, [])
+        self.assertEqual(mixed["rows"][0]["name"], "Tested Civ")
+        unlimited = home_rankings.civ_ranking(rows + tested, [], limit=None)
+        self.assertEqual(len(unlimited["rows"]), home_rankings.TOP_CIVS + 4)
 
     def test_a_civ_reads_under_the_engines_own_name(self):
         names = list(json.loads((ROOT / "data" / "civs.json").read_text(encoding="utf-8")))
@@ -313,6 +361,39 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(home_rankings.civ_name("CIVILIZATION_LOST_ATLANTIS", names), "Lost Atlantis")
         self.assertEqual([home_rankings.level(f"DIFFICULTY_{rung.upper()}") for rung in ("settler", "king", "deity")], [1, 5, 8])
         self.assertIsNone(home_rankings.level(None))
+
+    def test_a_void_game_is_left_out_of_the_results_whole(self):
+        # 2026-12-16: from #8076 the decider panicked on every live board at
+        # war and the seat played on without it. Those games are named in
+        # `data/void_games.json`, and every segment of a reloaded one goes.
+        rows = [
+            run("g1", "win", "GREECE"),
+            run("g2", "unfinished", "GREECE"),
+            run("g2-cont1", "rival_victory", "GREECE"),
+            run("g3", "defeat", "GREECE"),
+        ]
+        with tempfile.TemporaryDirectory() as scratch:
+            clone = pathlib.Path(scratch) / "clone"
+            (clone / "data").mkdir(parents=True)
+            with_ledger(clone, rows)
+            self.assertEqual(home_rankings.results(clone), rows)
+            (clone / home_rankings.VOID_GAMES).write_text(
+                json.dumps({"voids": [{"why": "decider panic", "games": ["g2"]}, {"games": ["g3"]}]}),
+                encoding="utf-8",
+            )
+            self.assertEqual(home_rankings.results(clone), rows[:1])
+            # A file this reader cannot read leaves out nothing.
+            (clone / home_rankings.VOID_GAMES).write_text("not json", encoding="utf-8")
+            self.assertEqual(home_rankings.results(clone), rows)
+
+    def test_the_void_games_file_names_each_game_once_and_says_why(self):
+        told = json.loads((ROOT / home_rankings.VOID_GAMES).read_text(encoding="utf-8"))
+        named = [game for entry in told["voids"] for game in entry["games"]]
+        self.assertEqual(len(named), len(set(named)))
+        for entry in told["voids"]:
+            self.assertTrue(entry.get("why"))
+            for game in entry["games"]:
+                self.assertRegex(game, r"^civvis-t\d+-\d{8}T\d{6}Z$")
 
     def test_the_results_are_read_off_the_fetched_ledger_branch(self):
         rows = [
@@ -346,9 +427,14 @@ class HomeRankings(unittest.TestCase):
                 self.assertIsNone(home_rankings.civs(odd))
                 self.assertEqual(home_rankings.rankings(odd), {"civs": None, "strategies": None, "tournaments": None})
             self.assertIn("could not be ranked", said.getvalue())
-        # The publish workflow is what fetches it: every branch, on checkout.
+        # The publish workflow is what fetches it: the ledger by name, in the
+        # step after its checkout. (Until 2026-12-14 the checkout fetched
+        # every branch, and this line went on passing afterwards on a comment
+        # that says so.)
         workflow = (ROOT / ".github" / "workflows" / "to-test-auto-30.yml").read_text(encoding="utf-8")
-        self.assertIn("fetch-depth: 0", workflow)
+        self.assertIn("        run: bash .github/scripts/publish-fetch.sh\n", workflow)
+        fetch = (ROOT / ".github" / "scripts" / "publish-fetch.sh").read_text(encoding="utf-8")
+        self.assertIn(f'"+refs/heads/{civ6_ladder.LEDGER_BRANCH}:refs/remotes/origin/{civ6_ladder.LEDGER_BRANCH}"', fetch)
         self.assertEqual(home_rankings.RESULTS_REF, f"refs/remotes/origin/{civ6_ladder.LEDGER_BRANCH}:{civ6_ladder.RESULTS_PATH}")
 
     def test_the_reader_counts_in_the_ladders_own_words(self):
@@ -412,14 +498,10 @@ class HomeRankings(unittest.TestCase):
         # orders, until 2026-11-24 (operator: "move winngest civs to the
         # bottom"): now last, after capital settlement and the other decisions.
         record = ELO[ELO.index('<div class="elo-record" id="elo-record" hidden>'):]
-        self.assertLess(record.index('id="rank-strategies"'), record.index('id="elo-over-time"'))
-        self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', record)[0], "rank-strategies")
+        self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', record), ["elo-leaderboard", "elo-over-time"])
         record = CIVS[CIVS.index('<div class="civ-record" id="civ-record" hidden>'):]
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
         self.assertEqual(sections[-3:], ["civ-civs", "rank-civs", "rank-civs-self"])
-        # Since 2026-11-24 the list has two readings, the Diplomatic victory
-        # on and off, each a record of the same fields (`elo_page.record`).
-        self.assertIn("const rowsOf = (view) => (view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : []);", ELO)
         self.assertIn("const civs = data.civs;", CIVS)
         # The Tournaments table stood above the two lists until the operator
         # gave tournaments their own page (2026-11-21: "The tournament tables
@@ -429,8 +511,9 @@ class HomeRankings(unittest.TestCase):
         for gone in ("rank-tournaments", "is-wide", "data.tournaments", "toursShown"):
             for name, page in PAGES.items():
                 self.assertNotIn(gone, page, name)
+        # A page of Charts/ beside them since 2026-12-20, at charts/tournaments.
         for page in (CHARTS, ELO, CIVS):
-            self.assertIn('<a class="site-link" href="../../tournaments/"', page)
+            self.assertIn('<a class="site-link sub-link" href="../tournaments/"', page)
         # Every game behind the civ table is one click away, on the branch
         # the table is read from.
         self.assertIn(
@@ -682,31 +765,26 @@ class HomeRankings(unittest.TestCase):
         ):
             self.assertIn(line, LANDING)
 
-    def test_the_firaxis_benchmark_stands_over_the_videos_as_win_analytics_has_it(self):
-        # Operator 2026-11-24: "above the videos, lets copy the Firaxis Civ 6
-        # Benchmarks showing our win rate (both diplo on and off), same as
-        # the chart is now. then the videos below".
-        # It was the page's first part from the day the speed timeline
-        # that stood over it went to CIVVIS Performance, later that day
-        # ("move the civvis performance timeline thing from home/ to the
-        # civvis performance section"; `beta/speedup_timeline_test.py`),
-        # until 2026-11-27, when ELO Rankings went over it ("put the elo
-        # chart at the top of home/ too, above the benchmarks").
-        places = [LANDING.index(mark) for mark in (
-            '<p class="intro">',
-            '<section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>',
-            '<section class="res-block home-bench" id="bench" aria-labelledby="res-title-tourney" hidden>',
-            '<section class="watch"',
-        )]
-        self.assertEqual(places, sorted(places))
-        main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
-        # Over them all, since 2026-12-11, the week's two counts of games
-        # (`beta/general_page_test.py`).
-        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["games", "elo", "bench", "watch"])
-        section = LANDING[places[2]:places[3]]
+    def test_the_firaxis_benchmark_stands_at_the_bottom_of_tournaments_as_win_analytics_has_it(self):
+        # Moved from Home to the bottom of Tournaments on 2026-12-13.
+        # Home opens on the ELO Leaderboard, then the four vertically stacked
+        # game-count rows, then the six videos, with no benchmark section.
+        home_main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
+        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", home_main), ["elo", "games", "watch"])
+        self.assertNotIn('id="bench"', LANDING)
+        self.assertNotIn('id="home-benchmark"', LANDING)
+
+        # Tournaments places the Firaxis Civ 6 AI benchmark at the bottom,
+        # after Self-play tournaments and before </main>.
+        tour_main = TOURNAMENTS[TOURNAMENTS.index('<main class="shell">'):TOURNAMENTS.index("</main>")]
+        self.assertLess(
+            tour_main.index('<section class="tour-section self-play" id="self-play"'),
+            tour_main.index('<section class="res-block tour-win-rates" id="bench" aria-labelledby="res-title-tourney" hidden>'),
+        )
+        section = tour_main[tour_main.index('<section class="res-block tour-win-rates" id="bench"'):]
         bare = lambda text: [line.strip() for line in text.strip().split("\n")]  # noqa: E731
         # The benchmark keeps Win Analytics' section header and table
-        # structure, but Home puts the qualifiers first in its table titles.
+        # structure, with qualifiers first in its Continents table titles.
         for line in (
             '<h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>',
             '<p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>',
@@ -721,23 +799,17 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(
             [(match[2], match[3]) for match in title.finditer(ours)],
             [
-                ("on", "6P Continents Online (T7, T11)"),
-                ("off", "No Diplo, 6P Continents Online (T7, T11)"),
-                ("religion_off", "No Diplo or Religion, 6P Continents Online (T7, T11)"),
-                ("duel", "2P Pangaea Online, only Domination, Score (T9, T11)"),
+                ("on", "6P Continents Online"),
+                ("off", "No Diplo, 6P Continents Online"),
+                ("religion_off", "No Diplo or Religion, 6P Continents Online"),
+                ("duel", "2P Pangaea Online, only Domination, Score"),
             ],
         )
-        # The note of the 1/6 par is gone from the copy too (operator,
-        # 2026-11-26: "drop the expected win rate thing warning message").
-        for page in (LANDING, CHARTS):
+        for page in (TOURNAMENTS, CHARTS):
             self.assertNotIn("res-bench-par", page)
             self.assertNotIn("Expected win rate", page)
         self.assertEqual(ours.count("<table"), 4)
-        # Two rows of two at every desktop width, here and on Win Analytics
-        # (operator, 2026-12-04: "our 4 tables on home/ should be 2 rows of
-        # 2 tables each"): no wider screen sets the four in one row, and
-        # only a narrow one stacks them.
-        for page in (LANDING, CHARTS):
+        for page in (TOURNAMENTS, CHARTS):
             self.assertIn(".res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }", page)
             self.assertIn("@media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }", page)
             self.assertEqual(len(re.findall(r"\.res-bench-pair\b[^{]*\{[^}]*grid-template-columns", page)), 2)
@@ -751,12 +823,12 @@ class HomeRankings(unittest.TestCase):
             next(match[3] for match in title.finditer(theirs) if match[2] == "duel"),
         )
         # How the games are counted stays on Win Analytics, a link away.
-        self.assertIn('<p class="home-bench-more"><a href="../charts/win-analytics/">Win Analytics</a></p>', section)
+        self.assertIn('<p class="tour-win-rates-more"><a href="../win-analytics/">Win Analytics</a></p>', section)
         self.assertNotIn("<details", section)
         # The look is that page's too: every rule of the copy is a line of
         # its stylesheet, and no rule of its benchmark is missing here.
-        style = LANDING[LANDING.index("<style>") : LANDING.index("</style>")]
-        copied = style[style.index("  .res-block { display: grid;") : style.index("  /* This page's own: the room under the benchmark")]
+        style = TOURNAMENTS[TOURNAMENTS.index("<style>") : TOURNAMENTS.index("</style>")]
+        copied = style[style.index("  .res-block { display: grid;") : style.index("  /* This page's own: the room over the benchmark")]
         theirs = CHARTS[CHARTS.index("<style>") : CHARTS.index("</style>")]
         rules = [line for line in copied.split("\n") if line.strip()]
         self.assertGreater(len(rules), 30)
@@ -769,8 +841,9 @@ class HomeRankings(unittest.TestCase):
             if re.match(r"\s*(@media [^{]+\{ )?\.res-(rates|bench)", line):
                 self.assertIn("\n" + line + "\n", style, line.strip())
         # And the drawing: the shade of a cell against the 1/6 par, the
-        # words of a rate, and the loop that fills the three tables are that
+        # words of a rate, and the loop that fills the four tables are that
         # page's own lines.
+        bench_script = TOURNAMENTS[TOURNAMENTS.index('<script type="application/json" id="home-benchmark">'):]
         def cut(page: str, start: str, end: str) -> list[str]:
             at = page.index(start)
             return bare(page[at : page.index(end, at) + len(end)])
@@ -783,14 +856,19 @@ class HomeRankings(unittest.TestCase):
             ("const count = (n, one, many) =>", '.replace("Z", " UTC");'),
             ('for (const name of ["on", "off", "religion_off", "duel"]) {', "body.append(tr);"),
         ):
-            self.assertEqual(cut(LANDING, start, end), cut(CHARTS, start, end), start)
-        self.assertNotIn("innerHTML", LANDING)
-        # Shown only when the page was given the record.
-        self.assertIn("if (!section || !BENCH || !BENCH.tables) return;", LANDING)
-        self.assertIn("section.hidden = false;", LANDING[LANDING.index('document.getElementById("home-benchmark")'):LANDING.index("// The video tiles.")])
+            self.assertEqual(cut(bench_script, start, end), cut(CHARTS, start, end), start)
+        self.assertNotIn("innerHTML", bench_script)
+        self.assertIn("if (!section || !BENCH || !BENCH.tables) return;", bench_script)
+        self.assertIn("section.hidden = false;", bench_script)
+        self.assertLess(
+            TOURNAMENTS.index('<script type="application/json" id="home-benchmark">null</script>'),
+            TOURNAMENTS.index("</body>"),
+        )
+        publish = (BETA / "publish.sh").read_text(encoding="utf-8")
+        self.assertIn('  fill home_rankings.py "$out/$tournaments_at/index.html"\n', publish)
 
     def test_the_benchmark_s_record_is_the_one_win_analytics_is_given(self):
-        self.assertEqual(LANDING.count('<script type="application/json" id="home-benchmark">null</script>'), 1)
+        self.assertEqual(TOURNAMENTS.count('<script type="application/json" id="home-benchmark">null</script>'), 1)
         rates = research_page.tournament_rates(ROOT, home_rankings.results(ROOT))
         shown = home_rankings.benchmark(ROOT)
         if rates is None:
@@ -813,7 +891,7 @@ class HomeRankings(unittest.TestCase):
                 self.assertRegex(CHARTS, rf'data-level="{level}" data-rung="{name}"')
             with tempfile.TemporaryDirectory() as scratch:
                 page = pathlib.Path(scratch) / "index.html"
-                page.write_text(LANDING, encoding="utf-8")
+                page.write_text(TOURNAMENTS, encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as said:
                     self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
                 self.assertIn("the Firaxis AI benchmark", said.getvalue())
@@ -822,7 +900,7 @@ class HomeRankings(unittest.TestCase):
             self.assertIsNone(home_rankings.benchmark(ROOT))
             with tempfile.TemporaryDirectory() as scratch:
                 page = pathlib.Path(scratch) / "index.html"
-                page.write_text(LANDING, encoding="utf-8")
+                page.write_text(TOURNAMENTS, encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as said:
                     self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
                 self.assertIn("no Firaxis AI benchmark", said.getvalue())
@@ -830,6 +908,112 @@ class HomeRankings(unittest.TestCase):
         # Win Analytics is given the same function's answer.
         source = (BETA / "research_page.py").read_text(encoding="utf-8")
         self.assertIn('out["tournament_rates"] = tournament_rates(source, rows)', source)
+
+    def test_each_ai_mod_has_the_benchmark_s_tables_of_its_own_games(self):
+        # Operator 2026-12-15: "please make sure you are updating the website
+        # civvis.ai wins tables with your elo results as well as the elo
+        # stuff". The games are the ones the ELO Rankings read for the mods'
+        # rows, and each mod's tables count its own games alone.
+        import datetime
+
+        import elo_page
+
+        at = datetime.datetime(2026, 12, 14, 12, 0)
+        games = [
+            {"at": at, "level": 8, "won": True, "table": "on", "mod": "ai-plus"},
+            {"at": at - datetime.timedelta(days=3), "level": 8, "won": False, "table": "on", "mod": "ai-plus"},
+            {"at": at, "level": 4, "won": True, "table": "duel", "mod": "rhai"},
+            # A table no benchmark table lists, a level none lists, and a
+            # game against Civilization VI's own AI in the mods' series: none
+            # is in any mod's record.
+            {"at": at, "level": 8, "won": True, "table": None, "mod": "rhai"},
+            {"at": at, "level": 2, "won": True, "table": "on", "mod": "rhai"},
+            {"at": at, "level": 8, "won": True, "table": "on", "mod": None},
+        ]
+        rows = [{"tag": "civvis-t12-20261214T120000Z"}]
+        with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=[]), \
+                unittest.mock.patch.object(elo_page, "mod_games", return_value=games) as read:
+            shown = home_rankings.mod_benchmark(ROOT, rows)
+        self.assertIs(read.call_args.args[1], rows)
+        # Benchmark-series mod games (e.g. T11 games against an AI mod) are
+        # included alongside `mod_games`, matching `elo_page.record`.
+        t11_mod = [{"at": at, "level": 5, "won": True, "table": "on", "mod": "real-strategy"}]
+        with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=t11_mod), \
+                unittest.mock.patch.object(elo_page, "mod_games", return_value=games):
+            with_t11 = home_rankings.mod_benchmark(ROOT, rows)
+        self.assertEqual([entry["mod"] for entry in with_t11["mods"]], ["real-strategy", "rhai", "ai-plus"])
+        self.assertEqual(with_t11["games"], 4)
+        # In the ELO Rankings' order, a mod with no game left out.
+        self.assertEqual([entry["mod"] for entry in shown["mods"]], ["rhai", "ai-plus"])
+        self.assertEqual([entry["name"] for entry in shown["mods"]], [elo_page.MODS["rhai"], elo_page.MODS["ai-plus"]])
+        plus = shown["mods"][1]
+        own = research_page.win_rates([(game["at"], game["level"], game["won"], game["table"]) for game in games[:2]])
+        self.assertEqual({key: value for key, value in plus.items() if key not in ("mod", "name")}, own)
+        self.assertEqual(sorted(plus["tables"]), ["duel", "off", "on", "religion_off"])
+        deity = next(row for row in plus["tables"]["on"]["levels"] if row["level"] == 8)
+        self.assertEqual([(w["days"], w["games"], w["wins"]) for w in deity["windows"]],
+                         [(2, 1, 1), (7, 2, 1), (30, 2, 1), (None, 2, 1)])
+        self.assertEqual(shown["mods"][0]["games"], 1)
+        self.assertEqual(shown["games"], 3)
+        self.assertEqual(shown["to"], "2026-12-14 12:00Z")
+        self.assertEqual(shown["rungs"], {"8": "Deity", "7": "Immortal", "6": "Emperor", "5": "King", "4": "Prince"})
+        # Filled into Tournaments' own slot, and nowhere when there is none.
+        with unittest.mock.patch.object(home_rankings, "mod_benchmark", return_value=shown), \
+                unittest.mock.patch.object(home_rankings, "benchmark", return_value=None):
+            with tempfile.TemporaryDirectory() as scratch:
+                page = pathlib.Path(scratch) / "index.html"
+                page.write_text(TOURNAMENTS, encoding="utf-8")
+                with contextlib.redirect_stderr(io.StringIO()) as said:
+                    self.assertEqual(home_rankings.main(["home_rankings.py", str(ROOT), str(page)]), 0)
+                self.assertIn("the AI mods' win rates", said.getvalue())
+                self.assertEqual(json.loads(home_rankings.MOD_BENCHMARK_SLOT.search(page.read_text(encoding="utf-8"))[2]), shown)
+        for none in ([], [game for game in games if game["mod"] is None]):
+            with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=[]), \
+                    unittest.mock.patch.object(elo_page, "mod_games", return_value=none):
+                self.assertIsNone(home_rankings.mod_benchmark(ROOT, rows))
+        self.assertIsNone(home_rankings.mod_benchmark(ROOT, []))
+        with unittest.mock.patch.object(elo_page, "benchmark_games", return_value=[]), \
+                unittest.mock.patch.object(elo_page, "mod_games", side_effect=OSError("no ledger")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(home_rankings.mod_benchmark(ROOT, rows))
+
+    def test_tournaments_draws_the_ai_mods_tables_as_it_draws_the_benchmark(self):
+        self.assertEqual(TOURNAMENTS.count('<script type="application/json" id="mod-benchmark">null</script>'), 1)
+        for name, page in PAGES.items():
+            if name != "tournaments":
+                self.assertNotIn('id="mod-benchmark"', page, name)
+        # Under the benchmark, hidden until a record is drawn.
+        self.assertLess(TOURNAMENTS.index('id="bench"'), TOURNAMENTS.index('id="bench-mods"'))
+        self.assertIn('<section class="res-block tour-win-rates" id="bench-mods" aria-labelledby="res-title-mods" hidden>', TOURNAMENTS)
+        script = TOURNAMENTS[TOURNAMENTS.index('<script type="application/json" id="mod-benchmark">'):]
+        script = script[: script.index("</script>", script.index("<script>"))]
+        self.assertLess(
+            TOURNAMENTS.index('<script type="application/json" id="mod-benchmark">null</script>'),
+            TOURNAMENTS.index("</body>"),
+        )
+        self.assertNotIn("innerHTML", script)
+        # The same cells as the benchmark's: the shade against its par, the
+        # words of a rate and the loop over a table's levels.
+        bench = TOURNAMENTS[TOURNAMENTS.index('<script type="application/json" id="home-benchmark">'):]
+
+        def cut(page: str, start: str, end: str) -> list[str]:
+            at = page.index(start)
+            return [line.strip() for line in page[at : page.index(end, at) + len(end)].strip().split("\n")]
+
+        for start, end in (
+            ("const PAR = 1 / 6,", ";"),
+            ("const MIN_GAMES =", ";"),
+            ("const shade = (rate, par = PAR) => {", '"#fff" : "#101820" };\n    };'),
+            ("const pct = (x) =>", '"%");'),
+            ("for (const row of Array.isArray(table.levels)", "body.append(tr);"),
+        ):
+            self.assertEqual(cut(script, start, end), cut(bench, start, end), start)
+        # Every table it copies its title and column heads from is there.
+        for name in ("on", "off", "religion_off", "duel"):
+            self.assertIn(f'id="res-title-rates-{name}"', TOURNAMENTS)
+            self.assertIn(f'id="res-rates-{name}"', TOURNAMENTS)
+        self.assertIn('for (const mod of MODS.mods) {', script)
+        self.assertIn("section.hidden = !holder.children.length;", script)
 
     def test_github_and_youtube_stand_out_and_the_top_playlists_are_listed_under_youtube(self):
         # Operator 2026-11-22: "make the GitHub, dev progress stand out a bit
@@ -881,26 +1065,33 @@ class HomeRankings(unittest.TestCase):
             self.assertIn(".utility-group { display: flex; align-items: stretch; }", page, name)
             self.assertIn(".utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }", page, name)
             self.assertIn(
-                ".utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; "
+                ".utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; "
                 "border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }",
                 page,
                 name,
             )
             self.assertIn(
-                ".utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }",
+                ".utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }",
                 page,
                 name,
             )
             self.assertNotIn("align-items: flex-start; justify-content: flex-end", page, name)
             self.assertNotIn(".utility-group { display: grid;", page, name)
-            # Where the row no longer fits it is a grid the page's width, so
-            # no link is left alone on a ragged line: GitHub and YouTube over
-            # Suggest Feature, and on a phone one under another.
+            # When the utility row drops under the title it aligns flush-left
+            # before becoming a 2-over-1 grid on narrow tablets and 1 column on phones.
             self.assertIn(
-                "  @media (max-width: 819px) {\n"
+                "  @media (max-width: 979px) {\n"
+                "    .utility-nav { flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }\n"
+                "  }\n",
+                page,
+                name,
+            )
+            self.assertIn(
+                "  @media (max-width: 759px) {\n"
                 "    .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }\n"
                 "    .utility-nav > .utility-link { justify-content: center; }\n"
-                "    .utility-nav > #report-open { grid-column: 1 / -1; }\n",
+                "    .utility-nav > #report-open,\n"
+                "    .utility-nav > .utility-link:last-child { grid-column: 1 / -1; }\n",
                 page,
                 name,
             )
@@ -914,7 +1105,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(sorted(home_rankings.rankings(ROOT)), ["civs", "strategies", "tournaments"])
         self.assertFalse(hasattr(home_rankings, "genes"))
         self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', CHARTS), [])
-        self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', ELO), ["rank-strategies"])
+        self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', ELO), [])
         self.assertEqual(re.findall(r'id="(rank-[a-z]+)"', CIVS), ["rank-civs"])
         for page in (CHARTS.lower(), ELO.lower(), CIVS.lower()):
             for gone in ("heuristic gene", "gene_heuristic_ranking", "data.genes", "is-gene", "is-off", "rank-stack", "has-civs"):
@@ -1089,14 +1280,15 @@ class HomeRankings(unittest.TestCase):
         # its own with a category per victory kind, all under its own tag.
         t11 = [spec for spec in specs if spec.get("start") == "civvis-t11-"]
         self.assertEqual([spec for spec in specs if spec.get("categories")], [committed, *t11])
-        # Its games count in the benchmark's tables of win rates beside the
-        # benchmark's own, each in the table of its category (operator
-        # 2026-12-05: "games from this tourney should update the respective
-        # cateorgy for our elo scoring and win rates"), which the tables'
-        # titles on this page say: T7 and T11, and for the duels T9 and T11.
-        self.assertEqual(research_page.rated_specs(specs), [committed, *t11])
+        # All single-seat tournament definitions plus unlisted benchmark series
+        # count in the win-rate tables, matching the ELO Leaderboard's stock
+        # Firaxis cohort, without restricting the titles to (T7, T11).
+        self.assertEqual(
+            research_page.rated_specs(specs),
+            [*[spec for spec in specs if not spec.get("by_player")], *research_page.UNLISTED_SERIES],
+        )
         self.assertIs(t11[0].get("win_rates"), True)
-        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', LANDING), ["T7, T11"] * 3 + ["T9, T11"])
+        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', TOURNAMENTS), [])
         self.assertEqual([(c.get("prefix"), c["match"], c["victories"]) for c in t11[0]["categories"]], [
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": True, "religious": True}),
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": False, "religious": True}),
@@ -1164,6 +1356,23 @@ class HomeRankings(unittest.TestCase):
             page.write_text(older, encoding="utf-8")
             self.assertEqual(home_rankings.main(["home_rankings.py", empty, str(page)]), 0)
             self.assertIn("tournaments", json.loads(home_rankings.SLOT.search(page.read_text(encoding="utf-8"))[2]))
+
+    def test_civ_ranking_deduplicates_resumes_and_excludes_modded_hotseat_and_duel_games(self):
+        rows = [
+            {"tag": "civvis-20261215T010000Z", "outcome": "unfinished", "difficulty": "DIFFICULTY_DEITY",
+             "civ": "CIVILIZATION_ROME", "players": 6, "map": "Continents.lua"},
+            {"tag": "civvis-20261215T010000Z-cont1", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_ROME", "players": 6, "map": "Continents.lua"},
+            {"tag": "civvis-20261215T020000Z", "outcome": "win", "victory": "VICTORY_TECHNOLOGY",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_GREECE", "players": 6, "map": "Continents.lua"},
+            {"tag": "civvis-20261215T030000Z", "outcome": "win", "victory": "VICTORY_CONQUEST",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_JAPAN", "players": 2, "map": "Pangaea.lua"},
+            {"tag": "civvis-20261215T040000Z", "outcome": "win", "victory": "VICTORY_SCIENCE",
+             "difficulty": "DIFFICULTY_DEITY", "civ": "CIVILIZATION_ROME+CIVILIZATION_GREECE", "mode": "hotseat"},
+        ]
+        ranked = home_rankings.civ_ranking(rows, ["Rome", "Greece", "Japan"], modded_tags=frozenset({"civvis-20261215T020000Z"}))
+        self.assertEqual((ranked["games"], ranked["wins"]), (1, 1))
+        self.assertEqual([r["name"] for r in ranked["rows"]], ["Rome"])
 
 
 if __name__ == "__main__":

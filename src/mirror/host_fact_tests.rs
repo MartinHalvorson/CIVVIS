@@ -16,6 +16,7 @@ fn host_grass(x: i32, y: i32) -> Plot {
         fw: None,
         im: None,
         rv: 0,
+        cf: 0,
         ri: false,
         ct: None,
         cl: -1,
@@ -32,6 +33,7 @@ fn host_grass(x: i32, y: i32) -> Plot {
         vis: false,
         flooded: None,
         submerged: None,
+        fo: None,
     }
 }
 
@@ -1067,6 +1069,54 @@ fn used_governments_reach_the_planners_history() {
     assert!(bare.used_governments.is_empty());
 }
 
+/// civvis-20261223T054123Z, turn 138: the Potala Palace had just given a
+/// seventh place. The rebuilt board, still without a city, counted six and
+/// threw out Scripture, Wars of Religion and Raj.
+#[test]
+fn a_rebuilt_board_keeps_the_card_in_the_place_a_wonder_gives() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 138,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(5, 4), host_grass(6, 4)],
+    }]);
+    let deck = [
+        "CONSCRIPTION",
+        "WARS_OF_RELIGION",
+        "CIVIL_PRESTIGE",
+        "LIBERALISM",
+        "MERCHANT_CONFEDERATION",
+        "SCRIPTURE",
+        "RAJ",
+    ];
+    let state = StateSnapshot {
+        turn: 138,
+        government: Some("GOVERNMENT_THEOCRACY".to_string()),
+        policies: deck.iter().map(|card| format!("POLICY_{card}")).collect(),
+        cities: vec![StateCity {
+            id: 10,
+            name: "Yaroslavl".to_string(),
+            x: 5,
+            y: 4,
+            pop: 6,
+            loyalty: 100.0,
+            wonders: vec![StateWonder {
+                kind: "BUILDING_POTALA_PALACE".to_string(),
+                x: 6,
+                y: 4,
+            }],
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let game = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0).game;
+    assert_eq!(game.players[0].policies.len(), deck.len());
+    let slots = game.gov_slots(0);
+    let places = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+    assert_eq!(places, 7);
+}
+
 /// A host offer's class does not tell us the infrastructure it needs.
 ///
 /// Run civvis-20260815T042826Z recruited Hildegard of Bingen into an
@@ -1319,6 +1369,52 @@ fn live_offer_named_building_and_work_gates_follow_host_prerequisites() {
             .is_some_and(|reason| reason.contains("BUILDING_CASTLE")),
         "a completed Castle removes James's missing-building target"
     );
+}
+
+#[test]
+fn online_victor_matches_the_native_clock_on_both_sides_of_establishment() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 119,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    for elapsed in [2, 3] {
+        let mut state = StateSnapshot {
+            turn: 117 + elapsed,
+            governors: Some(vec![StateGovernor {
+                kind: "GOVERNOR_THE_DEFENDER".into(),
+                city: 65_536,
+                city_player: 0,
+                x: 3,
+                y: 3,
+                established: elapsed == 3,
+                turns_on_site: elapsed as i32,
+                turns_to_establish: 3,
+                ..StateGovernor::default()
+            }]),
+            cities: vec![StateCity {
+                id: 65_536,
+                name: "Capital".into(),
+                x: 3,
+                y: 3,
+                pop: 6,
+                capital: true,
+                ..StateCity::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        state.seat.speed = "GAMESPEED_ONLINE".into();
+        let game = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game;
+        assert_eq!(game.game_speed, crate::setup::GameSpeed::Online);
+        let post = &game.players[0].governor_roster["victor"];
+        assert_eq!(post.assigned_turn, 117);
+        assert_eq!(
+            game.governor_effect(0, post.city.unwrap(), crate::name!("garrison_strength")),
+            if elapsed == 3 { 5.0 } else { 0.0 }
+        );
+    }
 }
 
 #[test]
@@ -2103,6 +2199,26 @@ fn a_host_that_never_reported_amenities_says_nothing_rather_than_zero() {
         "the mod's -1 must be refused as firmly as an absent field"
     );
     assert_eq!(host_city_amenity_surplus(&state.cities[0]), None);
+    assert_eq!(state.cities[0].amenity_ledger(), None);
+
+    // Run civvis-t12-20261222T142711Z t135: four from Luxuries, one from an
+    // improvement, six lost to War Weariness. Not a failed read.
+    let weary: StateCity = serde_json::from_str(
+        r#"{"id":65536,"name":"Taumutu","x":3,"y":4,"pop":11,
+                "amenities":-1,"amenities_needed":6,"happiness_yield_mult":-40,
+                "amenities_luxuries":4,"amenities_improvements":1,
+                "amenities_war_weariness":6}"#,
+    )
+    .expect("a weary city deserializes");
+    assert_eq!(host_city_amenity_surplus(&weary), Some(-7));
+    let state = StateSnapshot {
+        turn: 135,
+        cities: vec![weary],
+        ..Default::default()
+    };
+    let report = host_amenity_report(&state);
+    assert!(report.contains("net -7"), "{report}");
+    assert!(report.contains("(1 short)"), "{report}");
 }
 
 /// The wire format is the risk: a Lua key that does not match the serde name
@@ -2261,6 +2377,18 @@ fn host_amenity_deficit_calibrates_planning_without_freezing_arena_gain() {
         after - before,
         expected_gain,
         "the additive host correction must retain the Entertainment Complex and Arena's modeled Amenities"
+    );
+
+    // War Weariness takes a city's own count below zero: still the host's word.
+    let mut weary = state.clone();
+    weary.cities[0].amenities = -2.0;
+    let rebuilt_weary = rebuild_from_state(&snapshot, &weary, 2, 91_001, 250, 0);
+    assert_eq!(
+        rebuilt_weary
+            .game
+            .city_amenity_surplus(&rebuilt_weary.game.cities[&cid]),
+        -8,
+        "the city in revolt must not read as the model's milder one"
     );
 
     let mut unavailable = state.clone();

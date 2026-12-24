@@ -11,7 +11,6 @@ const GOVERNMENT_USE_STANDARD_TURNS: u32 = 20;
 
 impl AdvancedAi {
     pub fn enable_government_ladder_3(&mut self) {
-        self.government_ladder = false;
         self.government_ladder_2 = false;
         self.government_ladder_3 = true;
     }
@@ -38,27 +37,7 @@ impl AdvancedAi {
             .chain(std::iter::once(goal))
             .filter(|node| !player.civics.contains(node))
             .collect();
-        let cost: f64 = path
-            .iter()
-            .map(|node| {
-                let full = g.civic_cost(node.as_str());
-                if player.civic.as_deref() == Some(node.as_str()) {
-                    // The active study's progress already includes its Inspiration.
-                    return (full - player.civic_progress).max(0.0);
-                }
-                let boost = if player.boosted_civics.contains(node) {
-                    Self::boost_frac(g, node.as_str(), false)
-                        + if g.has_ability(pid, "dynastic_cycle") {
-                            0.1
-                        } else {
-                            0.0
-                        }
-                } else {
-                    0.0
-                };
-                (full * (1.0 - boost)).max(0.0)
-            })
-            .sum();
+        let cost: f64 = path.iter().map(|&node| g.culture_left(pid, node)).sum();
         // Unassigned Culture is spent on the first selected prerequisite once,
         // not on every node in the path.
         (cost
@@ -117,8 +96,7 @@ impl AdvancedAi {
             .governments
             .iter()
             .filter(|(name, _)| {
-                self.government_capacity_fallback
-                    || priorities.contains(&name.as_str())
+                priorities.contains(&name.as_str())
                     || culture_match.as_deref() == Some(name.as_str())
             })
             .filter_map(|(name, spec)| {

@@ -159,12 +159,12 @@ class HandicapSQLTest(unittest.TestCase):
         """)
         yields = ["science", "culture", "faith", "production", "gold"]
         traits = [f"HIGH_DIFFICULTY_{kind.upper()}_SCALING" for kind in yields]
-        traits += ["HIGH_DIFFICULTY_COMBAT_SCALING", "HIGH_DIFFICULTY_UNIT_XP_SCALING",
-                   "HIGH_DIFFICULTY_FREE_TECH_BOOSTS"]
-        # The civic boost has a definition but its trait link was removed.
-        unlinked = "HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS"
+        traits += ["HIGH_DIFFICULTY_COMBAT_SCALING", "HIGH_DIFFICULTY_UNIT_XP_SCALING"]
+        # The free boosts have definitions, but both expansions delete their
+        # trait links (`Expansion1_Leaders.xml:136-137`): no clone of either.
+        unlinked = ["HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS"]
         builder, settler = "FERTILITY_RITES_BUILDER_MODIFIER", "RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER"
-        for id_ in traits + [unlinked, builder, settler]:
+        for id_ in traits + unlinked + [builder, settler]:
             opening = id_ in (builder, settler)
             db.execute("INSERT INTO Modifiers VALUES (?, 'STOCK', ?, ?, ?, ?)",
                        (id_, opening, opening, None if opening else "AI", "CITY" if opening else None))
@@ -191,7 +191,7 @@ class HandicapSQLTest(unittest.TestCase):
                 "AND ModifierId LIKE ? AND Type = 'ARGTYPE_IDENTITY'", (prefix + "%",))}
             want = {id_: spec["ai_yield_pct"][kind] for id_, kind in zip(traits, yields)}
             want.update({traits[5]: spec["ai_combat_strength"], traits[6]: spec["ai_xp_pct"],
-                         traits[7]: spec["ai_era_boosts"], builder: spec["ai_bonus_units"]["builder"]})
+                         builder: spec["ai_bonus_units"]["builder"]})
             if spec["ai_bonus_units"].get("settler"):
                 want[settler] = spec["ai_bonus_units"]["settler"]
             self.assertEqual(amounts, want)
@@ -204,7 +204,6 @@ class HandicapSQLTest(unittest.TestCase):
         def amounts_of(spec):
             want = {id_: spec["ai_yield_pct"][kind] for id_, kind in zip(traits, yields)}
             want.update({traits[5]: spec["ai_combat_strength"], traits[6]: spec["ai_xp_pct"],
-                         traits[7]: spec["ai_era_boosts"],
                          builder: spec["ai_bonus_units"].get("builder", 0),
                          settler: spec["ai_bonus_units"].get("settler", 0)})
             return want
@@ -226,7 +225,7 @@ class HandicapSQLTest(unittest.TestCase):
             "SELECT ModifierId, Value FROM ModifierArguments WHERE Name = 'Amount' "
             "AND ModifierId LIKE 'CIVVIS_HANDICAP_RAISE_4_TO_5_%'")}
         self.assertEqual(raised, {**{id_: 8 for id_ in traits[:3]}, traits[3]: 20, traits[4]: 20,
-                                  traits[5]: 1, traits[6]: 10, traits[7]: 1, builder: 1})
+                                  traits[5]: 1, traits[6]: 10, builder: 1})
         # No raise starts past Deity (the game ships no such rung) or at Prince
         # (that is the whole level).
         self.assertEqual(db.execute("SELECT count(*) FROM Modifiers WHERE ModifierId LIKE "

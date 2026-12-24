@@ -22,12 +22,20 @@ says what each is.
 An hour with fewer than `MIN_GAMES` finished games is `thin`. It is kept,
 with its count, its rate and the conditions it was taken in, because that
 the tournament was held through it is true and worth seeing. It gives no
-time of a game (`p`, `cpu_a_turn`, `cpu_a_game`, `turns`): the middle of
+time of a game (`p`, `spans`, `cpu_a_turn`, `cpu_a_game`, `turns`): the middle of
 one or two games is not a benchmark. The hour of 2026-11-24 20:00Z finished
 one game, in 36 processor seconds, where the hour before it read 57 from 161
 games, and nothing about the simulator had changed. The tool now runs such
 an hour on until it has games to read, so a thin hour is one the tournament
 was held through for hours on end.
+
+An hour is `full` when the tournament had the machine: its workers kept at
+least `FULL_SHARE` of the processors busy and finished `FULL_GAMES` games or
+more. The scheduler's governor holds the workers back while Civilization VI
+plays, and all of them on battery, and an hour taken then says what the
+machine was doing and nothing of how many games it can play. `best` is the
+full hour that finished the most: the reading the speed line and the page's
+headline take (`beta/speedup_timeline.py`).
 
 Like the computer control games' times (`beta/control_times.py`) nothing
 here is committed. The ledger moves with every hour taken, and each lane
@@ -40,6 +48,7 @@ import datetime
 import json
 import math
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -53,8 +62,14 @@ MIN_MINUTES = 30
 #: An hour with fewer finished games than this gives no time of a game.
 MIN_GAMES = 5
 
+#: What makes an hour `full`: the least share of the machine's processors its
+#: workers kept busy, and the fewest games they finished. The hours the
+#: tournament was held through ran at a third of the machine or less.
+FULL_SHARE = 0.5
+FULL_GAMES = 100
+
 #: The figures that are the time of a game, or go with one.
-OF_A_GAME = ("p", "cpu_a_turn", "cpu_a_game", "turns")
+OF_A_GAME = ("p", "spans", "cpu_a_turn", "cpu_a_game", "turns")
 
 #: The hours the page is given, the newest ones: a hundred days of four a day.
 KEEP = 400
@@ -123,6 +138,10 @@ def hour(row: dict) -> dict | None:
         out[name] = value if value else None
     p = row.get("p")
     out["p"] = list(p) if isinstance(p, list) and len(p) == 3 and all(number(v) for v in p) and p[0] <= p[1] <= p[2] else None
+    # The games by how long they took, only when they are all of them.
+    spans = row.get("spans")
+    whole = isinstance(spans, dict) and all(re.fullmatch(r"-?\d+", i) and type(n) is int and n > 0 for i, n in spans.items())
+    out["spans"] = dict(spans) if whole and sum(spans.values()) == out["games"] else None
     if out["games_an_hour"] is None:
         out["games_an_hour"] = round(out["games"] * 60 / minutes, 1)
     for name in WORDS:
@@ -131,7 +150,23 @@ def hour(row: dict) -> dict | None:
     if out["thin"]:
         for name in OF_A_GAME:
             out[name] = None
+    out["full"] = bool(out["games"] >= FULL_GAMES and out["running"] and out["machine_cores"]
+                       and out["running"] >= FULL_SHARE * out["machine_cores"])
     return out
+
+
+def played(hours, machine: str) -> list[dict]:
+    """The `full` hours of one machine, by its chip (`machine`), that say how
+    long a game took. The record holds every machine's that ran the watcher."""
+    return [read for read in hours
+            if read["full"] and read["machine"] == machine and read["games_an_hour"] and read["p"] and read["cpu_a_game"]]
+
+
+def best(hours, machine: str) -> dict | None:
+    """The full hour of one machine that finished the most games an hour, the
+    newest of two that finished as many, or `None` where it has none."""
+    full = played(hours, machine)
+    return max(full, key=lambda read: (read["games_an_hour"], read["taken"]), default=None)
 
 
 def mean(values: list[float], places: int = 1) -> float | None:

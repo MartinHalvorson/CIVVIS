@@ -180,6 +180,14 @@ pub(super) fn explain_settler(
         let mut foreign = 0;
         let mut wonder = 0;
         let mut ok = 0;
+        let beside_a_city = |pos: civvis::Pos| {
+            if w.min_city_dist == 4.0 {
+                return g.within_city_range(pos);
+            }
+            g.cities
+                .values()
+                .any(|city| f64::from(g.wdist(city.pos, pos)) < w.min_city_dist)
+        };
         for (pos, tile) in g.map.tiles.iter() {
             if g.rules.is_water(tile) {
                 water += 1;
@@ -187,11 +195,7 @@ pub(super) fn explain_settler(
                 impassable += 1;
             } else if g.tile_is_natural_wonder(tile) {
                 wonder += 1;
-            } else if g
-                .cities
-                .values()
-                .any(|city| (g.wdist(city.pos, *pos) as f64) < w.min_city_dist)
-            {
+            } else if beside_a_city(*pos) {
                 too_close += 1;
             } else if tile
                 .owner_city
@@ -490,7 +494,7 @@ pub(super) fn dump_mirror(
                 .rules
                 .governors
                 .get(name)
-                .map(|spec| game.standard_duration(spec.establish_turns))
+                .map(|spec| game.governor_establishment_turns(spec.establish_turns))
                 .unwrap_or(0);
             let mut promotions = governor
                 .promotions
@@ -563,6 +567,7 @@ pub(super) fn dump_mirror(
          \"great_works\":{},\"governors\":{},\"governor_points\":{},\
          \"governor_points_spent\":{},\"governor_points_available\":{},\
          \"empire_yields\":{},\"model_empire_yields\":{},\
+         \"strategic_income_host_minus_model\":{},\
          \"player_extras\":{},\"unused_great_person_faith\":{},\
          \"great_person_points_per_turn\":{},\"unused_great_person_classes\":{},\
          \"host_faith_per_turn\":{},\"climate_phase\":{},\"climate\":{},\
@@ -582,6 +587,8 @@ pub(super) fn dump_mirror(
         game.governor_titles_available(0),
         serde_json::to_string(&empire_yields).unwrap(),
         serde_json::to_string(&model_empire_yields).unwrap(),
+        // How far the host's income of each strategic resource is from ours.
+        serde_json::to_string(&game.observed_strategic_income_adjustments.get(&0)).unwrap(),
         serde_json::to_string(&player_extras).unwrap(),
         game.unused_great_person_faith(0),
         serde_json::to_string(&great_person_points_per_turn).unwrap(),

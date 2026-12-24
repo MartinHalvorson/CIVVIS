@@ -1,5 +1,7 @@
 # Oracle ablation
 
+⚠ `ablate` was removed in #7455 (2026-12-13) with `src/oracle.rs` and the other closed experiment executables, which no workflow ran or tested. Every `ablate` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+
 Status of the 2026-07-29 `strategic_deep` Expansion transfer study:
 **interrupted and invalid; no retry; confirmation unopened**. This file is a
 chronological experiment record. Its “deployment” labels refer to the fixed

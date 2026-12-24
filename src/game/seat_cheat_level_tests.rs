@@ -60,7 +60,7 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
         assert_eq!(rung.ai_yield_pct.gold, steps * step.ai_yield_pct.gold);
         assert_eq!(rung.ai_yield_pct.food, 0.0, "food is never handicapped");
         assert_eq!(rung.ai_xp_pct, steps * step.ai_xp_pct);
-        assert_eq!(rung.ai_era_boosts, level * step.ai_era_boosts);
+        assert_eq!(rung.ai_era_boosts, 0);
         assert_eq!(
             rung.ai_combat_strength,
             deity.ai_combat_strength + (level - 4) as f64
@@ -183,21 +183,44 @@ fn a_dealt_level_replaces_the_rung_for_that_seat_alone() {
     assert!(plain.seat_cheat_levels.is_empty());
 }
 
-/// A new world era hands each AI its own level's count of free Eurekas and
-/// Inspirations: six to the Lv 10 seat at a Prince table, none to the rest.
+/// How many technologies and civics a seat holds boosted.
+fn boosted(g: &Game, pid: usize) -> (usize, usize) {
+    let player = &g.players[pid];
+    (player.boosted_techs.len(), player.boosted_civics.len())
+}
+
+/// Gathering Storm gives no AI free Eurekas or Inspirations at a new world
+/// era: `Expansion1_Leaders.xml:136-137` deletes the base game's
+/// `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` from every major civilization.
+/// Neither the game's own rungs nor the two past Deity hand any out.
 #[test]
-fn era_boosts_follow_the_seats_own_level() {
-    let mut g = table("prince", &[(1, 6), (2, 0)]);
-    let boosted = |g: &Game, pid: usize| {
-        let player = &g.players[pid];
-        (player.boosted_techs.len(), player.boosted_civics.len())
-    };
+fn a_new_era_gives_no_free_boosts_at_any_rung() {
+    let mut g = table("deity", &[(1, 6), (2, 5)]);
+    assert!(g.rules.difficulties.values().all(|r| r.ai_era_boosts == 0));
     let before: Vec<_> = (0..4).map(|pid| boosted(&g, pid)).collect();
     g.world_era_countdown_end = Some(g.turn);
     g.process_eras();
     assert_eq!(g.world_era, 1);
-    let top = g.rules.cheat_rung(6).unwrap().ai_era_boosts;
-    assert_eq!(top, 6);
+    let after: Vec<_> = (0..4).map(|pid| boosted(&g, pid)).collect();
+    assert_eq!(after, before);
+}
+
+/// A mod can bring the base game's rule back, and then a new era hands each AI
+/// its own level's count: six to the Lv 10 seat at a Prince table, none to the
+/// rest.
+#[test]
+fn a_mods_era_boosts_follow_the_seats_own_level() {
+    let mut g = table("prince", &[(1, 6), (2, 0)]);
+    let top = 6;
+    std::sync::Arc::make_mut(&mut g.rules)
+        .cheat_scale
+        .get_mut("lv10")
+        .unwrap()
+        .ai_era_boosts = top;
+    let before: Vec<_> = (0..4).map(|pid| boosted(&g, pid)).collect();
+    g.world_era_countdown_end = Some(g.turn);
+    g.process_eras();
+    assert_eq!(g.world_era, 1);
     assert_eq!(
         boosted(&g, 1),
         (before[1].0 + top, before[1].1 + top),

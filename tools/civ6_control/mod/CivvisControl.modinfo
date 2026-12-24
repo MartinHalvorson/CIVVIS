@@ -202,12 +202,6 @@
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
 		</ReplaceUIScript>
-		<ReplaceUIScript id="CivvisControlAutoCloseWorldCongressPopup">
-			<Properties>
-				<LuaContext>WorldCongressPopup</LuaContext>
-				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
-			</Properties>
-		</ReplaceUIScript>
 		<ReplaceUIScript id="CivvisControlAutoCloseDedicationPopup">
 			<Properties>
 				<LuaContext>DedicationPopup</LuaContext>
@@ -239,12 +233,6 @@
 		<ReplaceUIScript id="CivvisControlAutoCloseEraComplete">
 			<Properties>
 				<LuaContext>EraCompletePopup</LuaContext>
-				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
-			</Properties>
-		</ReplaceUIScript>
-		<ReplaceUIScript id="CivvisControlAutoCloseEraReview">
-			<Properties>
-				<LuaContext>EraReviewPopup</LuaContext>
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
 		</ReplaceUIScript>

@@ -6,7 +6,7 @@ use crate::name;
 
 #[test]
 fn pass_picket_is_a_native_opt_in_off_in_both_controllers() {
-    opt_in_off_in_both_controllers("pass-picket", |ai| ai.pass_picket);
+    opt_in_off_in_both_controllers("pass-picket-2", |ai| ai.pass_picket_2);
 }
 
 /// A flat two-major board at peace with every starting unit cleared, the
@@ -124,7 +124,7 @@ fn an_idle_scout_holds_the_pass_toward_the_neighbour() {
     let scout = game.spawn_test_unit("scout", 0, home);
     fresh(&mut game, scout);
     let mut ai = AdvancedAi::new();
-    ai.enable_pass_picket();
+    ai.enable_pass_picket_2();
     ai.recon_disruption_plan(&game, 0);
     let post = *ai
         .recon_disruption
@@ -189,7 +189,7 @@ fn the_border_watch_is_the_first_tile_outside_the_border_when_nothing_cuts_the_w
     let scout = game.spawn_test_unit("scout", 0, home);
     fresh(&mut game, scout);
     let mut ai = AdvancedAi::new();
-    ai.enable_pass_picket();
+    ai.enable_pass_picket_2();
     ai.recon_disruption_plan(&game, 0);
     let post = *ai
         .recon_disruption
@@ -226,7 +226,7 @@ fn the_picket_draws_orders_in_a_real_game() {
     let mut ais: Vec<AdvancedAi> = (0..game.players.len())
         .map(|_| {
             let mut ai = AdvancedAi::new();
-            ai.enable_pass_picket();
+            ai.enable_pass_picket_2();
             ai
         })
         .collect();
@@ -247,100 +247,6 @@ fn the_picket_draws_orders_in_a_real_game() {
     assert!(
         passes > 0,
         "a pass was found on some walk ({pickets} picket-turns)"
-    );
-}
-
-#[test]
-fn version_two_holds_a_settlers_pass_while_version_one_explores() {
-    let (mut game, walk, home, _) = corridor_board();
-    let scout = game.spawn_test_unit("scout", 0, home);
-    let mut ai = AdvancedAi::new();
-    ai.enable_pass_picket_2();
-    ai.recon_disruption_plan(&game, 0);
-    let post = ai.recon_disruption.post(1).unwrap().at;
-    game.relocate(scout, post);
-    fresh(&mut game, scout);
-    let settler_at = walk
-        .iter()
-        .copied()
-        .find(|pos| game.wdist(*pos, post) == 1 && game.wdist(*pos, home) > game.wdist(post, home))
-        .expect("the far side of the pass");
-    let settler = game.spawn_test_unit("settler", 1, settler_at);
-    fresh(&mut game, settler);
-    let unexplored = walk
-        .iter()
-        .copied()
-        .find(|pos| game.wdist(*pos, post) == 1 && game.wdist(*pos, home) < game.wdist(post, home))
-        .expect("frontier on our side of the pass");
-    game.players[0].explored.remove(&unexplored);
-    assert!(ai.settler_at_picket(&game, 0, post));
-
-    let mut original = ai.clone();
-    original.enable_pass_picket();
-    let mut explored = game.clone();
-    assert_eq!(
-        original.recon_disruption_step(&mut explored, 0, scout),
-        Some(true)
-    );
-    assert_ne!(explored.units[&scout].pos, post, "v1 leaves to explore");
-    assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(false));
-    assert_eq!(game.units[&scout].pos, post);
-    assert!(
-        !game.can_move(settler, post),
-        "the occupation really blocks the settler"
-    );
-    let mut clear = game.clone();
-    clear.remove_unit(scout);
-    assert!(
-        clear.can_move(settler, post),
-        "the scout is the blocker, not terrain or borders"
-    );
-    assert!(!game.is_at_war(0, 1));
-
-    game.remove_unit(settler);
-    assert!(!ai.settler_at_picket(&game, 0, post));
-    assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(true));
-    assert_ne!(
-        game.units[&scout].pos, post,
-        "exploration resumes after the opening closes"
-    );
-}
-
-#[test]
-fn settler_picket_versions_are_independent_opt_ins() {
-    opt_in_off_in_both_controllers("pass-picket-2", |ai| ai.pass_picket_2);
-    let mut ai = AdvancedAi::new();
-    ai.enable_pass_picket_2();
-    assert!(!ai.pass_picket);
-    ai.disable_pass_picket();
-    assert!(ai.pass_picket_2);
-    ai.enable_pass_picket();
-    assert!(!ai.pass_picket_2);
-    ai.disable_pass_picket_2();
-    assert!(ai.pass_picket);
-}
-
-/// The live seat lays `deploy/live-force-on.txt` over the deployment genome
-/// and re-applies the forced names last. Until 2026-12-12 the list named
-/// `pass-picket`, whose switch clears version two: the genome line of a seat
-/// on that day's ledger listed both names while no Scout could block a pass.
-#[test]
-fn the_live_list_seats_the_settler_block() {
-    let forced: Vec<&str> = include_str!("../../../../deploy/live-force-on.txt")
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .map(str::trim)
-        .filter(|tag| !tag.is_empty())
-        .collect();
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge_universe();
-    ai.apply_gene_ledger_with_forced_live(&forced);
-    assert!(
-        ai.pass_picket_2,
-        "the live list must leave the Settler block on"
-    );
-    assert!(
-        !ai.pass_picket,
-        "version one's switch clears version two, so the list names only one"
     );
 }
 
@@ -385,4 +291,112 @@ fn a_scout_can_cross_its_own_column_to_block_the_pass_this_turn() {
     );
     assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(true));
     assert_eq!(game.units[&scout].pos, post);
+}
+
+#[test]
+fn surplus_idle_warrior_pickets_uncovered_pass_under_version_two() {
+    let (mut game, walk, home, _) = corridor_board();
+    let garrison = game.spawn_test_unit("warrior", 0, home);
+    let field_pos = walk
+        .iter()
+        .copied()
+        .find(|pos| game.wdist(*pos, home) == 2 && game.city_at(*pos).is_none())
+        .expect("open field tile near home");
+    let field_warrior = game.spawn_test_unit("warrior", 0, field_pos);
+    fresh(&mut game, garrison);
+    fresh(&mut game, field_warrior);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&game, 0);
+    let post = *ai.recon_disruption.post(1).expect("pass post");
+    assert!(post.pass);
+    assert_eq!(
+        ai.recon_disruption.picket(garrison),
+        None,
+        "home city garrison must stay in the city"
+    );
+    assert_eq!(
+        ai.recon_disruption.picket(field_warrior),
+        Some(post.at),
+        "surplus field warrior seals the uncovered mountain pass"
+    );
+}
+
+#[test]
+fn idle_unit_body_blocks_planned_settle_site_from_approaching_rival_settler() {
+    let (mut game, field) = peace_field(39);
+    let site = field;
+    let settler_pos = game
+        .wring(site, 2)
+        .into_iter()
+        .find(|pos| AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("settler approach tile");
+    let blocker_start = game
+        .nbrs(site)
+        .into_iter()
+        .find(|pos| *pos != settler_pos && AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("blocker start tile");
+    let rival_settler = game.spawn_test_unit("settler", 1, settler_pos);
+    let blocker = game.spawn_test_unit("warrior", 0, blocker_start);
+    fresh(&mut game, rival_settler);
+    fresh(&mut game, blocker);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.settler_targets.insert(999, site);
+    ai.recon_disruption_plan(&game, 0);
+    assert_eq!(
+        ai.recon_disruption.block(blocker),
+        Some(site),
+        "blocker should target our contested planned settle site"
+    );
+    assert_eq!(ai.recon_disruption_step(&mut game, 0, blocker), Some(true));
+    assert_eq!(game.units[&blocker].pos, site);
+    assert!(
+        !game.can_move(rival_settler, site),
+        "rival Settler is physically blocked from our planned site at peace"
+    );
+    assert!(!game.is_at_war(0, 1));
+}
+
+#[test]
+fn idle_unit_interposes_in_front_of_frontier_rival_settler() {
+    let (mut game, _) = peace_field(41);
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    let settler_pos = game
+        .wring(home, 5)
+        .into_iter()
+        .find(|pos| AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("frontier settler tile");
+    let blocker_start = game
+        .nbrs(settler_pos)
+        .into_iter()
+        .find(|pos| game.wdist(*pos, home) < 5 && AdvancedAi::post_stands(&game, 0, *pos))
+        .expect("tile between settler and capital");
+    let one_back = game
+        .nbrs(blocker_start)
+        .into_iter()
+        .find(|pos| {
+            *pos != settler_pos
+                && game.wdist(*pos, home) < game.wdist(blocker_start, home)
+                && AdvancedAi::post_stands(&game, 0, *pos)
+        })
+        .expect("start tile 1 step behind block");
+    let rival_settler = game.spawn_test_unit("settler", 1, settler_pos);
+    let scout = game.spawn_test_unit("scout", 0, one_back);
+    fresh(&mut game, rival_settler);
+    fresh(&mut game, scout);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&game, 0);
+    let block = ai
+        .recon_disruption
+        .block(scout)
+        .expect("scout should intercept approaching frontier settler");
+    assert_eq!(game.wdist(block, settler_pos), 1);
+    assert!(
+        game.wdist(block, home) < game.wdist(settler_pos, home),
+        "block tile lies strictly between rival settler and our city"
+    );
+    assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(true));
+    assert_eq!(game.units[&scout].pos, block);
 }

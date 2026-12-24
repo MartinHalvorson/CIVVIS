@@ -159,7 +159,7 @@ class BrowserJSONGuards(unittest.TestCase):
     def js(self, body: str):
         uri = Path(pair.DRIVER).resolve().as_uri()
         source = ('import assert from "node:assert/strict";\n'
-                  f'import {{hashSave,normalizeFrame,validateSettings}} from {json.dumps(uri)};\n'
+                  f'import {{hashSave,normalizeFrame,validateSettings,worldRequest}} from {json.dumps(uri)};\n'
                   + body)
         answer = subprocess.run(['node', '--input-type=module', '-e', source],
                                 capture_output=True, text=True)
@@ -210,6 +210,44 @@ for(const [key,value] of Object.entries({majors:2,cityStates:0,speed:'quick',tur
 assert.throws(()=>validateSettings({...settings,victoryConditions:{...victories,science:false}},'default'));
 ''')
 
+
+    def test_each_roster_asks_for_its_world_by_name(self):
+        """Neither takes the world the engine happens to open on: that
+        changed on 2026-12-07 and every `default` game stopped at its first
+        check. What is asked for and what is then expected are held together
+        here, and `six` to the request it always made."""
+        self.js('''
+const common={map_topology:'planet',game_speed:'online',max_turns:250,spectate:true,paused:false,force:true};
+assert.deepEqual(worldRequest(7,'default'),
+ {seed:7,num_players:4,num_city_states:6,width:75,height:32,map_script:'tenins_ball',...common});
+assert.deepEqual(worldRequest(7311001,'six'),
+ {seed:7311001,num_players:6,num_city_states:9,width:74,height:46,map_script:'continents',...common});
+assert.equal(JSON.stringify(worldRequest(7311001,'six')),
+ '{"seed":7311001,"num_players":6,"num_city_states":9,"width":74,"height":46,"map_script":"continents",'
+ +'"map_topology":"planet","game_speed":"online","max_turns":250,"spectate":true,"paused":false,"force":true}');
+for(const roster of ['', 'Default', 'four', 'toString', 'constructor', '__proto__', undefined])
+ assert.throws(()=>worldRequest(7,roster),/unknown roster/);
+// The world asked for is the world the run is then held to.
+const victories={culture:true,diplomatic:true,domination:true,religious:true,science:true,score:true};
+const given={default:{width:75,height:32},six:{width:90,height:38}};
+for(const roster of ['default','six']) {
+ const asked=worldRequest(7,roster);
+ validateSettings({majors:asked.num_players,cityStates:asked.num_city_states,speed:asked.game_speed,
+  turns:asked.max_turns,map:asked.map_script,shape:asked.map_topology,...given[roster],
+  difficulty:'prince',turnStructure:'sequential',victoryConditions:victories},roster);
+}
+''')
+
+    def test_the_driver_asks_before_it_reads_the_world(self):
+        """For every roster, and before the first state is read."""
+        source = Path(pair.DRIVER).read_text(encoding='utf-8')
+        asks = "ask('POST','/new',worldRequest(seed,roster));\n"
+        self.assertEqual(source.count(asks), 1)
+        self.assertEqual(source.count("'/new'"), 1)
+        self.assertLess(source.index(asks), source.index("let state=ask('GET','/state?"))
+        self.assertNotIn("if(roster==='six') ask(", source)
+        # Every roster the pair plays is one the driver has a world for.
+        self.assertEqual({roster for roster, _ in pair.SEEDS}, {'default', 'six'})
 
 
 class PortableEntrypoints(unittest.TestCase):

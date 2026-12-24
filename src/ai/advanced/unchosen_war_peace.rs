@@ -67,7 +67,13 @@
 //!   answered, so there the offer is necessary, not sufficient). Emperor
 //!   20261211T190455Z: 14 turns against Rome.
 //!
-//! A war we out-gun, and every veto after this gate, is unchanged.
+//! On another front the same army may be needed at home. In 184227Z
+//! Persia kept a war with Poland at 360 power against 238 when Macedon
+//! declared at 939 on turn 61. A theoretical siege kept the peace gate
+//! closed until turn 72. Poland signed that turn. When a different major
+//! at war already clears the same power threshold by itself, don't count
+//! the entire army as available to take this rival's city. An actual siege
+//! in progress or mobilizing still keeps its war.
 //!
 //! **The host's minimum is read off the seat's own record on a live frame**
 //! (2026-12-12). A live frame's board is rebuilt from the export and holds no
@@ -80,6 +86,24 @@
 //! which the frame cannot reset: the war is too young under
 //! [`PEACE_HOST_MINIMUM_STANDARD`] standard turns of it. Off a live frame
 //! the simulator's record is exact and is read as before.
+//!
+//! **A Religion seat ends it too** (2026-12-17). A Culture seat's unchosen
+//! war is offered peace even when the empire holds its planned city count or
+//! a siege reads feasible on paper (#7528), because the war itself costs the
+//! lane. A Religion seat's lane pays the same way: its offensive spreaders
+//! skip every civilization at war with it (`religion_target_war_allowed`,
+//! which since #8165 lets them in only once no peaceful rival is left to
+//! convert), so a war a rival chose keeps that rival's cities out of the
+//! campaign for as long as it lasts.
+//! Hotseat rhai5-match-20261217T051110Z (three CIVVIS seats against three
+//! RHAI v5.2 rivals, Prince): America declared on HolyRoller at t89, the
+//! Religion seat. The gate read "the empire holds the planned city count"
+//! from t97 (12 of 12, then 14 of 14), so no offer went out while America's
+//! cities stayed out of reach of the corps. The war ended at t130, the first
+//! turn an offer went (by the Recovery clause, once America was no longer
+//! the plan's target), and America signed it that turn. Khmer's war on the
+//! same seat read the same gate from t126. Both exemptions still keep an
+//! explicit Conquest counter-war against the rival.
 //!
 //! **The offer.** It joins the peace gate's reasons, so every veto after it
 //! still holds (the launcher, the faith-war holdout, `faith-war-before-the-flip`,
@@ -135,9 +159,11 @@ impl AdvancedAi {
         let turn = g.turn;
         self.unchosen_war_declared
             .retain(|_, declared| turn.saturating_sub(*declared) <= UNCHOSEN_WAR_OURS_TURNS);
-        for other in g.players.iter().filter(|other| {
-            other.id != pid && other.alive && !other.is_minor && !other.is_barbarian
-        }) {
+        for other in g
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major())
+        {
             let at_war = g.is_at_war(pid, other.id);
             let was_at_war = self.unchosen_war_seen.insert(other.id, at_war);
             if !at_war {
@@ -195,6 +221,35 @@ impl AdvancedAi {
         // there. See the module.
         let host_frame = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
         let host_minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD);
+        // On a Culture seat not running an intentional counter-war against this
+        // rival, every turn at war costs Open Borders, Trade Route Tourism,
+        // Rock Band eligibility, and War Weariness Amenities; holding desired
+        // city count or a paper-feasible roster must not block early peace.
+        // A Religion seat's spreaders do not enter a civilization at war with
+        // it, so the same war shuts that civilization out of the religious
+        // victory: see "A Religion seat ends it too" in the module.
+        let peaceful_lane = matches!(
+            self.active_victory_target(g),
+            Some(VictoryTarget::Culture | VictoryTarget::Religion)
+        ) && (plan.strategy != GrandStrategy::Conquest
+            || plan.target_player != Some(rival));
+        let stronger_front = if since.is_some() && !peaceful_lane && !outgunned {
+            g.players.iter().find_map(|other| {
+                if other.id == pid
+                    || other.id == rival
+                    || !other.alive
+                    || !other.is_major()
+                    || !g.players[pid].met.contains(&other.id)
+                    || !g.is_at_war(pid, other.id)
+                {
+                    return None;
+                }
+                let power = g.military_power(other.id);
+                (ours < power * UNCHOSEN_SIEGE_KEEP_RATIO).then_some((other.id, power))
+            })
+        } else {
+            None
+        };
         // Report the first binding predicate, in the same order as the gate.
         // A siege journal describes a different force from the whole-roster
         // feasibility test; it cannot establish why this offer was withheld.
@@ -209,10 +264,14 @@ impl AdvancedAi {
             _ if !host_frame && g.peace_available_at(pid, rival).is_some() => {
                 Some("host minimum war duration has not passed")
             }
-            _ if g.player_city_ids(pid).len() >= plan.desired_cities => {
+            _ if !peaceful_lane && g.player_city_ids(pid).len() >= plan.desired_cities => {
                 Some("the empire holds the planned city count")
             }
-            _ if !outgunned && self.war_policy_siege_against(g, pid, rival).0 => {
+            _ if !peaceful_lane
+                && !outgunned
+                && stronger_front.is_none()
+                && self.war_policy_siege_against(g, pid, rival).0 =>
+            {
                 Some("whole-roster siege feasibility")
             }
             _ if self.domination_siege_is_progressing(g, pid, rival, plan) => {
@@ -237,12 +296,16 @@ impl AdvancedAi {
             _ => None,
         };
         if self.journal().wants(crate::reasoning::Level::Detail) {
-            let reading = match blocked {
-                Some(blocked) => blocked.to_string(),
-                None if outgunned && self.war_policy_siege_against(g, pid, rival).0 => format!(
+            let reading = match (blocked, stronger_front) {
+                (Some(blocked), _) => blocked.to_string(),
+                (None, Some((other, power))) if self.war_policy_siege_against(g, pid, rival).0 => format!(
+                    "eligible: the army is needed on a second front, {ours:.0} power against {} at {power:.0}; later diplomacy vetoes still apply",
+                    g.players[other].civ
+                ),
+                (None, _) if outgunned && self.war_policy_siege_against(g, pid, rival).0 => format!(
                     "eligible: a siege reads feasible, but {ours:.0} power against their {theirs:.0} is under {UNCHOSEN_SIEGE_KEEP_RATIO} of it, so it does not keep the war; later diplomacy vetoes still apply"
                 ),
-                None => "eligible; later diplomacy vetoes still apply".to_string(),
+                (None, _) => "eligible; later diplomacy vetoes still apply".to_string(),
             };
             think!(self.journal(), Diplomacy, Detail,
                    "Early peace gate for {}", g.players[rival].civ;

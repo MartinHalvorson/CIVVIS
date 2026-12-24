@@ -30,9 +30,10 @@ published. Everything here reads and serves it from `beta/` itself, so it
 stays checked while it is off the site.
 
 The played game is run where it can have changed: on a pull request that
-touches what the game is made of (`INPUTS` below), on every push to `main`,
-and whenever this file is run by hand. On any other pull request it is
-skipped with a word saying so (`changed_paths.py`). The rest runs always.
+or a push to `main` that touches what the game is made of (`INPUTS` below), on
+one push in sixteen whatever it changes, and whenever this file is run by hand.
+Otherwise it is skipped with a word saying so (`changed_paths.py`). The rest
+runs always.
 
     python3 beta/wizard_chess_test.py
 """
@@ -80,7 +81,7 @@ VENDORED = {
 #: stands down. It is all but a second of this file's six minutes on a
 #: hosted runner, where a browser draws the hall in software. `Rules` and
 #: `Page` take no time and run on every change; `Page` also reads the site
-#: list and `publish.sh`. `main` runs all of it on every push.
+#: list and `publish.sh`. One push to `main` in sixteen runs all of it.
 INPUTS = (
     "beta/chess.html",
     "beta/chess/",
@@ -89,7 +90,19 @@ INPUTS = (
     "beta/changed_paths.py",
     ".github/workflows/tests.yml",
 )
-UNCHANGED = "this pull request changes nothing Wizard Chess is made of; main plays it on every push"
+UNCHANGED = "this change touches nothing Wizard Chess is made of; one push to main in sixteen plays it anyway"
+
+# ★ THE BOARD IS DRAWN A THIRD AS WIDE AND AS TALL AS IT IS LAID OUT. The
+# browser here has no graphics card and draws every pixel in software, and the
+# page gives a frame at most a twentieth of a second of the game's time
+# (`dt` in game.js): where a frame takes half a second, the game runs at a
+# tenth of its speed, and the two played tests were ten minutes of every push
+# to `main` (586 s of that job's 801 s on 2026-12-13; 345 s on a laptop). The
+# page sizes its drawing from the device's pixel ratio, as it does on any
+# screen, so the browser is told the ratio is a third: the window, the layout
+# and every place a click lands are as they were, and a ninth of the pixels
+# are drawn (46 to 62 s on the same laptop). Nothing here reads a pixel.
+DRAWN = 1 / 3
 
 
 class Rules(unittest.TestCase):
@@ -182,6 +195,22 @@ class Page(unittest.TestCase):
         self.assertEqual(re.findall(r"=> *w\.make\(|=> *wizardChess\.make\(", played), [])
         self.assertEqual(played.count("        self.make("), 2)
 
+    def test_the_played_board_is_drawn_small_and_laid_out_whole(self):
+        # `DRAWN` says why. The window's own size is left alone (0 and 0), the
+        # ratio is set before any page is opened (the page reads it once, as
+        # it starts), and the page still takes its drawing size from it.
+        played = pathlib.Path(__file__).read_text(encoding="utf-8").split("\nclass Played(unittest.TestCase):\n", 1)[1]
+        setting = ('cls.dev.call("Emulation.setDeviceMetricsOverride", '
+                   '{"width": 0, "height": 0, "deviceScaleFactor": DRAWN, "mobile": False})')
+        self.assertEqual(played.count("setDeviceMetricsOverride"), 1)
+        self.assertIn(setting, played)
+        self.assertLess(played.index(setting), played.index('"Page.navigate"'))
+        self.assertLess(played.index(setting), played.index("    def open(self):"))
+        self.assertTrue(0.1 <= DRAWN <= 0.5, DRAWN)
+        self.assertIn("this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));",
+                      (PARTS / "game.js").read_text(encoding="utf-8"))
+        self.assertIn('"--window-size=1440,900"', played)
+
     def test_it_is_set_aside_and_publish_leaves_it_here(self):
         # From 2026-11-23 `publish.sh` set the page at /wizard-chess/ with
         # its parts beside it. Set aside, it copies nothing of the game into
@@ -206,7 +235,7 @@ class Played(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if untouched(*INPUTS):
+        if untouched(*INPUTS, on_a_push_too=True):
             raise unittest.SkipTest(UNCHANGED)
         cls.server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(BETA)))
         cls.server.daemon_threads = True
@@ -241,6 +270,8 @@ class Played(unittest.TestCase):
         cls.dev = Devtools(target["webSocketDebuggerUrl"])
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
+        # Width and height 0 leave the window as it is: only the ratio changes.
+        cls.dev.call("Emulation.setDeviceMetricsOverride", {"width": 0, "height": 0, "deviceScaleFactor": DRAWN, "mobile": False})
         # A page nobody is looking at is not drawn, and nothing moves on it.
         cls.dev.call("Page.startScreencast", {"format": "jpeg", "quality": 10, "everyNthFrame": 6})
 
@@ -321,6 +352,14 @@ class Played(unittest.TestCase):
         self.assertEqual(same[0], same[1])
         self.assertIn('"floor":', same[0])
         self.assertEqual(ev("(at => [at.at.x, at.at.y, at.at.z, at.yaw])(wizardChess.seat.headsetPlace())"), [0, 1.3, 5.8, 0])
+        # Drawn a third as wide and as tall as it is laid out, and laid out
+        # as it always was here: wider and taller than the page's two
+        # narrow-window rules.
+        wide, tall, drawn, ratio = ev("[innerWidth, innerHeight, wizardChess.seat.canvas.width, devicePixelRatio]")
+        self.assertGreater(wide, 860)
+        self.assertGreater(tall, 560)
+        self.assertAlmostEqual(ratio, DRAWN, places=3)
+        self.assertAlmostEqual(drawn / wide, DRAWN, delta=0.01)
         # The board is set, and the seat is White's.
         self.assertEqual(ev("[wizardChess.world.pieces.size, wizardChess.game.side, wizardChess.game.position.turn]"), [32, "w", "w"])
         # The engine wakes, and the slider is the range it gave.

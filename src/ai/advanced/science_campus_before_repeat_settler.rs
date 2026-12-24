@@ -37,20 +37,13 @@ impl AdvancedAi {
                 plan.strategy,
                 GrandStrategy::Science | GrandStrategy::Expansion
             )
-            && !plan.rush
             && plan.threatened_city.is_none()
             && g.cities.get(&cid).is_some_and(|city| {
                 city.owner == pid
                     && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
                     && !Self::early_settler_raider_near(g, city.pos)
             })
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            && !g.at_war_with_a_major(pid)
     }
 
     pub(super) fn science_campus_precedes_repeat_settler(

@@ -181,7 +181,16 @@ pub(super) fn threatens_our_walls(g: &Game, pid: usize, enemy: u32) -> bool {
     spec.is_melee_capable()
         && cities.iter().any(|cid| {
             let city = &g.cities[cid];
-            g.wdist(city.pos, unit.pos) == 1 && city.wall_hp <= 0 && city.hp <= OPEN_CITY_HP
+            let dist = g.wdist(city.pos, unit.pos);
+            if city.wall_hp <= 0 && city.hp <= OPEN_CITY_HP {
+                dist == 1 || (dist <= 2 && g.unit_max_moves(enemy) >= 3.0)
+            } else if dist == 1 && city.wall_hp > 0 {
+                let (ram, tower) =
+                    g.siege_support_effects(unit.owner, *cid, city.pos, &spec.promotion_class);
+                ram || tower
+            } else {
+                false
+            }
         })
 }
 

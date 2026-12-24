@@ -41,10 +41,20 @@ for _, verb in ipairs({ 'EXCAVATE', 'DESIGNATE_PARK', 'TOURISM_BOMB' }) do
     assert(requests == before + 1, verb .. ' must request exactly once')
     assert(lastHash == rows['UNITOPERATION_' .. verb].Hash, verb .. ' wrong operation')
     assert(argumentCount == 2, verb .. ' must omit parameter table like UnitPanel')
+    -- A shortened walk could end at a different legal dig, park or venue.
+    local planned = { kind = 'unit', subject = 92, verb = verb, x = 5, y = 6 }
+    ok, why = CivvisApplyOrder(stub(), 0, planned, 156)
+    assert(not ok and why == 'culture_work_position_changed' and requests == before + 1)
+    planned.y = nil
+    ok, why = CivvisApplyOrder(stub(), 0, planned, 156)
+    assert(not ok and why == 'culture_work_position_changed' and requests == before + 1)
+    planned.y = 5
+    ok, why = CivvisApplyOrder(stub(), 0, planned, 156)
+    assert(ok and requests == before + 2 and argumentCount == 2)
     allow = false
     ok, why = CivvisApplyOrder(stub(), 0, { kind = 'unit', subject = 92, verb = verb }, 156)
     assert(not ok and why == 'cannot_' .. verb, verb .. ' must preserve native refusal')
-    assert(requests == before + 1, verb .. ' refused action must not request')
+    assert(requests == before + 2, verb .. ' refused action must not request')
 end
 print('Culture operations: accepted and refused native requests passed')
 

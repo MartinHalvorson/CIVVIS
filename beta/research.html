@@ -3,26 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171d25">
+<meta name="theme-color" content="#10161f">
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>Win Analytics · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS win analytics: who wins, how and when. Game length and victory type, the games against Civilization VI's own AI beside the CIVVIS self-play games, and the benchmark's win rate at each level.">
 <link rel="canonical" href="https://civvis.ai/charts/win-analytics/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
      is repeated here. */
   :root {
     color-scheme: dark;
-    --bg: #171d25;
-    --panel: #1f2733;
-    --panel-raised: #242f3d;
-    --border: #2e3a4a;
-    --border-strong: #46566a;
-    --text: #e2e8ef;
-    --muted: #93a3b5;
-    --faint: #67788b;
+    --bg: #10161f;
+    --panel: #18202c;
+    --panel-raised: #202b3b;
+    --border: #283548;
+    --border-strong: #3d5068;
+    --text: #e6edf5;
+    --muted: #9aaabf;
+    --faint: #788ba2;
     --accent: #66c0f4;
     --action-bg: #274b66;
     --action-fg: #a8d8f5;
@@ -31,6 +34,11 @@
     --yt: #b3261e;
     --yt-edge: #d9534a;
     --yt-mark: #ff6257;
+    --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    --shadow-raise: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     /* Civilization VI's six victory types, one colour each, the same on
        every chart of the page and in this order (a stack runs bottom to top
@@ -48,13 +56,22 @@
   * { box-sizing: border-box; }
   html { background: var(--bg); }
   body {
-    min-width: 320px;
+    min-width: 0;
+    min-height: 100vh;
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
+      radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
+      linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
     font: 15px/1.55 var(--sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
   }
   /* 1120px, up from 1060px on 2026-11-22: the header's row of links grew
      when GitHub and YouTube were made to stand out, and at 1060px it no
@@ -63,56 +80,105 @@
   main { padding-bottom: 48px; }
 
   .site-header {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
+    gap: 14px 18px;
     flex-wrap: wrap;
-    padding-top: 26px;
+    padding-top: 20px;
     padding-bottom: 18px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(102, 192, 244, 0.14);
   }
-  .site-title { margin: 0; color: #fff; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
-  .site-title span { color: var(--accent); font-weight: 600; }
-  .site-tagline { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
+  .site-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(102, 192, 244, 0.50), rgba(215, 182, 106, 0.34) 44%, transparent 100%);
+  }
+  .site-title {
+    margin: 0;
+    color: #f4f7fb;
+    font: 700 29px/1.12 var(--display);
+    letter-spacing: 0.06em;
+    text-shadow: 0 2px 18px rgba(102, 192, 244, 0.18);
+  }
+  .site-title span {
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 0.82em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .site-tagline { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
   .site-tagline span { display: block; }
-  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }
-  .utility-nav > .utility-link { min-height: 44px; }
+  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }
+  .utility-nav > .utility-link { min-height: 40px; }
   .utility-link {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-height: 38px;
-    padding: 0 14px;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 11px;
     border: 1px solid var(--border-strong);
-    border-radius: 3px;
-    background: var(--panel);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     color: var(--text);
     font-family: inherit;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
   .utility-link svg { width: 15px; height: 15px; flex: none; }
   .utility-link:hover,
-  .utility-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; }
+  .utility-link:focus-visible {
+    background: var(--panel-raised);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    transform: translateY(-1px);
+  }
   .utility-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The project's two homes stand out from the row (operator, 2026-11-22:
      "make the GitHub, dev progress stand out a bit more"): GitHub filled in
      the site's blue, with what it holds under its name ("everything open
      source, free"), and YouTube in its red. */
   .utility-link.is-github,
-  .utility-link.is-youtube { min-height: 44px; color: #fff; font-size: 14px; font-weight: 700; }
+  .utility-link.is-youtube { min-height: 40px; color: #fff; font-size: 13.5px; font-weight: 700; }
   .utility-link.is-github svg,
-  .utility-link.is-youtube svg { width: 20px; height: 20px; }
+  .utility-link.is-youtube svg { width: 18px; height: 18px; }
   .utility-link.is-github { border-color: var(--accent); background: var(--action-bg); }
+  .utility-link.is-github {
+    border-color: color-mix(in srgb, var(--accent) 75%, var(--border-strong));
+    background-image: linear-gradient(180deg, #2e597a 0%, var(--action-bg) 100%);
+    box-shadow: 0 4px 14px rgba(39, 75, 102, 0.42), inset 0 1px 0 rgba(168, 216, 245, 0.24);
+  }
   .utility-link.is-github:hover,
-  .utility-link.is-github:focus-visible { background: var(--action-hover); border-color: #fff; }
-  .utility-link.is-github span { display: grid; line-height: 1.25; }
-  .utility-link.is-github small { color: var(--action-fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .utility-link.is-github:focus-visible {
+    background: linear-gradient(180deg, #37688d 0%, var(--action-hover) 100%);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(39, 75, 102, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
+  .utility-link.is-github span { display: grid; line-height: 1.2; }
+  .utility-link.is-github small { color: var(--action-fg); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
   .utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }
+  .utility-link.is-youtube {
+    background-image: linear-gradient(180deg, #c62f26 0%, var(--yt) 100%);
+    box-shadow: 0 4px 14px rgba(179, 38, 30, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
   .utility-link.is-youtube:hover,
-  .utility-link.is-youtube:focus-visible { background: #c9342b; border-color: #fff; }
+  .utility-link.is-youtube:focus-visible {
+    background: linear-gradient(180deg, #d73a30 0%, #bf2a21 100%);
+    border-color: #ff8a82;
+    box-shadow: 0 6px 18px rgba(179, 38, 30, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
   /* With YouTube, the channel's top playlists, one to a line (operator,
      2026-11-22: "list top playlists under youtube. maybe in a vertical
      list"). Since 2026-12-04 the list stands at the button's right, joined
@@ -123,23 +189,36 @@
      same height. */
   .utility-group { display: flex; align-items: stretch; }
   .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
-  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
-  .utility-list {
-    display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 2px;
-    color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; text-decoration: none; white-space: nowrap;
+  .utility-group > .utility-link.is-youtube { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  .utility-group > .utility-link.is-youtube:hover,
+  .utility-group > .utility-link.is-youtube:focus-visible { transform: none; }
+  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
+  .utility-lists {
+    padding: 0 8px 0 5px;
+    border-color: color-mix(in srgb, var(--yt-edge) 75%, var(--border-strong));
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background-image: linear-gradient(180deg, #1b2431 0%, #151c27 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
-  .utility-list svg { width: 14px; height: 14px; flex: none; color: var(--yt-mark); }
+  .utility-list {
+    display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 2px;
+    color: var(--text); font-size: 11.5px; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap;
+  }
+  .utility-list svg { width: 13px; height: 13px; flex: none; color: var(--yt-mark); }
   .utility-list:hover,
   .utility-list:focus-visible { color: #fff; text-decoration: underline; }
   .utility-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* Where the row no longer fits beside itself it is a grid as wide as the
-     page, so no link is left alone at the end of a ragged line: GitHub and
-     YouTube side by side over Suggest Feature, and on a phone one under
-     another. */
-  @media (max-width: 819px) {
+  /* When the utility buttons no longer fit beside the title, move them
+     flush-left on one clean row before switching to a 2-over-1 grid on
+     narrow tablets and one column on phones. */
+  @media (max-width: 979px) {
+    .utility-nav { flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }
+  }
+  @media (max-width: 759px) {
     .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }
     .utility-nav > .utility-link { justify-content: center; }
-    .utility-nav > #report-open { grid-column: 1 / -1; }
+    .utility-nav > #report-open,
+    .utility-nav > .utility-link:last-child { grid-column: 1 / -1; }
     .utility-group > .utility-link.is-youtube { flex: 1 0 auto; justify-content: center; }
   }
   @media (max-width: 559px) {
@@ -156,26 +235,27 @@
   .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .site-lockup { min-width: 0; }
   .site-link {
-    display: block;
-    /* 8px a side, not 12, and 5px between, not 6: with CIVVIS in three of
-       the names (2026-11-26) the row is one line again on a desktop screen. */
-    padding: 3px 8px 4px;
-    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    padding: 4.5px 7px;
+    border-radius: 5px;
     background: var(--action-bg);
     color: var(--action-fg);
-    font-size: 11.5px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 1px 2px rgba(0, 0, 0, 0.24);
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    line-height: 1.4;
+    letter-spacing: 0.06em;
+    line-height: 1.35;
     white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
     text-transform: uppercase;
   }
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -254,35 +334,6 @@
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
   }
-  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
-     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
-     battles") wears a war correspondent's colours: a field jacket's olive
-     drab running into a signal flare's red, ringed in brass, the name in a
-     dispatch's parchment (the colours are this lane's choice). */
-  .site-link[href$="/three-fronts"] {
-    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
-    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
-  }
-  .site-link[href$="/three-fronts"]:hover,
-  .site-link[href$="/three-fronts"]:focus-visible {
-    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
-    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
-  }
-  /* CIVVIS: At World's End (operator, 2026-12-03: "add a minigame - CIVVIS:
-     At World's End that plays a 4P game on a Mobius strip. small continents
-     / islands type map where players sail around") wears a sea chart's
-     colours: deep water running into the shallows' teal, ringed in the
-     brass of a compass, the name in sea foam (the colours are this lane's
-     choice). */
-  .site-link[href$="/at-worlds-end"] {
-    background: linear-gradient(135deg, #0c2740 35%, #1c7f86); color: #eefaf4;
-    box-shadow: inset 0 0 0 1px #d8c27a, 0 0 6px rgba(90, 210, 220, 0.45);
-  }
-  .site-link[href$="/at-worlds-end"]:hover,
-  .site-link[href$="/at-worlds-end"]:focus-visible {
-    background: linear-gradient(135deg, #123452 35%, #25a0a6); color: #fff;
-    box-shadow: inset 0 0 0 1px #efe0a4, 0 0 10px rgba(120, 230, 235, 0.75);
-  }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
      2026-11-23: "highlight dr strange civ 6 button in dr strange colors"):
@@ -305,8 +356,11 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     eight pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page: Civ Analytics since 2026-12-10, when
+     nine pages under it (Tournaments, a name of the list's own until
+     2026-12-20, is the third of them: "lets move tournaments under
+     charts/"), and the reader picks one. Charts/ itself still
+     opens the folder's first page: General since 2026-12-20, when the list
+     took the order asked that day, and Civ Analytics from 2026-12-10, when
      Civ AI Interpretability went under ELO Rankings (operator: "lets move
      civ ai interpreability under elo rankings in the list"), and Civ AI
      Interpretability before that, since 2026-12-04, when the one chart on AI Insights, the page
@@ -316,13 +370,14 @@
      a touch screen the first tap opens the list (the script after the
      row). A strip as tall as the gap over the list keeps it open on the
      pointer's way down to it. */
-  .site-folder { position: relative; }
-  .site-folder > .site-link::after { content: "\25BE"; margin-left: 6px; letter-spacing: 0; }
+  .site-folder { position: relative; display: flex; }
+  .site-folder > .site-link::after { content: "\25BE"; margin-left: 4px; letter-spacing: 0; }
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
-    display: none; gap: 4px; width: max-content; min-width: 100%; padding: 6px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    border: 1px solid var(--border-strong); border-radius: 8px;
+    background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   .site-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 7px; }
   .site-folder:hover > .site-menu,
@@ -346,14 +401,22 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
-  .intro { max-width: 860px; margin: 18px 0 22px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
 
   .res-empty { margin: 0; color: var(--faint); font-size: 13px; }
   .res-record { display: grid; gap: 16px; min-width: 0; }
   .res-record[hidden], .res-empty[hidden], .res-kind[hidden], .res-block[hidden] { display: none; }
-  .res-section { min-width: 0; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
+  .res-section { min-width: 0; padding: 14px 16px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rank-note a { color: var(--accent); }
   /* What a chart counts, closed until it is pressed (operator, 2026-11-24:
@@ -367,16 +430,17 @@
   /* The controls: which games of a kind are counted, in that kind's head,
      and how many turns a column or a point of a line covers, over the first
      chart. */
-  .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; min-width: 0; }
   .res-control > span { color: var(--faint); font-size: 12px; }
-  .res-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 3px; overflow: hidden; }
+  .res-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
   .res-seg button {
     min-height: 28px; padding: 0 10px; border: 0; border-left: 1px solid var(--border-strong); white-space: nowrap;
-    background: var(--panel); color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    background: transparent; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
   }
   .res-seg button:first-child, .res-seg button[hidden] + button { border-left: 0; }
   .res-seg button:hover { background: var(--panel-raised); color: #fff; }
-  .res-seg button[aria-pressed="true"] { background: var(--action-bg); color: #fff; }
+  .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   /* Self-play's control has five choices. On a phone each loses its "Last"
      and some of its padding, which fits them down to 360px; narrower than
      that the control scrolls in its own width and the page stays put. */
@@ -385,6 +449,7 @@
     #res-window-self_play .res-wide { display: none; }
     #res-window-self_play button { padding: 0 8px; }
   }
+  @media (max-width: 359px) { #res-window-self_play button, #res-window-ai button { padding: 0 4px; font-size: 11.5px; } }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* The level of Civilization VI's AI: a slider over the games against
      it, Lv 4 Prince to Lv 8 Deity (operator, 2026-11-22: "civvis vs lv 8
@@ -410,10 +475,11 @@
   #res-level::-webkit-slider-thumb {
     -webkit-appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -7px;
     border: 2px solid #fff; border-radius: 50%; background: var(--action-bg);
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55); transition: background-color 120ms ease, transform 120ms ease;
   }
-  #res-level::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid #fff; border-radius: 50%; background: var(--action-bg); }
-  #res-level:hover::-webkit-slider-thumb { background: var(--action-hover); }
-  #res-level:hover::-moz-range-thumb { background: var(--action-hover); }
+  #res-level::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border: 2px solid #fff; border-radius: 50%; background: var(--action-bg); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55); transition: background-color 120ms ease, transform 120ms ease; }
+  #res-level:hover::-webkit-slider-thumb { background: var(--action-hover); transform: scale(1.08); }
+  #res-level:hover::-moz-range-thumb { background: var(--action-hover); transform: scale(1.08); }
   #res-level:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .res-level-stops { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .res-level-stops span { display: grid; justify-items: center; color: var(--muted); font-size: 11.5px; line-height: 1.25; cursor: pointer; white-space: nowrap; }
@@ -431,11 +497,35 @@
   .res-counted { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .res-counted b { color: #fff; font-weight: 700; }
 
-  /* The legend: a swatch per victory type, in the order of the stack. */
-  .res-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
-  .res-legend li { display: inline-flex; align-items: center; gap: 6px; }
+  /* The legend: a swatch per victory type, in the order of the stack.
+     Clicking a victory isolates it across all four column charts; clicking
+     again restores all victories. */
+  .res-legend { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 10px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
+  .res-legend li { display: inline-flex; align-items: center; }
+  .res-legend button {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px; border: 1px solid transparent; border-radius: 4px;
+    background: transparent; color: var(--text); font: 500 12.5px/1.3 var(--sans); cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  }
+  .res-legend button:hover { background: var(--panel-raised); color: #fff; }
+  .res-legend button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .res-legend button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .res-legend.is-filtered button[aria-pressed="false"] { opacity: 0.42; }
+  .res-legend small { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  /* What a side's charts come to, in a line, and under a chart against the
+     AI the key to its own colours: each victory's share of its games. The
+     one legend is a screen above them. */
+  .res-say { margin: 2px 0 6px; color: var(--text); font-size: 13.5px; line-height: 1.45; }
+  #res-say-tourney { margin: 0 3px 10px; }
+  .res-say[hidden], .res-mix[hidden] { display: none; }
+  .res-say b { color: #fff; font-weight: 700; }
+  .res-mix { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
+  .res-mix li { display: inline-flex; align-items: center; gap: 6px; }
+  .res-mix b { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
   .res-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
   .res-linekey { width: 16px; height: 2px; border-radius: 1px; flex: none; }
+  .res-median { stroke: rgba(255, 255, 255, 0.72); stroke-width: 1.25; stroke-dasharray: 3 3; pointer-events: none; }
+  .res-median-tag { fill: #fff; font: 600 10.5px var(--sans); font-variant-numeric: tabular-nums; pointer-events: none; }
 
   /* A chart: its title, the counts it is drawn from, and the plot. The plot
      is drawn by the script below at the width it is given. */
@@ -448,10 +538,14 @@
   .res-kind-title .res-big-count { display: inline-block; margin-right: 2px; padding: 1px 9px; border-radius: 5px; background: var(--action-bg); color: #fff; font-size: 20px; font-weight: 800; line-height: 1.3; vertical-align: -2px; }
   .res-plot { position: relative; min-height: 40px; margin-top: 6px; }
   .res-plot svg { display: block; overflow: visible; }
+  /* How the games end by the victories allowed: a small chart a set. */
+  .res-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 4px 22px; }
+  .res-rules h4 { margin: 8px 0 0; color: var(--text); font-size: 13px; font-weight: 600; }
   .res-plot .is-none { margin: 10px 0; color: var(--faint); font-size: 12.5px; }
   .res-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
   .res-base { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
   .res-tick { fill: var(--muted); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+  .res-since { stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 3; shape-rendering: crispEdges; }
   .res-axis-title { fill: var(--faint); font: 11px var(--sans); }
   .res-hover { fill: rgba(255, 255, 255, 0.06); }
 
@@ -471,15 +565,21 @@
      in a line, and holds which of its games are counted: each kind has a
      window of its own, because the two are played at very different rates. */
   .res-block { display: grid; gap: 8px; min-width: 0; }
-  .res-side-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 0 2px 6px; border-bottom: 2px solid var(--border-strong); }
+  .res-side-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 0 2px 9px; border-bottom: 1px solid var(--border-strong); }
   .res-side-head .res-level { flex: 1 0 100%; margin-bottom: 4px; }
   .res-side-name { min-width: 0; }
-  .res-side-title { margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
+  .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
      types' colours, and how many turns a column covers. */
   .res-key { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 10px; }
   .res-key .res-legend { margin: 0; }
+  .res-allowed { margin-bottom: 10px; }
+  .res-allowed[hidden] { display: none; }
+  .res-allowed small { margin-left: 3px; color: var(--muted); font-weight: 400; }
+  .res-allowed [aria-pressed="true"] small { color: inherit; }
+  /* Four long names: two to a line where they do not fit on one. */
+  @media (max-width: 860px) { .res-allowed:not([hidden]), .res-allowed .res-seg { display: grid; } .res-allowed .res-seg { grid-template-columns: 1fr 1fr; } .res-allowed .res-seg button { height: auto; min-height: 30px; padding: 5px 8px; line-height: 1.25; white-space: normal; } .res-allowed .res-seg button:nth-child(odd) { border-left: 0; } .res-allowed .res-seg button:nth-child(n + 3) { border-top: 1px solid var(--border-strong); } }
   .res-block .rank-note { margin-top: 12px; }
 
   /* A table of figures: the benchmark's three, whose own rules follow. */
@@ -529,6 +629,8 @@
      sample size less than 5 from results"). */
   .res-rates { border-collapse: separate; border-spacing: 3px; }
   .res-rates th { padding-right: 8px; vertical-align: bottom; }
+  /* The second row of heads begins with a column of figures, not the levels. */
+  .res-rates tr + tr > th:first-child { text-align: right; }
   .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
   .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
   .res-rates td:first-child { padding-left: 0; }
@@ -540,7 +642,9 @@
   /* On a phone a cell is two lines, the rate over its games, a heading
      loses its "Last" and a level its name, so the four windows are on
      screen without the table scrolling in its card, down to 320px. */
-  @media (max-width: 479px) {
+  /* On a phone, and in a small window that still has two to a row, where
+     the last column stood 7 to 58 px out. */
+  @media (max-width: 519px), (min-width: 860px) and (max-width: 1079px) {
     .res-rates { border-spacing: 2px; }
     .res-rates th { padding-right: 5px; }
     .res-rates td { padding: 6px 5px; font-size: 13.5px; line-height: 1.25; }
@@ -550,10 +654,10 @@
 
   /* One tooltip for every chart: the value first, then what it is. */
   .res-tip {
-    position: absolute; z-index: 10; min-width: 180px; max-width: 280px; padding: 7px 9px 6px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: #121820;
+    position: absolute; z-index: 10; min-width: 180px; max-width: 280px; padding: 8px 11px 7px;
+    border: 1px solid var(--border-strong); border-radius: 8px; background: #0e141d;
     color: var(--text); font-size: 12px; line-height: 1.45; pointer-events: none;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); font-variant-numeric: tabular-nums;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06); font-variant-numeric: tabular-nums;
   }
   .res-tip[hidden] { display: none; }
   .res-tip p { margin: 0 0 3px; color: var(--muted); font-weight: 600; }
@@ -569,7 +673,7 @@
          row across the top of the page (operator, 2026-11-24: "try putting
          the vertical menu from home... civ across the top instad"), where
          until then they stood in a column to the left of the title. Charts/
-         is a folder and drops down like one to its eight pages ("charts/ can
+         is a folder and drops down like one to its nine pages ("charts/ can
          drop down folder style and the user can pick the right chart"). The
          page on screen is ringed in white: this is Win Analytics, under
          Charts/, so Charts/ is ringed too and so is this page in its list.
@@ -578,32 +682,30 @@
          test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
-      <a class="site-link" href="../../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
-      <div class="site-folder">
-        <a class="site-link" href="../civ-analytics/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
-        <div class="site-menu">
-          <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
-          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>
-          <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
-          <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
-          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
-          <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: the testing games inside Civilization VI and the CIVVIS self-play games.">General</a>
-        </div>
-      </div>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <div class="site-folder">
+        <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <div class="site-menu">
+          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>
+          <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
+          <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
+          <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
+          <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
+          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
+        </div>
+      </div>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
-          <a class="site-link sub-link" href="../../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
-          <a class="site-link sub-link" href="../../at-worlds-end" title="Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.">CIVVIS: At World's End</a>
         </div>
       </div>
     </nav>
@@ -683,6 +785,7 @@
     <p class="intro">
       Who wins, how and when: CIVVIS against <cite>Civilization VI</cite>&#8217;s own AI, and against itself.
     </p>
+    <span id="intro-read" hidden></span>
 
     <!-- The figures. `beta/publish.sh` fills the slot below, the
          `research-data` slot (`beta/research_page.py`), with the games'
@@ -751,6 +854,11 @@
             <p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>
           </div>
         </header>
+        <!-- What the cells say of the two kinds of game most are of: the
+             levels CIVVIS beats, and how it stands at the top one. The operator
+             allowed the one line here on 2026-12-24 ("sure"), where nothing
+             had stood since the par's note went. -->
+        <p class="res-say" id="res-say-tourney" hidden></p>
         <!-- Each table's title names the games it counts (operator
              2026-11-26: "drop the expected win rate thing warning message
              and just add to the title: 6P Continents Online for the first.
@@ -764,7 +872,7 @@
              third, from 2026-11-27, is named the same way. -->
         <div class="res-bench-pair">
           <div class="res-section" id="res-bench-on">
-            <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7, T11) <small id="res-rates-count-on"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online <small id="res-rates-count-on"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
                 <thead>
@@ -776,7 +884,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-off">
-            <h3 class="res-bench-title" id="res-title-rates-off">6P Continents Online, Diplo Off (T7, T11) <small id="res-rates-count-off"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-off">6P Continents Online, Diplo Off <small id="res-rates-count-off"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
                 <thead>
@@ -788,7 +896,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-religion_off">
-            <h3 class="res-bench-title" id="res-title-rates-religion_off">6P Continents Online, Diplo Off, Religion Off (T7, T11) <small id="res-rates-count-religion_off"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-religion_off">6P Continents Online, Diplo Off, Religion Off <small id="res-rates-count-religion_off"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
                 <thead>
@@ -800,7 +908,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-duel">
-            <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9, T11) <small id="res-rates-count-duel"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score <small id="res-rates-count-duel"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
                 <thead>
@@ -815,10 +923,9 @@
         <details class="fine">
         <summary>How it is counted</summary>
         <p class="rank-note">
-          Finished benchmark games from the <a href="../../tournaments/">Tournaments</a> page, by the level Civilization VI&#8217;s own AI played at.
-          T7 separates Diplomatic allowed, Diplomatic off, and the Lv 8 Deity games with both Diplomatic and Religious victories off.
-          T9 counts only Online Pangaea duels whose board reports Domination and Score as the only victories.
-          T11 plays all four kinds at Lv 8, 7 and 6, and each of its games counts in the table of its own kind.
+          Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page and subsequent single-seat series, by the level Civilization VI&#8217;s own AI played at (games against AI mods and multi-CIVVIS tables are excluded).
+          Each six-player Continents Online game stands in the table of its own Diplomatic and Religious victory switches across Lv 8 down to Lv 4.
+          2P Pangaea counts only Online Pangaea duels whose board reports Domination and Score as the only victories.
           A cell is CIVVIS&#8217;s win rate and, in brackets, the games it is a share of.
           White marks par: 16.7% for a six-player game and 50% for a duel, deepening to dark green at 100% and to red at 0%.
           A cell of fewer than 5 games is left out: a grey tile with no rate, only its games in brackets.
@@ -850,11 +957,23 @@
                 <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
                 <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
                 <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-                <button type="button" data-window="all" aria-pressed="false">Every game</button>
+                <button type="button" data-window="all" aria-pressed="false">All</button>
               </div>
             </div>
           </header>
           <div class="res-section">
+            <!-- The three sets of victories self-play deals in turn, added
+                 together or one alone (`research_page.allowed_windows`). It
+                 is offered once each set holds enough games to draw. -->
+            <div class="res-control res-allowed" id="res-allowed-control" role="group" aria-label="Victories the self-play games allowed" hidden>
+              <span>Victories allowed</span>
+              <div class="res-seg" id="res-allowed-self_play">
+                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+              </div>
+            </div>
             <div class="res-key">
               <ul class="res-legend" id="res-legend" aria-label="Victory types"></ul>
               <div class="res-control" role="group" aria-label="Turns per column">
@@ -866,8 +985,14 @@
               </div>
             </div>
             <div class="res-kind" id="res-kind-self_play">
-              <h3 class="res-kind-title"><span data-title>Every victory</span> <small data-count></small></h3>
+              <h3 class="res-kind-title"><span data-title>When they end</span> <small data-count></small></h3>
+              <p class="res-say" id="res-say-self_play" hidden></p>
               <div class="res-plot" data-plot></div>
+            </div>
+            <div class="res-kind" id="res-rules-kind" hidden>
+              <h3 class="res-kind-title">How they end, by the victories allowed <small id="res-rules-count"></small></h3>
+              <p class="res-say" id="res-say-rules"></p>
+              <div class="res-rules" id="res-rules"></div>
             </div>
           </div>
         </section>
@@ -911,27 +1036,44 @@
             </div>
           </header>
           <div class="res-section">
+            <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
+              <span>Victories allowed</span>
+              <div class="res-seg" id="res-allowed-ai">
+                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+              </div>
+            </div>
+            <p class="res-say" id="res-say-ai" hidden></p>
             <div class="res-kind" id="res-kind-ai">
               <h3 class="res-kind-title"><span data-title>Turn Length and Victory Type Histogram of All Games</span> <small data-count></small></h3>
+              <ul class="res-mix" data-mix hidden></ul>
               <div class="res-plot" data-plot></div>
             </div>
             <div class="res-kind" id="res-kind-ai-rival">
               <h3 class="res-kind-title"><span data-title>Deity AI wins</span> <small data-count></small></h3>
+              <ul class="res-mix" data-mix hidden></ul>
               <div class="res-plot" data-plot></div>
             </div>
             <div class="res-kind" id="res-kind-ai-civvis">
               <h3 class="res-kind-title"><span data-title>CIVVIS wins against Deity AI</span> <small data-count></small></h3>
+              <ul class="res-mix" data-mix hidden></ul>
               <div class="res-plot" data-plot></div>
             </div>
             <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Every game that ended in a victory, by the turn it ended on and the victory that ended it.
+              Games that ended in a victory, by the turn they ended on and the victory that ended them.
+              Self-play&#8217;s turns are a sample: one timed hour of games in about every six since Dec 9, and whole tournament batches up to Nov 24.
+              Its endings by the victories allowed count the batches in full.
               Both kinds of game are six players on a Continents map at Online speed, 250 turns.
               A column is the share of the games counted that ended in its span of turns.
               The games against Civilization VI&#8217;s own AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
+              The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
+              The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
           </div>
@@ -974,15 +1116,21 @@
       { id: "ai", kind: "ai", side: "all", label: "CIVVIS vs {level} AI: all games", head: "Turn Length and Victory Type Histogram of All Games", short: "CIVVIS vs {level} AI", total: "All victories" },
       { id: "ai-rival", kind: "ai", side: "rival", label: "CIVVIS vs {level} AI: {rung} AI wins", head: "{rung} AI wins", short: "{rung} AI wins", total: "All {rung} AI wins", none: "The {rung} AI won none of these games." },
       { id: "ai-civvis", kind: "ai", side: "civvis", label: "CIVVIS vs {level} AI: CIVVIS wins", head: "CIVVIS wins against {rung} AI", short: "CIVVIS wins", total: "All CIVVIS wins", none: "CIVVIS won none of these games." },
-      { id: "self_play", kind: "self_play", side: "all", label: "CIVVIS self-play", head: "Every victory", short: "CIVVIS self-play", total: "All victories" },
+      { id: "self_play", kind: "self_play", side: "all", label: "CIVVIS self-play", head: "When they end", short: "CIVVIS self-play", total: "All victories" },
     ];
+    // The scale a chart's columns are drawn on: its kind's, shared with the
+    // other charts of the kind, but for CIVVIS's wins, which have their own
+    // (`draw`).
+    const scaleOf = (chart) => (chart.id === "ai-civvis" ? chart.id : chart.kind);
     // Which games of each kind are counted. Self-play opens on its last
     // week, thousands of games; the games against the AI on their last 30
     // days (operator 2026-11-22: "default civvis vs ai stuff to last 30
     // days"), which a level with a few games a week needs to say anything.
     // The benchmark's two tables have no window to choose: each lists its
     // four side by side.
-    const state = { windows: { self_play: "7", ai: "30" }, span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    let aiAllowed = "any";
+    let onlyVictory = null;
     // A sentence for the level chosen: `{level}` is "Lv 4 Prince" and
     // `{rung}` is "Prince".
     const worded = (text) => String(text).replaceAll("{level}", "Lv " + state.level + " " + RUNGS[state.level]).replaceAll("{rung}", RUNGS[state.level]);
@@ -1000,12 +1148,19 @@
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A share as the charts print it: whole percents from 10%, a decimal
     // under, "0%" for none, and "<0.1%" for a share that is not nothing but
     // rounds to it.
     const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
     const pct1 = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(1) + "%");
+    // 95% Wilson score interval for a win share w / n (z = 1.96).
+    const wilson = (w, n) => {
+      if (!(n > 0)) return null;
+      const z = 1.96, z2 = z * z, p = w / n, d = 1 + z2 / n;
+      const c = (p + z2 / (2 * n)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * n)) / n)) / d;
+      return [Math.max(0, c - r), Math.min(1, c + r)];
+    };
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
     // "Nov 18–21", or "Oct 25–Nov 21" across a month. A window counted in
@@ -1018,8 +1173,20 @@
       return from.split(" ")[0] === to.split(" ")[0] ? from + "–" + to.split(" ")[1] : from + "–" + to;
     };
 
+    // A level's windows count back from its own newest game, so the last 7
+    // days of one not played of late are an older week: Lv 4's were December 8
+    // to 13 on the 23rd. Its dates then say so.
+    const newestDay = Math.max(...[data.self_play, ...Object.values(data.levels || {})].flatMap((k) => Object.values((k && k.windows) || {}))
+      .map((w) => (w && w.to ? Date.parse(w.to) : 0)));
+    const noneSince = (w) => (newestDay - Date.parse(w.to) >= 2 * 864e5 ? ", none since" : "");
+
+    // Self-play's windows of one set of victories allowed: `{none: {"7": …}}`.
+    const SETS = (data.self_play && data.self_play.allowed) || {};
+    const aiSets = () => ((LEVELS[state.level] && LEVELS[state.level].allowed) || {});
     const win = (kind) => {
       const games = kind === "ai" ? LEVELS[state.level] : data[kind];
+      if (kind === "self_play" && SETS[state.allowed]) return SETS[state.allowed][state.windows[kind]] || null;
+      if (kind === "ai" && aiSets()[aiAllowed]) return aiSets()[aiAllowed][state.windows[kind]] || null;
       return games && games.windows ? games.windows[state.windows[kind]] : null;
     };
     // A victory's counts grouped into spans of the chosen width: span i is
@@ -1074,11 +1241,20 @@
     const hideTip = () => { tip.hidden = true; };
 
     // The frame every chart shares: gridlines and share ticks on the left,
-    // turns along the foot with the game's 250 turns marked every 25.
-    // The axis tops out at its highest tick, so every tick is inside the plot.
+    // turns along the foot marked every 25, from `turnFrom` to the game's
+    // 250. The axis tops out at its highest tick, so every tick is inside
+    // the plot.
+    //
+    // `turnFrom` (2026-12-22) is the fifty turns the earliest game of any
+    // chart ended in (`draw`). No game ends in the first hundred turns, so
+    // an axis from 0 kept two fifths of every plot empty and a column of 5
+    // turns 14 px wide. Every chart shares it, so a turn stands at the same
+    // place in all four, and it is read off every victory, so isolating one
+    // in the legend does not move the axis.
+    let turnFrom = 0;
     const frame = (root, width, height, m, ymax, ylabel) => {
       const marks = ticks(ymax), top = marks[marks.length - 1];
-      const x = (turn) => m.l + (turn / TURNS) * (width - m.l - m.r);
+      const x = (turn) => m.l + ((turn - turnFrom) / (TURNS - turnFrom)) * (width - m.l - m.r);
       const y = (v) => height - m.b - (top > 0 ? v / top : 0) * (height - m.t - m.b);
       const grid = svg("g", { class: "res-grid" });
       for (const t of marks) {
@@ -1089,8 +1265,8 @@
       }
       root.append(grid);
       const every = width - m.l - m.r < 360 ? 50 : 25;
-      for (let t = 0; t <= TURNS; t += every) {
-        const label = svg("text", { class: "res-tick", x: x(t), y: height - m.b + 15, "text-anchor": t === 0 ? "start" : t === TURNS ? "end" : "middle" });
+      for (let t = turnFrom; t <= TURNS; t += every) {
+        const label = svg("text", { class: "res-tick", x: x(t), y: height - m.b + 15, "text-anchor": t === turnFrom ? "start" : t === TURNS ? "end" : "middle" });
         label.textContent = String(t);
         root.append(label);
       }
@@ -1099,14 +1275,57 @@
     };
 
     // ---- When each victory lands: a stacked column per span, per kind.
+    // Clicking a victory in the legend isolates it across all four charts.
     const legend = document.getElementById("res-legend");
+    const legendButtons = {};
     for (const v of VICTORIES) {
       const item = el("li");
+      const btn = el("button", "");
+      btn.type = "button";
+      btn.dataset.victory = v;
+      btn.setAttribute("aria-pressed", "false");
+      btn.title = "Show only " + NAMES[v] + " victories (click again for all)";
       const swatch = el("span", "res-swatch");
       swatch.style.background = colour(v);
-      item.append(swatch, NAMES[v]);
+      btn.append(swatch, NAMES[v], el("small"));
+      btn.addEventListener("click", () => {
+        onlyVictory = onlyVictory === v ? null : v;
+        legend.classList.toggle("is-filtered", !!onlyVictory);
+        for (const [key, b] of Object.entries(legendButtons)) b.setAttribute("aria-pressed", String(onlyVictory === key));
+        hideTip();
+        draw();
+      });
+      legendButtons[v] = btn;
+      item.append(btn);
       legend.append(item);
     }
+    const activeVictories = () => (onlyVictory ? [onlyVictory] : VICTORIES);
+    // The games a side won by the active victories, on each turn.
+    const turnCounts = (w, side, active) => {
+      const counts = new Array(TURNS).fill(0);
+      for (const v of active) sided(w.victories[v], side).slice(0, TURNS).forEach((n, i) => { counts[i] += Number(n) || 0; });
+      return counts;
+    };
+    // Whether two sides' turns differ beyond luck: the rank-sum test at 95%,
+    // ties counted half.
+    const turnsApart = (a, b) => {
+      let na = 0, nb = 0, above = 0, tied = 0;
+      a.forEach((n, i) => { above += n * (nb + b[i] / 2); na += n; nb += b[i]; tied += (n + b[i]) ** 3 - (n + b[i]); });
+      const n = na + nb;
+      return Math.abs(above - na * nb / 2) >= 1.96 * Math.sqrt(na * nb / 12 * (n + 1 - tied / (n * (n - 1)))) && na * nb > 0;
+    };
+    // Exact median turn across the active victories of a chart (lower middle).
+    const medianTurn = (w, side, active) => {
+      const counts = turnCounts(w, side, active), total = counts.reduce((sum, n) => sum + n, 0);
+      if (!total) return null;
+      const target = Math.floor((total - 1) / 2);
+      let seen = 0;
+      for (let i = 0; i < TURNS; i++) {
+        seen += counts[i];
+        if (seen > target) return i + 1;
+      }
+      return null;
+    };
     // A chart's games: per victory the count in each span, and the spans'
     // totals. `games` is the chart's own count (one side's wins, or every
     // victory); a column's height is always a share of `w.games`, every game
@@ -1115,82 +1334,334 @@
     const stacks = (chart) => {
       const w = win(chart.kind);
       if (!w || !w.games) return null;
+      const active = activeVictories();
       const bins = {};
-      for (const v of VICTORIES) bins[v] = binned(sided(w.victories[v], chart.side), state.span);
-      const totals = bins[VICTORIES[0]].map((_, i) => VICTORIES.reduce((s, v) => s + bins[v][i], 0));
-      const games = chart.side === "all" ? w.games : totals.reduce((s, n) => s + n, 0);
-      return { w, bins, totals, games };
+      for (const v of active) bins[v] = binned(sided(w.victories[v], chart.side), state.span);
+      const totals = bins[active[0]].map((_, i) => active.reduce((s, v) => s + bins[v][i], 0));
+      const games = !onlyVictory && chart.side === "all" ? w.games : totals.reduce((s, n) => s + n, 0);
+      const med = medianTurn(w, chart.side, active);
+      return { w, active, bins, totals, games, med };
+    };
+    // ---- What the charts come to, in words (2026-12-22): how each side
+    // wins, and what the tall columns are. Each is worked out from the
+    // games on the page, so it follows the level and the window chosen, and
+    // a side with fewer than `LEAST` wins is said to have too few.
+    const LEAST = 10;
+    const plus = (counts) => counts.reduce((sum, n) => sum + (Number(n) || 0), 0);
+    const wins = (w, side) => {
+      const by = VICTORIES.map((v) => ({ v, n: plus(sided(w.victories[v], side)) })).filter((r) => r.n > 0);
+      return { by, n: by.reduce((sum, r) => sum + r.n, 0) };
+    };
+    // The victories that make up three quarters of a side's wins, at most three.
+    const ways = (side) => {
+      const named = [];
+      let held = 0;
+      for (const r of side.by.slice().sort((a, b) => b.n - a.n)) {
+        if (held >= 0.75 * side.n || named.length === 3) break;
+        named.push(r);
+        held += r.n;
+      }
+      return named;
+    };
+    const listed = (words) => (words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1]);
+    const sayAi = () => {
+      const node = document.getElementById("res-say-ai"), w = win("ai");
+      node.replaceChildren();
+      const rival = w && w.games ? wins(w, "rival") : { n: 0 }, own = w && w.games ? wins(w, "civvis") : { n: 0 };
+      node.hidden = Math.max(rival.n, own.n) < LEAST;
+      if (node.hidden) return;
+      const by = (side) => listed(ways(side).map((r) => NAMES[r.v] + " (" + pct(r.n / side.n) + ")"));
+      const few = (who, n) => " " + who + (n ? " won only " + fmt(n) + (n === 1 ? " game" : " games") + ": too few to say how." : " won none.");
+      const ai = worded("The {rung} AI");
+      const said = [];
+      if (rival.n >= LEAST) said.push(ai + " wins by " + by(rival) + ".");
+      if (own.n >= LEAST) {
+        const apart = rival.n >= LEAST && turnsApart(turnCounts(w, "rival", VICTORIES), turnCounts(w, "civvis", VICTORIES));
+        const sooner = apart ? medianTurn(w, "rival", VICTORIES) - medianTurn(w, "civvis", VICTORIES) : 0;
+        said.push("CIVVIS wins by " + by(own) + (Math.abs(sooner) >= 3 ? ", typically " + Math.abs(sooner) + " turns " + (sooner > 0 ? "sooner" : "later") : "") + ".");
+      }
+      node.append(el("b", "", said.join(" ")));
+      if (rival.n < LEAST) node.append(few(ai, rival.n));
+      if (own.n < LEAST) node.append(few("CIVVIS", own.n));
+      // Where CIVVIS's wins are Diplomatic and Religious, the table over
+      // the graphs that plays with both off says what is left of them.
+      if (own.n >= LEAST && ways(own).map((r) => r.v).sort().join() === "diplomatic,religious") {
+        const table = (data.tournament_rates && data.tournament_rates.tables && data.tournament_rates.tables.religion_off) || {};
+        const row = (table.levels || []).find((r) => String(r.level) === state.level);
+        const cell = row && (row.windows || []).find((c) => String(c.days == null ? "all" : c.days) === state.windows.ai);
+        if (cell && cell.games >= 2 * LEAST) node.append(" With both switched off, it won " + fmt(cell.wins) + " of " + fmt(cell.games) + " games.");
+      }
+    };
+    // A Diplomatic victory is decided by a World Congress vote, and at
+    // Online speed one comes every 20 turns (docs/FIDELITY.md), so its
+    // columns stand far over their neighbours. Said when the three tallest
+    // turns are votes apart and hold half of them.
+    const saySelf = () => {
+      const node = document.getElementById("res-say-self_play"), w = win("self_play");
+      const turns = w ? sided(w.victories.diplomatic, "all").map((n) => Number(n) || 0) : [], n = plus(turns);
+      const peaks = turns.map((_, i) => i).sort((a, b) => turns[b] - turns[a]).slice(0, 3).sort((a, b) => a - b);
+      const held = plus(peaks.map((i) => turns[i]));
+      node.replaceChildren();
+      node.hidden = (onlyVictory && onlyVictory !== "diplomatic") || n < 100 || held < n / 2 || new Set(peaks.map((i) => i % 20)).size > 1;
+      if (node.hidden) return;
+      node.append(el("b", "", "The green spikes are World Congress votes."),
+        " " + pct(held / n) + " of Diplomatic victories land on turns " + listed(peaks.map((i) => String(i + 1))) + ".");
+    };
+    // How self-play's games end, a column a day of batches, a chart for each
+    // set of victories they are dealt. What is allowed decides it, so the
+    // chart above, which counts the sets together, cannot show it move.
+    const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
+    const ruleSets = (Array.isArray(data.self_play_rules) ? data.self_play_rules : []).filter(([off, held]) => RULES[off] && held.length);
+    if (ruleSets.length > 1) document.getElementById("res-counted-self_play").textContent += " The games are dealt " + (["two", "three"][ruleSets.length - 2] || ruleSets.length) + " sets of victories in turn.";
+    const drawRules = () => {
+      const box = document.getElementById("res-rules-kind"), charts = document.getElementById("res-rules"), node = document.getElementById("res-say-rules");
+      box.hidden = !ruleSets.length;
+      if (box.hidden) return;
+      const sig = [onlyVictory || "", charts.clientWidth].join("|");
+      if (charts.dataset.sig === sig) return;
+      charts.dataset.sig = sig;
+      // A day, or a moment of one: "2026-12-24", "2026-12-24 09:05".
+      const at = (iso) => Date.parse(iso.length > 10 ? iso.replace(" ", "T") + "Z" : iso + "T00:00:00Z") / 864e5;
+      const all = ruleSets.flatMap(([, held]) => held), first = Math.min(...all.map(([d]) => at(d))), last = Math.max(...all.map(([d]) => at(d)));
+      const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+      document.getElementById("res-rules-count").textContent = fmt(plus(all.map(([, ...won]) => plus(won)))) + " games · " + days({ from: iso(first), to: iso(last) }) + " · a column is a day";
+      // How most of a set's games ended in the newest batch, or on its last
+      // day where that batch does not say: a day can hold batches from before
+      // a change and after it.
+      const lead = (won) => VICTORIES.map((v, i) => ({ v, share: won[i] / plus(won) })).sort((a, b) => b.share - a.share)[0];
+      const said = ruleSets.map(([off, held]) => {
+        const [then, ...before] = held[0], [now, ...day] = held[held.length - 1], won = (data.self_play_newest || {})[off] || day, top = lead(won), i = VICTORIES.indexOf(top.v);
+        const was = before[i] / plus(before);
+        return { off, top, now, then, was, won, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
+      });
+      const { top, then, was, moved } = said[0];
+      // The day self-play's games began to end by Diplomacy, and how the same
+      // deals end without what changed that day (Civ AI Interpretability).
+      // Since 2026-12-24 the votes stay put again: a second line closes the
+      // days they moved.
+      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) < last + 1;
+      const why = votes && (votes.until ? within(votes.until) : top.v === "diplomatic" && within(votes.since)) ? votes : null;
+      // The day a seat with no victory to play for turned from Science to
+      // Culture where Diplomacy is off, marked in each chart whose Culture has
+      // gained a tenth of the games since.
+      const turned = data.culture_turn, when = turned ? Date.parse(turned.since) / 864e5 : 0;
+      const free = when > first && when < last + 1 ? ruleSets.slice(1).map(([off]) => [off, ...(turned.sets[off] || [])])
+        .filter(([, was, now]) => now && now[0] / now[1] - was[0] / was[1] >= 0.1) : [];
+      node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
+        + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
+        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(Math.ceil(at(why.until)) - 1) }) + "," : " Until " + day(why.until.slice(0, 10)) + ", the dashed line,")
+          + " every seat moved its World Congress votes to the winning side, and " + pct(why.between[0] / why.between[1]) + " ended in a Diplomatic victory"
+            + (top.v === "diplomatic" ? "." : "; " + pct(said[0].won[VICTORIES.indexOf("diplomatic")] / plus(said[0].won)) + " do now.")
+          : why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
+        free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
+          + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")
+          + (free.length ? ". A seat with no victory to play for now opens on Culture, not Science." : ""),
+        said.slice(1).filter((one) => !free.some(([off]) => off === one.off)).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
+      charts.replaceChildren(...ruleSets.map(() => el("div")));
+      ruleSets.forEach(([off, held], place) => {
+        const root = charts.children[place], width = Math.max(200, root.clientWidth), height = 170, m = { l: 38, r: 4, t: 8, b: 22 };
+        const each = (width - m.l - m.r) / (last - first + 1), x = (n) => m.l + (n - first) * each, y = (v) => height - m.b - v * (height - m.t - m.b);
+        const art = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0", "aria-label": RULES[off] + ": share of games by the victory that ended them, a day at a time. Use left and right arrow keys to inspect days." });
+        const grid = svg("g", { class: "res-grid" });
+        for (const v of [0, 0.5, 1]) {
+          if (v) grid.append(svg("line", { x1: m.l, x2: width - m.r, y1: Math.round(y(v)) + 0.5, y2: Math.round(y(v)) + 0.5 }));
+          const label = svg("text", { class: "res-tick", x: m.l - 6, y: y(v) + 3.5, "text-anchor": "end" });
+          label.textContent = pct(v);
+          art.append(label);
+        }
+        art.append(grid);
+        for (const n of [first, Math.round((first + last) / 2), last]) {
+          const label = svg("text", { class: "res-tick", x: n === first ? m.l : n === last ? width - m.r : x(n) + each / 2, y: height - 6, "text-anchor": n === first ? "start" : n === last ? "end" : "middle" });
+          label.textContent = day(iso(n));
+          art.append(label);
+        }
+        const dayHover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: each, visibility: "hidden" });
+        art.append(dayHover);
+        let keyDay = -1;
+        const showDay = (idx, event) => {
+          const entry = held[idx];
+          if (!entry) return;
+          const [d, ...won] = entry, games = plus(won);
+          dayHover.setAttribute("x", x(at(d)));
+          dayHover.setAttribute("visibility", "visible");
+          showTip(event, RULES[off] + " · " + day(d) + " · " + fmt(games) + " games",
+            VICTORIES.map((v, i) => ({ colour: colour(v), value: pct(won[i] / games), name: NAMES[v], n: fmt(won[i]), won: won[i] })).filter((r) => r.won && (!onlyVictory || NAMES[onlyVictory] === r.name)));
+        };
+        const clearDay = () => { keyDay = -1; dayHover.setAttribute("visibility", "hidden"); hideTip(); };
+        held.forEach(([d, ...won], idx) => {
+          const games = plus(won), column = svg("g", {});
+          let foot = 0;
+          VICTORIES.forEach((v, i) => {
+            if (!won[i] || (onlyVictory && onlyVictory !== v)) return;
+            const share = won[i] / games;
+            column.append(svg("rect", { x: x(at(d)) + Math.min(1, each * 0.08), width: Math.max(1, each - Math.min(2, each * 0.16)), y: y(foot + share), height: Math.max(0.5, y(foot) - y(foot + share)), style: "fill:" + colour(v) }));
+            foot += share;
+          });
+          const hit = svg("rect", { x: x(at(d)), width: each, y: m.t, height: height - m.t - m.b, fill: "transparent" });
+          hit.addEventListener("pointermove", (event) => showDay(idx, event));
+          hit.addEventListener("pointerleave", clearDay);
+          column.append(hit);
+          art.append(column);
+        });
+        art.addEventListener("keydown", (event) => {
+          if (!held.length) return;
+          if (event.key === "Escape") { clearDay(); return; }
+          if (event.key === "ArrowRight") keyDay = keyDay < 0 ? 0 : Math.min(held.length - 1, keyDay + 1);
+          else if (event.key === "ArrowLeft") keyDay = keyDay < 0 ? held.length - 1 : Math.max(0, keyDay - 1);
+          else if (event.key === "Home") keyDay = 0;
+          else if (event.key === "End") keyDay = held.length - 1;
+          else return;
+          event.preventDefault();
+          const r = art.getBoundingClientRect();
+          showDay(keyDay, { pageX: r.left + window.scrollX + x(at(held[keyDay][0])) + each / 2, pageY: r.top + window.scrollY + m.t + 16 });
+        });
+        art.addEventListener("blur", clearDay);
+        art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
+        const marks = why && off === "none" ? [why.since, why.until].filter(within).map(at) : free.some(([one]) => one === off) ? [when] : [];
+        for (const mark of marks) art.append(svg("line", { class: "res-since", x1: Math.round(x(mark)) + 0.5, x2: Math.round(x(mark)) + 0.5, y1: m.t - 6, y2: height - m.b }));
+        root.append(el("h4", "", RULES[off]), art);
+      });
+    };
+    // A chart's own key: each victory's share of its games. Isolating one
+    // victory says its share beside the title instead.
+    const drawMix = (box, s, chart) => {
+      const mix = box.querySelector("[data-mix]");
+      if (!mix) return;
+      mix.replaceChildren();
+      mix.hidden = !s || !s.games || !!onlyVictory;
+      if (mix.hidden) return;
+      for (const r of wins(s.w, chart.side).by) {
+        const item = el("li"), swatch = el("span", "res-swatch");
+        swatch.style.background = colour(r.v);
+        item.append(swatch, NAMES[r.v], el("b", "", pct(r.n / s.games)));
+        item.title = fmt(r.n) + " of " + fmt(s.games) + " · med t" + medianTurn(s.w, chart.side, [r.v]);
+        mix.append(item);
+      }
     };
     const drawStacks = (chart, ymax) => {
       const box = document.getElementById("res-kind-" + chart.id);
       const plot = box.querySelector("[data-plot]");
+      const sig = [
+        chart.kind === "ai" ? state.level + "/" + aiAllowed : state.allowed,
+        state.windows[chart.kind],
+        state.span,
+        onlyVictory || "",
+        turnFrom,
+        ymax,
+        plot.clientWidth,
+      ].join("|");
+      if (plot.dataset.sig === sig) return;
+      plot.dataset.sig = sig;
       const s = stacks(chart);
       plot.replaceChildren();
       // A level nobody has played says so once, under its first title: the
       // two charts that split its games by winner have nothing to split.
       box.hidden = !s && chart.kind === "ai" && chart.side !== "all";
       box.querySelector("[data-title]").textContent = worded(chart.head);
+      if (onlyVictory) box.querySelector("[data-title]").textContent += " · " + NAMES[onlyVictory];
+      drawMix(box, s, chart);
       const tally = box.querySelector("[data-count]");
+      const medText = s && s.med != null ? " · med t" + s.med : "";
       tally.textContent = !s ? ""
-        : chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + days(s.w)
-        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + pct(s.games / s.w.games);
+        : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (chart.kind === "ai" ? " ended in a victory · " : " · ") + days(s.w) + noneSince(s.w) + medText
+        // The side's own part is a share of the victories, not the win rate
+        // over the charts: a percentage only of the one victory picked.
+        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (onlyVictory ? " · " + pct(s.games / s.w.games) : "") + medText
+          + (scaleOf(chart) === chart.kind ? "" : " · on its own scale");
       // Self-play's count of games stands out in big white type, its days
       // after it as before (operator 2026-11-24: "hightlight the civvis self
-      // play game count in the chart. 13k is a very solid number").
+      // play game count in the chart. 13k is a very solid number"). It is
+      // "sampled": the chart under it counts ten times as many games.
       if (s && chart.kind === "self_play") {
-        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " · " + days(s.w));
+        tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " sampled · " + days(s.w));
+        if (onlyVictory) tally.append(" · " + NAMES[onlyVictory] + " " + fmt(s.games) + " (" + pct(s.games / s.w.games) + ")");
+        if (s.med != null) tally.append(" · med t" + s.med);
       }
       // A level that has games has them in every window, since a window
       // counts back from the level's own newest game: none here is none yet.
       if (!s) { plot.append(el("p", "is-none", chart.kind === "ai" ? worded("No games against the {level} AI yet.") : "No games of this kind in the window.")); return; }
-      if (!s.games) { plot.append(el("p", "is-none", worded(chart.none))); return; }
-      const width = Math.max(280, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 8, b: 38 };
+      if (!s.games) { plot.append(el("p", "is-none", onlyVictory ? "No " + NAMES[onlyVictory] + " victories in this window." : worded(chart.none))); return; }
+      const width = Math.max(220, plot.clientWidth), height = 214, m = { l: 40, r: 6, t: 16, b: 38 };
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
-      const top = VICTORIES.map((v) => NAMES[v] + " " + pct1(s.bins[v].reduce((sum, n) => sum + n, 0) / s.w.games)).join(", ");
-      root.setAttribute("aria-label", worded(chart.label) + ": " + fmt(s.games) + (chart.side === "all" ? "" : " of " + fmt(s.w.games))
-        + " games by the turn they ended, " + top + (chart.side === "all" ? "" : " of the games") + ".");
+      const top = s.active.map((v) => NAMES[v] + " " + pct1(s.bins[v].reduce((sum, n) => sum + n, 0) / s.w.games)).join(", ");
+      root.setAttribute("aria-label", worded(chart.label) + ": " + fmt(s.games) + (chart.side === "all" && !onlyVictory ? "" : " of " + fmt(s.w.games))
+        + " games by the turn they ended, " + top + (s.med != null ? ", median turn " + s.med : "") + ".");
       const { x, y } = frame(root, width, height, m, ymax, (t) => (t === 0 ? "0" : (100 * t).toFixed(t * 100 % 1 ? 1 : 0) + "%"));
       const hover = svg("rect", { class: "res-hover", y: m.t, height: height - m.t - m.b, width: 0, visibility: "hidden" });
       root.append(hover);
-      const slot = x(state.span) - x(0), barW = Math.min(24, Math.max(1, slot - 2)), gap = 2;
+      const slot = x(state.span) - x(0), barW = Math.min(24, Math.max(1, slot - 2));
+      const firstBin = Math.ceil(turnFrom / state.span);
+      let activeBin = null;
+      const showBin = (i, posX, posY) => {
+        if (i < firstBin || i >= s.totals.length) return;
+        activeBin = i;
+        hover.setAttribute("x", x(i * state.span));
+        hover.setAttribute("width", slot);
+        hover.setAttribute("visibility", "visible");
+        const total = s.totals[i];
+        const rows = s.active.filter((v) => s.bins[v][i] > 0).reverse().map((v) => ({
+          colour: colour(v), value: pct1(s.bins[v][i] / s.w.games), name: NAMES[v], n: fmt(s.bins[v][i]),
+        }));
+        rows.push({ colour: "transparent", value: pct1(total / s.w.games), name: onlyVictory ? NAMES[onlyVictory] : worded(chart.total), n: fmt(total) });
+        showTip({ pageX: posX, pageY: posY }, spanName(i, state.span) + " · " + worded(chart.short), rows);
+      };
+      const clearBin = () => { activeBin = null; hover.setAttribute("visibility", "hidden"); hideTip(); };
+      root.setAttribute("tabindex", "0");
+      root.addEventListener("keydown", (event) => {
+        const last = s.totals.length - 1;
+        const firstNonZero = s.totals.findIndex((t, idx) => idx >= firstBin && t > 0);
+        let next = null;
+        if (event.key === "ArrowLeft") next = activeBin == null ? last : Math.max(firstBin, activeBin - 1);
+        else if (event.key === "ArrowRight") next = activeBin == null ? (firstNonZero >= firstBin ? firstNonZero : firstBin) : Math.min(last, activeBin + 1);
+        else if (event.key === "Home") next = firstBin;
+        else if (event.key === "End") next = last;
+        else if (event.key === "Escape") { clearBin(); return; }
+        if (next == null) return;
+        event.preventDefault();
+        const r = root.getBoundingClientRect();
+        showBin(next, r.left + window.scrollX + x(next * state.span) + slot / 2, r.top + window.scrollY + m.t + 16);
+      });
+      root.addEventListener("blur", clearBin);
       s.totals.forEach((total, i) => {
+        // A span before the axis opens holds no game (`turnFrom`).
+        if (i * state.span < turnFrom) return;
         const left = x(i * state.span) + (slot - barW) / 2;
         let base = y(0);
-        const parts = VICTORIES.filter((v) => s.bins[v][i] > 0);
+        const parts = s.active.filter((v) => s.bins[v][i] > 0);
         parts.forEach((v, k) => {
           const h = y(0) - y(s.bins[v][i] / s.w.games);
           const last = k === parts.length - 1;
-          const drawn = last ? h : Math.max(0, h - gap);
-          const yTop = base - h + (last ? 0 : gap);
-          if (drawn > 0.3) {
-            const r = last ? Math.min(4, barW / 2, drawn) : 0;
-            const path = r > 0
-              ? "M" + left + "," + base + "V" + (yTop + r) + "Q" + left + "," + yTop + " " + (left + r) + "," + yTop
-                + "H" + (left + barW - r) + "Q" + (left + barW) + "," + yTop + " " + (left + barW) + "," + (yTop + r) + "V" + base + "Z"
-              : "M" + left + "," + base + "V" + yTop + "H" + (left + barW) + "V" + base + "Z";
-            const seg = svg("path", { d: path });
-            seg.style.fill = colour(v);
-            root.append(seg);
-          }
+          // Keep nonzero slivers visible instead of dropping segments under 2.3px.
+          const sep = last ? 0 : h >= 4 ? 1.5 : h >= 2 ? 0.5 : 0;
+          const drawn = Math.max(0.8, h - sep);
+          const yTop = Math.max(m.t, base - Math.max(h, drawn) + sep);
+          const r = last ? Math.min(4, barW / 2, drawn) : 0;
+          const path = r > 0
+            ? "M" + left + "," + base + "V" + (yTop + r) + "Q" + left + "," + yTop + " " + (left + r) + "," + yTop
+              + "H" + (left + barW - r) + "Q" + (left + barW) + "," + yTop + " " + (left + barW) + "," + (yTop + r) + "V" + base + "Z"
+            : "M" + left + "," + base + "V" + yTop + "H" + (left + barW) + "V" + base + "Z";
+          const seg = svg("path", { d: path });
+          seg.style.fill = colour(v);
+          root.append(seg);
           base -= h;
         });
         // The hit area is the whole span, the full height of the plot.
         const hit = svg("rect", { x: x(i * state.span), y: m.t, width: slot, height: height - m.t - m.b, fill: "transparent" });
-        hit.addEventListener("pointermove", (event) => {
-          hover.setAttribute("x", x(i * state.span));
-          hover.setAttribute("width", slot);
-          hover.setAttribute("visibility", "visible");
-          const rows = VICTORIES.filter((v) => s.bins[v][i] > 0).reverse().map((v) => ({
-            colour: colour(v), value: pct1(s.bins[v][i] / s.w.games), name: NAMES[v], n: fmt(s.bins[v][i]),
-          }));
-          rows.push({ colour: "transparent", value: pct1(total / s.w.games), name: worded(chart.total), n: fmt(total) });
-          showTip(event, spanName(i, state.span) + " · " + worded(chart.short), rows);
-        });
-        hit.addEventListener("pointerleave", () => { hover.setAttribute("visibility", "hidden"); hideTip(); });
+        hit.addEventListener("pointermove", (event) => showBin(i, event.pageX, event.pageY));
+        hit.addEventListener("pointerleave", clearBin);
         root.append(hit);
       });
+      if (s.med != null) {
+        // Turn `t` occupies [t - 1, t] along the turnFrom..TURNS axis, so center at t - 0.5.
+        const mx = Math.round(x(s.med - 0.5)) + 0.5;
+        root.append(svg("line", { class: "res-median", x1: mx, x2: mx, y1: m.t, y2: height - m.b }));
+        const anchor = mx > width - m.r - 44 ? "end" : mx < m.l + 44 ? "start" : "middle";
+        const tag = svg("text", { class: "res-median-tag", x: anchor === "end" ? mx - 3 : anchor === "start" ? mx + 3 : mx, y: m.t - 4, "text-anchor": anchor });
+        tag.textContent = "med t" + s.med;
+        root.append(tag);
+      }
       const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 3, "text-anchor": "middle" });
-      title.textContent = "Online game turn · a column is " + state.span + " turns";
+      title.textContent = (width < 300 ? "Online turn" : "Online game turn" + (turnFrom ? ", from turn " + turnFrom : "")) + " · a column is " + state.span + " turns";
       root.append(title);
       plot.append(root);
     };
@@ -1231,10 +1702,44 @@
     // went on reading its last game for hours with nothing to say so; a game
     // finishes about every quarter of an hour while it plays. Two hours or
     // more since the newest one, read off the reader's own clock, is said.
-    const stalled = (to, now) => {
+    // `since` is what the seat has played after that newest one: the games
+    // that ended in a result and how many of them met an AI mod
+    // (`games_since`). The tables count the game's own AI alone, and the
+    // note once said nothing had finished while the seat played mods.
+    const stalled = (to, now, since) => {
       const at = Date.parse(String(to).replace(" ", "T"));
       const hours = Math.floor((now - at) / 36e5);
-      return Number.isFinite(hours) && hours >= 2 ? " (" + fmt(hours) + " hours ago: none has finished since)" : "";
+      // Two days and more are said in days: "149 hours ago" is a sum to do.
+      const ago = hours >= 48 ? fmt(Math.floor(hours / 24)) + " days" : fmt(hours) + " hours";
+      const games = Number(since && since.games) || 0, mods = Number(since && since.mods) || 0;
+      const played = !games ? "none has finished since"
+        : games === 1 ? "the 1 game since was " + (mods ? "against an AI mod" : "of another kind")
+        : mods === games ? "the " + fmt(games) + " games since were against AI mods"
+        : mods ? fmt(mods) + " of the " + fmt(games) + " games since were against AI mods"
+        : "the " + fmt(games) + " games since were of other kinds";
+      return Number.isFinite(hours) && hours >= 2 ? " (" + ago + " ago: " + played + ")" : "";
+    };
+    // The answer over the tables: the highest level CIVVIS won most of its
+    // games at, and at every one under it, and its win rate at the top one,
+    // with every victory allowed and with the Diplomatic off. "Most" is a 95%
+    // range over half. Of the last 30 days where each level has the games to
+    // rate, and of every game where one has not: one window for a sentence.
+    const sayRates = () => {
+      const node = document.getElementById("res-say-tourney"), days = Array.isArray(BENCH.days) ? BENCH.days : [];
+      const kinds = ["on", "off"].map((name) => ((BENCH.tables[name] || {}).levels || []).slice().sort((a, b) => a.level - b.level)).filter((rows) => rows.length);
+      const cell = (row, at) => (Array.isArray(row.windows) && row.windows[at]) || { games: 0, wins: 0 };
+      const full = (at) => at >= 0 && kinds.every((rows) => rows.every((row) => cell(row, at).games >= MIN_GAMES));
+      const at = [days.indexOf(30), days.length - 1].find(full);
+      node.hidden = at === undefined || kinds.length < 2;
+      if (node.hidden) return;
+      const said = kinds.map((rows) => {
+        const beaten = rows.findIndex((row) => wilson(cell(row, at).wins, cell(row, at).games)[0] <= 0.5);
+        const best = rows[(beaten < 0 ? rows.length : beaten) - 1], top = rows[rows.length - 1], c = cell(top, at);
+        const named = ({ level }) => "Lv " + level + (RUNGS[level] ? " " + RUNGS[level] : "");
+        return { most: !best ? "most at no level" : best === top ? "most at every level" : "most up to " + named(best), top: pct(c.wins / c.games) + " against " + named(top) };
+      });
+      node.replaceChildren(el("b", "", (days[at] ? "In the last " + days[at] + " days" : "In all its games") + ", CIVVIS won " + said[0].most.replace("most", "most games") + ", and " + said[0].top + "."),
+        " With the Diplomatic victory off: " + said[1].most + ", and " + said[1].top.split(" ")[0] + ".");
     };
     const drawRates = () => {
       document.getElementById("res-side-tourney").hidden = !BENCH;
@@ -1244,9 +1749,10 @@
       // The widest window is every game (`null`) since 2026-12-11 (operator:
       // "lets change last 30 days on our win rate tables to 'All'").
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
-      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
+      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
-      document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());
+      document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), BENCH.since);
+      sayRates();
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
@@ -1266,6 +1772,14 @@
             tr.append(td);
           }
           body.append(tr);
+          const par = name === "duel" ? 1 / 2 : PAR;
+          (Array.isArray(row.windows) ? row.windows : []).forEach((w, idx) => {
+            const games = Number(w.games) || 0, wins = Number(w.wins) || 0;
+            const cell = tr.children[idx + 1];
+            if (!cell || games < MIN_GAMES) return;
+            const ci = wilson(wins, games);
+            cell.title = "CIVVIS won " + fmt(wins) + " of " + fmt(games) + " (" + pct1(wins / games) + ", 95% CI " + pct(ci[0]) + "–" + pct(ci[1]) + ") · par " + pct1(par);
+          });
         }
       }
     };
@@ -1274,35 +1788,87 @@
       // Every heading and key that names the games against the AI names the
       // level chosen.
       for (const node of document.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
-      // Under the AI's side's name, the win rate: CIVVIS's wins as a share
-      // of the games counted, which is what the chart of CIVVIS's wins adds
-      // up to. How many games are counted, and from which days, stands on
-      // each side's chart of every victory.
+      // Under the AI's side's name, the win rate, over every finished game as
+      // everywhere on the site: a game lost by elimination or conceded early
+      // has no victory for the charts to show, and is a loss. Until
+      // 2026-12-24 it was left out, and "Every game" at Lv 5 King read 50%
+      // where CIVVIS had won 28%.
       const rate = document.getElementById("res-counted-ai"), w = win("ai");
       rate.replaceChildren();
       if (!w || !w.games) rate.textContent = "No games yet";
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
-        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
-          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ")");
+        const extra = Number(w.other_losses) || 0;
+        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " of " + fmt(w.games + extra) + " games (" + pct(won / (w.games + extra)) + ")"),
+          worded(" · {rung} AI won ") + fmt(w.games - won) + (extra ? " · " + fmt(extra) + " lost by elimination or conceded" : ""));
       }
     };
 
     const draw = () => {
       // One scale per kind of game: the tallest column of any of its charts.
-      // The three charts of the games against the AI share theirs, so a
-      // side's column stands as tall as its part of the first chart's.
+      // Every game against the AI and the AI's wins share theirs, so the
+      // AI's column stands as tall as its part of the first chart's.
       // Self-play keeps its own: a level with a handful of games has columns
       // of 20% and more (one game in five), and on that scale the thousands
       // of self-play games would lie flat.
+      // CIVVIS's wins keep their own too (`scaleOf`; operator 2026-12-23,
+      // asked which change would help the three charts: "Own scale for
+      // CIVVIS wins"). At Deity they are a sixth of the games, so on the
+      // shared scale their tallest column stood at 4% of a 20% axis and
+      // which victories they were could not be read. A column is still its
+      // share of every game counted, and the chart says the scale is its own.
       const ymax = {};
+      // Where the turn axis opens (`turnFrom`): the fifty turns holding the
+      // earliest ending of any chart's window, and never past the game's
+      // last hundred turns.
+      let first = TURNS;
+      for (const chart of CHARTS) {
+        const w = win(chart.kind);
+        if (!w || !w.games) continue;
+        for (const v of VICTORIES) {
+          const at = sided(w.victories[v], "all").findIndex((n) => Number(n) > 0);
+          if (at >= 0 && at < first) first = at;
+        }
+      }
+      turnFrom = Math.min(Math.floor(first / 50) * 50, Math.floor(Math.max(0, TURNS - 100) / 50) * 50);
       for (const chart of CHARTS) {
         const s = stacks(chart);
-        ymax[chart.kind] = Math.max(ymax[chart.kind] || 0, s ? Math.max(...s.totals) / s.w.games : 0);
+        ymax[scaleOf(chart)] = Math.max(ymax[scaleOf(chart)] || 0, s ? Math.max(...s.totals) / s.w.games : 0);
       }
-      for (const chart of CHARTS) drawStacks(chart, ymax[chart.kind]);
+      for (const chart of CHARTS) drawStacks(chart, ymax[scaleOf(chart)]);
+      sayAi();
+      saySelf();
+      drawRules();
+      // Each set of victories says the median turn its games end on, so the
+      // four compare without a press, and carries its dates in its title.
+      for (const button of document.querySelectorAll("#res-allowed-self_play button")) {
+        const held = (button.dataset.allowed === "any" ? data.self_play && data.self_play.windows : SETS[button.dataset.allowed]) || {}, w = held[state.windows.self_play];
+        const med = w ? medianTurn(w, "all", VICTORIES) : null;
+        button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+        button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+      }
+      // Sync the Civ 6 AI "Victories allowed" control for the selected level.
+      const aiAllowedSets = aiSets(), aiKeys = Object.keys(aiAllowedSets);
+      if (aiAllowed !== "any" && !aiAllowedSets[aiAllowed]) aiAllowed = "any";
+      const aiAllowedCtl = document.getElementById("res-allowed-ai-control");
+      if (aiAllowedCtl) {
+        aiAllowedCtl.hidden = aiKeys.length < 2;
+        for (const button of document.querySelectorAll("#res-allowed-ai button")) {
+          const key = button.dataset.allowed;
+          button.hidden = key !== "any" && !aiAllowedSets[key];
+          button.setAttribute("aria-pressed", String(key === aiAllowed));
+          const held = (key === "any" ? LEVELS[state.level] && LEVELS[state.level].windows : aiAllowedSets[key]) || {};
+          const w = held[state.windows.ai];
+          const med = w ? medianTurn(w, "all", VICTORIES) : null;
+          button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+          button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
+        }
+      }
+      // The legend stands in self-play's panel: beside each name, its share there.
+      const own = win("self_play");
+      for (const [v, b] of Object.entries(legendButtons)) b.querySelector("small").textContent = own && own.games ? pct(plus(sided(own.victories[v], "all")) / own.games) : "";
     };
-    const render = () => { notes(); drawRates(); draw(); };
+    const render = () => { notes(); draw(); };
 
     const choose = (groupId, attr, apply) => {
       const group = document.getElementById(groupId);
@@ -1350,6 +1916,13 @@
       }
       choose(group.id, "data-window", (value) => { state.windows[kind] = value; });
     }
+    // A set the record does not hold is not offered.
+    document.getElementById("res-allowed-control").hidden = !Object.keys(SETS).length;
+    for (const button of document.querySelectorAll("#res-allowed-self_play button")) {
+      button.hidden = button.dataset.allowed !== "any" && !SETS[button.dataset.allowed];
+    }
+    choose("res-allowed-self_play", "data-allowed", (value) => { state.allowed = value; });
+    choose("res-allowed-ai", "data-allowed", (value) => { aiAllowed = value; });
     choose("res-span", "data-span", (value) => { state.span = Number(value) || 5; });
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {
@@ -1359,6 +1932,7 @@
 
     document.getElementById("res-empty").hidden = true;
     document.getElementById("res-record").hidden = false;
+    drawRates();
     render();
   })();
   </script>

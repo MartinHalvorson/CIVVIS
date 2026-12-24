@@ -72,7 +72,7 @@ fn walled_border(gap: i32, theirs: f64) -> (Game, u32, u32) {
 
 fn climbing() -> AdvancedAi {
     let mut ai = AdvancedAi::new();
-    ai.enable_border_cities_wall_against_the_stronger_2();
+    ai.enable_border_cities_wall_against_the_stronger();
     ai
 }
 
@@ -80,113 +80,6 @@ fn builder() -> Item {
     Item::Unit {
         unit: crate::name!("builder"),
     }
-}
-
-fn medieval() -> Item {
-    Item::Building {
-        building: crate::name!("medieval_walls"),
-    }
-}
-
-#[test]
-fn a_hostile_stronger_neighbour_calls_castles_for_the_walled_border() {
-    // Rome, civvis-t11-20261211T232732Z: India, 4 tiles off, Unfriendly
-    // from t148 at 1.2-1.3x; it declared at t171 and took Rome at t174.
-    let (game, _, front) = walled_border(4, 130.0);
-    let castles = crate::name!("castles");
-    let mut ai = AdvancedAi::new();
-    ai.enable_border_cities_wall_against_the_stronger();
-    assert_eq!(ai.border_climb_research(&game, 0), None, "version 1 alone");
-    let ai = climbing();
-    let (rival, distance, ratio) = ai.border_climb_threat(&game, 0, front).unwrap();
-    assert_eq!((rival, distance), (1, 4));
-    assert!((ratio - 1.3).abs() < 1e-9);
-    assert_eq!(ai.border_climb_research(&game, 0), Some(castles));
-    let reason = ai.border_climb_research_reason(&game, 0, castles).unwrap();
-    assert!(
-        reason.contains("border-cities-wall-against-the-stronger-2"),
-        "{reason}"
-    );
-}
-
-#[test]
-fn a_calm_far_or_weaker_neighbour_asks_for_nothing() {
-    for case in ["calm", "far", "weaker", "friendly reading"] {
-        let (mut game, _, front) = walled_border(4, 130.0);
-        match case {
-            "calm" => {
-                game.players[1].denounced_until.clear();
-            }
-            "far" => {
-                game = walled_border(12, 130.0).0;
-            }
-            "weaker" => {
-                Arc::make_mut(&mut game.observed_military_power).insert(1, 90.0);
-            }
-            _ => {
-                // The host's reading outranks the modelled denouncement.
-                game.players[1]
-                    .observed_diplomatic_state
-                    .insert(0, "FRIENDLY".to_string());
-            }
-        }
-        let ai = climbing();
-        assert_eq!(ai.border_climb_threat(&game, 0, front), None, "{case}");
-        assert_eq!(ai.border_climb_research(&game, 0), None, "{case}");
-    }
-}
-
-#[test]
-fn the_hosts_unfriendly_reading_counts_as_hostile() {
-    let (mut game, _, front) = walled_border(4, 130.0);
-    game.players[1].denounced_until.clear();
-    game.players[1]
-        .observed_diplomatic_state
-        .insert(0, "UNFRIENDLY".to_string());
-    assert!(climbing().border_climb_threat(&game, 0, front).is_some());
-}
-
-#[test]
-fn a_known_castles_raises_the_medieval_walls_at_the_head() {
-    let (mut game, capital, front) = walled_border(4, 130.0);
-    game.players[0].techs.insert(crate::name!("castles"));
-    assert!(game.can_produce(0, front, &medieval()));
-    let ai = climbing();
-    assert_eq!(ai.border_climb_research(&game, 0), None, "Castles is known");
-    ai.claim_border_walls_climb(&mut game, 0);
-    assert_eq!(game.cities[&front].queue.first(), Some(&medieval()));
-    assert_eq!(game.cities[&capital].queue.first(), Some(&builder()));
-    // Off, nothing is claimed.
-    let (mut off_game, _, off_front) = walled_border(4, 130.0);
-    off_game.players[0].techs.insert(crate::name!("castles"));
-    AdvancedAi::new().claim_border_walls_climb(&mut off_game, 0);
-    assert_eq!(off_game.cities[&off_front].queue.first(), Some(&builder()));
-}
-
-#[test]
-fn medieval_walls_name_siege_tactics_inside_the_window_only() {
-    let (mut game, _, front) = walled_border(4, 130.0);
-    game.cities
-        .get_mut(&front)
-        .unwrap()
-        .buildings
-        .push(crate::name!("medieval_walls"));
-    assert_eq!(
-        AdvancedAi::border_climb_tier(&game, front),
-        Some((
-            crate::name!("renaissance_walls"),
-            crate::name!("siege_tactics")
-        ))
-    );
-    let ai = climbing();
-    // Without Castles, Siege Tactics is not yet researchable.
-    assert_eq!(ai.border_climb_research(&game, 0), None);
-    game.players[0].techs.insert(crate::name!("castles"));
-    let siege = crate::name!("siege_tactics");
-    let expected = BasicAi::era_window_techs(&game, 0)
-        .contains(&siege)
-        .then_some(siege);
-    assert_eq!(ai.border_climb_research(&game, 0), expected);
 }
 
 #[test]
@@ -205,12 +98,4 @@ fn version_two_carries_the_first_tier() {
             building: crate::name!("walls")
         })
     );
-}
-
-#[test]
-fn version_two_is_opt_in() {
-    let ai = AdvancedAi::new();
-    assert!(!ai.border_cities_wall_against_the_stronger_2);
-    let (game, _, front) = walled_border(4, 130.0);
-    assert_eq!(ai.border_climb_threat(&game, 0, front), None);
 }

@@ -28,7 +28,6 @@ fn opening() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_enter_the_prophet_race_2();

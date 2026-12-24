@@ -23,7 +23,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
-| The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
+| The harness with the game | **measured** from a checkout: the project plays on it | **measured** for the first 10 to 11 turns on one laptop (2026-12-16, Windows 11 on ARM, Steam, DirectX 11); later turns unmeasured |
 | The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
@@ -37,38 +37,22 @@ the one that sets the game up itself by reading the screen, needs a Swift
 compiler and Screen Recording and Accessibility permissions that a downloaded
 copy does not have.
 
-## Why an app, and not only a Steam Workshop mod
+## Choosing between CIVVIS AI fix and the desktop controller
 
-The question a player asks first, so the answer with its evidence:
+[CIVVIS AI fix](CIV6_WORKSHOP.md) is the standalone Steam Workshop build.
+Its strategy scripts run inside Civ VI and guide regular computer opponents.
+It needs no desktop download. See the Workshop guide for release status.
 
-- **A mod cannot think.** Civ VI runs mod scripts in a sandbox with no files,
-  no sockets and no processes (measured on this build: `io`, `loadfile` and
-  `dofile` are nil; `docs/CIV6_COMPUTER_CONTROL.md`, "Measured DEAD on this
-  build"). CIVVIS's moves are decided by a native program, `civvis_orders` (the
-  Rust engine, 34 MB), which a mod script cannot run or reach. So a program
-  outside the game is not a convenience, it is the player: the mod is its
-  hands (it carries the orders out) and its eyes (it writes the board to
-  `Logs/Automation.log`), and the two talk through a SQLite file the mod
-  attaches.
-- **So the download is that program, and it brings the mod with it.** It
-  installs the mod, starts the game and removes the mod again, which is why
-  there is one thing to download and one button.
-- **What the Workshop could carry later is the mod half.** The game does load
-  subscribed Workshop items on macOS: its own `Logs/Modding.log` of 2026-11-29
-  on a MacBook Air reads `Subscription Service - Detected 9 subscriptions` and
-  then nine lines of the form `Loading Mod - .../steamapps/workshop/content/
-  289070/871712879/MoreLenses.modinfo`, beside the 38 it loaded from
-  `../../../DLC` (`civvis-hotseat doctor` prints all three places). A
-  subscribed copy would need no install step at all. (Until 2026-12-04 the
-  install on macOS wrote inside `Civ6.app`, at the cost of the App Management
-  permission and the game's broken code signature; a person's game no longer
-  does, see "What the mod changes" below.) Two things stand between here and
-  that, and neither
-  is built: the mod is written per run today (its run name and the path of the
-  orders file are prepended to its scripts, `tools/civ6_control/install.py`),
-  so a Workshop copy needs a mod that finds the program at a fixed place
-  instead; and publishing needs the owner's Steam account. The app would still
-  be needed, and would still be what a player opens.
+The desktop version described here plays human Hot Seat slots with the Rust
+engine. Civ VI's mod sandbox cannot start that program
+([control measurements](CIV6_COMPUTER_CONTROL.md)). The download includes the
+controller, its mod and the launcher. A separate Workshop companion can
+supply the mod for a manual lobby. The controller still makes each move.
+
+The Mac build's `Logs/Modding.log` recorded nine subscriptions on 2026-11-29.
+For example, it loaded `steamapps/workshop/content/289070/871712879/MoreLenses.modinfo`
+alongside 38 DLC items. This confirmed that the Mac can load Workshop content.
+Each new item still needs a subscribed play test of its own.
 
 ## 1. Installing and playing
 
@@ -99,16 +83,28 @@ The question a player asks first, so the answer with its evidence:
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*. Expected, not measured.
 
-   **macOS, without that stop.** A copy fetched from a terminal carries no such
-   mark and opens at once (measured the same day: `open` on the unpacked
-   application with no mark started the window with no question asked; `unzip`
-   leaves the application's signature valid). This is the setup page's one
-   line (civvis.ai/battle-civvis-ai-in-civ-6/, `beta/battle.html`):
+   **Single-command install & launch (recommended, no browser security stop).**
+   A copy fetched from a terminal carries no browser quarantine/Mark-of-the-Web
+   flag and opens at once:
 
-   ```
-   curl -L https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
-   ```
-4. The window says whether it found Civilization VI. Press **Play**.
+   - **macOS (Terminal)** — replaces any prior `/Applications/CIVVIS.app`
+     cleanly with `ditto -xk` (preserving bundle symlinks and signatures) and
+     opens the new copy:
+
+     ```sh
+     curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && rm -rf /Applications/CIVVIS.app && ditto -xk /tmp/civvis.zip /Applications && rm -f /tmp/civvis.zip && open -n /Applications/CIVVIS.app
+     ```
+
+   - **Windows (PowerShell)** — installs cleanly into `%LOCALAPPDATA%\CIVVIS`
+     and opens `CIVVIS.exe`. It closes a CIVVIS that is open first: Windows does
+     not let a running program be replaced, and without that step the line left a
+     mix of old and new files that did not start (seen 2026-12-16):
+
+     ```powershell
+     $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"
+     ```
+4. The window says whether it found Civilization VI. Pick your leader/civ,
+   difficulty, speed, map, map size, and mods, then press **Play**.
 
 ### Playing a game
 
@@ -173,14 +169,21 @@ The question a player asks first, so the answer with its evidence:
 3. **A quick game** (#6367; in the download since the rebuild of
    2026-12-04). The window's first choice, "Quick game: it starts by itself",
    is the default, and with it there is nothing more to press: Civilization
-   VI opens its Hot Seat setup page, sets it to our single-player game,
-   confirms it, seats CIVVIS in the five rows under yours and starts. The
+   VI opens its Hot Seat setup page, applies the selected preset (originally
+   the 6P Small Continents Online ladder table below, or **Crowded 7/4P
+   Pangaea** in the current menu), confirms it, seats CIVVIS in the opponent
+   rows under yours, and starts. Under the original 6P Continents preset the
    game you get is said under the choice before you press Play: 6 players on
    a Small Continents map at Online speed, every row at Deity, no game modes,
-   with a random leader for you (Gathering Storm rules), and each CIVVIS seat
-   with the bonuses Civ VI gives its own AI at Deity: the table the
-   single-player ladder plays (Lv 8, 6P Continents; `civ6_hotseat.QUICK_TABLE`
-   says where each value comes from). The civs are placed as in a
+   with a random leader for you (Gathering Storm rules), and CIVVIS seats
+   playing fairly with no AI cheats or difficulty bonuses (only Civ VI's own AI
+   rows receive Civ VI's difficulty bonuses; explicit `--agent-cheat-level`
+   remains available for handicap experiments): the map and speed of the
+   single-player ladder (6P Continents, Online; `civ6_hotseat.QUICK_TABLE`
+   says where each value comes from). Historically (2026-12-08 through
+   2026-12-14) quick games auto-attached `QUICK_AI_BONUSES` (`"row"`, giving
+   CIVVIS seats Deity `+4` combat strength, yield multipliers, and extra
+   starting units); removed so playtesting against CIVVIS has zero AI cheats. The civs are placed as in a
    single-player game too: Standard start positions, where Hot Seat's own
    default is Balanced (the ladder never changes it; besides the map, the
    speed and the difficulty it is the only setup default Hot Seat has of its
@@ -216,6 +219,18 @@ The question a player asks first, so the answer with its evidence:
    CIVVIS can hear it (one live try: two clicks, and the game started all the
    same). Simpler is to choose the other line before Play.
 
+   **Crowded 7/4P Pangaea**: choose **Crowded 7/4P Pangaea** under **THE GAME**
+   to launch a 7-player Hot Seat game on a Tiny (4-player) Pangaea map at
+   Online speed (leader and speed customizable in the menu). The default lineup
+   is you (Prince), the top 3 CIVVIS agents by published Elo (fair, with no AI
+   cheats), 2 Firaxis Deity AIs, and 1 no-cheat Prince AI; click any opponent
+   row in the lineup picker to customize seats or click **Reset defaults** to
+   restore the default mix. Under the hood the window passes `--quick-map
+   Pangaea.lua --quick-map-size MAPSIZE_TINY --quick-players 7
+   --quick-difficulty DIFFICULTY_PRINCE --quick-seat-difficulties ...` and the
+   front lobby raises `MapConfiguration.SetMaxMajorPlayers(7)` and the
+   participating player count before launching.
+
    **Your own map and leader**: the window's other choice, "I choose the map
    and my leader in Civ VI", and the only way in a download older than
    2026-12-04. Civilization VI opens its Hot Seat setup page by itself
@@ -238,15 +253,53 @@ The question a player asks first, so the answer with its evidence:
    **Confirm Settings**; a player set to **Human** for each seat CIVVIS should
    play (up to five), AI rows being Civ VI's own AI; **Start Game**. A download
    older than 2026-12-03's rebuild shows only those four.
+
+   **Resuming a saved Hot Seat game**: choose **Resume a saved Hot Seat game**
+   in the window before pressing Play. The window lists your recent Hot Seat
+   saves (including autosaves), opens Civ VI straight to its Hot Seat setup
+   page, and guides you to click **Load Game**, select your save, and press
+   **Start Game** (saved Human/AI seat assignments are preserved automatically).
+   You can also reload a save or start a second Hot Seat game while Civ VI is
+   already open: the harness resets its per-game orders and workers smoothly in
+   place without stopping.
 4. The window reads the game you made back from the game itself and from then
-   on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn
-   and which opponent.
+   on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn,
+   seat number, and opponent leader. When a game finishes with a victory or
+   defeat, the window shows the result while keeping Civ VI open for **One More
+   Turn**. Frozen downloads also check silently on startup whether a newer
+   `hotseat` release is available and show a clickable **Update available**
+   badge in the header when one is published.
 
 The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
 
-- **The game** (#6367): a quick game (`--quick-game`), the default, or your
-  own map and leader; step 3 above.
+- **The game** (#6367, #7598): a quick game (`--quick-game`), the default, or
+  your own map and leader in Civ VI; step 3 above. Under **Quick game**, Civ
+  VI's five top Create Game selections sit right on the initial screen so you
+  can customize a quick game before pressing Play:
+  - **Leader / Civ** (`--quick-leader`, searchable across all Gathering Storm
+    leaders, or Random Leader)
+  - **Difficulty** (`--quick-difficulty`, Settler through Deity; AI difficulty
+    bonuses match Civ VI's King–Deity tiers)
+  - **Game speed** (`--quick-speed`, Online through Marathon)
+  - **Map** (`--quick-map`, 15 Gathering Storm map scripts)
+  - **Map size** (`--quick-map-size`, Duel 2P through Huge 12P)
+- **Mods** (#7601):
+  - **Standard UI mods (7)** (`--standard-mods`, on by default): ensures the
+    seven community-standard Quality-of-Life UI mods are active (Quick Deals,
+    Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better
+    Trade Screen, Better Builder Charges Tracking, and Sukritact's Simple UI
+    Adjustments). None of them change game rules.
+  - **Better Balanced Starts (BBS)** (`--bbs`, optional toggle, off by
+    default): fairer starting locations and balanced maps across all 15 map
+    scripts.
+  - Third-party mod files are never bundled in CIVVIS. Instead, CIVVIS detects
+    any copy you already have in Steam Workshop (never duplicating mods already
+    enabled in `Mods.sqlite`), fetches missing ones on demand through your
+    running Steam client without subscribing your account (cached under
+    `~/civvis-civ6-player-mods/`), installs temporary `CivvisMod_*` copies
+    beside `CivvisControl`, and removes them when CIVVIS stops or uninstalls.
+    If Steam is offline or closed, CIVVIS logs a note and still launches cleanly.
 - **CIVVIS plays as** (the last two since #6273): the all-rounder in every
   seat; a mix of specialists (`--agents jack,holy,tourist,moonshot,siege`, in
   row order); the highest rated agent in every seat (`--agents strongest`, by
@@ -264,15 +317,27 @@ option, named in brackets):
   --fast-animations`).
 
 Since #6367 the last three sit under one line, **More options**,
-which shows what is chosen ("Hide the screen · Music only · Shorter waits")
+which shows what is chosen ("Keep my own map on screen · Music only · Shorter waits")
 and opens them; on a display too short for every choice the list scrolls.
+
+**Fast repeat launches, smooth turns & Turn 1 safety.** In the downloaded
+bundle, CIVVIS hard-links its bundled `civvis_orders` decider into each run
+folder instead of copying 34 MB each time, caches verified genome probes across
+launches of the same build, wakes its status loop immediately when you press
+Play (#7603), prewarms the Turn 1 decider before Turn 1 finishes, dismisses
+covered CIVVIS popups immediately without 0.5–8 s waits, and chains its
+see-through map overlays cleanly over the 7 Standard UI mods so city banners,
+unit flags, and map tacks coexist without conflicts. On Turn 1, dismissing the
+Gathering Storm intro popup deselects units first so a stray click never issues
+an unintended Settler move (#7598).
 
 **Stop CIVVIS** in the window, or closing the window, stops CIVVIS and never
 the game: Civ VI and your game stay up, and within seconds every seat is a
 person's again (the mod acts only while it hears the harness). Along the bottom
 of the window: **Remove CIVVIS from Civ VI** (with the game closed), **Game
-records** (the folder below), **Details** (what the harness is saying) and
-**Help** (this document).
+records** (the folder below), **Details** (bundle build version and what the
+harness is saying), **Help** (this document) and **Open CIVVIS.ai** (the site, in
+your default browser).
 
 ### From a terminal instead
 
@@ -286,8 +351,8 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
 
 - `doctor` prints where it found the game, your user folder (`AppOptions.txt`,
   `Logs`, `Mods`), the places a mod can be, whether the game is running, and
-  what the download contains. On Windows it says plainly that game behaviour
-  there is unverified.
+  what the download contains. On Windows it says how little of the game has
+  been played there.
 - `selfcheck` proves the download works on this computer without touching the
   game, all in a scratch folder: it installs the mod the way `--manual-lobby`
   does, feeds a recorded opening board through a scratch `Automation.log`, has
@@ -304,6 +369,10 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
   another terminal. Without `--front-lobby` the game does not open its Hot
   Seat page by itself and the steps are the four by hand. `--status` says what is running, `uninstall` removes the mod, and
   `--help` lists every option.
+- `mods [status|fetch]` shows which of the 7 standard UI mods and Better
+  Balanced Starts (BBS) are available locally, or pre-fetches missing ones
+  through your running Steam client (`mods fetch --standard`, `mods fetch --bbs`,
+  `mods fetch --all`).
 - `app` opens the window; `app --smoke` draws every one of its screens once and
   closes.
 
@@ -482,11 +551,11 @@ on a runner with no game.
 | macOS asking for App Management in CIVVIS's own name (opened the way Finder opens it, not started from a terminal) | measured 2026-12-03 on macOS 27.2: macOS refuses without asking, the window says "macOS needs your permission", CIVVIS is listed under App Management, switching it on brings "will not be able to update or delete other applications until it is quit" with Quit & Reopen, and Play in the reopened window installs in 2 s; a second start asked nothing. Whether a newer build keeps the switch is **unmeasured**. Since #6531 a game a person plays does not need the switch: three games started in the application's own name by a copy with no grant, no permission screen (2026-12-04, section 2) | not applicable |
 | `--help`, `--status`, `--stop`, `doctor` from the unpacked archive | measured | measured, in CI |
 | `selfcheck`: screen-free from the first import; the `--manual-lobby` install (five seat agents, the cover, `RequireHarness` in every prelude, no `FrontEndActions`) from the bundle into a scratch install tree; the `Automation.log` relay; a frozen worker answers a recorded board into SQLite with a `ready` row; the bundled decider takes every gene of the bundled live list and every mod arm is known (since 2026-11-28; tests only until the first CI run of it); the worker is recognised and stopped; a stale game lock is taken over; a child of the program inherits screen-free mode; the frozen `--manual-lobby` harness installs, `--status` sees it, `--stop` ends it and its beat and mod go | measured | measured, in CI |
-| Steam install and user folder resolution | measured | unit-tested over fake trees (`tools/test_civ6_env.py`); on the runner, with no game, `doctor` reports the install not found and the user folder as `C:\Users\runneradmin\Documents\My Games\Sid Meier's Civilization VI` |
+| Steam install and user folder resolution | measured | measured 2026-12-16 from a checkout: the install is found through Steam, options and logs in `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI`, saves and mods in `Documents\My Games` (which OneDrive may hold) |
 | reading the process table and a process's command line | measured (`ps`) | measured, in CI: the Toolhelp table names the program, and PowerShell's command line lets `--status` recognise it |
-| the game discovers the mod | measured: the install's `DLC` tree, and one user `Mods` folder, the one beside the saves (2026-12-04; the two other folders named `Mods` are not scanned) | **unmeasured** |
-| `Automation.Log` writes, and where | measured: `<user dir>/Logs/Automation.log`, newline-terminated | **unmeasured** |
-| `DB.Query("ATTACH DATABASE ...")` reaches our SQLite file | measured | **unmeasured** |
+| the game discovers the mod | measured: the install's `DLC` tree, and one user `Mods` folder, the one beside the saves (2026-12-04; the two other folders named `Mods` are not scanned) | measured 2026-12-16 (`hotseat-20261216T232441Z`, from a checkout): the install's `DLC` tree |
+| `Automation.Log` writes, and where | measured: `<user dir>/Logs/Automation.log`, newline-terminated | measured 2026-12-16: `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI\Logs\Automation.log`, not the folder in Documents |
+| `DB.Query("ATTACH DATABASE ...")` reaches our SQLite file | measured | measured 2026-12-16: five CIVVIS seats played 10 turns on their workers' orders (`hotseat-20261216T232441Z`), and 11 in the next game (`hotseat-20261216T234005Z`) |
 | paths in the mod's SQL | measured for macOS paths | **unmeasured** (see below) |
 | Hot Seat menus, hand-over screen | measured | **unmeasured** |
 | the cover over CIVVIS's turns, the person's own map uncovered with no hand-over dialog | **seen live** (`cover-live-7`: six game turns, 12 Start Turn presses with no crash, 0 of 16 screenshots wrong) | **unmeasured** |
@@ -499,14 +568,41 @@ on a runner with no game.
 | a CIVVIS turn's status lines and emergency screen not left on screen for the person's turn | tests only (`hotseat_cover_test.lua` 10) | tests only |
 | a CIVVIS seat's Historic Moments and boost popups closed under the cover, not kept for the person's turn | tests only (`hotseat_cover_queue_test.lua` 2b); the fault itself was seen live (`hotseat-20261128T031456Z`) | tests only |
 | a seat's defeat shown on a CIVVIS turn: the end screen over the cover, that turn still covered after Next Player | tests only (`hotseat_cover_test.lua` 8b) | tests only |
-| the game's process names | measured (`Civ6_Exe_Child`) | **unmeasured** (`CivilizationVI.exe`, `CivilizationVI_DX12.exe` from the Steam depot) |
-| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | **unmeasured** |
+| the game's process names | measured (`Civ6_Exe_Child`) | `CivilizationVI.exe` measured 2026-12-16 (DirectX 11); `CivilizationVI_DX12.exe` from the Steam depot |
+| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | measured for 11 turns with CI's x86-64 bundle of #8135 (`hotseat-20261217T003357Z`, 2026-12-16, under emulation, a stand-in on the player's seat); the published archive with these fixes: **unmeasured** |
 | a browser-downloaded copy past Gatekeeper / SmartScreen | the stop itself measured (2026-12-01, the browser's mark set by hand: "CIVVIS" Not Opened, Move to Trash / Done); Open Anyway and a real browser download **unmeasured**. A copy fetched with `curl` opens with no stop (measured) | **unmeasured** |
 
 ### Found on the way, fixed for Windows in this bundle
 
 These were defects on the harness's non-screen path, found by reading it for
 Windows; each is fixed behind a platform check, so macOS runs exactly as before.
+
+Found by playing on a 4 GB Windows 11 ARM64 laptop on 2026-12-16 (from a
+checkout; the last three are not behind a platform check):
+
+- **The harness read the logs in the wrong folder.** The game reached turn 1
+  with the mod loaded and not one event was recorded (the table above has the
+  right folder).
+- **Steam answered no mod folder.** The interface version asked for is now read
+  from the game's own program.
+- **The ARM64 download could not fetch a mod.** Steam's library is x86-64 only, and
+  an ARM64 program cannot load it. Windows' own PowerShell, started as an x86-64
+  program, now asks Steam instead (`tools/civ6_control/steam_workshop_x64.py`).
+  Measured with mods already on the disk; a first download that way is
+  **unmeasured**.
+- **Founding a city ran the game out of memory.** Sukritact's
+  `CityBannerManager_Suk_UI.lua` was exported under its own name and included by
+  name as well. The shipped `CityBannerManager.lua` ends with
+  `include("CityBannerManager_", true)`, so it loaded twice and
+  `CityBanner:Initialize` called itself without end: four games of four passed
+  11 GB and were ended. Exported as `CivvisSuk_CityBannerManager.lua` it loads
+  once, and three games of three stayed up for their 10 or 11 turns.
+- **A slow start was reported as "CIVVIS mod NOT loaded".** The component was
+  logged 34.6 s into its block and the limit was 30 s; the clock now restarts
+  while the log grows.
+- **A ranged shot could hold its seat about 9 s.** The combat came back naming
+  neither side, so the wait ran its whole grace. On the seat's own turn such a
+  combat now ends the oldest shot waiting.
 
 - **`os.kill(pid, 0)` is not a probe on Windows.** Signal 0 there is
   `CTRL_C_EVENT` (a console control event, not "does it exist") and every other
@@ -537,6 +633,24 @@ Windows; each is fixed behind a platform check, so macOS runs exactly as before.
   `install.py` would fail on its first read. The bundle runs in Python's UTF-8
   mode; a run from a checkout on Windows needs `set PYTHONUTF8=1`. The Windows
   job records this as a finding step.
+- **CRLF (`\r\n`) log relay and byte offsets on Windows.** `watch.py`
+  (`LogTail`, `HotseatLogDemux`) and `civ6_hotseat.py` (`Journal`,
+  `ModdingLog`) now read logs in binary UTF-8 mode with exact byte offsets and
+  CRLF stripping so Windows `\r\n` lines, split `\r`/`\n` chunks, and early
+  delivered JSON lines never duplicate or drift on offset, and `events.jsonl`
+  always writes UTF-8 with LF endings.
+- **Non-admin Windows installs under `Program Files (x86)` fell into macOS
+  Finder AppleScript.** When a standard Windows user could not write to
+  `<install>\DLC\CivvisControl` without UAC elevation, `install.py` previously
+  attempted `_finder_replace` (`osascript`). On Windows it now never calls
+  Finder and instead falls back automatically to the user-writable
+  `Documents\My Games\Sid Meier's Civilization VI\Mods\CivvisControl` folder
+  for person-facing Hot Seat games (while refusing to create a duplicate mod if
+  an older locked copy still exists in `DLC`). `doctor` reports whether `DLC`
+  is writable, lists both watched Windows executables (`CivilizationVI.exe` and
+  `CivilizationVI_DX12.exe`), checks the runs folder for SQLite `ATTACH`
+  apostrophes (allowing spaces like `C:\Temp\civvis runs`), and reports runtime
+  signing state with platform first-run guidance.
 - **Every decision worker died on its first board** (measured: the first
   Windows run of the bundle job). `civ6_decision_trace.py` checks that the
   decider binary did not change while it hashed it by comparing `os.stat` of
@@ -1069,4 +1183,111 @@ decider and all.
   civvis.ai/download resolves `releases/latest/download/<asset>` for the
   engine, and a hot seat release that became latest would break those links.
   A `draft` is visible to the owner only until its Publish button is pressed.
+### Operator release checklist (external prerequisites)
+
+Everything verifiable without signing secrets or a Windows Civilization VI PC
+is automated in `tools/package_hotseat.py` (`--signing-preflight` and
+`--verify-signature`), `tools/hotseat_release_gate.py` (`check-secrets`,
+`audit-release`, `windows-checklist`, and `gate`), and
+`.github/workflows/hotseat-bundle.yml` (per-Mach-O signature + hardened-runtime
++ notarization verification on macOS, post-sign `Get-AuthenticodeSignature`
+`Status == Valid` verification across `CIVVIS.exe`, `civvis-hotseat.exe`, and
+`civvis_orders.exe` on Windows, and `SHA256SUMS.txt` integrity and
+asset-coverage verification including `windows-arm64` when built).
+
+Before promoting the `hotseat` release from unsigned prerelease to public
+signed release, configure these **6 GitHub Actions secrets** and complete the
+8-item Windows x86-64 live-game verification receipt:
+
+| Secret | Platform | Purpose |
+|---|---|---|
+| `APPLE_DEVELOPER_ID_P12` | macOS | Base64-encoded `.p12` containing the *Developer ID Application* certificate and private key |
+| `APPLE_DEVELOPER_ID_P12_PASSWORD` | macOS | Password protecting the `.p12` export |
+| `APPLE_NOTARY_KEY_P8` | macOS | App Store Connect API `.p8` private key text for `xcrun notarytool` |
+| `APPLE_NOTARY_KEY_ID` | macOS | Key ID for the App Store Connect API key |
+| `APPLE_NOTARY_ISSUER_ID` | macOS | Issuer UUID for the App Store Connect API key |
+| `WINDOWS_SIGN_COMMAND` | Windows | Publisher signing command with `{file}` placeholder (run on `CIVVIS.exe`, `civvis-hotseat.exe`, `civvis_orders.exe`, then verified with `Get-AuthenticodeSignature`) |
+
+#### Single-command release gate (`tools/hotseat_release_gate.py`)
+
+`tools/hotseat_release_gate.py` is read-only against GitHub Releases and
+repository secrets, supports `--json` on every subcommand, and returns strict
+exit codes (`0` = public-release ready, `1` = missing external prerequisites or
+release drift, `2` = invocation or environment error):
+
+```sh
+# 1. Check which of the 6 GitHub Actions signing secrets are installed vs missing
+#    (also emits exact non-sensitive `gh secret set` commands for any missing secrets):
+python3 tools/hotseat_release_gate.py check-secrets --local-preflight
+
+# 2. Audit the published `hotseat` GitHub Release read-only:
+#    verifies isPrerelease=true, never "latest", SHA256SUMS.txt coverage & digests
+#    (including windows-arm64 when present), commit lag vs main, critical Hot Seat
+#    fixes (#9048, #9307, #9331), release-note signing status, and (optionally)
+#    downloads & verifies every Mach-O signature inside the macOS zip:
+python3 tools/hotseat_release_gate.py audit-release --verify-macos-signature
+
+# 3. Export the executable 8-item Windows x86-64 Civ VI verification checklist
+#    and blank machine-readable JSON receipt template:
+python3 tools/hotseat_release_gate.py windows-checklist --format markdown
+python3 tools/hotseat_release_gate.py windows-checklist --format receipt --out windows-receipt.json
+
+# 4. Validate a filled-in Windows receipt (exits 0 only when all 8 proofs pass):
+python3 tools/hotseat_release_gate.py windows-checklist --validate-receipt windows-receipt.json
+
+# 5. Run all three checks together as one public-release gate:
+python3 tools/hotseat_release_gate.py gate --verify-macos-signature --windows-receipt windows-receipt.json --json
+```
+
+#### Operator signing & publish runbook
+
+1. **Install the 6 GitHub Actions secrets** (values entered interactively or
+   piped from local files so no secret lands in shell history):
+
+   ```sh
+   REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+   base64 -i /path/to/developer-id.p12 | tr -d '\n' | gh secret set APPLE_DEVELOPER_ID_P12 -R "$REPO"
+   gh secret set APPLE_DEVELOPER_ID_P12_PASSWORD -R "$REPO"
+   gh secret set APPLE_NOTARY_KEY_P8 -R "$REPO" < /path/to/AuthKey_XXXXXXXXXX.p8
+   gh secret set APPLE_NOTARY_KEY_ID -R "$REPO"
+   gh secret set APPLE_NOTARY_ISSUER_ID -R "$REPO"
+   gh secret set WINDOWS_SIGN_COMMAND -R "$REPO"
+   python3 tools/hotseat_release_gate.py check-secrets
+   ```
+
+2. **Cut a draft first, verify, then publish** (`hotseat-bundle.yml` keeps
+   `--prerelease --latest=false` so `releases/latest` stays on the engine
+   release for `civvis.ai/download`):
+
+   ```sh
+   gh workflow run hotseat-bundle.yml -R "$REPO" -f release=draft
+   # After the run turns green, audit the draft (or after publishing):
+   python3 tools/hotseat_release_gate.py audit-release --allow-draft --verify-macos-signature
+   gh workflow run hotseat-bundle.yml -R "$REPO" -f release=publish
+   python3 tools/hotseat_release_gate.py audit-release --verify-macos-signature
+   ```
+
+3. **Local bundle preflight & signature checks** (for local builds):
+
+   ```sh
+   python3 tools/package_hotseat.py --signing-preflight
+   python3 tools/package_hotseat.py --verify-signature /path/to/CIVVIS.app --require-hardened
+   # After real Developer ID signing + notarization:
+   python3 tools/package_hotseat.py --verify-signature /path/to/CIVVIS.app --require-developer-id --require-hardened --check-notarization
+   ```
+
+4. **Record the 8-item Windows x86-64 live-game verification receipt** on a
+   Windows x86-64 Civ VI PC (section 2 above, exported by
+   `python3 tools/hotseat_release_gate.py windows-checklist`):
+   1. `doctor_paths`: `doctor` and `doctor --json` Steam install, `%LOCALAPPDATA%` logs/options, and `Documents\My Games` / OneDrive `Mods` resolution.
+   2. `non_admin_mod_install`: non-admin `Program Files (x86)\...\DLC` refusal falling back cleanly to `Documents\My Games\Sid Meier's Civilization VI\Mods\CivvisControl`.
+   3. `automation_log_crlf`: Civ VI mod discovery (`"kind":"loaded"` in `Automation.log`), CRLF vs LF recording, and zero offset drift in `events.jsonl`.
+   4. `sqlite_attach_orders`: SQLite `ATTACH` (`"attached": true`, `"orders_source": "civvis"`) in default runs folder.
+   5. `sqlite_attach_spaces`: SQLite `ATTACH` with `CIVVIS_HOTSEAT_RUNS=C:\Temp\civvis runs`.
+   6. `dx11_dx12_detection`: `doctor --json` detecting both DirectX 11 (`CivilizationVI.exe`) and DirectX 12 (`CivilizationVI_DX12.exe`).
+   7. `hotseat_turns_and_cover`: native x86-64 Hot Seat game played past Turn 11 with cover, automatic hand-over, and `"applied": true` seat names.
+   8. `stop_and_ctrl_c`: clean shutdown via `--stop` and Ctrl-C with Civ VI staying open, workers exiting, and fresh restart without a stale game lock.
+   Plus: browser-downloaded signed archive through macOS Gatekeeper and Windows
+   SmartScreen, and a human playing through the window by hand.
+
 - An Intel macOS build, if Intel Macs are to be served (`macos-15-intel`).

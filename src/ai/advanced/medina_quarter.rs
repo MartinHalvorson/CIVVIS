@@ -44,6 +44,15 @@
 //! [`MEDINA_YIELDS_SHORT_CITIES`] or more of our cities are short of
 //! Amenities, the card is not wanted, so a held one makes way and the slot
 //! goes back to the plan's own cards.
+//!
+//! `medina-spares-the-lane-multipliers` (opt-in): live T12 ladder (52 games
+//! with `medina-yields-to-the-amenities` already armed, 2026-12-08..14):
+//! `medina_quarter` still evicted `Natural Philosophy` (76 times), `Scripture`
+//! (65), `Civil Prestige` (50), `Liberalism` (25), `Rationalism` (20), and
+//! `Aesthetics` (2). With the gene on, core victory-lane Economic multipliers
+//! and Amenity/Housing cards ([`MEDINA_QUARTER_LANE_SPARES`]) are never
+//! evicted for Medina Quarter, and any desired card in that set may reclaim a
+//! slot occupied by Medina Quarter. Exact no-op while the gene is off.
 
 use super::AdvancedAi;
 use crate::game::Game;
@@ -84,6 +93,25 @@ pub(super) const MEDINA_QUARTER_SPARES: [&str; 11] = [
     "collectivization",
     "economic_union",
     "expropriation",
+];
+
+/// `medina-spares-the-lane-multipliers`: core victory-lane Economic yield
+/// multipliers and Amenity/Housing cards that Medina Quarter must never evict
+/// (and that may reclaim an Economic slot from Medina Quarter).
+pub(super) const MEDINA_QUARTER_LANE_SPARES: [&str; 13] = [
+    "natural_philosophy",
+    "rationalism",
+    "scripture",
+    "simultaneum",
+    "aesthetics",
+    "grand_opera",
+    "sports_media",
+    "heritage_tourism",
+    "satellite_broadcasts",
+    "online_communities",
+    "civil_prestige",
+    "liberalism",
+    "new_deal",
 ];
 
 impl AdvancedAi {
@@ -159,6 +187,28 @@ impl AdvancedAi {
                 .get(current)
                 .is_some_and(|spec| spec.slot == "economic")
             && !MEDINA_QUARTER_SPARES.contains(&current)
+    }
+
+    /// `medina-spares-the-lane-multipliers`: variant of
+    /// [`Self::medina_quarter_may_displace`] that also protects core
+    /// victory-lane multipliers and Amenity cards while the gene is on.
+    pub(super) fn medina_quarter_may_displace_for(&self, g: &Game, current: &str) -> bool {
+        Self::medina_quarter_may_displace(g, current)
+            && !(self.medina_spares_the_lane_multipliers
+                && MEDINA_QUARTER_LANE_SPARES.contains(&current))
+    }
+
+    /// `medina-spares-the-lane-multipliers`: whether a desired core lane
+    /// multiplier or Amenity card may reclaim an Economic slot currently held
+    /// by `medina_quarter`. Always false while the gene is off.
+    pub(super) fn lane_multiplier_reclaims_medina_quarter(
+        &self,
+        card: &str,
+        current: &str,
+    ) -> bool {
+        self.medina_spares_the_lane_multipliers
+            && current == "medina_quarter"
+            && MEDINA_QUARTER_LANE_SPARES.contains(&card)
     }
 
     /// Orders displaceable cards weakest first: the lowest-ranked in

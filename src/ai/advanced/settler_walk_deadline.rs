@@ -87,27 +87,6 @@
 //! the table above; the live measurement to read is cities@60 and the
 //! settler fates on the next runs with the tag in `~/.civvis-live-force-on`.
 //!
-//! ## `settler-walk-clock-runs-all-game` (2026-11-27)
-//!
-//! Live Tournament 7 (Lv 8 Deity, Online): the reviewer named "no city for
-//! 58 turns while settlers were held short" in 4 of 40 games. In those four,
-//! 23 Settlers walked 10 turns or more, up to 112, and this gene fired in
-//! none of them, nor did `stalled-settler-takes-a-safe-site`, though both
-//! were armed. Across all 40 games the deadline fired in 3. Two gaps:
-//!
-//! - The clock ticked only on turns that reached the deadline check. The
-//!   flee, the walk to shelter (`settler-shelters-from-the-war`) and the
-//!   retreat from a threatened tile return before it, so their turns out of
-//!   a city were never counted: up to 39 shelter-walk turns and 20 retreat
-//!   turns a game in the four.
-//! - The deadline ignored every walk begun after the band turn (t60 on
-//!   Online). 19 of the 23 long walks began after it (104911Z: one walk from
-//!   t80 to t192).
-//!
-//! With the gene on, the clock ticks at the top of every Settler step (the
-//! same once-a-turn note, with the same home and embarked exclusions), and
-//! the deadline applies to every walk. Off, every path is byte-identical.
-//!
 //! ## `overdue-settler-founds-what-it-reaches` (2026-12-06)
 //!
 //! Live T11 (Lv 8/6, Online), six of 40 reviewed games: "no city founded for
@@ -296,7 +275,7 @@ impl AdvancedAi {
         let here = g.units[&uid].pos;
         let avoid = self.settler_avoid.get(&uid).map(|(pos, _)| *pos);
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        let loyalty_rate = self.base.loyalty_rate_alarm || science_targeted;
+        let loyalty_rate = science_targeted;
         candidates
             .into_iter()
             .filter(|pos| {
@@ -319,7 +298,11 @@ impl AdvancedAi {
                         self.settle_site_frontier_loyalty_verdict_with(g, pid, *pos, &forecast)
                             .is_none()
                     }
-                    && Self::site_forecast_revolt(g, pid, *pos, &forecast)
+                    // `pressed-site-sends-the-governor`: less a revolt the
+                    // Governor we can send would stop; the forecast itself
+                    // with the gene off.
+                    && self
+                        .unheld_site_revolt(g, pid, *pos, &forecast)
                         .filter(|(_, turns)| {
                             science_targeted || *turns < STRANDED_SITE_MIN_HOLD_TURNS
                         })
@@ -377,10 +360,9 @@ impl AdvancedAi {
         }
         let (began, out) = self.note_settler_walk(g, pid, uid);
         let deadline = Self::settler_walk_deadline_turns(g);
-        // `settler-walk-clock-runs-all-game` holds every walk to the
-        // deadline, however late it began.
+        // Only a walk begun inside the expansion band is held to the deadline.
         let opening = began <= Self::expansion_band_turn(g);
-        if !(opening || self.settler_walk_clock_runs_all_game) || out < deadline {
+        if !opening || out < deadline {
             return None;
         }
         let here = g.units[&uid].pos;

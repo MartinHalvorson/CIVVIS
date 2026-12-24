@@ -2516,6 +2516,210 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v74 (2026-12-14) — Religious units scale per copy and unit purchases round down to five
+
+`GameplayDB.Units` sets `COST_PROGRESSION_PREVIOUS_COPIES` on all four
+religious units (`UNIT_MISSIONARY` Cost 75 / Param1 6, `UNIT_APOSTLE`
+200 / 15, `UNIT_INQUISITOR` 75 / 6, `UNIT_GURU` 120 / 12), and
+`GameplayDB.GlobalParameters` sets `PURCHASE_DIVISOR = 5` across unit
+purchases after speed-scaled Production truncation, conversion and
+discounts. CIVVIS previously stored `missionary` at 100, never scaled
+any of the four religious units per copy, rounded down to five only on
+Traders and Nihang, applied Monumentality's 30% Builder/Settler
+discount only to Faith (not Gold), and applied Holy Order to Inquisitors
+and Gurus as well as Missionaries and Apostles.
+
+All eleven scaling unit rows are now data-driven from `data/units.json`
+and audited by `tools/civ6_fidelity.py`, all unit purchases round down
+to five after discounts (matching live Online quotes such as Builders
+100/105/115/120/130, Missionaries 70/80/85/110, Apostles 200/210/230/240,
+Inquisitors 70/80/85/90, and Slingers 65), and Monumentality / Holy
+Order match their `ModifierArguments`. Because these are engine pricing
+rules, every simulated game that buys scaling or discounted units
+changes, `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,417 decisions /
+`0xabb4_1d2a_f4a0_98f1`**. The corrected engine measures **17,494
+decisions / `0xaa5e_847c_f6a5_aa41`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
+
+## v73 (2026-12-14) — A barbarian scout takes the walker beside it
+
+The engine's barbarian scout phase (`Game::barbarian_scout_phase`,
+`src/game/barbarians.rs`) moved its recon by `relocate`, which has no
+capture hook, so a native barbarian scout walked past an undefended Settler
+or Builder standing next to it. Civilization VI's barbarian scouts take
+them: run civvis-20260828T122324Z shows one scout taking four Settlers by
+turn 35, and the live ledger still files 5 of its 152 Deity captures since
+2026-12-01 under `barbarian-scout`. A scout beside an undefended Settler
+(first) or Builder on passable land now steps onto it through
+`resolve_entered_units` before it searches or reports. The scout phase is
+engine, not controller, so every world with barbarians changes,
+`AdvancedAi::legacy()`'s included.
+
+The engine before this change measures **17,247 decisions /
+`0xd2fe_6754_7404_23af`**. The corrected engine measures **17,417
+decisions / `0xabb4_1d2a_f4a0_98f1`**, the value CI measured for this
+branch (run 49190978616). The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and
+does not establish stronger play.
+
+## v72 (2026-12-13) — Barbarians know what half the majors know
+
+`Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships
+`<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`. The engine gave the
+camps the first half, in research order, of the leading major's technology
+count. In 90 live Deity games (`civvis-t11-20261208T170342Z` to
+`civvis-t12-20261213T182324Z`), 392 Barbarian units were first sighted on a
+turn when every major's technologies were on the row. 387 of them needed a
+technology that three or more of the six majors knew. The old reading admits
+83 (`tools/civ6_barbarian_field.py`, `docs/FIDELITY.md`). A technology is now
+the Barbarians' once half the living majors know it.
+
+The Deity barbarian rung also gains the clock of a live Deity table
+(`barb_field_techs`). The anchor's Barbarians play the default Emperor rung,
+which carries none, so the clock does not reach these games.
+
+Three of the five Standard-speed profiles change. The first changed actions
+are
+
+* 73, action 645. Seat 1's unit 48 attacks the tile at (4, 5) in place
+  of (3, 4).
+* 95000000, action 1,902. Seat 2 moves unit 119 to (8, 10) where it had
+  moved unit 118.
+* 424242, action 4,551. Seat 2's unit 152 moves to (21, 15) in place of
+  (23, 14).
+
+Seeds 31337 and 8675309 play the same actions throughout. The profiles and
+the legacy planner are unchanged. The ordered logs go from
+**17,232 decisions / `0xef1a_df45_278e_7e72`** to
+**17,247 decisions / `0xd2fe_6754_7404_23af`**.
+
+## v71 (2026-12-13) — Different origins can serve the same destination
+
+On v70, only seed 424242 changes. At the start of turn 115 the Aztecs
+have routes from city 109 to 38 (ending this turn) and from 38 to 45
+(ending on turn 132). The first changed decision is action 6,806. Trader
+276 in city 109 chooses 45 in place of 38. Both 38 → 45 and 109 → 45
+are active at the start of turn 116. These are distinct city pairs, as in
+the Firaxis offers and active routes for Lisbon and Porto to Funchal in
+`civvis-t11-20261211T062319Z` on turn 111.
+
+That profile runs for 7,306 decisions in place of 7,308. The four other
+action streams are unchanged. The legacy configuration stays fixed.
+The five profiles move from **17,234 decisions / `0x4357_da98_95f1_e3d1`**
+to **17,232 decisions / `0xef1a_df45_278e_7e72`**.
+
+## v70 (2026-12-13) — Whole points from Eurekas and Inspirations
+
+In the stock games, Scientific Theory at 372 pays 146 Science
+(`civvis-t11-20261206T134125Z`, t129). Write its base award of 148
+as 101/256 of the price, then drop the fraction after applying any
+recipient bonuses. The host preserves fractional progress already
+earned. Its prices are whole points after speed and era adjustments.
+
+The five Standard-speed profiles keep their prices. Smaller boost
+awards can move a completion by a turn. The first action changes are
+
+* 73, action 772. Egypt enters t60 with 99.07 Culture on Drama and
+  Poetry, down from 102.07. It chooses Free Inquiry without first
+  selecting Theology.
+* 31337, action 341. Foreign Trade pays 15 Culture instead of 16.
+  Rome has 39.4 of 40 on t17 and fortifies unit 40 before taking
+  Early Empire.
+* 95000000, action 334. The same gap leaves Rome at 39.4 of 40 on
+  t16. Unit 2 moves before the next civic choice.
+* 424242, action 631. China's Sailing boost pays 24 instead of 25.
+  It enters t19 with 46 on Sailing and queues a Builder before
+  choosing Animal Husbandry.
+* 8675309, action 359. After a smaller Sailing grant, China has 16
+  on Pottery entering t19, down from 17. Unit 8 moves before
+  Irrigation is chosen.
+
+The legacy planner and profiles are unchanged. The ordered logs go from
+**17,373 decisions / `0xbe73_3602_3511_e73d`** to
+**17,234 decisions / `0x4357_da98_95f1_e3d1`**.
+
+## v69 (2026-12-13) — A Settler can leave and its city regrow in one turn
+
+The host in `civvis-t11-20261212T012206Z` leaves its capital at
+population 2 with one Food when a Settler appears at t12. It had seven
+stored and one surplus at t11. The Settler spent a citizen, then the
+smaller city needed seven to regrow. Banking against twelve before
+paying for the unit would have left population 1 and eight Food.
+
+The same order changes the Food and worker assignments in all five
+Standard-speed anchor games. The first changed actions are as follows.
+
+* 73, action 276. Rome's t20 Settler leaves 11 Food after regrowth
+  instead of 3. Rome reaches three citizens on t24 and chooses Early
+  Empire on t27 before moving unit 28.
+* 31337, action 618. Xian's t24 Settler leaves two citizens and three
+  Food instead of one citizen and 15. On t29 China chooses Early Empire
+  before moving unit 60.
+* 95000000, action 897. Xian likewise regrows at t24. By t37 it has 52
+  Production on its Monument instead of 49, earns nine per turn and
+  selects a Settler before unit 71 improves a Mine.
+* 424242, action 676. At t20 Uruk has two citizens with two Food after
+  its Settler instead of one with 15. Sumeria chooses Early Empire
+  before moving unit 79.
+* 8675309, action 542. Xian has ten Food after its Settler on t22
+  instead of one, reaches three citizens at t27 and chooses Shipbuilding
+  at t28 before unit 60 improves a Mine.
+
+The profiles and legacy planner are unchanged. The ordered logs go from
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`** to
+**17,373 decisions / `0xbe73_3602_3511_e73d`**.
+
+## v68 (2026-12-13) — Happiness and city growth bonuses add before Housing
+
+The city's Food bank uses the host's growth increments of 1/256.
+At turn 27 of `civvis-t11-20261212T002226Z`, Fertility Rites and
+Displeased Happiness yield (256 + 25 − 38) / 256 before Housing and
+Loyalty. Six surplus Food add 5.6953125 to the bank. The old product
+of the bonuses paid 5.61. This shared rule changes two of the five
+Standard-speed legacy action logs.
+
+* On 95000000, Chengdu reaches population 3 on turn 49 with 0.03125
+  Food left. The old bank was just shy of 24 until turn 50. The extra
+  1.2 Production lets Chengdu finish its Theater Square one turn earlier.
+  At action 2,099 it requests a Warrior before Luoyang.
+* On 424242, Memphis grows on turn 95 with 0.16015625 Food left,
+  where the old bank held 43.81 of 44. The extra half Science brings
+  Horseback Riding home a turn earlier. At action 5,232 Egypt starts
+  Currency before moving unit 175.
+
+The other three ordered logs are identical. With the same planner and
+profiles, **17,123 decisions / `0x349c_4164_fbad_2f23`** become
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`**.
+
+## v67 (2026-12-13) — Traders cost more as the empire advances
+
+The Gathering Storm Units rows for the Trader and Nihang specify
+`COST_PROGRESSION_GAME_PROGRESS` with a maximum of 400 percent of base
+cost. At 35 technologies and 27 civics on turn 128 of
+`civvis-t11-20261212T012206Z`, the host quoted 47 Production and 185 Gold
+for a Trader at Online speed. The simulator used to charge 20 and 80.
+On a mirrored board the host's purchase offer still takes precedence.
+
+Comparing the ordered actions of the same five legacy games, all five
+first differences follow Trader payments.
+
+* On 73, Rome spends 44 Production on its Trader. Its Slinger now has 34
+  of 35 instead of 38, so the Warrior order at action 409 waits.
+* On 31337, Rome has 41 of 43. At action 685 a different city starts a
+  Slinger while Rome finishes its Trader.
+* On 95000000, Athens has 40 of 43 and delays the Builder at action 1,133.
+* On 424242, China pays 180 Gold for a Trader instead of 160. Chengdu's
+  Monument purchase at action 1,491 waits one turn.
+* On 8675309, Chengdu has 48.6 of 52 and delays the Monument at action
+  1,124.
+
+The planner and profiles are unchanged. The total moves from **17,362
+decisions / `0x6c75_e65b_e5dc_65c2`** to **17,123 decisions /
+`0x349c_4164_fbad_2f23`**.
+
 ## v66 (2026-12-13) — An Inspiration keeps its earned Culture
 
 Gathering Storm reprices a civic as the world advances
@@ -2648,3 +2852,380 @@ The engine before this change measures **19,905 decisions /
 `0x5d64_96d0_4dbf_f564`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
+
+## v58 (2026-12-17) — military strength counts what the live host counts
+
+A rules correction in `Game::military_power` (`src/game.rs`). A unit counts
+its stronger rating, melee or ranged, and a Corps or Army its formation bonus
+(+10, +17), each scaled by health, and the treasury adds 0.0835 of its Gold
+(`MILITARY_TREASURY_SHARE`). This is the figure the live host reports for
+every major: fitted on 2,173 turns of our own seat in 6-player Deity games,
+the median miss falls from 18.4% (melee strength alone) to 1.8%. Every
+controller reads this figure in its war, peace and agenda gates, the
+anchor's `AdvancedAi::legacy()` included, so all five anchor profiles move.
+A live seat already read the host's figure (`observed_military_power`); the
+change reaches only the simulator.
+
+The engine before this change measures **17,494 decisions /
+`0xaa5e_847c_f6a5_aa41`**. The corrected engine measures **17,414 decisions /
+`0x06bf_25a7_3ed8_282f`**, the value CI measured for this branch (run
+50117912081). The legacy planning configuration and the five anchor profiles
+are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
+
+## v59 (2026-12-23) — an Art Museum pays by artist and themes by type
+
+A rules correction in `Game::great_work_extras` (`src/game/art_museum.rs`),
+read from `Building_GreatWorks` and `GreatWorks` and measured on live games
+(`docs/FIDELITY.md`, "what an Art Museum pays"). A further work by an artist
+already in the museum pays 1 Culture and 1 Tourism, a museum is themed by three
+works of one type by three artists and not by three of one era, and seven
+people's works carry more than their kind. City yields are shared by every
+controller, the anchor's `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,734 decisions /
+`0x382d_336b_6636_b8be`**. The corrected engine measures **17,735 decisions /
+`0x79e8_1c79_2c4e_3c2a`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v60 (2026-12-23) — leaders' own trade routes
+
+A rules addition, `src/game/trade_routes/leader_routes.rs`: ten leaders and
+civilizations are paid for routes as the shipped `TraitModifiers` rows say
+(`docs/FIDELITY.md`, "Leaders' own trade routes"). City yields are shared by
+every controller, the anchor's `AdvancedAi::legacy()` included. Egypt plays in
+all five anchor profiles, and Cleopatra now has 4 Gold from each route abroad.
+None of the other civilizations in them has a new rule: with hers alone taken
+out, the old pin holds.
+
+The engine before this change measures **17,735 decisions /
+`0x79e8_1c79_2c4e_3c2a`**. The corrected engine measures **18,044 decisions /
+`0x9243_c7b9_7f6f_4131`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v61 (2026-12-23) — combat strengths match the host's previews
+
+A rules correction in the shared combat code (`src/game/leader_combat.rs`,
+`matchup_bonus`, `unit_ranged_strength`, `wounded_penalty`), measured on 6,603
+logged strikes (`docs/FIDELITY.md`, "What the host's combat previews say").
+Every controller fights by it, the anchor's `AdvancedAi::legacy()` included:
+wounds round halves down, promotions that name only an opponent count on
+defense, Diplomatic Visibility counts between major civilizations only, and
+city-states' units have nothing for Envoys. Leaders' own traits replace the
+flat strength seven civilizations carried.
+
+The engine before this change measures **18,044 decisions /
+`0x9243_c7b9_7f6f_4131`**. The corrected engine measures **17,749 decisions /
+`0x61e8_0d74_61ad_017b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v75 (2026-12-23) — a blow is the host's
+
+A rules correction in the shared combat code (`src/game.rs`: `blow_scale`,
+`damage`, `wounded_penalty`, `settle_melee`), measured on the same logs
+(`docs/FIDELITY.md`, "The host's blow"). A blow is a whole number from 24 to 35
+times 1.04 for each point of strength between the two, not 30 times e^0.04 with
+an even spread of a fifth; a wound takes a tenth of a point per hit point; a
+melee that would kill both sides kills one. Every controller fights by it, the
+anchor's `AdvancedAi::legacy()` included.
+
+The engine before this change measures **17,749 decisions /
+`0x61e8_0d74_61ad_017b`**. The corrected engine measures **17,793 decisions /
+`0x11ab_e0bc_d4e8_d9f5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v76 (2026-12-23) — build times follow the host
+
+A rules correction in what a city puts into a build (`src/game.rs`:
+`item_prod_mult`; `src/game/leader_production.rs`), measured on the work that
+landed in 60 logged games (`docs/FIDELITY.md`, "What a city puts into a build").
+Of the civilizations the anchor plays only Egypt has a row that changed: +15%
+toward districts on a river, as well as the wonders it already had. The golden
+To Arms! and Heartbeat of Steam reach whichever seat earns them.
+
+The engine before this change measures **17,793 decisions /
+`0x11ab_e0bc_d4e8_d9f5`**. The corrected engine measures **17,484 decisions /
+`0xd4c2_85f3_4a1e_a59b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v77 (2026-12-23) — unmet land in sight makes contact
+
+A rules correction in who has met whom (`src/game/visibility.rs`: the contact
+scan), measured on 222 logged games (`docs/FIDELITY.md`). Any tile an unmet
+empire owns now introduces it; the engine asked for a unit or a City Center.
+Every seat meets others by it, the anchor's included.
+
+The engine before this change measures **17,484 decisions /
+`0xd4c2_85f3_4a1e_a59b`**. The corrected engine measures **17,534 decisions /
+`0x7b58_7c2e_b135_4c18`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v78 (2026-12-24) — mixed-road movement pricing and embark/disembark pre-clamp
+
+A rules correction in unit movement (`src/game/movement.rs`,
+`src/game/actions.rs`, `src/game/pathfinding.rs`, `src/game/combat.rs`),
+grounded in `Routes.xml`, `GlobalParameters.xml`, `Districts.xml`, and
+single-step telemetry across five captured live games. Mixed-road steps now pay
+the slower connected route (`origin.road.min(tile.road)`), shore transitions
+pre-clamp remaining movement to the destination domain's max movement before
+subtracting step cost, and `FreeEmbark` waives the embark surcharge only when
+embarking from a facility. Every seat moves by these rules, the anchor's
+included.
+
+The engine before this change measures **17,534 decisions /
+`0x7b58_7c2e_b135_4c18`**. The corrected engine measures **17,536 decisions /
+`0xc1a4_b88a_1945_ada9`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v79 (2026-12-24) — a Missionary stopped by a rival faith has no Movement left
+
+A rules correction in zone of control (`src/game/zone_of_control.rs`:
+`stop_unit_by_zoc`), measured on 28 live games (`docs/MECHANICS.md`, "Combat and
+zone of control"). A Missionary or Guru that steps beside a rival faith's
+spreader now loses its remaining Movement, as civilians do; an Apostle or
+Inquisitor, which can start theological combat, keeps it. Every seat's
+spreaders move by it, the anchor's included.
+
+The engine before this change measures **17,536 decisions /
+`0xc1a4_b88a_1945_ada9`**. The corrected engine measures **17,538 decisions /
+`0x5551_a860_50f1_512d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v80 (2026-12-24) — a Barbarian ship takes nothing on land
+
+A rules correction in what an outpost's scout may capture
+(`src/game/barbarians.rs`: `barbarian_scout_prize`). A naval camp's Galley
+scouts too, and it took a Builder or Settler standing on the shore by sailing
+onto the land tile. A ship now takes nothing there; a scout on foot still does.
+The anchor's civilians stand on the same shores as everyone's.
+
+The same change draws a random free technology or civic from the nodes the
+player could research (`src/game/boosts.rs`: `complete_random_nodes`). No such
+grant happens in the anchor's five profiles, so it moves nothing here.
+
+The engine before this change measures **17,538 decisions /
+`0x5551_a860_50f1_512d`**. The corrected engine measures **17,568 decisions /
+`0x4d81_d5bb_e9f8_d478`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v81 (2026-12-24) — religion, borders, Envoys and unpaid fuel at the measured rates
+
+Four rules corrections, each measured over 342 live games (`docs/FIDELITY.md`).
+Religious pressure (`src/game/passive_pressure.rs`) and Influence
+(`src/game/influence.rs`) now scale by game speed; a border tile costs
+`10 + (6n)^1.3` Culture, scaled too, and counts only the tiles Culture took
+(`src/game/border_price.rs`); a unit short of fuel loses the unpaid share of 20
+Strength (`src/game/fuel_shortage.rs`). Every seat plays by them, the anchor's
+included.
+
+The engine before this change measures **17,568 decisions /
+`0x4d81_d5bb_e9f8_d478`**. The corrected engine measures **16,249 decisions /
+`0x0e4f_36f4_e753_47b2`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v82 (2026-12-24) — a village teaches the earliest era first
+
+Four rules corrections, three of them in what a tribal village gives
+(`src/game/goody_huts.rs`). Its free Eurekas and Inspirations come from the
+earliest era that still has a boost to give, not from the whole tree. Its free
+unit no longer stands on the finder's tile when that layer is full. A reward's
+opening turn shrinks with the game speed. The fourth drops the policy card of a
+slot lost with a Wonder's city (`src/game/city_capture.rs`) and keeps the cards
+that still fit (`src/game/congress.rs`). The anchor's scouts enter the same
+villages as everyone's.
+
+The engine before this change measures **16,249 decisions /
+`0x0e4f_36f4_e753_47b2`**. The corrected engine measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v83 (2026-12-24) — a Wonder teaches China something of its own era
+
+A rules correction (`src/game/leader_grants.rs`: `wonder_teaches_china`). A
+Wonder China finishes brings a random Eureka and a random Inspiration of that
+Wonder's era (`TRAIT_CIVIC_BOOST_WONDER_ERA`,
+`TRAIT_TECHNOLOGY_BOOST_WONDER_ERA`). One of the anchor's seats plays China.
+
+The same change (#9187) gives Phoenicia, Sweden, Lincoln and Byzantium rows they
+lacked and corrects the Statue of Liberty, Stonehenge, the Chancery and units on
+a Fort. None of those moved the anchor when it was taken apart on v81's engine:
+with China's rule alone switched off it measured v81's pair.
+
+The engine before this change measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The corrected engine measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v84 (2026-12-24) — a Farm leaves the floodplain under it
+
+One rules correction, one line of data: the Farm no longer removes the
+Floodplains or Volcanic Soil it is built on (`data/improvements.json`). The
+shipped `Improvement_ValidFeatures` rows let it stand on both, and none of the
+636 desert Farms counted over 600 live games stood on bare ground. The anchor's
+cities farm the same rivers as everyone's, and keep the Food under them.
+
+The engine before this change measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The corrected engine measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v85 (2026-12-24) — ages and Great People ask what live games ask
+
+Two rules corrections. A Normal Age asks 10 Era Score at Online speed (14 at the
+others), three fewer in the Ancient era and one more for every city; a Golden
+Age asks 11 more than that (14 at the others). The engine opened every game at
+12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the
+world era costs `(1 + 0.3n)^n` times its base for `n` eras ahead, down to a
+multiple of 5, and nothing extra while the world is Ancient
+(`src/game/great_people.rs`: `great_person_market_cost`). Every seat plays by
+them, the anchor's included.
+
+The engine before this change measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The corrected engine measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v86 (2026-12-24) — borders and fire take what stood on the tile
+
+A rules correction (`src/game/swallowed_sites.rs`). A Tribal Village or a
+Barbarian Outpost goes when a city's borders reach it, and pays the owner. A
+Lumber Mill, a village or an Outpost goes with the woods it stood on when they
+burn or are buried. The anchor's cities grow over the same map and lose mills to
+the same fires.
+
+The engine before this change measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The corrected engine measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v87 (2026-12-24) — experience rounds up twice and stops at the promotion
+
+An award of experience rounds up before and after its bonuses, a kill doubles it
+for the attacker only, and nothing is kept past the next promotion
+(`src/game/experience.rs`). A Scout also learns from a village and from a natural
+wonder, Scripture strengthens spread by pressure, and Alfred Nobel pays Great
+Person points. Every seat plays by them, the anchor's included.
+
+The engine before this change measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The corrected engine measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v88 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v89 (2026-12-24) — Barbarian camps are as sparse as in live games
+
+A rules correction (`src/game/barbarians.rs`): a try for a new camp draws two
+plots and gives up when neither can hold one, one Scout's report raises one
+party, and a camp that lost its Scout raises another. The counts behind it are
+in `docs/FIDELITY.md`. The anchor's seats meet fewer Barbarians.
+
+The engine before this change measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v90 (2026-12-24) — closed borders and embarked units move as live ones do
+
+A rules correction (`src/game/movement.rs`). Closing borders move a unit to the
+nearest plot it may stand on, not home first, and Mathematics speeds up ships
+only, not embarked land units. The anchor's units cross the same borders and
+seas.
+
+The engine before this change measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The corrected engine measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v91 (2026-12-24) — a Barbarian raid ends
+
+A rules correction (`src/game/barbarians/raids.rs`, `camp_recruits.rs`). A
+raiding party gathers once, marches, pillages for ten turns and goes home, and a
+camp raids again only when it is bold enough. Between raids a camp raises a spare
+soldier on its tribe's clock. A try for a new camp draws six plots rather than
+two, and a lost Scout is replaced one turn in five rather than eight. The counts
+behind it are in `docs/FIDELITY.md`. The anchor's seats meet shorter raids.
+
+The engine before this change measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The corrected engine measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v92 (2026-12-24) — units move as in Civ VI
+
+Rules corrections found by comparing each unit's Movement with live games
+(`src/game/movement.rs`, `src/game/turn.rs`). The Logistics card counts the land
+of a city-state the seat leads. Heavy Chariots, Tanks and their like start fast
+from any city and not from Marsh. Vietnam's land units, the Longship, the
+Berserker and Phoenicia's Settlers have their bonuses, and a Supply Convoy no
+longer speeds up ships. A Barbarian camp does not raise a Scout on top of
+another player's unit, and a policy card goes with the slot that a drowned
+Wonder, a given-up city or a World Ideology lent. The anchor holds the card and builds the units.
+
+The engine before this change measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The corrected engine measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v93 (2026-12-24) — a Governor governs once established
+
+Rules corrections found by comparing each city's yields with live games on the
+same turn. Theocracy's Faith and Communism's Production for each Citizen, the
+Audience Chamber and the Casa de Contratación wait for an established Governor,
+and Civil Prestige for one with two titles. James Watt's 2 Production stay in
+the Factory's own city, Johannesburg leaves out the resource under the City
+Center, and Hildegard of Bingen's Holy Site pays Science for its Faith
+adjacency. The anchor appoints Governors and takes the governments.
+
+The engine before this change measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The corrected engine measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
+
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
+
+The engine before this change measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

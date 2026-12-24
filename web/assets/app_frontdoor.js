@@ -68,12 +68,18 @@ function fdDifficultyNote(id) {
   const rules = RULES?.difficulties?.[id];
   if (!rules) return "";
   const edge = rules.human_combat_strength || 0;
-  const push = rules.ai_yield_pct?.production || 0;
+  const prod = rules.ai_yield_pct?.production || 0;
+  const sci = rules.ai_yield_pct?.science || 0;
+  const combat = rules.ai_combat_strength || 0;
   const head = Object.values(rules.ai_bonus_units || {}).reduce((sum, n) => sum + n, 0);
   if (edge > 0) return `Forgiving. Your units fight at +${edge} strength.`;
-  if (!push) return "An even match: nobody gets a head start.";
-  return `Rivals build ${push}% faster` +
-    (head ? ` and start with ${head} extra units.` : ".");
+  if (!prod && !sci && !combat && !head) return "An even match: nobody gets a head start.";
+  const parts = [];
+  if (prod) parts.push(`+${prod}% production & gold`);
+  if (sci) parts.push(`+${sci}% science, culture & faith`);
+  if (combat) parts.push(`+${combat} combat strength`);
+  if (head) parts.push(`${head} extra starting unit${head === 1 ? "" : "s"}`);
+  return `Rivals get ${parts.join(", ")}.`;
 }
 function fdSelectOptions(id) {
   return [...(fdElement(id)?.options || [])]
@@ -206,11 +212,20 @@ function closeFrontDoor() {
   door.hidden = true;
   document.body.classList.remove("frontdoor-open", "frontdoor-over-game");
 }
+function fdRefreshWatch() {
+  const sub = fdElement("fd-watch-sub");
+  if (!sub) return;
+  const n = Array.isArray(state?.players) ? state.players.length : 0;
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const label = n >= 2 ? `${words[n] || n} AIs` : "AIs";
+  sub.textContent = `This game is live: ${label} playing right now`;
+}
 function openFrontDoor(panel = "menu") {
   const door = fdElement("frontdoor");
   if (!door) return;
   door.hidden = false;
   document.body.classList.add("frontdoor-open");
+  fdRefreshWatch();
   fdRefreshContinue();
   if (panel === "create") fdRenderCreate();
   fdShow(panel);
@@ -250,7 +265,7 @@ function fdShowIntro() {
   fdElement("fd-intro-ability").innerHTML = ability.name
     ? `<b>${FD_ESCAPE(ability.name)}</b>${FD_ESCAPE(ability.text)}` : FD_ESCAPE(ability.text);
   fdElement("fd-intro-goal").textContent =
-    "Found your capital, then build, research and expand. Right-click a tile to move a unit.";
+    "Found your capital, then build, research and expand. Right-click or tap a tile to move a unit.";
   fdElement("frontdoor").hidden = false;
   document.body.classList.add("frontdoor-over-game");
   fdShow("intro");
@@ -338,6 +353,7 @@ fdWire();
 if (frontDoorWanted()) {
   document.body.classList.add("frontdoor-open");
   fdElement("frontdoor").hidden = false;
+  fdRefreshWatch();
   fdShow("menu");
   fdRefreshContinue();
 }

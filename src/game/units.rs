@@ -14,6 +14,52 @@
 
 use super::*;
 
+/// Turns of fortification a unit gets at once for standing on an improvement
+/// or a Wonder (`GrantFortification`), by the id of its name.
+pub(crate) struct ImpFortificationTable {
+    fort_by_id: Vec<i32>,
+}
+
+impl ImpFortificationTable {
+    fn build(rules: &crate::rules::Rules) -> Self {
+        let grant = "grant_fortification";
+        let improvements = rules
+            .improvements
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
+        let wonders = rules
+            .wonders
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
+        let mut fort_by_id = Vec::new();
+        for (name, turns) in improvements.chain(wonders) {
+            let id = name.id() as usize;
+            if id >= fort_by_id.len() {
+                fort_by_id.resize(id + 1, 0);
+            }
+            fort_by_id[id] = turns.round().clamp(0.0, 2.0) as i32;
+        }
+        Self { fort_by_id }
+    }
+}
+
+/// Turns of fortification `tile` gives the unit standing on it. Pillaging takes
+/// them from an improvement; a Wonder is never pillaged.
+#[inline]
+pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i32 {
+    let improvement = tile.improvement.filter(|_| !tile.pillaged);
+    let Some(name) = improvement.or(tile.wonder) else {
+        return 0;
+    };
+    rules
+        .imp_fortification_table
+        .get_or_init(|| ImpFortificationTable::build(rules))
+        .fort_by_id
+        .get(name.id() as usize)
+        .copied()
+        .unwrap_or(0)
+}
+
 impl Game {
     /// Charges a Builder trained by this player would carry today: the
     /// ruleset base plus building, wonder, policy and Dynastic Cycle
@@ -69,6 +115,10 @@ impl Game {
         } else {
             spec.charges
         };
+        // TRAIT_ADJUST_MILITARY_ENGINEER_BUILDCHARGES.
+        if kind == "military_engineer" && self.players[owner].civ == "England" {
+            charges += 2;
+        }
         if spec.religious_spread > 0.0 {
             charges +=
                 self.empire_wonder_effect(owner, crate::name!("religious_spread_charges")) as i32;
@@ -83,6 +133,7 @@ impl Game {
             if self.dedication_active(owner, "exodus_of_the_evangelists") {
                 charges += 2;
             }
+            charges += self.leader_spread_charges(owner, kind);
         }
         let religion = if spec.class == "religious" {
             // Stock rule: purchased religious units belong to the majority
@@ -144,15 +195,22 @@ impl Game {
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
+        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
+        if spec
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .unwrap_or(0.0)
+            > 0.0
+        {
+            u.xp = u.xp.max(Self::promotion_threshold(u.level));
+        }
         if spec.class == "military"
             && !spec.promotion_class.is_empty()
             && self.alliance_partner(owner, "military", 3).is_some()
         {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
-        if kind == "apostle"
-            && self.empire_wonder_effect(owner, crate::name!("apostles_gain_martyr")) > 0.0
-        {
+        if kind == "apostle" && self.unit_modifier_grants_promotion(&u, "martyr") {
             u.promotions.insert(crate::name!("martyr"));
         }
         self.next_id += 1;
@@ -225,6 +283,7 @@ impl Game {
     }
 
     fn remove_unit_recording_lifetime(&mut self, uid: u32, record_lifetime: bool) {
+        self.note_barbarian_loss(uid);
         self.barb_scout_homes.remove(&uid);
         self.barb_raider_homes.remove(&uid);
         self.barb_scout_targets.remove(&uid);
@@ -246,7 +305,8 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        if record_lifetime {
+        if record_lifetime && !self.visibility_suppressed && self.planning_role == PlanningRole::Off
+        {
             if let Some(unit) = self
                 .units
                 .get(&uid)
@@ -350,27 +410,38 @@ impl Game {
     /// `units_at` then hands out an id that `units` no longer contains — the
     /// panic surfaces much later, in whatever next reads a neighbouring tile.
     pub(crate) fn relocate(&mut self, uid: u32, pos: Pos) {
-        let (old, owner) = {
-            let u = &self.units[&uid];
-            (u.pos, u.owner)
-        };
+        let fortification = self
+            .map
+            .tiles
+            .index_of(pos)
+            .map(|idx| &self.map.tiles.values().as_slice()[idx])
+            .map_or(0, |tile| tile_fortification(&self.rules, tile));
+        let (old, owner) = self
+            .units
+            .update_in_place(&uid, |unit| {
+                let old = unit.pos;
+                let owner = unit.owner;
+                unit.pos = pos;
+                unit.fortify_turns = unit.fortify_turns.max(fortification);
+                (old, owner)
+            })
+            .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
-        let fortification = self.improvement_fortification_at(pos);
-        let unit = self.units.get_mut(&uid).unwrap();
-        unit.pos = pos;
-        unit.fortify_turns = unit.fortify_turns.max(fortification);
         self.occ.push(&self.map.tiles, pos, uid);
-        let sight = self.unit_sight(uid);
-        self.reveal(owner, pos, sight);
+        if !self.visibility_suppressed {
+            let sight = self.unit_sight(uid);
+            self.reveal(owner, pos, sight);
+        }
         // Taking the ENEMY's flag decides a capture-the-flag battle on the
         // spot. Every way a unit changes tiles — a march, a melee advance,
         // an airlift, a retreat — funnels through here, so this is the one
         // place the objective needs to be watched from. A side standing on
         // its own flag has captured nothing; that is a garrison, and it is
         // how a flag gets defended.
-        if self
-            .arena_flag_holder(pos)
-            .is_some_and(|held| !self.same_side(held, owner))
+        if !self.arena_flags.is_empty()
+            && self
+                .arena_flag_holder(pos)
+                .is_some_and(|held| !self.same_side(held, owner))
         {
             self.set_winner(owner, FLAG_VICTORY);
         }

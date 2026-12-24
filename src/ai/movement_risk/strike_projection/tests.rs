@@ -7,6 +7,15 @@ use crate::ai::movement_risk::tests::board;
 fn a_distant_read_does_not_flood_and_a_nearby_miss_does() {
     let (mut g, pos) = board();
     let enemy = g.spawn_test_unit("warrior", 1, pos);
+    // On open plains a two-move Warrior covers the entire two-ring
+    // bound. Give the second step a real terrain cost so there is a
+    // miss inside the bound even when no spare outer ring is cached.
+    let miss = g
+        .wdisk(pos, 2)
+        .into_iter()
+        .find(|p| g.wdist(*p, pos) == 2)
+        .unwrap();
+    g.map.tiles.get_mut(&miss).unwrap().hills = true;
     let distant = g
         .wdisk(pos, 5)
         .into_iter()
@@ -21,11 +30,8 @@ fn a_distant_read_does_not_flood_and_a_nearby_miss_does() {
     assert!(row.covers(&g, 0, *raw.iter().next().unwrap()));
     assert!(row.combined.get().is_none());
     let (center, radius) = row.bounds.unwrap();
-    let miss = g
-        .wdisk(center, radius)
-        .into_iter()
-        .find(|p| !raw.contains(p))
-        .unwrap();
+    assert!(g.wdist(center, miss) <= radius);
+    assert!(!raw.contains(&miss));
     let _ = row.covers(&g, 0, miss);
     assert!(row.combined.get().is_some());
 }
@@ -120,4 +126,32 @@ fn the_evaluator_that_ignores_own_moves_takes_a_complete_snapshot() {
     assert!(cache.project(&ai, &g, 0).0[0].combined.get().is_none());
     ai.enable_envelope_cache_across_own_moves();
     assert!(cache.project(&ai, &g, 0).0[0].combined.get().is_some());
+}
+
+#[test]
+fn a_blocker_changes_the_next_turn_reach_of_a_locked_enemy() {
+    let (mut g, pos) = board();
+    let enemy = g.spawn_test_unit("scout", 1, pos);
+    g.units.get_mut(&enemy).unwrap().zoc_stopped = true;
+    g.units.get_mut(&enemy).unwrap().moves_left = 0.0;
+    let clear = (pos.0 + 3, pos.1 - 3);
+    let guard = g.spawn_test_unit("scout", 0, clear);
+    let ai = BasicAi::new();
+    let mut cache = MovementReachCache::default();
+    let open = cache.project(&ai, &g, 0);
+    let target = (pos.0 + 3, pos.1);
+    assert!(g.attack_reach(enemy).is_empty());
+    assert!(open.0[0].covers(&g, 0, target));
+    assert!(Rc::ptr_eq(&open.0, &cache.project(&ai, &g, 0).0));
+
+    g.relocate(guard, (pos.0 + 2, pos.1));
+    let expected = crate::ai::advanced::movement_strike_reach(&g, 0, enemy);
+    assert!(!expected.contains(&target));
+    assert!(g.attack_reach(enemy).is_empty());
+    let blocked = cache.project(&ai, &g, 0);
+    assert!(!blocked.0[0].covers(&g, 0, target));
+    assert!(Rc::ptr_eq(&blocked.0, &cache.project(&ai, &g, 0).0));
+
+    g.relocate(guard, clear);
+    assert!(cache.project(&ai, &g, 0).0[0].covers(&g, 0, target));
 }

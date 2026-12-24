@@ -4,8 +4,6 @@ use crate::ai::advanced::VictoryTarget;
 use crate::game::Item;
 use crate::Pos;
 
-const TAG: &str = "stranded-scientist-passes-the-claim";
-
 /// Four majors, each with one city, all met by seat 0; nobody holds a Campus
 /// until a test lays one.
 fn board() -> Game {
@@ -65,14 +63,9 @@ fn offer(g: &mut Game, individual: &str, due: bool) {
 fn seat(enabled: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     if enabled {
-        ai.enable_stranded_scientist_passes_the_claim();
+        ai.enable_stranded_scientist_passes_the_claim_2();
     }
     ai
-}
-
-#[test]
-fn stranded_scientist_passes_the_claim_is_opt_in() {
-    opt_in_off_in_both_controllers(TAG, |ai| ai.stranded_scientist_passes_the_claim);
 }
 
 /// 172005Z / 181048Z: every foreign Campus belongs to the duel rival we are
@@ -186,7 +179,7 @@ fn stranded_scientist_passes_the_claim_2_is_opt_in() {
 }
 
 /// 001733Z / 054055Z: Hildegard handed over with no Holy Site anywhere,
-/// idle 45-60 turns. v2 passes; v1 alone (and off) does not.
+/// idle 45-60 turns. v2 passes; off does not.
 #[test]
 fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
     let mut g = board();
@@ -198,7 +191,6 @@ fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
             true
         ))
     );
-    assert_eq!(seat(true).stranded_scientist_to_pass(&g, 0), None);
     assert_eq!(seat(false).stranded_scientist_to_pass(&g, 0), None);
 }
 
@@ -288,8 +280,6 @@ fn space_people_with_the_technology_victory_off_are_passed() {
             )),
             "{individual}"
         );
-        assert_eq!(seat(true).stranded_person_to_pass(&g, 0, kind), None);
-
         g.victory_conditions.science = true;
         assert_eq!(seat_v2().stranded_person_to_pass(&g, 0, kind), None);
     }

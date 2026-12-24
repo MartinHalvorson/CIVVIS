@@ -73,6 +73,10 @@ GH = textwrap.dedent(
     case "$method $path" in
       "GET repos/"*"/commits/tags/site-stable")
         git -C "$ORIGIN" rev-parse --verify --quiet 'refs/tags/site-stable^{commit}' ;;
+      "GET repos/"*"/commits/main")
+        [ -z "${NO_MAIN:-}" ] && git -C "$ORIGIN" rev-parse --verify --quiet 'refs/heads/main^{commit}' ;;
+      "GET repos/"*"/commits/ledger")
+        git -C "$ORIGIN" rev-parse --verify --quiet 'refs/heads/ledger^{commit}' ;;
       "PATCH repos/"*"/git/refs/tags/site-stable")
         git -C "$ORIGIN" update-ref refs/tags/site-stable "$sha" ;;
       *) echo "gh: not a call these steps make: $method $path" >&2; exit 2 ;;
@@ -165,18 +169,26 @@ class Site:
         self.git("commit", "-q", "--allow-empty", "-m", name, at=work)
         return self.git("rev-parse", "HEAD", at=work)
 
-    def state(self, *, tag: str | None, root: str | None, test: str | None) -> None:
+    def state(self, *, tag: str | None, root: str | None, test: str | None,
+              ledger: str | None = None, test_ledger: str | None = None) -> None:
         """Where the tag is and what each lane says it serves; None is absent."""
         if tag is None:
             self.git("update-ref", "-d", "refs/tags/site-stable", at=self.origin)
         else:
             self.git("update-ref", "refs/tags/site-stable", self.commits.get(tag, tag), at=self.origin)
+        if ledger is None:
+            self.git("update-ref", "-d", "refs/heads/ledger", at=self.origin)
+        else:
+            self.git("update-ref", "refs/heads/ledger", self.commits.get(ledger, ledger), at=self.origin)
         self.git("fetch", "-q", "--prune", "--prune-tags", "--tags", "--force", "origin", at=self.clone)
         for lane, commit in (("root", root), ("test", test)):
             path = self.lanes / f"{lane}.json"
             path.unlink(missing_ok=True)
             if commit is not None:
-                path.write_text('{"commit": "%s"}' % self.commits.get(commit, commit), encoding="utf-8")
+                extra = ""
+                if lane == "test" and test_ledger is not None:
+                    extra = ', "ledger": "%s"' % self.commits.get(test_ledger, test_ledger)
+                path.write_text('{"commit": "%s"%s}' % (self.commits.get(commit, commit), extra), encoding="utf-8")
 
     def tag(self) -> str | None:
         found = subprocess.run(
@@ -307,11 +319,11 @@ class TheGate(unittest.TestCase):
         self.site = Site(scratch.name)
         self.script = step(PUBLISH, "Is a scheduled deploy worth it?")
 
-    def gate(self, *, event="schedule", promotion="", used="0", **state):
+    def gate(self, *, event="schedule", promotion="", used="0", begun="c", no_main="", **state):
         script = self.script.replace("${{ github.event_name }}", event).replace("${{ inputs.promotion }}", promotion)
         self.assertNotIn("${{", script)
         self.site.state(**state)
-        code, outputs, said = self.site.run(script, GITHUB_SHA=self.site.commits["c"], USED=used)
+        code, outputs, said = self.site.run(script, GITHUB_SHA=self.site.commits[begun], USED=used, NO_MAIN=no_main)
         self.assertEqual(code, 0, said)
         return outputs["go"], said
 
@@ -326,6 +338,41 @@ class TheGate(unittest.TestCase):
         go, said = self.gate(tag="a", root="a", test="c")
         self.assertEqual(go, "false")
         self.assertIn("nothing to do", said)
+        go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="b")
+        self.assertEqual(go, "false")
+        self.assertIn("nothing to do", said)
+
+    def test_a_tick_that_waited_asks_about_main_as_it_is_now(self):
+        # Created when main was at b, and started after another publish had
+        # sent c: the job below would publish c again.
+        go, said = self.gate(tag="a", root="a", test="c", begun="b")
+        self.assertEqual(go, "false", said)
+        self.assertIn(f"already serves {self.site.commits['c']}", said)
+        # And /test on the commit the run was created with is behind main.
+        go, said = self.gate(tag="a", root="a", test="b", begun="b")
+        self.assertEqual(go, "true", said)
+        # Not told what main is, it goes by the commit it has.
+        go, said = self.gate(tag="a", root="a", test="b", begun="b", no_main="yes")
+        self.assertEqual(go, "false", said)
+
+    def test_the_publish_takes_main_when_it_starts(self):
+        text = PUBLISH.read_text(encoding="utf-8")
+        job = text[text.index("\n  publish:\n"):]
+        self.assertRegex(job, r"- uses: actions/checkout@v4\n        with:\n          ref: \$\{\{ github\.ref == 'refs/heads/main' && 'main' \|\| github\.sha \}\}\n")
+        # Everything after builds what was checked out, whatever that is.
+        self.assertIn('head="$(git rev-parse HEAD)"', job)
+        self.assertNotIn("GITHUB_SHA", job)
+        self.assertEqual(job.count("github.sha"), 1)
+
+    def test_new_ledger_games_refresh_within_the_normal_pace(self):
+        go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="a")
+        self.assertEqual(go, "true", said)
+        self.assertIn("ledger moved", said)
+        pace, second = self.lines()
+        between = str((pace + second) // 2)
+        go, said = self.gate(tag="a", root="a", test="c", ledger="b", test_ledger="a", used=between)
+        self.assertEqual(go, "false", said)
+        self.assertIn("ahead of the monthly budget", said)
 
     def test_a_waiting_promotion_is_something_to_do(self):
         # /test already serves the head of main, so before this the tick

@@ -17,9 +17,10 @@ local required = {
 	"HIGH_DIFFICULTY_SCIENCE_SCALING", "HIGH_DIFFICULTY_CULTURE_SCALING",
 	"HIGH_DIFFICULTY_FAITH_SCALING", "HIGH_DIFFICULTY_PRODUCTION_SCALING",
 	"HIGH_DIFFICULTY_GOLD_SCALING", "HIGH_DIFFICULTY_UNIT_XP_SCALING",
-	"HIGH_DIFFICULTY_COMBAT_SCALING", "FERTILITY_RITES_BUILDER_MODIFIER",
+	"HIGH_DIFFICULTY_COMBAT_SCALING",
 };
 local optional = { "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS" };
+local builder = "FERTILITY_RITES_BUILDER_MODIFIER";
 local settlers = "RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER";
 
 -- What this script did, read back by the harness (`hotseat_handicap`). A
@@ -70,9 +71,8 @@ local function apply(pid, player, level, base)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
 	local modifiers = {};
 	for _, id in ipairs(required) do
-		if whole or id:find("^HIGH_DIFFICULTY_") then modifiers[#modifiers + 1] = prefix .. id; end
+		modifiers[#modifiers + 1] = prefix .. id;
 	end
-	if whole and level >= 2 then modifiers[#modifiers + 1] = prefix .. settlers; end
 	for _, id in ipairs(modifiers) do
 		if GameInfo.Modifiers[id] == nil then
 			reportOnce(pid, "refused", { { "level", level }, { "why", "missing " .. id } });
@@ -82,19 +82,28 @@ local function apply(pid, player, level, base)
 	for _, id in ipairs(optional) do
 		if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 	end
-	if not whole then
-		for _, id in ipairs({ required[#required], settlers }) do
+	-- Pantheon first-city unit clones exist in Gathering Storm; keep them optional
+	-- so Base/Rise & Fall games still attach all yield, combat, and XP bonuses.
+	if whole then
+		if GameInfo.Modifiers[prefix .. builder] ~= nil then
+			modifiers[#modifiers + 1] = prefix .. builder;
+		end
+		if level >= 2 and GameInfo.Modifiers[prefix .. settlers] ~= nil then
+			modifiers[#modifiers + 1] = prefix .. settlers;
+		end
+	else
+		for _, id in ipairs({ builder, settlers }) do
 			if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 		end
 	end
-	-- The stamp is in the save, not a local flag or a run tag. Never reattach
-	-- permanent grants on reload (including on a turn-one save).
-	player:SetProperty(levelKey, level);
+	-- Attach first, then stamp the save property so a failed attachment never
+	-- leaves a seat marked applied without its modifiers.
 	for _, id in ipairs(modifiers) do
 		if player:AttachModifierByID(id) == false then
 			error("modifier refused: " .. id);
 		end
 	end
+	player:SetProperty(levelKey, level);
 	-- One extra Warrior a step: the whole level's, or the steps of a raise.
 	player:SetProperty(pendingKey, level - base);
 	said[pid] = true;
@@ -105,16 +114,44 @@ local function apply(pid, player, level, base)
 	return true;
 end
 
+-- Resolve a civilization's unique replacement for UNIT_WARRIOR (e.g. Aztec Eagle
+-- Warrior, Gaul Gaesatae, Babylon Sabum Kibittum) when the database exposes it.
+local function openingWarriorType(pid)
+	local unitType = "UNIT_WARRIOR";
+	pcall(function()
+		local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
+		local civ = config ~= nil and config:GetCivilizationTypeName() or nil;
+		if type(civ) ~= "string" or civ == "" then return; end
+		local traits = {};
+		for row in GameInfo.CivilizationTraits() do
+			if row.CivilizationType == civ and row.TraitType ~= nil then
+				traits[row.TraitType] = true;
+			end
+		end
+		for row in GameInfo.UnitReplaces() do
+			if row.ReplacesUnitType == "UNIT_WARRIOR" and row.CivUniqueUnitType ~= nil then
+				local unit = GameInfo.Units[row.CivUniqueUnitType];
+				if unit ~= nil and unit.TraitType ~= nil and traits[unit.TraitType] then
+					unitType = row.CivUniqueUnitType;
+					return;
+				end
+			end
+		end
+	end);
+	return unitType;
+end
+
 local function place(pid, player, opening)
 	local pending = tonumber(player:GetProperty(pendingKey)) or 0;
 	if pending == 0 then return; end
 	local anchor = opening and player:GetStartingPlot() or player:GetCities():GetCapitalCity();
 	if anchor == nil then return; end
 	local units = player:GetUnits();
+	local unitType = openingWarriorType(pid);
 	local added = 0;
 	for _ = 1, pending do
 		local before = units:GetCount();
-		UnitManager.InitUnitValidAdjacentHex(pid, "UNIT_WARRIOR", anchor:GetX(), anchor:GetY(), 3);
+		UnitManager.InitUnitValidAdjacentHex(pid, unitType, anchor:GetX(), anchor:GetY(), 3);
 		if units:GetCount() <= before then break; end
 		added = added + 1;
 		player:SetProperty(pendingKey, pending - added);

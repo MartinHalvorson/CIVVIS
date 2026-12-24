@@ -7,6 +7,7 @@
 
 use super::{Game, Pos, Rules};
 use crate::world::{Tile, Topology};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -29,10 +30,29 @@ pub(in crate::game) struct LandAreas {
     topology: Topology,
     land: Vec<u8>,
     labels: Arc<Vec<u32>>,
+    /// Names these areas in a cache key: no two floods share one. Never
+    /// persisted, and never part of a game decision.
+    stamp: u64,
+}
+
+/// The sites one controller's spacing rules out, for callers that mark whole
+/// disks instead of asking about one pair. See [`Game::founding_spacing`].
+pub(crate) struct FoundingSpacing {
+    radius: i32,
+    areas: Option<Arc<LandAreas>>,
+}
+
+impl FoundingSpacing {
+    /// Changes whenever the land areas this spacing reads were drawn again.
+    /// Zero for a spacing that reads none.
+    pub(crate) fn stamp(&self) -> u64 {
+        self.areas.as_ref().map_or(0, |areas| areas.stamp)
+    }
 }
 
 impl LandAreas {
     fn new(g: &Game) -> Self {
+        static NEXT_STAMP: AtomicU64 = AtomicU64::new(1);
         let grid = &g.map.tiles;
         let land: Vec<_> = grid.values().map(|t| land(&g.rules, t)).collect();
         let mut labels = g.label_routing_zones(&land);
@@ -45,10 +65,11 @@ impl LandAreas {
         }
         Self {
             rules: Arc::clone(&g.rules),
-            layout: Arc::clone(grid.slot_layout()),
+            layout: Arc::clone(grid.slot_arc()),
             topology: g.map.topology,
             land,
             labels: Arc::new(labels),
+            stamp: NEXT_STAMP.fetch_add(1, Ordering::Relaxed),
         }
     }
 
@@ -58,43 +79,84 @@ impl LandAreas {
         let grid = &g.map.tiles;
         if !Arc::ptr_eq(&self.rules, &g.rules)
             || self.topology != g.map.topology
-            || !Arc::ptr_eq(&self.layout, grid.slot_layout())
+            || !Arc::ptr_eq(&self.layout, grid.slot_arc())
         {
             return false;
         }
-        if since == grid.write_chain() {
-            return true;
-        }
-        let Some(writes) = grid.writes_since(since) else {
+        let Some(writes) = grid.single_writes_since_state(since) else {
             return false;
         };
         let tiles = grid.values().as_slice();
-        for pos in writes {
-            if let Some(i) = grid.index_of(pos) {
-                if self.land[i] != land(&g.rules, &tiles[i]) {
-                    return false;
-                }
-            }
-        }
-        true
+        writes.iter().all(|&(_, _, pos)| {
+            pos.and_then(|pos| grid.index_of(pos))
+                .is_some_and(|i| self.land[i] == land(&g.rules, &tiles[i]))
+        })
     }
 }
 
 impl Game {
-    /// Labels in tile order. Zero denotes water or unknown ground.
-    pub(crate) fn founding_land_areas(&self) -> Arc<Vec<u32>> {
+    fn land_areas(&self) -> Arc<LandAreas> {
         let mut cache = self.routing.borrow_mut();
-        let chain = self.map.tiles.write_chain();
+        let state = self.map.tiles.state_id();
         if let Some((since, areas)) = &mut cache.founding_areas {
             if areas.current(self, *since) {
-                *since = chain;
-                return Arc::clone(&areas.labels);
+                *since = state;
+                return Arc::clone(areas);
             }
         }
         let areas = Arc::new(LandAreas::new(self));
-        let labels = Arc::clone(&areas.labels);
-        cache.founding_areas = Some((chain, areas));
-        labels
+        cache.founding_areas = Some((state, Arc::clone(&areas)));
+        areas
+    }
+
+    /// Labels in tile order. Zero denotes water or unknown ground.
+    pub(crate) fn founding_land_areas(&self) -> Arc<Vec<u32>> {
+        Arc::clone(&self.land_areas().labels)
+    }
+
+    /// The spacing of a controller that keeps cities `min_dist` tiles apart.
+    /// A deliberately wider or narrower spacing is a preference and applies
+    /// everywhere. At the rule's own four the third ring opens across a
+    /// channel.
+    pub(crate) fn founding_spacing(&self, min_dist: f64) -> FoundingSpacing {
+        let radius = if min_dist.is_finite() && min_dist > 0.0 {
+            min_dist.ceil() as i32 - 1
+        } else {
+            -1
+        };
+        FoundingSpacing {
+            radius,
+            areas: (radius == 3).then(|| self.land_areas()),
+        }
+    }
+
+    /// Calls `visit` with the slot of every tile that a city at `city` rules
+    /// out. A tile can be visited more than once on a wrapped map.
+    pub(crate) fn for_each_excluded_site(
+        &self,
+        spacing: &FoundingSpacing,
+        city: Pos,
+        mut visit: impl FnMut(usize),
+    ) {
+        if spacing.radius < 0 {
+            return;
+        }
+        let map = &self.map;
+        let labels = spacing.areas.as_ref().map(|areas| areas.labels.as_slice());
+        let label = |index: usize| labels.map_or(0, |labels| labels[index]);
+        let home = map.tiles.index_of(city).map_or(0, label);
+        map.for_each_disk(city, spacing.radius, |pos| {
+            if let Some(index) = map.tiles.index_of(pos) {
+                // The distance is only asked for across a channel. An inner
+                // ring stays blocked even on an island.
+                let other = label(index);
+                if home != 0 && other != 0 && other != home && map.distance_capped(city, pos, 2) > 2
+                {
+                    return;
+                }
+                visit(index);
+            }
+        });
     }
 
     /// Whether one city rules out the other. Only the third ring needs
@@ -115,7 +177,8 @@ impl Game {
         areas[i] != 0 && areas[j] != 0 && areas[i] != areas[j]
     }
 
-    pub(crate) fn within_city_range(&self, site: Pos) -> bool {
+    /// Whether a standing city rules out founding at `site`.
+    pub fn within_city_range(&self, site: Pos) -> bool {
         self.cities
             .values()
             .any(|c| self.founding_conflict(c.pos, site))

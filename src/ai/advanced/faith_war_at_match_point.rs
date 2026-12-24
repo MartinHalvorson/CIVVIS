@@ -149,9 +149,7 @@ impl AdvancedAi {
         urgent_denial
             && self.counter_war_hopeless(g, pid, target)
             && self.faith_war_match_point(g, pid, target).is_none()
-            // `own-flip-faith-war-asks-no-power`: nor on a founder on its
-            // reading. See `advanced/own_flip_faith_war.rs`.
-            && !self.own_flip_reading(g, pid, target)
+            && self.faith_war_v2_reading(g, pid, target).is_none()
     }
 
     /// `faith-war-at-match-point`: the reading that keeps the faith war on

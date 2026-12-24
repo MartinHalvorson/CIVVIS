@@ -29,7 +29,21 @@
 //! head finishing this turn, or a soldier while a major is at war with us,
 //! keeps the queue. A head that is already a repair is left alone.
 //!
-//! Off, nothing changes.
+//! **A ruined City Center goes before all of it.** A nuclear strike leaves a
+//! city at no health with its center pillaged, and it heals nothing until the
+//! center is repaired. In 17 of 28 long live games of December 2026 rivals
+//! ruined 80 of our cities, the host offered this repair on 392 city-turns at
+//! 27 Production, and not one was ordered, because the board never told us. It
+//! outranks every other repair, one under way included, displaces a soldier
+//! even in a war, and does not wait for the ground around it to clear. The
+//! siege pass that hands a damaged city's queue to a defender leaves it alone,
+//! and the strategic scorer prices it above anything else on the menu: both
+//! took the queue back on replays of those turns.
+//!
+//! A war hold normally prevents repairs. A healthy rear city can restore
+//! its Campus or Industrial Zone if the host quotes at most two turns.
+//! Consider only idle cities, then check what the governor actually wants.
+//! Even a safe idle city may be about to reinforce the front.
 //!
 //! **`stuck-repair-yields-the-queue`** (opt-in, reads this claim): a repair
 //! the claim asks for turn after turn without it ever standing at the head
@@ -58,23 +72,6 @@
 
 use super::*;
 
-/// Consecutive turns a repair may be asked, never started, before it yields.
-pub(super) const STUCK_REPAIR_TURNS: u32 = 4;
-
-/// How long a stuck repair stands aside before it is asked again.
-pub(super) const STUCK_REPAIR_YIELD_TURNS: u32 = 10;
-
-/// `stuck-repair-yields-the-queue`: one repair site's asking run.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct StuckRepair {
-    /// The first turn of the current run of consecutive asks.
-    pub(super) run_from: u32,
-    /// The last turn it was asked.
-    pub(super) last: u32,
-    /// Withheld before this turn.
-    pub(super) until: u32,
-}
-
 /// A hostile soldier this close to the pillaged site holds its repair: it
 /// would pillage the site again.
 pub(super) const REPAIR_SAFE_TILES: i32 = 2;
@@ -85,34 +82,48 @@ impl AdvancedAi {
     pub(super) fn repair_site_threatened(g: &Game, pid: usize, pos: Pos) -> bool {
         g.units.values().any(|unit| {
             unit.owner != pid
+                && g.wdist_capped(unit.pos, pos, REPAIR_SAFE_TILES) <= REPAIR_SAFE_TILES
                 && g.rules.units[unit.kind].class == "military"
-                && g.wdist(unit.pos, pos) <= REPAIR_SAFE_TILES
                 && g.players.get(unit.owner).is_some_and(|owner| {
                     owner.is_barbarian || (!owner.is_minor && g.is_at_war(pid, unit.owner))
                 })
         })
     }
 
+    /// Whether `item` is the repair of `cid`'s own City Center.
+    pub(super) fn repairs_the_city_center(g: &Game, cid: u32, item: &Item) -> bool {
+        matches!(item, Item::Repair { repair, pos }
+            if *repair == "district" && *pos == g.cities[&cid].pos)
+    }
+
     /// The repair `cid` should produce now. `None` with the gene off, with
     /// no repair on offer, when every site has a hostile soldier near it, or
-    /// when the head is already a repair.
+    /// when the head is already a repair (a ruined City Center's goes before
+    /// another).
     pub(super) fn pillaged_repair_item(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !self.pillaged_districts_repair_first {
             return None;
         }
-        if matches!(g.cities[&cid].queue.first(), Some(Item::Repair { .. })) {
+        let ruin = |item: &Item| Self::repairs_the_city_center(g, cid, item);
+        let head = g.cities[&cid].queue.first();
+        let repairing = matches!(head, Some(Item::Repair { .. }));
+        if head.is_some_and(ruin) {
             return None;
         }
-        g.producible_items(pid, cid)
+        g.producible_repairs(pid, cid)
             .into_iter()
             .filter(|item| match item {
-                Item::Repair { pos, .. } => !Self::repair_site_threatened(g, pid, *pos),
+                // No soldier pillages a City Center: they take the city.
+                Item::Repair { pos, .. } => {
+                    ruin(item) || (!repairing && !Self::repair_site_threatened(g, pid, *pos))
+                }
                 _ => false,
             })
             .min_by(|left, right| {
                 let rank = |item: &Item| match item {
-                    Item::Repair { repair, .. } if *repair == "district" => 0,
-                    _ => 1,
+                    item if ruin(item) => 0,
+                    Item::Repair { repair, .. } if *repair == "district" => 1,
+                    _ => 2,
                 };
                 rank(left)
                     .cmp(&rank(right))
@@ -124,108 +135,27 @@ impl AdvancedAi {
             })
     }
 
-    /// `stuck-repair-yields-the-queue`: whether `item`, a repair in `cid`,
-    /// stands aside this turn. False with the gene off or for any other item.
-    pub(super) fn stuck_repair_withheld(&self, g: &Game, cid: u32, item: &Item) -> bool {
-        if !self.stuck_repair_yields_the_queue {
-            return false;
-        }
-        let Item::Repair { pos, .. } = item else {
-            return false;
-        };
-        if Self::host_is_repairing(g, cid, item) {
-            return false;
-        }
-        self.stuck_repairs
-            .borrow()
-            .get(&(cid, *pos))
-            .is_some_and(|watch| g.turn < watch.until)
-    }
-
-    /// Whether the city's head is `repair` already under way on the host.
-    /// Civilization VI repairs a pillaged district by producing the district
-    /// at its plot and a pillaged building by producing the building, and the
-    /// mirror reads that head back as [`Item::District`] at the repair's plot
-    /// or [`Item::Building`] of the repaired building, not as a repair (live
-    /// `civvis-t7-20261122T120728Z`: Kangaba's head read `DISTRICT_CAMPUS`
-    /// t132-134 over its pillaged Campus, repaired at t135).
-    fn host_is_repairing(g: &Game, cid: u32, repair: &Item) -> bool {
-        let Item::Repair { repair: what, pos } = repair else {
-            return false;
-        };
-        match g.cities.get(&cid).and_then(|city| city.queue.first()) {
-            Some(Item::District { pos: at, .. }) => *what == "district" && at == pos,
-            Some(Item::Building { building }) => building == what,
-            _ => false,
-        }
-    }
-
-    /// `stuck-repair-yields-the-queue`: count this turn's ask of `repair` in
-    /// `cid`; true when it has now been asked long enough without starting
-    /// that it yields (and is then withheld).
-    fn stuck_repair_yields(&self, g: &Game, pid: usize, cid: u32, repair: &Item) -> bool {
-        if !self.stuck_repair_yields_the_queue {
-            return false;
-        }
-        let Item::Repair { pos, .. } = repair else {
-            return false;
-        };
-        // A repair the host is already producing has started: its run ends.
-        if Self::host_is_repairing(g, cid, repair) {
-            self.stuck_repairs.borrow_mut().remove(&(cid, *pos));
-            return false;
-        }
-        let turn = g.turn;
-        let own_turns = (g.item_cost_for_city(pid, cid, repair)
-            / g.city_yields(cid).production.max(0.5))
-        .ceil();
-        let limit = (STUCK_REPAIR_TURNS as f64).max(2.0 * own_turns + 2.0);
-        let mut watches = self.stuck_repairs.borrow_mut();
-        let watch = watches.entry((cid, *pos)).or_default();
-        if watch.last + 1 < turn || watch.last > turn {
-            watch.run_from = turn;
-        }
-        watch.last = turn;
-        if f64::from(turn - watch.run_from + 1) >= limit {
-            watch.until = turn + STUCK_REPAIR_YIELD_TURNS;
-            watch.run_from = turn + STUCK_REPAIR_YIELD_TURNS;
-            return true;
-        }
-        false
-    }
-
     /// See the module. Exact no-op with the gene off.
     pub(super) fn claim_pillaged_repairs(&self, g: &mut Game, pid: usize) {
         if !self.pillaged_districts_repair_first {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         for cid in g.player_city_ids(pid) {
             let Some(repair) = self.pillaged_repair_item(g, pid, cid) else {
                 continue;
             };
-            // `stuck-repair-yields-the-queue`: a repair standing aside, or one
-            // asked long enough without starting, leaves the queue alone.
-            if self.stuck_repair_withheld(g, cid, &repair) {
-                continue;
-            }
-            if self.stuck_repair_yields(g, pid, cid, &repair) {
-                think!(self.journal(), Cities, Decision,
-                       "{} gives a stuck repair the queue back: {}", g.cities[&cid].name,
-                       Self::plain_item(&repair);
-                       "stuck-repair-yields-the-queue: asked {} turns running and never started, so \
-                        it stands aside for {} turns", STUCK_REPAIR_TURNS, STUCK_REPAIR_YIELD_TURNS);
-                continue;
-            }
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
-                if !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war) {
+                // A ruined city has no health, heals nothing and falls to the
+                // first soldier: only a build that lands this turn goes first.
+                let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
+                    g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
+                        <= g.city_yields(cid).production
+                } else {
+                    !Self::culture_theater_may_defer(g, pid, cid, item, at_major_war)
+                };
+                if keeps {
                     continue;
                 }
             }

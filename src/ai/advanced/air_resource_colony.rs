@@ -37,7 +37,6 @@ impl AdvancedAi {
     fn air_resource_colony_sites(&self, g: &Game, pid: usize, uid: Option<u32>) -> BTreeSet<Pos> {
         if !self.air_surge_enabled()
             || self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
-            || self.war_plan.is_some()
         {
             return BTreeSet::new();
         }
@@ -67,7 +66,7 @@ impl AdvancedAi {
                         .is_some_and(|until| *until > g.turn)
                     && !self.settler_targets.iter().any(|(other, target)| {
                         Some(*other) != uid
-                            && g.wdist(*target, *site) < 4
+                            && g.founding_conflict(*target, *site)
                             && g.units
                                 .get(other)
                                 .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")

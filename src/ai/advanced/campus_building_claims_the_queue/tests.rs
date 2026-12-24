@@ -246,3 +246,41 @@ fn a_reserved_trebuchet_keeps_its_queue() {
         "the reserved Trebuchet is never displaced"
     );
 }
+
+#[test]
+fn assigned_science_drive_claims_labs_over_uninvested_filler_but_keeps_settlers() {
+    let (mut game, ranked) = with_education("CAMPUSCLAIM", 94_107, 1);
+    game.players[0].techs.insert(crate::name!("chemistry"));
+    for cid in &ranked {
+        game.cities
+            .get_mut(cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("university"));
+    }
+    all_queue(&mut game, &ranked, &building("arena"));
+    game.cities.get_mut(&ranked[1]).unwrap().queue = vec![unit("settler")];
+    game.cities.get_mut(&ranked[2]).unwrap().queue = vec![building("walls")];
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&game, 0);
+    let plan = ai.assess(&game, 0);
+    ai.claim_campus_building(&mut game, 0, &plan);
+
+    assert_eq!(
+        head(&game, ranked[0]),
+        Some(building("research_lab")),
+        "uninvested Arena yields to Research Lab on an assigned Science seat"
+    );
+    assert_eq!(
+        head(&game, ranked[1]),
+        Some(unit("settler")),
+        "Settlers always keep their queue"
+    );
+    assert_eq!(
+        head(&game, ranked[2]),
+        Some(building("walls")),
+        "Walls always keep their queue"
+    );
+}

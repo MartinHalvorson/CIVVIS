@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""The CIVVIS mod as a Steam Workshop item: one build for every player and game.
+"""Steam Workshop packages for Civilization VI. The default is CIVVIS AI fix.
+
+CIVVIS AI fix runs entirely inside Civ VI. Its compiler reads the simulator's Elo
+tables at build time. A subscriber needs only the files in content/.
+
+The separate --companion build is for the desktop Hot Seat controller:
 
 `install.py` writes the mod into the game's own `DLC` folder for each run, with
 that run's settings at the top of every script. That needs macOS's App
@@ -27,7 +32,9 @@ the front-lobby hook (#6226). A run that asks for those still installs to DLC.
     python3 tools/civ6_control/workshop.py build OUT_DIR
     python3 tools/civ6_control/workshop.py publish RUN_DIR/config.json
     python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for steamcmd
-    python3 tools/civ6_control/workshop.py sideload | unsideload     # no Workshop
+    python3 tools/civ6_control/workshop.py check-subscription [--item ID]
+    python3 tools/civ6_control/workshop.py build OUT_DIR --companion
+    python3 tools/civ6_control/workshop.py sideload | unsideload     # companion only
 """
 
 from __future__ import annotations
@@ -234,14 +241,14 @@ def workshop_modinfo(text: str) -> str:
 
 
 def build(target: Path) -> Path:
-    """Write the Workshop build into `target` (emptied first)."""
+    """Write the desktop companion into `target` (emptied first)."""
     target = Path(target)
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)
     # The watch (`--watch`) is a harness game's only, never this person-facing build's.
     skip = {install.QUICK_DEALS_COMPAT, install.QUICK_DEALS_TERMS, install.HOTSEAT_OBSERVER,
-            install.HOTSEAT_VIEW, install.HOTSEAT_WATCH}
+            install.HOTSEAT_VIEW, install.HOTSEAT_WATCH, install.HOTSEAT_PERSON_BOARD}
     base = loader(None)
     for src in sorted(install.MOD_SOURCE.iterdir()):
         if (src.name.endswith("_test.lua") or src.stem in skip or src.name in UNSHIPPED
@@ -345,22 +352,51 @@ def unsideload() -> bool:
 # ------------------------------------------------------------------ publishing
 
 
-def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "") -> str:
+def build_item(target: Path, *, companion: bool = False) -> Path:
+    """Build what a subscriber receives. Keep the desktop app's build() API."""
+    if companion:
+        if target.exists() and any(target.iterdir()) and not _is_ours(target):
+            raise ValueError(f"Use an empty folder or a CIVVIS companion build: {target}")
+        return build(target)
+    from civ6_control import rivals
+    return rivals.build(target)
+
+
+def _check_target(item: str, standalone: bool, public_beta: bool) -> None:
+    from civ6_control import rivals
+    if not re.fullmatch(r"0|[1-9][0-9]{0,19}", item) or int(item) >= 2**64:
+        raise ValueError("--item must be a numeric Workshop id without leading zeroes")
+    if public_beta and (item != rivals.PUBLIC_ITEM or not standalone):
+        raise ValueError(f"--public-beta requires the standalone AI fix build and --item {rivals.PUBLIC_ITEM}")
+    if item == rivals.PUBLIC_ITEM and not public_beta:
+        raise ValueError("use --public-beta for the live AI fix item to preserve public visibility")
+
+
+def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "",
+        *, public_beta: bool = False) -> str:
     """A `steamcmd +workshop_build_item` description of the build at `content`.
 
     `item` "0" makes a new Workshop item (Steam prints its id: keep it, and
-    pass it next time so the same item is updated). Hidden (visibility 2)
-    until its owner makes it public on the item's page.
+    pass it next time so the same item is updated). Only an explicit update
+    of the existing public beta can set public visibility.
     """
+    title, description = MOD_TITLE, MOD_DESCRIPTION
+    standalone = (Path(content) / "CivvisRivals.modinfo").is_file()
+    _check_target(item, standalone, public_beta)
+    if standalone:
+        from civ6_control import rivals
+        title = rivals.NAME
+        description = rivals.PUBLIC_DESCRIPTION if public_beta else rivals.DESCRIPTION
+
     def q(text: str) -> str:
         return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
     lines = ['"workshopitem"', "{",
              f'\t"appid"\t\t{q(env.STEAM_APP_ID)}',
              f'\t"publishedfileid"\t{q(item)}',
              f'\t"contentfolder"\t{q(Path(content).resolve())}',
-             f'\t"visibility"\t{q(2)}',
-             f'\t"title"\t\t{q(MOD_TITLE)}',
-             f'\t"description"\t{q(MOD_DESCRIPTION)}',
+             f'\t"visibility"\t{q(0 if public_beta else 2)}',
+             f'\t"title"\t\t{q(title)}',
+             f'\t"description"\t{q(description)}',
              f'\t"changenote"\t{q(note)}']
     if preview is not None:
         lines.insert(4, f'\t"previewfile"\t{q(Path(preview).resolve())}')
@@ -378,22 +414,76 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("vdf", help="build into a folder and write the steamcmd item file beside it")
     v.add_argument("out", type=Path)
     v.add_argument("--item", default="0", help="the Workshop item id to update (0: a new item)")
+    v.add_argument("--public-beta", action="store_true",
+                   help="update the live AI fix item in place, omitting the cover unless --preview is given")
     v.add_argument("--preview", type=Path, default=None)
     v.add_argument("--note", default="")
+    for package in (b, v):
+        package.add_argument("--companion", action="store_true",
+                             help="package the separate desktop Hot Seat bridge instead of AI fix")
+    check = sub.add_parser("verify", help="check the AI fix payload and optionally replay SQL or check game logs")
+    check.add_argument("content", type=Path)
+    check.add_argument("--cache", type=Path, help="Civ VI Cache folder with both debug databases")
+    check.add_argument("--logs", type=Path, help="Civ VI Logs folder from a game with this item")
+    check.add_argument("--play", action="store_true",
+                       help="play the build through whole games of each ruleset outside the game (needs lupa)")
+    check.add_argument("--after", type=Path, metavar="BUILD",
+                       help="with --play: continue games that were saved with this older build")
+    live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
+    live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
+    live.add_argument("--item", help="require this Workshop item ID")
+    for checker in (check, live):
+        checker.add_argument("--expect-ai", choices=("civvis", "firaxis", "split"), default="civvis",
+                             help="check the log for all CIVVIS, all original or alternating opponents")
     sub.add_parser("where", help="the settings file and any copy the game will load")
     sub.add_parser("sideload", help="copy the build into the game's DLC folder (no Workshop)")
     sub.add_parser("unsideload", help="remove a sideloaded copy")
     args = ap.parse_args(argv)
     if args.cmd == "build":
-        print(build(args.out))
+        print(build_item(args.out, companion=args.companion))
+    elif args.cmd == "verify":
+        from civ6_control.rivals.verify import verify
+        if args.expect_ai != "civvis" and not args.logs:
+            ap.error("verify --expect-ai needs --logs")
+        if args.after and not args.play:
+            ap.error("verify --after needs --play")
+        print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai, play=args.play,
+                                after=args.after), indent=2))
+    elif args.cmd == "check-subscription":
+        from civ6_control.rivals.verify import subscription
+        try:
+            result = subscription(args.logs or env.logs_dir(), args.item, expect_ai=args.expect_ai)
+        except (OSError, ValueError) as error:
+            print(f"AI fix subscription unconfirmed. {error}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, indent=2))
     elif args.cmd == "publish":
         print(publish(json.loads(args.config.read_text(encoding="utf-8")), args.db))
     elif args.cmd == "vdf":
-        content = build(args.out / "content")
+        try:
+            _check_target(args.item, not args.companion, args.public_beta)
+        except ValueError as error:
+            ap.error(str(error))
+        if args.preview is None and not args.companion and not args.public_beta:
+            from civ6_control import rivals
+            args.preview = rivals.SOURCE / "preview.jpg"
+        if args.preview and (not args.preview.is_file() or args.preview.stat().st_size >= 1024 * 1024):
+            ap.error("preview must be a file smaller than 1 MiB")
+        content = build_item(args.out / "content", companion=args.companion)
+        if args.preview and not args.companion:
+            preview = args.out / ("preview" + args.preview.suffix.lower())
+            if preview.is_symlink():
+                ap.error("the release preview cannot be a symlink")
+            if args.preview.resolve() != preview.resolve():
+                shutil.copyfile(args.preview, preview)
+            args.preview = preview
         item = args.out / "workshop_item.vdf"
-        item.write_text(vdf(content, args.item, args.preview, args.note), encoding="utf-8")
+        if item.is_symlink():
+            ap.error("the Workshop item file cannot be a symlink")
+        item.write_text(vdf(content, args.item, args.preview, args.note, public_beta=args.public_beta),
+                        encoding="utf-8")
         print(item)
-        print(f"upload: steamcmd +login <steam account> +workshop_build_item {item.resolve()} +quit")
+        print(f'upload: steamcmd +login STEAM_ACCOUNT +workshop_build_item "{item.resolve()}" +quit')
     elif args.cmd == "sideload":
         print(sideload())
     elif args.cmd == "unsideload":

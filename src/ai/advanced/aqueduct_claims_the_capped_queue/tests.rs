@@ -544,3 +544,45 @@ fn a_capped_recovery_reservation_releases_when_its_budget_recovers() {
         );
     }
 }
+
+#[test]
+fn capped_aqueduct_does_not_defer_labs_industry_power_amenities_or_spaceports() {
+    let Some((game, city, _)) = capped_city(1, LATE) else {
+        panic!("fixture: a city with a legal Aqueduct site");
+    };
+    for name in [
+        "research_lab",
+        "factory",
+        "coal_power_plant",
+        "oil_power_plant",
+        "nuclear_power_plant",
+        "arena",
+        "zoo",
+        "stadium",
+        "ferris_wheel",
+        "aquarium",
+        "aquatics_center",
+    ] {
+        assert!(
+            !AdvancedAi::capped_aqueduct_may_defer(&game, 0, city, &building(name), false),
+            "{name} must not be evicted by routine housing or trade claims"
+        );
+    }
+    for name in ["art_museum", "archaeological_museum", "broadcast_center"] {
+        assert!(
+            AdvancedAi::housing_claim_protects(&game, &building(name)),
+            "{name} must not be evicted by Aqueduct or Neighborhood housing claims"
+        );
+    }
+    let pos = game.cities[&city].pos;
+    for district in ["spaceport", "entertainment_complex", "water_park"] {
+        let item = Item::District {
+            district: Name::new(district),
+            pos,
+        };
+        assert!(
+            !AdvancedAi::capped_aqueduct_may_defer(&game, 0, city, &item, false),
+            "{district} must not be evicted by routine housing or trade claims"
+        );
+    }
+}

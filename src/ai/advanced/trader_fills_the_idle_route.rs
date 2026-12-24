@@ -297,13 +297,7 @@ impl AdvancedAi {
         if !self.trader_fills_the_idle_route || Self::empty_trade_slots(g, pid, None) <= 0 {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
@@ -311,9 +305,7 @@ impl AdvancedAi {
             self.first_workshop_keeps_trade_queue(g, pid, plan, &city_ids, at_major_war);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if workshop_city == Some(cid) || !self.claim_open_behind_the_front(cid) {
+            if workshop_city == Some(cid) {
                 continue;
             }
             let Some((trader, turns)) = self.idle_route_trader_item(g, pid, cid, plan) else {
@@ -326,7 +318,6 @@ impl AdvancedAi {
                 Some(item) => {
                     if self.deterrence_unit_holds(g, pid, item)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
-                        || self.culture_monument_finishes_first(g, pid, cid, plan, item)
                         // `monument-first`: the Monument the city opened on
                         // keeps its queue.
                         || self.opening_monument_holds(g, pid, cid, plan, item)

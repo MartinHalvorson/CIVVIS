@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171d25">
+<meta name="theme-color" content="#10161f">
 <title>Battle CIVVIS AI in Civ 6 · CIVVIS.ai</title>
-<meta name="description" content="Play CIVVIS AI agents in your own copy of Civilization VI on a Mac or Windows PC: get Civ 6 and Gathering Storm on Steam, download CIVVIS, press Play.">
+<meta name="description" content="Get CIVVIS AI fix from the Steam Workshop for single-player Civilization VI, or install the CIVVIS desktop app for Hot Seat on Windows or Mac.">
 <link rel="canonical" href="https://civvis.ai/battle-civvis-ai-in-civ-6/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -15,14 +15,14 @@
      is repeated here. */
   :root {
     color-scheme: dark;
-    --bg: #171d25;
-    --panel: #1f2733;
-    --panel-raised: #242f3d;
-    --border: #2e3a4a;
-    --border-strong: #46566a;
-    --text: #e2e8ef;
-    --muted: #93a3b5;
-    --faint: #67788b;
+    --bg: #10161f;
+    --panel: #18202c;
+    --panel-raised: #202b3b;
+    --border: #283548;
+    --border-strong: #3d5068;
+    --text: #e6edf5;
+    --muted: #9aaabf;
+    --faint: #788ba2;
     --accent: #66c0f4;
     --action-bg: #274b66;
     --action-fg: #a8d8f5;
@@ -31,19 +31,33 @@
     --yt: #b3261e;
     --yt-edge: #d9534a;
     --yt-mark: #ff6257;
+    --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    --shadow-raise: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   }
 
   * { box-sizing: border-box; }
   html { background: var(--bg); }
   body {
-    min-width: 320px;
+    min-width: 0;
+    min-height: 100vh;
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
+      radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
+      linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
     font: 15px/1.55 var(--sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
   }
   /* 1120px, up from 1060px on 2026-11-22: the header's row of links grew
      when GitHub and YouTube were made to stand out, and at 1060px it no
@@ -52,56 +66,105 @@
   main { padding-bottom: 48px; }
 
   .site-header {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
+    gap: 14px 18px;
     flex-wrap: wrap;
-    padding-top: 26px;
+    padding-top: 20px;
     padding-bottom: 18px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(102, 192, 244, 0.14);
   }
-  .site-title { margin: 0; color: #fff; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
-  .site-title span { color: var(--accent); font-weight: 600; }
-  .site-tagline { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
+  .site-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(102, 192, 244, 0.50), rgba(215, 182, 106, 0.34) 44%, transparent 100%);
+  }
+  .site-title {
+    margin: 0;
+    color: #f4f7fb;
+    font: 700 29px/1.12 var(--display);
+    letter-spacing: 0.06em;
+    text-shadow: 0 2px 18px rgba(102, 192, 244, 0.18);
+  }
+  .site-title span {
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 0.82em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .site-tagline { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
   .site-tagline span { display: block; }
-  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }
-  .utility-nav > .utility-link { min-height: 44px; }
+  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }
+  .utility-nav > .utility-link { min-height: 40px; }
   .utility-link {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-height: 38px;
-    padding: 0 14px;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 11px;
     border: 1px solid var(--border-strong);
-    border-radius: 3px;
-    background: var(--panel);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     color: var(--text);
     font-family: inherit;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
   .utility-link svg { width: 15px; height: 15px; flex: none; }
   .utility-link:hover,
-  .utility-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; }
+  .utility-link:focus-visible {
+    background: var(--panel-raised);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    transform: translateY(-1px);
+  }
   .utility-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The project's two homes stand out from the row (operator, 2026-11-22:
      "make the GitHub, dev progress stand out a bit more"): GitHub filled in
      the site's blue, with what it holds under its name ("everything open
      source, free"), and YouTube in its red. */
   .utility-link.is-github,
-  .utility-link.is-youtube { min-height: 44px; color: #fff; font-size: 14px; font-weight: 700; }
+  .utility-link.is-youtube { min-height: 40px; color: #fff; font-size: 13.5px; font-weight: 700; }
   .utility-link.is-github svg,
-  .utility-link.is-youtube svg { width: 20px; height: 20px; }
+  .utility-link.is-youtube svg { width: 18px; height: 18px; }
   .utility-link.is-github { border-color: var(--accent); background: var(--action-bg); }
+  .utility-link.is-github {
+    border-color: color-mix(in srgb, var(--accent) 75%, var(--border-strong));
+    background-image: linear-gradient(180deg, #2e597a 0%, var(--action-bg) 100%);
+    box-shadow: 0 4px 14px rgba(39, 75, 102, 0.42), inset 0 1px 0 rgba(168, 216, 245, 0.24);
+  }
   .utility-link.is-github:hover,
-  .utility-link.is-github:focus-visible { background: var(--action-hover); border-color: #fff; }
-  .utility-link.is-github span { display: grid; line-height: 1.25; }
-  .utility-link.is-github small { color: var(--action-fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .utility-link.is-github:focus-visible {
+    background: linear-gradient(180deg, #37688d 0%, var(--action-hover) 100%);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(39, 75, 102, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
+  .utility-link.is-github span { display: grid; line-height: 1.2; }
+  .utility-link.is-github small { color: var(--action-fg); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
   .utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }
+  .utility-link.is-youtube {
+    background-image: linear-gradient(180deg, #c62f26 0%, var(--yt) 100%);
+    box-shadow: 0 4px 14px rgba(179, 38, 30, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
   .utility-link.is-youtube:hover,
-  .utility-link.is-youtube:focus-visible { background: #c9342b; border-color: #fff; }
+  .utility-link.is-youtube:focus-visible {
+    background: linear-gradient(180deg, #d73a30 0%, #bf2a21 100%);
+    border-color: #ff8a82;
+    box-shadow: 0 6px 18px rgba(179, 38, 30, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
   /* With YouTube, the channel's top playlists, one to a line (operator,
      2026-11-22: "list top playlists under youtube. maybe in a vertical
      list"). Since 2026-12-04 the list stands at the button's right, joined
@@ -112,23 +175,36 @@
      same height. */
   .utility-group { display: flex; align-items: stretch; }
   .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
-  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
-  .utility-list {
-    display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 2px;
-    color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; text-decoration: none; white-space: nowrap;
+  .utility-group > .utility-link.is-youtube { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  .utility-group > .utility-link.is-youtube:hover,
+  .utility-group > .utility-link.is-youtube:focus-visible { transform: none; }
+  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
+  .utility-lists {
+    padding: 0 8px 0 5px;
+    border-color: color-mix(in srgb, var(--yt-edge) 75%, var(--border-strong));
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background-image: linear-gradient(180deg, #1b2431 0%, #151c27 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
-  .utility-list svg { width: 14px; height: 14px; flex: none; color: var(--yt-mark); }
+  .utility-list {
+    display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 2px;
+    color: var(--text); font-size: 11.5px; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap;
+  }
+  .utility-list svg { width: 13px; height: 13px; flex: none; color: var(--yt-mark); }
   .utility-list:hover,
   .utility-list:focus-visible { color: #fff; text-decoration: underline; }
   .utility-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* Where the row no longer fits beside itself it is a grid as wide as the
-     page, so no link is left alone at the end of a ragged line: GitHub and
-     YouTube side by side over Suggest Feature, and on a phone one under
-     another. */
-  @media (max-width: 819px) {
+  /* When the utility buttons no longer fit beside the title, move them
+     flush-left on one clean row before switching to a 2-over-1 grid on
+     narrow tablets and one column on phones. */
+  @media (max-width: 979px) {
+    .utility-nav { flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }
+  }
+  @media (max-width: 759px) {
     .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }
     .utility-nav > .utility-link { justify-content: center; }
-    .utility-nav > #report-open { grid-column: 1 / -1; }
+    .utility-nav > #report-open,
+    .utility-nav > .utility-link:last-child { grid-column: 1 / -1; }
     .utility-group > .utility-link.is-youtube { flex: 1 0 auto; justify-content: center; }
   }
   @media (max-width: 559px) {
@@ -145,26 +221,27 @@
   .site-brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
   .site-lockup { min-width: 0; }
   .site-link {
-    display: block;
-    /* 8px a side, not 12, and 5px between, not 6: with CIVVIS in three of
-       the names (2026-11-26) the row is one line again on a desktop screen. */
-    padding: 3px 8px 4px;
-    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    padding: 4.5px 7px;
+    border-radius: 5px;
     background: var(--action-bg);
     color: var(--action-fg);
-    font-size: 11.5px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 1px 2px rgba(0, 0, 0, 0.24);
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    line-height: 1.4;
+    letter-spacing: 0.06em;
+    line-height: 1.35;
     white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
     text-transform: uppercase;
   }
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -243,35 +320,6 @@
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
   }
-  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
-     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
-     battles") wears a war correspondent's colours: a field jacket's olive
-     drab running into a signal flare's red, ringed in brass, the name in a
-     dispatch's parchment (the colours are this lane's choice). */
-  .site-link[href$="/three-fronts"] {
-    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
-    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
-  }
-  .site-link[href$="/three-fronts"]:hover,
-  .site-link[href$="/three-fronts"]:focus-visible {
-    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
-    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
-  }
-  /* CIVVIS: At World's End (operator, 2026-12-03: "add a minigame - CIVVIS:
-     At World's End that plays a 4P game on a Mobius strip. small continents
-     / islands type map where players sail around") wears a sea chart's
-     colours: deep water running into the shallows' teal, ringed in the
-     brass of a compass, the name in sea foam (the colours are this lane's
-     choice). */
-  .site-link[href$="/at-worlds-end"] {
-    background: linear-gradient(135deg, #0c2740 35%, #1c7f86); color: #eefaf4;
-    box-shadow: inset 0 0 0 1px #d8c27a, 0 0 6px rgba(90, 210, 220, 0.45);
-  }
-  .site-link[href$="/at-worlds-end"]:hover,
-  .site-link[href$="/at-worlds-end"]:focus-visible {
-    background: linear-gradient(135deg, #123452 35%, #25a0a6); color: #fff;
-    box-shadow: inset 0 0 0 1px #efe0a4, 0 0 10px rgba(120, 230, 235, 0.75);
-  }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
      2026-11-23: "highlight dr strange civ 6 button in dr strange colors"):
@@ -294,8 +342,11 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     eight pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page: Civ Analytics since 2026-12-10, when
+     nine pages under it (Tournaments, a name of the list's own until
+     2026-12-20, is the third of them: "lets move tournaments under
+     charts/"), and the reader picks one. Charts/ itself still
+     opens the folder's first page: General since 2026-12-20, when the list
+     took the order asked that day, and Civ Analytics from 2026-12-10, when
      Civ AI Interpretability went under ELO Rankings (operator: "lets move
      civ ai interpreability under elo rankings in the list"), and Civ AI
      Interpretability before that, since 2026-12-04, when the one chart on AI Insights, the page
@@ -305,13 +356,14 @@
      a touch screen the first tap opens the list (the script after the
      row). A strip as tall as the gap over the list keeps it open on the
      pointer's way down to it. */
-  .site-folder { position: relative; }
-  .site-folder > .site-link::after { content: "\25BE"; margin-left: 6px; letter-spacing: 0; }
+  .site-folder { position: relative; display: flex; }
+  .site-folder > .site-link::after { content: "\25BE"; margin-left: 4px; letter-spacing: 0; }
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
-    display: none; gap: 4px; width: max-content; min-width: 100%; padding: 6px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    border: 1px solid var(--border-strong); border-radius: 8px;
+    background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   .site-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 7px; }
   .site-folder:hover > .site-menu,
@@ -335,8 +387,16 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
-  .intro { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  .intro, .bt-setup-hint { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
 
   /* Battle CIVVIS AI in Civ 6's own parts. The page is the setup steps,
      drawn: a row of tabs for the visitor's system, three numbered columns
@@ -346,36 +406,71 @@
   .bt-hero { margin: 22px 0 18px; }
   .bt-title { margin: 0; color: #fff; font-size: clamp(24px, 4vw, 32px); font-weight: 800; letter-spacing: 0.01em; line-height: 1.2; }
 
-  /* The three systems: big tabs in one row on any screen, the chosen one
+  .bt-workshop {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 28px;
+    margin-bottom: 26px;
+    padding: clamp(16px, 2vw, 24px);
+    border: 1px solid #355b78;
+    border-radius: var(--radius-md);
+    background: linear-gradient(110deg, #183448, var(--panel) 78%);
+  }
+  .bt-workshop h3, .bt-desktop { margin: 0; color: #fff; font-size: 20px; line-height: 1.3; }
+  .bt-workshop .intro, .bt-workshop .bt-setup-hint { color: #ccddeb; }
+  .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
+  .bt-workshop .bt-btn { grid-column: 2; grid-row: 1 / span 2; justify-content: center; align-items: center; min-height: 46px; }
+  .bt-workshop .bt-check { margin: 8px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; }
+  .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .bt-ai-help { grid-column: 1 / -1; margin-top: 8px; border-top: 1px solid #355b78; }
+  .bt-ai-help summary { padding: 12px 0; color: #91d8ff; font: 700 14px/1.45 var(--sans); cursor: pointer; }
+  .bt-ai-help[open] summary { margin-bottom: 8px; }
+  .bt-ai-help summary:hover { color: #fff; }
+  .bt-ai-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .bt-ai-help p { margin: 0 0 8px; max-width: 78ch; color: #ccddeb; font-size: 14px; line-height: 1.6; }
+  .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
+  @media (max-width: 759px) {
+    .bt-workshop { grid-template-columns: minmax(0, 1fr); }
+    .bt-workshop .bt-btn { grid-area: auto; margin-top: 8px; }
+  }
+
+  /* The two systems: big tabs in one row on any screen, the chosen one
      in the battle red. */
-  .bt-os { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 540px; margin: 0 0 16px; }
+  .bt-os { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 380px; margin: 0 0 16px; }
   .bt-os button {
     display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     min-height: 46px; padding: 8px 10px;
-    border: 1px solid var(--border-strong); border-radius: 6px;
-    background: var(--panel); color: var(--muted);
+    border: 1px solid var(--border-strong); border-radius: 8px;
+    background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%); color: var(--muted);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     font: 700 15px var(--sans); letter-spacing: 0.02em; cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
   .bt-os button svg { width: 20px; height: 20px; flex: none; }
   @media (max-width: 419px) { .bt-os button { padding: 8px 4px; } .bt-os button svg { display: none; } }
-  .bt-os button:hover { background: var(--panel-raised); color: #fff; }
+  .bt-os button:hover { border-color: var(--accent); background: var(--panel-raised); color: #fff; transform: translateY(-1px); }
   .bt-os button[aria-selected="true"] {
     border-color: #c9d1d8; color: #fff;
     background: linear-gradient(135deg, #7c0d14 35%, #cf2f36);
-    box-shadow: 0 0 8px rgba(225, 50, 55, 0.45);
+    box-shadow: 0 4px 16px rgba(225, 50, 55, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   }
   .bt-os button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .bt-panel[hidden] { display: none; }
 
   /* The three steps, side by side; one over the other on a phone. */
-  .bt-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: none; }
+  .bt-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: none; }
   @media (max-width: 899px) { .bt-steps { grid-template-columns: minmax(0, 1fr); } }
   .bt-step {
     position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0;
-    padding: 16px 18px 16px; border: 1px solid var(--border); border-radius: 8px;
-    background: linear-gradient(180deg, var(--panel-raised), var(--panel) 120px);
+    padding: 18px 20px 18px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: linear-gradient(180deg, var(--panel-raised), var(--panel) 130px);
+    box-shadow: var(--shadow-card);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
   }
-  .bt-step::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 8px 8px 0 0; background: var(--step); }
+  .bt-step:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raise); }
+  .bt-step::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--step); }
   .bt-buy { --step: linear-gradient(90deg, #1a44c2, #47bfff); --step-ink: #73cfff; }
   .bt-get { --step: linear-gradient(90deg, #7c0d14, #e8454b); --step-ink: #ff7c80; }
   .bt-mod { --step: linear-gradient(90deg, #3d4f63, #9fb3c8); --step-ink: #c3d2e1; }
@@ -398,15 +493,19 @@
   .bt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .bt-btn {
     display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
-    padding: 10px 16px; border-radius: 5px;
+    padding: 10px 16px; border-radius: var(--radius-sm);
     color: #fff; font-size: 14.5px; font-weight: 800; line-height: 1.3; text-decoration: none;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    transition: background 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
+  .bt-btn:not(.is-off):hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36); }
   .bt-btn small { color: rgba(255, 255, 255, 0.78); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; }
   .bt-btn.is-steam { background: linear-gradient(90deg, #1a44c2 35%, #47bfff); }
   .bt-btn.is-steam:hover, .bt-btn.is-steam:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #73cfff); }
   .bt-btn.is-battle { background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5); }
   .bt-btn.is-battle:hover, .bt-btn.is-battle:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); }
-  .bt-btn.is-workshop { background: linear-gradient(90deg, #2a3746 35%, #4f6378); box-shadow: inset 0 0 0 1px #6f86a0; }
+  .bt-btn.is-workshop { background: #1555ad; border: 1px solid #6cbcf4; }
+  .bt-btn.is-workshop:hover, .bt-btn.is-workshop:focus-visible { background: #1b64bf; }
   .bt-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .bt-btn.is-off { background: var(--panel-raised); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--muted); cursor: default; }
   .bt-btn.is-off small { color: var(--faint); text-transform: uppercase; }
@@ -431,38 +530,26 @@
   /* The Terminal line, with a button that copies it. */
   .bt-code { position: relative; }
   .bt-code pre {
-    margin: 0; padding: 11px 74px 11px 12px; border: 1px solid var(--border); border-radius: 5px;
-    background: #0f141a; color: #cfe0d3; white-space: pre-wrap; overflow-wrap: anywhere;
+    margin: 0; padding: 12px 76px 12px 13px; border: 1px solid var(--border); border-radius: 7px;
+    background: #0c1118; color: #cfe0d3; white-space: pre-wrap; overflow-wrap: anywhere;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
     font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .bt-copy {
     position: absolute; top: 7px; right: 7px; padding: 4px 10px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel-raised); color: #fff;
+    border: 1px solid var(--border-strong); border-radius: 5px; background: var(--panel-raised); color: #fff;
     font: 700 12px var(--sans); cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
   }
-  .bt-copy:hover { background: #315d7e; }
+  .bt-copy:hover { border-color: var(--accent); background: #315d7e; }
   .bt-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* Then play: one press and what follows it, with an arrow between each. */
-  .bt-play { margin: 22px 0 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+  /* Troubleshooting and alternate game flows. */
+  .bt-play { margin: 22px 0 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .bt-play-title { margin: 0 0 12px; color: #fff; font-size: 19px; font-weight: 800; }
-  .bt-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; margin: 0; padding: 0; list-style: none; }
-  @media (max-width: 899px) { .bt-flow { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
-  .bt-flow li {
-    position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0;
-    padding: 12px 13px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-raised);
-    color: var(--muted); font-size: 13.5px; line-height: 1.5;
-  }
-  .bt-flow li + li::before {
-    content: "\2192"; position: absolute; left: -21px; top: 50%; transform: translateY(-50%);
-    color: #e8454b; font-size: 18px; font-weight: 800;
-  }
-  @media (max-width: 899px) { .bt-flow li + li::before { display: none; } }
-  .bt-flow svg { width: 26px; height: 26px; color: #ff7c80; }
-  .bt-flow b { color: #fff; font-size: 15px; }
   .bt-after { margin: 12px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
 
-  .bt-more { margin: 16px 0 0; padding: 10px 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+  .bt-more { margin: 16px 0 0; padding: 12px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .bt-more summary { color: #fff; font-weight: 700; cursor: pointer; }
   .bt-more[open] summary { margin-bottom: 10px; }
   .bt-more .bt-list { color: var(--muted); font-size: 13.5px; }
@@ -484,32 +571,30 @@
          the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../home/">Home</a>
-      <a class="site-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
-      <div class="site-folder">
-        <a class="site-link" href="../charts/civ-analytics/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
-        <div class="site-menu">
-          <a class="site-link sub-link" href="../charts/civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
-          <a class="site-link sub-link" href="../charts/win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
-          <a class="site-link sub-link" href="../charts/elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../charts/civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
-          <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
-          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
-          <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: the testing games inside Civilization VI and the CIVVIS self-play games.">General</a>
-        </div>
-      </div>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <a class="site-link" href="../battle-civvis-ai-in-civ-6/" aria-current="page">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+      <div class="site-folder">
+        <a class="site-link" href="../charts/general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <div class="site-menu">
+          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../charts/elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../charts/win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
+          <a class="site-link sub-link" href="../charts/civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
+          <a class="site-link sub-link" href="../charts/civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
+          <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
+          <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
+          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
+        </div>
+      </div>
       <div class="site-folder game-folder">
-        <a class="site-link" href="../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
+        <a class="site-link" href="../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
-          <a class="site-link sub-link" href="../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
-          <a class="site-link sub-link" href="../at-worlds-end" title="Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.">CIVVIS: At World's End</a>
         </div>
       </div>
     </nav>
@@ -579,21 +664,36 @@
     </nav>
   </header>
   <main class="shell" id="bt-setup">
-    <!-- How to play the CIVVIS AI agents in your own copy of Civilization
-         VI. Operator, 2026-12-03: "at top, Windows, Mac, Linux. each has 3
-         instructions ... this will be our canonical setup instructions.
-         github readme should reference the website version for setup."
-         Operator, 2026-12-05: Mac and Windows only (no Linux), the bare
-         minimum steps in the most efficient order. The mod needs no step of
-         its own (the download adds it), so step 3 is Play. These are THE
-         setup steps: the README links here and keeps none of its own, so a
-         change to how the game is set up is made on this page. -->
     <div class="bt-hero">
       <h2 class="bt-title">Battle CIVVIS AI in Civ 6 <span aria-hidden="true">⚔️</span></h2>
-      <p class="intro">
-        You play the first seat of a Hot Seat game in your own <cite>Civilization VI</cite>; CIVVIS AI agents play the rest. Three steps, on a Mac or Windows PC.
-      </p>
     </div>
+
+    <section id="steam-workshop" class="bt-workshop" aria-labelledby="bt-mod-title">
+      <div>
+        <p class="bt-kicker">Single Player · Public beta</p>
+        <h3 id="bt-mod-title">CIVVIS AI fix is now on the Steam Workshop</h3>
+      </div>
+      <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
+      <div>
+        <p class="intro">Close <cite>Civilization VI</cite> and click <b>Subscribe</b> on Steam. After the download, launch Civ VI and open <b>Single Player → Create Game</b>.</p>
+        <p class="bt-setup-hint">Under <b>Choose AI</b>, keep the default <b>CIVVIS - Mixed AI Strategies</b>. In Gathering Storm, look below <b>Game Modes</b>. Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses above Prince.</p>
+        <p class="bt-check">After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> and look for <b>Connected</b>.</p>
+        <p class="bt-check"><a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results</a></p>
+      </div>
+      <details class="bt-ai-help">
+        <summary>Other AI choices and setup help</summary>
+        <p>In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. We tested Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm.</p>
+        <p>For the widest mix in Gathering Storm, use at least <b>five Computer opponents</b> and enable <b>all victory types</b>. Rivals can change plans as the game unfolds.</p>
+        <p>To face both AIs, choose <b>CIVVIS + Firaxis</b> and use at least two <b>Computer</b> opponents. They alternate in slot order, starting with CIVVIS.</p>
+        <p>On King, Emperor, Immortal and Deity, Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. The mod adds none.</p>
+        <p>Choose <b>Firaxis (original AI)</b> to turn off CIVVIS strategies and the report for this game.</p>
+        <p><b>Local Hot Seat</b> with Computer players is experimental. In Internet, LAN and Play by Cloud games, opponents keep the original AI. Turn the mod off before you host one, or everyone who joins must download it.</p>
+        <p>If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</p>
+      </details>
+    </section>
+
+    <h3 class="bt-desktop" id="desktop-app">CIVVIS desktop app for Hot Seat</h3>
+    <p class="bt-setup-hint">The Workshop mod works without this app. For Hot Seat against the desktop agents, choose your computer below.</p>
 
     <!-- Windows, Mac: the visitor's own system is picked when the page
          opens (the script at the end), and a link can name one with
@@ -631,14 +731,19 @@
             <div><p class="bt-kicker">Step 2 · CIVVIS</p><h3>Download CIVVIS</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6v24M14 21l10 10 10-10M8 33v7h32v-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
+          <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
+          <div class="bt-code">
+            <pre id="bt-win-line">$d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"</pre>
+            <button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>
+          </div>
           <div class="bt-actions">
-            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Download for Windows <small>zip</small></a>
+            <a class="bt-btn is-battle" href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Or download for Windows <small>zip</small></a>
           </div>
           <ul class="bt-list">
-            <li>Unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder.</li>
-            <li>Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
+            <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
+            <li>Windows on ARM (Snapdragon)? <a href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip">This zip</a> is built for it and runs faster there.</li>
           </ul>
-          <p class="bt-meta"><span class="bt-chip is-warn">Untested</span> Built and self-checked, not yet played with Civ 6. <a href="https://civvis.ai/github/issues" target="_blank" rel="noopener">Tell us how it went</a>.</p>
+          <p class="bt-meta"><span class="bt-chip is-warn">Early preview</span> Built and self-checked; early turns tested on Windows 11, full games not yet verified. <a href="https://civvis.ai/github/issues" target="_blank" rel="noopener">Tell us how it went</a>.</p>
         </li>
         <li class="bt-step bt-mod">
           <div class="bt-step-head">
@@ -648,9 +753,10 @@
           </div>
           <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. Each CIVVIS seat plays with the bonuses Civ 6 gives its own AI at Deity.</li>
+            <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
+            <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
             <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
-            <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
+            <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
       </ol>
@@ -680,7 +786,7 @@
           </div>
           <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
-            <pre id="bt-mac-line">curl -L https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; unzip -oq /tmp/civvis.zip -d /Applications &amp;&amp; open /Applications/CIVVIS.app</pre>
+            <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
             <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>
           </div>
           <div class="bt-actions">
@@ -699,9 +805,10 @@
           </div>
           <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. Each CIVVIS seat plays with the bonuses Civ 6 gives its own AI at Deity.</li>
+            <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
+            <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
             <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
-            <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
+            <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
       </ol>
@@ -714,6 +821,7 @@
       <p class="bt-after"><b>First time running Civ 6, or just updated it?</b> It stops on its own start screen, and the CIVVIS window says <q>Press Continue in Civilization VI</q>: press <span class="bt-ui">Continue</span> there and the game sets itself up.</p>
       <p class="bt-after"><b>Can&#8217;t see the game?</b> On a Mac the CIVVIS window says <q>Civilization VI is running behind your other windows. Click it in the Dock.</q> On Windows, click it in the taskbar.</p>
       <p class="bt-after"><b>Your own map and leader?</b> Choose <span class="bt-ui">I choose the map and my leader in Civ VI</span> before <span class="bt-ui">Play</span>. Civ 6 waits on its Hot Seat setup page: set it up, <span class="bt-ui">Confirm Settings</span>, <span class="bt-ui">Start Game</span>. Rows named CIVVIS are the agents.</p>
+      <p class="bt-after"><b>Resuming a saved game?</b> Choose <span class="bt-ui">Resume a saved Hot Seat game</span> before <span class="bt-ui">Play</span>, then click <span class="bt-ui">Load Game</span> in Civ 6&#8217;s Hot Seat setup.</p>
       <p class="bt-after"><b>Done?</b> <span class="bt-ui">Stop CIVVIS</span>, or close its window: the agents stop and your game is left alone.</p>
     </section>
 
@@ -723,10 +831,12 @@
         <li>Needs: Steam (not Epic) on an Apple silicon Mac or 64-bit Windows. No Intel Mac version.</li>
         <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now.</li>
         <li>Opponents: pick above <span class="bt-ui">Play</span>. <span class="bt-ui">The all-rounder in every seat</span>, <span class="bt-ui">The highest rated agent in every seat</span>, <span class="bt-ui">A mix of specialists</span> (religion, culture, science, conquest), or <span class="bt-ui">Choose each seat</span>, where a seat can also go to Civ 6&#8217;s own AI.</li>
+        <li>Mods: <b>Standard UI mods (7)</b> (Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better Trade Screen, Better Builder Charges Tracking, Sukritact&#8217;s Simple UI Adjustments) are on by default, and <b>Better Balanced Starts (BBS)</b> is an optional toggle. CIVVIS fetches any missing ones through your running Steam client without subscribing your account, skips mods you already subscribe to, and cleans up its copies when stopped.</li>
         <li>If Civ 6 stays on its main menu: <b>Multiplayer → Hot Seat</b>, set a player to <b>Human</b> for each seat CIVVIS should play, then <span class="bt-ui">Confirm Settings</span> and <span class="bt-ui">Start Game</span>.</li>
         <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod that replaces the same screens won&#8217;t load.</li>
-        <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://civvis.ai/github</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
+        <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <a href="../download/#build">get the code</a>, then in its folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested: <a href="https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
+        <li><a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">Workshop mod guide</a> for setup, strategy choices and troubleshooting.</li>
         <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
       </ul>
     </details>
@@ -780,7 +890,8 @@
           button.textContent = "Copied";
         } catch {
           getSelection().selectAllChildren(document.getElementById(button.dataset.copy));
-          button.textContent = "Press ⌘C";
+          const isMac = /mac/i.test(`${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgent || ""}`);
+          button.textContent = isMac ? "Press ⌘C" : "Press Ctrl+C";
         }
         setTimeout(() => { button.textContent = "Copy"; }, 2000);
       });

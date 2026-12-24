@@ -575,9 +575,9 @@ fn an_investing_siege_needs_the_units_in_its_reach() {
         !ai.siege_needs_the_unit(&g, 0, near),
         "a holding Stage train"
     );
-    ai.stage_muster_ready.insert(cid, true);
-    assert!(ai.siege_needs_the_unit(&g, 0, near), "its muster closed");
-    ai.sieges.get_mut(&cid).unwrap().assessed = g.turn.saturating_sub(5);
+    let mut stale = siege(SiegeStage::Invest);
+    stale.assessed = g.turn.saturating_sub(5);
+    ai.sieges.insert(cid, stale);
     assert!(!ai.siege_needs_the_unit(&g, 0, near), "a stale siege");
 }
 

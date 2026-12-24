@@ -26,19 +26,33 @@ on:
   # reports the conclusion `skipped`, which that same function reads as a
   # failure. The scope decision therefore happens in the first *step*, which
   # always reports success, and costs about forty seconds when there is
-  # nothing to measure.
+  # nothing to measure. The one exception is the empty claim commit that opens
+  # a task pull request: no head with an empty diff is ever shipped, and the
+  # next push starts its own run.
   #
-  # ⚠ `ready_for_review` is added to the DEFAULT types (which are `opened`,
-  # `synchronize` and `reopened`) for the transition, and it earns its keep
-  # afterwards. Every task pull request in this fleet opens as a draft and is
-  # marked ready by `civvis_collab.py ship`; a pull request that was already
-  # open with a settled head when this workflow changed would otherwise have no
-  # `paired-cost` run at all, and a required check with no run reads as pending
-  # until `ship` times out. `edited` is deliberately NOT here: it would re-run a
-  # ten-minute job on every body edit, which is how `overwrite-guard` ends up
-  # cancelled on 15 of its 50 most recent runs.
+  # ⚠ THE DEFAULT TYPES, AND NOT `ready_for_review`. Every task pull request
+  # opens as a draft and is marked ready by `civvis_collab.py ship`, and for a
+  # while that transition started this workflow too. It was added so that a
+  # pull request already open with a settled head on the day this workflow
+  # became required would get a run at all; that day is long past, and every
+  # push since has started one.
+  #
+  # What it did afterwards was start the same head's measurement twice. `ship`
+  # pushes and marks ready seconds apart, so the push's run was cancelled by
+  # the transition's and begun again: of the 60 pull requests merged before
+  # this note was written (2026-12-13), 39 read `paired-cost` cancelled, then
+  # success, the second starting a median 41 seconds after the first. And a
+  # head whose measurement had already finished would be measured a second
+  # time when it was marked ready, about nine minutes when the change reaches
+  # the simulator, which `ship` would wait for: the newest run of a required
+  # check is the one that counts. That is the wait `ship` no longer has to
+  # make when it keeps the gate run a head already has.
+  #
+  # `edited` is not here either: it would re-run a ten-minute job on every
+  # body edit, which is how `overwrite-guard` ends up cancelled on 15 of its
+  # 50 most recent runs.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -69,6 +83,9 @@ jobs:
   # reads the other job (`tools/ci_gate.py`) and fails unless that passed,
   # then downloads the baseline.
   paired-cost:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -78,13 +95,32 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # Build the same two pinned trees without downloading the repository's
       # full history (17 GB on the verification host). Fetching the baseline
       # explicitly makes it available even when it is outside this shallow tip.
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       # Whether there is anything to measure is decided in
       # `.github/actions/paired-cost-scope`, shared with the baseline job. It
@@ -114,10 +150,15 @@ jobs:
             cargo-ci-deps-${{ runner.os }}-
 
       # The candidate is the merge result, which is what would actually land —
-      # not the branch tip in isolation.
+      # not the branch tip in isolation. Of the program, only the commands
+      # that are played below are built (`tools/speed_program.py` has the
+      # figures), and what those leave unused is nobody's warning.
       - name: Build the candidate
         if: steps.scope.outputs.measure == 'true'
+        env:
+          RUSTFLAGS: --cap-lints allow
         run: |
+          python3 tools/speed_program.py
           cargo build --profile ci --bin civvis --locked
           cp target/ci/civvis /tmp/civvis-candidate
 
@@ -202,23 +243,56 @@ jobs:
             --noise-floor 1.0 \
             --ledger-machine github-ubuntu-latest \
             --acknowledge-env PR_BODY \
+            --passed target/paired-cost-passed.json \
             --budget 8
+
+      # A later push with the same engine change reads this and measures
+      # nothing (`tools/engine_change.py`). There is a file only when the run
+      # was within its budget: a red run and an acknowledged cost leave none.
+      - name: Keep the reading for the next push of this change
+        if: steps.scope.outputs.measure == 'true' && hashFiles('target/paired-cost-passed.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: target/paired-cost-passed.json
+          key: paired-cost-passed-${{ steps.scope.outputs.change }}
 
   # The baseline's binary, built while `paired-cost` builds the
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
   # unless this passed (`FOLDED_CHECKS` in `tools/civvis_collab.py`).
   paired-cost-baseline:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # The candidate's checkout, then the baseline fetched into it, as
       # `paired-cost` does: the scope action is read from the candidate.
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       - name: Is there anything to measure?
         id: scope
@@ -247,8 +321,12 @@ jobs:
         if: steps.scope.outputs.measure == 'true'
         env:
           BASELINE: ${{ steps.scope.outputs.base }}
+          RUSTFLAGS: --cap-lints allow
         run: |
+          # The candidate's own tool for both builds, whatever `main` has.
+          cp tools/speed_program.py "$RUNNER_TEMP/speed_program.py"
           git checkout --detach "$BASELINE"
+          python3 "$RUNNER_TEMP/speed_program.py" "$PWD"
           cargo build --profile ci --bin civvis --locked
           rustc -Vv > target/ci/civvis.rustc
       # `overwrite`: a re-run of this job uploads under the same name again.

@@ -24,8 +24,9 @@
 //! two successive turns:
 //!
 //! - Diplomatic Victory is enabled;
-//! - our points are at least [`DIPLOMATIC_LEAD_FLOOR`] (half the twenty) and
-//!   strictly above every living rival major's;
+//! - we lead every living rival major with at least [`DIPLOMATIC_LEAD_FLOOR`]
+//!   points. In a field of four or more, Science and Culture may switch
+//!   from six points if at least two points clear.
 //! - the lane trails: on Science a met rival makes at least
 //!   [`RIVAL_SCIENCE_RUN_RATIO`](super::rival_science_run_opens_the_spy_civics::RIVAL_SCIENCE_RUN_RATIO)
 //!   times our Science a turn
@@ -40,20 +41,18 @@
 
 use super::*;
 
-/// The fewest Diplomatic Victory Points that make the lead worth the lane:
-/// half of the twenty that win. The reviewed games crossed it between t112
-/// and t153 and stayed above it to the end.
+/// The usual threshold for taking and protecting a Congress lead.
 pub(crate) const DIPLOMATIC_LEAD_FLOOR: i64 = 10;
-
-/// A Culture or Religion race under this percentage is not close enough to
-/// keep over a Diplomatic lead of half the points.
-pub(crate) const LANE_TRAILS_PROGRESS: f64 = 50.0;
 
 impl AdvancedAi {
     /// Our points and the best living rival major's when ours are at least
     /// [`DIPLOMATIC_LEAD_FLOOR`] and strictly above every rival's. `None`
     /// otherwise, or with Diplomatic Victory off.
     pub(super) fn diplomatic_points_lead(g: &Game, pid: usize) -> Option<(i64, i64)> {
+        Self::congress_lead(g, pid).filter(|(ours, _)| *ours >= DIPLOMATIC_LEAD_FLOOR)
+    }
+
+    fn congress_lead(g: &Game, pid: usize) -> Option<(i64, i64)> {
         if !g.victory_conditions.diplomatic {
             return None;
         }
@@ -62,72 +61,11 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
             })
             .map(|rival| rival.dvp)
             .max()
             .unwrap_or(0);
-        (ours >= DIPLOMATIC_LEAD_FLOOR && ours > best_rival).then_some((ours, best_rival))
-    }
-
-    /// Whether `target` trails the field. See the module.
-    pub(super) fn lane_trails_the_field(g: &Game, pid: usize, target: VictoryTarget) -> bool {
-        let leading = g
-            .players
-            .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            .map(|player| g.score(player.id))
-            .max()
-            .unwrap_or(0);
-        match target {
-            VictoryTarget::Science => Self::rival_science_run(g, pid).is_some_and(|rival| {
-                g.victory_races(pid, leading).science <= g.victory_races(rival, leading).science
-            }),
-            VictoryTarget::Culture => g.victory_races(pid, leading).culture < LANE_TRAILS_PROGRESS,
-            VictoryTarget::Religion => {
-                g.victory_races(pid, leading).religious < LANE_TRAILS_PROGRESS
-            }
-            VictoryTarget::Diplomacy | VictoryTarget::Domination | VictoryTarget::Score => false,
-        }
-    }
-
-    /// See the module. Runs once a turn, before the turn reads its target.
-    /// A no-op with the gene off, on a Domination, Score or Diplomacy target,
-    /// or without the lead and a trailing lane.
-    pub(super) fn take_the_diplomatic_lead(&mut self, g: &Game, pid: usize) {
-        if !self.diplomatic_lead_takes_the_lane {
-            return;
-        }
-        let Some(target) = self.victory_target.filter(|target| {
-            matches!(
-                target,
-                VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion
-            )
-        }) else {
-            return;
-        };
-        let Some((ours, best_rival)) = Self::diplomatic_points_lead(g, pid)
-            .filter(|_| Self::lane_trails_the_field(g, pid, target))
-        else {
-            self.diplomatic_lead_since = None;
-            return;
-        };
-        // The retarget is permanent, so one frame's reading cannot make it.
-        let first_read = *self.diplomatic_lead_since.get_or_insert(g.turn);
-        if g.turn <= first_read {
-            return;
-        }
-        think!(self.journal(), Strategy, Strategy,
-               "Taking the Diplomatic lane from {}", target.as_str();
-               "diplomatic-lead-takes-the-lane: {ours} Diplomatic Victory Points against the next rival's {best_rival}, and the {} lane trails the field",
-               target.as_str());
-        self.retarget(VictoryTarget::Diplomacy);
+        (ours > best_rival).then_some((ours, best_rival))
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -285,6 +285,23 @@ class PlayTest(unittest.TestCase):
             (Path(tmp) / t13.STOP_FILE).write_text("")
             self.assertEqual(t13.play(None, root=Path(tmp), runner=lambda cmd: self.fail("played")), 0)
 
+    def test_publish_writes_ledger_publish_log_on_success_and_failure(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = t13.ledger_summary(table(), REAL)
+            t13.write_record(summary, root)
+            log = root / TRIAL / ladder.LEDGER_PUBLISH_LOG
+            with mock.patch.object(ladder, "publish_run", side_effect=RuntimeError("offline")):
+                with self.assertRaises(RuntimeError):
+                    t13.publish(TRIAL, root)
+            self.assertTrue(log.is_file())
+            self.assertIn("publish failed: RuntimeError('offline')", log.read_text(encoding="utf-8"))
+            with mock.patch.object(ladder, "publish_run", return_value="published"):
+                self.assertEqual(t13.publish(TRIAL, root), "published")
+            self.assertIn("published", log.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

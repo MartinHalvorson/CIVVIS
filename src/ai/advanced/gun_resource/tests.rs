@@ -53,7 +53,6 @@ fn niter_case(defense: f64) -> (Game, AdvancedAi, u32, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     });
     (g, ai, home, target)
 }
@@ -98,7 +97,7 @@ fn the_bombard_asks_its_niter() {
         ("RESOURCE_NITER", "bombard", 50, 20, 3, false)
     );
     assert_eq!(wants[0].resource_id, "niter");
-    assert!((wants[0].hit - 30.0 * (5.0_f64 / 25.0).exp()).abs() < 1e-9);
+    assert!((wants[0].hit - crate::game::blow_centre(5.0, 0.0)).abs() < 1e-9);
 }
 
 /// Under `breakers-match-the-walls` the block is sized to the guns the
@@ -297,6 +296,84 @@ fn barter_spares_keep_the_last_copy_and_the_units_needs() {
     );
 }
 
+fn spare(g: &Game, resource: &str) -> u32 {
+    AdvancedAi::barter_spares(g, 0, &BTreeSet::new())
+        .into_iter()
+        .find(|s| s.resource_id == resource)
+        .map_or(0, |s| s.amount)
+}
+
+#[test]
+fn keep_the_real_upgrade_reserve_including_a_blocked_host_offer() {
+    use crate::game::{HostUnitFacts, HostUnitUpgrade, HostUnitUpgradeResource};
+    let (mut g, _, home, _) = niter_case(50.0);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.players[0].civ = "Egypt".into();
+    g.players[0].techs.insert(crate::name!("castles"));
+    let niter = crate::name!("niter");
+    g.players[0].strategic_resources.insert(niter, 25.0);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 25.0);
+    let pos = g.cities[&home].pos;
+    let horseman = g.spawn_test_unit("horseman", 0, pos);
+    assert_eq!(
+        g.unit_upgrade_resource_price(0, horseman, crate::name!("courser")),
+        Some(0.0)
+    );
+    assert_eq!(spare(&g, "horses"), 15);
+    g.remove_unit(horseman);
+    let uid = g.spawn_test_unit("trebuchet", 0, pos);
+    assert_eq!(spare(&g, "niter"), 5);
+    g.units.get_mut(&uid).unwrap().formation = 2;
+    assert_eq!(spare(&g, "niter"), 0);
+    g.remove_unit(uid);
+
+    // A native upgrade may skip the intermediate unit in the local tree.
+    let warrior = g.spawn_test_unit("warrior", 0, pos);
+    for (price, expected) in [(12.0, 3), (0.0, 15)] {
+        std::sync::Arc::make_mut(&mut g.host_unit_facts).insert(
+            warrior,
+            HostUnitFacts {
+                upgrade: Some(HostUnitUpgrade {
+                    to: Some(crate::name!("musketman")),
+                    resources: Some(HostUnitUpgradeResource {
+                        resource: Some(niter),
+                        cost: price,
+                    }),
+                    blocked: Some("Not in friendly territory".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(spare(&g, "niter"), expected);
+    }
+}
+
+#[test]
+fn reserve_the_city_bill_for_each_unpaid_queue_entry() {
+    let (mut g, _, home, _) = niter_case(50.0);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 25.0);
+    let unit = crate::name!("bombard");
+    let army = Item::Formation { unit, formation: 2 };
+    g.cities.get_mut(&home).unwrap().queue = vec![army.clone()];
+    assert_eq!(spare(&g, "niter"), 0);
+    g.replace_host_unit_resource_prices(
+        [(home, [(Game::production_block_key(&army), 7.0)].into())].into(),
+    );
+    assert_eq!(spare(&g, "niter"), 8);
+    let city = g.cities.get_mut(&home).unwrap();
+    city.strategic_resource_commitments
+        .insert(Game::item_progress_key(&army), 7.0);
+    assert_eq!(spare(&g, "niter"), 15);
+    g.cities.get_mut(&home).unwrap().queue.push(army);
+    assert_eq!(spare(&g, "niter"), 8);
+}
+
 /// Two cities of ours at peace with Advanced Flight held and no Aluminum: the
 /// Domination air readiness wants its launch wing (the readiness fixture's
 /// board, without its Aluminum).
@@ -331,42 +408,38 @@ fn air_case() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-/// No Aluminum, no income: the goal reads no Bombers and the wing asks the
-/// stock that lifts it to the launch wing; bought, the goal rises and the
-/// ask goes. Off, nothing is asked.
+/// The Bomber more than three technologies away asks nothing yet.
 #[test]
-fn the_air_wing_buys_its_aluminum() {
+fn a_distant_bomber_asks_no_aluminum() {
     let (mut g, mut ai) = air_case();
-    assert!(ai.air_wing_wants_bombers(&g, 0));
-    assert_eq!(AdvancedAi::air_surge_bomber_goal(&g, 0), 0);
-    assert!(ai.siege_gun_resource_wants(&g, 0).is_empty(), "off");
     ai.enable_siege_buys_the_gun_resource();
-    let (metal, needed) = AdvancedAi::air_surge_launch_stock(&g, 0, false).expect("a metal Bomber");
-    assert_eq!(metal, crate::name!("aluminum"));
-    let wants = ai.siege_gun_resource_wants(&g, 0);
-    assert_eq!(wants.len(), 1, "{wants:?}");
-    assert_eq!(wants[0].resource, "RESOURCE_ALUMINUM");
-    assert_eq!(wants[0].amount, needed.ceil() as u32);
-    assert_eq!(
-        wants[0].minimum, wants[0].amount,
-        "the whole wing or nothing"
-    );
-    assert_eq!(
-        wants[0].guns,
-        super::super::air_surge::AIR_SURGE_LAUNCH_BOMBERS
-    );
+    let ancestors = g.rules.tech_ancestors["advanced_flight"].clone();
+    for tech in ancestors.iter().take(3) {
+        g.players[0].techs.remove(&crate::name::Name::new(tech));
+    }
+    g.players[0].techs.remove(&crate::name!("advanced_flight"));
+    assert!(AdvancedAi::air_surge_missing_techs(&g, 0) > super::AIR_WING_RESOURCE_TECHS);
+    assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
+}
 
-    // The bought block is read back: the goal fields the launch wing.
+/// While the wing wants Bombers its Aluminum is held from sale and from the
+/// barter, bought or not. Off, nothing is held.
+#[test]
+fn the_wings_aluminum_is_held_from_sale() {
+    let (mut g, mut ai) = air_case();
+    assert!(ai.siege_gun_resources_held(&g, 0, &[]).is_empty(), "off");
+    ai.enable_siege_buys_the_gun_resource();
     g.players[0]
         .strategic_resources
-        .insert(crate::name!("aluminum"), f64::from(wants[0].amount));
-    assert_eq!(
-        AdvancedAi::air_surge_bomber_goal(&g, 0),
-        super::super::air_surge::AIR_SURGE_LAUNCH_BOMBERS
-    );
+        .insert(crate::name!("aluminum"), 60.0);
+    let held = ai.siege_gun_resources_held(&g, 0, &[]);
+    assert!(held.contains("RESOURCE_ALUMINUM"), "{held:?}");
+    let spares = ai.siege_barter_spares(&g, 0, &held);
     assert!(
-        ai.siege_gun_resource_wants(&g, 0).is_empty(),
-        "bought, no ask"
+        spares
+            .iter()
+            .all(|spare| spare.resource != "RESOURCE_ALUMINUM"),
+        "never bartered away"
     );
 }
 
@@ -421,153 +494,41 @@ fn a_small_stock_flies_the_launch_wing() {
     );
 }
 
-/// The Bomber more than three technologies away asks nothing yet.
+/// No Aluminum, no income: the goal reads no Bombers and the wing asks the
+/// stock that lifts it to the launch wing; bought, the goal rises and the
+/// ask goes. Off, nothing is asked.
 #[test]
-fn a_distant_bomber_asks_no_aluminum() {
+fn the_air_wing_buys_its_aluminum() {
     let (mut g, mut ai) = air_case();
+    assert!(ai.air_wing_wants_bombers(&g, 0));
+    assert_eq!(AdvancedAi::air_surge_bomber_goal(&g, 0), 0);
+    assert!(ai.siege_gun_resource_wants(&g, 0).is_empty(), "off");
     ai.enable_siege_buys_the_gun_resource();
-    let ancestors = g.rules.tech_ancestors["advanced_flight"].clone();
-    for tech in ancestors.iter().take(3) {
-        g.players[0].techs.remove(&crate::name::Name::new(tech));
-    }
-    g.players[0].techs.remove(&crate::name!("advanced_flight"));
-    assert!(AdvancedAi::air_surge_missing_techs(&g, 0) > super::AIR_WING_RESOURCE_TECHS);
-    assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
-}
+    let (metal, needed) = AdvancedAi::air_surge_launch_stock(&g, 0, false).expect("a metal Bomber");
+    assert_eq!(metal, crate::name!("aluminum"));
+    let wants = ai.siege_gun_resource_wants(&g, 0);
+    assert_eq!(wants.len(), 1, "{wants:?}");
+    assert_eq!(wants[0].resource, "RESOURCE_ALUMINUM");
+    assert_eq!(wants[0].amount, needed.ceil() as u32);
+    assert_eq!(
+        wants[0].minimum, wants[0].amount,
+        "the whole wing or nothing"
+    );
+    assert_eq!(
+        wants[0].guns,
+        super::super::air_surge::AIR_SURGE_LAUNCH_BOMBERS
+    );
 
-/// While the wing wants Bombers its Aluminum is held from sale and from the
-/// barter, bought or not. Off, nothing is held.
-#[test]
-fn the_wings_aluminum_is_held_from_sale() {
-    let (mut g, mut ai) = air_case();
-    assert!(ai.siege_gun_resources_held(&g, 0, &[]).is_empty(), "off");
-    ai.enable_siege_buys_the_gun_resource();
+    // The bought block is read back: the goal fields the launch wing.
     g.players[0]
         .strategic_resources
-        .insert(crate::name!("aluminum"), 60.0);
-    let held = ai.siege_gun_resources_held(&g, 0, &[]);
-    assert!(held.contains("RESOURCE_ALUMINUM"), "{held:?}");
-    let spares = ai.siege_barter_spares(&g, 0, &held);
-    assert!(
-        spares
-            .iter()
-            .all(|spare| spare.resource != "RESOURCE_ALUMINUM"),
-        "never bartered away"
-    );
-}
-
-/// `aluminum-buys-the-tile`: one city of ours, Radio and Advanced Flight
-/// known (the Bomber needs Aluminum), no Aluminum drawn, and an unowned
-/// Aluminum deposit on a ring-two tile beside the city's own. Returns the
-/// game, the city and the deposit.
-fn aluminum_case() -> (Game, u32, crate::Pos) {
-    let mut g = Game::new_full(2, 40, 26, 81_407, 500, 0, false);
-    g.current = 0;
-    let settler = g
-        .units
-        .values()
-        .find(|u| u.kind == "settler" && u.owner == 0)
-        .map(|u| u.pos)
-        .expect("our settler");
-    let city = g.found_city_for(0, settler, None);
-    g.players[0]
-        .techs
-        .extend(["radio", "advanced_flight"].map(crate::name::Name::new));
-    let centre = g.cities[&city].pos;
-    let deposit = g
-        .wdisk(centre, 2)
-        .into_iter()
-        .find(|pos| {
-            g.wdist(*pos, centre) == 2
-                && g.map.get(*pos).is_some_and(|tile| {
-                    tile.owner_city.is_none()
-                        && g.rules.is_passable(tile)
-                        && !g.rules.is_water(tile)
-                })
-                && g.nbrs(*pos)
-                    .into_iter()
-                    .any(|n| g.map.tiles[&n].owner_city == Some(city))
-        })
-        .expect("an unowned ring-two tile beside the city");
-    {
-        let tile = g.map.tiles.get_mut(&deposit).unwrap();
-        tile.terrain = crate::name!("plains");
-        tile.feature = None;
-        tile.resource = Some(crate::name!("aluminum"));
-    }
-    g.players[0].explored.insert(deposit);
-    g.players[0].gold = 500.0;
-    assert!(
-        g.plot_purchase_cost(0, city, deposit).is_some(),
-        "fixture: the deposit is buyable"
-    );
-    assert_eq!(g.strategic_resource_rate(0, "aluminum"), 0.0);
-    (g, city, deposit)
-}
-
-#[test]
-fn the_wanted_aluminum_tile_is_bought_above_the_reserve() {
-    let (mut g, city, deposit) = aluminum_case();
-    let mut ai = AdvancedAi::new();
-    assert!(
-        !ai.aluminum_tile_purchase(&mut g, 0, 100.0),
-        "off by default"
-    );
-    assert!(g.map.tiles[&deposit].owner_city.is_none());
-
-    ai.enable_aluminum_buys_the_tile();
-    assert!(
-        !ai.aluminum_tile_purchase(&mut g, 0, 495.0),
-        "the reserve stands"
-    );
-    assert!(g.map.tiles[&deposit].owner_city.is_none());
-    assert_eq!(g.players[0].gold, 500.0);
-
-    assert!(ai.aluminum_tile_purchase(&mut g, 0, 100.0));
+        .insert(crate::name!("aluminum"), f64::from(wants[0].amount));
     assert_eq!(
-        g.map.tiles[&deposit].owner_city,
-        Some(city),
-        "the deposit is ours"
+        AdvancedAi::air_surge_bomber_goal(&g, 0),
+        super::super::air_surge::AIR_SURGE_LAUNCH_BOMBERS
     );
-    assert!(g.players[0].gold >= 100.0 && g.players[0].gold < 500.0);
-}
-
-#[test]
-fn an_aluminum_tile_is_not_bought_before_radio() {
-    let (mut g, _, deposit) = aluminum_case();
-    g.players[0].techs.remove(&crate::name!("radio"));
-    let mut ai = AdvancedAi::new();
-    ai.enable_aluminum_buys_the_tile();
-    assert!(!ai.aluminum_tile_purchase(&mut g, 0, 100.0), "unrevealed");
-    assert!(g.map.tiles[&deposit].owner_city.is_none());
-}
-
-/// `aluminum-tile-spends-the-war-chest`: 070741Z's shape, a reserve far over
-/// the tile's price. Off, it holds the buy; on, the tile keeps only the
-/// upkeep floor and is bought.
-#[test]
-fn the_aluminum_tile_spends_the_war_chest_only_under_the_gene() {
-    let (mut g, city, deposit) = aluminum_case();
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: 0,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::new();
-    ai.enable_aluminum_buys_the_tile();
-    assert_eq!(ai.aluminum_tile_reserve(&g, 0, &plan, 495.0), 495.0, "off");
     assert!(
-        !ai.aluminum_tile_purchase(&mut g, 0, 495.0),
-        "the reserve holds"
+        ai.siege_gun_resource_wants(&g, 0).is_empty(),
+        "bought, no ask"
     );
-    ai.enable_aluminum_tile_spends_the_war_chest();
-    let reserve = ai.aluminum_tile_reserve(&g, 0, &plan, 495.0);
-    assert!(reserve < 495.0, "{reserve}");
-    assert!(reserve >= 1.5 * g.unit_gold_maintenance(0) - 1e-9);
-    assert!(ai.aluminum_tile_purchase(&mut g, 0, reserve));
-    assert_eq!(g.map.tiles[&deposit].owner_city, Some(city));
 }

@@ -32,7 +32,7 @@ impl AdvancedAi {
         }
         let target = self.active_victory_target(g);
         // The same lane gate as `take_turn_inner`'s `prophet_race_enabled`.
-        let lane_admits = self.prophet_race_enabled_for(target)
+        let lane_admits = self.prophet_race_enabled_for(g, target)
             || (self.found_against_a_rival_faith && target == Some(VictoryTarget::Domination));
         Self::prophet_race_matches_victories(g, target)
             && lane_admits

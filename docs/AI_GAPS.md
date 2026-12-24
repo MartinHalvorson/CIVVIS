@@ -238,9 +238,11 @@ profile-scoped results.
 The learning data surfaces are substantial even though they are not deployed:
 
 - `obs_tensor` supplies 25 fog-honest spatial planes plus public/global values;
-- `selfplay` exports tensors and terminal labels;
-- `decision_features` makes many more action consequences visible;
-- `action_space` stably encodes all 77 action variants and destination context;
+- `selfplay` exported tensors and terminal labels, `decision_features` made
+  many more action consequences visible, and `action_space` encoded all 77
+  action variants with destination context. All three fed the closed
+  value-estimator studies and left the tree with them in #7455
+  (`docs/closed/README.md`); `action_space` keeps the action-kind names;
 - counterfactual and Q-data tools measure sibling actions without changing the
   source trajectory.
 
@@ -1116,8 +1118,8 @@ economics fall apart without omniscience. Nothing had ever checked that. The
 first instrument that does says the economics are close to intact and the
 damage is somewhere else.
 
-`fog_planning` (`experiments/closed/fog_planning.rs`, built with
-`--features closed-experiments`) is two readings, both at the standard screen's
+`fog_planning` (a closed experiment executable, no longer in the tree) is two
+readings, both at the standard screen's
 own shape — six majors, 74x46 continents, nine city-states, Online, 250 turns —
 so they describe the world the ledger measures in.
 

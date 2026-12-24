@@ -57,15 +57,21 @@ SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta
 #: Civ AI Interpretability stands under ELO Rankings since 2026-12-10
 #: (operator: "lets move civ ai interpreability under elo rankings in the
 #: list"); Charts/ itself still opens it.
+#: Since 2026-12-20 the order is the one asked that day, and Tournaments, a
+#: name of the row until then, is the third page of it (operator: "lets move
+#: tournaments under charts/. please reorder: general, elo rankings,
+#: tournaments, win analytics, civ analytics, civvis ai interpretability,
+#: civvis performance, project chronology, less refined gen ai charts").
 CHARTS = [
-    ("civ-analytics", "Civ Analytics"),
-    ("win-analytics", "Win Analytics"),
+    ("general", "General"),
     ("elo-rankings", "ELO Rankings"),
+    ("tournaments", "Tournaments"),
+    ("win-analytics", "Win Analytics"),
+    ("civ-analytics", "Civ Analytics"),
     ("civ-ai-interpretability", "Civ AI Interpretability"),
     ("civvis-performance", "CIVVIS Performance"),
-    ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
     ("project-chronology", "Project Chronology"),
-    ("general", "General"),
+    ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
 ]
 #: Thought exercises/'s games, in the order its list gives them, by address
 #: (operator, 2026-11-28: "the order in the minigames should be edge ...,
@@ -74,8 +80,6 @@ GAMES = [
     ("edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
     ("doctor-strange", "Doctor Strange's CIVVIS"),
     ("moneyball", "CIVVIS: Moneyball"),
-    ("three-fronts", "CIVVIS: Three Fronts"),
-    ("at-worlds-end", "CIVVIS: At World's End"),
 ]
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
 
@@ -115,6 +119,18 @@ class Row(unittest.TestCase):
                 self.assertIn("    white-space: nowrap;\n", page[page.index("  .site-link {"):])
                 self.assertNotIn(".site-nav { display: grid", page)
                 self.assertNotIn("width: 0; min-width: 100%", page)
+
+    def test_the_names_are_tall_enough_for_a_finger(self):
+        # 24px high and 5px apart was easy to miss on a phone. The rule comes
+        # after the row's own, which weigh the same, so that it wins.
+        for source, page in headed().items():
+            with self.subTest(page=source):
+                rule = page.index("  @media (pointer: coarse) {\n    .site-nav { gap: 8px 6px; }\n")
+                block = page[rule:page.index("\n  }\n", rule)]
+                self.assertIn("    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }", block)
+                self.assertIn("    .site-menu { gap: 8px; }", block)
+                for name in ("  .site-nav {", "  .site-link {", "  .site-menu {"):
+                    self.assertLess(page.index("\n" + name), rule)
 
     def test_charts_drops_the_same_list_down_on_every_page(self):
         for source, page in headed().items():
@@ -157,7 +173,7 @@ class Row(unittest.TestCase):
                 self.assertEqual(nav.count('<div class="site-folder game-folder">'), 1)
                 before, folder = nav.split('<div class="site-folder game-folder">')
                 # The way to play the agents in Civilization VI itself follows
-                # Civ 6 as a name of the row like the others, on one line
+                # AI Debugger as a name of the row like the others, on one line
                 # (operator, 2026-12-01: "fix the positioning of the new
                 # 'Play against CIVVIS.ai Agents in Civ 6' (and update
                 # wording)"). From 2026-12-01 until then the two stood in a
@@ -166,8 +182,13 @@ class Row(unittest.TestCase):
                 # the other names and hung the link under them, and on a
                 # phone it ran Thought exercises/ off the screen.
                 self.assertNotIn("civ6-links", page)
-                steam, beta = LINK.findall(before)[-2:]
-                self.assertEqual(steam[3], "Civ 6")
+                # The row in the order asked for on 2026-12-22 (operator:
+                # "lets reorder to: home, civvis, ai debugger, battle
+                # civvis..., civ 6, charts/, thought exercises/").
+                row = [link for link in LINK.findall(before) if link[0] == "site-link"]
+                self.assertEqual([name for _, _, _, name in row],
+                                 ["Home", "CIVVIS", "AI Debugger", "Battle CIVVIS AI in Civ 6 ⚔️", "Civ 6", "Charts/"])
+                beta = row[3]
                 # It opens the setup page on the site, lane-relative, not the
                 # README on GitHub (operator, 2026-12-03: "the online page
                 # should have instruction on how to help setup visually ...
@@ -178,7 +199,7 @@ class Row(unittest.TestCase):
                 # 2026-12-03: "Change button wording to: Battle CIVVIS AI
                 # in Civ 6 (swords emoji)").
                 self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
-                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\s*$')
+                self.assertRegex(before, r'>AI Debugger</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\n      <a class="site-link" [^>]*>Civ 6</a>\n')
                 # The label keeps its own case and stays on one line.
                 self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
                                        r'\s*text-transform: none; letter-spacing: normal;')

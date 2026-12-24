@@ -56,7 +56,7 @@ fn interrupted_wonder_resumes_after_defender_finishes_and_then_completes() {
     assert!(g.cities[&city].queue.is_empty());
     // The main governor must recover a banked wonder even though the current
     // Science preference would not start this wonder from scratch.
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&wonder));
     g.cities.get_mut(&city).unwrap().production = g.item_cost_for_city(0, city, &wonder);
     finish_turn(&mut g);
@@ -122,7 +122,7 @@ fn host_rejected_investments_do_not_stick_even_when_review_is_disabled() {
         let mut board = g.clone();
         let mut ai = AdvancedAi::new();
         ai.preempt_margin = margin;
-        ai.advanced_production(&mut board, 0, &plan, false);
+        ai.advanced_production(&mut board, 0, &plan);
         assert_ne!(board.cities[&city].queue.first(), Some(&wonder));
         assert!(board.cities[&city]
             .queue
@@ -163,7 +163,7 @@ fn both_governors_get_the_same_idle_resumption_pass() {
         assert_eq!(board.cities[&city].queue.first(), Some(&wonder));
         // Further reviews must not restart or double-credit saved progress.
         let progress = board.cities[&city].production;
-        ai.advanced_production(&mut board, 0, &plan, false);
+        ai.advanced_production(&mut board, 0, &plan);
         ai.reconcile_production_commitments(&mut board, 0, &plan);
         assert_eq!(board.cities[&city].production, progress);
         assert_eq!(board.cities[&city].queue.first(), Some(&wonder));
@@ -216,16 +216,21 @@ fn ordinary_saved_work_finishes_the_nearest_useful_payoff() {
 }
 
 #[test]
-fn an_investment_does_not_override_the_completion_deadline_or_its_exact_site() {
+fn an_investment_does_not_override_the_completion_deadline() {
     let (mut g, ai, city, wonder, plan) = paused_wonder();
     let Item::Wonder { wonder: name, pos } = wonder else {
         unreachable!()
     };
-    let wrong_site = Item::Wonder {
+    // The host keeps a city's work on a wonder per wonder type, so the same
+    // wonder on another plot carries it.
+    let other_site = Item::Wonder {
         wonder: name,
         pos: (pos.0 + 1, pos.1),
     };
-    assert_eq!(g.item_invested_production(city, &wrong_site), 0.0);
+    assert_eq!(
+        g.item_invested_production(city, &other_site),
+        g.item_invested_production(city, &wonder)
+    );
     g.cities.get_mut(&city).unwrap().queue.clear();
     g.cities.get_mut(&city).unwrap().production = 0.0;
     g.max_turns = g.turn + 1;
@@ -370,6 +375,6 @@ fn governor_does_not_devalue_host_confirmed_bombard_after_resource_payment() {
     ai.victory_target = Some(VictoryTarget::Domination);
     plan.strategy = GrandStrategy::Conquest;
     g.cities.get_mut(&city).unwrap().production = 20.0;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&bombard));
 }

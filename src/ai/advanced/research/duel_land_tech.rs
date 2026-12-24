@@ -52,8 +52,7 @@ impl AdvancedAi {
         if plan.target_player != Some(city.owner)
             || city.owner == pid
             || g.same_team(pid, city.owner)
-            || g.players[city.owner].is_minor
-            || g.players[city.owner].is_barbarian
+            || !g.players[city.owner].is_major()
         {
             return false;
         }
@@ -163,7 +162,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 5,
             assessed_turn: game.turn,
-            rush: false,
         });
         (game, ai)
     }

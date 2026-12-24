@@ -72,6 +72,73 @@ fn board() -> (Game, AdvancedAi, u32, u32) {
 }
 
 #[test]
+fn a_spare_apostle_can_reinforce_an_uncovered_rival() {
+    let (mut g, ai, uid, _) = board();
+    g.units.get_mut(&uid).unwrap().charges = 4;
+    for owner in [1, 2] {
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(owner)
+            .or_default()
+            .city_count = Some(1);
+    }
+    let far = g.city_at(AWAY).unwrap();
+    assert!(!g.host_observed.contains(&AWAY));
+    Arc::make_mut(&mut g.observed_city_religion_markers).insert(far);
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        far,
+        vec![ObservedCityFaith {
+            religion: Some("Taoism".into()),
+            pressure: 900.0,
+            ..ObservedCityFaith::default()
+        }],
+    );
+    let pick = |g: &Game, actor| ai.native_apostle_foothold(g, 0, actor, FAITH, [LOCAL, AWAY]);
+    assert_eq!(pick(&g, uid), None);
+    let add = |g: &mut Game, pos| {
+        let id = g.spawn_test_unit("apostle", 0, pos);
+        let unit = g.units.get_mut(&id).unwrap();
+        unit.religion = Some(FAITH.into());
+        unit.charges = 4;
+        unit.hp = 100;
+        unit.moves_left = 4.0;
+        id
+    };
+    let close = add(&mut g, (12, 7));
+    for pos in [(12, 9), (13, 7), (13, 8), (11, 9), (11, 7)] {
+        add(&mut g, pos);
+    }
+    assert_eq!(pick(&g, uid), None, "still near the front");
+    let uid = add(&mut g, (6, 8));
+    assert_eq!(pick(&g, uid), Some(1));
+    assert_eq!(pick(&g, close), None, "the closest group stays");
+    let mut threatened = g.clone();
+    let rival = threatened.spawn_test_unit("apostle", 1, (7, 7));
+    threatened.units.get_mut(&rival).unwrap().religion = Some("Shinto".into());
+    assert_eq!(pick(&threatened, uid), None, "stay for a nearby opponent");
+    let mut short = g.clone();
+    short.units.get_mut(&uid).unwrap().charges = 2;
+    assert_eq!(pick(&short, uid), None, "only one spare charge");
+    let mut at_war = g.clone();
+    at_war.at_war.insert((0, 2));
+    assert_eq!(pick(&at_war, uid), None, "at war with the destination");
+    let mut incomplete = g.clone();
+    Arc::make_mut(&mut incomplete.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .city_count = Some(5);
+    assert_eq!(
+        pick(&incomplete, uid),
+        None,
+        "the local majority is not priced"
+    );
+    let mut covered = g.clone();
+    add(&mut covered, (22, 7));
+    assert_eq!(pick(&covered, uid), None, "already covered");
+    Arc::make_mut(&mut g.observed_city_religion_markers).remove(&far);
+    assert_eq!(pick(&g, uid), None, "unsupported destination");
+}
+
+#[test]
 fn native_foothold_keeps_a_translator_on_its_two_charge_flip() {
     let (g, ai, uid, local) = board();
     let (spread, eviction) = AdvancedAi::spreader_strength(&g, uid);
@@ -119,4 +186,82 @@ fn native_foothold_needs_charges_observed_pressure_and_a_peaceful_unconverted_ri
             None
         );
     }
+}
+
+#[test]
+fn two_apostles_can_pay_for_one_city_while_keeping_both_last_charges() {
+    let (mut g, ai, uid, local) = board();
+    g.units.get_mut(&uid).unwrap().promotions.clear();
+    let pick = |g: &Game| ai.native_apostle_foothold(g, 0, uid, FAITH, [AWAY, LOCAL]);
+    let rows = FlipRows::observed(&g, &g.cities[&local], FAITH).unwrap();
+    let (add, remove) = AdvancedAi::spreader_strength(&g, uid);
+    assert_eq!(rows.charges(add, remove), 3);
+    assert_eq!(pick(&g), None);
+    let partner = g.spawn_test_unit("apostle", 0, (11, 8));
+    let other = g.units.get_mut(&partner).unwrap();
+    other.religion = Some(FAITH.into());
+    other.hp = 100;
+    other.charges = 3;
+    other.moves_left = 4.0;
+    assert_eq!(pick(&g), Some(1));
+    assert_eq!(FlipRows::observed(&g, &g.cities[&local], FAITH), Some(rows));
+    assert_eq!(g.units[&partner].charges, 3);
+    let mut short = g.clone();
+    short.units.get_mut(&partner).unwrap().charges = 2;
+    let mut hurt = g.clone();
+    hurt.units.get_mut(&partner).unwrap().hp = 60;
+    let mut foreign = g.clone();
+    foreign.units.get_mut(&partner).unwrap().religion = Some("Shinto".into());
+    let mut specialist = g;
+    specialist
+        .units
+        .get_mut(&partner)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("translator"));
+    for b in [short, hurt, foreign, specialist] {
+        assert_eq!(pick(&b), None);
+    }
+}
+
+#[test]
+fn a_missionary_budgets_the_last_charge_before_asking_for_a_partner() {
+    let (mut g, ai, uid, local) = board();
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.kind = crate::name!("missionary");
+    unit.promotions.clear();
+    Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&local)
+        .unwrap()[2]
+        .pressure = 820.0;
+    let rows = FlipRows::observed(&g, &g.cities[&local], FAITH).unwrap();
+    let (add, remove) = AdvancedAi::spreader_strength(&g, uid);
+    assert_eq!(rows.charges(add, remove), 2);
+    let pick = |g: &Game, id| ai.native_apostle_foothold(g, 0, id, FAITH, [AWAY, LOCAL]);
+    assert_eq!(pick(&g, uid), None);
+    g.units.get_mut(&uid).unwrap().charges = 3;
+    assert_eq!(pick(&g, uid), Some(1));
+    g.units.get_mut(&uid).unwrap().charges = 2;
+
+    let partner = g.spawn_test_unit("missionary", 0, (10, 8));
+    let other = g.units.get_mut(&partner).unwrap();
+    other.religion = Some(FAITH.into());
+    other.hp = 100;
+    other.charges = 2;
+    other.moves_left = 0.0;
+    assert_eq!(pick(&g, uid), None);
+    g.units.get_mut(&partner).unwrap().moves_left = 4.0;
+    assert_eq!(pick(&g, uid), Some(1));
+    assert_eq!(pick(&g, partner), Some(1));
+    let mut covered = g.clone();
+    let third = covered.spawn_test_unit("apostle", 0, (11, 8));
+    let apostle = covered.units.get_mut(&third).unwrap();
+    apostle.hp = 100;
+    apostle.religion = Some(FAITH.into());
+    apostle.charges = 3;
+    apostle.moves_left = 4.0;
+    apostle.promotions.insert(crate::name!("translator"));
+    assert_eq!(pick(&covered, uid), None);
+    g.units.get_mut(&partner).unwrap().owner = 2;
+    assert_eq!(pick(&g, uid), None);
 }

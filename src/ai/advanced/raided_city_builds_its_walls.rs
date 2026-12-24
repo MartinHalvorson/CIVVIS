@@ -61,31 +61,55 @@ impl AdvancedAi {
 
     /// Record this frame's barbarian strikes on our unwalled cities. No-op
     /// with the gene off.
+    #[cfg(test)]
     pub(super) fn remember_raided_cities(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_raided_cities_with_vision(g, pid, &mut visible);
+    }
+
+    pub(super) fn remember_raided_cities_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         if !self.raided_city_builds_its_walls {
             return;
         }
         let window = g.standard_duration(RAID_STANDARD);
         self.raided_city_strikes
             .retain(|_, struck| *struck <= g.turn && g.turn - *struck <= window);
-        let visible = g.player_vision_frame(pid);
-        for cid in g.player_city_ids(pid) {
-            if !Self::raided_city_unwalled(g, pid, cid) {
+        let damaged: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner == pid
+                    && city.hp < CITY_MAX_HP
+                    && Self::raided_city_unwalled(g, pid, city.id)
+            })
+            .map(|city| city.pos)
+            .collect();
+        if damaged.is_empty() {
+            return;
+        }
+        for unit in g.units.values() {
+            if !Self::raiding_barbarian(g, unit) {
                 continue;
             }
-            let city = &g.cities[&cid];
-            if city.hp >= CITY_MAX_HP {
+            if !damaged
+                .iter()
+                .any(|&at| g.wdist(at, unit.pos) <= RAID_TILES)
+            {
                 continue;
             }
-            let at = city.pos;
-            let raided = g.units.values().any(|unit| {
-                Self::raiding_barbarian(g, unit)
-                    && g.wdist(at, unit.pos) <= RAID_TILES
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-            });
-            if raided {
-                self.raided_city_strikes.insert(at, g.turn);
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            for &at in &damaged {
+                if g.wdist(at, unit.pos) <= RAID_TILES {
+                    self.raided_city_strikes.insert(at, g.turn);
+                }
             }
         }
     }

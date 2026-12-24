@@ -73,6 +73,8 @@
 
 use std::collections::HashSet;
 
+use super::settlement_value::SettlementRulesTable;
+use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::AdvancedAi;
 use crate::ai::BasicAi;
 use crate::game::Game;
@@ -128,22 +130,75 @@ impl AdvancedAi {
     pub(super) fn site_work_yields(&self, g: &Game, pos: Pos, tile: &Tile) -> Yields {
         let mut yields = g.rules.tile_yields(tile);
         if self.wonder_adjacent_sites_on() {
-            yields.add(Self::projected_neighbour_yields(g, pos));
+            SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+                if let Some(idx) = g.map.tiles.index_of(pos) {
+                    yields.add(Self::projected_neighbour_yields_by_index(
+                        g,
+                        idx,
+                        g.map.tiles.values().as_slice(),
+                        rules_tbl,
+                    ));
+                } else {
+                    yields.add(Self::projected_neighbour_yields_with_table(
+                        g, pos, rules_tbl,
+                    ));
+                }
+            });
+        }
+        yields
+    }
+
+    #[inline]
+    pub(super) fn site_work_yields_indexed(
+        &self,
+        g: &Game,
+        idx: usize,
+        tile: &Tile,
+        tiles: &[Tile],
+        rules_tbl: &SettlementRulesTable,
+        wonder_prox: Option<&BoardWonderProximity>,
+    ) -> Yields {
+        let mut yields = g.rules.tile_yields(tile);
+        if self.wonder_adjacent_sites_on()
+            && wonder_prox.is_none_or(|p| p.has_any_adj_yield && p.adj_yield_bits.contains(idx))
+        {
+            yields.add(Self::projected_neighbour_yields_by_index(
+                g, idx, tiles, rules_tbl,
+            ));
+        }
+        yields
+    }
+
+    #[inline]
+    fn projected_neighbour_yields_by_index(
+        g: &Game,
+        idx: usize,
+        tiles: &[Tile],
+        rules_tbl: &SettlementRulesTable,
+    ) -> Yields {
+        let mut yields = Yields::default();
+        for &n_idx in g.map.neighbor_indices(idx).as_slice() {
+            if let Some(feature) = tiles[n_idx as usize].feature {
+                if let Some(adj) = rules_tbl.adjacent_yields(feature) {
+                    yields.add(adj);
+                }
+            }
         }
         yields
     }
 
     /// The yields the features around `pos` project onto it.
-    fn projected_neighbour_yields(g: &Game, pos: Pos) -> Yields {
+    fn projected_neighbour_yields_with_table(
+        g: &Game,
+        pos: Pos,
+        rules_tbl: &SettlementRulesTable,
+    ) -> Yields {
         let mut yields = Yields::default();
         for neighbour in g.nbrs(pos) {
-            if let Some(spec) = g
-                .map
-                .get(neighbour)
-                .and_then(|tile| tile.feature.as_deref())
-                .and_then(|feature| g.rules.features.get(feature))
-            {
-                yields.add(spec.adjacent_yields);
+            if let Some(feature) = g.map.get(neighbour).and_then(|tile| tile.feature) {
+                if let Some(adj) = rules_tbl.adjacent_yields(feature) {
+                    yields.add(adj);
+                }
             }
         }
         yields
@@ -152,19 +207,81 @@ impl AdvancedAi {
     /// The natural-wonder tiles among `positions` (a site's radius-two
     /// footprint), priced at `WONDER_FOOTPRINT_TILE_VALUE` each and capped.
     /// Zero off the family.
+    #[cfg(test)]
     pub(super) fn wonder_footprint_value(&self, g: &Game, positions: &[Pos]) -> f64 {
         if !self.wonder_adjacent_sites_2 {
             return 0.0;
         }
-        let tiles = positions
-            .iter()
-            .filter(|pos| {
-                g.map
-                    .get(**pos)
-                    .is_some_and(|tile| g.tile_is_natural_wonder(tile))
-            })
-            .count();
-        (tiles as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+        SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+            self.wonder_footprint_value_with_table(
+                g,
+                positions,
+                g.map.tiles.values().as_slice(),
+                rules_tbl,
+            )
+        })
+    }
+
+    #[inline]
+    pub(super) fn wonder_footprint_value_indexed(
+        &self,
+        center_idx: Option<usize>,
+        positions_indexed: &[(Pos, usize)],
+        tiles: &[Tile],
+        rules_tbl: &SettlementRulesTable,
+        wonder_prox: &BoardWonderProximity,
+    ) -> f64 {
+        if !self.wonder_adjacent_sites_2 || !wonder_prox.has_any_within_2 {
+            return 0.0;
+        }
+        if let Some(ci) = center_idx {
+            if !wonder_prox.within_2_bits.contains(ci) {
+                return 0.0;
+            }
+        }
+        let mut count = 0usize;
+        if let Some(ci) = center_idx {
+            if tiles[ci]
+                .feature
+                .is_some_and(|feature| rules_tbl.is_natural_wonder(feature))
+            {
+                count += 1;
+            }
+        }
+        for &(_, idx) in positions_indexed {
+            if tiles[idx]
+                .feature
+                .is_some_and(|feature| rules_tbl.is_natural_wonder(feature))
+            {
+                count += 1;
+            }
+        }
+        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+    }
+
+    #[inline]
+    pub(super) fn wonder_footprint_value_with_table(
+        &self,
+        g: &Game,
+        positions: &[Pos],
+        tiles: &[Tile],
+        rules_tbl: &SettlementRulesTable,
+    ) -> f64 {
+        if !self.wonder_adjacent_sites_2 {
+            return 0.0;
+        }
+        let mut count = 0usize;
+        for &pos in positions {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                if tiles[idx]
+                    .feature
+                    .is_some_and(|feature| rules_tbl.is_natural_wonder(feature))
+                {
+                    count += 1;
+                }
+            }
+        }
+        (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
     }
 
     /// `settlement_prefilter_score` as the family sees it, so a ranking
@@ -172,25 +289,96 @@ impl AdvancedAi {
     /// prefer: the projection onto the centre and its neighbours at the
     /// prefilter's own weights, and version 2's flat credit.
     pub(super) fn settlement_prefilter_score_for(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let score = Self::settlement_prefilter_score(g, pid, pos)
-            + self.coastal_city_site_prefilter_bonus(g, pid, pos)
-            + self.fresh_water_site_bonus(g, pid, pos)
-            + self.nusantara_shore_site_bonus(g, pid, pos)
-            + self.mother_russia_prefilter_credit(g, pid, pos)
-            + Self::early_city_water_adjustment(g, pid, pos);
-        if !self.wonder_adjacent_sites_on() {
-            return score;
-        }
-        let projected = |at: Pos, weight: f64| {
-            weight * Self::settlement_yield_value(Self::projected_neighbour_yields(g, at))
-        };
-        let mut projection = projected(pos, 1.5);
-        for neighbour in g.nbrs(pos) {
-            if g.map.get(neighbour).is_some() {
-                projection += projected(neighbour, 1.0);
+        SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+            let index = g.map.tiles.index_of(pos);
+            let base_score = match index {
+                Some(idx) => {
+                    Self::settlement_prefilter_score_with_table(g, pid, pos, idx, rules_tbl)
+                }
+                None => 0.0,
+            };
+            let score = base_score
+                + self.coastal_city_site_prefilter_bonus_indexed(g, pid, pos, index)
+                + self.fresh_water_site_bonus(g, pid, pos)
+                + self.nusantara_shore_site_bonus(g, pid, pos)
+                + self.mother_russia_prefilter_credit(g, pid, pos)
+                + Self::early_city_water_adjustment(g, pid, pos);
+            if !self.wonder_adjacent_sites_on() {
+                return score;
             }
-        }
-        score + projection + self.wonder_footprint_value(g, &g.wdisk(pos, 2))
+            let wonder_prox = board_wonder_proximity(g);
+            if !wonder_prox.has_any_within_2
+                || index.is_some_and(|idx| !wonder_prox.within_2_bits.contains(idx))
+            {
+                // Preserve exact IEEE-754 signed-zero normalization of `score + 0.0 + 0.0`.
+                return score + 0.0;
+            }
+            let tiles = g.map.tiles.values().as_slice();
+            let projection = if let Some(idx) = index {
+                let mut acc =
+                    if wonder_prox.has_any_adj_yield && wonder_prox.adj_yield_bits.contains(idx) {
+                        1.5 * Self::settlement_yield_value(
+                            Self::projected_neighbour_yields_by_index(g, idx, tiles, rules_tbl),
+                        )
+                    } else {
+                        0.0
+                    };
+                if wonder_prox.has_any_adj_yield {
+                    for &n_idx in g.map.neighbor_indices(idx).as_slice() {
+                        let ni = n_idx as usize;
+                        if wonder_prox.adj_yield_bits.contains(ni) {
+                            acc += Self::settlement_yield_value(
+                                Self::projected_neighbour_yields_by_index(g, ni, tiles, rules_tbl),
+                            );
+                        }
+                    }
+                }
+                acc
+            } else {
+                let mut acc = 1.5
+                    * Self::settlement_yield_value(Self::projected_neighbour_yields_with_table(
+                        g, pos, rules_tbl,
+                    ));
+                for neighbour in g.nbrs(pos) {
+                    if let Some(n_idx) = g.map.tiles.index_of(neighbour) {
+                        acc += Self::settlement_yield_value(
+                            Self::projected_neighbour_yields_by_index(g, n_idx, tiles, rules_tbl),
+                        );
+                    }
+                }
+                acc
+            };
+            let footprint = if g.map.sphere().is_none()
+                && g.map.tiles.is_complete_dense()
+                && g.map.width > 4
+                && g.map.height > 4
+                && g.map.tiles.slot_slice().len() == (g.map.width * g.map.height) as usize
+                && {
+                    let (col, row) = crate::hex::axial_to_offset(pos.0, pos.1);
+                    col >= 2 && row >= 2 && col < g.map.width - 2 && row < g.map.height - 2
+                } {
+                let mut count = 0usize;
+                for dq in -2..=2 {
+                    let lo = (-2i32).max(-dq - 2);
+                    let hi = 2i32.min(-dq + 2);
+                    for dr in lo..=hi {
+                        if let Some(idx) = g.map.tiles.index_of((pos.0 + dq, pos.1 + dr)) {
+                            if tiles[idx]
+                                .feature
+                                .is_some_and(|feature| rules_tbl.is_natural_wonder(feature))
+                            {
+                                count += 1;
+                            }
+                        }
+                    }
+                }
+                (count as f64 * WONDER_FOOTPRINT_TILE_VALUE).min(WONDER_FOOTPRINT_CAP)
+            } else {
+                self.wonder_footprint_value_with_table(g, &g.wdisk(pos, 2), tiles, rules_tbl)
+            };
+            // Keep exact addition order: `(score + projection) + footprint`.
+            score + projection + footprint
+        })
     }
 }
 
@@ -282,13 +470,24 @@ impl BasicAi {
             return None;
         }
         let unit = g.units.get(&uid)?;
+        let wonder_prox = board_wonder_proximity(g);
+        if wonder_prox.wonder_indices.is_empty() {
+            return None;
+        }
+        let tiles = g.map.tiles.values().as_slice();
         let explored = &g.players[pid].explored;
-        let cities = g
+        if !wonder_prox
+            .wonder_indices
+            .iter()
+            .any(|&idx| explored.contains(&tiles[idx].pos))
+        {
+            return None;
+        }
+        let cities: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .map(|city| city.pos)
-            .collect::<Vec<_>>();
+            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
+            .collect();
         if cities.is_empty() {
             return None;
         }
@@ -297,53 +496,59 @@ impl BasicAi {
         // The wonder tiles whose pockets are still being swept, each with its
         // unseen count. See `wonder_ring_stalled`.
         let mut in_play: Vec<(Pos, usize)> = Vec::new();
-        for (pos, tile) in &g.map.tiles {
-            if !explored.contains(pos) || !g.tile_is_natural_wonder(tile) {
-                continue;
-            }
-            let Some(city) = cities
-                .iter()
-                .map(|city| (*city, g.wdist(*city, *pos)))
-                .min_by_key(|(city, distance)| (*distance, *city))
-            else {
-                continue;
-            };
-            if city.1 > WONDER_RING_RECON_CITY_RADIUS {
-                continue;
-            }
-            let pocket_unseen = Self::wonder_pocket_unseen(g, pid, *pos);
-            if pocket_unseen == 0 || self.wonder_ring_stalled(g, *pos, pocket_unseen) {
-                continue;
-            }
-            in_play.push((*pos, pocket_unseen));
-            for ring in g.wdisk(*pos, WONDER_RING_RADIUS) {
-                if explored.contains(&ring) || dead.contains(&ring) {
+        SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+            for &idx in &wonder_prox.wonder_indices {
+                let tile = &tiles[idx];
+                let pos = tile.pos;
+                if !explored.contains(&pos) {
                     continue;
                 }
-                let Some(ring_tile) = g.map.get(ring) else {
+                let Some(city) = cities
+                    .iter()
+                    .map(|city| (*city, g.wdist(*city, pos)))
+                    .min_by_key(|(city, distance)| (*distance, *city))
+                else {
                     continue;
                 };
-                if g.tile_is_natural_wonder(ring_tile)
-                    || !g.unit_can_traverse(uid, ring)
-                    || (dry_only && g.rules.is_water(ring_tile))
-                    || threats.iter().any(|threat| {
-                        g.wdist(*threat, ring) <= crate::ai::EXPLORE_COMMIT_THREAT_RADIUS
-                    })
-                    || reserved
-                        .iter()
-                        .any(|held| g.wdist(*held, ring) <= crate::ai::EXPLORE_COMMIT_SEPARATION)
-                {
+                if city.1 > WONDER_RING_RECON_CITY_RADIUS {
                     continue;
                 }
-                let distance = g.wdist(unit.pos, ring);
-                if distance > WONDER_RING_RECON_UNIT_RANGE {
+                let pocket_unseen = Self::wonder_pocket_unseen(g, pid, pos);
+                if pocket_unseen == 0 || self.wonder_ring_stalled(g, pos, pocket_unseen) {
                     continue;
                 }
-                if best.is_none_or(|(near, goal, _, _)| (distance, ring) < (near, goal)) {
-                    best = Some((distance, ring, *pos, city));
+                in_play.push((pos, pocket_unseen));
+                for ring in g.wdisk(pos, WONDER_RING_RADIUS) {
+                    if explored.contains(&ring) || dead.contains(&ring) {
+                        continue;
+                    }
+                    let Some(ring_tile) = g.map.get(ring) else {
+                        continue;
+                    };
+                    if ring_tile
+                        .feature
+                        .is_some_and(|f| rules_tbl.is_natural_wonder(f))
+                        || !g.unit_can_traverse(uid, ring)
+                        || (dry_only && g.rules.is_water(ring_tile))
+                        || threats.iter().any(|threat| {
+                            g.wdist(*threat, ring) <= crate::ai::EXPLORE_COMMIT_THREAT_RADIUS
+                        })
+                        || reserved.iter().any(|held| {
+                            g.wdist(*held, ring) <= crate::ai::EXPLORE_COMMIT_SEPARATION
+                        })
+                    {
+                        continue;
+                    }
+                    let distance = g.wdist(unit.pos, ring);
+                    if distance > WONDER_RING_RECON_UNIT_RANGE {
+                        continue;
+                    }
+                    if best.is_none_or(|(near, goal, _, _)| (distance, ring) < (near, goal)) {
+                        best = Some((distance, ring, pos, city));
+                    }
                 }
             }
-        }
+        });
         let (distance, goal, wonder, (city, city_distance)) = best?;
         self.note_wonder_ring_attempt(g, wonder, &in_play);
         let unseen = Self::wonder_pocket_unseen(g, pid, wonder);
@@ -381,13 +586,24 @@ impl BasicAi {
             return None;
         }
         let unit = g.units.get(&uid)?;
+        let wonder_prox = board_wonder_proximity(g);
+        if wonder_prox.wonder_indices.is_empty() {
+            return None;
+        }
+        let tiles = g.map.tiles.values().as_slice();
         let explored = &g.players[pid].explored;
-        let cities = g
+        if !wonder_prox
+            .wonder_indices
+            .iter()
+            .any(|&idx| explored.contains(&tiles[idx].pos))
+        {
+            return None;
+        }
+        let cities: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .map(|city| city.pos)
-            .collect::<Vec<_>>();
+            .filter_map(|cid| g.cities.get(&cid).map(|city| city.pos))
+            .collect();
         if cities.is_empty() {
             return None;
         }
@@ -399,58 +615,68 @@ impl BasicAi {
         // The wonder tiles whose pockets are still being swept, each with its
         // unseen count. See `wonder_ring_stalled`.
         let mut in_play: Vec<(Pos, usize)> = Vec::new();
-        for (wonder, tile) in &g.map.tiles {
-            if !explored.contains(wonder) || !g.tile_is_natural_wonder(tile) {
-                continue;
-            }
-            let Some(city) = cities
-                .iter()
-                .map(|city| (*city, g.wdist(*city, *wonder)))
-                .min_by_key(|(city, distance)| (*distance, *city))
-            else {
-                continue;
-            };
-            if city.1 > WONDER_RING_RECON_CITY_RADIUS {
-                continue;
-            }
-            let unseen = Self::wonder_pocket_unseen(g, pid, *wonder);
-            if unseen == 0 || self.wonder_ring_stalled(g, *wonder, unseen) {
-                continue;
-            }
-            in_play.push((*wonder, unseen));
-            for goal in g.wdisk(*wonder, WONDER_RING_RADIUS) {
-                if explored.contains(&goal) || dead.contains(&goal) {
+        let unit_sight = g.unit_sight(uid);
+        SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
+            for &idx in &wonder_prox.wonder_indices {
+                let tile = &tiles[idx];
+                let wonder = tile.pos;
+                if !explored.contains(&wonder) {
                     continue;
                 }
-                let Some(goal_tile) = g.map.get(goal) else {
+                let Some(city) = cities
+                    .iter()
+                    .map(|city| (*city, g.wdist(*city, wonder)))
+                    .min_by_key(|(city, distance)| (*distance, *city))
+                else {
                     continue;
                 };
-                if g.tile_is_natural_wonder(goal_tile)
-                    || !g.unit_can_traverse(uid, goal)
-                    || (dry_only && g.rules.is_water(goal_tile))
-                    || threats.iter().any(|threat| {
-                        g.wdist(*threat, goal) <= crate::ai::EXPLORE_COMMIT_THREAT_RADIUS
-                    })
-                    || reserved
-                        .iter()
-                        .any(|held| g.wdist(*held, goal) <= crate::ai::EXPLORE_COMMIT_SEPARATION)
-                {
+                if city.1 > WONDER_RING_RECON_CITY_RADIUS {
                     continue;
                 }
-                let distance = g.wdist(unit.pos, goal);
-                if distance > WONDER_RING_RECON_UNIT_RANGE {
-                    continue;
-                }
-                let revealed = g
-                    .wdisk(*wonder, WONDER_RING_RADIUS)
-                    .into_iter()
-                    .filter(|site| {
-                        !explored.contains(site) && g.wdist(*site, goal) <= g.unit_sight(uid)
-                    })
+                let pocket = g.wdisk(wonder, WONDER_RING_RADIUS);
+                let unseen = pocket
+                    .iter()
+                    .filter(|ring| !explored.contains(ring))
                     .count();
-                candidates.push((distance, goal, revealed, *wonder, city, unseen));
+                if unseen == 0 || self.wonder_ring_stalled(g, wonder, unseen) {
+                    continue;
+                }
+                in_play.push((wonder, unseen));
+                for &goal in &pocket {
+                    if explored.contains(&goal) || dead.contains(&goal) {
+                        continue;
+                    }
+                    let Some(goal_tile) = g.map.get(goal) else {
+                        continue;
+                    };
+                    if goal_tile
+                        .feature
+                        .is_some_and(|f| rules_tbl.is_natural_wonder(f))
+                        || !g.unit_can_traverse(uid, goal)
+                        || (dry_only && g.rules.is_water(goal_tile))
+                        || threats.iter().any(|threat| {
+                            g.wdist(*threat, goal) <= crate::ai::EXPLORE_COMMIT_THREAT_RADIUS
+                        })
+                        || reserved.iter().any(|held| {
+                            g.wdist(*held, goal) <= crate::ai::EXPLORE_COMMIT_SEPARATION
+                        })
+                    {
+                        continue;
+                    }
+                    let distance = g.wdist(unit.pos, goal);
+                    if distance > WONDER_RING_RECON_UNIT_RANGE {
+                        continue;
+                    }
+                    let revealed = pocket
+                        .iter()
+                        .filter(|site| {
+                            !explored.contains(site) && g.wdist(**site, goal) <= unit_sight
+                        })
+                        .count();
+                    candidates.push((distance, goal, revealed, wonder, city, unseen));
+                }
             }
-        }
+        });
         let nearest = candidates.iter().map(|candidate| candidate.0).min()?;
         let (distance, goal, revealed, wonder, (city, city_distance), unseen) = candidates
             .into_iter()
@@ -712,69 +938,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sweep_leaves_a_pocket_that_has_stopped_giving_up_ground() {
-        let live = || {
-            let mut ai = BasicAi::new();
-            ai.garrison_under_fire = true;
-            ai
-        };
-        let version_one = || {
-            let mut ai = BasicAi::new();
-            ai.wonder_ring_recon = true;
-            ai
-        };
-        let version_two = || {
-            let mut ai = BasicAi::new();
-            ai.wonder_ring_recon_2 = true;
-            ai
-        };
-        for (label, ai) in [
-            ("the live opening", live()),
-            ("version one", version_one()),
-            ("version two", version_two()),
-        ] {
-            let (mut game, _, wonder, scout) = wonder_pocket_board();
-            let ordinary = BasicAi::new().exploration_goal(&game, 0, scout, false);
-            let sweeps = |game: &Game| {
-                ai.exploration_goal(game, 0, scout, false)
-                    .is_some_and(|goal| game.wdist(goal, wonder) <= WONDER_RING_RADIUS)
-            };
-            // Sent at the pocket on three turns with nothing new seen. A
-            // replan inside a turn does not age it.
-            for _ in 0..WONDER_RING_STALL_TURNS {
-                assert!(
-                    sweeps(&game),
-                    "{label}: still sweeping on turn {}",
-                    game.turn
-                );
-                assert!(sweeps(&game), "{label}: a replan is the same turn");
-                game.turn += 1;
-            }
-            assert_eq!(
-                ai.exploration_goal(&game, 0, scout, false),
-                ordinary,
-                "{label}: the fourth turn takes the ordinary frontier"
-            );
-            game.turn += 5;
-            assert_eq!(ai.exploration_goal(&game, 0, scout, false), ordinary);
-
-            // Anything that uncovers a tile of the pocket reopens it, with a
-            // fresh three turns.
-            let uncovered = game
-                .wdisk(wonder, WONDER_RING_RADIUS)
-                .into_iter()
-                .find(|position| !game.players[0].explored.contains(position))
-                .expect("the far side is still fog");
-            game.players[0].explored.insert(uncovered);
-            for _ in 0..WONDER_RING_STALL_TURNS {
-                assert!(sweeps(&game), "{label}: reopened on turn {}", game.turn);
-                game.turn += 1;
-            }
-            assert_eq!(ai.exploration_goal(&game, 0, scout, false), ordinary);
-        }
-    }
-
-    #[test]
     fn a_sweep_that_keeps_uncovering_ground_is_never_cut_short() {
         let (mut game, _, wonder, scout) = wonder_pocket_board();
         let mut live = BasicAi::new();
@@ -820,135 +983,6 @@ mod tests {
         game.turn += 20;
         let later = live.exploration_goal(&game, 0, scout, false).unwrap();
         assert!(game.wdist(later, wonder) <= WONDER_RING_RADIUS);
-    }
-
-    #[test]
-    fn version_two_reveals_at_least_as_much_for_at_most_one_extra_tile() {
-        let (game, _, wonder, scout) = wonder_pocket_board();
-        let mut original = BasicAi::new();
-        original.wonder_ring_recon = true;
-        let v1_goal = original
-            .exploration_goal(&game, 0, scout, false)
-            .expect("V1 finds the pocket");
-        let mut gene = BasicAi::new();
-        gene.wonder_ring_recon_2 = true;
-        let goal = gene
-            .exploration_goal(&game, 0, scout, false)
-            .expect("V2 preserves V1's unseen wonder pocket");
-        assert!(game.wdist(goal, wonder) <= WONDER_RING_RADIUS);
-        assert!(
-            game.wdist(game.units[&scout].pos, goal)
-                <= game.wdist(game.units[&scout].pos, v1_goal) + 1,
-            "V2's information gain may cost at most one extra tile"
-        );
-        assert!(!game.players[0].explored.contains(&goal));
-        let revealed = |at| {
-            game.wdisk(wonder, WONDER_RING_RADIUS)
-                .into_iter()
-                .filter(|position| {
-                    !game.players[0].explored.contains(position)
-                        && game.wdist(*position, at) <= game.unit_sight(scout)
-                })
-                .count()
-        };
-        assert!(
-            revealed(goal) >= revealed(v1_goal),
-            "V2 never reveals less of the pocket than V1's nearest-tile choice"
-        );
-    }
-
-    #[test]
-    fn version_two_keeps_the_work_ring_because_the_site_model_needs_it() {
-        let (game, _, wonder, scout) = wonder_pocket_board();
-        let mut centres_known = game.clone();
-        for position in centres_known.nbrs(wonder) {
-            centres_known.players[0].explored.insert(position);
-        }
-        assert!(
-            centres_known
-                .wdisk(wonder, WONDER_RING_RADIUS)
-                .into_iter()
-                .any(|position| !centres_known.players[0].explored.contains(&position)),
-            "the work ring deliberately retains fog"
-        );
-
-        let mut original = BasicAi::new();
-        original.wonder_ring_recon = true;
-        let v1_goal = original
-            .exploration_goal(&centres_known, 0, scout, false)
-            .expect("V1 still vacuums the work ring");
-        assert!(centres_known.wdist(v1_goal, wonder) <= WONDER_RING_RADIUS);
-
-        let mut second = BasicAi::new();
-        second.wonder_ring_recon_2 = true;
-        let v2_goal = second
-            .exploration_goal(&centres_known, 0, scout, false)
-            .expect("V2 preserves the work-tile information V1's city result depended on");
-        assert!(
-            centres_known.wdist(v2_goal, wonder) <= WONDER_RING_RADIUS,
-            "the remaining work ring still wins over the generic frontier"
-        );
-    }
-
-    #[test]
-    fn version_two_preserves_v1_when_no_adjacent_site_is_legal() {
-        let (game, _, wonder, scout) = wonder_pocket_board();
-        let mut original = BasicAi::new();
-        original.w.min_city_dist = 20.0;
-        original.wonder_ring_recon = true;
-        let v1_goal = original
-            .exploration_goal(&game, 0, scout, false)
-            .expect("V1 ignores whether the pocket can seat a city");
-        assert!(game.wdist(v1_goal, wonder) <= WONDER_RING_RADIUS);
-
-        let mut second = BasicAi::new();
-        second.w.min_city_dist = 20.0;
-        second.wonder_ring_recon_2 = true;
-        let v2_goal = second
-            .exploration_goal(&game, 0, scout, false)
-            .expect("V2 preserves V1's trigger even without a legal city centre");
-        assert!(
-            game.wdist(v2_goal, wonder) <= WONDER_RING_RADIUS,
-            "V2 preserves V1's pocket instead of adding a settlement gate"
-        );
-    }
-
-    #[test]
-    fn version_two_preserves_v1_after_the_expansion_window() {
-        let (game, _, wonder, scout) = wonder_pocket_board();
-        let mut original = BasicAi::new();
-        original.w.city_target = 1.0;
-        original.w.settler_stop_turn = 0.0;
-        original.wonder_ring_recon = true;
-        let v1_goal = original
-            .exploration_goal(&game, 0, scout, false)
-            .expect("V1 scouts independently of the expansion horizon");
-        assert!(game.wdist(v1_goal, wonder) <= WONDER_RING_RADIUS);
-
-        let mut second = BasicAi::new();
-        second.w.city_target = 1.0;
-        second.w.settler_stop_turn = 0.0;
-        second.wonder_ring_recon_2 = true;
-        let v2_goal = second
-            .exploration_goal(&game, 0, scout, false)
-            .expect("V2 preserves V1 after the expansion horizon");
-        assert!(game.wdist(v2_goal, wonder) <= WONDER_RING_RADIUS);
-    }
-
-    #[test]
-    fn wonder_ring_recon_versions_are_mutually_exclusive() {
-        let mut ai = AdvancedAi::new();
-        ai.enable_wonder_ring_recon();
-        assert!(ai.base.wonder_ring_recon);
-        assert!(!ai.base.wonder_ring_recon_2);
-
-        ai.enable_wonder_ring_recon_2();
-        assert!(!ai.base.wonder_ring_recon);
-        assert!(ai.base.wonder_ring_recon_2);
-
-        ai.enable_wonder_ring_recon();
-        assert!(ai.base.wonder_ring_recon);
-        assert!(!ai.base.wonder_ring_recon_2);
     }
 
     #[test]

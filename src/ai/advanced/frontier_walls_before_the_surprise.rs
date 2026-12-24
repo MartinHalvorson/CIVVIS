@@ -305,9 +305,7 @@ impl AdvancedAi {
         g.players.get(other).is_some_and(|player| {
             other != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
+                && player.is_major()
                 && g.has_met(pid, other)
                 && !g.same_team(pid, other)
                 && !g.is_at_war(pid, other)
@@ -316,15 +314,18 @@ impl AdvancedAi {
         })
     }
 
-    fn frontier_watch_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
+    #[cfg(test)]
+    pub(super) fn remember_frontier_watch_sightings(&mut self, g: &Game, pid: usize) {
+        let mut visible = None;
+        self.remember_frontier_watch_sightings_with_vision(g, pid, &mut visible);
     }
 
-    pub(super) fn remember_frontier_watch_sightings(&mut self, g: &Game, pid: usize) {
+    pub(super) fn remember_frontier_watch_sightings_with_vision(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        visible: &mut Option<std::sync::Arc<TileBits>>,
+    ) {
         self.remember_native_frontier_wall_warning(g, pid);
         if !self.frontier_walls_before_the_surprise {
             return;
@@ -333,19 +334,33 @@ impl AdvancedAi {
         self.frontier_watch_sightings.retain(|(cid, _), seen| {
             Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
         });
-        let visible = g.player_vision_frame(pid);
-        for cid in g.player_city_ids(pid) {
-            if !Self::frontier_watch_city(g, pid, cid) {
+        let watched: Vec<(u32, Pos)> = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid && Self::frontier_watch_city(g, pid, city.id))
+            .map(|city| (city.id, city.pos))
+            .collect();
+        if watched.is_empty() {
+            return;
+        }
+        for unit in g.units.values() {
+            if !Self::frontier_watch_suspect(g, pid, unit.owner)
+                || !g.rules.units[unit.kind].is_land_soldier()
+            {
                 continue;
             }
-            let at = g.cities[&cid].pos;
-            for unit in g.units.values() {
-                if Self::frontier_watch_suspect(g, pid, unit.owner)
-                    && Self::frontier_watch_soldier(g, unit)
-                    && g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES
-                    && g.sees(&visible, unit.pos)
-                    && g.unit_visible_to(unit.id, pid)
-                {
+            if !watched
+                .iter()
+                .any(|&(_, at)| g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES)
+            {
+                continue;
+            }
+            let visible_ref = visible.get_or_insert_with(|| g.player_vision_frame(pid));
+            if !g.sees(visible_ref, unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            for &(cid, at) in &watched {
+                if g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES {
                     self.frontier_watch_sightings
                         .insert((cid, unit.owner), g.turn);
                 }
@@ -373,9 +388,6 @@ impl AdvancedAi {
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
             .filter(|(_, ratio)| *ratio >= FRONTIER_WALLS_RATIO)
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-            // `surprise-watch-holds-its-ratio`: see
-            // `advanced/surprise_watch_latch.rs`. `None` with the gene off.
-            .or_else(|| self.frontier_surprise_latched(g, pid, cid))
     }
 
     pub(super) fn frontier_walls_research_threat(
@@ -556,7 +568,7 @@ impl AdvancedAi {
         for unit in g.units.values().filter(|u| {
             u.owner == rival.id
                 && u.hp >= 40
-                && Self::frontier_watch_soldier(g, u)
+                && g.rules.units[u.kind].is_land_soldier()
                 && !g.is_embarked(u)
                 && g.host_observed.contains(&u.pos)
                 && g.unit_visible_to(u.id, pid)

@@ -209,20 +209,33 @@ impl AdvancedAi {
             },
             Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
                 !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls"
-                            | "medieval_walls"
-                            | "renaissance_walls"
-                            | "shrine"
-                            | "temple"
-                            | "granary"
-                            | "water_mill"
-                            | "monument"
-                            | "library"
-                            | "university"
-                            | "amphitheater"
-                    )
+                    && spec.district.as_deref() != Some("government_plaza")
+                    && ![
+                        "walls",
+                        "medieval_walls",
+                        "renaissance_walls",
+                        "shrine",
+                        "temple",
+                        "granary",
+                        "water_mill",
+                        "monument",
+                        "library",
+                        "university",
+                        "research_lab",
+                        "amphitheater",
+                        "factory",
+                        "coal_power_plant",
+                        "oil_power_plant",
+                        "nuclear_power_plant",
+                        "arena",
+                        "zoo",
+                        "stadium",
+                        "ferris_wheel",
+                        "aquarium",
+                        "aquatics_center",
+                    ]
+                    .iter()
+                    .any(|family| g.building_is_family(*building, Name::new(family)))
             }),
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
@@ -234,11 +247,26 @@ impl AdvancedAi {
                         crate::name!("theater_square"),
                         crate::name!("government_plaza"),
                         crate::name!("industrial_zone"),
+                        crate::name!("spaceport"),
+                        crate::name!("entertainment_complex"),
+                        crate::name!("water_park"),
                     ]
                     .contains(&family)
             }
             _ => false,
         }
+    }
+
+    /// Higher-tier cultural buildings that Aqueduct and Neighborhood housing
+    /// claims must not preempt, while still allowing producer-zone Workshop
+    /// claims when no Great Person is waiting on that building.
+    pub(super) fn housing_claim_protects(g: &Game, item: &Item) -> bool {
+        let Item::Building { building } = item else {
+            return false;
+        };
+        ["art_museum", "archaeological_museum", "broadcast_center"]
+            .iter()
+            .any(|family| g.building_is_family(*building, Name::new(family)))
     }
 
     fn prune_capped_aqueduct_recovery_reservations(&self, g: &Game, pid: usize) {
@@ -272,23 +300,12 @@ impl AdvancedAi {
             return;
         }
         self.prune_capped_aqueduct_recovery_reservations(g, pid);
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
         let mut best: Option<(f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city. Always open while the gene is off.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((aqueduct, turns, over)) = self.capped_aqueduct_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -304,6 +321,7 @@ impl AdvancedAi {
                         || self.charting_hull_holds(g, pid, cid, plan, item)
                         || self.backlog_builder_holds(g, pid, cid, plan, item)
                         || Self::queued_wall_breaker(g, item)
+                        || Self::housing_claim_protects(g, item)
                         || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;

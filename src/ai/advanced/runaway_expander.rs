@@ -42,7 +42,7 @@ impl AdvancedAi {
             return None;
         }
         let player = g.players.get(rival)?;
-        if !player.alive || player.is_minor || player.is_barbarian {
+        if !player.alive || !player.is_major() {
             return None;
         }
         let (cities, pop) = Self::public_size(g, rival);

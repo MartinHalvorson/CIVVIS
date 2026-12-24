@@ -22,11 +22,10 @@ recently wrote, and falls back to the nested layout when neither has been
 touched.
 
 Windows (Steam only) is resolved by its own functions further down, behind
-``on_windows()``, so nothing a macOS host resolves changes. That half is
-written from the Steam depot layout and the ``Documents\\My Games`` tree and is
-UNMEASURED against a Windows Civilization VI: docs/CIV6_HOTSEAT_RELEASE.md
-lists what has to be measured before it is called supported. Epic Games and
-Linux/Proton installs are out of scope.
+``on_windows()``, so nothing a macOS host resolves changes. Its user
+directories are measured (2026-12-16, see ``windows_live_dir``); what is still
+owed is listed in docs/CIV6_HOTSEAT_RELEASE.md. Epic Games and Linux/Proton
+installs are out of scope.
 """
 
 from __future__ import annotations
@@ -118,7 +117,7 @@ def user_dir() -> Path:
     if override := os.environ.get("CIV6_USER_DIR"):
         return Path(override)
     if on_windows():
-        return windows_user_dir()
+        return windows_live_dir()
     stamps = []
     for candidate in (NESTED_USER_DIR, LEGACY_USER_DIR):
         options = candidate / "AppOptions.txt"
@@ -134,6 +133,8 @@ def logs_dir() -> Path:
 
 
 def mods_dir() -> Path:
+    if on_windows() and not os.environ.get("CIV6_USER_DIR"):
+        return windows_documents_user_dir() / "Mods"
     return user_dir() / "Mods"
 
 
@@ -188,7 +189,29 @@ def scanned_user_mods_dir() -> Path | None:
     return MACOS_DOCUMENTS_DIR / "Mods"
 
 
+def windows_fallback_mods_dir() -> Path | None:
+    """User-writable `Mods` folder on Windows for non-admin installs where
+    `Program Files (x86)\\...\\DLC` refuses writes without UAC elevation.
+
+    Returns None off Windows, when disabled via `CIV6_USER_MODS=""`, or when a
+    caller overrode `CIV6_INSTALL`/`CIV6_DIR` without `CIV6_USER_DIR` (so a
+    scratch install test never touches the real Documents folder).
+    """
+    if not on_windows():
+        return None
+    if USER_MODS_ENV in os.environ:
+        named = os.environ[USER_MODS_ENV]
+        return Path(named) if named else None
+    if any(os.environ.get(name) for name in INSTALL_ENV_VARS) and not os.environ.get("CIV6_USER_DIR"):
+        return None
+    return mods_dir()
+
+
 def saves_dir() -> Path:
+    if sys.platform == "darwin" and not on_windows() and not os.environ.get("CIV6_USER_DIR"):
+        return MACOS_DOCUMENTS_DIR / "Saves"
+    if on_windows() and not os.environ.get("CIV6_USER_DIR"):
+        return windows_documents_user_dir() / "Saves"
     return user_dir() / "Saves"
 
 
@@ -255,6 +278,65 @@ GAME_PIDS_TIMEOUT_S = 10.0
 #: The last listing that did return, so a stuck `ps` cannot be read as "no
 #: game". See `game_pids`.
 _LAST_GAME_PIDS: list[int] = []
+_REAL_SUBPROCESS_RUN = subprocess.run
+_MACOS_LIBPROC = None
+_MACOS_GAME_PATH_RE = re.compile(r"/Civ6_Exe(?:_Child)?$")
+
+
+def _macos_game_pids_libproc() -> list[int] | None:
+    """In-process macOS game PID discovery via `libSystem` (`proc_listpids` +
+    `proc_pidpath`). Avoids spawning `/bin/ps` (~25 ms CPU/fork) on every poll.
+    Returns None if libproc is unavailable so caller can fall back to `ps`."""
+    global _MACOS_LIBPROC
+    try:
+        import ctypes  # noqa: PLC0415
+
+        if _MACOS_LIBPROC is None:
+            lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            lib.proc_listpids.argtypes = [ctypes.c_uint32, ctypes.c_uint32,
+                                          ctypes.c_void_p, ctypes.c_int]
+            lib.proc_listpids.restype = ctypes.c_int
+            lib.proc_pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+            lib.proc_pidpath.restype = ctypes.c_int
+            _MACOS_LIBPROC = lib
+        lib = _MACOS_LIBPROC
+        nbytes = lib.proc_listpids(1, 0, None, 0)  # PROC_ALL_PIDS = 1
+        if nbytes <= 0:
+            return None
+        count = (nbytes // 4) + 64
+        arr = (ctypes.c_int * count)()
+        got = lib.proc_listpids(1, 0, arr, ctypes.sizeof(arr))
+        if got <= 0:
+            return None
+        buf = ctypes.create_string_buffer(4096)
+        pids: list[int] = []
+        for i in range(got // 4):
+            pid = arr[i]
+            if pid <= 0:
+                continue
+            plen = lib.proc_pidpath(pid, buf, 4096)
+            if plen > 0 and _MACOS_GAME_PATH_RE.search(buf.value.decode("utf-8", "replace")):
+                pids.append(pid)
+        return sorted(pids)
+    except Exception:
+        return None
+
+
+def game_processes(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[tuple[int, str]]:
+    """`(pid, executable_name)` for each running Civ VI game process.
+
+    On Windows, matches both DirectX 11 (`CivilizationVI.exe`) and DirectX 12
+    (`CivilizationVI_DX12.exe`) case-insensitively via the Toolhelp snapshot.
+    On macOS/POSIX, matches `Civ6_Exe` / `Civ6_Exe_Child`.
+    """
+    if on_windows():
+        wanted = {exe.lower() for exe in WINDOWS_GAME_EXES}
+        try:
+            return [(pid, name) for pid, name in windows_processes()
+                    if name.lower() in wanted]
+        except OSError:
+            return []
+    return [(pid, "Civ6_Exe_Child") for pid in game_pids(timeout_s=timeout_s)]
 
 
 def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
@@ -307,10 +389,17 @@ def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
     global _LAST_GAME_PIDS
     if on_windows():
         try:
-            return [pid for pid, name in windows_processes()
-                    if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
+            _LAST_GAME_PIDS = [pid for pid, name in windows_processes()
+                               if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
+            return list(_LAST_GAME_PIDS)
         except OSError:
             return []
+    # Use zero-fork libproc on macOS unless a test mocked `subprocess.run`.
+    if sys.platform == "darwin" and subprocess.run is _REAL_SUBPROCESS_RUN:
+        fast = _macos_game_pids_libproc()
+        if fast is not None:
+            _LAST_GAME_PIDS = fast
+            return list(_LAST_GAME_PIDS)
     try:
         out = subprocess.run(
             ["ps", "-axo", "pid=,command="], capture_output=True, text=True,
@@ -482,15 +571,24 @@ def quit_game(timeout_s: float = 20.0) -> bool:
 
 def launch_game() -> None:
     """Ask Steam to start the game."""
-    subprocess.run(["open", f"steam://rungameid/{STEAM_APP_ID}"], check=False)
+    uri = f"steam://rungameid/{STEAM_APP_ID}"
+    if on_windows():
+        startfile = getattr(os, "startfile", None)
+        if startfile is not None:
+            startfile(uri)
+            return
+        subprocess.run(["cmd", "/c", "start", "", uri], check=False,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    subprocess.run(["open", uri], check=False)
 
 
 # ------------------------------------------------------------------ Windows
 #
-# ⚠ UNMEASURED. Nothing in this section has been run against a Windows
-# Civilization VI. The paths are the Steam depot's and the documented
-# `Documents\My Games` tree; the process names are the depot's executables.
-# `tools/civvis_hotseat_app.py doctor` prints what each resolves to on a real
+# Measured against a Windows Civilization VI on 2026-12-16 (Steam, 1.0.12.74,
+# DirectX 12, Windows 11 ARM64): the install folder, the two user folders and
+# the process name. `tools/civvis_hotseat_app.py doctor` prints what each
+# resolves to on a real
 # machine, and docs/CIV6_HOTSEAT_RELEASE.md lists the measurements still owed.
 # Steam only: an Epic Games install and Linux/Proton are out of scope.
 
@@ -501,8 +599,13 @@ def on_windows() -> bool:
     return sys.platform == "win32"
 
 
-#: The user directory below Documents: AppOptions.txt, Logs, Mods, Saves.
+#: The documents directory, below Documents: Saves, Mods, HallofFame.sqlite and
+#: ModUserData. Older builds may keep AppOptions.txt and Logs here as well.
 WINDOWS_USER_SUBPATH = Path("My Games") / "Sid Meier's Civilization VI"
+#: The live directory, below %LOCALAPPDATA%: AppOptions.txt, Logs, Mods.sqlite
+#: and Cache. The same split, and the same folder names, as the macOS port's
+#: `NESTED_USER_DIR` and `MACOS_DOCUMENTS_DIR`.
+WINDOWS_LIVE_SUBPATH = Path("Firaxis Games") / "Sid Meier's Civilization VI"
 #: Steam's `installdir` for app 289070, used when no app manifest names one.
 STEAM_INSTALL_NAME = "Sid Meier's Civilization VI"
 #: `Base\Binaries\Win64Steam\` in the depot: the DirectX 11 and 12 builds.
@@ -544,18 +647,49 @@ def windows_user_dir_candidates(documents: Path | None = None,
     return candidates
 
 
-def windows_user_dir(candidates: list[Path] | None = None) -> Path:
-    """The Windows user directory: the same rule as macOS, the candidate whose
-    AppOptions.txt the game stamped last, else the shell's Documents one."""
+def windows_live_dir(environ: dict | None = None,
+                     documents: list[Path] | None = None) -> Path:
+    """The Windows folder the running game writes its options and logs in.
+
+    `%LOCALAPPDATA%\\Firaxis Games\\Sid Meier's Civilization VI`, measured
+    2026-12-16: AppOptions.txt, Logs\\Automation.log and Mods.sqlite were all
+    there, and `Documents\\My Games\\Sid Meier's Civilization VI` held Saves,
+    Mods and HallofFame.sqlite with no options file and no logs. Reading the
+    logs in Documents left the harness deaf: the game reached turn 1 with the
+    mod loaded and not one event was recorded.
+
+    Where more than one could be it, the one holding the newest
+    Logs\\Modding.log: the game writes that file at every start and nothing else
+    does, while these tools write AppOptions.txt themselves, so a folder chosen
+    wrongly once would go on looking like the freshest. With no log anywhere, the
+    freshest AppOptions.txt, the rule macOS has; with neither, the live folder.
+    """
+    environ = os.environ if environ is None else environ
+    documents = windows_user_dir_candidates() if documents is None else documents
+    local = environ.get("LOCALAPPDATA")
+    if not local and environ.get("USERPROFILE"):
+        local = str(Path(environ["USERPROFILE"]) / "AppData" / "Local")
+    candidates = ([Path(local) / WINDOWS_LIVE_SUBPATH] if local else []) + documents
+    return (_freshest(candidates, str(Path("Logs") / "Modding.log"))
+            or _freshest(candidates, "AppOptions.txt") or candidates[0])
+
+
+def windows_documents_user_dir(candidates: list[Path] | None = None) -> Path:
+    """The Windows folder that holds `Saves` and `Mods`: the candidate whose
+    HallofFame.sqlite the game stamped last, else the shell's Documents one."""
     candidates = windows_user_dir_candidates() if candidates is None else candidates
+    return _freshest(candidates, "HallofFame.sqlite") or candidates[0]
+
+
+def _freshest(candidates: list[Path], name: str) -> Path | None:
+    """The candidate holding the newest file `name` (the earlier one wins a
+    tie), or None when none of them has it."""
     stamps = []
     for index, candidate in enumerate(candidates):
-        options = candidate / "AppOptions.txt"
-        if options.is_file():
-            stamps.append((options.stat().st_mtime, -index, candidate))
-    if stamps:
-        return max(stamps)[2]
-    return candidates[0]
+        held = candidate / name
+        if held.is_file():
+            stamps.append((held.stat().st_mtime, -index, candidate))
+    return max(stamps)[2] if stamps else None
 
 
 def app_options_path() -> Path:
@@ -700,9 +834,10 @@ def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
     except SystemExit:
         dlc = None
     if on_windows():
-        return [("install DLC", dlc, "UNMEASURED on Windows; this is where install.py writes"),
-                ("user Mods", mods_dir(), "UNMEASURED on Windows; the folder hand-installed "
-                 "Windows mods conventionally use; install.py does not write here")]
+        return [("install DLC", dlc, "measured on Windows 2026-12-16: scanned; primary "
+                 "install.py target"),
+                ("user Mods", mods_dir(), "UNMEASURED on Windows; automatic non-admin fallback "
+                 "when install DLC refuses writes without UAC elevation")]
     return [("install DLC", dlc, "measured on macOS: scanned; this is where install.py writes "
              "an unattended run's mod (inside the signed app: App Management)"),
             ("documents Mods", scanned_user_mods_dir(),
@@ -830,10 +965,13 @@ def windows_command_lines(pid: int | None = None, timeout_s: float = 30.0) -> li
     script = ("[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
               f"{query} | ForEach-Object {{ [Console]::Out.WriteLine("
               "([string]$_.ProcessId) + ' ' + [string]$_.CommandLine) }")
+    extra = {}
+    if on_windows():
+        extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=timeout_s).stdout
+                             timeout=timeout_s, **extra).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     rows = []
@@ -887,6 +1025,21 @@ def windows_command_line(pid: int) -> str | None:
         return ctypes.wstring_at(text.Buffer, text.Length // 2).rstrip()
     finally:
         kernel32.CloseHandle(handle)
+
+
+def windows_command_lines_fast() -> list[tuple[int, str]]:
+    """Fast in-process `(pid, command_line)` listing on Windows using Toolhelp +
+    `NtQueryInformationProcess` (<5 ms, no PowerShell WMI startup stall). Falls
+    back to PowerShell WMI only if Toolhelp fails or is unavailable."""
+    try:
+        procs = windows_processes()
+    except (OSError, AttributeError):
+        return windows_command_lines()
+    rows: list[tuple[int, str]] = []
+    for pid, exe in procs:
+        cmd = windows_command_line(pid)
+        rows.append((pid, cmd if cmd is not None else exe))
+    return rows
 
 
 def process_command(pid: int) -> str:

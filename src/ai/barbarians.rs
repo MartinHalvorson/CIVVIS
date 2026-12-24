@@ -9,7 +9,7 @@
 //! (`barbarian_defense_gap`, `barbarian_defense_item`,
 //! `opening_barbarian_defense_item`, `barbarian_military_research_goal`), and
 //! clearing camps (`camp_party`, `camp_bounty_target`,
-//! `camp_is_a_neighbours_problem`, `clear_adjacent_empty_barbarian_camp`).
+//! `clear_adjacent_empty_barbarian_camp`).
 //! And how a barbarian unit itself acts (`barbarian_raid_action`).
 //!
 //! Moved verbatim out of the `impl BasicAi` blocks in `ai.rs` (2026-11-06).
@@ -119,28 +119,6 @@ impl BasicAi {
         !recently_hit && self.barbarian_local_defenders_for_controller(g, pid, cid) >= 1
     }
 
-    /// Land defenders that can answer a barbarian raid from this city's tile.
-    /// Recon, air, and naval units do not count: they may be valuable elsewhere
-    /// but cannot hold the local approaches or clear a camp on foot.
-    pub(super) fn barbarian_local_defenders(
-        g: &Game,
-        pid: usize,
-        city: &crate::game::City,
-    ) -> usize {
-        g.units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && g.rules.units[unit.kind].class == "military"
-                    && matches!(
-                        g.rules.units[unit.kind].domain.as_deref(),
-                        None | Some("land")
-                    )
-                    && g.wdist(unit.pos, city.pos) <= BARBARIAN_LOCAL_DEFENDER_RADIUS
-            })
-            .count()
-    }
-
     /// Whether the barbarian ring pressing this city is made mostly of units
     /// that shoot. Strictly more shooters than melee, so an even ring keeps the
     /// historical melee answer and only a genuinely ranged siege changes it.
@@ -149,19 +127,26 @@ impl BasicAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return false;
         };
+        let Some(barb_pid) = g.barb_pid else {
+            return false;
+        };
         let mut ranged = 0usize;
         let mut melee = 0usize;
-        for unit in g.units.values().filter(|unit| {
-            Self::is_barbarian_raider(g, unit)
-                && g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS
-                && self.barbarian_raider_counts_as_threat(g, pid, unit)
-        }) {
-            if g.rules.units[unit.kind].has_ranged_attack() {
-                ranged += 1;
-            } else {
-                melee += 1;
+        g.units.with_owner_ids(barb_pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
+                if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                    && Self::is_barbarian_raider(g, unit)
+                    && self.barbarian_raider_counts_as_threat(g, pid, unit)
+                {
+                    if g.rules.units[unit.kind].has_ranged_attack() {
+                        ranged += 1;
+                    } else {
+                        melee += 1;
+                    }
+                }
             }
-        }
+        });
         ranged > melee
     }
 
@@ -176,13 +161,22 @@ impl BasicAi {
         if !self.barbarian_local_alarm_for_controller(g, pid, cid) {
             return 0;
         }
-        let raiders = g
-            .units
-            .values()
-            .filter(|unit| Self::is_barbarian_raider(g, unit))
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS)
-            .filter(|unit| self.barbarian_raider_counts_as_threat(g, pid, unit))
-            .count();
+        // Owner and range first: `is_barbarian_raider` scans every camp's
+        // guard, and most raiders are nowhere near this city.
+        let mut raiders = 0usize;
+        if let Some(barb_pid) = g.barb_pid {
+            g.units.with_owner_ids(barb_pid, |uids| {
+                for &uid in uids {
+                    let unit = &g.units[&uid];
+                    if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                        && Self::is_barbarian_raider(g, unit)
+                        && self.barbarian_raider_counts_as_threat(g, pid, unit)
+                    {
+                        raiders += 1;
+                    }
+                }
+            });
+        }
         // The live opening cannot call two bodies sufficient against an
         // entire raid. Athens' t18--20 horse raid still saw a zero gap with
         // two local defenders, so its Settler queue remained the answer.
@@ -218,23 +212,25 @@ impl BasicAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return 0;
         };
-        let defenders = Self::barbarian_local_defenders(g, pid, city);
-        if !self.siege_preempts_the_queue && !self.garrison_under_fire {
-            return defenders;
-        }
-        let recon = g
-            .units
-            .values()
-            .filter(|unit| {
-                let spec = &g.rules.units[unit.kind];
-                unit.owner == pid
-                    && spec.class == "military"
-                    && spec.promotion_class == "recon"
-                    && matches!(spec.domain.as_deref(), None | Some("land"))
-                    && g.wdist(unit.pos, city.pos) <= BARBARIAN_LOCAL_DEFENDER_RADIUS
-            })
-            .count();
-        defenders.saturating_sub(recon)
+        let skip_recon = self.garrison_under_fire;
+        let mut count = 0usize;
+        g.units.with_owner_ids(pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
+                if g.wdist_capped(unit.pos, city.pos, BARBARIAN_LOCAL_DEFENDER_RADIUS)
+                    <= BARBARIAN_LOCAL_DEFENDER_RADIUS
+                {
+                    let spec = &g.rules.units[unit.kind];
+                    if spec.class == "military"
+                        && (!skip_recon || spec.promotion_class != "recon")
+                        && matches!(spec.domain.as_deref(), None | Some("land"))
+                    {
+                        count += 1;
+                    }
+                }
+            }
+        });
+        count
     }
 
     /// Production answer for an active barbarian ring. The city first gets a
@@ -323,43 +319,60 @@ impl BasicAi {
         Self::barbarian_presence_at_home_inner(g, pid, camp_radius, false, false)
     }
 
-    /// `leave_neighbours_camps` is `enemy_of_my_enemy`'s reading: a camp
-    /// that is a neighbour's problem (`camp_is_a_neighbours_problem_inner`)
-    /// raises no alarm at home; a raider inside the ring still does.
     pub(super) fn barbarian_presence_at_home_inner(
         g: &Game,
         pid: usize,
         camp_radius: i32,
         naval_threat_triage: bool,
-        leave_neighbours_camps: bool,
+        fog_honest: bool,
     ) -> bool {
-        let Some(_barb) = g.barb_pid else {
+        let Some(barb_pid) = g.barb_pid else {
             return false;
         };
-        let my_cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| city.pos)
-            .collect();
+        // A fog-honest seat (`fog_honest_targets`) is alarmed only by camps on
+        // ground it has explored and raiders in its sight: the live board
+        // holds no other.
+        let explored = &g.players[pid].explored;
+        let visible = fog_honest.then(|| g.rival_unit_sight(pid)).flatten();
+        let mut my_cities: Vec<Pos> = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            my_cities.reserve(cids.len());
+            for cid in cids {
+                my_cities.push(g.cities[cid].pos);
+            }
+        });
         if my_cities.is_empty() {
             return false;
         }
-        let near_home =
-            |pos: Pos, radius: i32| my_cities.iter().any(|city| g.wdist(pos, *city) <= radius);
-        if g.barb_camps.keys().any(|camp| {
-            near_home(*camp, camp_radius)
-                && !(leave_neighbours_camps
-                    && Self::camp_is_a_neighbours_problem_inner(g, pid, *camp))
-        }) {
+        let near_home = |pos: Pos, radius: i32| {
+            my_cities
+                .iter()
+                .any(|city| g.wdist_capped(pos, *city, radius) <= radius)
+        };
+        if g.barb_camps
+            .keys()
+            .any(|camp| near_home(*camp, camp_radius) && (!fog_honest || explored.contains(camp)))
+        {
             return true;
         }
-        g.units.values().any(|unit| {
-            Self::is_barbarian_raider(g, unit)
-                && near_home(unit.pos, HOME_THREAT_RADIUS)
-                && (!naval_threat_triage
-                    || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
-        })
+        let mut found = false;
+        g.units.with_owner_ids(barb_pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
+                if near_home(unit.pos, HOME_THREAT_RADIUS)
+                    && Self::is_barbarian_raider(g, unit)
+                    && visible.as_ref().is_none_or(|visible| {
+                        g.sees(visible, unit.pos) && g.unit_visible_to(unit.id, pid)
+                    })
+                    && (!naval_threat_triage
+                        || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
+                {
+                    found = true;
+                    break;
+                }
+            }
+        });
+        found
     }
 
     /// Whether a visible barbarian combat unit near one of our cities is
@@ -370,53 +383,55 @@ impl BasicAi {
     fn barbarian_strength_gap(g: &Game, pid: usize) -> Option<(f64, f64)> {
         let barb_pid = g.barb_pid?;
         let player = g.players.get(pid)?;
-        if player.is_minor || player.is_barbarian || barb_pid == pid {
+        if !player.is_major() || barb_pid == pid {
             return None;
         }
-        let cities: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| city.pos)
-            .collect();
+        let mut cities: Vec<Pos> = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            cities.reserve(cids.len());
+            for cid in cids {
+                cities.push(g.cities[cid].pos);
+            }
+        });
         if cities.is_empty() {
             return None;
         }
         let near_home = |position: Pos| {
-            cities
-                .iter()
-                .any(|city| g.wdist(position, *city) <= HOME_THREAT_RADIUS)
+            cities.iter().any(|city| {
+                g.wdist_capped(position, *city, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+            })
         };
         let combat_power = |kind: Name| {
             let spec = &g.rules.units[kind];
             spec.strength.max(spec.ranged_attack_strength())
         };
-        let strongest_barbarian = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == barb_pid
+        let mut strongest_barbarian = 0.0_f64;
+        g.units.with_owner_ids(barb_pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
+                if near_home(unit.pos)
                     && Self::is_barbarian_raider(g, unit)
-                    && near_home(unit.pos)
                     && g.player_can_see(pid, unit.pos)
-            })
-            .map(|unit| combat_power(unit.kind))
-            .fold(0.0, f64::max);
+                {
+                    strongest_barbarian = strongest_barbarian.max(combat_power(unit.kind));
+                }
+            }
+        });
         if strongest_barbarian <= 0.0 {
             return None;
         }
-        let strongest_own = g
-            .units
-            .values()
-            .filter(|unit| {
-                if unit.owner != pid {
-                    return false;
-                }
+        let mut strongest_own = 0.0_f64;
+        g.units.with_owner_ids(pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
                 let spec = &g.rules.units[unit.kind];
-                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            })
-            .map(|unit| combat_power(unit.kind))
-            .fold(0.0, f64::max);
+                if spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                {
+                    strongest_own = strongest_own.max(combat_power(unit.kind));
+                }
+            }
+        });
         (strongest_barbarian
             > strongest_own * BARBARIAN_MILITARY_GAP_RATIO + BARBARIAN_MILITARY_GAP_MARGIN)
             .then_some((strongest_barbarian, strongest_own))
@@ -448,67 +463,69 @@ impl BasicAi {
     ) -> Option<String> {
         let player = &g.players[pid];
         let mut goals: BTreeMap<Name, (f64, f64, usize)> = BTreeMap::new();
-        for unit in g.units.values().filter(|unit| {
-            if unit.owner != pid {
-                return false;
-            }
-            let spec = &g.rules.units[unit.kind];
-            spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-        }) {
-            let mut current = unit.kind;
-            let mut visited = BTreeSet::new();
-            loop {
-                if !visited.insert(current) {
-                    break;
-                }
-                let Some(held) = g.rules.units.get(&current) else {
-                    break;
-                };
-                let Some(generic_target) = held.upgrade_to else {
-                    break;
-                };
-                let target_kind = g.player_unit_replacement(pid, generic_target);
-                let Some(target) = g.rules.units.get(&target_kind) else {
-                    break;
-                };
-                if target.class != "military"
-                    || matches!(target.domain.as_deref(), Some("sea" | "air"))
-                    || !target.buildable
+        g.units.with_owner_ids(pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 {
-                    break;
+                    continue;
                 }
-                if target.requires_resource.is_some_and(|resource| {
-                    target.resource_cost > 0.0
-                        && g.strategic_stockpile(pid, resource) + f64::EPSILON
-                            < target.resource_cost
-                }) {
-                    break;
-                }
-                let tech_known = target.tech.is_none_or(|tech| player.techs.contains(&tech));
-                let civic_known = target
-                    .civic
-                    .is_none_or(|civic| player.civics.contains(&civic));
-                if !tech_known {
-                    let Some(tech) = target.tech else {
+                let mut current = unit.kind;
+                let mut visited = BTreeSet::new();
+                loop {
+                    if !visited.insert(current) {
+                        break;
+                    }
+                    let Some(held) = g.rules.units.get(current) else {
                         break;
                     };
-                    let held_power = held.strength.max(held.ranged_attack_strength());
-                    let target_power = target.strength.max(target.ranged_attack_strength());
-                    let gain = (target_power - held_power).max(0.0);
-                    if gain > 0.0 {
-                        let entry = goals.entry(tech).or_insert((0.0, 0.0, 0));
-                        entry.0 += gain;
-                        entry.1 = entry.1.max(target_power);
-                        entry.2 += 1;
+                    let Some(generic_target) = held.upgrade_to else {
+                        break;
+                    };
+                    let target_kind = g.player_unit_replacement(pid, generic_target);
+                    let Some(target) = g.rules.units.get(target_kind) else {
+                        break;
+                    };
+                    if target.class != "military"
+                        || matches!(target.domain.as_deref(), Some("sea" | "air"))
+                        || !target.buildable
+                    {
+                        break;
                     }
-                    break;
+                    if target.requires_resource.is_some_and(|resource| {
+                        target.resource_cost > 0.0
+                            && g.strategic_stockpile(pid, resource) + f64::EPSILON
+                                < target.resource_cost
+                    }) {
+                        break;
+                    }
+                    let tech_known = target.tech.is_none_or(|tech| player.techs.contains(&tech));
+                    let civic_known = target
+                        .civic
+                        .is_none_or(|civic| player.civics.contains(&civic));
+                    if !tech_known {
+                        let Some(tech) = target.tech else {
+                            break;
+                        };
+                        let held_power = held.strength.max(held.ranged_attack_strength());
+                        let target_power = target.strength.max(target.ranged_attack_strength());
+                        let gain = (target_power - held_power).max(0.0);
+                        if gain > 0.0 {
+                            let entry = goals.entry(tech).or_insert((0.0, 0.0, 0));
+                            entry.0 += gain;
+                            entry.1 = entry.1.max(target_power);
+                            entry.2 += 1;
+                        }
+                        break;
+                    }
+                    if !civic_known {
+                        break;
+                    }
+                    current = target_kind;
                 }
-                if !civic_known {
-                    break;
-                }
-                current = target_kind;
             }
-        }
+        });
         goals
             .into_iter()
             .filter(|(tech, _)| accepts(*tech))
@@ -545,19 +562,32 @@ impl BasicAi {
     }
 
     pub(crate) fn is_barbarian_raider(g: &Game, unit: &crate::game::Unit) -> bool {
-        Some(unit.owner) == g.barb_pid
-            && g.rules.units[unit.kind].class == "military"
-            && !g.barb_camp_guards.values().any(|guard| *guard == unit.id)
-            && !Self::is_barbarian_scout(g, unit.id)
+        if Some(unit.owner) != g.barb_pid {
+            return false;
+        }
+        if !g.unit_kind_is_military(unit.kind) {
+            return false;
+        }
+        if Self::is_barbarian_scout(g, unit.id) {
+            return false;
+        }
+        if g.barb_camp_guards.is_empty() {
+            return true;
+        }
+        if g.barb_camp_guards.get(&unit.pos) == Some(&unit.id) {
+            return false;
+        }
+        !g.barb_camp_guards.values().any(|guard| *guard == unit.id)
     }
 
     /// A camp's reported city is a stronger objective than an arbitrary
     /// nearest city. The fallback is deliberately absent: before a Scout has
     /// reported, a raider holds near its camp instead of gaining clairvoyant
-    /// knowledge of the map.
+    /// knowledge of the map. So does one whose party is still gathering, and
+    /// one whose raid is over walks back to it.
     pub(super) fn barbarian_assigned_target(g: &Game, uid: u32) -> Option<Pos> {
         let home = Self::barbarian_home(g, uid)?;
-        g.barb_camp_targets.get(&home).copied()
+        g.barbarian_raid_objective(home)
     }
 
     pub(super) fn barbarian_target_allowed(g: &Game, uid: u32, target: Pos) -> bool {
@@ -586,64 +616,90 @@ impl BasicAi {
         if spec.domain.as_deref() != Some("sea") {
             return true;
         }
+        let is_melee = spec.is_melee_capable();
+        let has_ranged = spec.has_ranged_attack();
+        if spec.class != "military" || (!is_melee && !has_ranged) {
+            return false;
+        }
+        let (origin, bound) =
+            Self::single_unit_reach_bound(g, raider).unwrap_or((raider.pos, i32::MAX));
+        let in_bound = |position: Pos| -> bool {
+            bound == i32::MAX || g.wdist_capped(origin, position, bound) <= bound
+        };
+        let melee_attack =
+            is_melee.then(|| effective_strength(g.unit_strength(raider, false), raider.hp));
+        let ranged_city_attack = has_ranged
+            .then(|| effective_strength(g.unit_ranged_attack_strength(raider), raider.hp));
+        let wall_share = if spec.siege { 1.0 } else { 0.5 };
+
+        let mut threatened_positions: Vec<Pos> = Vec::new();
+        g.cities.with_ids_for_owner(pid, |cids| {
+            for cid in cids {
+                let city = &g.cities[cid];
+                if !in_bound(city.pos) {
+                    continue;
+                }
+                let city_strength = g.city_strength(city.id);
+                let mut projected = 0.0_f64;
+                if let Some(attack) = melee_attack {
+                    projected = projected.max(expected_damage(attack, city_strength));
+                }
+                if let Some(attack) = ranged_city_attack {
+                    projected = projected.max(expected_damage(attack, city_strength) * wall_share);
+                }
+                if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE
+                    && !threatened_positions.contains(&city.pos)
+                {
+                    threatened_positions.push(city.pos);
+                }
+            }
+        });
+
+        g.units.with_owner_ids(pid, |uids| {
+            for &uid in uids {
+                let Some(defender) = g.units.get(&uid) else {
+                    continue;
+                };
+                if !in_bound(defender.pos) || threatened_positions.contains(&defender.pos) {
+                    continue;
+                }
+                let defender_spec = &g.rules.units[defender.kind];
+                if defender_spec.class != "military" {
+                    // A melee ship whose domain-valid envelope reaches an embarked
+                    // civilian can take it outright; that is serious at any HP.
+                    if is_melee {
+                        threatened_positions.push(defender.pos);
+                    }
+                    continue;
+                }
+                let mut projected = 0.0_f64;
+                if has_ranged {
+                    if let Some((attack, defence)) =
+                        g.ranged_strike_strengths(raider.id, defender.id, defender.pos)
+                    {
+                        projected = projected.max(expected_damage(attack, defence));
+                    }
+                }
+                if let Some(attack) = melee_attack {
+                    let defence = effective_strength(g.unit_strength(defender, true), defender.hp);
+                    projected = projected.max(expected_damage(attack, defence));
+                }
+                if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
+                    threatened_positions.push(defender.pos);
+                }
+            }
+        });
+
+        if threatened_positions.is_empty() {
+            return false;
+        }
         let reach = g.attack_reach(raider.id);
         if reach.is_empty() {
             return false;
         }
-        let reaches = |position: Pos| reach.binary_search(&position).is_ok();
-
-        for city in g.cities.values().filter(|city| city.owner == pid) {
-            if !reaches(city.pos) {
-                continue;
-            }
-            let mut projected = 0.0_f64;
-            if spec.is_melee_capable() {
-                let attack = effective_strength(g.unit_strength(raider, false), raider.hp);
-                projected = projected.max(expected_damage(attack, g.city_strength(city.id)));
-            }
-            if spec.has_ranged_attack() {
-                let attack = effective_strength(g.unit_ranged_attack_strength(raider), raider.hp);
-                let wall_share = if spec.siege { 1.0 } else { 0.5 };
-                projected =
-                    projected.max(expected_damage(attack, g.city_strength(city.id)) * wall_share);
-            }
-            if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
-                return true;
-            }
-        }
-
-        for defender in g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && reaches(unit.pos))
-        {
-            let defender_spec = &g.rules.units[defender.kind];
-            if defender_spec.class != "military" {
-                // A melee ship whose domain-valid envelope reaches an embarked
-                // civilian can take it outright; that is serious at any HP.
-                if spec.is_melee_capable() {
-                    return true;
-                }
-                continue;
-            }
-            let mut projected = 0.0_f64;
-            if spec.has_ranged_attack() {
-                if let Some((attack, defence)) =
-                    g.ranged_strike_strengths(raider.id, defender.id, defender.pos)
-                {
-                    projected = projected.max(expected_damage(attack, defence));
-                }
-            }
-            if spec.is_melee_capable() {
-                let attack = effective_strength(g.unit_strength(raider, false), raider.hp);
-                let defence = effective_strength(g.unit_strength(defender, true), defender.hp);
-                projected = projected.max(expected_damage(attack, defence));
-            }
-            if projected + f64::EPSILON >= SERIOUS_NAVAL_DAMAGE {
-                return true;
-            }
-        }
-        false
+        threatened_positions
+            .iter()
+            .any(|position| reach.binary_search(position).is_ok())
     }
 
     pub(super) fn barbarian_raider_counts_as_threat(
@@ -664,18 +720,24 @@ impl BasicAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return 0;
         };
-        if g.barb_pid.is_none() {
+        let Some(barb_pid) = g.barb_pid else {
             return 0;
-        }
-        let raiders = g
-            .units
-            .values()
-            .filter(|unit| Self::is_barbarian_raider(g, unit))
-            .filter(|unit| g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS)
-            .filter(|unit| {
-                !naval_threat_triage || Self::naval_raider_can_deal_serious_damage(g, pid, unit)
-            })
-            .count();
+        };
+        let mut raiders = 0usize;
+        g.units.with_owner_ids(barb_pid, |uids| {
+            for &uid in uids {
+                let Some(unit) = g.units.get(&uid) else {
+                    continue;
+                };
+                if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                    && Self::is_barbarian_raider(g, unit)
+                    && (!naval_threat_triage
+                        || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
+                {
+                    raiders += 1;
+                }
+            }
+        });
         let camps = g
             .barb_camps
             .keys()
@@ -715,9 +777,9 @@ impl BasicAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return false;
         };
-        if g.barb_pid.is_none() {
+        let Some(barb_pid) = g.barb_pid else {
             return false;
-        }
+        };
         let camp_in_reach = g
             .barb_camps
             .keys()
@@ -725,12 +787,21 @@ impl BasicAi {
         if camp_in_reach {
             return true;
         }
-        g.units.values().any(|unit| {
-            Self::is_barbarian_raider(g, unit)
-                && g.wdist(unit.pos, city.pos) <= HOME_THREAT_RADIUS
-                && (!naval_threat_triage
-                    || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
-        })
+        let mut alarmed = false;
+        g.units.with_owner_ids(barb_pid, |uids| {
+            for &uid in uids {
+                let unit = &g.units[&uid];
+                if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                    && Self::is_barbarian_raider(g, unit)
+                    && (!naval_threat_triage
+                        || Self::naval_raider_can_deal_serious_damage(g, pid, unit))
+                {
+                    alarmed = true;
+                    break;
+                }
+            }
+        });
+        alarmed
     }
 
     #[cfg(test)]
@@ -865,10 +936,6 @@ impl BasicAi {
             if my_cities.iter().map(|c| g.wdist(*camp, *c)).min().unwrap() > camp_radius {
                 continue;
             }
-            // `enemy_of_my_enemy`: the neighbour's camp is not our errand.
-            if self.camp_is_a_neighbours_problem(g, pid, *camp) {
-                continue;
-            }
             let d = g.wdist(upos, *camp);
             if d > BARBARIAN_RESPONSE_RECALL_RANGE {
                 continue;
@@ -885,52 +952,6 @@ impl BasicAi {
         let (_, _, camp) = best?;
         self.camp_bounty_claims.insert(camp, (turn, uid));
         Some(camp)
-    }
-
-    /// `enemy_of_my_enemy`: whether this camp is a neighbour's problem more
-    /// than ours, so that every deliberate clear leaves it standing. A
-    /// camp's Scout reports the nearest major settlement it sees and the
-    /// camp raises its party against that report, so the camp whose nearest
-    /// major city is a rival's raids the rival: the test is that a living
-    /// major we are not allied with has a city strictly nearer the camp than
-    /// any of ours, and that the camp is outside our own worked ring
-    /// (`ENEMY_OF_MY_ENEMY_HOME_RING`), inside which its raiders pillage us
-    /// whoever they were raised against. Always false with the gene off and
-    /// for minors and barbarians. See `advanced/enemy_of_my_enemy.rs`.
-    pub(crate) fn camp_is_a_neighbours_problem(&self, g: &Game, pid: usize, camp: Pos) -> bool {
-        if !self.enemy_of_my_enemy || self.minor || self.barb {
-            return false;
-        }
-        Self::camp_is_a_neighbours_problem_inner(g, pid, camp)
-    }
-
-    /// The geometry of `camp_is_a_neighbours_problem`, without the flag.
-    pub(crate) fn camp_is_a_neighbours_problem_inner(g: &Game, pid: usize, camp: Pos) -> bool {
-        let Some(ours) = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| g.wdist(city.pos, camp))
-            .min()
-        else {
-            return false;
-        };
-        if ours <= crate::ai::advanced::enemy_of_my_enemy::ENEMY_OF_MY_ENEMY_HOME_RING {
-            return false;
-        }
-        g.cities
-            .values()
-            .filter(|city| city.owner != pid)
-            .filter(|city| {
-                let owner = &g.players[city.owner];
-                owner.alive
-                    && !owner.is_minor
-                    && !owner.is_barbarian
-                    && !g.are_allied(pid, city.owner)
-            })
-            .map(|city| g.wdist(city.pos, camp))
-            .min()
-            .is_some_and(|theirs| theirs < ours)
     }
 
     /// Enter a visible, undefended barbarian camp that is one legal step
@@ -973,19 +994,9 @@ impl BasicAi {
             .filter(|position| g.unit_ids_at(*position).is_empty())
             .filter(|position| g.can_move(uid, *position))
             .collect();
-        // `enemy_of_my_enemy`: a camp that raids the neighbour is left to it.
-        let camp = clearable
-            .iter()
-            .copied()
-            .filter(|position| !self.camp_is_a_neighbours_problem(g, pid, *position))
-            .min();
-        if camp.is_none() && !clearable.is_empty() {
-            *g.players[pid]
-                .counters
-                .entry("eoe:camps_left".to_string())
-                .or_insert(0) += 1;
-            return false;
-        }
-        camp.is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())
+        clearable
+            .into_iter()
+            .min()
+            .is_some_and(|to| g.apply(pid, &Action::Move { unit: uid, to }).is_ok())
     }
 }

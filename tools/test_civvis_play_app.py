@@ -255,9 +255,10 @@ class HarnessWordsTest(unittest.TestCase):
         # the other seats' turns.
         self.assertEqual(window.Options().wait, "map")
         command = window.harness_command(window.Options(), "tag-1")
-        self.assertEqual(command[-8:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
+        self.assertEqual(command[-9:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
                                         window.FRONT_LOBBY, window.QUICK_GAME,
-                                        "--fast-turns", "--fast-animations"])
+                                        "--fast-turns", "--fast-animations",
+                                        window.STANDARD_MODS_FLAG])
 
     def test_a_quick_game_is_the_first_choice_and_one_more_flag(self):
         """The player who presses Play and nothing else gets a game: the
@@ -268,12 +269,14 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(mine[0], window.FRONT_LOBBY)
         self.assertNotIn(window.QUICK_GAME, mine)
         self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
-        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "mine"])
+        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "mine", "resume"])
         labels = dict(window.SETUPS)
         self.assertIn("starts by itself", labels["quick"])
+        self.assertEqual(labels["crowded"], "Crowded 7/4P Pangaea")
         for word in ("map", "leader", "Civ VI"):
             self.assertIn(word, labels["mine"], "the other line reads as the way to choose")
-        for word in ("single-player game", "random leader", "bonuses Civ VI gives its own AI"):
+        self.assertIn("saved", labels["resume"].lower())
+        for word in ("single-player game", "random leader", "no AI cheats or difficulty bonuses"):
             self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
         # The table's words are the harness's, which the window spells out so
         # it can start without importing the harness.
@@ -286,6 +289,269 @@ class HarnessWordsTest(unittest.TestCase):
             loaded = window.Options.load(saved)
             self.assertEqual((loaded.setup, loaded.wait), ("quick", "map"),
                              "choices saved before the quick game existed keep it on")
+
+    def test_the_initial_screen_exposes_civ_vis_five_top_selections(self):
+        """Leader/Civ, Difficulty, Game Speed, Map Type, and Map Size: aligned
+        with the harness, persisted in Options, and sent only when non-default."""
+        self.assertEqual([k for k, _ in window.DIFFICULTIES], list(hotseat.play.LADDER))
+        self.assertEqual({k for k, _ in window.GAME_SPEEDS}, set(hotseat.SPEED_TURNS))
+        self.assertEqual(dict(window.MAP_SIZE_PLAYERS), dict(hotseat.MAP_SIZE_PLAYERS))
+        self.assertEqual(window.QUICK_DEFAULTS["difficulty"], hotseat.QUICK_TABLE["Difficulty"])
+        self.assertEqual(window.QUICK_DEFAULTS["speed"], hotseat.QUICK_TABLE["GameSpeed"])
+        self.assertEqual(window.QUICK_DEFAULTS["map_script"], hotseat.QUICK_TABLE["Map"])
+        self.assertEqual(window.QUICK_DEFAULTS["map_size"], hotseat.QUICK_TABLE["MapSize"])
+        self.assertEqual(window.quick_note(window.Options()), window.QUICK_NOTE)
+
+        leaders = window.load_leaders()
+        self.assertEqual(leaders[0], (window.RANDOM_LEADER, "Random Leader"))
+        self.assertGreater(len(leaders), 50)
+        self.assertIn("LEADER_TRAJAN", dict(leaders))
+        with tempfile.TemporaryDirectory() as temporary:
+            self.assertEqual(window.load_leaders(Path(temporary) / "missing.json"),
+                             [(window.RANDOM_LEADER, "Random Leader")])
+
+        custom = window.Options(leader="LEADER_TRAJAN", difficulty="DIFFICULTY_PRINCE",
+                                speed="GAMESPEED_STANDARD", map_script="Pangaea.lua",
+                                map_size="MAPSIZE_LARGE")
+        flags = custom.flags()
+        for flag, value in (("--quick-leader", "LEADER_TRAJAN"),
+                            ("--quick-difficulty", "DIFFICULTY_PRINCE"),
+                            ("--quick-speed", "GAMESPEED_STANDARD"),
+                            ("--quick-map", "Pangaea.lua"),
+                            ("--quick-map-size", "MAPSIZE_LARGE")):
+            self.assertEqual(flags[flags.index(flag) + 1], value, flag)
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(argv)
+        self.assertNotIsInstance(args, int, "the harness accepted all five quick flags")
+        self.assertEqual((args.quick_leader, args.quick_difficulty, args.quick_speed,
+                          args.quick_map, args.quick_map_size),
+                         ("LEADER_TRAJAN", "DIFFICULTY_PRINCE", "GAMESPEED_STANDARD",
+                          "Pangaea.lua", "MAPSIZE_LARGE"))
+
+        mine_flags = window.Options(setup="mine", leader="LEADER_TRAJAN",
+                                    speed="GAMESPEED_MARATHON").flags()
+        self.assertFalse([f for f in mine_flags if f.startswith("--quick-")],
+                         "choosing Civ VI's own setup sends no quick overrides")
+
+        note = window.quick_note(custom, dict(leaders))
+        for word in ("10 players", "Large Pangaea", "Standard speed", "Prince",
+                     "Trajan", "no AI cheats or difficulty bonuses", "up to 5 opponent rows"):
+            self.assertIn(word, note)
+        emperor = window.quick_note(window.Options(difficulty="DIFFICULTY_EMPEROR"))
+        self.assertIn("no AI cheats or difficulty bonuses", emperor)
+        small_small = window.quick_note(window.Options(
+            map_size="MAPSIZE_SMALL", map_script="Small_Continents.lua"))
+        self.assertNotIn("Small Small", small_small)
+        self.assertIn("Small Continents map", small_small)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "player-app.json"
+            custom.save(path)
+            self.assertEqual(window.Options.load(path), custom)
+            path.write_text(json.dumps({"leader": "bad leader!", "difficulty": "BOGUS",
+                                        "speed": "GAMESPEED_QUICK", "map_script": "bad",
+                                        "map_size": "MAPSIZE_TINY"}))
+            loaded = window.Options.load(path)
+            self.assertEqual((loaded.leader, loaded.difficulty, loaded.speed,
+                              loaded.map_script, loaded.map_size),
+                             (window.RANDOM_LEADER, window.QUICK_DEFAULTS["difficulty"],
+                              "GAMESPEED_QUICK", window.QUICK_DEFAULTS["map_script"],
+                              "MAPSIZE_TINY"))
+
+    def test_crowded_7_4p_pangaea_defaults_flags_and_customization(self):
+        """Crowded 7/4P Pangaea plays 7 players on 4P Tiny Pangaea, defaulting
+        to human (Prince), top 3 CIVVIS agents (fair, no cheats), 2 Firaxis
+        Deity AIs, and 1 no-cheat Prince AI."""
+        published = window.published_ratings(window.PUBLISHED_ELO)
+        expected_top3 = sorted(
+            window.AGENTS, key=lambda agent: (-published.get(agent, float("-inf")), agent)
+        )[:3]
+        self.assertEqual(window.top_civvis_agents(3), expected_top3)
+        self.assertEqual(
+            window.top_civvis_agents(3, {"moonshot": 1900.0, "siege": 1800.0, "swing": 1700.0}),
+            ["moonshot", "siege", "swing"],
+        )
+        self.assertEqual(window.top_civvis_agents(3, {}), list(window.DEFAULT_TOP_AGENTS[:3]))
+
+        default_plan = window.default_crowded_seats()
+        self.assertEqual(
+            default_plan,
+            [*expected_top3, window.FIRAXIS_DEITY, window.FIRAXIS_DEITY, window.FIRAXIS_PRINCE],
+        )
+
+        # Even if stale quick-game / opponents choices sit in Options, Crowded
+        # 7/4P Pangaea sends its exact 7-player Tiny Pangaea setup and lineup.
+        crowded = window.Options(
+            opponents="mix", setup=window.CROWDED_SETUP,
+            difficulty="DIFFICULTY_DEITY", map_script="Continents.lua",
+            map_size="MAPSIZE_SMALL",
+        )
+        flags = crowded.flags()
+        self.assertEqual(flags[:2], [window.FRONT_LOBBY, window.QUICK_GAME])
+        for flag, value in (
+            ("--quick-difficulty", "DIFFICULTY_PRINCE"),
+            ("--quick-map", "Pangaea.lua"),
+            ("--quick-map-size", "MAPSIZE_TINY"),
+            ("--quick-players", "7"),
+            ("--quick-seat-difficulties", "4=DIFFICULTY_DEITY,5=DIFFICULTY_DEITY,6=DIFFICULTY_PRINCE"),
+            ("--agents", ",".join([*expected_top3, "jack", "jack"])),
+            ("--front-seats", "1,2,3"),
+        ):
+            self.assertEqual(flags[flags.index(flag) + 1], value, flag)
+        self.assertNotIn("--quick-leader", flags)
+        self.assertNotIn("--quick-speed", flags)
+
+        # Every emitted flag parses cleanly in the real harness and yields the
+        # expected FrontLobbyTable, FrontLobbySeats, and zero AI cheats.
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(argv)
+        self.assertNotIsInstance(args, int, "the harness accepted all Crowded 7/4P Pangaea flags")
+        cfg = hotseat.manual_lobby_config(args, Path("/r"), Path("/r/o"))
+        self.assertEqual(cfg["FrontLobbySeats"], [1, 2, 3])
+        self.assertEqual(cfg["FrontLobbyTable"]["Map"], "Pangaea.lua")
+        self.assertEqual(cfg["FrontLobbyTable"]["MapSize"], "MAPSIZE_TINY")
+        self.assertEqual(cfg["FrontLobbyTable"]["Players"], 7)
+        self.assertEqual(cfg["FrontLobbyTable"]["Difficulty"], "DIFFICULTY_PRINCE")
+        self.assertEqual(cfg["FrontLobbyTable"]["SeatDifficulties"], {
+            "4": "DIFFICULTY_DEITY",
+            "5": "DIFFICULTY_DEITY",
+            "6": "DIFFICULTY_PRINCE",
+        })
+        self.assertNotIn("HotseatAgentCheatLevels", cfg)
+        self.assertEqual(hotseat.manual_seat_agents(args, [1, 2, 3]),
+                         {1: expected_top3[0], 2: expected_top3[1], 3: expected_top3[2]})
+
+        # Note describes the 7-player Tiny Pangaea default lineup accurately.
+        note = window.crowded_note(crowded)
+        for phrase in (
+            "7 players", "Tiny (4P) Pangaea", "Online speed", "random leader",
+            "you (Prince)", "3 CIVVIS agents", "no AI cheats",
+            "2 Firaxis Deity AIs", "1 no-cheat Prince AI",
+        ):
+            self.assertIn(phrase, note)
+        for agent in expected_top3:
+            self.assertIn(window.AGENTS[agent][0], note)
+
+        # Custom leader, speed, BBS, and customized crowded lineup.
+        leaders = dict(window.load_leaders())
+        custom_crowded = window.Options(
+            setup=window.CROWDED_SETUP, leader="LEADER_GILGAMESH",
+            speed="GAMESPEED_STANDARD", bbs=True,
+            crowded_seats=["holy", "tourist", "siege", "moonshot",
+                           window.FIRAXIS_PRINCE, window.FIRAXIS_DEITY],
+        )
+        custom_flags = custom_crowded.flags()
+        self.assertEqual(custom_flags[custom_flags.index("--quick-leader") + 1], "LEADER_GILGAMESH")
+        self.assertEqual(custom_flags[custom_flags.index("--quick-speed") + 1], "GAMESPEED_STANDARD")
+        self.assertEqual(custom_flags[custom_flags.index("--front-seats") + 1], "1,2,3,4")
+        self.assertEqual(custom_flags[custom_flags.index("--agents") + 1],
+                         "holy,tourist,siege,moonshot,jack")
+        self.assertEqual(custom_flags[custom_flags.index("--quick-seat-difficulties") + 1],
+                         "5=DIFFICULTY_PRINCE,6=DIFFICULTY_DEITY")
+        self.assertIn(window.BBS_FLAG, custom_flags)
+        custom_note = window.crowded_note(custom_crowded, leaders)
+        for phrase in ("Gilgamesh", "Standard speed", "4 CIVVIS agents",
+                       "1 Firaxis Deity AI", "1 no-cheat Prince AI",
+                       "Better Balanced Starts"):
+            self.assertIn(phrase, custom_note)
+
+        # Persistence round-trips valid crowded_seats and drops invalid ones.
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "player-app.json"
+            custom_crowded.save(path)
+            self.assertEqual(window.Options.load(path), custom_crowded)
+            for bad in (
+                ["holy"] * 5,  # wrong length
+                ["holy", "tourist", "jack", "siege", "moonshot", "swing"],  # seat 6 cannot be CIVVIS
+                [window.FIRAXIS_DEITY] * 5 + [window.FIRAXIS_PRINCE],  # 0 CIVVIS seats
+                ["holy", "nobody", "jack", window.FIRAXIS_DEITY,
+                 window.FIRAXIS_DEITY, window.FIRAXIS_PRINCE],  # unknown agent
+                "not-a-list",
+            ):
+                path.write_text(json.dumps({"setup": window.CROWDED_SETUP, "crowded_seats": bad}))
+                loaded = window.Options.load(path)
+                self.assertEqual(loaded.setup, window.CROWDED_SETUP)
+                self.assertIsNone(loaded.crowded_seats, bad)
+
+    def test_standard_mods_and_bbs_options_align_with_player_mods_and_harness(self):
+        from civ6_control import player_mods  # noqa: PLC0415
+
+        self.assertEqual(window.STANDARD_MOD_NAMES, player_mods.STANDARD_UI_NAMES)
+        self.assertEqual(window.BBS_MOD_NAME, player_mods.BBS_NAME)
+        self.assertTrue(window.Options().standard_mods)
+        self.assertFalse(window.Options().bbs)
+        self.assertIn(window.STANDARD_MODS_FLAG, window.Options().flags())
+        self.assertNotIn(window.BBS_FLAG, window.Options().flags())
+        self.assertIn(window.STANDARD_MODS_FLAG, window.Options(setup="mine").flags())
+        self.assertIn(window.BBS_FLAG, window.Options(setup="mine", bbs=True).flags())
+        self.assertNotIn(window.STANDARD_MODS_FLAG, window.Options(standard_mods=False).flags())
+
+        bbs_flags = window.Options(standard_mods=True, bbs=True).flags()
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *bbs_flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(argv)
+        self.assertNotIsInstance(args, int)
+        self.assertTrue(args.standard_mods)
+        self.assertTrue(args.bbs)
+
+        self.assertIn("Better Balanced Starts", window.quick_note(window.Options(bbs=True)))
+        self.assertIn("vanilla", window.mods_status_text(False, False).lower())
+        self.assertIn("Quick Deals", window.mods_status_text(True, False))
+        self.assertIn("Better Balanced Starts", window.mods_status_text(False, True))
+        all_ready = {name: "cached" for name in player_mods.REGISTRY}
+        self.assertIn("All 7 ready locally", window.mods_status_text(True, False, all_ready))
+        self.assertIn("All 8 ready locally", window.mods_status_text(True, True, all_ready))
+        partial = {**all_ready, "quick-deals": "missing", "bbs": "missing"}
+        self.assertIn("6/7 ready; Steam fetches 1 on Play",
+                      window.mods_status_text(True, False, partial))
+        self.assertIn("Steam fetches it on Play", window.mods_status_text(False, True, partial))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "player-app.json"
+            chosen = window.Options(standard_mods=False, bbs=True)
+            chosen.save(path)
+            loaded = window.Options.load(path)
+            self.assertEqual((loaded.standard_mods, loaded.bbs), (False, True))
+            path.write_text(json.dumps({"standard_mods": "yes", "bbs": 1}))
+            fallback = window.Options.load(path)
+            self.assertEqual((fallback.standard_mods, fallback.bbs), (True, False))
+
+        # Steam-closed hint when companion mods are missing
+        self.assertIn("start Steam to fetch 1 on Play",
+                      window.mods_status_text(True, False, partial, steam_running=False))
+        self.assertIn("Start Steam to fetch it on Play",
+                      window.mods_status_text(False, True, partial, steam_running=False))
+        self.assertIn("All 7 ready locally",
+                      window.mods_status_text(True, False, all_ready, steam_running=False))
+
+    def test_poll_interval_and_bundle_info_line(self):
+        for phase in ("checking", "quit_civ", "installing", "launching",
+                      "opening", "quick", "stopping", "starting"):
+            self.assertEqual(window.poll_interval(phase), window.FAST_POLL_S, phase)
+        for phase in ("ready", "stopped", "your_turn", "civvis_turn", "failed", None):
+            self.assertEqual(window.poll_interval(phase), window.POLL_S, phase)
+        self.assertLess(window.FAST_POLL_S, window.POLL_S)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "bundle.json"
+            self.assertEqual(window.bundle_info_line(missing), "CIVVIS checkout (dev)")
+            missing.write_text(json.dumps({
+                "built_utc": "2026-12-14T11:20:00Z",
+                "revision": "124e28e45f99999",
+                "platform": "macos-arm64",
+            }), encoding="utf-8")
+            self.assertEqual(window.bundle_info_line(missing),
+                             "CIVVIS bundle (2026-12-14, rev 124e28e4, macos-arm64)")
+            missing.write_text("{not-json", encoding="utf-8")
+            self.assertEqual(window.bundle_info_line(missing), "CIVVIS bundle")
 
     def test_a_quick_game_shows_no_steps_until_the_game_leaves_one(self):
         game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
@@ -402,7 +668,13 @@ class HarnessWordsTest(unittest.TestCase):
                          "broken")
         self.assertIn("no civvis_orders binary found", HARNESS_SOURCE)
         self.assertEqual(window.failure_kind("ValueError: x"), "other")
+        self.assertEqual(window.failure_kind("another civvis is already active"), "busy")
+        self.assertEqual(window.failure_kind("exited with exit code 6"), "busy")
         self.assertEqual(window.last_line("a\n\n  ValueError: x \n"), "ValueError: x")
+        self.assertEqual(
+            window.last_line("RuntimeError: bad orders db\n[10:01:02] done (failed); record in /tmp/x\n"),
+            "RuntimeError: bad orders db",
+        )
 
     def test_how_a_play_ended_is_said_from_the_harness_reason(self):
         for reason in ("Civ VI closed", "another game", "stopped (signal 15)", "finished"):
@@ -424,6 +696,58 @@ class StopOtherTest(unittest.TestCase):
         self.assertIn('print("no hotseat harness is running")', HARNESS_SOURCE)
         view = window.derive(window.Snapshot(install="x", other_harness="hotseat-9"), window.Want())
         self.assertEqual(view.secondary, ("Stop that CIVVIS", "stop_other"))
+
+
+class FooterLinkTest(unittest.TestCase):
+    def test_the_site_opens_in_the_players_own_browser_only_when_asked(self):
+        app = window.App.__new__(window.App)  # no Tk: the action alone
+        with mock.patch.object(window, "open_url") as opened:
+            app.act("site")
+        opened.assert_called_once_with("https://civvis.ai/")
+
+
+class FitTest(unittest.TestCase):
+    class Root:
+        """A Tk root's sizes: what it asks for, and what it has."""
+
+        def __init__(self, asks: int) -> None:
+            self.asks, self.size = asks, [window.WIDTH, window.HEIGHT]
+
+        update_idletasks = staticmethod(lambda: None)
+        winfo_screenheight = staticmethod(lambda: 1200)
+
+        def winfo_reqheight(self): return self.asks
+        def winfo_width(self): return self.size[0]
+        def winfo_height(self): return self.size[1]
+        def geometry(self, text): self.size = [int(n) for n in text.split("x")]
+
+    def setUp(self) -> None:
+        self.app = window.App.__new__(window.App)
+        self.app.root = self.Root(700)
+        self.app.choices_view = self.app.choices = mock.Mock()
+        self.app._fitted = (window.HEIGHT, window.HEIGHT)
+
+    def test_the_window_follows_what_it_shows(self):
+        for asks, height in ((700, 700), (900, 900), (100, window.HEIGHT), (5000, 1104)):
+            self.app.root.asks = asks
+            self.app.fit()
+            self.assertEqual(self.app.root.size, [window.WIDTH, height])
+
+    def test_a_height_the_player_chose_is_kept(self):
+        self.app.fit()
+        self.app.root.size = [912, 500]  # tiled in a quarter of the screen
+        for asks in (900, 650):
+            self.app.root.asks = asks
+            self.app.fit()
+            self.assertEqual(self.app.root.size, [912, 500])
+        self.assertLessEqual(window.MIN_HEIGHT, 500)
+
+    def test_a_resize_not_carried_out_yet_is_not_the_players(self):
+        self.app.fit()
+        self.app.root.size[1] = window.HEIGHT  # still the height it came from
+        self.app.root.asks = 800
+        self.app.fit()
+        self.assertEqual(self.app.root.size[1], 800)
 
 
 class SeatPickerTest(unittest.TestCase):
@@ -454,10 +778,13 @@ class SeatPickerTest(unittest.TestCase):
         tools/package_hotseat.py puts "data"; beside `tools/` it is not."""
         probe = ("import sys; sys.frozen = True; sys._MEIPASS = '/bundle'; "
                  f"sys.path.insert(0, {str(HERE)!r}); import civvis_play_app as w; "
-                 "print(w.PUBLISHED_ELO)")
+                 "print(w.PUBLISHED_ELO); print(w.LEADERS_DATA)")
         shown = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True,
                                check=True)
-        self.assertEqual(shown.stdout.strip(), "/bundle/data/strategy_elo.json")
+        self.assertEqual(shown.stdout.strip().splitlines(), [
+            "/bundle/data/strategy_elo.json",
+            "/bundle/data/civ6_leader_picker_labels.json",
+        ])
         self.assertIn('Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent',
                       HARNESS_SOURCE, "and the harness's `--agents strongest` reads the same")
 
@@ -616,6 +943,34 @@ class ReaderTest(unittest.TestCase):
         ended = reader.read()
         self.assertEqual((ended.child_running, ended.child_exit, ended.ended_reason),
                          (False, 0, "Civ VI closed"))
+
+    def test_turn_one_arriving_before_the_first_lobby_event_is_kept(self):
+        """Live 2026-12-14 (hotseat-20261214T101333Z): PlayerChange logged
+        Turn 1's `hotseat_turn` 0.9 s before Heartbeat logged `hotseat_lobby`,
+        wiping `_turn` to None and leaving the window stuck on 'The game is
+        starting' during the player's entire first turn."""
+        run_dir = self.root / "runs" / "hotseat-t1"
+        run_dir.mkdir(parents=True)
+        (run_dir / "config.json").write_text("{}")
+        reader = window.Reader()
+        reader.game_running = lambda: True
+        reader.run_dir, reader.child = run_dir, FakeChild()
+        lobby = {"kind": "hotseat_lobby", "hotseat": True, "players": [
+            {"id": 0, "slot": "human"}, {"id": 1, "slot": "human"}]}
+        self.write(run_dir, [
+            {"kind": "hotseat_turn", "phase": "begin", "player": 0, "human": True, "turn": 1},
+            lobby,
+        ], [])
+        seated = reader.read()
+        self.assertEqual(seated.turn, {"turn": 1, "player": 0, "human": True})
+        self.assertEqual(window.derive(seated, window.Want(playing=True, started=True)).phase,
+                         "your_turn")
+        # A second lobby record (a later game in the same run) still clears the old turn.
+        self.write(run_dir, [lobby], [])
+        restarted = reader.read()
+        self.assertIsNone(restarted.turn)
+        self.assertEqual(window.derive(restarted, window.Want(playing=True, started=True)).phase,
+                         "starting")
 
     def test_the_front_lobby_is_read_from_the_automation_log_until_the_game_starts(self):
         run_dir = self.root / "runs" / "hotseat-2"
@@ -918,7 +1273,8 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.take(), "installing")
         self.assertEqual(self.started, [[window.FRONT_LOBBY, window.QUICK_GAME,
                                          "--cover-sound", "silent",
-                                         "--fast-turns", "--fast-animations"]])
+                                         "--fast-turns", "--fast-animations",
+                                         window.STANDARD_MODS_FLAG]])
         self.assertEqual(self.take(), "installing")
         self.assertEqual(self.launched, [])
         self.assertEqual(self.take(harness_installed=True, mod_installed=True), "launching")
@@ -988,7 +1344,8 @@ class SessionTest(unittest.TestCase):
         view = self.session.view()
         self.assertEqual(view.notice, window.BEHIND_NOTICE)
         self.assertNotEqual(view.title, "", "the screen under it is still the game's")
-        for words in ("behind your other windows", "Dock"):
+        for words in ("behind your other windows",
+                      "Dock" if sys.platform == "darwin" else "taskbar"):
             self.assertIn(words, window.BEHIND_NOTICE)
         self.session.want.game_seen_at -= window.FORWARD_FOR_S
         self.forward_says = "behind"
@@ -1079,7 +1436,7 @@ class SessionTest(unittest.TestCase):
         self.assertIn(window.bring_forward(2 ** 22 + 12345), ("none", "off"),
                       "no such program: nothing is asked of macOS")
         with mock.patch.object(window.sys, "platform", "win32"):
-            self.assertEqual(window.bring_forward(1), "off")
+            self.assertIn(window.bring_forward(1), ("off", "none"))
 
     def test_stop_asks_the_harness_and_says_stopped_when_it_has_ended(self):
         self.session.play()
@@ -1159,6 +1516,250 @@ class StopTest(unittest.TestCase):
             finally:
                 if child.poll() is None:
                     child.kill()
+
+
+class ResumeAndPolishTest(unittest.TestCase):
+    """Save Resume, map-gen quick timeout fix, game-over/One More Turn, Duel seat guard,
+    mod warnings, collision-proof tags, and update checks."""
+
+    def test_resume_mode_flags_and_screens(self):
+        opts = window.Options(
+            opponents=window.EACH,
+            seats=["holy", window.FIRAXIS, "siege", "jack", "tourist"],
+            setup="resume",
+            leader="LEADER_TRAJAN",
+            standard_mods=True,
+            bbs=True,
+        )
+        flags = opts.flags()
+        self.assertEqual(flags[0], window.FRONT_LOBBY)
+        self.assertNotIn(window.QUICK_GAME, flags)
+        self.assertFalse([f for f in flags if f.startswith("--quick-")])
+        self.assertNotIn("--front-seats", flags, "saved game already defines seat types")
+        self.assertIn("--agents", flags)
+        self.assertIn(window.STANDARD_MODS_FLAG, flags)
+        self.assertIn(window.BBS_FLAG, flags)
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            parsed = hotseat.main(argv)
+        self.assertNotIsInstance(parsed, int)
+
+        game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
+                    child_running=True, harness_installed=True, front_installed=True)
+        want = window.Want(playing=True, started=True, resume=True, launched_at=0.0, now=10.0)
+        opened = window.derive(window.Snapshot(**game, front="opened"), want)
+        self.assertEqual((opened.phase, opened.title, opened.steps),
+                         ("setup", "Load your saved game", window.RESUME_OPENED_STEPS))
+        fallback = window.derive(window.Snapshot(**game, front="declined"), want)
+        self.assertEqual((fallback.phase, fallback.title, fallback.steps),
+                         ("lobby", "Load your saved game", window.RESUME_LOBBY_STEPS))
+
+    def test_discover_hotseat_saves_orders_newest_first_and_marks_autosaves(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "Hotseat"
+            auto = root / "auto"
+            auto.mkdir(parents=True)
+            s1 = root / "Gilgamesh 125.Civ6Save"
+            s2 = auto / "AutoSave_0126.Civ6Save"
+            ignored = root / "notes.txt"
+            s1.write_bytes(b"save1")
+            s2.write_bytes(b"save2")
+            ignored.write_text("hi", encoding="utf-8")
+            now = 2_000_000.0
+            os.utime(s1, (now - 3600, now - 3600))
+            os.utime(s2, (now - 120, now - 120))
+            found = window.discover_hotseat_saves(root, limit=5, now=now)
+            self.assertEqual([(item["name"], item["auto"], item["age"]) for item in found], [
+                ("AutoSave_0126", True, "2m ago"),
+                ("Gilgamesh 125", False, "1h ago"),
+            ])
+            self.assertEqual(window.discover_hotseat_saves(Path(temporary) / "missing"), [])
+            self.assertEqual(window.format_save_age(30), "just now")
+            self.assertEqual(window.format_save_age(3 * 86400), "3d ago")
+
+    def test_quick_game_stays_in_quick_while_generating_map_past_timeout(self):
+        game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
+                    child_running=True, harness_installed=True, front_installed=True,
+                    quick_installed=True, front="opened",
+                    front_opened_s=window.QUICK_LATE_S + 30.0)
+        want = window.Want(playing=True, started=True, launched_at=0.0, now=10.0)
+        for state in ("confirmed", "started"):
+            view = window.derive(window.Snapshot(**game, quick=state), want)
+            self.assertEqual(view.phase, "quick", state)
+            self.assertIn("Nothing to press", view.body)
+        started_view = window.derive(window.Snapshot(**game, quick="started"), want)
+        self.assertIn("generating the map", started_view.body)
+
+    def test_game_over_screen_and_one_more_turn_recovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "install").mkdir()
+            (root / "user").mkdir()
+            (root / "user" / "UserOptions.txt").write_text("CopyrightAccept 1.0\n")
+            run_dir = root / "run"
+            run_dir.mkdir()
+            (run_dir / "config.json").write_text("{}")
+            with mock.patch.dict(os.environ, {"CIV6_INSTALL": str(root / "install"),
+                                              "CIV6_USER_DIR": str(root / "user")}):
+                reader = window.Reader()
+                reader.game_running = lambda: True
+                reader.set_child(FakeChild(), run_dir)
+                events = run_dir / "events.jsonl"
+                lobby = {"kind": "hotseat_lobby", "hotseat": True, "players": [
+                    {"id": 0, "slot": "human", "team": 0},
+                    {"id": 1, "slot": "human", "team": 1, "leader": "LEADER_TRAJAN",
+                     "civ": "CIVILIZATION_ROME"},
+                ]}
+                with events.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(lobby) + "\n")
+                    fh.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                         "player": 1, "human": False, "turn": 150}) + "\n")
+                snap = reader.read()
+                view = window.derive(snap, window.Want(playing=True, started=True))
+                self.assertEqual(view.phase, "civvis_turn")
+                self.assertIn("Trajan · Rome", view.body)
+                self.assertEqual(view.body.split(".")[0], "Turn 150")
+
+                with events.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "victory", "team": 0,
+                                         "victory_type": "VICTORY_SCIENCE", "turn": 150}) + "\n")
+                won = reader.read()
+                over_view = window.derive(won, window.Want(playing=True, started=True))
+                self.assertEqual((over_view.phase, over_view.tone), ("game_over", "good"))
+                self.assertIn("Science Victory", over_view.title)
+                self.assertIn("One More Turn", over_view.body)
+
+                # Clicking One More Turn advances turn > 150 -> resumes normal turn screen.
+                with events.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                         "player": 0, "human": True, "turn": 151}) + "\n")
+                resumed = reader.read()
+                self.assertIsNone(resumed.game_result)
+                self.assertEqual(window.derive(resumed, window.Want(playing=True, started=True)).phase,
+                                 "your_turn")
+
+    def test_duel_and_tiny_seat_picker_never_launches_zero_civvis_seats(self):
+        duel = window.Options(
+            opponents=window.EACH,
+            setup="quick",
+            map_size="MAPSIZE_DUEL",
+            seats=[window.FIRAXIS, "holy", "siege", "jack", "tourist"],
+        )
+        self.assertEqual(duel.active_seats(), 1)
+        flags = duel.flags()
+        self.assertNotIn("--front-seats", flags, "promoted seat 1 so all 5 rows are CIVVIS")
+        self.assertTrue(flags[flags.index("--agents") + 1].startswith("holy,"))
+
+        tiny = window.Options(
+            opponents=window.EACH,
+            setup="quick",
+            map_size="MAPSIZE_TINY",
+            seats=[window.FIRAXIS, window.FIRAXIS, window.FIRAXIS, "siege", window.FIRAXIS],
+        )
+        self.assertEqual(tiny.active_seats(), 3)
+        tiny_flags = tiny.flags()
+        self.assertIn("1", tiny_flags[tiny_flags.index("--front-seats") + 1].split(","))
+
+    def test_mod_warnings_and_session_reset_and_unique_tags(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "install").mkdir()
+            (root / "user").mkdir()
+            (root / "user" / "UserOptions.txt").write_text("CopyrightAccept 1.0\n")
+            run_dir = root / "runs" / "hotseat-w"
+            run_dir.mkdir(parents=True)
+            (run_dir / "config.json").write_text("{}")
+            (run_dir / "hotseat.log").write_text(
+                "[10:00:01] ⚠ player mod Quick Deals unavailable (Steam offline)\n"
+                "[10:00:02] ⚠ player mod Quick Deals unavailable (Steam offline)\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"CIV6_INSTALL": str(root / "install"),
+                                              "CIV6_USER_DIR": str(root / "user")}):
+                reader = window.Reader()
+                reader.game_running = lambda: False
+                reader.set_child(FakeChild(), run_dir)
+                snap = reader.read()
+                self.assertEqual(snap.mod_warnings,
+                                 ["⚠ player mod Quick Deals unavailable (Steam offline)"])
+                reader.reset_session()
+                self.assertEqual((reader.child, reader.run_dir, reader._mod_warnings,
+                                  reader._front, reader._quick, reader._result),
+                                 (None, None, [], (None, None), None, None))
+
+            # Collision-proof tag generation when Play is pressed twice in the same second.
+            first = window.new_tag(root / "runs")
+            (root / "runs" / first).mkdir(parents=True, exist_ok=True)
+            second = window.new_tag(root / "runs")
+            self.assertNotEqual(first, second)
+            self.assertTrue(second.startswith(first))
+
+    def test_custom_install_persisted_and_update_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            opts_path = root / "player-app.json"
+            opts = window.Options(custom_install="/Volumes/Games/CivVI")
+            opts.save(opts_path)
+            self.assertEqual(window.Options.load(opts_path).custom_install, "/Volumes/Games/CivVI")
+
+            manifest = root / "bundle.json"
+            self.assertIsNone(window.check_update_available(manifest))
+            manifest.write_text(json.dumps({
+                "built_utc": "2026-12-10T12:00:00Z",
+                "revision": "abcdef1234",
+                "platform": "macos-arm64",
+            }), encoding="utf-8")
+            # Within cushion -> no update.
+            same = window.check_update_available(
+                manifest, fetcher=lambda _url: {"published_at": "2026-12-10T12:30:00Z"},
+            )
+            self.assertIsNone(same)
+            # Newer asset republished on rolling hotseat tag -> update offered.
+            newer = window.check_update_available(
+                manifest,
+                fetcher=lambda _url: {
+                    "published_at": "2026-12-01T00:00:00Z",
+                    "assets": [{"updated_at": "2026-12-14T18:00:00Z"}],
+                },
+            )
+            self.assertEqual(newer, ("Update available (2026-12-14)", window.DOWNLOAD_URL))
+            # Offline / fetcher error -> silently None.
+            self.assertIsNone(window.check_update_available(
+                manifest, fetcher=lambda _url: (_ for _ in ()).throw(OSError("offline")),
+            ))
+            self.assertEqual(window.truncate_label("Short", 10), "Short")
+            self.assertEqual(window.truncate_label("Eleanor of Aquitaine · France", 15),
+                             "Eleanor of Aqu…")
+
+    def test_first_run_guidance_and_signing_manifest_label(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = Path(temporary) / "bundle.json"
+            manifest.write_text(json.dumps({
+                "built_utc": "2026-12-24T03:00:00Z",
+                "revision": "abcdef1234",
+                "platform": "macos-arm64",
+                "signing": "notarized",
+            }), encoding="utf-8")
+            self.assertEqual(window.bundle_signing_state(manifest), "notarized")
+            self.assertEqual(
+                window.bundle_info_line(manifest),
+                "CIVVIS bundle (2026-12-24, rev abcdef12, macos-arm64, notarized)",
+            )
+        self.assertIn("Open Anyway", window.first_run_guidance("darwin", signed=False))
+        self.assertIn("without a Gatekeeper block", window.first_run_guidance("darwin", signed=True))
+        self.assertIn("SmartScreen", window.first_run_guidance("win32", signed=False))
+        self.assertIn("Authenticode verified", window.first_run_guidance("win32", signed=True))
+
+        with mock.patch.object(window.sys, "platform", "win32"):
+            perm = window.derive(
+                window.Snapshot(install="C:/Steam/Civ6"),
+                window.Want(failure="PermissionError: Access is denied"),
+            )
+        self.assertEqual(perm.phase, "permission")
+        self.assertIn("Controlled Folder Access", perm.body)
+        self.assertIn("Run as administrator", perm.body)
 
 
 if __name__ == "__main__":

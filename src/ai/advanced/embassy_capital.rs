@@ -40,8 +40,8 @@ use crate::shared_sort::SharedSort;
 /// Turns between two asks of the same rival: the bridge refuses a repeat
 /// inside its `PeaceRetryTurns` (5) window anyway.
 pub const EMBASSY_CAPITAL_ASK_TURNS: u32 = 5;
-/// What the stock cadence holds back above the war treasury floor for an
-/// Embassy; the bridge reads the host's own cost before it asks.
+/// What the stock cadence holds back for an Embassy; the bridge reads the
+/// host's own cost before it asks.
 const EMBASSY_CAPITAL_GOLD: f64 = 25.0;
 /// Spend on a previously unlocated rival before it launches only when the
 /// research lead is substantial, using the same units as Science denial.
@@ -83,23 +83,14 @@ impl AdvancedAi {
             && g.spies
                 .values()
                 .any(|spy| spy.owner == pid && spy.captured_by.is_none())
-            && !g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
-                    && g.is_at_war(pid, rival.id)
-            });
+            && !g.at_war_with_a_major(pid);
         survey.then_some(())?;
         g.players
             .iter()
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
             })
@@ -140,15 +131,14 @@ impl AdvancedAi {
         target: Option<usize>,
     ) -> Vec<usize> {
         let science = self.embassy_capital_reads_the_racers(g);
-        let religion = self.religion_seat_reveals_the_capitals_active(g, pid);
         let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
         let early_science = self.science_embassy_window(g, pid);
         let urgent = |rival| {
             early_science
                 .is_some_and(|lead| Self::science_embassy_uncharted_racer(g, pid, rival, lead))
         };
-        if !(self.embassy_finds_the_capital || self.embassy_finds_the_capital_2 || religion)
-            || !(domination || science || religion || early_science.is_some())
+        if !(self.embassy_finds_the_capital || self.embassy_finds_the_capital_2)
+            || !(domination || science || early_science.is_some())
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("diplomatic_service"))
@@ -161,17 +151,14 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !g.is_at_war(pid, rival.id)
             })
             .map(|rival| rival.id)
             .filter(|rival| !Self::original_capital_known(g, pid, *rival))
-            .filter(|rival| !religion || !BasicAi::contact_fleet_city_known(g, pid, *rival))
-            .filter(|rival| domination || science || religion || urgent(*rival))
+            .filter(|rival| domination || science || urgent(*rival))
             .filter(|rival| {
                 !g.diplomatic_mission_to(pid, *rival)
                     .is_some_and(|mission| mission.kind == "embassy")
@@ -222,7 +209,7 @@ impl AdvancedAi {
     }
 
     /// `embassy-finds-the-capital`: send this turn's Embassy, if any rival
-    /// qualifies and the treasury clears the war floor. Returns whether one
+    /// qualifies and the treasury clears its Gold. Returns whether one
     /// was sent, so the stock cadence opens no second session this turn.
     pub(super) fn embassy_finds_the_capital_step(
         &mut self,
@@ -237,11 +224,10 @@ impl AdvancedAi {
         else {
             return false;
         };
-        let floor = self.war_treasury_floor(g, pid);
-        if g.players[pid].gold < floor + EMBASSY_CAPITAL_GOLD {
+        if g.players[pid].gold < EMBASSY_CAPITAL_GOLD {
             crate::think!(self.journal(), Diplomacy, Detail,
                 "Embassy to {} waits on the treasury", g.players[rival].civ;
-                "embassy-finds-the-capital: {:.0} Gold against a floor of {floor:.0} plus {EMBASSY_CAPITAL_GOLD:.0}",
+                "embassy-finds-the-capital: {:.0} Gold against {EMBASSY_CAPITAL_GOLD:.0}",
                 g.players[pid].gold);
             return false;
         }
@@ -269,10 +255,6 @@ impl AdvancedAi {
                 "Sending a Resident Embassy to {}", g.players[rival].civ;
                 "embassy-finds-the-capital-2: our Spies can reach only a city we have seen and we have never seen their capital; an Embassy reveals it; they know {} technologies and read {standing} toward us",
                 g.players[rival].techs.len());
-        } else if self.religion_seat_reveals_the_capitals_active(g, pid) {
-            crate::think!(self.journal(), Diplomacy, Decision,
-                "Sending a Resident Embassy to {}", g.players[rival].civ;
-                "religion-seat-reveals-the-capitals: our spreaders need a city to head for and we know none of theirs; an Embassy reveals the capital; they read {standing} toward us");
         } else {
             crate::think!(self.journal(), Diplomacy, Decision,
                 "Sending a Resident Embassy to {}", g.players[rival].civ;
