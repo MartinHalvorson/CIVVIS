@@ -29,7 +29,14 @@ def rust_sources(root: Path) -> list[Path]:
     return found
 
 
-def read_by_rust(root: Path) -> dict[str, list[str]]:
+def tracked_files(root: Path) -> frozenset[str]:
+    """Every file git tracks, on disk or not. A sparse checkout leaves
+    `docs/eval` out, and there the disk alone says Rust stopped reading it."""
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=False)
+    return frozenset(name for name in listed.stdout.decode("utf-8", "replace").split("\0") if name)
+
+
+def read_by_rust(root: Path, tracked: frozenset[str] = frozenset()) -> dict[str, list[str]]:
     """The files the fast lane would pass for their folder that a Rust source
     names, each with the sources that name it.
 
@@ -37,7 +44,8 @@ def read_by_rust(root: Path) -> dict[str, list[str]]:
     directory the source is in, which is how `include_str!` and
     `include_bytes!` name one, or from the root (with or without a leading
     `/`), which is how a test that opens a file names it. A path put
-    together piece by piece (`root.join("tools").join(name)`) is not seen."""
+    together piece by piece (`root.join("tools").join(name)`) is not seen.
+    A file counts when it is on disk or in `tracked`."""
     found: dict[str, list[str]] = {}
     for source in rust_sources(root):
         here = source.parent.relative_to(root).as_posix()
@@ -48,7 +56,8 @@ def read_by_rust(root: Path) -> dict[str, list[str]]:
                 continue
             for spelled in {text.lstrip("/"), os.path.normpath(os.path.join(here, text)).replace(os.sep, "/")}:
                 try:
-                    there = ci_scope.fast_by_its_folder(spelled) and (root / spelled).is_file()
+                    there = ci_scope.fast_by_its_folder(spelled) and (
+                        spelled in tracked or (root / spelled).is_file())
                 except (OSError, ValueError):
                     there = False
                 if there and name not in found.setdefault(spelled, []):
@@ -90,7 +99,7 @@ class CiScopeTests(unittest.TestCase):
     def test_the_list_of_what_rust_reads_is_what_rust_reads(self):
         """`READ_BY_RUST` against the tree: every Rust source, read for the
         fast-lane files it names."""
-        found = read_by_rust(REPO)
+        found = read_by_rust(REPO, tracked_files(REPO))
         new = sorted(set(found) - ci_scope.READ_BY_RUST)
         gone = sorted(ci_scope.READ_BY_RUST - set(found))
         said = []
@@ -130,6 +139,10 @@ class CiScopeTests(unittest.TestCase):
             # A comment that quotes a path whole is taken for a string, which errs toward the Rust suite.
             (root / "src/comment.rs").write_text('// see "docs/unread.md"\n', encoding="utf-8")
             self.assertEqual(read_by_rust(root)["docs/unread.md"], ["src/comment.rs"])
+            # A file a sparse checkout left out is still read.
+            (root / "docs/a.md").unlink()
+            self.assertNotIn("docs/a.md", read_by_rust(root))
+            self.assertEqual(read_by_rust(root, frozenset({"docs/a.md"}))["docs/a.md"], ["src/lib.rs"])
 
     def test_runtime_and_workflow_inputs_keep_the_full_rust_suite(self):
         for path in (
