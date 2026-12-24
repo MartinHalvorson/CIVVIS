@@ -40,12 +40,7 @@ impl Request {
         loop {
             let mut header = String::new();
             if reader.read_line(&mut header).is_err()
-                || matches!(
-                    header.as_str(),
-                    "
-" | "
-" | ""
-                )
+                || matches!(header.as_str(), "\r\n" | "\n" | "")
             {
                 break;
             }
