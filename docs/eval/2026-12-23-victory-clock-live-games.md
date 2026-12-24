@@ -1459,7 +1459,21 @@ games, and with no conquest clock at all the table reads the same: the
 soonest clock 13.53 turns out with it and 13.53 without (95% of what taking
 it away takes off: -0.01 to +0.04), the winner's own 12.77 either way.
 
-**A build against its record.** PENDING
+**A build against its record.** A build of this change played 75 games.
+In 54 duels only conquest can win, as dealt and with the setups of the
+player's own the fit now speaks for (a start one to six eras later, a turn
+limit one to six tenths short, a map one size larger, the Mercy Rule, and
+two, three and four of them at once), every conquest clock it shows is the
+record's fitted one on the build's own readings, to 0.005 of a turn: 554 of
+them, and 3,138 readings of a seat the forecaster read no conquest for left
+without one. In the 21 games the fit of conquests does not speak for (duels
+with a map two to four sizes larger, with a start seven or eight eras later,
+with a later start beside a map two sizes larger, and with another road
+open; games at three majors and at six) the road shows the forecaster's
+clock or none, and every other road what it showed before. No clock wrong in
+the 75. The 433 recorded games of Civilization VI that replay show what they
+showed before the change: 38,107 fitted clocks and 3,171 of the
+forecaster's, none wrong.
 
 ### The stock table's age
 
