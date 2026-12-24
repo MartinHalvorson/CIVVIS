@@ -19,9 +19,12 @@ use super::*;
 
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
-        self.player_gov_spec(pid)
+        let mut effects = self
+            .player_gov_spec(pid)
             .map(|s| s.effects)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.add_government_legacies(pid, &mut effects);
+        effects
     }
 
     pub fn has_policy(&self, pid: usize, name: &str) -> bool {
@@ -65,7 +68,7 @@ impl Game {
     }
 
     #[inline]
-    fn note_policy_card_read(&self, card: Name) {
+    pub(super) fn note_policy_card_read(&self, card: Name) {
         if self.query_memo.policy_reads_on.get() {
             let mut seen = self.query_memo.policy_reads.borrow_mut();
             if !seen.cards.contains(&card) {

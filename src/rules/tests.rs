@@ -506,9 +506,17 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
     // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
     // fortify whoever stands on them.
+    // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
+    // names, and Finest Hour loses the air Production Gathering Storm deletes;
+    // the rule is in `game/government_legacies.rs`.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:4685091d0a4767d6"
+        "fnv1a64:28e4453371eb5adc"
     );
 }
 
@@ -1481,9 +1489,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and one legacy card.
+    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 130);
+    assert_eq!(rules.policies.len(), 138);
     assert_eq!(
         rules
             .policies
@@ -1491,7 +1499,17 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             .filter(|(_, spec)| spec.civic.is_none() && !spec.dark_age)
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>(),
-        ["gov_classical_republic"]
+        [
+            "gov_autocracy",
+            "gov_classical_republic",
+            "gov_communism",
+            "gov_democracy",
+            "gov_fascism",
+            "gov_merchant_republic",
+            "gov_monarchy",
+            "gov_oligarchy",
+            "gov_theocracy",
+        ]
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
@@ -1645,8 +1663,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             "{id} has invalid slot {}",
             spec.slot
         );
+        // A card a government leaves behind acts through `legacy_effects`.
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.legacy_effects.is_some(),
             "policy {id} has no runtime effect"
         );
         for replaced in &spec.replaces {
