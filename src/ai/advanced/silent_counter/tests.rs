@@ -112,9 +112,12 @@ fn an_urgent_racer_with_no_road_is_journalled_and_decides_nothing() {
         "{}",
         first[0]
     );
+    // The journal notes a thing once a turn, so it is told of each one here.
+    ai.base.journal.begin_turn(g.turn + 1, 0);
     ai.journal_silent_counter(&g, 0);
     assert_eq!(lines(&ai).len(), 1, "not repeated inside the note window");
     g.turn += g.standard_duration(super::SILENT_COUNTER_NOTE_TURNS);
+    ai.base.journal.begin_turn(g.turn, 0);
     ai.journal_silent_counter(&g, 0);
     assert_eq!(lines(&ai).len(), 2, "repeated after the window");
     assert_eq!(
@@ -128,6 +131,7 @@ fn an_urgent_racer_with_no_road_is_journalled_and_decides_nothing() {
     g.at_war.insert((0, 1));
     g.at_war.insert((1, 0));
     g.turn += g.standard_duration(super::SILENT_COUNTER_NOTE_TURNS);
+    ai.base.journal.begin_turn(g.turn, 0);
     ai.journal_silent_counter(&g, 0);
     assert_eq!(lines(&ai).len(), 2, "an executable counter is not silent");
 }
