@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import checkout_reports  # noqa: E402
@@ -93,10 +92,11 @@ class Checkout(unittest.TestCase):
 
     def test_the_evidence_rule_never_passes_over_a_report_that_is_not_here(self):
         checkout_reports.bring(self.root, [batch(30), batch(28)])
-        with mock.patch.object(checkout_reports, "ROOT", self.root):
-            read = [report["day"] for report, _ in zip(
-                evidence_floor.published_reports(self.root / checkout_reports.FOLDER, {}), range(4))]
-        self.assertEqual(read, [30, 29, 28, 27])
+        absent = checkout_reports.left_out(self.root)
+        reports = evidence_floor.published_reports(
+            self.root / checkout_reports.FOLDER, {}, absent=[self.root / path for path in absent],
+            bring=lambda: checkout_reports.bring(self.root, absent))
+        self.assertEqual([report["day"] for report, _ in zip(reports, range(4))], [30, 29, 28, 27])
 
     def test_a_folder_that_is_not_a_checkout_left_nothing_out(self):
         with tempfile.TemporaryDirectory() as bare:
