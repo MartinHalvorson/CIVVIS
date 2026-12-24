@@ -9787,11 +9787,11 @@ pub struct Player {
     /// seat that has simply spent everything (`From<GameSer> for Game`).
     #[serde(default = "favor_absent_from_save")]
     pub diplomatic_favor: f64,
-    /// Accumulated War Weariness points. Every
-    /// `WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS` (400) of them costs one
-    /// Amenity in *every* city this civilization owns.
+    /// War Weariness points this civilization holds against each enemy
+    /// civilization (`game/war_weariness.rs`). A save from before they were
+    /// kept apart loads with none.
     #[serde(default)]
-    pub war_weariness: f64,
+    pub war_weariness_by_enemy: CowMap<usize, f64>,
     /// Ages already lived through. `THRESHOLD_SHIFT_PER_PAST_DARK_AGE` is -5
     /// and `_PER_PAST_GOLDEN_AGE` is +5, so a civilization that has struggled
     /// finds the next Normal Age easier to reach and one that has prospered
@@ -9995,7 +9995,7 @@ impl Player {
             diplomatic_incidents: CowMap::new(),
             broken_promises_until: CowMap::new(),
             diplomatic_favor: 0.0,
-            war_weariness: 0.0,
+            war_weariness_by_enemy: CowMap::new(),
             past_dark_ages: 0,
             past_golden_ages: 0,
             dvp: 0,

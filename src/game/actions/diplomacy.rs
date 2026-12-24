@@ -1540,8 +1540,11 @@ impl Game {
         let holds_until = self.turn + self.standard_duration(PEACE_TREATY_TURNS);
         // WAR_WEARINESS_DECAY_PEACE_DECLARED: signing forgives a large block
         // of weariness outright, for both sides of the treaty.
-        for side in first_side.iter().chain(second_side.iter()) {
-            self.relieve_war_weariness(*side);
+        for &one in &first_side {
+            for &other in &second_side {
+                self.relieve_war_weariness(one, other);
+                self.relieve_war_weariness(other, one);
+            }
         }
         terms.push("Current borders recognized".to_string());
         terms.push(format!("Peace treaty through Turn {holds_until}"));
