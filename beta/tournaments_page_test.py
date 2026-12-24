@@ -342,6 +342,43 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tested["benchmark"]["levels"][0]["games"], 6)
         self.assertEqual(len(asked), 1)
 
+    def test_the_games_against_our_own_mod_are_a_series_found_by_the_mod(self):
+        # Operator 2026-12-24: "Add them as a series". They carry plain tags,
+        # which no definition owns, beside games against other mods that do too.
+        spec = {"name": "Bench", "conditions": "c", "start": "civvis-t7-", "end": "civvis-t8-", "indefinite": True, "match": MATCH}
+        tested = {"name": "Ours", "description": "Ours", "conditions": "c", "since": "2026-11-21", "mods": ["fix", "fix-trial"], "indefinite": True}
+        rows = [run(f"civvis-20261121T10{i:02d}00Z", "win" if i < 4 else "rival_victory", "CIVILIZATION_ROME" if i < 5 else "CIVILIZATION_MALI", i) for i in range(7)]
+        rows.append(run("civvis-20261121T100000Z-cont1", "win", "CIVILIZATION_ROME", 9))
+        before = run("civvis-20261119T100000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-19T10:30:00Z")
+        said = {row["tag"]: ["fix-trial"] for row in rows}
+        said[rows[0]["tag"]] = ["fix"]                       # the published build, then the trial: one game
+        said[rows[6]["tag"]] = ["rhai-5"]                    # a plain tag too, and another's mod
+        said[before["tag"]] = ["fix"]                        # before the series began
+        modding = lambda tags: {tag: said[tag] for tag in tags if tag in said}
+        read = lambda rows, tested: tournaments_page.record(rows, [spec], ["Rome", "Mali"], modding=modding, tested=tested)
+        record = read([before, *rows], tested)
+        ours = record["mod_test"]
+        self.assertEqual((ours["id"], ours["description"], ours["games"], ours["wins"], ours["losses"]), (None, "Ours", 6, 4, 2))
+        self.assertEqual((ours["size"], ours["end"], ours["resting"]), (None, None, False))
+        # Its civs are picked, so one that played most of the games is told.
+        self.assertEqual(ours["note"], "Rome played 5 of the 6 games, so this is not an even draw of civs")
+        # It is no tournament and has no number, and counts in no total.
+        self.assertEqual((record["running"], record["finished"], record["totals"]["games"]), ([], [], 0))
+        # Left for something else, it is paused.
+        later = [run(f"civvis-t12-20261121T12{i:02d}00Z", "win", "CIVILIZATION_ROME", 0, utc=f"2026-11-21T12:{i:02d}:30Z") for i in range(tournaments_page.RESTING_GAMES)]
+        self.assertTrue(read(rows + later, tested)["mod_test"]["resting"])
+        # Without a definition, or a game of it, there is none.
+        self.assertIsNone(read(rows, None)["mod_test"])
+        self.assertIsNone(read(rows, {**tested, "mods": ["nobody"]})["mod_test"])
+
+    def test_the_definition_of_our_own_mod_s_games_names_its_builds(self):
+        import ai_mods
+
+        defined = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(defined["mod_test"]["mods"]), sorted(ai_mods.OWN_BUILDS))
+        # Beside the tournaments, so nothing that walks them counts it.
+        self.assertFalse([spec for spec in defined["tournaments"] if spec.get("mods")])
+
     def test_a_kind_of_game_is_compared_with_itself_over_time(self):
         # The chart set the benchmark's 17% at Lv 8 over kinds played weeks
         # later. That 17% was two kinds in one, 33% with the Diplomatic
@@ -1867,6 +1904,26 @@ class Drawn(unittest.TestCase):
         self.assertEqual([slide["state"] for slide in drawn["slides"]][-2:], ["Paused since 2026-12-16"] * 2)
         self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished 2026-12-16 12:33; "
                          "2 games outside the tournaments since, through 2026-12-22 17:55.")
+
+    def test_our_mod_s_games_lead_the_page_until_the_agents_leave_them(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        for resting in (False, True):
+            record = copy.deepcopy(self.many)
+            record["mod_test"] = {**copy.deepcopy(record["running"][-1]), "id": None, "description": "Our mod", "name": "Our mod", "resting": resting, "last": "2026-12-24 03:17"}
+            page = self.stage / f"mod-{resting}.html"
+            page.write_text(elo_page.fill(tournaments_page.fill(PAGE, record), elo_record()), encoding="utf-8")
+            for width in (1500, 390):
+                self.rows(width, page.as_uri())
+                drawn = self.dev.evaluate("""(() => { const box = document.getElementById('tour-mod'), top = (id) => document.getElementById(id).getBoundingClientRect().top;
+                  return {title: box.querySelector('.tour-title').textContent, sub: box.querySelector('[data-sub]').textContent, first: top('tour-mod') < Math.min(top('tour-elo'), top('tour-scheduled')),
+                    last: top('tour-mod') > top('tour-tournaments'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth}; })()""")
+                said = "Paused; the last game finished 2026-12-24 03:17" if resting else "The newest games the agents have played; the last finished 2026-12-24 03:17"
+                self.assertEqual(drawn, {"title": "Our mod", "sub": said + ". They count in no tournament, rating or benchmark on this page.",
+                                         "first": not resting, "last": resting, "over": 0}, (resting, width))
+        # A record without one draws none.
+        self.rows(1500)
+        self.assertTrue(self.dev.evaluate("document.getElementById('tour-mod').hidden"))
 
     def test_settings_open_under_the_results_and_the_row_makes_room(self):
         many = copy.deepcopy(self.many)
