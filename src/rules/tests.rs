@@ -449,9 +449,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // game ships for them.
     // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
     // `game/city/great_mountains.rs`.
+    // 2026-12-23: Nubia's, Korea's, the Khmer's and the Maya's notes say what
+    // their land now pays; the rules are in `game/city/leader_land.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dd8eda30881da15c"
+        "fnv1a64:fd8334246fa4d2cb"
     );
 }
 
