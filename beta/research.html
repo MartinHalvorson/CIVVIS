@@ -1411,25 +1411,27 @@
       const sig = [onlyVictory || "", charts.clientWidth].join("|");
       if (charts.dataset.sig === sig) return;
       charts.dataset.sig = sig;
-      const at = (iso) => Date.parse(iso + "T00:00:00Z") / 864e5;
+      // A day, or a moment of one: "2026-12-24", "2026-12-24 09:05".
+      const at = (iso) => Date.parse(iso.length > 10 ? iso.replace(" ", "T") + "Z" : iso + "T00:00:00Z") / 864e5;
       const all = ruleSets.flatMap(([, held]) => held), first = Math.min(...all.map(([d]) => at(d))), last = Math.max(...all.map(([d]) => at(d)));
       const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
       document.getElementById("res-rules-count").textContent = fmt(plus(all.map(([, ...won]) => plus(won)))) + " games · " + days({ from: iso(first), to: iso(last) }) + " · a column is a day";
-      // How most of a set's games ended on its last day.
+      // How most of a set's games ended in the newest batch, or on its last
+      // day where that batch does not say: a day can hold batches from before
+      // a change and after it.
       const lead = (won) => VICTORIES.map((v, i) => ({ v, share: won[i] / plus(won) })).sort((a, b) => b.share - a.share)[0];
       const said = ruleSets.map(([off, held]) => {
-        const [then, ...before] = held[0], [now, ...won] = held[held.length - 1], top = lead(won), i = VICTORIES.indexOf(top.v);
+        const [then, ...before] = held[0], [now, ...day] = held[held.length - 1], won = (data.self_play_newest || {})[off] || day, top = lead(won), i = VICTORIES.indexOf(top.v);
         const was = before[i] / plus(before);
-        return { off, top, now, then, was, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
+        return { off, top, now, then, was, won, moved: now !== then && Math.abs(top.share - was) >= 0.1 };
       });
       const { top, then, was, moved } = said[0];
       // The day self-play's games began to end by Diplomacy, and how the same
       // deals end without what changed that day (Civ AI Interpretability).
       // Since 2026-12-24 the votes stay put again: a second line closes the
       // days they moved.
-      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) <= last;
+      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) < last + 1;
       const why = votes && (votes.until ? within(votes.until) : top.v === "diplomatic" && within(votes.since)) ? votes : null;
-      const between = why && why.until ? ruleSets[0][1].filter(([d]) => d >= why.since && d < why.until).map(([, ...won]) => won) : [];
       // The day a seat with no victory to play for turned from Science to
       // Culture where Diplomacy is off, marked in each chart whose Culture has
       // gained a tenth of the games since.
@@ -1438,8 +1440,9 @@
         .filter(([, was, now]) => now && now[0] / now[1] - was[0] / was[1] >= 0.1) : [];
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
-        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(at(why.until) - 1) }) + "," : " Until " + day(why.until) + ", the dashed line,")
-          + " every seat moved its World Congress votes to the winning side, and " + pct(plus(between.map((won) => won[VICTORIES.indexOf("diplomatic")])) / plus(between.map(plus))) + " ended in a Diplomatic victory."
+        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(Math.ceil(at(why.until)) - 1) }) + "," : " Until " + day(why.until.slice(0, 10)) + ", the dashed line,")
+          + " every seat moved its World Congress votes to the winning side, and " + pct(why.between[0] / why.between[1]) + " ended in a Diplomatic victory"
+            + (top.v === "diplomatic" ? "." : "; " + pct(said[0].won[VICTORIES.indexOf("diplomatic")] / plus(said[0].won)) + " do now.")
           : why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
         free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
           + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")

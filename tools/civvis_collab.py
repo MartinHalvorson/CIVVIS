@@ -1872,6 +1872,26 @@ def failed_on_the_wire(result: "subprocess.CompletedProcess[str]") -> bool:
     return bool(result.returncode) and bool(WIRE_FAILURE.search(result.stderr or ""))
 
 
+def require_sign_in(root: Path) -> None:
+    """Stop unless `gh` is signed in to GitHub.
+
+    `gh auth status` asks GitHub's REST side, and calls every refusal "the
+    token in keyring is invalid", the hour's 5,000 REST requests being used up
+    too. On 2026-12-24 a `ship` ended on that with a good token, a finished
+    pull request and 4,291 of the hour's GraphQL requests left, the ones it
+    waits and merges with. `rate_limit` costs no request: it answers a good
+    token however many are left, and refuses a bad one.
+    """
+    status = run(("gh", "auth", "status"), cwd=root, check=False)
+    if not status.returncode:
+        return
+    if run(("gh", "api", "rate_limit"), cwd=root, check=False).returncode:
+        detail = (status.stderr or status.stdout or "").strip()
+        raise CommandError(f"gh auth status failed ({status.returncode}): {detail}")
+    print("GitHub refused `gh auth status`, but the sign-in is good: this hour's REST "
+          "requests are probably used up. Going on.", flush=True)
+
+
 def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
     """What one **read** from GitHub answers, parsed.
 
@@ -3514,12 +3534,14 @@ def merge_author_email() -> str:
     on every commit `main` gained (6,800 of them). The account's own noreply
     address, `<number>+<login>@users.noreply.github.com`, credits the same
     account and says nothing else. "" when GitHub cannot be asked who is
-    signed in; the merge then goes ahead as it always did.
+    signed in; the merge then goes ahead as it always did. Asked through
+    GraphQL, as the merge is, which has an hourly limit of its own.
     """
     global _MERGE_AUTHOR_EMAIL
     if _MERGE_AUTHOR_EMAIL is None:
         asked = subprocess.run(
-            ("gh", "api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'),
+            ("gh", "api", "graphql", "-f", "query={viewer{databaseId login}}", "--jq",
+             '.data.viewer | "\\(.databaseId)+\\(.login)@users.noreply.github.com"'),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
         )
         answer = asked.stdout.strip() if asked.returncode == 0 else ""
@@ -3559,7 +3581,7 @@ def squash_merge_with_author(number: int, local_head: str,
     if not email:
         return None
     node = subprocess.run(
-        ("gh", "api", f"repos/{REPOSITORY}/pulls/{number}", "--jq", ".node_id"),
+        ("gh", "pr", "view", str(number), "--repo", REPOSITORY, "--json", "id", "--jq", ".id"),
         text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
     )
     if node.returncode or not node.stdout.strip():
@@ -3638,28 +3660,12 @@ def merge_pr_or_observe_auto_merge(
     raise CommandError("GitHub refused the green squash merge: " + message)
 
 
-def require_login(root: Path) -> None:
-    """Stop unless `gh` holds a login on this computer, without asking GitHub.
-
-    `gh auth status` was the question, and it answers a different one: it asks
-    GitHub for its front page, and says "The token in keyring is invalid" of
-    whatever comes back but a welcome. On 2026-12-24 at 13:12Z the account's
-    hourly requests for such pages were used up while a repository's own were
-    not (4,761 of 5,000 left), and `ship` stopped with that sentence, and the
-    advice to sign in again, over a login with nothing wrong with it. A login
-    GitHub no longer takes is said by the first request that needs it.
-    """
-    held = run(("gh", "auth", "token"), cwd=root, check=False)
-    if held.returncode or not (held.stdout or "").strip():
-        raise CommandError("`gh` holds no login for GitHub on this computer: run `gh auth login`")
-
-
 def ship_task(args: argparse.Namespace) -> int:
     """Push a finished task, wait for green CI, squash-merge, and verify live."""
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to ship a task")
-    require_login(root)
+    require_sign_in(root)
     branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     if not BRANCH_RE.fullmatch(branch):
         raise CommandError("ship must run from this task's conforming agent branch")
@@ -4555,7 +4561,7 @@ def start_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to publish the draft claim")
-    require_login(root)
+    require_sign_in(root)
 
     configured_machine = git(root, "config", "--get", "civvis.machine", check=False)
     machine = args.machine or configured_machine
