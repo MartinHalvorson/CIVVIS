@@ -64,12 +64,12 @@ local function lowland(plot)
     local band = TerrainManager.GetCoastalLowlandType(plot)
     if band and band >= 0 and TerrainManager.IsProtected(plot) == false then return band end
 end
-local function districtOrder(player, city, row, yield)
+local function districtOrder(player, city, row, yield, fits)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
     local best, highest, most
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
-        if plot then
+        if plot and (not fits or fits(plot)) then
             local worth = read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, GameInfo.Yields[yield].Index)
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
             if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
@@ -280,11 +280,15 @@ end
 
 -- Leave room for Settlers until the fourth city or the equivalent of turn
 -- 45 on Online speed. Count turns since this game's start, as the report does.
+local function speedCost()
+    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    return speed and speed.CostMultiplier or 100
+end
+
 local function pastOpening(player)
     if player:GetCities():GetCount() >= 4 then return true end
     local turn = Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1
-    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
-    return turn * 50 >= 45 * (speed and speed.CostMultiplier or 100)
+    return turn * 50 >= 45 * speedCost()
 end
 
 -- One city launches, and it makes about a fifth of its rival's Production. Great
@@ -354,6 +358,116 @@ local function firstTemple(player, taken, atWar)
     end
 end
 
+-- First place in one of the World Congress competitions is worth Diplomatic points.
+-- A leader short of a few can win the game with one that nobody else enters. From
+-- eight points before that, work that can wait gives way to the project that scores,
+-- in up to half of the cities.
+local contests = {"PROJECT_SEND_AID", "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"}
+-- How many points the strongest rival it has met is short of a diplomatic win, and
+-- whether that rival is ahead of this one.
+local function votesLeft(player, diplo)
+    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, false end
+    local function points(who) return read(read(who, "GetStats"), "GetDiplomaticVictoryPoints", 0) end
+    local goal, most = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20, 0
+    for _, other in ipairs(PlayerManager.GetAliveMajors()) do
+        if other:GetTeam() ~= player:GetTeam() and diplo:HasMet(other:GetID()) then most = math.max(most, points(other)) end
+    end
+    return goal - most, most > points(player)
+end
+
+-- Open coast next to a tile: with a Harbor there, the Statue of Liberty has a place.
+local function besideCoast(plot)
+    local coast = GameInfo.Terrains.TERRAIN_COAST
+    for direction = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
+        local side = Map.GetAdjacentPlot(plot:GetX(), plot:GetY(), direction)
+        if side and coast and side:GetTerrainType() == coast.Index and side:GetOwner() == plot:GetOwner()
+            and side:GetDistrictType() < 0 and side:GetFeatureType() < 0 and side:GetResourceType() < 0 then return true end
+    end
+    return false
+end
+
+-- The Statue of Liberty is worth four of the twenty points, and there is only one.
+-- In nine recorded games the player worked on it in six and no rival ever did. Many
+-- rivals had the civic for it in time, few had the Harbor it stands beside. So one
+-- city builds first the Harbor, then the Statue: the city that is done with it first.
+local function claimStatue(player, taken, atWar)
+    local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
+    local civic = statue and GameInfo.Civics[statue.PrereqCivic]
+    if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
+    for _, other in ipairs(PlayerManager.GetAliveMajors()) do
+        for _, city in other:GetCities():Members() do
+            if city:GetBuildings():HasBuilding(statue.Index) then return end
+        end
+    end
+    -- 30 turns on Online speed, where everything costs half.
+    local limit = 30 * speedCost() / 50
+    local best, order, least = nil, nil, limit
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        local under = current and GameInfo.Districts[current]
+        if current == statue.Hash or under and districtBase[under.Index] == "DISTRICT_HARBOR" then return end
+        if not taken[city:GetID()] and (not current or current == 0 or canWait(current, atWar)) then
+            local pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
+            local left = read(queue, "GetBuildingCost", 0, statue.Index) - read(queue, "GetBuildingProgress", 0, statue.Index)
+            if canMake(queue, statue) then
+                -- The game's own auction sometimes takes the city off a wonder that is
+                -- under way. It keeps its place and is taken up again without one
+                -- (ProductionPanel.lua:343-361).
+                if left / pace <= limit and read(queue, "HasBeenPlaced", false, statue.Hash) then
+                    best, order, least = city, buildOrder(statue, "BUILDING"), 0
+                elseif left / pace <= least then
+                    local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_BUILDING_TYPE] = statue.Hash})
+                    local _, index = next(offer and offer[CityOperationResults.PLOTS] or {})
+                    local plot = index and Map.GetPlotByIndex(index)
+                    if plot then
+                        best, order, least = city, buildOrder(statue, "BUILDING"), left / pace
+                        order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = plot:GetX(), plot:GetY()
+                    end
+                end
+            else
+                for _, choice in ipairs(cityChoices.DISTRICT_HARBOR or {}) do
+                    local row = choice.row
+                    local ends = (left + read(queue, "GetDistrictCost", 0, row.Index) - read(queue, "GetDistrictProgress", 0, row.Index)) / pace
+                    local harbor = ends <= least and canMake(queue, row) and (read(queue, "HasBeenPlaced", false, row.Hash)
+                        and buildOrder(row, "DISTRICT") or districtOrder(player, city, row, "YIELD_GOLD", besideCoast))
+                    if harbor then best, order, least = city, harbor, ends end
+                end
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, order)
+    end
+end
+
+local function compete(player, taken, atWar)
+    local open, room = {}, player:GetCities():GetCount() / 2
+    for _, city in player:GetCities():Members() do
+        local id, queue = city:GetID(), city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        local free = not taken[id] and (not current or current == 0 or canWait(current, atWar))
+        for _, name in ipairs(contests) do
+            local row = GameInfo.Projects[name]
+            if row and current == row.Hash then
+                taken[id], room = true, room - 1
+                break
+            end
+            if row and free and canMake(queue, row) then
+                open[#open+1] = {city = city, row = row, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
+                break
+            end
+        end
+    end
+    table.sort(open, function(a, b) return a.pace > b.pace end)
+    for _, entry in ipairs(open) do
+        if room < 1 then break end
+        room, taken[entry.city:GetID()] = room - 1, true
+        CityManager.RequestOperation(entry.city, CityOperationTypes.BUILD, buildOrder(entry.row, "PROJECT"))
+    end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -368,6 +482,9 @@ local function directCities(id, lane, job, support)
     end
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then
+        local short, behind = votesLeft(player, diplo)
+        if behind and short <= 12 then claimStatue(player, taken, atWar) end
+        if short <= 8 then compete(player, taken, atWar) end
         firstTemple(player, taken, atWar)
         sendBuilders(player, taken, atWar)
     end
