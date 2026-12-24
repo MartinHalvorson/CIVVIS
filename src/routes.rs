@@ -361,9 +361,10 @@ pub fn map_search_buildings(session: &Session) -> Value {
     crate::obs::map_search_buildings(&session.game, session.viewing_seat())
 }
 
-/// `GET /save` — the in-memory game save envelope.
-pub fn save(session: &Session) -> Value {
-    crate::protocol::save_value(&session.game).unwrap_or(Value::Null)
+/// `GET /save` — the in-memory game save envelope, written as text at the end
+/// of `out`. False if the game could not be written.
+pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
+    crate::protocol::write_save(&session.game, out).is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -460,17 +461,8 @@ pub struct AutoplayOutcome {
 /// `POST /autoplay` — validate the world, seat the requested strategy, and run
 /// the human seat. `server_instance` is `None` for wasm, which has no process
 /// handoff identity; native supplies its process id for stale-page protection.
+/// `state` reads the resulting world, as it does for [`action`].
 pub fn autoplay(
-    session: &mut Session,
-    parsed: &Value,
-    server_instance: Option<u32>,
-) -> Result<AutoplayOutcome, Value> {
-    autoplay_read_by(session, parsed, server_instance, |session| session.state())
-}
-
-/// [`autoplay`], for a caller that reads the resulting state in its own way,
-/// as [`action_read_by`] is.
-pub fn autoplay_read_by(
     session: &mut Session,
     parsed: &Value,
     server_instance: Option<u32>,
@@ -978,17 +970,13 @@ impl ActionOutcome {
 /// afterwards to where the unit actually stopped: a move can be cut short by a
 /// zone of control or an ambush, and the client draws the path it really took,
 /// not the one it asked for.
-pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
-    action_read_by(session, parsed, |session| session.state())
-}
-
-/// [`action`], for a caller that reads the resulting state in its own way.
 ///
-/// `state` is called once, when the action and every rival's turn it set off
-/// are over. A caller that has the tiles of an observation marked
-/// (`obs::FrameTileMarks`) must mark this one's, not whatever a rival
-/// looked at on the way.
-pub fn action_read_by(
+/// `state` reads the resulting world: `Session::state` for the native server.
+/// It is called once, when the action and every rival's turn it set off are
+/// over. A caller that has the tiles of an observation marked
+/// (`obs::FrameTileMarks`) must mark this one's, not whatever a rival looked
+/// at on the way.
+pub fn action(
     session: &mut Session,
     parsed: &Value,
     state: impl FnOnce(&Session) -> Value,

@@ -3347,7 +3347,7 @@ dropped it, on the one thread that has to answer the player's next click.
   (`state_for_page`, src/wasm.rs). In every other case, and always from the desktop build,
   it is sent every tile as before. Auto-play is answered the same way.
 - What is compared is the look at the world after the order and the rivals' turns, never
-  one a rival took on the way (`action_read_by`, src/routes.rs).
+  one a rival took on the way (`action`, src/routes.rs).
 - A save is written straight from the game (`write_save`, src/protocol.rs), here and in
   the desktop build's save files. Numbers the game keeps in 32 bits come out shorter
   (`0.1`, not `0.10000000149011612`) and load as the same number.

@@ -174,14 +174,14 @@ for (let n = 0; n < 3; n++) {
 
     def test_the_engine_marks_the_answer_and_not_what_a_rival_saw(self):
         """The marks are taken by the first look at the world: it must be the last thing an order does."""
-        for route, reads in (('("POST", "/action")', "action_read_by(session, &parsed"),
-                             ('("POST", "/autoplay")', "autoplay_read_by(session, &parsed")):
+        for route, reads in (('("POST", "/action")', "crate::routes::action(session, &parsed"),
+                             ('("POST", "/autoplay")', "crate::routes::autoplay(session, &parsed")):
             arm = between(WASM, route, "decorate_browser(&mut out)")
             self.assertIn(reads, arm)
             self.assertIn("state_for_page(session, &parsed)", arm)
-        action = between(ROUTES, "pub fn action_read_by(", "\n}\n")
+        action = between(ROUTES, "pub fn action(", "\n}\n")
         self.assertLess(action.index("session.act("), action.index("state(session)"))
-        autoplay = between(ROUTES, "pub fn autoplay_read_by(", "\n}\n")
+        autoplay = between(ROUTES, "pub fn autoplay(", "\n}\n")
         self.assertLess(autoplay.index("session.autoplay(turns)"), autoplay.rindex("state(session)"))
         for body in (action, autoplay):
             self.assertNotIn("session.state()", body)

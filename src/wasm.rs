@@ -564,7 +564,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         ("GET", "/save") => with_session(|session| {
             let mut text = Vec::with_capacity(LAST_SAVE_LEN.with(Cell::get));
             text.extend_from_slice(&[0u8; 4]);
-            if crate::protocol::write_save(&session.game, &mut text).is_ok() {
+            if crate::routes::save(session, &mut text) {
                 LAST_SAVE_LEN.with(|held| held.set(text.len() + (text.len() >> 5)));
                 SAVED_GAME.with(|held| held.set(Some(text)));
             }
@@ -594,7 +594,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         ("POST", "/action") => with_session(|session| {
             let spectating = session.params.spectate;
             let turn = session.game.turn;
-            let outcome = crate::routes::action_read_by(session, &parsed, |session| {
+            let outcome = crate::routes::action(session, &parsed, |session| {
                 state_for_page(session, &parsed)
             });
             let autosave = outcome.autosave_due(spectating);
@@ -638,7 +638,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
 
         ("POST", "/autoplay") => with_session(|session| {
             let read = |session: &Session| state_for_page(session, &parsed);
-            let outcome = match crate::routes::autoplay_read_by(session, &parsed, None, read) {
+            let outcome = match crate::routes::autoplay(session, &parsed, None, read) {
                 Ok(outcome) => outcome,
                 Err(error) => return error,
             };
