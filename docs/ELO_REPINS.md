@@ -3296,6 +3296,7 @@ counts from live games are in `docs/FIDELITY.md`, under the names given here.
 - "How far a Trade Route reaches": as far as its Trader can walk.
 
 The engine before this change measures **17,096 decisions /
-`0x590d_9876_9bd5_d718`**. The corrected engine measures **MEASURED**. The legacy
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **17,360 decisions /
+`0x6ed1_9fe6_19c6_4042`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.

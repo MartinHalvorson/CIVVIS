@@ -766,7 +766,6 @@ impl Game {
                 kind,
                 "research" | "cultural" | "economic" | "military" | "religious"
             ) || !self.can_ally(pid, other)
-                || (kind == "research" && !self.can_ally_in_research(pid, other))
                 || self.alliance_kind_taken(pid, pid, kind)
                 || self.alliance_kind_taken(pid, other, kind)
             {

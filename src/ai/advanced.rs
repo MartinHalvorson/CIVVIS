@@ -2315,6 +2315,9 @@ pub struct AdvancedAi {
     /// Host work denials per Builder and exact plot, replaced per Native frame.
     /// A legacy operation with no plot applies to all sites for that Builder.
     refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
+    /// Native capture-risk holds, replaced on each frame. A walk that was
+    /// refused from one origin can be legal from a different position.
+    held_builder_steps: BTreeMap<u32, (Pos, BTreeSet<Pos>)>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
@@ -3867,7 +3870,7 @@ pub struct AdvancedAi {
     /// the founders. Natively a seat without a religion has almost no legal
     /// Faith sink: no religious units (the city's majority must be a
     /// religion it can buy for), Builders and Settlers need Monumentality,
-    /// soldiers need Theocracy or a Grand Master's Chapel, and Great Person
+    /// soldiers need a Grand Master's Chapel, and Great Person
     /// patronage (`advanced_great_people`) buys only a person already 85%
     /// earned (60% on its own lane). The Faith expires with the game.
     ///
@@ -5821,6 +5824,10 @@ pub struct AdvancedAi {
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
+    /// grants our Open Borders too. See
+    /// `bin/civvis_orders/friend_price.rs`. Off by default.
+    friend_gift_grants_borders: bool,
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
     friend_gift_expected: std::cell::Cell<Option<usize>>,
@@ -15260,7 +15267,11 @@ impl AdvancedAi {
             // The local named roster is only a fallback model. When the
             // Firaxis mirror names its current screen, patronage can target
             // exactly those classes and must leave every other class alone.
-            if !g.great_person_class_offered_now(pid, kind) {
+            // Respect a planned pass before allocating either currency.
+            // Patronage also spends the points needed for the next offer.
+            if !g.great_person_class_offered_now(pid, kind)
+                || self.waited_space_offer(g, pid, kind).is_some()
+            {
                 continue;
             }
             // Paying for a creator should yield a usable work now. Native
@@ -16626,7 +16637,7 @@ impl AdvancedAi {
 
     /// A faith-rich empire countering a military or religious victory threat
     /// should convert that otherwise stranded treasury into defenders once
-    /// Theocracy (or another legal faith-purchase source) makes them available.
+    /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
