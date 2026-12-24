@@ -16,7 +16,7 @@ type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementS
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
-pub(crate) use citizens::{CitizenRuleTables, CITY_WORK_RANGE};
+pub(crate) use citizens::CITY_WORK_RANGE;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
@@ -5096,10 +5096,10 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                 } else if tile.has_river()
-                    || self.nbrs(pos).iter().any(|neighbor| {
-                        self.rules
-                            .is_fresh_water_source(&self.map.tiles[neighbor])
-                    })
+                    || self
+                        .nbrs(pos)
+                        .iter()
+                        .any(|neighbor| self.rules.is_fresh_water_source(&self.map.tiles[neighbor]))
                 {
                     yields.production += effects
                         .get("fresh_water_production")

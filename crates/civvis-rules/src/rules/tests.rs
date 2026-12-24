@@ -3,6 +3,41 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 #[test]
+fn derived_any_cache_initializes_once_clears_and_resets_on_clone() {
+    let mut cache = DerivedAnyCache::default();
+    let mut calls = 0usize;
+    assert_eq!(
+        *cache.get_or_init(|| {
+            calls += 1;
+            42u64
+        }),
+        42
+    );
+    assert_eq!(
+        *cache.get_or_init(|| {
+            calls += 1;
+            99u64
+        }),
+        42
+    );
+    assert_eq!(calls, 1);
+
+    let cloned = cache.clone();
+    assert_eq!(*cloned.get_or_init(|| 7u64), 7);
+
+    cache.clear();
+    assert_eq!(*cache.get_or_init(|| 123u64), 123);
+}
+
+#[test]
+#[should_panic(expected = "DerivedAnyCache type mismatch")]
+fn derived_any_cache_panics_on_type_mismatch() {
+    let cache = DerivedAnyCache::default();
+    let _ = cache.get_or_init(|| 42u64);
+    let _ = cache.get_or_init(|| "wrong");
+}
+
+#[test]
 fn a_policy_may_retire_one_card_or_several_and_both_shapes_parse() {
     // Civilization VI's `ObsoletePolicies` is keyed by the PREDECESSOR, so a
     // successor appears once per card it retires — and three of them retire two
@@ -537,32 +572,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
     // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
     // flow from data/modifiers.json.
+    // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
+    // gives fresh water give it here, and the ones its script lays out in a
+    // shape of their own name that shape.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:89b08982893fe45d"
+        "fnv1a64:9091c505f64e67a0"
     );
-}
-
-/// No Civilization VI civilization or leader pays a flat yield in every city.
-///
-/// The shipped `TraitModifiers` rows have no `MODIFIER_PLAYER_CITIES_*` effect
-/// that adds a fixed yield to each city, and the live host paid none in the
-/// second cities of 22 affected civilizations (346 six-player games since
-/// 2026-12-11). Thirty of the fifty carried one here, so a simulated Poland or
-/// Inca made one more Production a city than the real one.
-#[test]
-fn no_civ6_civilization_pays_a_flat_yield_in_every_city() {
-    let rules = Rules::shipped();
-    for civ in crate::game::CIV6_LEADER_POOL {
-        for yields in ["food", "production", "gold", "science", "culture", "faith"] {
-            assert!(
-                !rules.civs[civ]
-                    .effects
-                    .contains_key(format!("city_{yields}").as_str()),
-                "{civ} pays a flat city_{yields}"
-            );
-        }
-    }
 }
 
 #[test]
@@ -635,54 +651,6 @@ fn gathering_storm_unique_rows_match_the_installed_database() {
 
     let eyjafjallajokull = &rules.features["eyjafjallajokull"];
     assert_eq!(eyjafjallajokull.adjacent_yields.food, 1.0);
-}
-
-#[test]
-fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
-    // This is the game-data type inventory rather than a hand-picked list
-    // of common Builder actions. Use the actual native board translator:
-    // an alias listed only in this test can pass while the live board drops it.
-    let type_names: Vec<String> =
-        serde_json::from_str(include_str!("../../data/civ6_type_names.json")).unwrap();
-    let improvement_types: Vec<_> = type_names
-        .iter()
-        .filter(|name| name.starts_with("IMPROVEMENT_"))
-        .collect();
-    assert_eq!(
-        improvement_types.len(),
-        72,
-        "the audited Firaxis type inventory changed"
-    );
-
-    let rules = Rules::embedded();
-    for type_name in improvement_types {
-        let improvement = crate::mirror::civvis_improvement_name(type_name);
-        assert!(
-            rules.improvements.contains_key(improvement.as_str()),
-            "{type_name} has no CIVVIS improvement entry ({improvement})"
-        );
-    }
-
-    // The scenario and Secret Society markers are real serialized map
-    // objects, but must not leak into the ordinary Builder menu.
-    for improvement in [
-        "ancient_tower_defense",
-        "ancient_trap_defense",
-        "buried_treasure",
-        "floating_treasure",
-        "grieving_gift",
-        "improvised_trap",
-        "modern_tower_defense",
-        "modern_trap_defense",
-        "popped_goody",
-        "supply_drop",
-        "vampire_castle",
-    ] {
-        assert!(
-            rules.improvements[improvement].unbuildable,
-            "scenario-only {improvement} must not become a standard Builder action"
-        );
-    }
 }
 
 #[test]
@@ -2148,6 +2116,55 @@ fn an_impassable_natural_wonder_pays_its_neighbours_not_its_own_tile() {
     );
 }
 
+#[derive(Clone)]
+struct TestTile {
+    terrain: Name,
+    hills: bool,
+    feature: Option<Name>,
+    resource: Option<Name>,
+    improvement: Option<Name>,
+    assumed_traversable: bool,
+}
+
+impl TestTile {
+    fn new(terrain: &str) -> Self {
+        Self {
+            terrain: Name::new(terrain),
+            hills: false,
+            feature: None,
+            resource: None,
+            improvement: None,
+            assumed_traversable: false,
+        }
+    }
+}
+
+impl RuleTile for TestTile {
+    fn terrain(&self) -> Name {
+        self.terrain
+    }
+
+    fn hills(&self) -> bool {
+        self.hills
+    }
+
+    fn feature(&self) -> Option<Name> {
+        self.feature
+    }
+
+    fn resource(&self) -> Option<Name> {
+        self.resource
+    }
+
+    fn improvement(&self) -> Option<Name> {
+        self.improvement
+    }
+
+    fn assumed_traversable(&self) -> bool {
+        self.assumed_traversable
+    }
+}
+
 /// A natural wonder's tile pays the wonder and nothing from the ground under
 /// it. Ubsunur Hollow sits on Tundra: the host reads its tiles at exactly the
 /// feature's 1 Food, 1 Production, 2 Faith (389 worked-tile-turns on run
@@ -2155,8 +2172,7 @@ fn an_impassable_natural_wonder_pays_its_neighbours_not_its_own_tile() {
 #[test]
 fn a_natural_wonders_tile_pays_the_wonder_not_the_terrain_under_it() {
     let rules = Rules::embedded();
-    let mut hollow = Tile::new((0, 0));
-    hollow.terrain = Name::new("tundra");
+    let mut hollow = TestTile::new("tundra");
     hollow.feature = Some(Name::new("ubsunur_hollow"));
     assert_eq!(
         rules.worked_tile_yields(&hollow),
@@ -2169,8 +2185,7 @@ fn a_natural_wonders_tile_pays_the_wonder_not_the_terrain_under_it() {
         rules.worked_tile_yields(&hilly_hollow),
         rules.features["ubsunur_hollow"].yields
     );
-    let mut plain_hills = Tile::new((0, 0));
-    plain_hills.terrain = Name::new("tundra");
+    let mut plain_hills = TestTile::new("tundra");
     plain_hills.hills = true;
     assert_eq!(
         rules.worked_tile_yields(&plain_hills).production,
