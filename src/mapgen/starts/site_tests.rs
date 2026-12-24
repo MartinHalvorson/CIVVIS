@@ -208,12 +208,14 @@ fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
 
 /// Every stock script, over whole worlds. A major that failed a test is one
 /// whose region had no better site, which is rare, and 55% of recorded starts
-/// stand on Hills.
+/// stand on Hills. A start without water is rarer still: the script asks for a
+/// luxury first, so its fallback takes a dry site beside one over a wet site
+/// with none.
 #[test]
 fn rolled_majors_pass_the_scripts_tests() {
     let rules = Rules::embedded();
     let size = &crate::setup::CIV6_MAP_SIZES[2];
-    let (mut all, mut on_hills) = (0, 0);
+    let (mut all, mut on_hills, mut dry) = (0, 0, 0);
     for script in [
         MapScript::Continents,
         MapScript::Pangaea,
@@ -249,7 +251,10 @@ fn rolled_majors_pass_the_scripts_tests() {
                 starts += 1;
                 passed += usize::from(tests.major(*start) == MAJOR_TESTS);
                 on_hills += usize::from(wm.tiles[start].hills);
-                assert!(tests.has_water(*start), "{script:?} {seed}: {start:?}");
+                if !tests.has_water(*start) {
+                    assert!(tests.luxury_near(*start), "{script:?} {seed}: {start:?}");
+                    dry += 1;
+                }
             }
         }
         assert!(
@@ -258,6 +263,7 @@ fn rolled_majors_pass_the_scripts_tests() {
         );
         all += starts;
     }
+    assert!(dry * 100 <= all, "{dry} of {all} without water");
     assert!(
         (all * 35..all * 65).contains(&(on_hills * 100)),
         "{on_hills} of {all} on Hills"
