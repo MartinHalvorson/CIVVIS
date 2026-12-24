@@ -32,10 +32,18 @@ class InstalledScriptSizeTest(unittest.TestCase):
 
     def test_stripping_keeps_every_code_line_in_order(self) -> None:
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text()
-        code = [line for line in source.splitlines()
+        code = [line.lstrip(" \t") for line in source.splitlines()
                 if line.strip() and not line.lstrip().startswith("--")]
         self.assertEqual(install.installed_lua(source).splitlines(), code)
         self.assertLess(len(install.installed_lua(source)), len(source) * 3 // 4)
+
+    def test_only_indentation_is_removed_from_code_lines(self) -> None:
+        source = '\tif ok then\r\n  \tprint("  a\tb")  -- keep\r\n\t  -- drop\r\n  end'
+        self.assertEqual(install.installed_lua(source), 'if ok then\r\nprint("  a\tb")  -- keep\r\nend')
+
+    def test_a_separator_inside_a_string_does_not_start_a_lua_line(self) -> None:
+        source = '\tlocal label = "first\u2028  second\f-- third"\n'
+        self.assertEqual(install.installed_lua(source), source[1:])
 
     def test_a_trailing_comment_and_a_string_with_dashes_survive(self) -> None:
         source = 'local a = 1 -- kept\n-- dropped\n\nlocal b = "--not a comment"\n'
@@ -43,11 +51,15 @@ class InstalledScriptSizeTest(unittest.TestCase):
                          'local a = 1 -- kept\nlocal b = "--not a comment"\n')
 
     def test_a_file_with_a_long_bracket_is_left_whole(self) -> None:
-        source = "local s = [[\n-- inside a long string\n]]\n-- comment\n"
+        source = "\tlocal s = [[\n  -- inside a long string\n]]\n-- comment\n"
         self.assertEqual(install.installed_lua(source), source)
 
     def test_a_file_with_a_backslash_continued_string_is_left_whole(self) -> None:
-        source = 'local s = "first\\\n-- part of the string"\n-- comment\n'
+        source = '\tlocal s = "first\\\n  -- part of the string"\n-- comment\n'
+        self.assertEqual(install.installed_lua(source), source)
+
+    def test_a_whitespace_escape_can_continue_a_string(self) -> None:
+        source = '\tlocal s = "first\\z\n   -- still part of the string"\n'
         self.assertEqual(install.installed_lua(source), source)
 
     def test_the_installer_refuses_a_script_above_the_known_good_size(self) -> None:
@@ -2240,6 +2252,17 @@ class SealAttributionTest(unittest.TestCase):
         self.assertEqual([p.rsplit("/", 1)[-1] for p in ours], ["config.json"])
         self.assertEqual([p.rsplit("/", 1)[-1] for p in foreign], ["leftover.lua"])
 
+    def test_managed_companion_and_rival_mod_folders_are_classified_as_ours(self) -> None:
+        dlc = str(self.MOD.parent)
+        text = (
+            f"file added: {dlc}/CivvisMod_QuickDeals/QuickDeals.modinfo\n"
+            f"file added: {dlc}/CivvisRival_Rhai/RHAI.modinfo\n"
+            f"file added: {dlc}/ForeignMod/other.modinfo\n"
+        )
+        ours, foreign = install.seal_breakers(text, self.MOD)
+        self.assertEqual(len(ours), 2)
+        self.assertEqual([p.rsplit("/", 1)[-1] for p in foreign], ["other.modinfo"])
+
     def test_bundle_dir_is_the_enclosing_app_not_a_second_hardcoded_path(self) -> None:
         with patch.object(install, "install_dir", return_value=self.MOD):
             self.assertEqual(install.bundle_dir(), Path(str(self.MOD).split("/Contents/")[0]))
@@ -3250,3 +3273,224 @@ class HotseatWatchInstallTest(unittest.TestCase):
             head = (out / f"CivvisControlAgentSeat{seat}.lua").read_text().split("}\n", 1)[0]
             self.assertIn("HotseatWatch = true,", head)
             self.assertIn("HotseatWatchPace = 1.5,", head)
+
+
+class HotseatPersonBoardInstallTest(unittest.TestCase):
+    """`tools/civ6_hotseat.py --person-board`: the script that writes the
+    person's own board (CivvisPersonBoard.lua/.xml) and its AddUserInterfaces
+    action are in that game's install and in no other. What the script writes
+    is mod/person_board_test.lua's."""
+
+    #: A person at seat 0 and CIVVIS at 1 and 2, as the launcher writes it.
+    TABLE = HotseatWatchInstallTest.TABLE
+    FILES = ("CivvisPersonBoard.lua", "CivvisPersonBoard.xml")
+
+    install = HotseatWatchInstallTest.install
+
+    def others(self, asked: dict) -> dict:
+        return {
+            "single player": {"RunTag": "civvis-solo", "Play": True, "HotseatPersonBoard": True},
+            "a hotseat game that did not ask": self.TABLE,
+            "a key that is not true": dict(asked, HotseatPersonBoard="yes"),
+            "a table with nobody at it": dict(asked, HotseatHumanSeats=[]),
+            "a hotseat game with no CIVVIS seat": dict(asked, HotseatSeats=[]),
+            "the person-facing install (--manual-lobby)": dict(asked, RequireHarness=True,
+                                                                HarnessRun="hotseat-w"),
+        }
+
+    def test_only_a_harness_run_game_a_person_plays_that_asked_wants_it(self) -> None:
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        self.assertTrue(install.hotseat_person_board_wanted(asked))
+        for name, config in self.others(asked).items():
+            with self.subTest(name):
+                self.assertFalse(install.hotseat_person_board_wanted(config))
+
+    def test_the_board_is_written_under_a_run_no_seat_reader_takes_for_a_seat(self) -> None:
+        self.assertEqual(install.hotseat_person_tag("hotseat-w", 0), "hotseat-w-own0")
+        # The same words in the game (`CivvisPersonBoard.run`).
+        source = (install.MOD_SOURCE / "CivvisPersonBoard.lua").read_text()
+        self.assertIn('return GAME_RUN .. "-own" .. tostring(pid);', source)
+        # A CIVVIS seat's run is `<tag>-p<seat>`, and its readers find a game's
+        # seats by that name (`people_elo`, `hotseat_wait`): never this one.
+        tag = install.hotseat_person_tag("hotseat-w", 0)
+        self.assertFalse(Path(tag).match("hotseat-w-p*"))
+        self.assertNotIn(tag, {install.hotseat_seat_tag("hotseat-w", seat) for seat in range(64)})
+
+    def test_the_script_is_in_an_install_that_asked_and_no_other(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        for name, config in self.others(asked).items():
+            with self.subTest(name):
+                out = self.install(config)
+                for file in self.FILES:
+                    self.assertFalse((out / file).exists(), file)
+                self.assertNotIn("CivvisPersonBoard", (out / "CivvisControl.modinfo").read_text())
+        out = self.install(asked)
+        tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+        listed = {f.text for f in tree.find("./Files")}
+        for file in self.FILES:
+            self.assertTrue((out / file).is_file(), file)
+            self.assertIn(file, listed)
+        actions = tree.findall("./InGameActions/AddUserInterfaces[@id='CivvisPersonBoardUI']")
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].findtext("./Properties/Context"), "InGame")
+        self.assertEqual([f.text for f in actions[0].findall("File")], ["CivvisPersonBoard.xml"])
+        # Every file an action names is listed, or the game drops the action.
+        for action in tree.find("./InGameActions"):
+            for named in action.findall("File"):
+                self.assertIn(named.text, listed)
+        # The seat agents' own contexts are still there beside it, and the
+        # person's seat still has none: nothing plays it.
+        contexts = {f.text for f in tree.findall("./InGameActions/AddUserInterfaces/File")}
+        self.assertTrue({"CivvisControlAgentSeat1.xml", "CivvisControlAgentSeat2.xml"} <= contexts)
+        self.assertNotIn("CivvisControlAgentSeat0.xml", contexts)
+        self.assertFalse((out / "CivvisControlAgentSeat0.lua").exists())
+
+    def test_the_installed_script_reads_the_runs_settings(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        out = self.install(asked)
+        source = (install.MOD_SOURCE / "CivvisPersonBoard.lua").read_text()
+        script = (out / "CivvisPersonBoard.lua").read_text()
+        self.assertEqual(script, install.prelude(asked) + install.installed_lua(source))
+        head = script.split("}\n", 1)[0]
+        for line in ("HotseatPersonBoard = true,", "Hotseat = true,", 'RunTag = "hotseat-w",',
+                     f"HotseatHumanSeats = {install.lua_value([0])},"):
+            self.assertIn(line, head)
+        self.assertIn("local cfg = CivvisControlConfig or {};", source)
+        xml = (out / "CivvisPersonBoard.xml").read_text()
+        self.assertEqual(xml, (install.MOD_SOURCE / "CivvisPersonBoard.xml").read_text())
+        self.assertEqual(ET.fromstring(xml).tag, "Context")
+
+    def test_the_script_holds_no_call_that_plays(self) -> None:
+        # What it may call is in mod/person_board_test.lua (it is handed
+        # nothing else); this names what must never be written into it.
+        source = "\n".join(line for line in (install.MOD_SOURCE / "CivvisPersonBoard.lua")
+                           .read_text().splitlines() if not line.lstrip().startswith("--"))
+        for call in ("UnitManager", "RequestOperation", "RequestCommand", "RequestAction",
+                     "RequestPolicyChanges", "SetInputHandler", "LookAtPlot", "SetInterfaceMode",
+                     "EndTurn", "DB.Query", "ExposedMembers", "LuaEvents", "Network."):
+            self.assertNotIn(call, source)
+
+
+class CompanionModAndModinfoIntegrityTest(unittest.TestCase):
+    def test_base_modinfo_has_no_duplicate_replace_ui_contexts(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        tree = ET.fromstring((install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
+        contexts = [
+            node.findtext("./Properties/LuaContext")
+            for node in tree.findall("./InGameActions/ReplaceUIScript")
+        ]
+        self.assertEqual(len(contexts), len(set(contexts)),
+                         f"duplicate ReplaceUIScript contexts: {contexts}")
+
+    def test_hotseat_view_actions_order_above_standard_ui_mods_and_respect_workshop_sukritact(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        base = (install.MOD_SOURCE / "CivvisControl.modinfo").read_text()
+        with_high = install.hotseat_quick_deals_modinfo(
+            install.hotseat_modinfo(base, [1, 2], cover=True, see_through=True,
+                                    city_banner_high_order=True)
+        )
+        tree = ET.fromstring(with_high)
+        refs = {node.attrib["id"] for node in tree.findall("./References/Mod")}
+        self.assertIn(install.DETAILED_MAP_TACKS_MOD_ID, refs)
+        self.assertIn(install.BUILDER_CHARGES_MOD_ID, refs)
+        for ctx in install.HOTSEAT_VIEW_CONTEXTS:
+            node = tree.find(f"./InGameActions/ReplaceUIScript[@id='CivvisHotseatView{ctx}']")
+            self.assertIsNotNone(node, ctx)
+            self.assertEqual(node.findtext("./Properties/LoadOrder"), str(install.HOTSEAT_LOAD_ORDER), ctx)
+
+        with_ws_suk = install.hotseat_modinfo(base, [1, 2], cover=True, see_through=True,
+                                              city_banner_high_order=False)
+        tree_ws = ET.fromstring(with_ws_suk)
+        cb = tree_ws.find("./InGameActions/ReplaceUIScript[@id='CivvisHotseatViewCityBannerManager']")
+        self.assertIsNone(cb.find("./Properties/LoadOrder"))
+        uf = tree_ws.find("./InGameActions/ReplaceUIScript[@id='CivvisHotseatViewUnitFlagManager']")
+        self.assertEqual(uf.findtext("./Properties/LoadOrder"), str(install.HOTSEAT_LOAD_ORDER))
+
+
+class WindowsNonAdminFallbackTest(unittest.TestCase):
+    """On Windows, a non-admin user cannot write into `Program Files (x86)\\...\\DLC`
+    without UAC elevation. `install()` must never invoke macOS Finder (`osascript`)
+    and must fall back cleanly to the user-writable `Documents\\...\\Mods` folder."""
+
+    PERSON = {"RunTag": "win-p", "RequireHarness": True, "HarnessRun": "win-p", "HotseatSeats": [1]}
+    UNATTENDED = {"RunTag": "win-u", "Play": True}
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.dlc = self.root / "ProgramFiles" / "DLC" / install.MOD_NAME
+        self.user_mods = self.root / "Documents" / "Mods"
+        self.win_user = self.user_mods / install.MOD_NAME
+        self.dlc.parent.mkdir(parents=True)
+        self.drops = Mock()
+
+    def _write_fake(self, refuse: set[Path]):
+        def writer(target: Path, config: dict) -> None:
+            if target in refuse:
+                target.mkdir(parents=True, exist_ok=True)
+                raise PermissionError(13, "Access is denied", str(target))
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "CivvisControl.modinfo").write_text("<Mod/>")
+            (target / "config.json").write_text(json.dumps(config))
+        return writer
+
+    def test_non_admin_windows_falls_back_to_user_mods_without_finder(self) -> None:
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install.env, "scanned_user_mods_dir", return_value=None), \
+             patch.object(install.env, "windows_fallback_mods_dir", return_value=self.user_mods), \
+             patch.object(install.env, "assets_dir", return_value=self.dlc.parent.parent), \
+             patch.object(install, "_write_mod", side_effect=self._write_fake({self.dlc})), \
+             patch.object(install, "_drop_mod_index", self.drops), \
+             patch.object(install, "_finder_replace",
+                          side_effect=AssertionError("called macOS Finder on Windows")), \
+             patch.object(install, "_finder_delete",
+                          side_effect=AssertionError("called macOS Finder on Windows")):
+            landed = install.install(self.PERSON)
+            self.assertEqual(landed, self.win_user)
+            self.assertFalse(self.dlc.exists(), "empty refused DLC directory cleaned up")
+            self.assertTrue(install.mod_present())
+            self.assertEqual(install.install_dir(), self.win_user)
+            self.assertEqual(install.installed_config()["RunTag"], "win-p")
+            self.assertEqual(self.drops.call_count, 1)
+            self.assertTrue(install.uninstall())
+            self.assertFalse(self.win_user.exists())
+            self.assertEqual(self.drops.call_count, 2)
+
+    def test_existing_locked_dlc_copy_refuses_duplicate_in_user_mods(self) -> None:
+        self.dlc.mkdir(parents=True)
+        (self.dlc / "CivvisControl.modinfo").write_text("<Mod/>")
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install.env, "scanned_user_mods_dir", return_value=None), \
+             patch.object(install.env, "windows_fallback_mods_dir", return_value=self.user_mods), \
+             patch.object(install.env, "assets_dir", return_value=self.dlc.parent.parent), \
+             patch.object(install, "_write_mod", side_effect=self._write_fake({self.dlc})), \
+             patch.object(install, "_finder_replace",
+                          side_effect=AssertionError("called macOS Finder on Windows")):
+            with self.assertRaises(PermissionError) as raised:
+                install.install(self.PERSON)
+        self.assertIn("duplicate mods", str(raised.exception))
+        self.assertNotIn("Finder", str(raised.exception))
+        self.assertFalse(self.win_user.exists())
+
+    def test_windows_both_refused_raises_windows_message_never_finder(self) -> None:
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install.env, "scanned_user_mods_dir", return_value=None), \
+             patch.object(install.env, "windows_fallback_mods_dir", return_value=self.user_mods), \
+             patch.object(install.env, "assets_dir", return_value=self.dlc.parent.parent), \
+             patch.object(install, "_write_mod",
+                          side_effect=self._write_fake({self.dlc, self.win_user})), \
+             patch.object(install, "_finder_replace",
+                          side_effect=AssertionError("called macOS Finder on Windows")):
+            with self.assertRaises(PermissionError) as raised:
+                install.install(self.PERSON)
+        msg = str(raised.exception)
+        self.assertIn("Controlled Folder Access", msg)
+        self.assertNotIn("Finder", msg)
+        self.assertNotIn("System Settings", msg)

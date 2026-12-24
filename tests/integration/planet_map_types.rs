@@ -53,7 +53,7 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
         } else {
             majors + size.default_city_states
         };
-        for (shape_index, shape) in [MapTopology::Flat, MapTopology::Planet]
+        for (shape_index, shape) in [MapTopology::Flat, MapTopology::Planet, MapTopology::Portals]
             .into_iter()
             .enumerate()
         {
@@ -78,21 +78,20 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                 );
                 let case = format!("{} / {} / {}", spec.id, shape.id(), poles.id());
                 // A mirror world is a reflection of the globe's own lattice: a
-                // globe whatever shape was asked for.
-                let always_globe =
-                    spec.script.is_planet_battlefield() || spec.script.is_mirror_world();
-                // The Tetrahedron world is its own solid the same way.
-                let shape_built = if let Some(fixed) = spec.script.fixed_topology() {
-                    fixed
-                } else if always_globe {
-                    MapTopology::Planet
-                } else if spec.script.is_battlefield() {
-                    MapTopology::Flat
-                } else {
-                    shape
-                };
+                // globe whatever shape was asked for. The Tetrahedron world is
+                // its own solid the same way, and an arena its own field.
+                let shape_built = spec.script.shape_built(shape);
 
                 match shape_built {
+                    MapTopology::Portals => {
+                        assert!(
+                            matches!(world.topology, Topology::Portals { zones, .. } if usize::from(zones) == majors),
+                            "{case}"
+                        );
+                        assert!(!world.wraps_east_west());
+                        assert!(world.tiles.len() < (world.width * world.height) as usize);
+                        assert_eq!(world.tiles.len() % majors, 0);
+                    }
                     MapTopology::Flat => {
                         // A world's flat map is a cylinder: its east and west
                         // edges are the same edge. An arena's is a bounded
@@ -300,7 +299,7 @@ fn every_world_type_starts_a_game_on_either_shape() {
         .unwrap();
 
     for (index, spec) in CIV6_MAP_SCRIPTS.iter().enumerate() {
-        for shape in [MapTopology::Flat, MapTopology::Planet] {
+        for shape in [MapTopology::Flat, MapTopology::Planet, MapTopology::Portals] {
             let ((width, height), majors) =
                 shape_of(spec.script, size.dimensions(shape), size.default_players);
             let game = Game::new_with(GameOptions {
@@ -327,7 +326,12 @@ fn every_world_type_starts_a_game_on_either_shape() {
                 // globe so its cities can face each other around the world.
                 // A mirror world is one too: it is a reflection of the
                 // globe's own lattice.
-                if spec.script.fixed_topology() == Some(MapTopology::Tetrahedron) {
+                if spec.script.shape_built(shape) == MapTopology::Portals {
+                    Topology::Portals {
+                        zones: majors as u16,
+                        radius: ((width * height) as usize / (3 * majors)).isqrt() as u16,
+                    }
+                } else if spec.script.fixed_topology() == Some(MapTopology::Tetrahedron) {
                     Topology::Solid(
                         Solid::Tetrahedron,
                         size.dimensions(MapTopology::Tetrahedron).0 / 2,
@@ -339,7 +343,7 @@ fn every_world_type_starts_a_game_on_either_shape() {
                     Topology::Globe(spec.script.frequency_built(size.globe_frequency))
                 } else if spec.script.is_battlefield() {
                     Topology::Rectangle
-                } else if shape.is_globe() {
+                } else if spec.script.shape_built(shape).is_globe() {
                     Topology::Globe(size.globe_frequency)
                 } else if spec.script == MapScript::InlandSea {
                     // `InlandSea.lua` asks for a map that does not wrap.

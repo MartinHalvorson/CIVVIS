@@ -27,14 +27,17 @@ fn research_city() -> (Game, u32, Pos) {
     city.buildings.push(crate::name!("library"));
     g.players[0].government = Some("monarchy".into());
     g.players[0].civics.extend([
+        crate::name!("guilds"),
         crate::name!("recorded_history"),
         crate::name!("the_enlightenment"),
     ]);
+    // The Enlightenment retires Urban Planning. Use an Economic card
+    // that can still occupy this slot while Rationalism is on the menu.
     g.players[0].policies = [
         "discipline",
         "limes",
         "merchant_confederation",
-        "urban_planning",
+        "town_charters",
         "natural_philosophy",
         "liberalism",
     ]
@@ -85,10 +88,9 @@ fn rationalism_needs_the_building_and_the_threshold_in_the_same_active_city() {
 #[test]
 fn an_unpaid_rationalism_does_not_leave_a_vacancy_after_the_base_deck() {
     let (mut g, _, _) = research_city();
-    let planning = crate::name!("urban_planning");
+    let fallback = crate::name!("town_charters");
     let rationalism = crate::name!("rationalism");
-    g.players[0].policies.remove(&planning);
-    g.players[0].civics.insert(crate::name!("code_of_laws"));
+    g.players[0].policies.remove(&fallback);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.research_economy = true;
 
@@ -97,9 +99,9 @@ fn an_unpaid_rationalism_does_not_leave_a_vacancy_after_the_base_deck() {
         .host_policy_choices
         .get_mut(&0)
         .unwrap()
-        .insert(planning);
+        .insert(fallback);
     ai.strategic_policies(&mut choice, 0, VictoryTarget::Science.strategy());
-    assert!(choice.players[0].policies.contains(&planning));
+    assert!(choice.players[0].policies.contains(&fallback));
     assert!(!choice.players[0].policies.contains(&rationalism));
     assert_eq!(choice.players[0].policies.len(), 6);
 
@@ -172,4 +174,190 @@ fn a_seowon_can_pay_for_rationalism_before_fifteen_population() {
         1
     );
     assert!(slots_rationalism(g, VictoryTarget::Science));
+}
+
+#[test]
+fn dead_military_research_does_not_evict_craftsmen_on_science_seat() {
+    let (mut g, cid, _) = research_city();
+    crate::game::install_test_district(&mut g, cid, "industrial_zone");
+    g.players[0].civics.insert(crate::name!("urbanization"));
+    g.players[0].policies = [
+        "conscription",
+        "craftsmen",
+        "merchant_confederation",
+        "natural_philosophy",
+        "gov_classical_republic",
+        "town_charters",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(0, BTreeSet::from([crate::name!("military_research")]));
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0].policies.contains(&crate::name!("craftsmen")),
+        "Craftsmen must stay slotted for standing Industrial Zones"
+    );
+    assert!(
+        !g.players[0]
+            .policies
+            .contains(&crate::name!("military_research")),
+        "Military Research with zero Academies/Seaports/Renaissance Walls must wait"
+    );
+}
+
+#[test]
+fn five_year_plan_and_rationalism_displace_lower_ranked_desired_cards_on_science() {
+    let (mut g, cid, _) = research_city();
+    g.cities.get_mut(&cid).unwrap().pop = 15;
+    crate::game::install_test_district(&mut g, cid, "industrial_zone");
+    g.players[0].government = Some("communism".into());
+    g.players[0].civics.extend([
+        crate::name!("ideology"),
+        crate::name!("class_struggle"),
+        crate::name!("suffrage"),
+        crate::name!("globalization"),
+    ]);
+    // Communism: 3 military, 3 economic, 1 diplomatic, 1 wildcard.
+    // Lower-ranked desired cards fill the Economic + Wildcard slots.
+    g.players[0].policies = [
+        "levee_en_masse",
+        "after_action_reports",
+        "national_identity",
+        "merchant_confederation",
+        "ecommerce",
+        "new_deal",
+        "market_economy",
+        "gov_classical_republic",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(
+            0,
+            BTreeSet::from([crate::name!("five_year_plan"), crate::name!("rationalism")]),
+        );
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("five_year_plan")),
+        "Five-Year Plan must displace lower-ranked desired Economic filler: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("rationalism")),
+        "paying Rationalism must displace lower-ranked desired Economic filler: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("new_deal")),
+        "New Deal (Amenities/Housing) must be spared when ecommerce/market_economy can make way: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("gov_classical_republic")),
+        "Republican Legacy wildcard must be spared when Economic filler can make way: {:?}",
+        g.players[0].policies
+    );
+}
+
+#[test]
+fn rationalism_replaces_economic_filler_without_evicting_natural_philosophy() {
+    let (mut g, cid, _) = research_city();
+    g.cities.get_mut(&cid).unwrap().pop = 15;
+    g.players[0].government = Some("monarchy".into());
+    g.players[0].civics.extend([
+        crate::name!("recorded_history"),
+        crate::name!("enlightenment"),
+        crate::name!("mercantilism"),
+    ]);
+    // Monarchy: 3 military, 1 economic, 1 diplomatic, 1 wildcard.
+    // Natural Philosophy is Classical era (oldest Economic card), while
+    // Triangular Trade is Renaissance Economic filler occupying the wildcard.
+    g.players[0].policies = [
+        "conscription",
+        "craftsmen",
+        "retainers",
+        "merchant_confederation",
+        "natural_philosophy",
+        "triangular_trade",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(0, BTreeSet::from([crate::name!("rationalism")]));
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0].policies.contains(&crate::name!("rationalism")),
+        "Rationalism should slot into Triangular Trade's seat: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("natural_philosophy")),
+        "Rationalism must NEVER evict Classical-era Natural Philosophy: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("conscription")),
+        "Conscription must stay slotted: {:?}",
+        g.players[0].policies
+    );
+
+    // Even when Natural Philosophy is the ONLY Economic card and no filler
+    // exists (e.g., Monarchy holding Conscription/Craftsmen/Retainers +
+    // Merchant Confederation + Republican Legacy + Natural Philosophy),
+    // Rationalism must NOT evict Natural Philosophy.
+    g.players[0].policies = [
+        "conscription",
+        "craftsmen",
+        "retainers",
+        "merchant_confederation",
+        "gov_classical_republic",
+        "natural_philosophy",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(0, BTreeSet::from([crate::name!("rationalism")]));
+    g.board_written();
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("natural_philosophy")),
+        "Rationalism must not evict Natural Philosophy when no filler card is open: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("conscription"))
+            && g.players[0].policies.contains(&crate::name!("craftsmen")),
+        "Military upkeep/IZ multipliers must stay slotted: {:?}",
+        g.players[0].policies
+    );
 }

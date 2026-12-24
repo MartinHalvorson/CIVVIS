@@ -61,7 +61,6 @@
 use std::collections::BTreeMap;
 
 use super::{AdvancedAi, BarbarianCaptureThreat};
-use crate::ai::BasicAi;
 use crate::game::Game;
 use crate::Pos;
 
@@ -157,7 +156,7 @@ impl AdvancedAi {
 
     /// Whether a spreader beside a city it could convert would spend its
     /// last charge on it: the exception to fleeing.
-    pub(super) fn last_charge_spends_here(g: &Game, pid: usize, uid: u32) -> bool {
+    pub(super) fn last_charge_spends_here(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         if unit.charges != 1 || g.rules.units[unit.kind].religious_spread <= 0.0 {
             return false;
@@ -176,7 +175,7 @@ impl AdvancedAi {
             .any(|city| {
                 Self::city_needs_religious_support(g, pid, city, &religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, &religion)
                         && g.city_religion(city) != Some(religion.as_str()))
             })
     }
@@ -214,7 +213,7 @@ impl AdvancedAi {
             return None;
         }
         // `last-charge-joins-the-army`: a kept charge flees like any other.
-        if Self::last_charge_spends_here(g, pid, uid) && !self.keeps_its_last_charge(g, pid, uid) {
+        if self.last_charge_spends_here(g, pid, uid) && !self.keeps_its_last_charge(g, pid, uid) {
             return None;
         }
         let home_distance = |position: Pos| {
@@ -269,6 +268,85 @@ impl AdvancedAi {
         }
         Some(self.base.path_move(g, pid, uid, position))
     }
+}
+
+/// Threat and safe-neighbor context hoisted once across the target loop of
+/// `advanced_missionary_step` so multi-target religious marches do not rebuild
+/// raider and Apostle threat reaches on every target city.
+pub(super) struct ReligiousMarchContext {
+    pub(super) apostle: super::apostle_evasion::ApostleMarchContext,
+    pub(super) field_active: bool,
+    pub(super) field_safe_legal_nbrs: Vec<Pos>,
+}
+
+impl AdvancedAi {
+    pub(super) fn religious_march_context(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+    ) -> ReligiousMarchContext {
+        let apostle = self.apostle_march_context(g, pid, uid);
+        if apostle.active || (!self.missionary_evades_raiders && !self.corps_comes_home_alive) {
+            return ReligiousMarchContext {
+                apostle,
+                field_active: false,
+                field_safe_legal_nbrs: Vec::new(),
+            };
+        }
+        let threats = self.religious_field_threats(g, pid, uid);
+        // A unit pressing the last rival (`apostle_army/last_rival.rs`) walks
+        // its route here too: the ordinary step prices soldiers as if they
+        // could attack it, and turned the wave round.
+        if threats.is_empty() && self.condemners_of(g, pid, uid, false).is_empty() {
+            return ReligiousMarchContext {
+                apostle,
+                field_active: false,
+                field_safe_legal_nbrs: Vec::new(),
+            };
+        }
+        let current = g.units[&uid].pos;
+        let field_safe_legal_nbrs = g
+            .nbrs(current)
+            .into_iter()
+            .filter(|&position| {
+                g.can_move(uid, position)
+                    && !Self::religious_tile_in_reach(g, pid, position, &threats)
+            })
+            .collect();
+        ReligiousMarchContext {
+            apostle,
+            field_active: true,
+            field_safe_legal_nbrs,
+        }
+    }
+
+    pub(super) fn pick_religious_field_step(
+        g: &Game,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+        ctx: &ReligiousMarchContext,
+    ) -> Option<Pos> {
+        let current = g.units[&uid].pos;
+        let here = g.wdist(current, target);
+        if here <= stop_range || ctx.field_safe_legal_nbrs.is_empty() {
+            return None;
+        }
+        if let Some(next) = g
+            .route_step(uid, target, stop_range)
+            .filter(|next| ctx.field_safe_legal_nbrs.contains(next))
+        {
+            return Some(next);
+        }
+        ctx.field_safe_legal_nbrs
+            .iter()
+            .copied()
+            .map(|position| (g.wdist(position, target), position))
+            .filter(|(distance, _)| *distance < here)
+            .min()
+            .map(|(_, position)| position)
+    }
 
     /// `missionary_evades_raiders`, the march: `BasicAi::step_toward_range`
     /// for a religious unit that never steps into a visible raider's reach.
@@ -284,39 +362,31 @@ impl AdvancedAi {
         target: Pos,
         stop_range: i32,
     ) -> bool {
+        let ctx = self.religious_march_context(g, pid, uid);
+        self.religious_step_toward_range_with_context(g, pid, uid, target, stop_range, &ctx)
+    }
+
+    pub(super) fn religious_step_toward_range_with_context(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+        ctx: &ReligiousMarchContext,
+    ) -> bool {
         // `spreader-steps-out-of-the-apostle`: never walk into a rival
         // Apostle's reach. `None` off or with no such rival in sight.
-        if let Some(acted) = self.apostle_aware_step(g, pid, uid, target, stop_range) {
-            return acted;
+        if let Some(decision) =
+            self.pick_apostle_aware_step(g, pid, uid, target, stop_range, &ctx.apostle)
+        {
+            return self.apply_apostle_march_decision(g, pid, uid, decision);
         }
-        if !self.missionary_evades_raiders && !self.corps_comes_home_alive {
-            return self.base.step_toward_range(g, pid, uid, target, stop_range);
+        if !ctx.field_active {
+            return self.quiet_march_step(g, pid, uid, target, stop_range);
         }
-        let threats = self.religious_field_threats(g, pid, uid);
-        if threats.is_empty() {
-            return self.base.step_toward_range(g, pid, uid, target, stop_range);
-        }
-        let current = g.units[&uid].pos;
-        let here = g.wdist(current, target);
-        if here <= stop_range {
-            return false;
-        }
-        let route = g
-            .route_step(uid, target, stop_range)
-            .filter(|next| g.can_move(uid, *next))
-            .filter(|next| !Self::religious_tile_in_reach(g, pid, *next, &threats));
-        if let Some(next) = route {
-            return self.base.path_move(g, pid, uid, next);
-        }
-        let sidestep = g
-            .nbrs(current)
-            .into_iter()
-            .filter(|position| g.can_move(uid, *position))
-            .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, &threats))
-            .map(|position| (g.wdist(position, target), position))
-            .filter(|(distance, _)| *distance < here)
-            .min();
-        sidestep.is_some_and(|(_, position)| self.base.path_move(g, pid, uid, position))
+        Self::pick_religious_field_step(g, uid, target, stop_range, ctx)
+            .is_some_and(|position| self.field_march_step(g, pid, uid, position))
     }
 
     /// The fog tile a version-one last-charge Missionary walks toward: the
@@ -331,18 +401,41 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let origin = g.units[&uid].pos;
         let explored = &g.players[pid].explored;
+        let mut explored_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        let mut explored_on_map = 0usize;
+        for &pos in explored {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                if !explored_bits.contains(idx) {
+                    explored_bits.insert(idx);
+                    explored_on_map += 1;
+                }
+            }
+        }
+        if explored_on_map >= g.map.tiles.len() {
+            return None;
+        }
+        let sight = g.unit_sight(uid);
         g.wdisk(origin, MISSIONARY_EXPLORE_RADIUS)
             .into_iter()
-            .filter(|position| *position != origin && !explored.contains(position))
             .filter(|position| {
-                g.map
-                    .get(*position)
-                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+                *position != origin
+                    && g.map.tiles.index_of(*position).is_some_and(|idx| {
+                        !explored_bits.contains(idx) && {
+                            let tile = &g.map.tiles.values().as_slice()[idx];
+                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
+                        }
+                    })
             })
             .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
             .max_by_key(|position| {
+                let reveal = g.map.disk_count(*position, sight, |pos| {
+                    !g.map
+                        .tiles
+                        .index_of(pos)
+                        .is_some_and(|idx| explored_bits.contains(idx))
+                });
                 (
-                    BasicAi::frontier_reveal_value(g, pid, uid, *position),
+                    reveal,
                     std::cmp::Reverse(g.wdist(origin, *position)),
                     std::cmp::Reverse(*position),
                 )
@@ -361,34 +454,174 @@ impl AdvancedAi {
         uid: u32,
         threats: &[BarbarianCaptureThreat],
     ) -> Option<Pos> {
+        let _memo = g.query_memo();
         let origin = g.units[&uid].pos;
+        let class = g.unit_traversal(uid)?;
         let explored = &g.players[pid].explored;
-        let mut candidates: Vec<Pos> = g
-            .wdisk(origin, MISSIONARY_EXPEDITION_RADIUS)
-            .into_iter()
-            .filter(|position| *position != origin && !explored.contains(position))
-            .filter(|position| {
-                g.map
-                    .get(*position)
-                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-            })
-            .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
-            .collect();
-        // Each key reads the fog around its tile, and a comparison sort asks
-        // for a key at every comparison: on a Religion seat's charting turns
-        // that re-reading was most of this function. Read once per tile. The
-        // order is the same, because the key ends in the tile itself and no
-        // two candidates share one.
-        candidates.sort_by_cached_key(|position| {
-            std::cmp::Reverse((
-                BasicAi::frontier_reveal_value(g, pid, uid, *position),
-                g.wdist(origin, *position),
-                std::cmp::Reverse(*position),
-            ))
+        let tiles_slice = g.map.tiles.values().as_slice();
+        let tile_count = tiles_slice.len();
+        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let tables = g.movement_tables();
+        let max_radius = MISSIONARY_EXPEDITION_RADIUS as usize;
+        // Collect candidates into exact distance buckets while walking
+        // `tiles_slice` (already in ascending `Pos` order). Iterating
+        // `dist` descending and each bucket forward yields the exact
+        // `(dist desc, pos asc)` order without any comparison sort.
+        let mut by_dist: Vec<Vec<Pos>> = vec![Vec::new(); max_radius + 1];
+        let mut max_dist_seen = 0usize;
+        let mut any_candidate = false;
+        let has_threats = !threats.is_empty();
+        for (idx, tile) in tiles_slice.iter().enumerate() {
+            if tile.pos == origin
+                || tables.is_water(tile)
+                || explored.contains(&tile.pos)
+                || !g.rules.is_passable(tile)
+            {
+                continue;
+            }
+            let dist = flat_dist.dist_capped(g, origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
+            if dist > MISSIONARY_EXPEDITION_RADIUS
+                || !g.class_can_enter_index(tables, class, idx, tile)
+                || (has_threats && Self::religious_tile_in_reach(g, pid, tile.pos, threats))
+            {
+                continue;
+            }
+            let d = dist as usize;
+            by_dist[d].push(tile.pos);
+            if d > max_dist_seen {
+                max_dist_seen = d;
+            }
+            any_candidate = true;
+        }
+        if !any_candidate {
+            return None;
+        }
+        let sight = g.unit_sight(uid);
+        let width = g.map.width;
+        let height = g.map.height;
+        let slots = g.map.tiles.slot_slice();
+        let dense_cylinder_disk = g.map.topology.wraps_east_west()
+            && g.map.sphere().is_none()
+            && g.map.tiles.is_complete_dense()
+            && sight >= 0
+            && width > 2 * sight
+            && height > 0
+            && slots.len() == (width * height) as usize;
+        if dense_cylinder_disk {
+            let max_reveal = (1 + 3 * sight * (sight + 1)) as usize;
+            let mut unreachable: Option<crate::world::TileBits> = None;
+            let mut by_reveal: Vec<Vec<Pos>> = vec![Vec::new(); max_reveal];
+            let mut explored_bits: Option<crate::world::TileBits> = None;
+            let mut evaluated = 0usize;
+            for d in (0..=max_dist_seen).rev() {
+                for &position in &by_dist[d] {
+                    evaluated += 1;
+                    if evaluated == 33 && explored_bits.is_none() {
+                        let mut bits = crate::world::TileBits::with_capacity(tile_count);
+                        for &pos in explored {
+                            if let Some(idx) = g.map.tiles.index_of(pos) {
+                                bits.insert(idx);
+                            }
+                        }
+                        explored_bits = Some(bits);
+                    }
+                    let mut count = 0usize;
+                    let dr_lo = (-sight).max(-position.1);
+                    let dr_hi = sight.min(height - 1 - position.1);
+                    if let Some(bits) = explored_bits.as_ref() {
+                        for dr in dr_lo..=dr_hi {
+                            let row = position.1 + dr;
+                            let row_base = (row * width) as usize;
+                            let col_base = position.0 + (row >> 1);
+                            let dq_lo = (-sight).max(-dr - sight);
+                            let dq_hi = sight.min(-dr + sight);
+                            for dq in dq_lo..=dq_hi {
+                                let mut col = col_base + dq;
+                                if col < 0 {
+                                    col += width;
+                                } else if col >= width {
+                                    col -= width;
+                                }
+                                let idx = slots[row_base + col as usize] as usize;
+                                if !bits.contains(idx) {
+                                    count += 1;
+                                }
+                            }
+                        }
+                    } else {
+                        for dr in dr_lo..=dr_hi {
+                            let row = position.1 + dr;
+                            let row_base = (row * width) as usize;
+                            let col_base = position.0 + (row >> 1);
+                            let dq_lo = (-sight).max(-dr - sight);
+                            let dq_hi = sight.min(-dr + sight);
+                            for dq in dq_lo..=dq_hi {
+                                let mut col = col_base + dq;
+                                if col < 0 {
+                                    col += width;
+                                } else if col >= width {
+                                    col -= width;
+                                }
+                                let idx = slots[row_base + col as usize] as usize;
+                                if !explored.contains(&tiles_slice[idx].pos) {
+                                    count += 1;
+                                }
+                            }
+                        }
+                    }
+                    // No candidate anywhere can exceed `max_reveal`, and we walk
+                    // `(dist desc, pos asc)`, so the first reachable tile at
+                    // `max_reveal` is strictly identical to sorting all candidates.
+                    if count == max_reveal {
+                        if g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                            .is_some()
+                        {
+                            return Some(position);
+                        }
+                    } else {
+                        by_reveal[count].push(position);
+                    }
+                }
+            }
+            for bucket in by_reveal.iter().rev() {
+                for &position in bucket {
+                    if g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                        .is_some()
+                    {
+                        return Some(position);
+                    }
+                }
+            }
+            return None;
+        }
+        let mut explored_bits = crate::world::TileBits::with_capacity(tile_count);
+        for &pos in explored {
+            if let Some(idx) = g.map.tiles.index_of(pos) {
+                explored_bits.insert(idx);
+            }
+        }
+        let mut candidates: Vec<(Pos, i32)> = Vec::new();
+        for (d, bucket) in by_dist.into_iter().enumerate() {
+            let dist = d as i32;
+            for pos in bucket {
+                candidates.push((pos, dist));
+            }
+        }
+        candidates.sort_by_cached_key(|&(position, dist)| {
+            let reveal = g.map.disk_count(position, sight, |pos| {
+                !g.map
+                    .tiles
+                    .index_of(pos)
+                    .is_some_and(|idx| explored_bits.contains(idx))
+            });
+            std::cmp::Reverse((reveal, dist, std::cmp::Reverse(position)))
         });
-        candidates
-            .into_iter()
-            .find(|position| g.route_step(uid, *position, 0).is_some())
+        let mut unreachable: Option<crate::world::TileBits> = None;
+        candidates.into_iter().find_map(|(position, _)| {
+            g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                .is_some()
+                .then_some(position)
+        })
     }
 
     /// `missionary_last_charge_explores`: a Missionary on its last charge
@@ -449,80 +682,6 @@ impl AdvancedAi {
                     && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
             });
             let Some(goal) = held.or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))
-            else {
-                entry.goal = None;
-                return None;
-            };
-            entry.goal = Some(goal);
-            if entry.last_turn != turn {
-                entry.last_turn = turn;
-                entry.turns += 1;
-            }
-            goal
-        };
-        if self.religious_step_toward_range(g, pid, uid, goal, 0) {
-            return Some(true);
-        }
-        None
-    }
-
-    /// `missionary_last_charge_explores_2`: a last-charge Missionary makes a
-    /// long, routeable expedition before spending the charge. Version one
-    /// stays separate so its existing screen history remains a measurement of
-    /// the original local policy.
-    pub(super) fn last_charge_missionary_expedition(
-        &self,
-        g: &mut Game,
-        pid: usize,
-        uid: u32,
-        religion: &str,
-        targets: &[Pos],
-    ) -> Option<bool> {
-        if !self.missionary_last_charge_explores_2 {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if unit.kind != "missionary" || unit.charges != 1 {
-            return None;
-        }
-        let current = unit.pos;
-        if g.cities.values().any(|city| {
-            city.owner == pid && Self::city_needs_religious_support(g, pid, city, religion)
-        }) {
-            return None;
-        }
-        let untouched_beside = targets.iter().any(|target| {
-            g.wdist(current, *target) <= 1
-                && g.city_at(*target).is_some_and(|city| {
-                    g.cities[&city]
-                        .pressure
-                        .get(religion)
-                        .copied()
-                        .unwrap_or(0.0)
-                        <= 0.0
-                })
-        });
-        if untouched_beside {
-            return None;
-        }
-        let threats = self.religious_raider_threats(g, pid);
-        let turn = g.turn;
-        let goal = {
-            let mut memory = self.missionary_explore.borrow_mut();
-            memory.retain(|other, _| g.units.contains_key(other));
-            let entry = memory.entry(uid).or_default();
-            if entry.turns >= MISSIONARY_EXPLORE_TURNS {
-                return None;
-            }
-            let explored = &g.players[pid].explored;
-            let held = entry.goal.filter(|goal| {
-                !explored.contains(goal)
-                    && g.wdist(current, *goal) <= MISSIONARY_EXPEDITION_RADIUS
-                    && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
-                    && g.route_step(uid, *goal, 0).is_some()
-            });
-            let Some(goal) =
-                held.or_else(|| Self::missionary_expedition_goal(g, pid, uid, &threats))
             else {
                 entry.goal = None;
                 return None;

@@ -12,23 +12,64 @@
 
 use super::*;
 
+#[cfg(test)]
+mod competition_win_tests;
+#[cfg(test)]
+mod join_the_cast_tests;
 mod online;
 
+/// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
+/// at: far past any bank (40 votes cost 3,120 Favor at Online).
+const HOST_CLAIM_VOTE_LIMIT: u32 = 40;
+
 impl Game {
+    /// Count `points` Diplomatic Victory Points won (or, negative, lost) to
+    /// `source` in the player's `dvp:<source>` counter: `congress_prediction`,
+    /// `world_leader`, `competition`, `wonder` or `tech_or_civic`. Observes
+    /// only; nothing in play reads these counters. `gene_screen` writes them on
+    /// every row (`dvp_sources`), so a screen can say where a seat's points
+    /// came from, against live games that end with ours about 19.6 and the
+    /// best rival's about 11.5 (2026-12, Deity Small, every victory on).
+    pub(crate) fn tally_dvp(&mut self, pid: usize, source: &str, points: i64) {
+        if points != 0 {
+            *self.players[pid]
+                .counters
+                .entry(format!("dvp:{source}"))
+                .or_insert(0) += points;
+        }
+    }
+
+    /// Drop cards until the rest fit the player's slots. A card goes only if
+    /// that frees a place: a wildcard card first, then one of a kind that is
+    /// over its own slots. An Economic card stays when a Military slot is lost.
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
+        let slots = self.gov_slots(pid);
         let mut cards = self.players[pid].policies.clone();
         while !self.policies_fit(pid, &cards) {
+            let own_slots = |card: &Name| {
+                let kind = self.rules.policies.get(card).map(|p| p.slot.as_str());
+                match kind {
+                    Some("military") => Some(("military", slots.military)),
+                    Some("economic") => Some(("economic", slots.economic)),
+                    Some("diplomatic") => Some(("diplomatic", slots.diplomatic)),
+                    _ => None,
+                }
+            };
+            let over = |card: &Name| {
+                own_slots(card).is_some_and(|(kind, room)| {
+                    let held = cards
+                        .iter()
+                        .filter(|other| own_slots(other).is_some_and(|(k, _)| k == kind))
+                        .count();
+                    held as i64 > room
+                })
+            };
             let removable = cards
                 .iter()
                 .rev()
-                .find(|card| {
-                    self.rules
-                        .policies
-                        .get(card)
-                        .is_none_or(|policy| policy.slot == "wildcard")
-                })
-                .cloned()
-                .or_else(|| cards.iter().next_back().cloned());
+                .find(|card| own_slots(card).is_none())
+                .or_else(|| cards.iter().rev().find(|card| over(card)))
+                .copied();
             let Some(removable) = removable else {
                 break;
             };
@@ -316,6 +357,9 @@ impl Game {
                     .filter_map(|player| player.government.clone())
                     .collect::<BTreeSet<_>>(),
             ));
+            // Here and in the Deforestation Treaty A is the ban and B the
+            // bonus, against the habit of the others (`ResolutionEffects`,
+            // `WhichEffect` 1 is `WC_RES_BUILDING_PRODUCTION_BAN`).
             push(Self::congress_resolution(
                 "global_energy_treaty",
                 "Global Energy Treaty",
@@ -413,7 +457,7 @@ impl Game {
     }
 
     pub(super) fn resolve_congress(&mut self) {
-        let Some(session) = self.congress.take() else {
+        let Some(mut session) = self.congress.take() else {
             return;
         };
         if session.resolutions.len() == 1
@@ -422,6 +466,7 @@ impl Game {
             self.resolve_emergency_session(&session.resolutions[0]);
             return;
         }
+        self.join_the_cast(&mut session);
         // Reconstruct each voter's Favor at the start of the session. Ballots
         // store vote counts rather than a redundant snapshot, and voting has
         // already deducted the corresponding escalating cost.
@@ -504,6 +549,7 @@ impl Game {
                     self.players[*voter].diplomatic_favor += cost * 0.5;
                 } else if self.victory_eligible(*voter) {
                     self.players[*voter].dvp += 1;
+                    self.tally_dvp(*voter, "congress_prediction", 1);
                 }
             }
 
@@ -512,12 +558,16 @@ impl Game {
                     if self.victory_eligible(target) {
                         if winning_outcome == "A" {
                             self.players[target].dvp += 2;
+                            self.tally_dvp(target, "world_leader", 2);
                             self.add_historic_moment(
                                 target,
                                 "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT",
                             );
                         } else {
-                            self.players[target].dvp = self.players[target].dvp.saturating_sub(2);
+                            let before = self.players[target].dvp;
+                            self.players[target].dvp = before.saturating_sub(2);
+                            let lost = before - self.players[target].dvp;
+                            self.tally_dvp(target, "world_leader", -lost);
                         }
                     }
                 }
@@ -598,23 +648,275 @@ impl Game {
                 }
             }
         }
-        let contenders: Vec<(usize, i64)> = self
+        self.award_diplomatic_victory();
+    }
+
+    /// End the game for a seat that holds the points a Diplomatic victory
+    /// takes.
+    fn award_diplomatic_victory(&mut self) {
+        let winner = self
             .players
             .iter()
-            .map(|player| (player.id, player.dvp))
-            .collect();
-        if let Some(winner) = contenders
-            .into_iter()
-            .find(|(id, dvp)| self.victory_eligible(*id) && *dvp >= DIPLOMATIC_VICTORY_POINTS)
-            .map(|(id, _)| id)
-        {
+            .filter(|player| player.dvp >= DIPLOMATIC_VICTORY_POINTS)
+            .map(|player| player.id)
+            .find(|id| self.victory_eligible(*id));
+        if let Some(winner) = winner {
             self.set_winner(winner, "diplomatic");
         }
     }
 
-    pub(super) fn convene_congress(&mut self) {
+    /// The live host's ballot moves, for the seats in
+    /// [`Game::congress_host_joiners`] (`CivvisWcJoinCast` in
+    /// `CivvisControlAgent.lua`, every switch armed live: `CIVVIS_WC_JOIN_CAST`,
+    /// `CIVVIS_DV_JOIN_CAST`, `CIVVIS_WC_CARRY_TIE`, `CIVVIS_DV_CLAIM_CAST`).
+    ///
+    /// **Why.** A ballot whose option and target both equal the result is a
+    /// Diplomatic Victory point (`resolve_congress`). Live, the rivals vote
+    /// before our seat, and since 2026-12-05 the host reads their selections
+    /// off `GetReview` and moves our vote. Replayed over the 876 regular Deity
+    /// resolutions of 2026-12-02..05 the join matched 740 where the seat as
+    /// played matched 376, the tie carry and settle took it to 845, and the
+    /// claim added 13 points over 61 Diplomatic Victory sessions. The
+    /// simulated seat votes on a view with every other ballot hidden, so it
+    /// kept the as-played rate: on the Deity proxy it ended with 6.0 points
+    /// where the live seat ends with 12.8 (no Diplomatic or Religious
+    /// victory), and the join alone lifted it 8.8 -> 11.6 with every victory
+    /// on (30 paired games, #7759).
+    ///
+    /// **The host's rule.** The outcome is the option with more votes, then
+    /// the target with the most votes among that option's voters; either can
+    /// tie, and the host breaks a tie in a way the seat cannot tell. With our
+    /// votes counted where they sit, in this order:
+    ///
+    /// 1. **Claim** (the Diplomatic Victory resolution only): the fewest
+    ///    votes that put option A on us at the top, when the Favor pays
+    ///    (their price less what the ballot already paid) and option B is not
+    ///    passing on a rival (a claim would lift that rival's -2). A won claim
+    ///    is +3: the +2 to its target and the +1 of a matching vote.
+    /// 2. The outcome is our vote: it stands.
+    /// 3. **A tie** (not the Diplomatic Victory resolution). When our option
+    ///    carries and our target ties for the most votes, one more vote on it
+    ///    wins outright (**carry**), when the Favor pays. When the tie is
+    ///    between targets ours is not, and we are not one of them, the vote
+    ///    joins the first tied target the ballot offers with the fewest of
+    ///    our votes that carry it (**settle**, no purchase). Otherwise it
+    ///    stands.
+    /// 4. **Join**: the vote moves onto the outcome, with the fewest of our
+    ///    votes that still carry it, and the Favor of the rest comes back.
+    ///    It stands when the winner is not on its ballot.
+    ///
+    /// Live this is one seat against cast rival votes. Here several seats
+    /// may be ours (all six in self-play), so the seats take turns from one
+    /// that rotates with the session's turn, and a second pass joins any
+    /// ballot a later seat's claim or carry left on the losing side, with
+    /// its Favor back. A join never changes the result; a claim or carry
+    /// does, as live. Emergencies are left alone, as live.
+    pub(super) fn join_the_cast(&mut self, session: &mut CongressSession) {
+        if self.congress_host_joiners.is_empty() {
+            return;
+        }
+        let mut joiners: Vec<usize> = self.congress_host_joiners.iter().copied().collect();
+        let start = self.turn as usize % joiners.len();
+        joiners.rotate_left(start);
+        for resolution in &mut session.resolutions {
+            if Self::emergency_id_from_resolution(&resolution.id).is_some() {
+                continue;
+            }
+            for &pid in &joiners {
+                self.host_ballot_move(resolution, pid, true);
+            }
+            for &pid in &joiners {
+                self.host_ballot_move(resolution, pid, false);
+            }
+        }
+    }
+
+    /// One seat's host move on one resolution: see [`Game::join_the_cast`].
+    /// `buys` is the first pass (claim, carry, settle and join); the second
+    /// only joins.
+    fn host_ballot_move(&mut self, resolution: &mut CongressResolution, pid: usize, buys: bool) {
+        let Some((choice, votes)) = resolution.ballots.get(&pid).cloned() else {
+            return;
+        };
+        let others: Vec<(String, String, u32)> = resolution
+            .ballots
+            .iter()
+            .filter(|(voter, (_, n))| **voter != pid && *n > 0)
+            .map(|(_, (cast, n))| {
+                let (option, target) = Self::congress_choice_parts(cast);
+                (option.to_string(), target.to_string(), *n)
+            })
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        let (option, target) = Self::congress_choice_parts(&choice);
+        let (option, target) = (option.to_string(), target.to_string());
+        // The outcome with `n` of ours on (`option`, `target`): the option,
+        // `None` on a tie, then the target among its voters, `None` on a tie.
+        let outcome = |option: &str, target: &str, n: u32| -> (Option<String>, Option<String>) {
+            let mut by_option: BTreeMap<String, u32> = BTreeMap::new();
+            for (o, _, v) in &others {
+                *by_option.entry(o.clone()).or_insert(0) += v;
+            }
+            *by_option.entry(option.to_string()).or_insert(0) += n;
+            let top = by_option.values().copied().max().unwrap_or(0);
+            let mut leaders = by_option.iter().filter(|(_, v)| **v == top).map(|(o, _)| o);
+            let (Some(won), None) = (leaders.next(), leaders.next()) else {
+                return (None, None);
+            };
+            (
+                Some(won.clone()),
+                Self::host_target_tally(&others, won, option, target, n).0,
+            )
+        };
+        let keep = outcome(&option, &target, votes);
+        let us = pid.to_string();
+        // 1. The claim.
+        if buys && resolution.id == "world_leader" {
+            let claim = Self::congress_choice_key("A", &us);
+            let denial =
+                keep.0.as_deref() == Some("B") && keep.1.as_ref().is_some_and(|t| *t != us);
+            if resolution.choices.contains(&claim) && !denial {
+                let bank = self.players[pid].diplomatic_favor + self.congress_vote_cost(votes);
+                let fewest = (1..=HOST_CLAIM_VOTE_LIMIT)
+                    .take_while(|&n| self.congress_vote_cost(n) <= bank + f64::EPSILON)
+                    .find(|&n| outcome("A", &us, n) == (Some("A".into()), Some(us.clone())));
+                if let Some(n) = fewest {
+                    if !(option == "A" && target == us && votes == n) {
+                        self.host_moves_the_ballot(resolution, pid, votes, claim, n, "claimed");
+                    }
+                    return;
+                }
+            }
+        }
+        // 2. The outcome is our vote.
+        if keep == (Some(option.clone()), Some(target.clone())) {
+            return;
+        }
+        let fewest_carry = |o: &str, t: &str| {
+            (1..=votes).find(|&n| outcome(o, t, n) == (Some(o.to_string()), Some(t.to_string())))
+        };
+        match keep {
+            // 3. A target tie.
+            (Some(won), None) if buys && resolution.id != "world_leader" => {
+                if won == option
+                    && outcome(&option, &target, votes + 1)
+                        == (Some(option.clone()), Some(target.clone()))
+                    && self.congress_vote_cost(votes + 1) - self.congress_vote_cost(votes)
+                        <= self.players[pid].diplomatic_favor + f64::EPSILON
+                {
+                    self.host_moves_the_ballot(
+                        resolution,
+                        pid,
+                        votes,
+                        choice,
+                        votes + 1,
+                        "carried",
+                    );
+                    return;
+                }
+                let (_, tally) = Self::host_target_tally(&others, &won, &option, &target, votes);
+                let top = tally.values().copied().max().unwrap_or(0);
+                let in_tie = won == option && tally.get(&target) == Some(&top);
+                if top == 0 || in_tie || tally.get(&us) == Some(&top) {
+                    return;
+                }
+                let first_tied = resolution.choices.iter().find_map(|c| {
+                    let (o, t) = Self::congress_choice_parts(c);
+                    (o == won && tally.get(t) == Some(&top)).then(|| t.to_string())
+                });
+                if let Some((t, n)) =
+                    first_tied.and_then(|t| fewest_carry(&won, &t).map(|n| (t, n)))
+                {
+                    let settled = Self::congress_choice_key(&won, &t);
+                    self.host_moves_the_ballot(resolution, pid, votes, settled, n, "settled");
+                }
+            }
+            // 4. The join.
+            (Some(won), Some(carried)) => {
+                let joined = Self::congress_choice_key(&won, &carried);
+                if !resolution.choices.contains(&joined) {
+                    return;
+                }
+                if let Some(n) = fewest_carry(&won, &carried) {
+                    self.host_moves_the_ballot(resolution, pid, votes, joined, n, "joined");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Move `pid`'s ballot to `choice` with `n` votes: the Favor of the
+    /// difference comes back (or is paid, for more votes), and the counter
+    /// `congress:host_{what}` counts it.
+    fn host_moves_the_ballot(
+        &mut self,
+        resolution: &mut CongressResolution,
+        pid: usize,
+        votes: u32,
+        choice: String,
+        n: u32,
+        what: &str,
+    ) {
+        let refund = self.congress_vote_cost(votes) - self.congress_vote_cost(n);
+        self.players[pid].diplomatic_favor += refund;
+        resolution.ballots.insert(pid, (choice, n));
+        *self.players[pid]
+            .counters
+            .entry(format!("congress:host_{what}"))
+            .or_insert(0) += 1;
+    }
+
+    /// The target votes among option `won`'s voters, ours added when we sit
+    /// on it, and the strict top target (`None` on a tie or no votes).
+    fn host_target_tally(
+        others: &[(String, String, u32)],
+        won: &str,
+        option: &str,
+        target: &str,
+        n: u32,
+    ) -> (Option<String>, BTreeMap<String, u32>) {
+        let mut tally: BTreeMap<String, u32> = BTreeMap::new();
+        for (o, t, v) in others {
+            if o == won {
+                *tally.entry(t.clone()).or_insert(0) += v;
+            }
+        }
+        if option == won {
+            *tally.entry(target.to_string()).or_insert(0) += n;
+        }
+        let top = tally.values().copied().max().unwrap_or(0);
+        let mut leaders = tally.iter().filter(|(_, v)| **v == top).map(|(t, _)| t);
+        let strict = match (leaders.next(), leaders.next()) {
+            (Some(t), None) if top > 0 => Some(t.clone()),
+            _ => None,
+        };
+        (strict, tally)
+    }
+
+    /// Drop the resolutions that have run out. A World Ideology's extra place
+    /// goes with it, and so does the card in it.
+    pub(super) fn expire_congress_effects(&mut self) {
+        let turn = self.turn;
+        let ideology = self
+            .active_congress_effects
+            .iter()
+            .find(|effect| effect.expires <= turn && effect.resolution == "world_ideology")
+            .map(|effect| effect.target.clone());
         self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+            .retain(|effect| effect.expires > turn);
+        if let Some(government) = ideology {
+            for pid in 0..self.players.len() {
+                if self.players[pid].government.as_deref() == Some(&government) {
+                    self.trim_policies_to_slots(pid);
+                }
+            }
+        }
+    }
+
+    pub(super) fn convene_congress(&mut self) {
+        self.expire_congress_effects();
         let mut candidates = self.regular_congress_candidates();
         if candidates.is_empty() {
             return;
@@ -667,11 +969,17 @@ impl Game {
             return;
         }
         self.close_native_competition();
+        // A competition's points count at once, as a wonder's do. They used to
+        // wait for the next Congress, up to a whole interval later, and a
+        // rival could win in between.
+        self.award_diplomatic_victory();
+        if self.is_finished() {
+            return;
+        }
         if self.online_congress() {
             self.initialize_online_congress();
         }
-        self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+        self.expire_congress_effects();
         if self
             .congress
             .as_ref()

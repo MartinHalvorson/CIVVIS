@@ -11,6 +11,38 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use super::*;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct ParkNames {
+    mountain: Name,
+    coast: Name,
+    lake: Name,
+    jungle: Name,
+    marsh: Name,
+    appeal: Name,
+    rainforest_marsh_adjacent_appeal: Name,
+    empire_appeal: Name,
+    city_appeal: Name,
+}
+
+impl ParkNames {
+    #[inline]
+    fn get() -> &'static Self {
+        static NAMES: OnceLock<ParkNames> = OnceLock::new();
+        NAMES.get_or_init(|| Self {
+            mountain: crate::name!("mountain"),
+            coast: crate::name!("coast"),
+            lake: crate::name!("lake"),
+            jungle: crate::name!("jungle"),
+            marsh: crate::name!("marsh"),
+            appeal: crate::name!("appeal"),
+            rainforest_marsh_adjacent_appeal: crate::name!("rainforest_marsh_adjacent_appeal"),
+            empire_appeal: crate::name!("empire_appeal"),
+            city_appeal: crate::name!("city_appeal"),
+        })
+    }
+}
 
 impl Game {
     /// Gathering Storm appeal of a tile from adjacent terrain, features,
@@ -29,100 +61,158 @@ impl Game {
         })
     }
 
+    /// An unowned tile has no city, governor or empire modifiers. On a
+    /// full-map pass one adjacent tile can contribute to six such readings.
+    /// Compute that contribution once for this one immutable query scope.
+    pub(in crate::game) fn prepare_unowned_appeal(&self) {
+        if !self.observed_appeal.is_empty() {
+            return;
+        }
+        let mut memo = self.query_memo.appeal.borrow_mut();
+        let Some(cache) = memo.as_mut() else {
+            return;
+        };
+        if !cache.is_empty() {
+            return;
+        }
+        let names = ParkNames::get();
+        let tiles = self.map.tiles.values().as_slice();
+        let edge: Vec<i32> = tiles
+            .iter()
+            .map(|tile| self.add_neighbor_appeal(0, tile, None, 0, 0, names))
+            .collect();
+        cache.reserve(tiles.len());
+        for (index, tile) in tiles.iter().enumerate() {
+            if tile.owner_city.is_some() {
+                continue;
+            }
+            let mut appeal = i32::from(tile.has_river());
+            for &ni in self.map.neighbor_indices(index).as_slice() {
+                appeal += edge[ni as usize];
+            }
+            cache.insert(tile.pos, appeal);
+        }
+    }
+
+    #[inline]
+    fn add_neighbor_appeal(
+        &self,
+        mut appeal: i32,
+        adjacent: &crate::world::Tile,
+        owner_city_id: Option<u32>,
+        city_gov_appeal: i32,
+        biosphere: i32,
+        names: &ParkNames,
+    ) -> i32 {
+        if adjacent.terrain == names.mountain
+            || adjacent.terrain == names.coast
+            || adjacent.terrain == names.lake
+        {
+            appeal += 1;
+        }
+        // Features.Appeal, read rather than listed: Woods and an Oasis are
+        // +1, Rainforest, Marsh and Floodplains -1, and a natural wonder is
+        // +2 -- except the Cliffs of Dover and Uluru, which are +4.
+        if let Some(feature) = adjacent.feature {
+            if let Some(spec) = self.rules.features.get_interned(feature) {
+                appeal += spec.appeal.round() as i32;
+            }
+            if city_gov_appeal != 0
+                && adjacent.owner_city == owner_city_id
+                && adjacent.improvement.is_none()
+            {
+                appeal += city_gov_appeal;
+            }
+            if biosphere != 0 && (feature == names.jungle || feature == names.marsh) {
+                appeal += biosphere;
+            }
+            if feature == names.jungle {
+                appeal += self.amazon_appeal(adjacent);
+            }
+        }
+
+        if adjacent.wonder.is_some() {
+            appeal += 1;
+        }
+        if adjacent.pillaged {
+            appeal -= 1;
+        } else if let Some(improvement) = adjacent.improvement {
+            if let Some(spec) = self.rules.improvements.get_interned(improvement) {
+                if !spec.effects.is_empty() {
+                    if let Some(&v) = spec.effects.get("adjacent_appeal") {
+                        appeal += v as i32;
+                    }
+                }
+            }
+        }
+        if let Some(district) = adjacent.district {
+            if let Some(spec) = self.rules.districts.get_interned(district) {
+                appeal += spec.appeal.round() as i32;
+            }
+        }
+        appeal
+    }
+
     pub(in crate::game) fn tile_appeal_uncached(&self, position: Pos) -> i32 {
         // The host's own count where the export carried one. The derivation
         // below reads the six neighbours the board can see; the host's
         // reads the ones it has, fog included, plus every modifier the model
         // does not carry.
-        if let Some(appeal) = self.observed_appeal.get(&position) {
-            return *appeal;
+        if !self.observed_appeal.is_empty() {
+            if let Some(appeal) = self.observed_appeal.get(&position) {
+                return *appeal;
+            }
         }
-        let Some(tile) = self.map.get(position) else {
+        let Some(index) = self.map.tiles.index_of(position) else {
             return 0;
         };
+        let tiles = self.map.tiles.values().as_slice();
+        let tile = &tiles[index];
+        let names = ParkNames::get();
         let owner_city_id = tile.owner_city;
-        let owner = owner_city_id
-            .and_then(|city_id| self.cities.get(&city_id))
-            .map(|city| city.owner);
-        let biosphere = owner
-            .map(|pid| {
-                self.empire_wonder_effect(pid, crate::name!("rainforest_marsh_adjacent_appeal"))
-            })
-            .unwrap_or(0.0) as i32;
-        let mut appeal = i32::from(tile.has_river());
-        for neighbor in self.nbrs(position) {
-            let Some(adjacent) = self.map.get(neighbor) else {
-                continue;
+        let owner_city = owner_city_id.and_then(|city_id| self.cities.get(&city_id));
+        let (biosphere, empire_appeal, city_gov_appeal) = if let Some(city) = owner_city {
+            let owner = city.owner;
+            let (bio, emp) = if self.cities.player_has_any_wonder(owner) {
+                (
+                    self.empire_wonder_effect(owner, names.rainforest_marsh_adjacent_appeal) as i32,
+                    self.empire_wonder_effect(owner, names.empire_appeal) as i32,
+                )
+            } else {
+                (0, 0)
             };
-            if matches!(adjacent.terrain.as_str(), "mountain" | "coast" | "lake") {
-                appeal += 1;
-            }
-            // Features.Appeal, read rather than listed: Woods and an Oasis are
-            // +1, Rainforest, Marsh and Floodplains -1, and a natural wonder is
-            // +2 -- except the Cliffs of Dover and Uluru, which are +4.
-            appeal += adjacent
-                .feature
-                .as_ref()
-                .and_then(|feature| self.rules.features.get_interned(*feature))
-                .map_or(0, |spec| spec.appeal.round() as i32);
-            if adjacent.owner_city == owner_city_id
-                && adjacent.improvement.is_none()
-                && adjacent.feature.is_some()
-            {
-                if let Some(city_id) = owner_city_id {
-                    if let Some(city) = self.cities.get(&city_id) {
-                        appeal += self.governor_effect(city.owner, city.id, crate::name!("appeal"))
-                            as i32;
+            let gov = if !self.players[owner].governor_roster.is_empty() {
+                self.governor_effect(owner, city.id, names.appeal) as i32
+            } else {
+                0
+            };
+            (bio, emp, gov)
+        } else {
+            (0, 0, 0)
+        };
+        let mut appeal = i32::from(tile.has_river()) + empire_appeal;
+        for &ni in self.map.neighbor_indices(index).as_slice() {
+            appeal = self.add_neighbor_appeal(
+                appeal,
+                &tiles[ni as usize],
+                owner_city_id,
+                city_gov_appeal,
+                biosphere,
+                names,
+            );
+        }
+        if let Some(city) = owner_city {
+            appeal += i32::from(city.keepsakes.appeal);
+            if !city.wonders.is_empty() {
+                for wonder in city.wonders.keys() {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    if !effects.is_empty() {
+                        if let Some(v) = effects.get_name(names.city_appeal) {
+                            appeal += v as i32;
+                        }
                     }
                 }
             }
-            if biosphere != 0 && matches!(adjacent.feature.as_deref(), Some("jungle" | "marsh")) {
-                appeal += biosphere;
-            }
-
-            if adjacent.wonder.is_some() {
-                appeal += 1;
-            }
-            if adjacent.pillaged {
-                appeal -= 1;
-            }
-            if let Some(district) = adjacent.district {
-                appeal += self
-                    .rules
-                    .districts
-                    .get_interned(district)
-                    .map(|spec| spec.appeal.round() as i32)
-                    .unwrap_or(0);
-            }
-
-            if !adjacent.pillaged {
-                appeal += adjacent
-                    .improvement
-                    .as_ref()
-                    .and_then(|improvement| self.rules.improvements.get_interned(*improvement))
-                    .and_then(|improvement| improvement.effects.get("adjacent_appeal"))
-                    .copied()
-                    .unwrap_or(0.0) as i32;
-            }
-        }
-        if let Some(owner) = owner {
-            appeal += self.empire_wonder_effect(owner, crate::name!("empire_appeal")) as i32;
-        }
-        if let Some(city) = tile
-            .owner_city
-            .and_then(|city_id| self.cities.get(&city_id))
-        {
-            appeal += city
-                .wonders
-                .keys()
-                .map(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get("city_appeal")
-                        .copied()
-                        .unwrap_or(0.0) as i32
-                })
-                .sum::<i32>();
         }
         appeal
     }
@@ -159,13 +249,16 @@ impl Game {
             ]
             .map(|position| hex::canon(position, self.map.width)),
         };
-        let mut sorted = positions;
-        sorted.sort_unstable();
-        let distinct = sorted.windows(2).all(|pair| pair[0] != pair[1]);
+        let distinct = positions[0] != positions[1]
+            && positions[0] != positions[2]
+            && positions[0] != positions[3]
+            && positions[1] != positions[2]
+            && positions[1] != positions[3]
+            && positions[2] != positions[3];
         (distinct
             && positions
                 .iter()
-                .all(|position| self.map.tiles.contains_key(position)))
+                .all(|position| self.map.tiles.index_of(*position).is_some()))
         .then_some(positions)
     }
 
@@ -174,67 +267,131 @@ impl Game {
         pid: usize,
         positions: &[Pos; 4],
     ) -> bool {
-        let Some(city_id) = self.map.tiles[&positions[0]].owner_city else {
+        let tiles_slice = self.map.tiles.values().as_slice();
+        if tiles_slice.is_empty() {
+            return false;
+        }
+        let mut tiles = [&tiles_slice[0]; 4];
+        for (slot, &pos) in tiles.iter_mut().zip(positions.iter()) {
+            let Some(idx) = self.map.tiles.index_of(pos) else {
+                return false;
+            };
+            *slot = &tiles_slice[idx];
+        }
+        let Some(city_id) = tiles[0].owner_city else {
             return false;
         };
-        self.cities
+        if !self
+            .cities
             .get(&city_id)
             .is_some_and(|city| city.owner == pid)
-            && positions.iter().all(|position| {
-                let tile = &self.map.tiles[position];
-                let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
-                    self.rules
-                        .features
-                        .get(feature.as_str())
-                        .is_some_and(|feature| feature.natural_wonder)
-                });
-                tile.owner_city == Some(city_id)
-                    && !tile.flooded
-                    && !tile.submerged
-                    && tile.improvement.is_none()
-                    && tile.district.is_none()
-                    && tile.district_foundation.is_none()
-                    && tile.wonder.is_none()
-                    && self.city_at(*position).is_none()
-                    && (tile.terrain == "mountain"
-                        || natural_wonder
-                        || self.tile_appeal(*position) >= 2)
-            })
-            && positions
-                .iter()
-                .any(|position| self.rules.is_passable(&self.map.tiles[position]))
+        {
+            return false;
+        }
+        let mut any_passable = false;
+        for (&pos, &tile) in positions.iter().zip(tiles.iter()) {
+            if tile.owner_city != Some(city_id)
+                || tile.flooded
+                || tile.submerged
+                || tile.improvement.is_some()
+                || tile.district.is_some()
+                || tile.district_foundation.is_some()
+                || tile.wonder.is_some()
+                || self.city_at(pos).is_some()
+            {
+                return false;
+            }
+            if !any_passable && self.rules.is_passable(tile) {
+                any_passable = true;
+            }
+        }
+        if !any_passable {
+            return false;
+        }
+        let mountain = ParkNames::get().mountain;
+        for (&pos, &tile) in positions.iter().zip(tiles.iter()) {
+            if tile.terrain == mountain {
+                continue;
+            }
+            let natural_wonder = tile.feature.is_some_and(|feature| {
+                self.rules
+                    .features
+                    .get_interned(feature)
+                    .is_some_and(|spec| spec.natural_wonder)
+            });
+            if natural_wonder || self.tile_appeal(pos) >= 2 {
+                continue;
+            }
+            return false;
+        }
+        true
     }
 
     pub fn national_park_sites(&self, pid: usize) -> Vec<[Pos; 4]> {
         if self.tree_effect(pid, "national_parks") <= 0.0 {
             return Vec::new();
         }
+        let mut own_stack = [0u32; 32];
+        let mut own_len = 0usize;
+        let mut own_heap: Vec<u32> = Vec::new();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            if cids.len() <= own_stack.len() {
+                own_stack[..cids.len()].copy_from_slice(cids);
+                own_len = cids.len();
+            } else {
+                own_heap.extend_from_slice(cids);
+            }
+        });
+        let own_cids: &[u32] = if own_heap.is_empty() {
+            &own_stack[..own_len]
+        } else {
+            &own_heap
+        };
+        if own_cids.is_empty() {
+            return Vec::new();
+        }
         // ⭐ THE OWNER BEFORE THE SHAPE. A site is valid only when its first
-        // tile belongs to one of `pid`'s cities: it is the first thing
-        // `valid_national_park_site` asks. That first tile is the rhombus's
-        // top (canonical on a flat map, the tile itself on a globe), so it is
-        // known without building the rhombus, which on a globe walks three
-        // neighbour rings. Most of the map is nobody's or someone else's, and
-        // this sweep ran over every tile for every Culture plan.
+        // tile belongs to one of `pid`'s cities and passes the tile-level
+        // exclusions checked by `valid_national_park_site`. Scanning
+        // `self.map.tiles.values()` directly avoids per-tile map lookups and
+        // `cities.get` calls on foreign or unowned tiles.
         let globe = self.map.sphere().is_some();
         let width = self.map.width;
-        let mut sites: Vec<[Pos; 4]> = self
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|top| {
-                let first = if globe { *top } else { hex::canon(*top, width) };
-                self.map
-                    .tiles
-                    .get(&first)
-                    .and_then(|tile| tile.owner_city)
-                    .and_then(|city| self.cities.get(&city))
-                    .is_some_and(|city| city.owner == pid)
-            })
-            .filter_map(|top| self.national_park_diamond(top))
-            .filter(|positions| self.valid_national_park_site(pid, positions))
-            .collect();
+        let mut sites: Vec<[Pos; 4]> = Vec::new();
+        for tile in self.map.tiles.values() {
+            let top = tile.pos;
+            let first_tile = if globe {
+                tile
+            } else {
+                let first = hex::canon(top, width);
+                if first == top {
+                    tile
+                } else {
+                    let Some(t) = self.map.tiles.get(&first) else {
+                        continue;
+                    };
+                    t
+                }
+            };
+            let Some(cid) = first_tile.owner_city else {
+                continue;
+            };
+            if !own_cids.contains(&cid)
+                || first_tile.flooded
+                || first_tile.submerged
+                || first_tile.improvement.is_some()
+                || first_tile.district.is_some()
+                || first_tile.district_foundation.is_some()
+                || first_tile.wonder.is_some()
+            {
+                continue;
+            }
+            if let Some(positions) = self.national_park_diamond(top) {
+                if self.valid_national_park_site(pid, &positions) {
+                    sites.push(positions);
+                }
+            }
+        }
         sites.sort();
         sites.dedup();
         sites
@@ -276,34 +433,49 @@ impl Game {
         &self,
         pid: usize,
     ) -> Vec<(u32, [Pos; 4])> {
-        let mut parks = Vec::new();
-        let mut used = BTreeSet::new();
         // Every established park has four owned tiles carrying the
         // `national_park` improvement. Derive the small set of possible tops
         // from those tiles instead of probing every tile on the map whenever
         // a city asks for its Amenities.
         let national_park = crate::name!("national_park");
-        let candidate_tops: BTreeSet<Pos> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .flat_map(|city| city.owned_tiles.iter().copied())
-            .filter(|position| self.map.tiles[position].improvement == Some(national_park))
-            .flat_map(|position| -> Vec<Pos> {
-                match self.map.sphere() {
-                    // Any tile of a rhombus lies within two steps of its top.
-                    Some(_) => self.wdisk(position, 2),
-                    None => [
-                        position,
-                        (position.0 + 1, position.1 - 1),
-                        (position.0, position.1 - 1),
-                        (position.0 + 1, position.1 - 2),
-                    ]
-                    .map(|top| hex::canon(top, self.map.width))
-                    .to_vec(),
+        let mut candidate_tops: BTreeSet<Pos> = BTreeSet::new();
+        let tiles = self.map.tiles.values().as_slice();
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for &cid in cids {
+                let city = &self.cities[&cid];
+                for &position in &city.owned_tiles {
+                    let Some(index) = self.map.tiles.index_of(position) else {
+                        continue;
+                    };
+                    if tiles[index].improvement != Some(national_park) {
+                        continue;
+                    }
+                    match self.map.sphere() {
+                        // Any tile of a rhombus lies within two steps of its top.
+                        Some(_) => {
+                            self.map.for_each_disk(position, 2, |top| {
+                                candidate_tops.insert(top);
+                            });
+                        }
+                        None => {
+                            for top in [
+                                position,
+                                (position.0 + 1, position.1 - 1),
+                                (position.0, position.1 - 1),
+                                (position.0 + 1, position.1 - 2),
+                            ] {
+                                candidate_tops.insert(hex::canon(top, self.map.width));
+                            }
+                        }
+                    }
                 }
-            })
-            .collect();
+            }
+        });
+        if candidate_tops.is_empty() {
+            return Vec::new();
+        }
+        let mut parks = Vec::new();
+        let mut used = BTreeSet::new();
         for top in candidate_tops {
             let Some(positions) = self.national_park_diamond(top) else {
                 continue;
@@ -334,3 +506,6 @@ impl Game {
 
 #[cfg(test)]
 mod site_scan_tests;
+
+#[cfg(test)]
+mod observation_tests;

@@ -80,3 +80,96 @@ fn liberalism_cannot_push_out_an_earned_republican_legacy() {
     AdvancedAi::new().strategic_policies(&mut g, 0, GrandStrategy::Recovery);
     assert_eq!(g.players[0].policies, before);
 }
+
+#[test]
+fn a_displaced_republican_legacy_can_still_upgrade_liberalism() {
+    let legacy = crate::name!("gov_classical_republic");
+    let market = crate::name!("market_economy");
+    for offered in [true, false] {
+        let mut g = monarchy("liberalism", ["civil_prestige", "gov_classical_republic"]);
+        g.players[0].civics.insert(crate::name!("capitalism"));
+        let mut menu = BTreeSet::from([market]);
+        if offered {
+            menu.insert(legacy);
+        }
+        std::sync::Arc::make_mut(&mut g.host)
+            .host_policy_choices
+            .insert(0, menu);
+        assert!(!g.available_policies(0).contains(&legacy));
+
+        // Recovery keeps Liberalism and Civil Prestige ahead of Market Economy.
+        // The legacy must give way first. It can return in Liberalism's place
+        // only when the host still offers it after that swap.
+        let mut expected = g.players[0].policies.clone();
+        expected.remove(&if offered {
+            crate::name!("liberalism")
+        } else {
+            legacy
+        });
+        expected.insert(market);
+        AdvancedAi::new().strategic_policies(&mut g, 0, GrandStrategy::Recovery);
+        assert_eq!(g.players[0].policies, expected, "legacy offered: {offered}");
+    }
+}
+
+#[test]
+fn six_player_wartime_limes_slots_for_active_walls_and_spares_solvency_cards() {
+    let mut g = Game::new_full(6, 36, 24, 132_041, 250, 0, false);
+    for pid in 0..6 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| g.units[unit].kind == "settler")
+            .unwrap();
+        let pos = g.units[&settler].pos;
+        g.found_city_for(pid, pos, None);
+        g.remove_unit(settler);
+    }
+    let cid = g.player_city_ids(0)[0];
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].civics.extend([
+        crate::name!("code_of_laws"),
+        crate::name!("craftsmanship"),
+        crate::name!("political_philosophy"),
+        crate::name!("defensive_tactics"),
+    ]);
+    g.players[0].government = Some("oligarchy".into());
+    g.players[0].policies = [
+        "discipline",
+        "conscription",
+        "urban_planning",
+        "charismatic_leader",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::Building {
+        building: crate::name!("walls"),
+    }];
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_walls_for_the_war_front();
+    assert_eq!(ai.wartime_limes_window(&g, 0, true), Some(1));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0].policies.contains(&crate::name!("limes")),
+        "6P wartime wall build slots Limes: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("conscription")),
+        "Limes must not displace Conscription"
+    );
+    assert!(
+        !g.players[0].policies.contains(&crate::name!("discipline")),
+        "Limes displaces routine military card Discipline"
+    );
+
+    // At peace without a threat, wartime Limes stands down.
+    g.at_war.clear();
+    assert_eq!(ai.wartime_limes_window(&g, 0, false), None);
+}

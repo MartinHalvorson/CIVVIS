@@ -42,7 +42,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: 120,
-        rush: false,
     };
     (g, ai, plan, city, unit)
 }
@@ -101,6 +100,7 @@ fn white_peace_does_not_interrupt_a_committed_domination_siege_train() {
         from: 1,
         to: 0,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,
@@ -227,6 +227,7 @@ fn incoming_white_peace_does_not_cash_out_a_progressing_siege() {
         from: 1,
         to: 0,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,

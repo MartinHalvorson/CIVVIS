@@ -37,11 +37,11 @@ import pathlib
 import re
 import unittest
 
-APP = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js"
+ASSETS = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets"
 
 
-def source() -> str:
-    return APP.read_text(encoding="utf-8").replace("\r\n", "\n")
+def source(name: str = "app.js") -> str:
+    return (ASSETS / name).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
 def painter() -> str:
@@ -51,7 +51,7 @@ def painter() -> str:
 
 
 def shader(name: str) -> str:
-    text = source()
+    text = source("app_palette.js")
     start = text.index(f"const {name} = `")
     return text[start:text.index("`;", start)]
 
@@ -87,11 +87,12 @@ class TheOceanIsTheFloorOfTheGroundsDepth(unittest.TestCase):
 
     def test_the_ocean_is_behind_every_cell_of_the_ground(self):
         # The ocean's corners are at .999; a cell is at minus how far it faces the viewer, times .999, and a cell
-        # facing away by more than .03 is not drawn: so no cell is deeper than .03, and all of them pass.
+        # facing away by more than .03 is not drawn: so no cell is deeper than .03, and all of them pass. A chart is
+        # laid out past that, but short of the point opposite its middle: under .999 as well.
         self.assertIn("gl_Position = vec4(pixel / uViewport * 2. - 1., .999, 1.);", shader("PLANET_GPU_MAP_OCEAN_VS"))
         ground = shader("PLANET_GPU_MAP_GROUND_VS")
         self.assertIn("gl_Position = vec4(pixel / uViewport * 2. - 1., -facing * .999, 1.);", ground)
-        self.assertIn("if (iGround.a < -.5 || facing <= -.03) {", ground)
+        self.assertIn("if (iGround.a < -.5 || facing <= uBehind) {", ground)
 
     def test_the_ocean_writes_over_its_whole_square_not_its_disc_alone(self):
         # The ground's edge is bled a pixel past the limb; a fragment discarded outside the disc would leave that

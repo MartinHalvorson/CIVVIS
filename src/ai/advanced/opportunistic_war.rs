@@ -322,8 +322,7 @@ impl AdvancedAi {
     fn raid_target_admissible(&self, g: &Game, pid: usize, target: usize) -> bool {
         let player = &g.players[target];
         if !player.alive
-            || player.is_minor
-            || player.is_barbarian
+            || !player.is_major()
             || !g.has_met(pid, target)
             || g.is_at_war(pid, target)
             || !self.campaign_target_legal(g, pid, target)
@@ -359,10 +358,22 @@ impl AdvancedAi {
 
     /// The best raid on the table this turn, if any clears the bar.
     pub(crate) fn raid_opportunity(&self, g: &Game, pid: usize) -> Option<RaidOpportunity> {
-        // `army-edge-raids-the-neighbour`: a Science seat raids only a
-        // neighbour it holds the edge over, read per target below.
-        let science_seat = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        if (science_seat && !self.army_edge_raids_the_neighbour)
+        // `army-edge-raids-the-neighbour`: peaceful victory lanes (Science,
+        // Culture, Religion, Diplomacy) raid only a neighbour they hold the
+        // edge over, read per target below. Surprise pillage wars cost Culture
+        // Open Borders, Trade Route Tourism and Rock Band access, keep Religion
+        // spreaders out of the rival's cities, and cost Diplomacy 150
+        // surprise-war grievances.
+        let peaceful_seat = matches!(
+            self.active_victory_target(g),
+            Some(
+                VictoryTarget::Science
+                    | VictoryTarget::Culture
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy
+            )
+        );
+        if (peaceful_seat && !self.army_edge_raids_the_neighbour)
             || !(self.opportunistic_war || self.opportunistic_war_2)
             || self.raid_war.is_some()
             || g.turn < g.standard_duration(RAID_MIN_TURN)
@@ -372,9 +383,10 @@ impl AdvancedAi {
             return None;
         }
         // One war at a time: a raid is an opening, not a second front.
-        if g.players.iter().any(|other| {
-            other.id != pid && !other.is_minor && !other.is_barbarian && g.is_at_war(pid, other.id)
-        }) {
+        if g.players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && g.is_at_war(pid, other.id))
+        {
             return None;
         }
         let strikers = self.raid_strikers(g, pid);
@@ -399,7 +411,7 @@ impl AdvancedAi {
             // with the gene off. See
             // `advanced/army_edge_raids_the_neighbour.rs`.
             let edge = self.raid_edge_over(g, pid, target);
-            if science_seat && !edge {
+            if peaceful_seat && !edge {
                 continue;
             }
             let bar = if edge {
@@ -467,6 +479,10 @@ impl AdvancedAi {
         if self.declaration_lacks_a_capture(g, pid, target) {
             return None;
         }
+        // Maxims XXXI and XIX; see `advanced/napoleon_campaign.rs`.
+        if self.napoleon_waits_to_declare(g, pid, target) {
+            return None;
+        }
         let legal = g.legal_actions_within(pid, ActionFamilies::DIPLOMACY);
         if let Some(action) = self.preferred_war_opening(g, pid, target) {
             if matches!(action, Action::DeclareWarWithCasusBelli { .. }) {
@@ -496,8 +512,7 @@ impl AdvancedAi {
         };
         g.players.iter().all(|other| {
             other.id == pid
-                || other.is_minor
-                || other.is_barbarian
+                || !other.is_major()
                 || other.id == raid.target
                 || !g.is_at_war(pid, other.id)
         })
@@ -604,7 +619,6 @@ impl AdvancedAi {
             pillage_tiles,
         });
         self.major_war_since = Some(g.turn);
-        self.war_census.declarations += 1;
         true
     }
 
@@ -639,11 +653,6 @@ impl AdvancedAi {
         if prize_left || campaign_wants_it {
             return;
         }
-        // `raid-war-keeps-its-siege`: a train standing on one of its cities
-        // while we still out-power it is a war worth keeping.
-        if self.raid_keeps_the_war_for_its_siege(g, pid, raid, expired) {
-            return;
-        }
         let peace_pending = g.pending_deals.iter().any(|deal| {
             deal.peace
                 && ((deal.from == pid && deal.to == raid.target)
@@ -667,6 +676,7 @@ impl AdvancedAi {
             &Action::ProposeDeal {
                 player: raid.target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,

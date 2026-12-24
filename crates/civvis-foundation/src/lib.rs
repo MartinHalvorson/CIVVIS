@@ -1,0 +1,21 @@
+//! CIVVIS foundation primitives: axial hex and icosahedral globe geometry,
+//! deterministic RNG and fractals, interned names, deterministic/fast maps,
+//! compact explored-tile sets, shared comparator sorting, and the observer
+//! reasoning journal.
+#![allow(rustdoc::private_intra_doc_links)]
+
+pub mod effect_map;
+pub mod explored_set;
+pub mod fast_map;
+pub mod fractal;
+pub mod hex;
+pub mod idmap;
+pub mod name;
+pub mod reasoning;
+pub mod rng;
+pub mod shared_sort;
+pub mod specmap;
+pub mod sphere;
+
+/// Axial hex coordinate `(q, r)`.
+pub type Pos = (i32, i32);

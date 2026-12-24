@@ -23,6 +23,14 @@ contract and a list of gene tags.
 | `Legacy` | `AdvancedAi::legacy()`, the first hierarchical agent |
 | `Basic` | `BasicAi`, the scripted baseline |
 
+Every row plans on what its civilization can see, whichever chassis it is on
+(`through_fog` in `src/strategies.rs`): the turn is planned on a fog-redacted
+copy of the board and the plan is replayed on the board, which may refuse an
+order. The three planner chassis use the planner's own executor
+(`ai::player::take_turn`) and the scripted one the same frames around its
+script (`ai::player::scripted::ScriptedSeat`). The city-states and the
+Barbarians are the game's own script and read the board.
+
 The tilt comes from the victory contract (`AdvancedAi::targeting`) and the
 genes. A row is frozen: to change what an agent is, add a row under a new id.
 Editing one in place leaves its logged games describing something else.
@@ -37,6 +45,45 @@ fresh tables (`--log` to a new file).
 Every table is a full game: four majors on the Tiny map, Online speed, 250
 turns, the gene screen's length of game. The winner is whoever the engine
 declares, including its own score victory at the turn limit.
+
+The Barbarians play Deity at every table, the gene screen's tournament rung
+(`TABLE_BARBARIANS`), whatever rung the majors play, so an agent is rated
+against the Barbarians its genes were priced against
+([DEITY_FIELD.md](DEITY_FIELD.md)). Until 2026-12-13 a table met the engine's
+default for a normal game, Emperor's. Each logged table says which it met
+(`"barbarians"`; a line without the field met Emperor's), and the fit reads
+both: the older tables leave with their runs as the window moves.
+
+Every major at a table plans through fog. Until 2026-12-13 it did not: a
+roster row was built to plan on the whole board, civvis.ai turned that over at
+its own tables and `strategy_elo` never did, so every rating was of agents
+that knew the unexplored map, where each rival's army stood and what a city
+they had never met was building. No seat was handed more than another. The
+operator's ruling when told: "we should abide by honest play at all times,
+even when testing. this will also ensure we are rewarding the right genes."
+The rows now come fog-honest from the roster, so no table has to ask, and
+each logged table says how its seats played, read back from the agents seated
+(`"fog_honest"`; a line without the field is a whole-board table). The fit
+reads both for the same reason it reads both kinds of Barbarians, and the
+whole-board tables leave with their runs. A rating moves while they do: a
+gene that paid by knowing what it could not have seen stops paying.
+`strategy_elo`'s `every_seat_at_a_table_plans_through_fog` holds the roster
+and the rung rivals to it.
+
+The same 30 pool tables played both ways (seed 4242, four majors, 2026-12-13;
+a scratch switch that is not in the tree turned the seats over):
+
+| | Whole board | Through fog |
+| --- | --- | --- |
+| Mean end turn | 167 | 175 |
+| Reference agent's mean score (12 seats) | 389 | 394 |
+| TrainingWheels' mean score (13 seats) | 375 | 507 |
+| OldGuard's mean score (11 seats) | 380 | 410 |
+| Processor time for the 30 tables | 147 s | 212 s |
+
+Thirty tables say that the tables play through and what they cost, 1.44
+times the processor time, and nothing about who gained: each agent sat ten to
+fifteen times. The ratings will say that as the window turns over.
 
 - **Pool tables** seat roster agents against each other at Prince, where the
   rules hand nobody anything. Each round shuffles the whole roster and deals it
@@ -65,8 +112,13 @@ with fewer than `strategies::PROVISIONAL_TABLES` tables is shown with a `~`.
 Two things keep the published numbers from saying more than the tables do:
 
 - **Bounds.** An entrant that has never lost a table is rated "at least"
-  (`bound: "lower"`, shown with a trailing `+`), and one that has never won is
+  (`bound: "lower"`, shown with a leading `≥`), and one that has never won is
   rated "at most" (`bound: "upper"`, a leading `≤`). The fit can only place such an entrant from one side.
+  Every winner is rated "at least" too in a fit where the Prince reference has
+  won no table (`strategies::bound`, since 2026-12-22). The tables then say our
+  agents stand above Prince and not by how much. The imaginary games put a
+  number on it, and the bootstrap gives that number a margin that is far too
+  small. Differences between two such agents are still measured.
 - **The ladder climbs.** Each rung's handicap contains the one below it, so a
   higher rung cannot truly be easier. Rungs that measure out of order are
   pooled to their weighted mean (`strategies::monotone_ladder`, with Prince
@@ -108,8 +160,8 @@ strategy_elo --run 2026-11-23-15125c4 --add-games 480 --add-rung-games 120 \
 
 The published file lists the runs it was fitted on (`runs`) and gives each
 rating a `margin95`: the 95% margin of error, `strategies::MARGIN_Z` (1.96)
-times the bootstrap deviation. ELO Rankings lists every agent with that
-margin (`1333 ±27`), and so did Win Analytics until 2026-11-23.
+times the bootstrap deviation. ELO Rankings lists each agent it ranks with
+that margin (`1333 ±27`), and so did Win Analytics until 2026-11-23.
 
 **Why a window:** a run's tables describe the genome of its day. A window of K
 runs trades freshness for precision: the margin shrinks with the square root
@@ -249,7 +301,8 @@ kept with a chance of three in four, each opt-in taken with one in four), so
 no seat is a roster agent and a table of them says nothing about one. What
 the batches do is move the agents: each published batch may promote genes
 into the defaults, and every Deployment agent plays the defaults. So a rating
-run now follows them. The host's cadence (`elo_cadence.py`) starts a run once
+run now follows them. The tournament host's cadence (`elo_cadence.py`, a script
+on that host and not in this repository) starts a run once
 a continuous batch has been published on `main` since its last run, no sooner
 than six hours after it, and every 48 hours whatever happens; each run is
 smaller than the 48-hour runs were and the window keeps more of them, so the
@@ -257,6 +310,40 @@ window is about as large and its newest tables are hours old, not days. The
 run plays its tables in worker slots borrowed from the same tournament, on
 that batch's build, which is as near to self-play updating the ratings as the
 tables can come.
+
+**From any checkout.** The host's last published run is 2026-12-13's.
+`tools/elo_run.py` plays the same run anywhere: `play` for every scope the site
+shows, a quarter of a full run by default, then `publish` to refit them all and
+append each history point. The 2026-12-22 run (`2026-12-22-67b309b`) was played
+that way on `mbp-m5-pro-64`: a half run, fitted alone, because the window's
+other runs were nine days old or more. Its two duel setups have 1,800 tables
+each. A duel table seats two players and not six, so 360 of them left margins
+of 150 Elo, and the leader of the duel fit is the rival that `--agents
+strongest` seats (`tools/civ6_hotseat.py`). A run now seats as many players in
+a duel setup as in a six-player one.
+
+What nine days of new defaults did to the four-player ratings, every victory on.
+The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
+1201 since 2026-11-28, and this run leaves the upper rungs where they were:
+
+| Entrant | 2026-12-13, ten runs | 2026-12-22, this run |
+|---|---|---|
+| `holy` HolyRoller | 1617 ±19 | 1826 ±95 |
+| `forward` ForwardSettle | 1140 ±19 | 1668 ±93 |
+| `swing` SwingVote | 1065 ±22 | 1658 ±95 |
+| `jack` JackOfAllTrades | 1156 ±19 | 1657 ±93 |
+| `tourist` TouristTrap | 1277 ±20 | 1582 ±99 |
+| `moonshot` MoonshotMaven | 1076 ±22 | 1480 ±97 |
+| `siege` SiegeTheDay | 1078 ±22 | 1374 ±96 |
+| Emperor (rung) | 1535 ±28 | 1514 ±117 |
+| Immortal (rung) | 1678 ±24 | 1670 ±97 |
+| Deity (rung) | 1933 ±27 | 1936 ±94 |
+
+The rungs are the simulator's stand-ins for the Firaxis levels, so this says
+nothing about the live game by itself. The margins are wider because the
+Prince reference now wins 14 tables in 973, against about 50 in 600 before. In
+eight of the eleven named setups it won none, and those fits are bounds. To
+measure them from both sides they need a stronger reference than Prince.
 
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
@@ -281,13 +368,15 @@ imaginary games every entrant gets, so a level we have always beaten reads
 quadrature.
 
 It is fitted when the site is built, off the run ledger, so the levels move
-with every finished game and never wait for a rating run: over the last 7
-days for the rating shown, and once a day for the line over time.
+with every finished game and never wait for a rating run: over the last 30
+days for the rating shown (`elo_page.WINDOW_DAYS`; 7 until 2026-12-22, when a
+category's week held 26 to 49 games for five levels and left Immortal with
+no figure), and once a day for the line over time.
 
 **The agents in Civilization VI.** The same games rate our agents there too
 (operator 2026-11-28: "we should also have data on the player strategies
 playing firaxis civ 6. please fill that out too"). An agent's games are the
-ones its lane played in those 7 days (`elo_page.TWINS` again: the Religious
+ones its lane played in those 30 days (`elo_page.TWINS` again: the Religious
 lane's games are HolyRoller's). Each is a table of the agent and five AIs at
 the level's rating as just fitted, and the agent's rating is the one at which
 its expected wins equal its wins, with the pair of imaginary games every
@@ -325,6 +414,45 @@ five copies of a rival is the shape that read our own rungs 100 to 180 low
 ([Why a rung sits alone](#why-a-rung-sits-alone)), and the games pooled the
 Diplomatic victory on and off as the benchmark deals them. They no longer do:
 [Diplomatic victory on and off](#diplomatic-victory-on-and-off).
+
+**By games won (2026-12-23).** The two readings above are not on one scale:
+the simulator's levels stand at the newest fit and the real ones at the fits
+of the days their games were played, and on 2026-12-23 an agent's rating moved
+200 to 600 points in one refit. So the comparison is now of games won, one
+CIVVIS strategy against five rivals of a level, on 6P Continents at Online
+speed: `strategy_elo --one-seat`, 1,152 games with the live seat's rules on
+(`--rules`) and its votes in the World Congress, beside the real games of the
+30 days before each kind's newest.
+
+| Level | Real, every victory | Simulated | Real, Diplomatic off | Simulated |
+|---|---|---|---|---|
+| Lv 8 Deity | 60 of 160 (38%) | 53% | 35 of 313 (11%) | 15% |
+| Lv 7 Immortal | 10 of 31 (32%) | 76% | 10 of 50 (20%) | 34% |
+| Lv 6 Emperor | 25 of 31 (81%) | 86% | 23 of 52 (44%) | 75% |
+| Lv 5 King | 22 of 27 (81%) | 100% | 22 of 32 (69%) | 98% |
+| Lv 4 Prince | 27 of 27 | 100% | 33 of 33 | 99% |
+
+The simulated rates are MoonshotMaven's and HolyRoller's, weighed by the real
+games of each. The rivals are the `stock` agent with the level's bonuses, and
+no free boosts at a new era (#8891). Before that change the simulator's Deity
+rivals launched at a median turn 176, and our seat won 45% of its games with
+every victory allowed and 2% with the Diplomatic one off. They now launch at
+188 and the real ones at 186: the simulator's Deity is no longer the harder
+under either table, and with every victory allowed it is the easier. Our seat
+wins by Diplomacy in the simulator (291 of 446 wins) as in the game (109 of
+144).
+Unreviewed Gen AI Charts draws it (`data/research/simulated_levels.json`).
+
+**The seat must vote.** An agent with a victory of its own that is not
+Diplomacy sits out every World Congress session unless
+`AdvancedAi::enable_tournament_ballots` is called. `gene_screen` calls it, and
+since 2026-12-24 `strategies::build_named` does for every agent of the roster
+but the scripted and frozen ones, so rated tables and the website seat agents
+that vote (operator: "yes"). In every table rated before that, HolyRoller,
+MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
+makes every player vote on every proposal: a rating from before and one from
+after are of different games. The first count of this table was made with a
+seat that did not vote, and gave Deity 4% with every victory allowed.
 
 **Elo over time.** Every published fit is a point in
 `data/strategy_elo_history.json` (`tools/strategy_elo_history.py`: the
@@ -371,30 +499,37 @@ everything above) and for games with the Diplomatic victory switched off.
   stood in the Diplo off reading with the six-player games, and the
   benchmark's own duels (T9) in none. T11 plays all four kinds, and every
   game of it moves the one rating its kind has.
-- **Kept fresh.** The host's cadence (`elo_cadence.py`, `no_diplo` in
-  `elo.json`) plays the same recipe a second time with `--no-diplo` in every
-  scheduled run and ships both fits in the run's one PR;
+- **Kept fresh.** Every rating run (`tools/elo_run.py`, or the host's cadence
+  with `no_diplo` in its `elo.json`) plays the same recipe a second time with
+  `--no-diplo` and ships both fits in the run's one PR;
   `tools/strategy_elo_history.py append` appends each published fit to its own
   history, and `check` fails a revision whose diplo-off history does not end at
   its published fit, as it does for the stock one.
 
-ELO Rankings shows both, and every other rating, in the one ELO Rankings
-table Tournaments shows too (and Home until 2026-12-10, when its scoreboard
-became its one table) (operator 2026-11-28: "merge the home elo
-ranking and the elo chart together into the same elo ranking table and replace
-both copies with this new merged results. fill out as completely as
-possible"). It is one table, a row a player (later that day: "it should be
-all one table. have civ 6 computer control be just over the 2 columns it
-represents, not the first col with the player strategies"): after the player
-and the scale of cheating, under the name Civilization VI · computer control
-and over those two columns alone, what Civilization VI measured, the Firaxis
-levels, the agents whose lanes played the benchmark and people, at 6P
-Continents Online with Diplo off and on; then CIVVIS self-play, a column for
-each setup's fit, the four-player fits above (4P Pangaea, Diplo off and on)
-among them, a level's figure there the simulator's stand-in for it. Any
-column sorts the table, and the table opens on Diplo off (2026-11-26: "player
-strategies should default diplo off"). The graph has a switch between the two
-readings.
+The graph on ELO Rankings has a switch between the two readings, and the one
+Elo table, on every page that shows it, a column for each (below, "One table
+on every page").
+
+**Only the strategies Civilization VI can test.** Every Elo table on the site
+lists the same CIVVIS AI strategies: the ones an official game can rate
+(operator 2026-12-12: "remove the civvis ai strats we cannot properly test
+for. we should only have testable strategies in the elo rankings"). An
+official game seats the live decider on a victory lane or on none, and that
+seat is rated as the roster agent that plays it (`elo_page.TWINS`,
+`ADAPTIVE`): Science is MoonshotMaven, Culture TouristTrap, Religion
+HolyRoller, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
+JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
+ForwardSettle, ProdMaxxer, ByTheBook, OldGuard and TrainingWheels, are genomes
+of the simulator alone: no game in Civilization VI seats one, so no game against the
+Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
+the graph, in Firaxis play or in self-play. The record leaves them out of
+every reading (`elo_page.listed`, `agents`, `scoreboard`) and names them under
+`unlisted`; the table says in self-play that only the strategies Civilization
+VI can test are listed. Nothing else changes:
+`strategy_elo` rates all eleven in the simulator, the published files carry
+each one from its first rating run on, and the game's own lists of agents (below) are the whole
+roster. A strategy joins the tables the day a seat in Civilization VI is
+rated as it, which is a row in `TWINS`.
 
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
@@ -403,18 +538,15 @@ of Cheating. ELO (Diplo Off). ELO (Diplo On)", and under it "Prince 0, King
 1, Emperor 2, Immortal 3, Deity 4", then "Mods"). The scale says how far the
 game helps a player. Civilization VI hands its own AI its bonuses by level,
 in steps over Prince, where it hands it none (`data/difficulties.json`: at
-each step more yield, experience and free units, and from Emperor Combat
-Strength), and the scale is the count of those steps, which
-`beta/elo_table_test.py` holds to that file. Since 2026-12-08 the scale runs
+each step more yield, Combat Strength, experience and free units), and the
+scale is the count of those steps. What the table says each step gives is held
+to that file by `beta/elo_table_test.py`. Since 2026-12-08 the scale runs
 two steps past Deity (operator: "add a lv 5 and lv 6 on the cheat scale (so
 what a lv 9 ai and a lv 10 ai would cheat at)"): Lv 9 at 5 and Lv 10 at 6
-each keep a row above Mods, unrated until games are played against them
-([CHEAT_SCALE.md](CHEAT_SCALE.md)). An agent is rated unhandicapped
-and a person plays as people do, so both stand at 0; that is what makes the
-column worth reading beside the Elo, a Deity AI at 4 against an agent at 0.
-There a level rated keeps its row whether or not the window holds a game of
-it, and the last row is kept for mods of the game's AI: none is rated yet,
-and the table says so.
+([CHEAT_SCALE.md](CHEAT_SCALE.md)), which only a mod has been rated at. An
+agent is rated unhandicapped and a person plays as people do, so both stand at
+0; that is what makes the column worth reading beside the Elo, a Deity AI at 4
+against an agent at 0.
 
 **The first reading** (2026-11-24; the agents from one run of 1,800 diplo-off
 tables, `2026-11-24-d27f49f`, so their margins are about ±60 against the
@@ -496,22 +628,99 @@ and the levels together from the benchmark games of the last 30 days, on the
 benchmark's model (our seat wins against `k` AIs rated `r` with probability
 `s / (s + k·10^(r/400))`), with Lv 4 Prince held at 1000: Civilization VI
 hands its own AI no bonus there, and every other figure is measured from it.
-Each other player gets the usual imaginary pair, one game won and one lost,
-here against a player at 1000. A category with no game against Prince in the
+What the fit takes for granted before a game is read is below ("Levels climb
+in steps"). A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's scoreboard, below, is read from it.
-Tournaments and ELO Rankings keep the whole table. Home carried a copy of it
-too, limited to this reading's columns, until 2026-12-10 (operator: "drop the
-second elo table from home/").
 
-On every Elo table, a margin of error that rests on more than 200 games is
-white, as its figure is, and one on fewer stays grey (operator 2026-12-10:
-"we should highlight elo margins of error over 200 games in white too").
+**Levels climb in steps.** Until 2026-12-23 each player here had the usual
+imaginary pair, one game won and one lost against a player at 1000, and
+nothing else: Lv 7 Immortal's games said nothing of Lv 8 Deity, and every
+margin was about ±370, because each is a distance to Prince, which has won one
+of its 103 games against us. But the levels are one AI given one more helping
+of the same bonuses each time (`data/difficulties.json`), and the fit now knows
+it (`elo_page.kin`). An AI at a level is Prince and a step for each level over
+it, the steps alike and not the same; a mod is that ladder moved by an amount
+of its own; our strategies are a group. How much a step is worth, and how far
+our strategies stand from the AIs, is left open for the games to say. Each
+category is still rated from its own games alone.
+
+On the games to 2026-12-22 (2,135 tables):
+
+| | One pair each | Steps |
+|---|---|---|
+| Typical margin of a Firaxis level | ±371 | ±223 |
+| of a CIVVIS strategy | ±377 | ±266 |
+| of a mod at a level | ±442 | ±315 |
+| Tables held out ten ways, log loss (lower is better) | 750 | 711 |
+
+A narrower margin is worth nothing if it is wrong, so it was tried where the
+answer was known. With every game against one level of one category hidden, the
+fit was asked how many of them the AI had won, for each of the twenty: 19 of
+the 20 answers lay inside its 95% range (the miss is Lv 5 King with the
+Diplomatic and Religious victories off, which won 1 of 10 where 2 to 9 were
+foretold).
+
+It leans on the levels climbing. On 60 made-up seasons each, with the same
+tables played, its 95% margins held the truth this often:
+
+| Where the truth | Levels | Strategies | Mods |
+|---|---|---|---|
+| climbs in steps like the ladder's | 98% | 97% | 98% |
+| climbs in much less even steps | 92% | 93% | 90% |
+| is the old figures, which in one category had King 102 below Prince | 51% | 68% | 74% |
+
+So if the levels did not climb, these margins would be too narrow. The games say
+they do: on the real ones the new fit foretells held-out tables 39 points
+better than the old, where the first kind of season gives 29 to 47 and the last
+never gave more than 23 in 40.
+
+The settings (`KIN`) are wider than the likeliest on those games, so that the
+margins err to the wide side; that costs 2 of the 41 points gained. They are
+fixed, so that a figure moves because a game was played. A person's rating has
+no relations to lean on and is placed as before, and a category with few games
+has wider margins than it had, for nothing now says its players are near 1000.
+
+What is left is the distance to Prince that every figure shares, and only games
+near Prince make that smaller: about 100 more in a six-player category, most of
+them against Prince, would take its typical margin from about ±230 to ±160. How two
+players stand to each other is known far better than either margin, and the
+table and the graph say so where it matters (`lead`, `hardest`).
+
+**One table on every page.** Home, Tournaments and ELO Rankings show the same
+table, from one source (operator 2026-12-23: "we should use the format of the
+elo table on home rather than the elo table under elo rankings. please replace
+the later table and sync/link the 2 so there is no drift"). Its rules, markup
+and script are the three files of `beta/scoreboard/`; each page names where
+they go and carries none of them, and `elo_page.with_scoreboard` puts them in
+when the site is built. A page that names only some of them is not published.
+Until then ELO Rankings had a table of its own, seventeen columns with every
+self-play setup among them, and Home and Tournaments a copy each of this one.
+The self-play setups with no column here (one victory alone, 4P Pangaea, 2P
+Pangaea with the Religious victory on) are still fitted and published in
+`data/strategy_elo_<name>.json`.
+
+Tournaments gives the table a narrower column than Home's page does (690px
+on a 1280px laptop), so in a card narrower than the table's one line a
+column's name takes more lines and the cells a little less padding: the four
+kinds of game stand side by side with nothing to scroll in any card of 680px
+or more, on every page. A narrower card, a phone's, puts each margin under
+its figure and each player's stars after its note, and still shows all four.
+Until 2026-12-22 a phone showed the names alone, and the ratings were
+scrolled to. Under the table are the marks that are on it and what they say.
+
+In the Elo table, a margin of error over 200 is white, as its figure is,
+and one of 200 or under stays grey: the white ones mark the figures that are
+still uncertain (operator 2026-12-10: "we should highlight elo margins of
+error over 200 games in white too"). Until 2026-12-13 the rule was read the
+other way round, white for a margin that rested on more than 200 games, which
+marked the settled figures (operator: "right now we highlight the +- score
+uncertainty when under the limit, we should highlight the over").
 
 ### The scoreboard: non-cheating first, cheating on a check
 
-Home's one Elo table is its scoreboard (operator 2026-12-08: "we should
+The Elo table is the scoreboard (operator 2026-12-08: "we should
 have a noncheating elo section on home as teh default and user can check
 cheating to include the cheating as well (they can uncheck noncheating if
 they want).. lv 4 prince is 1000 for all elo scales. 4 cols: 6P continenst
@@ -522,11 +731,15 @@ the reading above, and three checks that say which rows are listed. A row's
 place on the Scale of Cheating is the steps of the AI bonuses its player is
 given: 0 for none, 1 at King's to 4 at Deity's. The page writes it in stars,
 a star a step and none no star (operator 2026-12-10: "lets use stars to
-denote cheat level"), here and in the table of ELO Rankings and Tournaments
-alike; a cell says its number to a reader who is read the page.
+denote cheat level"); a cell says its number to a reader who is read the page. A row at 0
+says "(none)" there, a little faint (operator 2026-12-13: "add a somewhat
+faint (none) to the scale of cheating col for strategies that don't cheat").
 **Non-cheating**, checked when the page opens, lists the rows at 0;
 **Cheating** lists the rows above it.
-Both checked rank every player together; a column's name ranks by it. The
+Both checked rank every player together; a column's name ranks by it, and
+the page opens ranked by **6P Continents · No Diplo** (operator 2026-12-13:
+"lets make 6p continents no diplo the default col to sort the elo table by"),
+or by the first column with a figure where that one has none. The
 third, **Include centaur games**, off when the page opens, lists the centaurs
 (below). The Scale of Cheating is a column of its own before the four,
 always (operator 2026-12-10: "add scale of cheating to the tpo elo chart
@@ -558,10 +771,10 @@ Prince's, and a dash until then:
 
 | Player | Cheat Lv | From |
 | --- | --- | --- |
-| Every CIVVIS AI strategy of the roster | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
+| Every CIVVIS AI strategy Civilization VI can test (`elo_page.TESTABLE`, above), played there yet or not | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
-| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15; not RHAI v5.222 Beta, whose Settler discount is a bonus) | 0-4 | T12's games, T13's tables |
+| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-6 | T12's games, T13's tables |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
 | A centaur, `dev-48-jackofalltrades`: a person who began the game, the Online turn they handed it over at, the agent closing it out; listed under Include centaur games | 0 | the same record, `closer` and `taken_over` |
 
@@ -570,10 +783,16 @@ against firaxis ai (single player or hotseat setups)"): games in Civilization
 VI with its own AI at the table, stock or on a mod, at one of the four
 tables. No simulator figure is read, and a person's duel against our agents
 alone (no Firaxis AI seat) is not in this reading; it still rates them in the
-one table's self-play columns. The mods rated are the ones that change how
-the AI plays and hand it nothing (T13's set), so a mod's place on the scale
-is its level's; the difficulty mods and the AI mods with bonuses of their own
-are in no reading.
+one table's self-play columns. The mods rated are T13's AI mods (Real Strategy
+v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta and AI+ of 2019-03-15). Mods without
+AI-only cheats (Real Strategy v2.3.1 and AI+) sit on the scale by their
+Civilization VI difficulty level (0–4); RHAI v3.2.8 (+1 mod step: 1–5 stars)
+and RHAI v5.222 Beta (+2 mod steps: 2–6 stars) carry their audited AI-only
+bonuses in `elo_page.MOD_CHEAT_LEVELS` (`docs/CHEAT_SCALE.md`), so every level
+of both RHAI versions stands under **Cheating** rather than **Non-cheating**.
+Hovering over the Scale of Cheating cell on any ELO table explains the audited
+rules changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`). The difficulty
+mods and other bonus-only AI mods remain in no reading.
 
 **One fit for all of them.** `elo_page.fit_tables` is the model
 `strategy_elo` fits, for any table: a player wins with probability its seats
@@ -599,7 +818,12 @@ which is why the centaurs can be listed or not on a check: either way every
 other figure is the same.
 A person's margin is their own, the held figures taken as exact. A person's
 figure is a bound ("at least", "at most") when they won, or lost, every
-table they were placed by, a standing's later choices included.
+table they were placed by, a standing's later choices included. When a person
+has official games in the window in other setups but none yet in a column's
+setup, those games still place them onto that column's Prince-anchored scale
+against the rivals rated there (`cross: true`), moving nobody else and adding
+nothing to that column's game count; native games in that setup take
+precedence once played.
 
 **Where the games come from.** `elo_page.record` adds three readers to the
 benchmark's: `mod_games` (the conductor's T12 series, read by its tags since
@@ -713,7 +937,7 @@ HolyRoller 1578, MoonshotMaven 1604):
 ## What the Civilization VI mapping does and does not prove
 
 It measures, in our engine, what each rung's *handicap* is worth: the yield
-percentages, Combat Strength, free units, era boosts and starting buildings the
+percentages, Combat Strength, free units and starting buildings the
 real game gives its AI above Prince, and the Combat Strength and experience it
 gives a person below it. Those tables are Firaxis's own rows.
 
@@ -861,7 +1085,10 @@ the lane from the decider's own first record in `why.log` and sends it with
 each frame as `mirror_strategy`. Neither is a roster agent, so neither carries
 a rating and the table has no ELO column: the rung ratings above were measured
 on our stand-in for Civilization VI's AI, not on that AI.
-- The result card names the agent that won.
+- The result card names the agent that won, and its final standings list
+  every seat's player and the rating it sat down with. A game watched there
+  changes no rating: ratings are measured over pool tables and published in
+  `data/strategy_elo.json`.
 
 ## Where a person sees it
 
@@ -876,12 +1103,12 @@ on our stand-in for Civilization VI's AI, not on that AI.
   has rated yet follows the rated ones under its handle alone.
 - `/rules` publishes `strategies`, `civ6_ladder` and `rival_strategy`; `/new`
   accepts `rival_strategy` by id or handle and refuses a name nobody registered.
-- **ELO Rankings** on the site (Charts/, `beta/elo.html`) lists the agents by
-  Elo with the Firaxis levels the benchmark measures among them, each level's
-  two readings side by side and beside them each agent's own rating from the
-  benchmark games its lane played, and the Elo of the top ten agents and of
-  Lv 4 to Lv 8 over time, every figure with the Diplomatic victory on and
-  with it off.
+- **ELO Rankings** on the site (Charts/, `beta/elo.html`) shows the Elo table
+  Home shows (above, "One table on every page") and under it the Elo over time
+  of the agents Civilization VI can test and of Lv 4 to Lv 8, with the
+  Diplomatic victory on and with it off. The agents and the levels have a
+  scale each: a level is placed by its games at our agents' self-play ratings
+  of the day, so a line of one over a line of the other is no lead.
   A person who has played the agents in Civilization VI stands in the same
   list under their name (`## People on the scale`).
 

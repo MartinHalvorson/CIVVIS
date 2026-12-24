@@ -58,7 +58,6 @@ fn islands() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan)
 }

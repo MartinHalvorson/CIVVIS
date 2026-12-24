@@ -151,7 +151,6 @@ mod tests {
             threatened_city: Some(city),
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         };
         let unit = &g.units[&guard];
         let ready = (unit.moves_left, unit.attacks_left);
@@ -229,7 +228,6 @@ mod tests {
             threatened_city: Some(city),
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         };
         let pre = (g.units[&guard].moves_left, g.units[&guard].attacks_left);
         ai.advanced_units(&mut g, 0, &plan);

@@ -13,6 +13,7 @@ fn an_unwritten_grid_reports_nothing_written() {
 #[test]
 fn single_tile_writes_are_listed_in_order_and_move_the_epoch() {
     let mut g = grid();
+    let start = g.clone();
     let (a, b) = (*g.keys().next().unwrap(), *g.keys().nth(9).unwrap());
     let (chain, epoch) = (g.write_chain(), g.epoch());
     g.get_mut(&a).unwrap().hills = true;
@@ -21,7 +22,7 @@ fn single_tile_writes_are_listed_in_order_and_move_the_epoch() {
     assert_eq!(g.epoch(), epoch + 3, "every route still moves the epoch");
     assert_eq!(g.writes_since(chain), Some(vec![a, b, a]));
     let middle = {
-        let mut probe = grid();
+        let mut probe = start.clone();
         probe.get_mut(&a);
         probe.write_chain()
     };
@@ -129,4 +130,22 @@ fn sort_positions_is_sort_then_dedup() {
     sorted_off.dedup();
     g.sort_positions(&mut off);
     assert_eq!(off, sorted_off);
+}
+
+/// ★ Two clones of one grid that each rewrote the whole map are two different
+/// histories, whatever they wrote: the chain cannot tell what a whole-map
+/// write wrote, so it must never call two of them the same. Building a grid is
+/// one such write, so two grids built apart never share a history either.
+#[test]
+fn two_whole_map_rewrites_of_one_grid_are_different_histories() {
+    let trunk = grid();
+    let (mut seen, mut explored) = (trunk.clone(), trunk.clone());
+    let _ = seen.values_mut();
+    for tile in explored.values_mut() {
+        tile.hills = true;
+    }
+    assert_ne!(seen.write_chain(), explored.write_chain());
+    assert_eq!(explored.writes_since(seen.write_chain()), None);
+    assert_eq!(seen.writes_since(explored.write_chain()), None);
+    assert_ne!(grid().write_chain(), grid().write_chain());
 }

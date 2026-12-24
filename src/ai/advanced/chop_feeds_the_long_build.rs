@@ -131,8 +131,9 @@
 //! there too, for the launch-critical city alone: the first Spaceport, placed
 //! and unbuilt while no pad stands, or a space-race project. A Builder with a
 //! charge walks up to [`SPACE_RACE_RADIUS`] tiles to it, provided the build
-//! still needs [`FIRST_PAD_WALK_TURNS`] turns of the city's own Production, the
-//! city is at full health, and no other Builder already heads for that tile.
+//! still needs [`FIRST_PAD_WALK_TURNS`] turns of the city's own Production,
+//! the native timer allows that much time, the city is at full health, and
+//! no other Builder already heads for that tile.
 //! A backup pad started while one already stands is never cleared for.
 //!
 //! *Why (live T11 Lv 6, 2026-12-08, `chop-feeds-the-space-race` forced on in
@@ -435,9 +436,20 @@ impl AdvancedAi {
         {
             return false;
         }
-        match city.queue.first() {
-            Some(Item::Project { project }) => Game::is_space_project(project.as_str()),
-            Some(Item::District { district, .. }) => {
+        let Some(head) = city.queue.first() else {
+            return false;
+        };
+        // Launch bonuses can close the window early. Mycenae had 324
+        // Production left at 69 per turn, but the Expedition took only two
+        // more turns. Keep the base estimate when there is no usable quote.
+        if g.host_production_turns(cid, head)
+            .is_some_and(|turns| turns > 0.0 && turns < FIRST_PAD_WALK_TURNS)
+        {
+            return false;
+        }
+        match head {
+            Item::Project { project } => Game::is_space_project(project.as_str()),
+            Item::District { district, .. } => {
                 *district == "spaceport"
                     && Self::city_has_spaceport_foundation(g, cid)
                     && !g
@@ -640,6 +652,11 @@ mod tests {
         g.players[0].techs.insert(crate::name!("rocketry"));
         std::sync::Arc::make_mut(&mut g.host_observed).insert(woods);
         build(&mut g, city, satellite(), 24.0);
+        quote_satellite_turns(&mut g, city, 4.0);
+        (g, ai, city, builder, woods)
+    }
+
+    fn quote_satellite_turns(g: &mut Game, city: u32, turns: f64) {
         std::sync::Arc::make_mut(&mut g.host_buildable)
             .entry(city)
             .or_default()
@@ -647,10 +664,9 @@ mod tests {
                 Game::production_block_key(&satellite()),
                 crate::game::HostMenuEntry {
                     cost: None,
-                    turns: Some(4.0),
+                    turns: Some(turns),
                 },
             );
-        (g, ai, city, builder, woods)
     }
 
     #[test]
@@ -1106,6 +1122,44 @@ mod tests {
         );
         assert_ne!(g.units[&builder].pos, away, "it set off for the Forest");
         assert_eq!(ai.builder_targets[&builder], woods);
+    }
+
+    #[test]
+    fn a_native_launch_bonus_can_close_the_walk_window() {
+        let (mut g, mut ai, city, builder, _) = native_walk();
+        ai.enable_first_pad_calls_the_builders();
+        let away = g.units[&builder].pos;
+        let production = g.city_yields(city).production.max(1.0);
+        owe(&mut g, city, 6.0 * production);
+        quote_satellite_turns(&mut g, city, 3.0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None,
+            "the host will finish in three turns despite six turns of base Production"
+        );
+        assert_eq!(g.units[&builder].pos, away);
+        assert!(!ai.builder_targets.contains_key(&builder));
+
+        std::sync::Arc::make_mut(&mut g.host_buildable).clear();
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true),
+            "without a quote the ordinary production estimate still applies"
+        );
+    }
+
+    #[test]
+    fn a_short_native_timer_still_allows_the_ready_chop() {
+        let (mut g, mut ai, city, builder, woods) = native_launch();
+        ai.enable_first_pad_calls_the_builders();
+        quote_satellite_turns(&mut g, city, 3.0);
+        ai.observe_native_space_chop(&g, 0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        let (recipient, uid, _, pos) = ai.native_space_chop_choice(g.turn).unwrap();
+        assert_eq!((recipient, uid, pos), (city, builder, woods));
     }
 
     /// Arrived on the Forest, the Builder clears it into the launch.

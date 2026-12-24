@@ -113,7 +113,8 @@ impl AdvancedAi {
                 .iter()
                 .filter(|candidate| candidate.prophet_pending)
                 .count();
-        g.max_religions().saturating_sub(claimed) <= 1
+        (self.prophet_race_holds_the_queue && claimed >= 1)
+            || g.max_religions().saturating_sub(claimed) <= 1
     }
 
     /// Whether `religion-seat-founds-first` leaves `cid` to its Settler.

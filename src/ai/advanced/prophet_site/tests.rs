@@ -32,7 +32,6 @@ fn board() -> (Game, u32, StrategicPlan) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, cid, plan)
 }
@@ -180,6 +179,62 @@ fn an_exhausted_prophet_class_closes_the_race() {
         "our own Prophet keeps it open"
     );
     assert!(ai.prophet_site_due(&pending, 0).is_some());
+}
+
+#[test]
+fn a_replan_can_see_the_last_offer_disappear_before_the_prophet_arrives() {
+    let (mut g, cid, _) = board();
+    second_city(&mut g, cid);
+    let mut ai = racer();
+    ai.enable_prophet_builds_its_site();
+    g.players[0].live_great_person_offers = Some(["prophet".to_string()].into());
+    ai.observe_prophet_offer(&g, 0);
+    g.players[0].live_great_person_offers = Some(Default::default());
+    g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into());
+    ai.observe_prophet_offer(&g, 0);
+    assert!(ai.religious_opening_viable(&g, 0));
+    g.turn += 1;
+    ai.observe_prophet_offer(&g, 0);
+    assert!(!ai.religious_opening_viable(&g, 0));
+    g.players[0].prophet_pending = true;
+    assert!(ai.religious_opening_viable(&g, 0));
+}
+
+#[test]
+fn the_opening_and_a_retained_religion_plan_both_read_the_prophet_market() {
+    let (mut g, cid, _) = board();
+    second_city(&mut g, cid);
+    let mut ai = racer();
+    g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into_iter().collect());
+    assert!(ai.religious_opening_viable(&g, 0), "off uses slot counts");
+    ai.enable_prophet_builds_its_site();
+    assert!(!ai.religious_opening_viable(&g, 0));
+    assert!(!ai.religious_opening_viable_from(&g, 0, 1));
+    ai.religious_production(&mut g, 0);
+    assert!(g
+        .player_city_ids(0)
+        .iter()
+        .all(|id| g.cities[id].queue.is_empty()));
+
+    // The last Prophet may be ours. A replan must allow the site as soon
+    // as the host shows that Prophet, even on the same turn.
+    let mut pending = g.clone();
+    pending.players[0].prophet_pending = true;
+    assert!(ai.religious_opening_viable(&pending, 0));
+    ai.religious_production(&mut pending, 0);
+    assert!(pending
+        .player_city_ids(0)
+        .iter()
+        .any(|id| holy_site_first(&pending, *id)));
+
+    for exhausted in [
+        None,
+        Some(Default::default()),
+        Some(["writer".to_string()].into_iter().collect()),
+    ] {
+        g.players[0].live_great_person_exhausted = exhausted;
+        assert!(ai.religious_opening_viable(&g, 0));
+    }
 }
 
 /// Revelation waits on a Holy Site built or queued; the race that wants its

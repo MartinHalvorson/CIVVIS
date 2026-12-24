@@ -1,5 +1,5 @@
 use super::*;
-use crate::ai::{run_game, Ai};
+use crate::ai::run_game;
 use crate::game::GameOptions;
 
 fn played(options: &GameOptions, seat: impl Fn() -> AdvancedAi) -> String {
@@ -27,27 +27,6 @@ fn every_site_experiment_is_a_registered_opt_in_named_once() {
         );
     }
     assert_eq!(site_experiment_genes().count(), SITE_EXPERIMENT_GENES.len());
-}
-
-#[test]
-fn the_site_player_carries_its_list_on_the_authoritative_board() {
-    let mut site = AdvancedAi::new();
-    site.enable_site_deployment();
-    assert!(
-        !site.uses_player_observation(),
-        "a site major plans on the authoritative board"
-    );
-    assert!(site.no_city_limit);
-    assert!(
-        !site.each_civ_draws_its_width,
-        "the draw left the list and is an opt-in again"
-    );
-    let mut native = AdvancedAi::new();
-    native.enable_native_deployment();
-    assert!(
-        !native.no_city_limit,
-        "the deployment genome itself is unchanged by the site's list"
-    );
 }
 
 /// The site adds its experiments to the deployment genome and changes

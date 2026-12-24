@@ -26,9 +26,14 @@ page's record:
   category's key, the title, the detail, `major` and `label` where the file
   sets them, and `sources`, each a `label` to print and, where there is a
   page to open, an `href`.
-- **progress**, the row of figures over the timeline, as the file gives
-  them: what was measured, the reading before and the reading now, the days
-  they were read on, and the category whose colour the figure wears.
+- **progress**, the row of figures over the timeline: what was measured, the
+  reading before and the reading now, the days they were read on, and the
+  category whose colour the figure wears. A figure the file marks `live` has
+  its reading now, and the days of it, read when the site is published
+  (`LIVE`), by the functions Home and CIVVIS Performance read theirs with;
+  the file's own stand where that cannot be read. Written by hand they said
+  93 s to a self-play game for a month after 2026-11-22, down to the day the
+  benchmark read 5.0.
 - **checked**, the file's sentence on when the ledger's figures were read.
 
 How a source is worded (`source`): a pull request is `#541` and opens on
@@ -48,18 +53,25 @@ holds the committed file to the same shape, so a bad line fails there first.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="chronology-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("chronology-data")
 DATA = pathlib.Path("data/chronology.json")
 REPO = "https://civvis.ai/github"
 #: The kinds of source a milestone may name, and what each `ref` must be.
 KINDS = ("pr", "commit", "ledger", "data", "video", "release")
-COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+#: A commit is named whole: `67c2dd9`, the project's first, came to be the start
+#: of a second one, and GitHub opens no page for a name two commits share.
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 VIDEO = re.compile(r"^https://www\.youtube\.com/watch\?v=[\w-]{11}$")
+#: What stands in a span between the days before and the days now.
+THEN = ", then "
 #: What a figure of the progress row carries, every one of them words.
 PROGRESS = ("category", "label", "was", "now", "span")
 #: A release tag, a ledger game's tag and a path in the tree are put into an
@@ -105,7 +117,7 @@ def source_problems(entry, where: str) -> list[str]:
     elif not isinstance(ref, str):
         out.append(f"{where}: a {kind} source's `ref` is text")
     elif kind == "commit" and not COMMIT.match(ref):
-        out.append(f"{where}: a commit is seven or more hex digits")
+        out.append(f"{where}: a commit is its whole name, 40 hex digits")
     elif kind == "video" and not VIDEO.match(ref):
         out.append(f"{where}: a video is a YouTube watch address")
     elif kind == "video" and not says:
@@ -145,6 +157,10 @@ def problems(data) -> list[str]:
                 out.append(f"progress {at + 1}: needs {', '.join(f'`{field}`' for field in PROGRESS)}")
             elif figure["category"] not in keys:
                 out.append(f"progress {at + 1} ({figure['label']}): `category` is one of {', '.join(keys)}")
+            elif figure.get("live") is not None and figure["live"] not in LIVE:
+                out.append(f"progress {at + 1} ({figure['label']}): `live` is one of {', '.join(LIVE)}, or is left out")
+            elif figure.get("live") and THEN not in figure["span"]:
+                out.append(f"progress {at + 1} ({figure['label']}): the `span` of a live figure has a before and an after, with `{THEN}` between")
     milestones = data.get("milestones")
     if not isinstance(milestones, list) or not milestones:
         return out + ["no `milestones`"]
@@ -186,6 +202,60 @@ def problems(data) -> list[str]:
     return out
 
 
+def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
+    """Our win rate against five Deity AIs as Home has it
+    (`home_rankings.benchmark`): the thirty days to the newest such game,
+    with every victory allowed, plus the Diplomatic-off rate beside it when
+    enough games exist."""
+    # Read here and not at the top of the file: only a publish needs it.
+    import home_rankings
+
+    rates = home_rankings.benchmark(source_tree)
+    level = next(row for row in rates["tables"]["on"]["levels"] if row["level"] == 8)
+    month = next(window for window in level["windows"] if window["days"] == 30)
+    if month["games"] < 30:
+        return None
+    span = f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}"
+    off_table = (rates.get("tables") or {}).get("off") or {}
+    off_lv = next((row for row in off_table.get("levels") or [] if row.get("level") == 8), None)
+    off_m = next((w for w in (off_lv or {}).get("windows") or [] if w.get("days") == 30), None)
+    if off_m and off_m.get("games", 0) >= 30:
+        span += f" ({100 * off_m['wins'] / off_m['games']:.0f}% Diplo off)"
+    return (f"{100 * month['wins'] / month['games']:.0f}%", span)
+
+
+def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
+    """The middle game of the newest full benchmark hour, as CIVVIS
+    Performance opens on it (`performance_page.newest_hour`)."""
+    import performance_page
+
+    hour = performance_page.newest_hour(source_tree)
+    if not hour:
+        return None
+    workers = f", {hour['workers']} workers" if hour.get("workers") else ""
+    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}{workers}")
+
+
+#: What a progress figure may be read from: its reading now, and the days of
+#: it, which follow the file's own words for the reading before.
+LIVE = {"deity": deity, "self_play": self_play}
+
+
+def figured(figure: dict, source_tree: pathlib.Path) -> dict:
+    """One progress figure as the page prints it, read again where it is live."""
+    out = {field: figure[field].strip() for field in PROGRESS}
+    if figure.get("live"):
+        try:
+            read = LIVE[figure["live"]](source_tree)
+        except Exception as error:  # noqa: BLE001 (never the publish)
+            print(f"chronology_page: {figure['label']}: not read again ({type(error).__name__}: {error})", file=sys.stderr)
+            read = None
+        if read:
+            out["now"] = read[0]
+            out["span"] = f"{out['span'].split(THEN)[0]}{THEN}{read[1]}"
+    return out
+
+
 def record(source_tree: pathlib.Path) -> dict | None:
     """The page's record, or `None` when the file cannot be read or is out of shape."""
     path = source_tree / DATA
@@ -220,7 +290,7 @@ def record(source_tree: pathlib.Path) -> dict | None:
         "to": last.isoformat(),
         "days": (last - first).days,
         "checked": data.get("checked") if isinstance(data.get("checked"), str) else None,
-        "progress": [{field: figure[field].strip() for field in PROGRESS} for figure in data.get("progress", [])],
+        "progress": [figured(figure, source_tree) for figure in data.get("progress", [])],
         "categories": [
             {
                 "key": category["key"],
@@ -234,12 +304,8 @@ def record(source_tree: pathlib.Path) -> dict | None:
     }
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no title or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

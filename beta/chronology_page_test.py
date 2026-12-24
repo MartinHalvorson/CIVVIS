@@ -25,6 +25,7 @@ right the day it is written, so this holds it three ways:
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import io
 import json
 import pathlib
@@ -33,6 +34,8 @@ import tempfile
 import unittest
 
 import chronology_page
+import general_page
+import self_play_page
 import verify
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -70,6 +73,19 @@ def one(title: str) -> dict:
 def script() -> str:
     start = PAGE.index("<script>", PAGE.index('id="chronology-data"'))
     return PAGE[start:PAGE.index("</script>", start)]
+
+
+#: The readings a publish takes (`chronology_page.LIVE`), each a second over
+#: the whole ledger: set aside, so that a test takes them only to test them.
+READINGS = dict(chronology_page.LIVE)
+
+
+def setUpModule() -> None:
+    chronology_page.LIVE.update(dict.fromkeys(READINGS, lambda tree: None))
+
+
+def tearDownModule() -> None:
+    chronology_page.LIVE.update(READINGS)
 
 
 class TheFile(unittest.TestCase):
@@ -127,7 +143,7 @@ class TheFile(unittest.TestCase):
         for figure in DATA["progress"]:
             with self.subTest(figure=figure["label"]):
                 for reading in (figure["was"], figure["now"]):
-                    # "1 in 340" is worded "1 win in 340" in its milestone,
+                    # "Lv 8 Deity" is worded "at Lv 8 Deity" in its milestone,
                     # so a reading is looked for number by number.
                     for number in re.findall(r"[\d,.]+", reading):
                         self.assertIn(number, text)
@@ -216,7 +232,9 @@ class TheFacts(unittest.TestCase):
         self.assertEqual(top["date"], best["taken"][:10])
         self.assertIn(f"{best['games_per_minute']:.1f} games a minute", top["detail"])
         self.assertEqual(round(best["games_per_minute"] * 60 * 24, -3), 45000)
-        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency")
+        # Those runs and no later ones: the entry is of its day, and a duel
+        # took 0.32 s on 2026-12-23.
+        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency" and run["taken"][:10] == top["date"])
         self.assertIn(f"{quickest:.2f} s from launch", top["detail"])
         # Against a game by hand, the speed timeline's own reading.
         hand = next(stop for stop in load("data/performance/speedup_timeline.json")["stops"] if stop["key"] == "hand")
@@ -245,6 +263,16 @@ class TheFacts(unittest.TestCase):
         self.assertIn("no Diplomatic victory", eighth["conditions"])
         even = one("Deity at even odds")
         self.assertIn("a hundred Deity games with the Diplomatic victory off, ends 21 to 79", even["detail"])
+
+    def test_the_millionth_self_play_game_is_general_s_count(self):
+        counted = general_page.record(None, self_play_page.reports(ROOT), dt.datetime.now(dt.timezone.utc))["self_play"]
+        milestone, total = one("One million self-play games"), counted["undated"]
+        for at, games in enumerate(counted["daily"]):
+            total += games
+            if total >= 1_000_000:
+                break
+        self.assertEqual(milestone["date"], (dt.date.fromisoformat(counted["from"]) + dt.timedelta(days=at)).isoformat())
+        self.assertAlmostEqual(sum(counted["daily"][at - 4:at + 1]) / total, 2 / 3, delta=0.05)
 
     def test_the_spans_of_days_it_states_add_up(self):
         day = chronology_page.day
@@ -278,9 +306,66 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(record["days"], (chronology_page.day(record["to"]) - chronology_page.day(record["from"])).days)
         self.assertEqual([(category["key"], category["name"]) for category in record["categories"]], CATEGORIES)
         self.assertEqual(sum(category["count"] for category in record["categories"]), len(MILESTONES))
-        self.assertEqual(record["progress"], [{field: figure[field] for field in chronology_page.PROGRESS} for figure in DATA["progress"]])
+        self.assertEqual([figure["label"] for figure in record["progress"]], [figure["label"] for figure in DATA["progress"]])
+        for shown, figure in zip(record["progress"], DATA["progress"]):
+            self.assertEqual(list(shown), list(chronology_page.PROGRESS))
+            for field in chronology_page.PROGRESS:
+                if not (figure.get("live") and field in ("now", "span")):
+                    self.assertEqual(shown[field], figure[field])
         self.assertEqual(record["checked"], DATA["checked"])
         self.assertNotIn("about", record)
+
+    def test_a_figure_that_moves_is_read_when_the_site_is_published(self):
+        # Written by hand, the median stood at 93 s for a month while the
+        # benchmark went to 5.0.
+        live = {figure["live"]: figure for figure in DATA["progress"] if figure.get("live")}
+        self.assertEqual(set(live), set(chronology_page.LIVE))
+        self.addCleanup(chronology_page.LIVE.update, dict(chronology_page.LIVE))
+        shown = lambda key: next(figure for figure in chronology_page.record(ROOT)["progress"] if figure["label"] == live[key]["label"])
+        chronology_page.LIVE.update(deity=lambda tree: ("31%", "50 of 160 in the 30 days to 01-05"), self_play=lambda tree: None)
+        self.assertEqual((shown("deity")["now"], shown("deity")["was"]), ("31%", "0.7%"))
+        # Its label says which games: over every kind of Deity game the rate is
+        # half this, and Win Analytics has that one.
+        self.assertIn("every victory allowed", shown("deity")["label"])
+        self.assertEqual(shown("deity")["span"], "The first 766, to 2026-11-15: 5 won, then 50 of 160 in the 30 days to 01-05")
+        # What cannot be read stands as the file has it, and costs no publish.
+        self.assertEqual({field: shown("self_play")[field] for field in ("now", "span")}, {field: live["self_play"][field] for field in ("now", "span")})
+
+        def broken(tree):
+            raise KeyError("tables")
+
+        chronology_page.LIVE.update(deity=broken)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(shown("deity")["now"], live["deity"]["now"])
+        self.assertIn("not read again", said.getvalue())
+
+    def test_the_live_figures_are_home_s_and_performance_s_own(self):
+        import home_rankings
+        import performance_page
+
+        for module, name in ((home_rankings, "benchmark"), (performance_page, "newest_hour")):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+        windows = [{"days": 7, "games": 38, "wins": 7}, {"days": 30, "games": 312, "wins": 84}, {"days": None, "games": 900, "wins": 90}]
+        home_rankings.benchmark = lambda tree: {"to": "2026-12-16 12:24Z", "tables": {"on": {"levels": [{"level": 7, "windows": []}, {"level": 8, "windows": windows}]}}}
+        performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4]}
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22"))
+        # When Diplomatic-off 30d data and worker counts are present, both are disclosed.
+        off_windows = [{"days": 30, "games": 100, "wins": 15}]
+        home_rankings.benchmark = lambda tree: {
+            "to": "2026-12-16 12:24Z",
+            "tables": {
+                "on": {"levels": [{"level": 8, "windows": windows}]},
+                "off": {"levels": [{"level": 8, "windows": off_windows}]},
+            },
+        }
+        performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4], "workers": 16}
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16 (15% Diplo off)"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22, 16 workers"))
+        # A handful of games is no rate, and no hour is no reading.
+        windows[1].update(games=12, wins=6)
+        performance_page.newest_hour = lambda tree: None
+        self.assertEqual((chronology_page.deity(ROOT), chronology_page.self_play(ROOT)), (None, None))
 
     def test_only_a_major_milestone_carries_a_label(self):
         for row in self.record["milestones"]:
@@ -292,7 +377,8 @@ class TheRecord(unittest.TestCase):
         source = chronology_page.source
         repo = "https://civvis.ai/github"
         self.assertEqual(source({"kind": "pr", "ref": 541}), {"kind": "pr", "label": "#541", "href": f"{repo}/pull/541"})
-        self.assertEqual(source({"kind": "commit", "ref": "67c2dd9"}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/67c2dd9"})
+        first = "67c2dd97c21bda34b03a28aa98d530a5669cd4f7"
+        self.assertEqual(source({"kind": "commit", "ref": first}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/{first}"})
         self.assertEqual(source({"kind": "release", "ref": "v0.6.0"}), {"kind": "release", "label": "v0.6.0", "href": f"{repo}/releases/tag/v0.6.0"})
         self.assertEqual(source({"kind": "data", "ref": "data/tournaments.json"}),
                          {"kind": "data", "label": "tournaments.json", "href": f"{repo}/blob/main/data/tournaments.json"})
@@ -321,12 +407,16 @@ class TheRecord(unittest.TestCase):
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(major=True)))  # no label
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "pr", "ref": "541"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "commit", "ref": "main"}])))
+        # Two commits came to begin with the first one's seven digits.
+        self.assertTrue(wrong(lambda data: data["milestones"][0].update(sources=[{"kind": "commit", "ref": "67c2dd9"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "video", "ref": "https://example.com/v", "says": "it"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "data", "ref": "docs/<b>.md"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "wiki", "ref": "x"}])))
         self.assertTrue(wrong(lambda data: data["milestones"].reverse()))
         self.assertTrue(wrong(lambda data: data["categories"].append(dict(data["categories"][0]))))
         self.assertTrue(wrong(lambda data: data["progress"][0].pop("span")))
+        self.assertTrue(wrong(lambda data: data["progress"][1].update(live="no such reading")))
+        self.assertTrue(wrong(lambda data: data["progress"][1].update(span="one stretch of days")))
         self.assertTrue(wrong(lambda data: data.pop("milestones")))
         self.assertEqual(wrong(lambda data: None), [])
 
@@ -364,7 +454,7 @@ class TheRecord(unittest.TestCase):
 
 
 class ThePage(unittest.TestCase):
-    def test_it_is_under_charts_before_general_and_ringed(self):
+    def test_it_is_under_charts_before_unreviewed_gen_ai_charts_and_ringed(self):
         self.assertIn("<title>Project Chronology · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/project-chronology/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
@@ -372,20 +462,24 @@ class ThePage(unittest.TestCase):
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
         # The last page under Charts/ until 2026-12-11, when General was
         # put after it (operator: "Add the live charts for these over time a
-        # new chart/General").
-        self.assertEqual(names[-2:], [("./", "Project Chronology"), ("../general/", "General")])
+        # new chart/General"). Since 2026-12-20 General is the first and
+        # Unreviewed Gen AI Charts is the one after this
+        # (operator: "lets move tournaments under charts/. please
+        # reorder: general, elo rankings, tournaments, win analytics, civ
+        # analytics, civvis ai interpretability, civvis performance, project
+        # chronology, less refined gen ai charts").
+        self.assertEqual(names[-2:], [("./", "Project Chronology"), ("../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts")])
         self.assertEqual(
             [name for _, name in names],
-            ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
-             "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology", "General"],
+            ["General", "ELO Rankings", "Tournaments", "Win Analytics", "Civ Analytics", "Civ AI Interpretability",
+             "CIVVIS Performance", "Project Chronology", "Unreviewed Gen AI Charts"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Project Chronology</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
-        # Civ Analytics since Civ AI Interpretability went under ELO Rankings
-        # (2026-12-10).
-        self.assertIn('<a class="site-link" href="../civ-analytics/" ', nav)
+        # General since 2026-12-20 (Civ Analytics from 2026-12-10).
+        self.assertIn('<a class="site-link" href="../general/" ', nav)
 
-    def test_every_other_page_lists_it_before_general_with_the_same_words(self):
+    def test_every_other_page_lists_it_before_unreviewed_gen_ai_charts_with_the_same_words(self):
         said = ('title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
                 '          <a class="site-link sub-link" href="')
         sources = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
@@ -416,13 +510,16 @@ class ThePage(unittest.TestCase):
     def test_it_has_the_figures_the_switches_the_timeline_and_the_list_in_that_order(self):
         main = PAGE[PAGE.index('<main class="shell">'):PAGE.index("</main>")]
         order = [main.index(mark) for mark in (
-            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-order"', 'id="chr-svg"', 'id="chr-months"', 'id="chr-note"')]
+            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-svg"', 'id="chr-order"', 'id="chr-months"', 'id="chr-note"')]
         self.assertEqual(order, sorted(order))
-        # One row of switches over everything they scope, none in a card.
+        # One row of switches over everything they scope, none in a card; the
+        # order is the list's alone. Over the timeline, which it does not
+        # turn, it took a row of its own at 1280 px.
         filters = main[main.index('<div class="chr-filters">'):main.index('<section class="chr-card"')]
-        self.assertEqual(filters.count('class="chr-seg"'), 2)
-        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', filters)
-        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', filters)
+        self.assertEqual(filters.count('class="chr-seg"'), 1)
+        listed = main[main.index('id="chr-list-title"'):main.index('id="chr-months"')]
+        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', listed)
+        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', listed)
 
     def test_the_slot_is_data_and_never_markup(self):
         code = script()

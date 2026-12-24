@@ -314,31 +314,6 @@ fn strategic_settler_routes_to_an_island_beyond_the_local_search_radius() {
         .is_some_and(|tile| g.rules.is_water(tile)));
 }
 
-#[test]
-fn overseas_settlement_claims_a_discovered_foreign_landfall_when_home_is_full() {
-    let (mut g, source, target) = island_colony_game();
-    g.players[0]
-        .techs
-        .extend([crate::name!("sailing"), crate::name!("shipbuilding")]);
-    let explored: Vec<Pos> = g.map.tiles.keys().copied().collect();
-    g.players[0].explored.extend(explored);
-    let settler = g.spawn_test_unit("settler", 0, source);
-    let home_landmass = BasicAi::capital_landmass(&g, 0);
-    let mut ai = AdvancedAi::new();
-    ai.enable_overseas_settlement();
-
-    assert!(ai.advanced_settler_step(&mut g, 0, settler));
-    let chosen = ai.settler_targets[&settler];
-    assert!(
-        !home_landmass.contains(&chosen),
-        "the gene sends the settler beyond the capital's landmass"
-    );
-    assert!(
-        g.wdist(chosen, target) <= 1,
-        "the nearest discovered overseas landfall is chosen"
-    );
-}
-
 /// A dodge is a legal move that is not progress. The commitment bound has
 /// to expire on one, or a settler beside a roaming hostile holds a site it
 /// is walking away from for the rest of the game — measured on run
@@ -433,75 +408,6 @@ fn capital_settler_retargets_when_its_cached_site_becomes_illegal() {
 
     assert!(!game.player_city_ids(0).is_empty());
     assert!(!game.units.contains_key(&settler));
-}
-
-/// The site score is silent about barbarians and about being out of
-/// reach of your own cities. Off, it stays silent; on, both discount the
-/// site and neither can ever raise it.
-#[test]
-fn a_defensible_site_score_discounts_camps_and_isolation() {
-    let mut game = Game::new_full(2, 30, 18, 7_741, 300, 0, false);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .expect("every empire starts with a settler");
-    let home = game.units[&settler].pos;
-    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
-
-    // Somewhere well outside the founding city's support radius.
-    let far = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|pos| game.map.get(*pos).is_some_and(|t| !game.rules.is_water(t)))
-        .find(|pos| game.wdist(home, *pos) > 8)
-        .expect("the map is larger than the support radius");
-
-    let mut plain = AdvancedAi::new();
-    plain.settlement_safety = false;
-    let mut weighed = AdvancedAi::new();
-    weighed.settlement_safety = false;
-    weighed.defensible_sites = true;
-    assert!(!plain.defensible_sites, "the measurement flag ships off");
-
-    // With no camp anywhere, only the isolation term can fire.
-    assert!(game.barb_camps.is_empty());
-    assert_eq!(weighed.defensibility(&game, 0, home), 0.0);
-    assert!(
-        weighed.defensibility(&game, 0, far) < 0.0,
-        "a site out of reach of every friendly city is discounted"
-    );
-    assert_eq!(
-        plain.settle_value(&game, 0, far),
-        weighed.settle_value(&game, 0, far) - weighed.defensibility(&game, 0, far),
-        "the flag adds exactly the defensibility term and nothing else"
-    );
-
-    // A camp beside the home tile discounts it; the untreated agent
-    // scores that site exactly as it did before, which is the gap this
-    // flag exists to measure.
-    let before = plain.settle_value(&game, 0, home);
-    let camp = *game
-        .nbrs(home)
-        .iter()
-        .find(|pos| game.map.get(**pos).is_some_and(|t| !game.rules.is_water(t)))
-        .expect("a founded city has a passable neighbour");
-    game.barb_camps.insert(camp, 0);
-    assert!(
-        weighed.defensibility(&game, 0, home) < 0.0,
-        "a camp one tile away discounts the site"
-    );
-    assert_eq!(
-        plain.settle_value(&game, 0, home),
-        before,
-        "and the shipped score does not notice the camp at all"
-    );
-    assert!(
-        weighed.settle_value(&game, 0, home) < before,
-        "while the weighed score does"
-    );
 }
 
 #[test]
@@ -772,14 +678,13 @@ fn a_colony_beyond_the_empires_loyalty_reach_on_fogged_ground_is_not_founded() {
 }
 
 /// `frontier-loyalty` is a host-only deployment guard, while the full
-/// speculative rate forecast rides on the separately ledger-held
-/// `loyalty-rate-alarm`. The two must not be joined at the decision caller:
+/// speculative rate forecast is the Science seat's. The two must not be joined at the decision caller:
 /// run `civvis-20260825T204120Z` founded Setia with the former on and the
 /// latter off, then the host reported -23 Loyalty a turn and the city flipped
 /// seven turns later. This exercises the real target-selection branch rather
 /// than calling the verdict helper alone.
 #[test]
-fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
+fn frontier_loyalty_retires_a_live_target_off_the_science_seat() {
     let (mut game, _capital, home) = empire_with_a_capital(71_123);
     for unit in game.player_unit_ids(1) {
         game.remove_unit(unit);
@@ -840,7 +745,6 @@ fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
     );
     // The separate rate forecast is a screened gene whose default each
     // published batch re-decides; withhold it whatever the deployment selects.
-    live.disable_loyalty_rate_alarm();
     // `settler-never-idles` (pinned on) would take the retired colony rather
     // than hold once nothing else is offered — that is its point, and its own
     // tests cover it. This test is about the guard's verdict, so withhold it.
@@ -868,8 +772,6 @@ fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
     let mut arriving = AdvancedAi::new();
     arriving.enable_live_bridge();
     assert!(arriving.frontier_loyalty);
-    arriving.disable_loyalty_rate_alarm();
-    assert!(!arriving.base.loyalty_rate_alarm);
     arriving.settler_targets.insert(settler, target);
     assert!(
         !arriving.advanced_settler_step(&mut game, 0, settler),
@@ -879,143 +781,15 @@ fn frontier_loyalty_retires_a_live_target_when_rate_alarm_is_withheld() {
     assert!(arriving.settler_site_is_dead(settler, target));
 }
 
-/// A city need not be in the mirror's immediate -8-per-turn emergency to be
-/// a bad settlement. A young city caught between equal-distance capitals can
-/// look merely "Wavering" on its founding turn yet still flip before it has
-/// grown into the investment the Settler was meant to make. The advanced
-/// settlement forecast must reject that middle band as well, while the
-/// ordinary controller keeps its historical selection path.
-#[test]
-fn advanced_settlers_refuse_a_city_that_will_flip_within_its_growth_horizon() {
-    let (mut game, capital, home) = empire_with_a_capital(71_122);
-    for position in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-        let tile = game.map.tiles.get_mut(&position).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-        tile.hills = false;
-        tile.resource = None;
-        tile.improvement = None;
-        tile.district = None;
-        tile.wonder = None;
-        game.players[0].explored.insert(position);
-    }
-    for unit in game.player_unit_ids(1) {
-        game.remove_unit(unit);
-    }
-
-    // Put the rival capital eight tiles out and choose the midpoint. The
-    // founding minimum is three tiles, so both four-tile distances are legal.
-    let (rival_pos, target) = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .filter(|rival| game.wdist(home, *rival) == 8)
-        .find_map(|rival| {
-            game.map
-                .tiles
-                .keys()
-                .copied()
-                .find(|target| game.wdist(home, *target) == 4 && game.wdist(rival, *target) == 4)
-                .map(|target| (rival, target))
-        })
-        .expect("fixture needs a four-tile midpoint between the capitals");
-    let rival = game.found_city_for(1, rival_pos, None);
-    game.cities.get_mut(&capital).unwrap().pop = 6;
-    game.cities.get_mut(&rival).unwrap().pop = 10;
-
-    let loyalty_per_turn = {
-        let mut forecast = game.speculative_clone();
-        let city = forecast.found_city_for(0, target, None);
-        forecast.city_loyalty_per_turn(&forecast.cities[&city])
-    };
-    assert!(
-        loyalty_per_turn < -100.0 / SETTLE_TARGET_LOYALTY_RISK_TURNS
-            && loyalty_per_turn > -8.0,
-        "fixture needs the overlooked middle band, not the old immediate emergency: {loyalty_per_turn}"
-    );
-
-    // Ensure the test exercises a real choice rather than the score floor.
-    for position in game.wdisk(target, 2) {
-        if let Some(tile) = game.map.tiles.get_mut(&position) {
-            tile.resource = Some(crate::name!("rice"));
-        }
-    }
-    for position in game.map.tiles.keys().copied().collect::<Vec<_>>() {
-        if position != target {
-            std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(position);
-        }
-    }
-    let settler = game.spawn_test_unit("settler", 0, target);
-    game.units.get_mut(&settler).unwrap().moves_left = 2.0;
-    assert!(game.can_found_city(settler));
-
-    let mut ordinary_board = game.clone();
-    let mut ordinary = AdvancedAi::new();
-    assert!(
-        ordinary.advanced_settler_step(&mut ordinary_board, 0, settler),
-        "the ordinary controller retains its established non-forecast path"
-    );
-
-    // Withhold the separate rate forecast (a screened gene whose default each
-    // published batch re-decides) to isolate the frontier safety floor for a
-    // city this close to an already visible rival capital.
-    let mut default_live = AdvancedAi::new();
-    default_live.enable_live_bridge();
-    // `settler-never-idles` (pinned on) takes this colony when it is the only
-    // site on the board and the engine's forecast gives it twenty turns —
-    // its own tests cover that. This test is about the verdicts, so withhold
-    // it by name in both live arms.
-    default_live.disable_settler_never_idles();
-    assert!(default_live.frontier_loyalty);
-    default_live.disable_loyalty_rate_alarm();
-    assert!(!default_live.base.loyalty_rate_alarm);
-    let why = default_live
-        .settle_site_frontier_loyalty_verdict(&game, 0, target)
-        .expect("the default frontier guard rejects a nearby visible major city");
-    assert!(why.contains("visible rival city"), "{why}");
-    let mut frontier_board = game.clone();
-    assert!(
-        !default_live.advanced_settler_step(&mut frontier_board, 0, settler),
-        "the default live controller must not found an obvious rival-pressed colony"
-    );
-    assert!(default_live.settler_site_is_dead(settler, target));
-    assert_eq!(frontier_board.player_city_ids(0).len(), 1);
-
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge();
-    live.disable_settler_never_idles();
-    // This arm is about the deployed rate forecast. The separately selected
-    // exhaustion guard is covered by its own fixture and would reject this
-    // site before that forecast gets to speak.
-    live.disable_exhaustion_loyalty_guard();
-    assert!(!live.exhaustion_loyalty_guard);
-    // The rate forecast remains independently covered after the withheld
-    // frontier-floor control above, forced on whatever the deployment selects.
-    live.frontier_loyalty = false;
-    live.enable_loyalty_rate_alarm();
-    assert!(live.base.loyalty_rate_alarm);
-    let why = live
-        .settle_site_loyalty_verdict(&game, 0, target)
-        .expect("the advanced forecast rejects a city that will flip before it grows");
-    assert!(why.contains("revolt in about"), "{why}");
-    assert!(
-        !live.advanced_settler_step(&mut game, 0, settler),
-        "the advanced controller must retire the risky founding rather than spend the Settler"
-    );
-    assert!(live.settler_site_is_dead(settler, target));
-    assert_eq!(game.player_city_ids(0).len(), 1);
-}
-
 /// ★★★★ A border with an unresolved city behind it is a city in the fog. Run
 /// civvis-20260826T030045Z: Lugdunum was founded t55 five tiles from Germany's
 /// border, while its only visible German city stood ten tiles away. The host
 /// immediately read −22 Loyalty a turn and the undamaged city flipped at t70;
 /// the forecast had passed it because the nearer German city was not on the
 /// board. See `UNRESOLVED_MAJOR_BORDER_RADIUS` and
-/// `Game::unseen_major_borders`: the live seat refuses a site within five
-/// tiles of a fully unseen or fifth-ring-ambiguous major border. Six tiles
-/// out, an empty set, stock and the withheld arm judge by the forecast alone.
+/// `Game::unseen_major_borders`. The five-tile veto has a separate exception
+/// for a site under enough of our own pressure. Test both settings regardless
+/// of which one the latest tournament selected for the live seat.
 #[test]
 fn a_site_beside_an_unresolved_majors_border_is_doomed_before_the_walk() {
     let (mut game, capital, home) = empire_with_a_capital(71_121);
@@ -1037,6 +811,17 @@ fn a_site_beside_an_unresolved_majors_border_is_doomed_before_the_walk() {
 
     game.unseen_major_borders.insert(border);
     assert!(AdvancedAi::beside_unresolved_major_border(&game, site));
+    assert_eq!(AdvancedAi::own_loyalty_pressure(&game, 0, site), 24);
+    live.enable_hidden_border_yields_to_our_pressure();
+    assert!(live.settle_site_loyalty_verdict(&game, 0, site).is_none());
+    game.cities.get_mut(&capital).unwrap().pop = 3;
+    assert_eq!(AdvancedAi::own_loyalty_pressure(&game, 0, site), 18);
+    assert!(live
+        .settle_site_loyalty_verdict(&game, 0, site)
+        .is_some_and(|why| why.contains("border whose city may be hidden")));
+
+    game.cities.get_mut(&capital).unwrap().pop = 4;
+    live.disable_hidden_border_yields_to_our_pressure();
     let why = live
         .settle_site_loyalty_verdict(&game, 0, site)
         .expect("the live seat dooms a site five tiles from an unresolved major border");
@@ -1054,6 +839,7 @@ fn a_site_beside_an_unresolved_majors_border_is_doomed_before_the_walk() {
     assert!(stock.settle_site_loyalty_verdict(&game, 0, site).is_none());
     let mut withheld = AdvancedAi::new();
     withheld.enable_live_bridge();
+    withheld.disable_hidden_border_yields_to_our_pressure();
     withheld.disable_frontier_loyalty();
     assert!(withheld
         .settle_site_loyalty_verdict(&game, 0, site)
@@ -1121,7 +907,6 @@ fn blocked_land_settler_links_to_one_escort_and_the_escort_leads() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert_eq!(
         ai.settler_escort_step(&mut game, 0, escort, &plan),
@@ -2142,86 +1927,6 @@ fn a_settler_beside_its_guard_and_two_tiles_from_a_slinger_stacks_rather_than_ma
     let _ = slinger;
 }
 
-/// ★★★★ One settler, two sites, twenty-nine turns (civvis-20260816T123936Z,
-/// settler 4849688: the journal alternated between (42,22) and (41,24)
-/// t138–t146 as a threat flickered at the edge of sight). See
-/// `settler_target_hysteresis`. When the cached target stops passing its
-/// checks the live seat sets it aside for a few turns and commits to the
-/// runner-up; the withheld arm walks straight back to the first site the
-/// frame it is valid again.
-#[test]
-fn a_settler_target_dropped_for_danger_is_set_aside_not_re_picked_next_frame() {
-    let (game0, source, _) = stacked_escort_fixture();
-    // The site the picker itself prefers, so the withheld arm's return to
-    // it is the picker's own choice and not a planted cache.
-    let first = {
-        let mut probe = game0.clone();
-        let settler = probe.spawn_test_unit("settler", 0, source);
-        let mut ai = AdvancedAi::new();
-        ai.enable_live_bridge_universe();
-        ai.remember_early_settler_home(&probe, 0, settler);
-        ai.disable_frontier_loyalty();
-        ai.best_settler_target(&probe, 0, settler, 8, None)
-            .map(|(pos, _)| pos)
-            .expect("the fixture offers a settle site")
-    };
-    let run = |hysteresis: bool| -> (Option<Pos>, Option<Pos>, Option<Pos>) {
-        let mut game = game0.clone();
-        let settler = game.spawn_test_unit("settler", 0, source);
-        let mut ai = AdvancedAi::new();
-        ai.enable_live_bridge_universe();
-        ai.remember_early_settler_home(&game, 0, settler);
-        // Isolate the hysteresis: the fogged-frontier rule would retire a
-        // far site on this small board for its own reason.
-        ai.disable_frontier_loyalty();
-        if !hysteresis {
-            ai.disable_settler_target_hysteresis();
-        }
-        ai.settler_targets.insert(settler, first);
-        // Frame 1: the cached site stops passing its checks (blocked by
-        // the host, the same drop a risk flicker produces).
-        std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(first);
-        game.units.get_mut(&settler).unwrap().moves_left = 2.0;
-        let _ = ai.advanced_settler_step(&mut game, 0, settler);
-        let after_drop = ai.settler_targets.get(&settler).copied();
-        let avoided = ai.settler_avoid.get(&settler).map(|(pos, _)| *pos);
-        // Frame 2: the site is valid again — the flicker.
-        std::sync::Arc::make_mut(&mut game.blocked_city_sites).remove(&first);
-        // Hold the mover at the same point so this frame compares target
-        // hysteresis, not the different distance a fallback move created.
-        let unit = game.units.get_mut(&settler).unwrap();
-        unit.pos = source;
-        unit.moves_left = 2.0;
-        unit.moved = false;
-        ai.settler_targets.remove(&settler);
-        let _ = ai.advanced_settler_step(&mut game, 0, settler);
-        let re_pick = ai.settler_targets.get(&settler).copied();
-        (after_drop, avoided, re_pick)
-    };
-
-    let (_after_drop, avoided, re_pick) = run(true);
-    assert_eq!(avoided, Some(first), "the dropped site is set aside");
-    assert_ne!(
-        re_pick,
-        Some(first),
-        "the frame it is valid again, the live seat does not walk back to it"
-    );
-
-    let (_, avoided_withheld, re_pick_withheld) = run(false);
-    assert_eq!(
-        avoided_withheld, None,
-        "the withheld arm sets nothing aside"
-    );
-    assert_eq!(
-        re_pick_withheld,
-        Some(first),
-        "and re-picks the first site the frame it is valid again — the flicker"
-    );
-
-    assert!(!AdvancedAi::new().settler_target_hysteresis);
-    assert!(!AdvancedAi::legacy().settler_target_hysteresis);
-}
-
 /// `route_step` is a multi-turn geometric answer and can still return a
 /// first tile the unit cannot enter with its remaining movement. The live
 /// non-commit path used to remove that target without writing hysteresis, so
@@ -2312,7 +2017,6 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
     ai.enable_settler_guard_holds();
-    ai.enable_settler_target_hysteresis_2();
     ai.settler_targets.insert(unguarded, target);
     ai.settler_targets.insert(guarded, target);
     ai.settler_guards.insert(guarded, guard);
@@ -2343,39 +2047,6 @@ fn settler_target_hysteresis_v2_keeps_guarded_routes_available_to_other_settlers
             .get(&guarded)
             .is_some_and(|sites| sites.contains_key(&target)),
         "a guarded Settler must not inherit another Settler's transient risk drop"
-    );
-}
-
-/// Version-2 hysteresis still shares a site that is intrinsically unavailable.
-/// This is deliberately distinct from a risk rejection: the host's block is
-/// true for every Settler, so keeping it out of all their picks avoids a
-/// redundant march without suppressing a route another guard can protect.
-#[test]
-fn settler_target_hysteresis_v2_shares_a_permanently_blocked_site() {
-    let (mut game, source, target) = stacked_escort_fixture();
-    // Keep this synthetic hysteresis pair off the founded city. A live
-    // Settler first observed on its own city is intentionally classified as
-    // an early-opening Settler and receives the capital corridor; this test
-    // is about sharing a host-blocked site, not that opening policy.
-    let staging = game
-        .nbrs(source)
-        .into_iter()
-        .find(|position| game.city_at(*position).is_none())
-        .expect("fixture has a non-city staging tile");
-    let dropping = game.spawn_test_unit("settler", 0, staging);
-    let other = game.spawn_test_unit("settler", 0, staging);
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge();
-    ai.enable_settler_target_hysteresis_2();
-    ai.settler_targets.insert(dropping, target);
-    std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(target);
-
-    let _ = ai.advanced_settler_step(&mut game, 0, dropping);
-    assert!(
-        ai.settler_dead_sites
-            .get(&other)
-            .is_some_and(|sites| sites.contains_key(&target)),
-        "a host-blocked destination is invalid for every Settler"
     );
 }
 
@@ -2460,7 +2131,7 @@ fn a_native_settler_skips_an_exposed_destination_and_founds_the_safe_one() {
 
 #[test]
 fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
-    let run = |barbarian: bool, live: bool| {
+    let run = |barbarian: bool| {
         let ThreatDetourBoard {
             mut game,
             settler,
@@ -2469,16 +2140,12 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             step,
             threat_position,
             threat,
-        } = threat_detour_board(barbarian, live);
+        } = threat_detour_board(barbarian, true);
         let mut ai = AdvancedAi::new();
-        if live {
-            ai.enable_live_bridge();
-            ai.disable_frontier_loyalty();
-            ai.disable_settler_never_idles();
-        } else {
-            ai.enable_settler_threat_detour();
-        }
-        if live {
+        ai.enable_live_bridge();
+        ai.disable_frontier_loyalty();
+        ai.disable_settler_never_idles();
+        {
             // Mirror the live bridge's conservative host hold: the native
             // scorer may see a guard on the Settler's tile, but the host still
             // refuses a visible hostile destination and needs the detour.
@@ -2494,11 +2161,8 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             game.sees(&visible, threat_position),
             "the blocker is visible"
         );
-        let step_risk = if live {
-            ai.settlement_tile_risk_with_support(&game, 0, Some(settler), step, &visible, false)
-        } else {
-            ai.settlement_tile_risk(&game, 0, Some(settler), step, &visible)
-        };
+        let step_risk =
+            ai.settlement_tile_risk_with_support(&game, 0, Some(settler), step, &visible, false);
         assert!(
             step_risk > SETTLER_STEP_RISK_LIMIT,
             "the blocker makes the next route step unsafe"
@@ -2514,7 +2178,7 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
             "the detour immediately spends the Settler's turn on the safe route"
         );
         let fallback = ai.settler_targets[&settler];
-        if live && fallback == target {
+        if fallback == target {
             // The live opening corridor is narrower than this historical
             // route-detour fixture. If every in-corridor runner-up is also
             // covered, staying local is the intended answer; taking a
@@ -2558,10 +2222,8 @@ fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
         );
     };
 
-    run(true, false);
-    run(false, false);
-    run(true, true);
-    run(false, true);
+    run(true);
+    run(false);
 }
 
 /// `settler-detour-stays-near`: the detour's fallback lies about as close as
@@ -2586,7 +2248,7 @@ fn a_settler_threat_detour_stays_near_or_keeps_the_site() {
         // The plain detour on this board takes a safe runner-up (the board
         // was selected for one), whatever its distance.
         let mut plain = AdvancedAi::new();
-        plain.enable_settler_threat_detour();
+        plain.enable_live_settler_capture_lessons();
         plain.settler_targets.insert(settler, target);
         let plain_fallback = plain
             .detour_settler_around_visible_threat(&game, 0, settler, target)
@@ -2594,7 +2256,7 @@ fn a_settler_threat_detour_stays_near_or_keeps_the_site() {
         assert_ne!(plain_fallback, target);
 
         let mut near = AdvancedAi::new();
-        near.enable_settler_threat_detour();
+        near.enable_live_settler_capture_lessons();
         near.enable_settler_detour_stays_near();
         near.settler_targets.insert(settler, target);
         match near.detour_settler_around_visible_threat(&game, 0, settler, target) {
@@ -2645,48 +2307,6 @@ fn a_settler_threat_detour_stays_near_or_keeps_the_site() {
     };
     run(true);
     run(false);
-}
-
-/// The live bridge's capture model also needs the route-recovery gates.  The
-/// host refuses a visible hostile leg even when a stacked escort would make
-/// the native risk score look safe; the live-only helper must therefore turn
-/// on the safe-runner detour while the separately screened short target hold
-/// remains governed by the published default.
-#[test]
-fn live_capture_lessons_enable_route_recovery_without_the_hysteresis_gene() {
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge();
-    assert!(live.live_settler_capture_lessons);
-    assert!(live.settlement_safety);
-    // The deployment ledger may select either native hysteresis version. This
-    // fixture instead proves that the live capture bridge supplies its own
-    // bounded recovery when both screened variants are withheld.
-    live.disable_settler_target_hysteresis();
-    live.disable_settler_target_hysteresis_2();
-    live.disable_settler_never_idles();
-    assert!(!live.settler_target_hysteresis);
-    assert!(!live.settler_target_hysteresis_2);
-    assert!(live.settler_routing_recovery_on());
-    assert!(
-        !live.settler_target_hysteresis_on(),
-        "route recovery does not implicitly restore a withheld hysteresis arm"
-    );
-    assert!(live.settler_threat_detour_on());
-
-    let mut withheld = AdvancedAi::new();
-    withheld.enable_live_bridge();
-    withheld.disable_live_settler_capture_lessons();
-    withheld.disable_settler_target_hysteresis();
-    withheld.disable_settler_target_hysteresis_2();
-    withheld.disable_settler_threat_detour();
-    assert!(!withheld.settler_routing_recovery_on());
-    assert!(!withheld.settler_target_hysteresis_on());
-    assert!(!withheld.settler_threat_detour_on());
-
-    let mut native = AdvancedAi::new();
-    native.enable_engine_repairs();
-    assert!(native.live_settler_capture_lessons);
-    assert!(native.settler_routing_recovery_on());
 }
 
 /// The walk price: nothing when the gene is off; `SETTLE_SOONER_TURN_PRICE`
@@ -3064,7 +2684,6 @@ fn moving_escort_cannot_keep_a_stalled_settlement_target_forever() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     for attempt in 0..SETTLER_STALL_LIMIT {
         for unit in [settler, escort] {
@@ -3188,7 +2807,6 @@ fn escorted_settler_does_not_follow_its_leader_into_a_visible_capture_envelope()
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let before = game.units[&escort].pos;
     assert!(ai
@@ -3335,16 +2953,25 @@ fn a_founding_is_priced_on_the_ground_the_settler_stood_on() {
     candidates.sort_unstable();
     let start = candidates[0];
     let settler = game.spawn_test_unit("settler", 0, start);
+    let mut live = AdvancedAi::new();
+    live.enable_live_bridge();
+    // Pick a foundable plot the deployed genome will actually found on rather
+    // than walk off for a higher-ranked neighbour (e.g. a nearby site reranked
+    // by `campus-adjacency-threshold-2`).
     let site = candidates
         .into_iter()
         .find(|p| {
             game.units.get_mut(&settler).unwrap().pos = *p;
-            game.can_found_city(settler)
+            if !game.can_found_city(settler) {
+                return false;
+            }
+            let current_value = live.settle_value(&game, 0, *p);
+            !live
+                .best_reachable_settle_site_except(&game, 0, settler, 2, None)
+                .is_some_and(|(best, value)| best != *p && value > current_value + 3.0)
         })
-        .expect("the fixture map offers foundable ground");
+        .expect("the fixture map offers foundable ground the live seat settles in place");
     game.units.get_mut(&settler).unwrap().pos = site;
-    let mut live = AdvancedAi::new();
-    live.enable_live_bridge();
     let before = live.settle_value(&game, 0, site);
     let journal = crate::reasoning::Journal::recording();
     live.attach_journal(journal.handle());
@@ -3379,79 +3006,6 @@ fn a_founding_is_priced_on_the_ground_the_settler_stood_on() {
         line.contains(&format!("the site is worth {before:.1}")),
         "the journal prices the ground the settler stood on ({before:.1}), \
          not the city it became ({after:.1}); got {line}"
-    );
-}
-
-/// ⚠⚠ A BARBARIAN CAMP TWO TILES AWAY CHANGES THE SHIPPED SITE SCORE BY
-/// EXACTLY NOTHING — while barbarians take 65% of every city a major loses,
-/// at a median city age of ten turns.
-///
-/// `settle_value` penalises proximity to a rival *major* and filters
-/// barbarians out of that penalty, and no other term in it prices a camp.
-/// Measured here rather than quoted: the same site, the same everything, one
-/// camp added two tiles away.
-#[test]
-fn a_barbarian_camp_two_tiles_away_changes_the_shipped_score_by_nothing() {
-    let mut game = Game::new(2, 60, 40, 6_301, 250, 0);
-    game.found_city_for(0, (10, 20), None);
-    let site = (24, 20);
-    let mut with_camp = game.clone();
-    with_camp.barb_camps.insert((26, 21), 0);
-
-    let shipped = AdvancedAi::new();
-    assert_eq!(
-        shipped.settle_value(&game, 0, site),
-        shipped.settle_value(&with_camp, 0, site),
-        "the shipped site score cannot see a barbarian camp at all"
-    );
-
-    let mut ai = AdvancedAi::new();
-    ai.enable_defensible_sites();
-    assert!(
-        ai.settle_value(&with_camp, 0, site) < ai.settle_value(&game, 0, site),
-        "the gene charges the site for the camp beside it"
-    );
-    // And charges nothing where there is no camp: the two agents agree on a
-    // quiet site once its isolation is the same.
-    assert_eq!(
-        ai.defensibility(&game, 0, (14, 20)),
-        0.0,
-        "a site inside the empire with no camp near it is not penalised"
-    );
-}
-
-/// The other half, and the larger one: the shipped score has no isolation
-/// term at all, so a site far from every friendly city scores BETTER than one
-/// inside the empire — 148.3 against 62.7 on this board.
-#[test]
-fn the_shipped_score_prefers_a_site_it_cannot_support() {
-    let seed = crate::rng::fixture_seed("SHIPPEDSCORE", 6_305);
-    let mut game = Game::new(2, 60, 40, seed, 250, 0);
-    game.found_city_for(0, (10, 20), None);
-    let shipped = AdvancedAi::new();
-
-    let inside = shipped.settle_value(&game, 0, (14, 20));
-    let stranded = shipped.settle_value(&game, 0, (40, 20));
-    assert!(
-        stranded > inside,
-        "fixture: the far site is the better land ({stranded} vs {inside})"
-    );
-
-    // The gene does not forbid it; it charges for it, and the charge is
-    // capped, so a distant site can still win on its merits.
-    let mut ai = AdvancedAi::new();
-    ai.enable_defensible_sites();
-    let charged = ai.settle_value(&game, 0, (40, 20));
-    assert!(
-        charged < stranded,
-        "the isolation is priced ({charged} vs {stranded})"
-    );
-    // A camp beside either site would be a different charge from isolation.
-    game.barb_camps.clear();
-    assert!(
-        ai.defensibility(&game, 0, (40, 20)) == ai.defensibility(&game, 0, (24, 20)),
-        "and the charge stops growing past its cap, so this is a tiebreak on \
-         holdability and not a leash"
     );
 }
 
@@ -3518,246 +3072,6 @@ fn a_live_early_settler_flees_homeward_out_of_capture_reach() {
     assert!(
         game.wdist(homeward, home) < game.wdist(after, home),
         "the following step returns home rather than following {remote_target:?}: {after:?} -> {homeward:?}"
-    );
-}
-
-/// A settler two tiles from home with a Warrior two tiles away flees to a
-/// tile the Warrior cannot reach, before anything else in its step.
-#[test]
-fn a_settler_inside_a_raiders_reach_flees_out_of_it() {
-    let (mut game, _city, home) = barbarian_field(71_021);
-    let start = game
-        .wdisk(home, 2)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 2 && open_land(&game, *pos))
-        .expect("open ground two tiles from home");
-    let raider_at = game
-        .wdisk(start, 2)
-        .into_iter()
-        .find(|pos| {
-            game.wdist(*pos, start) == 2 && game.wdist(*pos, home) == 2 && open_land(&game, *pos)
-        })
-        .expect("a raider post two tiles from the settler, in the capital's sight");
-    let settler = game.spawn_test_unit("settler", 0, start);
-    let _raider = game.spawn_test_unit("warrior", 1, raider_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_civilian_out_of_reach();
-    let reach = ai.barbarian_reach(&game, 0, start, 10);
-    assert!(
-        reach.covers(&game, start),
-        "the fixture must put the settler inside the Warrior's one-turn reach"
-    );
-    assert!(
-        !ai.civilian_safe_at(&game, 0, settler, start, &reach),
-        "unguarded ground inside the reach is not safe"
-    );
-    assert!(ai.advanced_settler_step(&mut game, 0, settler));
-    let after = game.units[&settler].pos;
-    assert_ne!(after, start, "the settler moved");
-    assert!(
-        !reach.covers(&game, after),
-        "it moved to ground the Warrior cannot reach next turn: {after:?}"
-    );
-}
-
-/// After explicitly withholding its broader civilian-safety opt-in, the live
-/// bridge must not leave an unguarded Settler inside a visible direct-capture
-/// envelope merely because every *one-step* retreat is also covered. This is
-/// the narrow emergency floor for a live Settler that will otherwise be taken
-/// before it receives another turn.
-#[test]
-fn a_live_settler_escapes_a_direct_barbarian_capture_after_explicit_withhold() {
-    let (mut game, _city, home) = barbarian_field(71_026);
-    for unit in game.player_unit_ids(0) {
-        if game.rules.units[game.units[&unit].kind].class == "military" {
-            game.remove_unit(unit);
-        }
-    }
-    let start = game
-        .wdisk(home, 2)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 2 && open_land(&game, *pos))
-        .expect("open ground two tiles from home");
-    let settler = game.spawn_test_unit("settler", 0, start);
-    // Put the Warrior next to the Settler but still in the capital's vision.
-    // Its full two-move reach covers every legal one-step retreat, while the
-    // Settler has a safe two-step escape on this open board.
-    let raider_at = game
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| {
-            game.wdist(*pos, home) <= 2
-                && open_land(&game, *pos)
-                && game
-                    .reachable(settler)
-                    .into_iter()
-                    .any(|escape| game.wdist(escape, *pos) >= 3)
-        })
-        .expect("a visible adjacent raider with a two-step escape");
-    let _raider = game.spawn_test_unit("warrior", 1, raider_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_live_bridge();
-    assert!(
-        ai.live_formationless_settler_shadow,
-        "the deployed seat uses the live shadow"
-    );
-    // Rankings may deploy this opt-in; this regression exercises an explicit
-    // withhold independently of the current tournament-selected default.
-    ai.disable_civilian_out_of_reach();
-    assert!(
-        !ai.civilian_out_of_reach,
-        "the fixture explicitly withholds the broader civilian-safety opt-in"
-    );
-    let reach = ai.barbarian_reach(&game, 0, start, 10);
-    assert!(
-        reach.covers(&game, start),
-        "the settler is capturable where it stands"
-    );
-    let legal_steps: Vec<_> = game
-        .nbrs(start)
-        .into_iter()
-        .filter(|pos| game.can_move(settler, *pos))
-        .collect();
-    assert!(
-        legal_steps.iter().all(|pos| reach.covers(&game, *pos)),
-        "the fixture must defeat the one-step retreat: {legal_steps:?}"
-    );
-    let safe_escape = game
-        .reachable(settler)
-        .into_iter()
-        .find(|pos| !reach.covers(&game, *pos))
-        .expect("the fixture must offer a safe full-turn escape");
-    assert!(
-        game.path_to(settler, safe_escape).is_some(),
-        "the advertised full-turn escape has a path"
-    );
-
-    assert!(ai.advanced_settler_step(&mut game, 0, settler));
-    let after = game.units[&settler].pos;
-    assert_ne!(
-        after, start,
-        "the live Settler does not wait to be captured"
-    );
-    assert!(
-        !reach.covers(&game, after),
-        "the live floor uses the safe two-step escape: start={start:?}, \
-         raider={raider_at:?}, escape={safe_escape:?}, after={after:?}"
-    );
-}
-
-/// The doorstep exception: a settler adjacent to its site steps onto it
-/// inside the reach when it keeps movement, and founds the city before the
-/// raider moves.
-#[test]
-fn a_settler_founds_on_a_doorstep_inside_the_reach_when_it_can_found_this_turn() {
-    let (mut game, _city, home) = barbarian_field(71_023);
-    let site = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|pos| game.wdist(*pos, home) == 5 && open_land(&game, *pos))
-        .expect("a site five tiles from home");
-    let start = game
-        .nbrs(site)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 4 && open_land(&game, *pos))
-        .expect("a doorstep beside the site");
-    let raider_at = game
-        .wdisk(site, 2)
-        .into_iter()
-        .find(|pos| {
-            game.wdist(*pos, site) == 2 && game.wdist(*pos, start) >= 3 && open_land(&game, *pos)
-        })
-        .expect("a raider two tiles past the site");
-    let settler = game.spawn_test_unit("settler", 0, start);
-    // The settler's own eyes: a scout beside it sees the raider.
-    let watcher_at = game
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| *pos != site && open_land(&game, *pos) && game.wdist(*pos, raider_at) <= 2)
-        .or_else(|| {
-            game.nbrs(start)
-                .into_iter()
-                .find(|pos| *pos != site && open_land(&game, *pos))
-        })
-        .expect("room for a watcher");
-    let _watcher = game.spawn_test_unit("scout", 0, watcher_at);
-    let _raider = game.spawn_test_unit("warrior", 1, raider_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_civilian_out_of_reach();
-    ai.settlement_safety = false;
-    ai.settler_targets.insert(settler, site);
-    let reach = ai.barbarian_reach(&game, 0, start, 10);
-    assert!(
-        reach.covers(&game, site),
-        "the site is inside the raider's reach"
-    );
-    assert!(game.can_found_city(settler) || game.units[&settler].pos != site);
-    assert!(ai.settler_step_out_of_reach(&mut game, 0, settler, site));
-    assert_eq!(game.units[&settler].pos, site, "the doorstep step is taken");
-    assert!(
-        game.units[&settler].moves_left > 0.0,
-        "with movement left the city is founded this same turn"
-    );
-    assert!(game.can_found_city(settler));
-    assert!(ai.advanced_settler_step(&mut game, 0, settler));
-    assert!(
-        game.city_at(site).is_some(),
-        "the city stands before the raider moves"
-    );
-}
-
-/// A threatened settler with a Warrior of ours one tile away summons it
-/// onto its own tile: the pair share the tile, the bond is recorded, and the
-/// guard's own step keeps it there.
-#[test]
-fn a_threatened_settler_summons_a_guard_onto_its_tile() {
-    let (mut game, _city, home) = barbarian_field(71_024);
-    let start = game
-        .wdisk(home, 2)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, home) == 2 && open_land(&game, *pos))
-        .expect("open ground two tiles from home");
-    let raider_at = game
-        .wdisk(start, 2)
-        .into_iter()
-        .find(|pos| {
-            game.wdist(*pos, start) == 2 && game.wdist(*pos, home) == 2 && open_land(&game, *pos)
-        })
-        .expect("a raider post two tiles from the settler");
-    // On the far side of the settler: a guard beside the raider's approach
-    // would stop it with its zone of control, and `threat_reach` would
-    // rightly say the settler is not in reach at all.
-    let guard_at = game
-        .nbrs(start)
-        .into_iter()
-        .find(|pos| game.wdist(*pos, raider_at) >= 3 && open_land(&game, *pos))
-        .expect("a guard post beside the settler, away from the raider");
-    let settler = game.spawn_test_unit("settler", 0, start);
-    let guard = game.spawn_test_unit("warrior", 0, guard_at);
-    let _raider = game.spawn_test_unit("warrior", 1, raider_at);
-    let mut ai = AdvancedAi::new();
-    ai.enable_civilian_out_of_reach();
-    let _ = ai.advanced_settler_step(&mut game, 0, settler);
-    assert_eq!(
-        ai.settler_guards.get(&settler),
-        Some(&guard),
-        "the nearest healthy land unit is bound as the guard"
-    );
-    assert_eq!(
-        game.units[&guard].pos, game.units[&settler].pos,
-        "the guard shares the settler's tile — a stacked civilian cannot be taken"
-    );
-    let stacked_at = game.units[&settler].pos;
-    let acted = ai.stacked_guard_step(&mut game, 0, guard);
-    assert!(
-        acted.is_some(),
-        "the bound guard's own step is decided for it"
-    );
-    assert_eq!(
-        game.units[&guard].pos, stacked_at,
-        "the guard keeps the tile"
     );
 }
 
@@ -3878,60 +3192,6 @@ fn settlement_safety_remembers_a_revealed_city_states_sixth_ring() {
             .city_state_settlement_exclusion(&game, 0)
             .is_empty(),
         "the frozen legacy controller keeps its recorded settlement policy"
-    );
-}
-
-/// The credit pays the ground BETWEEN us and a met neighbour, more the
-/// nearer the neighbour, and nothing behind us, beyond them, or outside
-/// the ring their Settlers reach — and it reaches the site value.
-#[test]
-fn contested_land_credit_pays_the_ground_between_us_and_a_met_neighbour() {
-    use super::super::contested_land::{
-        CONTESTED_LAND_BASE, CONTESTED_LAND_CAP, CONTESTED_LAND_PER_TILE,
-    };
-    let game = a_neighbour_twelve_tiles_east(true);
-    let shipped = AdvancedAi::new();
-    let mut ai = AdvancedAi::new();
-    ai.enable_contested_land_first();
-
-    let between = (16, 10); // six from each capital
-    let behind = (4, 10); // six from ours, eighteen from theirs
-    let beyond = (28, 10); // six from theirs, eighteen from ours
-    assert_eq!(
-        shipped.contested_land_credit(&game, 0, between),
-        0.0,
-        "the shipped agent pays nothing"
-    );
-    let credit = ai.contested_land_credit(&game, 0, between);
-    let expected = (CONTESTED_LAND_BASE + 6.0 * CONTESTED_LAND_PER_TILE).min(CONTESTED_LAND_CAP);
-    assert!((credit - expected).abs() < 1e-9, "{credit} vs {expected}");
-    assert_eq!(
-        ai.contested_land_credit(&game, 0, behind),
-        0.0,
-        "the land at our back waits"
-    );
-    assert_eq!(
-        ai.contested_land_credit(&game, 0, beyond),
-        0.0,
-        "the far side of the neighbour is not between us"
-    );
-    assert!(
-        ai.contested_land_credit(&game, 0, (17, 10)) > ai.contested_land_credit(&game, 0, (15, 10)),
-        "the nearer the neighbour, the more contested"
-    );
-    assert_eq!(
-        ai.contested_land_credit(&game, 0, (13, 10)),
-        0.0,
-        "nine tiles from their city is outside the ring their Settlers reach"
-    );
-    assert!(
-        ai.settle_value(&game, 0, between) > shipped.settle_value(&game, 0, between),
-        "the credit reaches the site value"
-    );
-    assert_eq!(
-        ai.settle_value(&game, 0, behind),
-        shipped.settle_value(&game, 0, behind),
-        "and only where the ground is contested"
     );
 }
 
@@ -4212,7 +3472,6 @@ fn an_owner_with_no_legal_step_releases_the_decision_and_parks_the_site() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     });
     ai.settler_targets.insert(settler, unroutable);
     ai.builder_targets.insert(builder, home);
@@ -4315,7 +3574,6 @@ fn the_flee_keeps_priority_over_the_owner_step() {
     // re-orders it nor releases the decision it is still walking.
     let (mut game, settler, _raider, site) = fixture();
     let mut both = AdvancedAi::new();
-    both.enable_civilian_out_of_reach();
     both.enable_commitment_owner_acts();
     both.settler_targets.insert(settler, site);
     both.reconcile_commitments(&mut game, 0);
@@ -4340,44 +3598,6 @@ fn the_flee_keeps_priority_over_the_owner_step() {
         .commitments()
         .open_for(Kind::Settle, Owner::Unit(settler))
         .is_some());
-}
-
-#[test]
-fn settler_target_floor_never_picks_a_site_under_it() {
-    use super::super::settler_target_floor::SETTLER_TARGET_WORTH_FLOOR;
-    let mut checked = 0;
-    for map in 0..4u64 {
-        let mut game = Game::new_full(4, 24, 16, 480_000 + map, 60, 1, false);
-        let mut ais: Vec<AdvancedAi> = (0..game.players.len()).map(|_| AdvancedAi::new()).collect();
-        ais[0].enable_settler_target_floor();
-        while game.winner.is_none() && game.turn <= 40 {
-            let pid = game.current;
-            if pid == 0 {
-                for uid in game.player_unit_ids(0) {
-                    if game.units[&uid].kind != "settler" {
-                        continue;
-                    }
-                    let from = game.units[&uid].pos;
-                    if let Some((site, worth)) =
-                        ais[0].best_reachable_settle_site_except(&game, 0, uid, 8, None)
-                    {
-                        checked += 1;
-                        assert!(
-                            AdvancedAi::settler_target_worth_after_travel(&game, from, site, worth)
-                                >= SETTLER_TARGET_WORTH_FLOOR - 1e-9,
-                            "turn {} settler {uid} at {from:?} was offered {site:?} worth {worth}",
-                            game.turn
-                        );
-                    }
-                }
-            }
-            ais[pid].take_turn(&mut game, pid);
-            if game.winner.is_none() && game.current == pid {
-                let _ = game.apply(pid, &crate::game::Action::EndTurn);
-            }
-        }
-    }
-    assert!(checked > 0, "the fixture never offered a settler a target");
 }
 
 #[test]
@@ -4719,267 +3939,6 @@ fn a_settler_that_will_not_move_still_stands_somewhere() {
         assert!(!moved, "a standstill on safe ground is still a standstill");
         assert_eq!(game.units[&settler].pos, safe_stand);
     }
-}
-
-/// `detour-keeps-the-site-worth`: the threat detour takes the best site whose
-/// approach is SAFE, which is not the same as a site worth the walk. Measured
-/// over 53 live Civ VI runs on the 41 detours whose journal prices both ends:
-/// the median detour is +21% better than the site it leaves — so the detour
-/// earns its place and the gene must not disturb it — but 24% give up more
-/// than 40% of that value, the worst -83%.
-///
-/// The fixture threatens the approach to a good site, then retires the
-/// alternates one at a time the way a mid-game map does (a rival takes the
-/// plot, our own city claims its ring, the host blocks it) until the best
-/// safe site left is below the floor. Off, the settler walks to it. On, the
-/// detour is refused and the original target kept, with the deferral rolled
-/// back so the site stays in the ranking.
-#[test]
-fn a_threat_detour_will_not_trade_a_site_for_half_of_one() {
-    let seed = crate::rng::fixture_seed("THREATDETOUR", 8_142);
-    let mut game = Game::new_full(2, 44, 28, seed, 200, 0, false);
-    let start = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|u| game.units[u].kind == "settler")
-        .expect("a starting settler");
-    let home = game.units[&start].pos;
-    game.apply(0, &crate::game::Action::FoundCity { unit: start })
-        .unwrap();
-    let settler = game.spawn_test_unit("settler", 0, home);
-    let forever = game.turn + 999;
-
-    let mut probe = AdvancedAi::new();
-    probe.settler_threat_detour = true;
-    let (seed_target, _) = probe
-        .best_settler_target(&game, 0, settler, 8, None)
-        .expect("a first settle target");
-    let next = game
-        .route_step(settler, seed_target, 0)
-        .expect("a first route step");
-    // A visible band beside that step, clear of the settler's own tile so the
-    // other directions stay open — one blocked corridor, not a siege.
-    let band: Vec<Pos> = game
-        .wdisk(next, 1)
-        .into_iter()
-        .filter(|p| {
-            game.wdist(home, *p) >= 2
-                && game.unit_ids_at(*p).is_empty()
-                && game
-                    .map
-                    .get(*p)
-                    .is_some_and(|t| !game.rules.is_water(t) && game.rules.is_passable(t))
-        })
-        .collect();
-    assert!(!band.is_empty(), "the corridor has room for a threat band");
-    for p in band {
-        game.spawn_test_unit("warrior", 1, p);
-    }
-    game.at_war.insert((0, 1));
-
-    // The most valuable site behind that corridor is the one worth keeping.
-    let (target, kept) = game
-        .wdisk(home, 9)
-        .into_iter()
-        .filter(|pos| {
-            game.route_step(settler, *pos, 0) == Some(next)
-                && probe.settler_target_has_visible_route_threat(&game, 0, settler, *pos)
-        })
-        .map(|pos| (pos, probe.settle_value(&game, 0, pos)))
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .expect("a threatened site behind the corridor");
-
-    // Retire alternates until the best safe one left is below the floor.
-    let mut retired: Vec<Pos> = Vec::new();
-    let mut poor = None;
-    for _ in 0..30 {
-        let mut walker = AdvancedAi::new();
-        walker.settler_threat_detour = true;
-        walker
-            .settler_dead_sites
-            .entry(settler)
-            .or_default()
-            .extend(retired.iter().map(|pos| (*pos, forever)));
-        let Some(fallback) = walker.detour_settler_around_visible_threat(&game, 0, settler, target)
-        else {
-            break;
-        };
-        if walker.settle_value(&game, 0, fallback) < kept * SETTLER_DETOUR_VALUE_FLOOR {
-            poor = Some(fallback);
-            break;
-        }
-        retired.push(fallback);
-    }
-    let poor = poor.expect("retiring the good alternates leaves a below-floor fallback");
-
-    let seed_ai = |gene: bool| {
-        let mut ai = AdvancedAi::new();
-        ai.settler_threat_detour = true;
-        ai.detour_keeps_the_site_worth = gene;
-        ai.settler_dead_sites
-            .entry(settler)
-            .or_default()
-            .extend(retired.iter().map(|pos| (*pos, forever)));
-        ai
-    };
-
-    // Off: the settler walks to a site worth a fraction of the one it leaves.
-    let mut off = seed_ai(false);
-    assert_eq!(
-        off.detour_settler_around_visible_threat(&game, 0, settler, target),
-        Some(poor),
-        "off: the detour takes the nearest SAFE site, whatever it is worth"
-    );
-    assert!(
-        off.settle_value(&game, 0, poor) < kept * SETTLER_DETOUR_VALUE_FLOOR,
-        "the fixture's fallback really is below the floor"
-    );
-
-    // On: the detour is refused, and the deferral is rolled back so the
-    // original site stays in the ranking for the next turn.
-    let mut on = seed_ai(true);
-    assert_eq!(
-        on.detour_settler_around_visible_threat(&game, 0, settler, target),
-        None,
-        "on: a detour that gives up most of the site's worth is refused"
-    );
-    assert!(
-        !on.settler_threat_deferrals.contains_key(&target),
-        "on: the kept site is not left deferred"
-    );
-
-    // The gene must not disturb a detour that keeps the site's worth: with no
-    // alternate retired, the first fallback is a good one and both agree.
-    let mut plain_off = AdvancedAi::new();
-    plain_off.settler_threat_detour = true;
-    let good = plain_off
-        .detour_settler_around_visible_threat(&game, 0, settler, target)
-        .expect("an unretired detour finds a good alternate");
-    assert!(
-        plain_off.settle_value(&game, 0, good) >= kept * SETTLER_DETOUR_VALUE_FLOOR,
-        "the unretired alternate clears the floor"
-    );
-    let mut plain_on = AdvancedAi::new();
-    plain_on.settler_threat_detour = true;
-    plain_on.detour_keeps_the_site_worth = true;
-    assert_eq!(
-        plain_on.detour_settler_around_visible_threat(&game, 0, settler, target),
-        Some(good),
-        "a detour that keeps the site's worth is untouched"
-    );
-}
-
-#[test]
-fn hostile_memory_v2_preserves_a_safe_land_guard_beside_a_remembered_fleet() {
-    let (game, ai, guard, settler, start, water) = remembered_naval_escort_field();
-    let mut old_game = game.clone();
-    let mut old = ai.clone();
-    assert_eq!(old.stacked_guard_step(&mut old_game, 0, guard), Some(true));
-    assert_eq!(
-        old_game.units[&guard].pos, water,
-        "v1 takes the legal water shortcut"
-    );
-
-    let mut safe_game = game;
-    let mut safe = ai;
-    safe.enable_hostile_memory_2();
-    assert_eq!(
-        safe.stacked_guard_step(&mut safe_game, 0, guard),
-        Some(false)
-    );
-    assert_eq!(
-        safe_game.units[&guard].pos, start,
-        "do not expose the guard to the remembered fleet"
-    );
-    assert!(safe_game.units[&guard].fortified);
-    assert_eq!(safe.settler_guards.get(&settler), Some(&guard));
-}
-
-#[test]
-fn hostile_memory_v2_does_not_forbid_a_trip_after_the_sighting_expires() {
-    let (mut game, mut ai, guard, _, _, water) = remembered_naval_escort_field();
-    ai.enable_hostile_memory_2();
-    ai.hostile_last_seen.get_mut(&999_999).unwrap().when =
-        game.turn - civilian_safety::HOSTILE_MEMORY_TURNS - 1;
-    assert_eq!(ai.stacked_guard_step(&mut game, 0, guard), Some(true));
-    assert_eq!(game.units[&guard].pos, water);
-}
-
-#[test]
-fn hostile_memory_v2_takes_a_safe_forward_land_step_instead() {
-    let (mut game, ai, guard, settler, start, dry) = remembered_naval_escort_field();
-    let wet = (start.0 + 1, start.1 - 1);
-    let target = (start.0 + 2, start.1 - 1);
-    let seen = (start.0 + 2, start.1);
-    game.relocate(settler, target);
-    for pos in [dry, target] {
-        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
-    }
-    for pos in [wet, seen] {
-        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
-    }
-    let mut ai = ai;
-    ai.hostile_last_seen.get_mut(&999_999).unwrap().pos = seen;
-    let mut old_game = game.clone();
-    let mut old = ai.clone();
-    assert_eq!(old.stacked_guard_step(&mut old_game, 0, guard), Some(true));
-    assert_eq!(old_game.units[&guard].pos, wet);
-    ai.enable_hostile_memory_2();
-    assert_eq!(ai.stacked_guard_step(&mut game, 0, guard), Some(true));
-    assert_eq!(game.units[&guard].pos, dry);
-}
-
-#[test]
-fn hostile_memory_v2_does_not_invent_a_sighting_from_a_hidden_ship() {
-    let (mut game, mut ai, guard, _, start, water) = remembered_naval_escort_field();
-    ai.enable_hostile_memory_2();
-    ai.hostile_last_seen.clear();
-    let hidden = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .find(|pos| {
-            game.wdist(*pos, start) > 15
-                && game.city_at(*pos).is_none()
-                && !game.player_can_see(0, *pos)
-        })
-        .unwrap();
-    game.map.tiles.get_mut(&hidden).unwrap().terrain = crate::name!("coast");
-    let ship = game.spawn_test_unit("caravel", 1, hidden);
-    assert!(!game.player_can_see(0, game.units[&ship].pos));
-    assert_eq!(ai.stacked_guard_step(&mut game, 0, guard), Some(true));
-    assert_eq!(game.units[&guard].pos, water);
-}
-
-#[test]
-fn hostile_memory_v2_does_not_hold_a_guard_under_a_remembered_land_threat() {
-    let (mut game, mut ai, guard, _, start, water) = remembered_naval_escort_field();
-    ai.enable_hostile_memory_2();
-    ai.hostile_last_seen.insert(
-        999_998,
-        super::super::RememberedHostile {
-            pos: start,
-            when: game.turn - 1,
-            owner: 1,
-            kind: crate::name!("warrior"),
-        },
-    );
-    assert_eq!(ai.stacked_guard_step(&mut game, 0, guard), Some(true));
-    assert_eq!(
-        game.units[&guard].pos, water,
-        "do not replace an escape with an unsafe hold"
-    );
-}
-
-#[test]
-fn hostile_memory_v2_allows_an_embarked_guard_to_come_ashore() {
-    let (mut game, mut ai, guard, settler, _, water) = remembered_naval_escort_field();
-    ai.enable_hostile_memory_2();
-    game.relocate(guard, water);
-    let target = game.units[&settler].pos;
-    assert_eq!(ai.stacked_guard_step(&mut game, 0, guard), Some(true));
-    assert_eq!(game.units[&guard].pos, target);
 }
 
 /// The pick is the best legal, safe site net of the walk, never farther

@@ -32,28 +32,41 @@ fn policy_board() -> (Game, AdvancedAi, u32) {
     (g, AdvancedAi::targeting(VictoryTarget::Domination), city)
 }
 
+fn board_with_fallback() -> (Game, AdvancedAi, u32) {
+    let (mut game, ai, city) = policy_board();
+    // Rationalism retires Urban Planning even when no Library benefits.
+    // A river Commercial Hub gives Town Charters a real yield instead.
+    game.players[0].civics.insert(crate::name!("guilds"));
+    let hub = crate::game::install_test_district(&mut game, city, "commercial_hub");
+    game.map.tiles.get_mut(&hub).unwrap().river_edges[0] = true;
+    let available = game.available_policies(0);
+    assert!(available.contains(&crate::name!("town_charters")));
+    assert!(!available.contains(&crate::name!("urban_planning")));
+    (game, ai, city)
+}
+
 #[test]
 fn empty_multipliers_yield_to_a_productive_fallback_without_mutating_the_board() {
-    let (g, ai, _) = policy_board();
+    let (g, ai, _) = board_with_fallback();
     let before = g.players[0].policies.clone();
     let mut desired = vec!["aesthetics", "rationalism", "logistics"];
     let zero = ai.domination_productive_policy_fallbacks(&g, 0, &mut desired);
     assert!(zero.contains("aesthetics"));
     assert!(zero.contains("rationalism"));
-    assert_eq!(desired, vec!["logistics", "urban_planning"]);
+    assert_eq!(desired, vec!["logistics", "town_charters"]);
     assert_eq!(g.players[0].policies, before);
 }
 
 #[test]
 fn strategic_policy_pass_replaces_empty_aesthetics_and_keeps_the_military_slot() {
-    let (mut g, ai, _) = policy_board();
+    let (mut g, ai, _) = board_with_fallback();
     g.players[0]
         .policies
         .extend([crate::name!("aesthetics"), crate::name!("conscription")]);
     ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
     assert!(g.players[0]
         .policies
-        .contains(&crate::name!("urban_planning")));
+        .contains(&crate::name!("town_charters")));
     assert!(!g.players[0].policies.contains(&crate::name!("aesthetics")));
     assert!(g.players[0]
         .policies
@@ -95,7 +108,7 @@ fn another_victory_lane_retains_its_existing_policy_preferences() {
 
 #[test]
 fn productive_rationalism_reclaims_a_fallback_after_city_growth() {
-    let (mut g, ai, cid) = policy_board();
+    let (mut g, ai, cid) = board_with_fallback();
     crate::game::install_test_district(&mut g, cid, "campus");
     g.cities
         .get_mut(&cid)
@@ -109,13 +122,13 @@ fn productive_rationalism_reclaims_a_fallback_after_city_growth() {
     ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
     assert!(g.players[0]
         .policies
-        .contains(&crate::name!("urban_planning")));
+        .contains(&crate::name!("town_charters")));
     g.cities.get_mut(&cid).unwrap().pop = 15;
     ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
     assert!(g.players[0].policies.contains(&crate::name!("rationalism")));
     assert!(!g.players[0]
         .policies
-        .contains(&crate::name!("urban_planning")));
+        .contains(&crate::name!("town_charters")));
     assert!(g.players[0]
         .policies
         .contains(&crate::name!("conscription")));
@@ -283,7 +296,7 @@ fn crafts_is_not_protected_at_the_cost_of_another_military_policy() {
     // is no free wildcard for Logistics.
     game.players[0].policies.extend([
         crate::name!("retainers"),
-        crate::name!("urban_planning"),
+        crate::name!("town_charters"),
         crate::name!("civil_prestige"),
         crate::name!("merchant_confederation"),
         crate::name!("natural_philosophy"),

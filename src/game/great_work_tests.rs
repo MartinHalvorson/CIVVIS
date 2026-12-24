@@ -173,6 +173,7 @@ fn archaeologists_extract_housed_artifacts_and_consume_sites() {
     game.map.tiles.get_mut(&sites[0]).unwrap().improvement = Some(crate::name!("mine"));
     game.map.tiles.get_mut(&sites[1]).unwrap().improvement = Some(crate::name!("farm"));
     game.map.tiles.get_mut(&sites[1]).unwrap().pillaged = true;
+    game.log.track_work_sites();
     for position in sites.iter().take(3).copied() {
         let improvement_before = game.map.tiles[&position].improvement;
         let pillaged_before = game.map.tiles[&position].pillaged;
@@ -180,6 +181,7 @@ fn archaeologists_extract_housed_artifacts_and_consume_sites() {
             .valid_improvements(0, position)
             .contains(&crate::name!("archaeological_dig")));
         let archaeologist = game.spawn_unit("archaeologist", 0, position);
+        let dig = game.log.len();
         game.apply(
             0,
             &Action::Improve {
@@ -188,6 +190,7 @@ fn archaeologists_extract_housed_artifacts_and_consume_sites() {
             },
         )
         .unwrap();
+        assert_eq!(game.log.work_site(dig), Some(position));
         assert!(game.map.tiles[&position].resource.is_none());
         assert_eq!(game.map.tiles[&position].improvement, improvement_before);
         assert_eq!(game.map.tiles[&position].pillaged, pillaged_before);

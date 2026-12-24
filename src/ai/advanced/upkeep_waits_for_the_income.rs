@@ -176,6 +176,11 @@ impl AdvancedAi {
             // of upkeep turns a stranded Faith bank into soldiers. `false`
             // with that gene off. See `advanced/faith_bank_raises_the_chapel.rs`.
             && !self.chapel_claim_holds(g, pid, cid, plan, item)
+            // `upkeep-spares-the-amenity-repair`: an Amenity building or
+            // district goes ahead through a widespread Amenity crisis. `false`
+            // with that gene off. See
+            // `advanced/upkeep_spares_the_amenity_repair.rs`.
+            && !self.upkeep_spares_the_amenity_item(g, pid, cid, item)
     }
 
     /// The gate's own test (see [`Self::upkeep_waits_for`]) before the
@@ -189,7 +194,7 @@ impl AdvancedAi {
         threatened: bool,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.upkeep_gate_open_season(g) {
+        if !self.upkeep_gate_open_season(g, pid) {
             return false;
         }
         let added = Self::item_added_upkeep(g, item);
@@ -206,10 +211,12 @@ impl AdvancedAi {
     }
 
     /// Whether the gate is on for this seat and turn: the gene, a Domination
-    /// seat, and [`UPKEEP_FROM_STANDARD_TURN`] reached.
-    fn upkeep_gate_open_season(&self, g: &Game) -> bool {
+    /// seat or the Score seat it becomes in a duel
+    /// ([`Self::conquest_or_duel_tally_seat`]), and
+    /// [`UPKEEP_FROM_STANDARD_TURN`] reached.
+    fn upkeep_gate_open_season(&self, g: &Game, pid: usize) -> bool {
         self.upkeep_waits_for_the_income
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.conquest_or_duel_tally_seat(g, pid)
             && g.turn >= g.standard_duration(UPKEEP_FROM_STANDARD_TURN)
     }
 
@@ -268,7 +275,7 @@ impl AdvancedAi {
     /// this line is what shows the gene acting on a turn with no queued item
     /// to set aside.
     pub(super) fn note_upkeep_wait_state(&self, g: &Game, pid: usize) {
-        if !self.upkeep_gate_open_season(g)
+        if !self.upkeep_gate_open_season(g, pid)
             || !self.journal().wants(crate::reasoning::Level::Decision)
         {
             return;

@@ -46,8 +46,12 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);
 
-// The action encoder's consumers are all in `experiments/closed/`; the module
-// compiles only `kind_name` without the `closed-experiments` feature.
+pub(crate) use civvis_foundation::fast_map;
+pub use civvis_foundation::{
+    effect_map, explored_set, fractal, hex, idmap, name, reasoning, rng, shared_sort, specmap,
+    sphere, think, Pos,
+};
+
 pub mod action_space;
 pub mod actionlog;
 pub mod ai;
@@ -56,61 +60,33 @@ pub mod chaos_monkey;
 pub mod city_states;
 pub mod civ6;
 pub mod doctrine;
-pub mod effect_map;
 pub mod elo;
 pub mod evolve;
-pub mod explored_set;
-pub(crate) mod fast_map;
-pub mod fractal;
 pub mod game;
-pub mod hex;
 pub mod historical_scenarios;
 pub mod historical_terrain;
 /// Rival chairs that fight like the live host: the harness switch
 /// `--rival-host-tactics` and the census that reads any opponent's tactics.
 pub mod host_tactics;
-pub mod idmap;
 pub mod leader_roster;
 pub mod mapgen;
 pub mod mirror;
-pub mod name;
 pub mod obs;
 pub mod odds;
+pub mod parallel;
 pub mod protocol;
 pub mod routes;
-// The oracle's only consumer is `experiments/closed/ablate.rs`, so it rides
-// the same opt-in feature: normal builds and CI skip its ~1,300 lines and 12
-// tests, and `--features closed-experiments` brings the whole ablation
-// harness back exactly as recorded.
-#[cfg(feature = "closed-experiments")]
-pub mod oracle;
-pub mod parallel;
 #[rustfmt::skip]
 pub mod obs_tensor;
-// The training-data lane (`selfplay` exporter and its 34-wide feature
-// vector) rides the `closed-experiments` feature with the action encoder and
-// oracle: the value-estimator studies it fed are closed, so normal builds
-// skip it and `--features closed-experiments` brings the exporter back
-// exactly as recorded. `obs_tensor` stays unconditional — the strategic
-// search's counterfactual sampling reads it directly.
-#[cfg(feature = "closed-experiments")]
-pub mod decision_features;
 pub mod mods;
 pub mod pedia;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod pools;
-pub mod reasoning;
-pub mod rng;
 pub mod rules;
-#[cfg(feature = "closed-experiments")]
-pub mod selfplay;
 pub mod server;
 pub mod setup;
-pub mod shared_sort;
 pub mod simultaneous;
 pub mod skirmish;
-pub mod specmap;
-pub mod sphere;
 pub mod strategic;
 pub mod strategies;
 pub mod trade_decider;
@@ -118,8 +94,6 @@ pub mod trafalgar;
 pub mod validate;
 pub mod valuenet;
 pub mod world;
-
-pub type Pos = (i32, i32);
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,43 @@
+{
+  "about": "Games whose result measures no agent of ours. `home_rankings.results` leaves every game named here out of the record, so out of every table and rating built from it; each entry says why.",
+  "voids": [
+    {
+      "why": "From #8076 (08c6aed592, merged 2026-12-16 12:18Z) until #8099, enemy_attack_envelopes_for_tile unwrapped a missing war memo on every live board at war (attack_envelopes.rs:2383). The decider panicked on each board, the seat sent no orders, and Civilization VI played the game on without it. Each game here has those panics in its why.log, hundreds in most; they ended as losses our agent never played.",
+      "games": [
+        "civvis-t12-20261216T123422Z",
+        "civvis-t12-20261216T124807Z",
+        "civvis-t12-20261216T125623Z",
+        "civvis-t12-20261216T130152Z",
+        "civvis-t12-20261216T131035Z",
+        "civvis-t12-20261216T132351Z",
+        "civvis-t12-20261216T133341Z",
+        "civvis-t12-20261216T133902Z",
+        "civvis-t12-20261216T134423Z",
+        "civvis-t12-20261216T135315Z",
+        "civvis-t12-20261216T140208Z",
+        "civvis-t12-20261216T140551Z",
+        "civvis-t12-20261216T140909Z",
+        "civvis-t12-20261216T141435Z",
+        "civvis-t12-20261216T142508Z",
+        "civvis-t12-20261216T143030Z",
+        "civvis-t12-20261216T143753Z",
+        "civvis-t12-20261216T145403Z",
+        "civvis-t12-20261216T150016Z",
+        "civvis-t12-20261216T150242Z",
+        "civvis-t12-20261216T150531Z",
+        "civvis-t12-20261216T152009Z",
+        "civvis-t12-20261216T152415Z",
+        "civvis-t12-20261216T152740Z",
+        "civvis-t12-20261216T154109Z",
+        "civvis-t12-20261216T154859Z",
+        "civvis-t12-20261216T160233Z",
+        "civvis-t12-20261216T160836Z",
+        "civvis-t12-20261216T161208Z",
+        "civvis-t12-20261216T161420Z",
+        "civvis-t12-20261216T161820Z",
+        "civvis-t12-20261216T163440Z",
+        "civvis-t12-20261216T163751Z"
+      ]
+    }
+  ]
+}

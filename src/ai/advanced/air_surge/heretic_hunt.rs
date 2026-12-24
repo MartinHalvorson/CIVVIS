@@ -19,9 +19,6 @@
 //! hunter is not left exposed to half its health in blows, and a spreader of
 //! a competing faith the empire is deliberately sheltering is spared
 //! (`preserve_competing_faith`).
-//!
-//! `every-lane-fights-the-conversion` runs the same hunt for a seat on any
-//! lane; see `advanced/every_lane_fights_the_conversion.rs`.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -37,6 +34,15 @@ const HUNTER_MIN_HP: i32 = 30;
 const HUNTER_DANGER_SHARE: f64 = 0.5;
 
 impl AdvancedAi {
+    /// Whether the heretic hunt runs for this seat: a Domination seat under
+    /// `air-surge-2`, and every seat under either faith-war gene.
+    pub(in crate::ai::advanced) fn heretic_hunt_runs(&self, g: &Game) -> bool {
+        self.faith_war_at_match_point_2
+            || self.world_religion_condemns_the_faith_2
+            || (self.air_surge_2
+                && self.active_victory_target(g) == Some(VictoryTarget::Domination))
+    }
+
     /// Plan and apply this frame's condemnations. Returns the hunters, which
     /// the ordinary unit loop must leave alone.
     pub(crate) fn plan_heretic_hunt(
@@ -51,9 +57,21 @@ impl AdvancedAi {
         // it diverted a Bombard at t148 and an Artillery at t156 even though
         // the only rival capital was still standing. The ordinary local
         // condemnation pass is independent and still applies.
-        // `every-lane-fights-the-conversion`: the hunt runs on every lane.
-        // See `advanced/every_lane_fights_the_conversion.rs`.
         if !g.victory_conditions.religious || !self.heretic_hunt_runs(g) {
+            return hunters;
+        }
+        let v2 = self.faith_war_at_match_point_2;
+        let peace_hunt = self.world_religion_condemns_the_faith_2;
+        let active_pursue = v2 || peace_hunt;
+        let can_condemn_unit = |unit: &crate::game::Unit| {
+            unit.owner != pid
+                && g.rules.units[unit.kind].class == "religious"
+                && (g.is_at_war(pid, unit.owner)
+                    || (active_pursue && self.world_religion_condemns(g, unit)))
+        };
+        // Fast zero-allocation exit when no condemnable enemy religious unit
+        // exists on the board.
+        if !g.units.values().any(can_condemn_unit) {
             return hunters;
         }
         let homes: Vec<Pos> = g
@@ -64,17 +82,24 @@ impl AdvancedAi {
         if homes.is_empty() {
             return hunters;
         }
+        let home_reach = if active_pursue {
+            HUNT_HOME_REACH + 1
+        } else {
+            HUNT_HOME_REACH
+        };
+        let hunter_reach = if active_pursue {
+            HUNTER_HOME_REACH + 1
+        } else {
+            HUNTER_HOME_REACH
+        };
 
         // Apostles first: they convert hardest and fight theologically.
-        let mut spreaders: Vec<(u8, i32, u32, Pos)> = g
+        let mut spreaders: Vec<(u8, i32, u32, Pos, usize)> = g
             .units
             .values()
             .filter(|unit| {
-                unit.owner != pid
-                    && g.is_at_war(pid, unit.owner)
-                    && g.rules.units[unit.kind].class == "religious"
-                    && (in_our_land(g, pid, unit.pos)
-                        || near_home(g, &homes, unit.pos, HUNT_HOME_REACH))
+                can_condemn_unit(unit)
+                    && (in_our_land(g, pid, unit.pos) || near_home(g, &homes, unit.pos, home_reach))
                     && !self.preserve_competing_faith(g, pid, unit)
             })
             .map(|unit| {
@@ -88,11 +113,12 @@ impl AdvancedAi {
                     .map(|home| g.wdist(*home, unit.pos))
                     .min()
                     .unwrap_or(i32::MAX);
-                (rank, distance, unit.id, unit.pos)
+                (rank, distance, unit.id, unit.pos, unit.owner)
             })
             .collect();
         spreaders.sort();
-        for (_, _, target, at) in spreaders {
+        let mut uncondemned: Vec<(u32, Pos, usize)> = Vec::new();
+        for (_, _, target, at, owner) in spreaders {
             if !g.units.contains_key(&target) {
                 continue;
             }
@@ -111,12 +137,13 @@ impl AdvancedAi {
                         && !unit.acted
                         && unit.linked_to.is_none()
                         && !g.is_embarked(unit)
-                        && near_home(g, &homes, unit.pos, HUNTER_HOME_REACH)
+                        && near_home(g, &homes, unit.pos, hunter_reach)
                         && g.wdist(unit.pos, at) <= spec.moves.max(1.0) as i32
                 })
                 .map(|uid| (g.wdist(g.units[&uid].pos, at), uid))
                 .collect();
             candidates.sort();
+            let mut condemned = false;
             for (_, uid) in candidates {
                 let Some(actions) = Self::hunt_actions(g, pid, uid, target, at) else {
                     continue;
@@ -125,6 +152,7 @@ impl AdvancedAi {
                     continue;
                 }
                 hunters.insert(uid);
+                condemned = true;
                 *g.players[pid]
                     .counters
                     .entry("heretic_hunt:condemned".to_string())
@@ -136,9 +164,118 @@ impl AdvancedAi {
                        , if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
                            "a faithless Domination seat has no other counter"
                        } else {
-                           "every-lane-fights-the-conversion: a war with its owner is the one thing that lets our soldiers remove it"
+                           "a war with its owner is the one thing that lets our soldiers remove it"
                        }; at);
                 break;
+            }
+            if active_pursue && !condemned && g.units.contains_key(&target) {
+                uncondemned.push((target, at, owner));
+            }
+        }
+        // Pass 2 (`faith-war-at-match-point-2` / `world-religion-condemns-the-faith-2`):
+        // pursue remaining threatening or World-Congress-condemned spreaders
+        // near our cities with the nearest free home soldier so it intercepts
+        // and condemns them on the next turn.
+        if active_pursue && !uncondemned.is_empty() {
+            for (target, at, owner) in uncondemned {
+                let Some(spreader) = g.units.get(&target) else {
+                    continue;
+                };
+                if !self.faith_war_v2_pursues(g, pid, owner)
+                    && !self.world_religion_v2_pursues(g, pid, spreader)
+                {
+                    continue;
+                }
+                let mut pursuers: Vec<(i32, i32, u32)> = g
+                    .player_unit_ids(pid)
+                    .into_iter()
+                    .filter(|uid| {
+                        let unit = &g.units[uid];
+                        let spec = &g.rules.units[unit.kind];
+                        spec.class == "military"
+                            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                            && !reserved.contains(uid)
+                            && !hunters.contains(uid)
+                            && unit.hp >= 40
+                            && unit.moves_left > 0.0
+                            && !unit.acted
+                            && unit.linked_to.is_none()
+                            && !g.is_embarked(unit)
+                            && near_home(g, &homes, unit.pos, hunter_reach)
+                            && g.wdist(unit.pos, at) <= hunter_reach
+                    })
+                    .map(|uid| {
+                        let unit = &g.units[&uid];
+                        let moves = g.rules.units[unit.kind].moves.round() as i32;
+                        let dist = g.wdist(unit.pos, at);
+                        // Fewest turns to intercept, preferring faster units, then
+                        // closer distance, then lower unit id.
+                        let eta = (dist + moves.max(1) - 1) / moves.max(1);
+                        (eta, dist, uid)
+                    })
+                    .collect();
+                pursuers.sort();
+                for (_, _, uid) in pursuers {
+                    let mut moved = false;
+                    for _ in 0..4 {
+                        let Some(cur) = g.units.get(&uid) else {
+                            break;
+                        };
+                        if cur.moves_left <= 0.0 || cur.pos == at {
+                            break;
+                        }
+                        let Some(step) = g
+                            .route_step(uid, at, 0)
+                            .or_else(|| g.route_step(uid, at, 1))
+                        else {
+                            break;
+                        };
+                        if step == cur.pos || g.wdist(step, at) > g.wdist(cur.pos, at) {
+                            break;
+                        }
+                        let hp = f64::from(cur.hp);
+                        if super::super::battle_planner::strike_danger(g, pid, step, uid)
+                            >= hp * HUNTER_DANGER_SHARE
+                        {
+                            break;
+                        }
+                        if g.apply(
+                            pid,
+                            &Action::Move {
+                                unit: uid,
+                                to: step,
+                            },
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        moved = true;
+                        if g.units
+                            .get(&uid)
+                            .is_some_and(|u| u.pos == at && u.moves_left > 0.0)
+                            && g.units.contains_key(&target)
+                            && g.apply(
+                                pid,
+                                &Action::CondemnHeretic {
+                                    unit: uid,
+                                    target_unit: target,
+                                },
+                            )
+                            .is_ok()
+                        {
+                            *g.players[pid]
+                                .counters
+                                .entry("heretic_hunt:condemned".to_string())
+                                .or_insert(0) += 1;
+                            break;
+                        }
+                    }
+                    if moved {
+                        hunters.insert(uid);
+                        break;
+                    }
+                }
             }
         }
         hunters

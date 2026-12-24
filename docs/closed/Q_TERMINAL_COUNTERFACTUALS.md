@@ -2,11 +2,10 @@
 
 ## Archive status
 
-The closed selective-override trainers live under `experiments/closed/` and are
-not part of the default Cargo target set. They can be reproduced with
-`--features closed-experiments`, but the recorded corpus is not a starting point
-for tuning or promotion. A future Q experiment needs fresh independent data and
-a new preregistration.
+⚠ The closed selective-override trainers and `q_counterfactual` were removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+
+The recorded corpus is not a starting point for tuning or promotion. A future Q
+experiment needs fresh independent data and a new preregistration.
 
 `q_counterfactual` is an evaluator-only causal data emitter. It observes an
 actual `AdvancedAi` move, branches the exact pre-action state across the chosen

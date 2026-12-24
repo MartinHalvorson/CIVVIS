@@ -1,0 +1,106 @@
+name: Is there anything for paired-cost to measure?
+description: >-
+  Fetch the pull request's pinned base commit and say whether anything that
+  can change simulator cost differs between it and the candidate.
+
+# An action rather than two steps of `speed.yml`, because both of that
+# workflow's jobs ask the question: `paired-cost` builds the candidate and
+# `paired-cost-baseline` builds the base commit beside it, and each has to
+# know whether there is anything to build. One copy cannot give two answers.
+
+inputs:
+  base-sha:
+    description: >-
+      The pull request's base commit, from the event payload. The baseline
+      only when the checked-out commit is not GitHub's merge of the pull
+      request (`tools/ci_merged_base.py`).
+    required: true
+  head-sha:
+    description: The pull request's head commit, from the event payload.
+    required: true
+
+outputs:
+  measure:
+    description: >-
+      'true' when simulator cost can have moved and this change has not passed
+      on an earlier push of the pull request.
+    value: ${{ steps.verdict.outputs.measure }}
+  change:
+    description: The name of the change, which a run that passes is kept under.
+    value: ${{ steps.scope.outputs.change }}
+  base:
+    description: The commit the baseline is built from.
+    value: ${{ steps.base.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    # `bash -e {0}` is what a workflow's own `run:` uses. A composite action's
+    # `shell: bash` adds `pipefail`, and under it `grep -q` leaving early can
+    # turn a match below into "nothing to measure".
+    #
+    # ⚠ THE BASELINE IS THE `main` THIS PULL REQUEST IS MERGED WITH: the first
+    # parent of the merge commit that was checked out, which is the candidate.
+    # It used to be the event's `base.sha`, on the assumption that the two
+    # are one commit. They are not always: the payload lags, so when `main`
+    # moves shortly before a push the merge is built on the new tip while the
+    # payload still names the old one. Over 150 runs on 2026-12-13 they
+    # differed in 28, and all 28 measured. The check was then racing "old
+    # main" against "new main plus this pull request": what another pull
+    # request cost or saved was read as this one's, and a change to
+    # documentation was measured because somebody else's Rust had landed.
+    #
+    # Without file contents (`--filter=blob:none`): the next step compares
+    # names, which takes the two trees alone. A plain `--depth=1` fetch
+    # brought the whole 1.9 GB tree again, 51-81 s in each of two jobs on
+    # every push, to list a few paths. When there is something to measure,
+    # `git checkout` of the baseline asks for the files that differ.
+    - name: Fetch pinned paired-cost baseline
+      id: base
+      shell: bash -e {0}
+      env:
+        CIVVIS_BASE_SHA: ${{ inputs.base-sha }}
+        CIVVIS_HEAD_SHA: ${{ inputs.head-sha }}
+      run: |
+        candidate="$(git rev-parse HEAD)"
+        baseline="$(python3 tools/ci_merged_base.py \
+          --event-base "$CIVVIS_BASE_SHA" --event-head "$CIVVIS_HEAD_SHA")"
+        git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"
+        test "$(git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$baseline"
+        test "$(git rev-parse HEAD)" = "$candidate"
+        echo "sha=$baseline" >> "$GITHUB_OUTPUT"
+
+    # Nothing that can change simulator cost? Then say so and finish green.
+    # The empty claim commit that opens every task PR lands here too: its
+    # diff is empty. `tools/engine_change.py` holds what is measured, compares
+    # the two trees that are built, and gives the change its name.
+    - name: Is there anything to measure?
+      id: scope
+      shell: bash -e {0}
+      env:
+        BASELINE: ${{ steps.base.outputs.sha }}
+      run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"
+
+    # The same change may have passed on an earlier push of this pull request:
+    # `speed.yml` keeps the reading under the change's name, in the cache of
+    # the pull request, which no other one reads.
+    - name: Has this change passed already?
+      id: passed
+      if: steps.scope.outputs.measure == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: target/paired-cost-passed.json
+        key: paired-cost-passed-${{ steps.scope.outputs.change }}
+    - name: What there is to do
+      id: verdict
+      shell: bash -e {0}
+      env:
+        MEASURE: ${{ steps.scope.outputs.measure }}
+        PASSED: ${{ steps.passed.outputs.cache-hit }}
+      run: |
+        if [ "$MEASURE" = true ] && [ "$PASSED" = true ]; then
+          echo "This pull request's engine change has passed already, and is the same now:"
+          cat target/paired-cost-passed.json
+          MEASURE=false
+        fi
+        echo "measure=$MEASURE" >> "$GITHUB_OUTPUT"

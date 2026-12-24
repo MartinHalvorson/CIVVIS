@@ -32,16 +32,38 @@ concurrency:
 
 jobs:
   rust-quality:
+    # Not on the empty claim commit that opens every task pull request: see
+    # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
+    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           # Keep ancestry for the merge-parent discriminator without eagerly
           # downloading historical native captures. Git fetches any old Rust
           # blobs needed by the unchanged quality diff on demand.
           filter: blob:none
           fetch-depth: 0
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

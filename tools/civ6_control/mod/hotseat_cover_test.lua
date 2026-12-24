@@ -1541,4 +1541,46 @@ do
 	assert(did2.note == nil and #kinds(did2, "hotseat_cover_deal_note") == 0)
 end
 
+-- Menu open pauses stall timers, menu event unmutes immediately, lineup skips
+-- Firaxis AI/dead seats, and showWait caches remaining plan across frames.
+do
+	local cover, world, did, handlers, env = load(HOTSEAT({ HotseatCoverSound = "music",
+		HotseatCoverTimer = true }))
+	world.active[0] = true
+	handlers.LocalPlayerTurnEnd()
+	world.active[0] = false
+	world.pid, world.active[1] = 1, true
+	handlers.LocalPlayerTurnBegin()
+	assert(cover.muted ~= nil, "sound muted on CIVVIS turn")
+	-- Opening the game menu via PlayerChange's menu button unmutes immediately.
+	handlers.PlayerChange_OpenInGameOptionsMenu()
+	assert(cover.muted == nil, "menu event unmuted volumes before Options can save 0")
+	-- While menu is open for >120 s, stall clocks do not trip yield_quiet/yield_long.
+	world.menuQueued = true
+	ticks(handlers, 150)
+	assert(cover.up and cover.quiet == 0 and cover.turnFor == 0,
+		"stall timers stay paused while the game menu is open")
+	world.menuQueued = false
+	-- Wait plan cache avoids repeated table.sort work on consecutive frames.
+	cover.note(cover.seatTimes, 1, 2.0)
+	cover.note(cover.seatTimes, 2, 3.0)
+	local calls = 0
+	local origTypical = cover.typical
+	cover.typical = function(...) calls = calls + 1; return origTypical(...) end
+	cover.showWait()
+	local afterFirst = calls
+	for _ = 1, 10 do cover.showWait() end
+	assert(calls == afterFirst, "10 consecutive frames reused cached waitPlan with zero sorts")
+	cover.typical = origTypical
+	-- Lineup filters out Firaxis AI and eliminated seats.
+	local origPlayers = env.Players
+	env.Players = {
+		[1] = { IsAlive = function() return true end, IsHuman = function() return true end },
+		[2] = { IsAlive = function() return true end, IsHuman = function() return false end },
+	}
+	local line = cover.lineup(0)
+	assert(#line == 1 and line[1] == 1, "lineup skips Firaxis AI seats")
+	env.Players = origPlayers
+end
+
 print("hotseat_cover_test: ok")

@@ -54,7 +54,6 @@ fn peace_plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 170,
-        rush: false,
     }
 }
 
@@ -114,36 +113,6 @@ fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     assert!(g.players[0].gold > gold, "a mine's plunder is Gold");
 }
 
-#[test]
-fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
-    for case in ["peace", "legacy", "lane", "no_plan", "arm", "danger"] {
-        let (mut g, mut ai, target) = fixture();
-        mine_near(&mut g, target);
-        for pos in [(20, 12), (20, 13)] {
-            g.spawn_test_unit("cavalry", 0, pos);
-        }
-        let raider = g.spawn_test_unit("cavalry", 0, (16, 12));
-        match case {
-            "peace" => g.at_war.clear(),
-            "legacy" => {
-                ai.disable_air_surge_2();
-                ai.air_surge = true;
-            }
-            "lane" => ai.victory_target = Some(VictoryTarget::Culture),
-            "no_plan" => ai.air_surge_plan = None,
-            "arm" => ai.air_surge_plan.as_mut().unwrap().phase = AirSurgePhase::Arm,
-            "danger" => {
-                for pos in [(18, 11), (18, 13), (19, 11), (19, 13)] {
-                    g.spawn_test_unit("tank", 1, pos);
-                }
-            }
-            _ => unreachable!(),
-        }
-        let raiders = ai.plan_air_surge_raids(&mut g, 0, &peace_plan(), &BTreeSet::new());
-        assert!(!raiders.contains(&raider), "{case}");
-    }
-}
-
 /// Without a surge, a Domination war's land campaign still raises raids:
 /// live game seven sat at war at 2.5x power on 25 science a turn.
 #[test]
@@ -165,7 +134,6 @@ fn a_domination_land_war_sends_spare_cavalry_raiding() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 170,
-            rush: false,
         };
         match case {
             "campaign" => {}
@@ -225,7 +193,6 @@ fn an_investing_siege_keeps_its_cavalry_from_the_raid() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 170,
-            rush: false,
         };
         let raiders = ai.plan_air_surge_raids(&mut g, 0, &plan, &BTreeSet::new());
         assert_eq!(
@@ -324,7 +291,6 @@ fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let raids = ai.plan_air_surge_raids(&mut g, 0, &campaign, &BTreeSet::new());
     assert!(
@@ -336,4 +302,31 @@ fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
         !g.units[&raider].acted,
         "the campaign still has this unit's action"
     );
+}
+
+#[test]
+fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
+    for case in ["peace", "off", "lane", "no_plan", "arm", "danger"] {
+        let (mut g, mut ai, target) = fixture();
+        mine_near(&mut g, target);
+        for pos in [(20, 12), (20, 13)] {
+            g.spawn_test_unit("cavalry", 0, pos);
+        }
+        let raider = g.spawn_test_unit("cavalry", 0, (16, 12));
+        match case {
+            "peace" => g.at_war.clear(),
+            "off" => ai.disable_air_surge_2(),
+            "lane" => ai.victory_target = Some(VictoryTarget::Culture),
+            "no_plan" => ai.air_surge_plan = None,
+            "arm" => ai.air_surge_plan.as_mut().unwrap().phase = AirSurgePhase::Arm,
+            "danger" => {
+                for pos in [(18, 11), (18, 13), (19, 11), (19, 13)] {
+                    g.spawn_test_unit("tank", 1, pos);
+                }
+            }
+            _ => unreachable!(),
+        }
+        let raiders = ai.plan_air_surge_raids(&mut g, 0, &peace_plan(), &BTreeSet::new());
+        assert!(!raiders.contains(&raider), "{case}");
+    }
 }

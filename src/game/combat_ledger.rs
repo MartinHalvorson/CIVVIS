@@ -250,6 +250,9 @@ impl Game {
     /// Tally one unit of `owner` and `kind` that `killer` removed or took.
     /// A blow on one's own unit, and a religious unit, count nowhere.
     pub(crate) fn tally_combat_removal(&mut self, killer: usize, owner: usize, kind: Name) {
+        if self.visibility_suppressed || self.planning_role != PlanningRole::Off {
+            return;
+        }
         if killer == owner || killer >= self.players.len() || owner >= self.players.len() {
             return;
         }
@@ -265,10 +268,10 @@ impl Game {
             let seat = &self.players[killer];
             (
                 seat.is_barbarian && !seat.is_free_city,
-                seat.is_minor && !seat.is_barbarian,
+                seat.is_city_state(),
             )
         };
-        let major = !self.players[killer].is_minor && !self.players[killer].is_barbarian;
+        let major = self.players[killer].is_major();
         if military {
             self.players[killer].combat_ledger.units_killed += 1;
             let lost = &mut self.players[owner].combat_ledger;
@@ -301,6 +304,9 @@ impl Game {
     /// Book one unit-on-unit blow on both seats. Reads the ruleset and the
     /// blow it is handed, and writes only the two ledgers.
     pub(crate) fn tally_edge_blow(&mut self, blow: EdgeBlow<'_>) {
+        if self.visibility_suppressed || self.planning_role != PlanningRole::Off {
+            return;
+        }
         let (striker, target) = (blow.attacker.owner, blow.defender.owner);
         if striker == target {
             return;
@@ -399,9 +405,9 @@ mod tests {
         let seat = &g.players[killer];
         if seat.is_barbarian && !seat.is_free_city {
             ledger.units_lost_to_barbarians += 1;
-        } else if seat.is_minor && !seat.is_barbarian {
+        } else if seat.is_city_state() {
             ledger.units_lost_to_city_states += 1;
-        } else if !seat.is_minor && !seat.is_barbarian {
+        } else if seat.is_major() {
             ledger.units_lost_to_majors += 1;
         }
     }
@@ -722,7 +728,8 @@ mod tests {
     ///   unit survives under its new owner, even if taking the last Settler
     ///   partway through a move triggered the elimination;
     /// * nothing that disappears while a turn ends (maintenance, fallout,
-    ///   levies going home) is combat.
+    ///   levies going home) is combat, except a Settler or Builder a
+    ///   barbarian scout takes in the world turn's scout phase.
     ///
     /// The ledger the game counted must agree, seat for seat.
     #[test]
@@ -763,6 +770,20 @@ mod tests {
             r.apply(seat, action)
                 .unwrap_or_else(|e| panic!("logged action {index} failed on replay: {e}"));
             if matches!(action, Action::EndTurn) {
+                // One change of hands at the turn boundary IS combat: the
+                // world turn's scout phase takes the Settler or Builder
+                // beside a barbarian scout (`barbarian_scout_prize`).
+                if let Some(barb) = r.barb_pid {
+                    for (id, owner, kind, _) in &before {
+                        if *owner != barb
+                            && matches!(kind.as_str(), "settler" | "builder")
+                            && r.units.get(id).is_some_and(|unit| unit.owner == barb)
+                        {
+                            recount[barb].civilians_taken += 1;
+                            recount[*owner].civilians_lost += 1;
+                        }
+                    }
+                }
                 continue;
             }
             for (id, owner, kind, pos) in before {

@@ -205,7 +205,8 @@ fn imminent_loss(city: &mirror::StateCity) -> bool {
 /// [`WIDE_MAX_POP`] growing at no more than [`WIDE_MAX_SURPLUS`] a turn, not
 /// only in one stalled at zero, unless it is training a Settler or is the
 /// capital through turn [`CAPITAL_PUMP_UNTIL`]; and it releases a growing
-/// city's focus when a Settler starts or while it is that capital.
+/// city's focus when a Settler starts or while it is that capital, once a
+/// focus taken at zero surplus has brought its citizen.
 pub(super) fn choices(
     snapshot: &mirror::Snapshot,
     state: &mirror::StateSnapshot,
@@ -240,6 +241,13 @@ pub(super) fn choices(
         // released frames show 11, and ordered its first Settler at t44.
         let settler_pump = city.producing.as_deref() == Some("UNIT_SETTLER")
             || (city.capital && state.turn <= CAPITAL_PUMP_UNTIL);
+        // v4: a surplus above zero under a focus taken at zero is the focus at
+        // work. Released on it, the city's own allocation stalls again: 199
+        // such releases on 77 of 485 live capitals moved the surplus
+        // 0.14 -> 2.70 -> 0.45, and 13% of them brought a citizen.
+        let awaits_citizen = city
+            .food_focus_stalled_pop
+            .is_some_and(|pop| city.pop <= pop);
         let verb = if managed {
             // A release can span exports. The mod owns it until the final
             // end-turn safety check, including any necessary restoration.
@@ -250,7 +258,7 @@ pub(super) fn choices(
                         || city.pop >= 6
                         || state.turn >= 130
                         || threatened
-                        || (widened && settler_pump && city.food_surplus > 1e-6)
+                        || (widened && settler_pump && city.food_surplus > 1e-6 && !awaits_citizen)
                 }
             };
             (favored && !disfavored && city.food_focus_release_blocked != Some(true) && release)

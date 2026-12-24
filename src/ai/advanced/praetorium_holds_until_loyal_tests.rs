@@ -66,7 +66,6 @@ fn bleeding() -> (Game, AdvancedAi, u32) {
             },
         );
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
-    ai.base.loyalty_rate_alarm = true;
     ai.research_economy = true;
     ai.merchant_confederation_earns_its_slot_2 = true;
     ai.urban_planning_fills_the_slot = true;
@@ -84,14 +83,13 @@ fn has(g: &Game, card: &str) -> bool {
     g.players[0].policies.contains(&Name::new(card))
 }
 
-/// The bleeding board after the alarm's window: Praetorium is slotted, and
-/// the city now reads `loyalty` at `rate` a turn with the card.
+/// The bleeding board once Praetorium has taken Merchant Confederation's
+/// seat, and the city now reads `loyalty` at `rate` a turn with the card.
 fn held_at(loyalty: f64, rate: f64) -> (Game, AdvancedAi, u32) {
     let (mut g, ai, cid) = bleeding();
-    assert!(ai.loyalty_policy_needed(&g, 0));
-    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
-    assert!(has(&g, "praetorium"), "fixture: the alarm slots the card");
-    assert!(!has(&g, "merchant_confederation"));
+    let policies = &mut g.players[0].policies;
+    policies.remove(&crate::name!("merchant_confederation"));
+    policies.insert(crate::name!("praetorium"));
     g.cities.get_mut(&cid).unwrap().loyalty = loyalty;
     set_rate(&mut g, cid, rate);
     (g, ai, cid)

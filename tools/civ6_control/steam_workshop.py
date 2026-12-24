@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,10 +54,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
+from civ6_control import steam_workshop_x64  # noqa: E402
 
 #: The interface version this build's library exports (`strings` on
 #: libsteam_api.dylib, 2026-12-06: STEAMUGC_INTERFACE_VERSION015).
 UGC_INTERFACE = b"STEAMUGC_INTERFACE_VERSION015"
+#: The Windows build is older: CivilizationVI.exe and CivilizationVI_DX12.exe
+#: (1.0.12.74, 2026-12-16) both name VERSION012, and their steam_api64.dll has
+#: no version of its own to read.
+WINDOWS_UGC_INTERFACE = b"STEAMUGC_INTERFACE_VERSION012"
+_UGC_NAME = re.compile(rb"STEAMUGC_INTERFACE_VERSION\d{3}")
 DETAILS_URL = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
 
 # EItemState (steam/isteamugc.h)
@@ -72,9 +79,56 @@ LOCK_TAG = "civvis-workshop-download"
 
 
 def steam_library(install: Path | None = None) -> Path:
-    """The Steam API library inside the installed game."""
+    """The Steam API library inside the installed game (macOS or Windows)."""
     root = install or env.install_dir()
+    if env.on_windows():
+        binaries = root / "Base" / "Binaries" / "Win64Steam"
+        for name in ("steam_api64.dll", "steam_api.dll"):
+            candidate = binaries / name
+            if candidate.is_file():
+                return candidate
+        return binaries / "steam_api64.dll"
     return root / "Civ6.app" / "Contents" / "MacOS" / "libsteam_api.dylib"
+
+
+def ugc_interface(library: Path) -> bytes:
+    """The ISteamUGC version the flat calls in `library` are written for.
+
+    A flat call (`SteamAPI_ISteamUGC_GetItemState`) indexes the vtable of its
+    own SDK's interface, so handing it another version's object calls the wrong
+    methods. Measured 2026-12-16 on Windows, asking for the Mac's 015: the
+    item's state came back as 3378641479 and its folder as "". The game beside
+    the library was linked against the same SDK and names the version, so it is
+    read from there.
+    """
+    if library.suffix.lower() != ".dll":
+        return UGC_INTERFACE
+    for name in env.WINDOWS_GAME_EXES:
+        try:
+            found = set(_UGC_NAME.findall((library.parent / name).read_bytes()))
+        except OSError:
+            continue
+        if len(found) == 1:
+            return found.pop()
+    return WINDOWS_UGC_INTERFACE
+
+
+def child_command(library: Path, timeout_s: float, ids: list[str], *,
+                  frozen: bool | None = None, executable: str | None = None,
+                  windows: bool | None = None) -> list[str]:
+    """Command to run `_child` in a clean subprocess, from a checkout or a
+    frozen bundle (`civvis-hotseat steam-workshop _child ...`)."""
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    is_windows = env.on_windows() if windows is None else windows
+    program = sys.executable if executable is None else executable
+    if is_frozen:
+        if is_windows:
+            console = Path(program).with_name("civvis-hotseat.exe")
+            if console.is_file():
+                program = str(console)
+        return [program, "steam-workshop", "_child", str(library), str(timeout_s), *ids]
+    return [program, "-I", str(Path(__file__).resolve()), "_child",
+            str(library), str(timeout_s), *ids]
 
 
 def details(item_ids, *, opener=urllib.request.urlopen) -> dict[int, dict]:
@@ -116,7 +170,20 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
     """
     import ctypes
 
-    lib = ctypes.CDLL(library)
+    interface = ugc_interface(Path(library))
+    dll_dir = None
+    if hasattr(os, "add_dll_directory") and Path(library).parent.is_dir():
+        try:
+            dll_dir = os.add_dll_directory(str(Path(library).parent))
+        except OSError:
+            dll_dir = None
+    try:
+        lib = ctypes.CDLL(library)
+    except OSError as error:
+        return {"error": f"could not load Steam API library {library}: {error}"}
+    finally:
+        if dll_dir is not None:
+            dll_dir.close()
     lib.SteamAPI_Init.restype = ctypes.c_bool
     if not lib.SteamAPI_Init():
         return {"error": "SteamAPI_Init failed: is Steam running and signed in to an "
@@ -131,26 +198,30 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
         # answered NULL. The flat accessor (what steam_api_flat.h offers this
         # SDK's callers) comes first; the other two stay as fallbacks.
         ugc = None
-        accessor = getattr(lib, "SteamAPI_SteamUGC_v015", None)
+        flat = "SteamAPI_SteamUGC_v" + interface[-3:].decode()
+        accessor = getattr(lib, flat, None)
         if accessor is not None:
             accessor.restype = ctypes.c_void_p
             ugc = accessor()
-            tried["SteamAPI_SteamUGC_v015"] = bool(ugc)
+            tried[flat] = bool(ugc)
         if not ugc:
-            find = lib.SteamInternal_FindOrCreateUserInterface
-            find.restype = ctypes.c_void_p
-            find.argtypes = [ctypes.c_int32, ctypes.c_char_p]
-            ugc = find(user, UGC_INTERFACE)
-            tried["SteamInternal_FindOrCreateUserInterface"] = bool(ugc)
+            find = getattr(lib, "SteamInternal_FindOrCreateUserInterface", None)
+            if find is not None:
+                find.restype = ctypes.c_void_p
+                find.argtypes = [ctypes.c_int32, ctypes.c_char_p]
+                ugc = find(user, interface)
+                tried["SteamInternal_FindOrCreateUserInterface"] = bool(ugc)
         if not ugc:
-            lib.SteamClient.restype = ctypes.c_void_p
-            get_ugc = lib.SteamAPI_ISteamClient_GetISteamUGC
-            get_ugc.restype = ctypes.c_void_p
-            get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
-            ugc = get_ugc(lib.SteamClient(), user, pipe, UGC_INTERFACE)
-            tried["ISteamClient_GetISteamUGC"] = bool(ugc)
+            client_fn = getattr(lib, "SteamClient", None)
+            get_ugc = getattr(lib, "SteamAPI_ISteamClient_GetISteamUGC", None)
+            if client_fn is not None and get_ugc is not None:
+                client_fn.restype = ctypes.c_void_p
+                get_ugc.restype = ctypes.c_void_p
+                get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
+                ugc = get_ugc(client_fn(), user, pipe, interface)
+                tried["ISteamClient_GetISteamUGC"] = bool(ugc)
         if not ugc:
-            return {"error": f"Steam has no {UGC_INTERFACE.decode()} interface "
+            return {"error": f"Steam has no {interface.decode()} interface "
                              f"(user {user}, pipe {pipe}, tried {tried})"}
         download = lib.SteamAPI_ISteamUGC_DownloadItem
         download.restype = ctypes.c_bool
@@ -171,6 +242,11 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
             else:
                 results[str(item_id)] = {"error": f"Steam refused to download item {item_id}"}
         deadline = time.monotonic() + timeout_s
+        if pending:
+            # Give Steam one callback tick after DownloadItem so an outdated
+            # cached item transitions out of plain INSTALLED before we read it.
+            lib.SteamAPI_RunCallbacks()
+            time.sleep(0.25)
         while pending and time.monotonic() < deadline:
             lib.SteamAPI_RunCallbacks()
             for item_id in list(pending):
@@ -181,7 +257,7 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
                 stamp = ctypes.c_uint32(0)
                 folder = ctypes.create_string_buffer(4096)
                 if install_info(ugc, item_id, ctypes.byref(size), folder, 4096,
-                                ctypes.byref(stamp)):
+                                ctypes.byref(stamp)) and folder.value:
                     results[str(item_id)] = {
                         "folder": folder.value.decode("utf-8", "replace"),
                         "size": size.value, "time_updated": stamp.value,
@@ -232,9 +308,16 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
         if game_pids():
             raise RuntimeError("a Civilization VI game started; the download waits for no game")
         Path(tmp, "steam_appid.txt").write_text(env.STEAM_APP_ID + "\n")
-        done = runner([sys.executable, "-I", str(Path(__file__).resolve()), "_child",
-                       str(library), str(timeout_s), *ids],
-                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 4)
+        extra = {}
+        if env.on_windows():
+            extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if steam_workshop_x64.needed():
+            command = steam_workshop_x64.prepare(Path(tmp), library, ugc_interface(library),
+                                                 timeout_s, ids)
+        else:
+            command = child_command(library, timeout_s, ids)
+        done = runner(command, cwd=tmp, capture_output=True, text=True,
+                      timeout=timeout_s + 20, **extra)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if not lines:
         raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "

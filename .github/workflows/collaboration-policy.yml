@@ -1,23 +1,26 @@
 name: collaboration-policy
 
+# Who may change what: the branch's name, the ownership block, the paths a
+# pull request claims and the others that claim them, who its commits credit.
+#
+# ★ IT STARTS AGAIN AT EVERY EDIT OF THE DESCRIPTION, so nothing else belongs
+# here. Until 2026-12-24 the whole tooling suite ran in this job. `ship` edits a
+# description and marks the pull request ready, so a commit whose suite had
+# passed had it run again: 206 of 502 runs in the four hours to 17:26Z were of
+# a commit that already had one, about two thirds of those reached the suite,
+# and each took 116 s of a runner while `ship` waited. The suite is in
+# `repository-ratchets` of tests.yml now, once for each commit.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  # `github.sha` on a push, for the reason spelled out in tests.yml: on `main`
-  # the ref is one constant, so with `cancel-in-progress: true` every merge
-  # cancelled the previous merge's run and `main`'s own verdict was whatever
-  # the last quiet minute happened to allow. A commit is not superseded by the
-  # commit after it. On a pull request a newer push does supersede an older
-  # one, and cancelling there is pure savings.
-  group: collaboration-policy-${{ github.event.pull_request.number || github.sha }}
+  # A newer push supersedes an older one, and a newer description too.
+  group: collaboration-policy-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -26,91 +29,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
-      - name: Fetch clean source revisions for provenance checks
-        # `tools/genes.py` checks a stamped screen against the exact commit its
-        # binary played. Keep this routine checkout shallow, but fetch each
-        # source the ledger says is independently verifiable; an explicit
-        # `unverified` exception stays an exception instead of a broken fetch.
-        #
-        # ⚠ Without their blobs. `genes.py` reads one to three source files at
-        # each commit, and Git fetches those on demand. A plain `--depth=1`
-        # fetch brings the commit's whole tree, evidence archives included.
-        # While the archives at those commits were the ones at HEAD that cost
-        # nothing; since 2026-12-11 (#6961 rewrote all 572) they are not, and
-        # each of the four fetches brought its commit's archives again: about
-        # 2.2 GB a run that nothing read, 65-99 s of a job with a ten-minute
-        # limit, which put pull requests at 530-584 s.
-        run: |
-          python3 - <<'PY'
-          import json
-          import re
-          import subprocess
-          from pathlib import Path
-
-          ledger = json.loads(Path("docs/gene_ledger.json").read_text())
-          commits = set()
-          for group in ("sources", "reporting_batches"):
-              for entry in ledger.get(group, []):
-                  if entry.get("unverified"):
-                      continue
-                  commit = (entry.get("build") or {}).get("commit", "")
-                  if not commit:
-                      continue
-                  if not re.fullmatch(r"[0-9a-f]{40}", commit):
-                      raise SystemExit(
-                          f"{entry.get('path', group)} has an invalid build commit: {commit!r}"
-                      )
-                  commits.add(commit)
-          for commit in sorted(commits):
-              subprocess.run(
-                  ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit],
-                  check=True,
-              )
-          PY
-      # ⚠ DISCOVERED, NOT LISTED — THE LIST WAS THE BUG.
-      #
-      # This step named six suites by hand, so the other twenty-five in
-      # `tools/` were run by nobody. Four had been red for days when anyone
-      # finally ran them: `test_civ6_production.py` pinned two building names
-      # Civilization VI has never had, `test_civ6_launcher.py` reached for an
-      # install that only exists on a play host, `test_civ6_play.py` could not
-      # even be collected, and `test_update_readme_rankings.py` raised on a
-      # README a human had shortened. Every one of them is a check that exists
-      # precisely to catch a regression, quietly not catching regressions.
-      #
-      # `test_civvis_desktop_apps.py` is the precedent for the shape of the
-      # answer: it was added here in #1349 after three days red, and its
-      # macOS-only cases carry `skipUnless` so they skip on this runner rather
-      # than fail. A suite that cannot run on ubuntu belongs behind that same
-      # guard — it does not belong outside the gate.
-      #
-      # 647 tests, ~17s. Adding a suite now costs nothing and forgetting to
-      # register one is no longer possible.
-      # `tools/test_no_personal_information.py` holds a pull request to the
-      # rules for the files it changes, not for the whole tree: a violation
-      # that reached `main` through another pull request would otherwise fail
-      # every pull request in the repository at once. The checkout is the
-      # merge commit, whose first parent is `main` as it was merged with; one
-      # more shallow fetch makes the two comparable. If the fetch fails the
-      # list is not written, and the check answers for the whole tree.
-      - name: List what this pull request changes
-        if: github.event_name == 'pull_request'
-        run: |
-          base="$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)"
-          if [ -n "$base" ] && git fetch --no-tags --depth=1 origin "$base"; then
-            git diff --name-only -z --diff-filter=d "$base" HEAD > "$RUNNER_TEMP/changed-files"
-            echo "CIVVIS_CHANGED_FILES=$RUNNER_TEMP/changed-files" >> "$GITHUB_ENV"
-            echo "this pull request changes $(tr -cd '\0' < "$RUNNER_TEMP/changed-files" | wc -c | tr -d ' ') files"
-          else
-            echo "::warning::could not fetch the base commit; the personal-information check answers for the whole tree"
-          fi
-      - name: Test the repository tooling
-        run: python3 -m unittest discover -s tools -p 'test_*.py'
-      - name: Check generated evaluation status
-        run: python3 tools/eval_manifest.py --check
+        with:
+          # Without the evidence nobody opens: `tools/checkout_reports.py` says which.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/gene_screens/*-standard-continuous-*.json
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - name: Validate branch, ownership, overlap, and commits
-        if: github.event_name == 'pull_request'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/civvis_collab.py check-pr

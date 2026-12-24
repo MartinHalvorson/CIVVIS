@@ -54,7 +54,9 @@ fn coastal_board(short: i64) -> (Game, u32) {
         },
     );
     // One turn more than the build needs: inside the closers' window.
-    let (_, turns) = AdvancedAi::first_ship_for(&g, 0, city).expect("fixture: a ship to build");
+    let (_, turns) = seat(true)
+        .first_ship_for(&g, 0, city)
+        .expect("fixture: a ship to build");
     g.world_era_countdown_end = Some(g.turn + turns.ceil() as u32 + 1);
     (g, city)
 }
@@ -147,7 +149,9 @@ fn an_era_already_closed_is_left_alone() {
 fn a_ship_finished_on_the_eras_last_turn_is_too_late() {
     for (spare, expected) in [(0, false), (1, true)] {
         let (mut g, city) = coastal_board(2);
-        let (_, turns) = AdvancedAi::first_ship_for(&g, 0, city).expect("a ship it can build");
+        let (_, turns) = seat(true)
+            .first_ship_for(&g, 0, city)
+            .expect("a ship it can build");
         g.world_era_countdown_end = Some(g.turn + turns.ceil() as u32 + spare);
         g.players[0].gold = 0.0;
         assert_eq!(
@@ -156,5 +160,40 @@ fn a_ship_finished_on_the_eras_last_turn_is_too_late() {
             "{turns:.2} turns of work, {spare} spare"
         );
         assert_eq!(heads_a_ship(&g, city), expected);
+    }
+}
+
+#[test]
+fn the_running_ship_must_itself_beat_the_countdown() {
+    for (turns, switch) in [(3.0, false), (4.0, true)] {
+        let (mut g, city) = coastal_board(2);
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        g.players[0].gold = 0.0;
+        let galley = Item::Unit {
+            unit: crate::name!("galley"),
+        };
+        let head = Item::Unit {
+            unit: crate::name!("quadrireme"),
+        };
+        g.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: head.clone(),
+            },
+        )
+        .unwrap();
+        for (item, quote) in [(&head, turns), (&galley, 2.0)] {
+            Arc::make_mut(&mut g.host_buildable)
+                .entry(city)
+                .or_default()
+                .entry(Game::production_block_key(item))
+                .or_default()
+                .turns = Some(quote);
+        }
+        g.world_era_countdown_end = Some(g.turn + 4);
+        assert_eq!(seat(true).claim_first_ship_for_the_age(&mut g, 0), switch);
+        let expected = if switch { &galley } else { &head };
+        assert_eq!(g.cities[&city].queue.first(), Some(expected));
     }
 }

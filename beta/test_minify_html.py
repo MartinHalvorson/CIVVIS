@@ -87,13 +87,18 @@ class MinifyHtmlTests(unittest.TestCase):
                 (repo / "beta" / "landing.html").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
+            (lane / "tournaments").mkdir()
+            (lane / "tournaments" / "index.html").write_text(
+                (repo / "beta" / "tournaments.html").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
             (lane / "sample.html").write_text(
                 "<!doctype html><style>/* huge style comment */ body{color:red}</style>"
                 '<script>// inline js comment\nconst s="<!-- keep -->";</script>',
                 encoding="utf-8",
             )
             count, before, after = minify_lane(lane, use_esbuild=shutil.which("npx") is not None)
-            self.assertEqual(count, 3)
+            self.assertEqual(count, 4)
             # Even without esbuild, HTML comments + indentation save >30 KB;
             # with esbuild, CSS+JS comments save >200 KB.
             self.assertLess(after, before - 30_000)
@@ -107,7 +112,9 @@ class MinifyHtmlTests(unittest.TestCase):
             self.assertIn("CIVVIS_PAGE_MODE", viewer)
             home = (lane / "home" / "index.html").read_text(encoding="utf-8")
             self.assertIn('<script type="application/json" id="home-videos">null</script>', home)
-            self.assertIn('<script type="application/json" id="home-benchmark">null</script>', home)
+            self.assertIn('<script type="application/json" id="general-data">null</script>', home)
+            tournaments = (lane / "tournaments" / "index.html").read_text(encoding="utf-8")
+            self.assertIn('<script type="application/json" id="home-benchmark">null</script>', tournaments)
             # Confirm JSON slots remain valid JSON.
             self.assertIsNone(json.loads("null"))
 

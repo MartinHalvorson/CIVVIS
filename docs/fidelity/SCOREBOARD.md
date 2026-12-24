@@ -5,20 +5,62 @@ One row per run per subsystem, newest run first. MAE is the mean absolute error 
 
 | Run | Processed | Subsystem | Pairs | Coverage | MAE | Median | Threshold | Status |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_science | 841 | 100% | 0.428 | 0.002 | 0.995 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_science | 572 | 100% | 0.199 | 0.000 | 0.995 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_culture | 572 | 100% | 0.207 | 0.002 | 0.974 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_gold | 572 | 100% | 0.917 | 0.000 | 1.139 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_faith | 572 | 100% | 0.233 | 0.000 | 0.117 | BREACH |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_food | 572 | 100% | 0.281 | 0.000 | 0.379 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_production | 572 | 100% | 0.550 | 0.000 | 1.495 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | empire_gold_delta | 132 | 100% | 32.150 | 12.069 | 133.990 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | empire_faith_delta | 132 | 100% | 0.246 | 0.000 | 43.135 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | empire_favor_delta | 132 | 100% | 5.924 | 0.000 | 2.357 | BREACH |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_loyalty | 572 | 100% | 0.070 | 0.000 | 1.345 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | city_religion | 392 | 61% | 0.097 | 0.000 | 0.034 | BREACH |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | tourism | 132 | 100% | 0.000 | 0.000 | 0.487 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | combat_damage | 37 | 21% | 3.466 | 1.701 | 4.245 | OK |
+| [civvis-t11-20261222T211604Z](civvis-t11-20261222T211604Z.md) | 2026-12-24 | deal_outcome | 0 | 0% | - | - | - | no pairs |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_culture | 1194 | 100% | 0.162 | 0.002 | 0.974 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_faith | 1194 | 100% | 0.040 | 0.000 | 0.117 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_food | 1194 | 100% | 0.332 | 0.000 | 0.379 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_gold | 1194 | 100% | 0.676 | 0.000 | 1.139 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_loyalty | 1194 | 100% | 0.000 | 0.000 | 1.345 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_production | 1194 | 100% | 0.735 | 0.000 | 1.495 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_religion | 1006 | 68% | 0.010 | 0.000 | 0.034 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | city_science | 1194 | 100% | 0.756 | 0.001 | 0.995 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | combat_damage | 20 | 9% | 3.409 | 3.324 | 4.245 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | deal_outcome | 0 | 0% | - | - | - | no pairs |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | empire_faith_delta | 179 | 100% | 1.159 | 0.000 | 43.135 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | empire_favor_delta | 179 | 100% | 1.520 | 0.000 | 2.357 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | empire_gold_delta | 179 | 100% | 26.820 | 8.000 | 133.990 | OK |
+| [civvis-t11-20261222T205532Z](civvis-t11-20261222T205532Z.md) | 2026-12-24 | tourism | 179 | 100% | 0.000 | 0.000 | 0.487 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_culture | 808 | 100% | 0.072 | 0.002 | 0.974 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_faith | 808 | 100% | 0.031 | 0.000 | 0.117 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_food | 808 | 100% | 0.249 | 0.000 | 0.379 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_gold | 808 | 100% | 0.323 | 0.000 | 1.139 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_loyalty | 808 | 100% | 0.543 | 0.000 | 1.345 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_production | 808 | 100% | 0.435 | 0.000 | 1.495 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_religion | 410 | 57% | 0.034 | 0.000 | 0.034 | BREACH |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | city_science | 808 | 100% | 0.184 | 0.000 | 0.995 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | combat_damage | 90 | 35% | 4.245 | 2.448 | 4.245 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | deal_outcome | 0 | 0% | - | - | - | no pairs |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | empire_faith_delta | 156 | 100% | 0.271 | 0.000 | 43.135 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | empire_favor_delta | 156 | 100% | 0.821 | 0.000 | 2.357 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | empire_gold_delta | 156 | 100% | 13.535 | 3.500 | 133.990 | OK |
+| [civvis-t11-20261222T204318Z](civvis-t11-20261222T204318Z.md) | 2026-12-24 | tourism | 156 | 100% | 0.487 | 0.000 | 0.487 | OK |
 | [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_culture | 841 | 100% | 0.116 | 0.002 | 0.974 | OK |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_gold | 841 | 100% | 0.089 | 0.002 | 1.139 | OK |
 | [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_faith | 841 | 100% | 0.019 | 0.000 | 0.117 | OK |
 | [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_food | 841 | 100% | 0.138 | 0.000 | 0.379 | OK |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_gold | 841 | 100% | 0.089 | 0.002 | 1.139 | OK |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_loyalty | 841 | 100% | 0.129 | 0.000 | 1.345 | OK |
 | [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_production | 841 | 100% | 0.250 | 0.002 | 1.495 | OK |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | empire_gold_delta | 148 | 100% | 18.059 | 16.160 | 133.990 | OK |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_religion | 567 | 78% | 0.034 | 0.000 | 0.034 | OK |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_science | 841 | 100% | 0.428 | 0.002 | 0.995 | OK |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | combat_damage | 0 | 0% | - | - | 4.245 | no pairs |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | deal_outcome | 0 | 0% | - | - | - | no pairs |
 | [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | empire_faith_delta | 148 | 100% | 2.050 | 1.000 | 43.135 | OK |
 | [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | empire_favor_delta | 148 | 100% | 0.081 | 0.000 | 2.357 | OK |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_loyalty | 841 | 100% | 0.129 | 0.000 | 1.345 | OK |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | city_religion | 567 | 78% | 0.034 | 0.000 | 0.034 | OK |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | tourism | 0 | 0% | - | - | - | no pairs |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | combat_damage | 0 | 0% | - | - | - | no pairs |
-| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | deal_outcome | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | empire_gold_delta | 148 | 100% | 18.059 | 16.160 | 133.990 | OK |
+| [civvis-20260826T184456Z](civvis-20260826T184456Z.md) | 2026-08-26 | tourism | 0 | 0% | - | - | 0.487 | no pairs |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | city_culture | 1750 | 100% | 0.360 | 0.002 | 0.974 | OK |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | city_faith | 1750 | 100% | 0.009 | 0.000 | 0.117 | OK |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | city_food | 1750 | 100% | 0.228 | 0.000 | 0.379 | OK |
@@ -27,12 +69,12 @@ One row per run per subsystem, newest run first. MAE is the mean absolute error 
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | city_production | 1750 | 100% | 1.450 | 0.003 | 1.495 | OK |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | city_religion | 1531 | 77% | 0.034 | 0.000 | 0.034 | OK |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | city_science | 1750 | 100% | 0.928 | 0.002 | 0.995 | OK |
-| [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | combat_damage | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | combat_damage | 0 | 0% | - | - | 4.245 | no pairs |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | deal_outcome | 0 | 0% | - | - | - | no pairs |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | empire_faith_delta | 249 | 100% | 3.132 | 0.000 | 43.135 | OK |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | empire_favor_delta | 249 | 100% | 2.357 | 3.000 | 2.357 | OK |
 | [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | empire_gold_delta | 249 | 100% | 28.165 | 7.832 | 133.990 | OK |
-| [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | tourism | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260819T035349Z](civvis-20260819T035349Z.md) | 2026-08-25 | tourism | 0 | 0% | - | - | 0.487 | no pairs |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | city_culture | 2652 | 100% | 0.253 | 0.002 | 0.974 | OK |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | city_faith | 2652 | 100% | 0.029 | 0.000 | 0.117 | OK |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | city_food | 2652 | 100% | 0.245 | 0.000 | 0.379 | OK |
@@ -41,12 +83,12 @@ One row per run per subsystem, newest run first. MAE is the mean absolute error 
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | city_production | 2652 | 100% | 0.632 | 0.002 | 1.495 | OK |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | city_religion | 1789 | 73% | 0.020 | 0.000 | 0.034 | OK |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | city_science | 2652 | 100% | 0.468 | 0.002 | 0.995 | OK |
-| [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | combat_damage | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | combat_damage | 0 | 0% | - | - | 4.245 | no pairs |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | deal_outcome | 0 | 0% | - | - | - | no pairs |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | empire_faith_delta | 249 | 100% | 11.156 | 0.297 | 43.135 | OK |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | empire_favor_delta | 249 | 100% | 0.582 | 0.000 | 2.357 | OK |
 | [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | empire_gold_delta | 249 | 100% | 65.578 | 10.000 | 133.990 | OK |
-| [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | tourism | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260819T081800Z](civvis-20260819T081800Z.md) | 2026-08-25 | tourism | 0 | 0% | - | - | 0.487 | no pairs |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | city_culture | 2844 | 100% | 0.974 | 0.003 | 0.974 | OK |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | city_faith | 2844 | 100% | 0.117 | 0.000 | 0.117 | OK |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | city_food | 2844 | 100% | 0.379 | 0.000 | 0.379 | OK |
@@ -55,9 +97,9 @@ One row per run per subsystem, newest run first. MAE is the mean absolute error 
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | city_production | 2844 | 100% | 1.495 | 0.399 | 1.495 | OK |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | city_religion | 2562 | 81% | 0.025 | 0.000 | 0.034 | OK |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | city_science | 2844 | 100% | 0.995 | 0.003 | 0.995 | OK |
-| [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | combat_damage | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | combat_damage | 0 | 0% | - | - | 4.245 | no pairs |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | deal_outcome | 0 | 0% | - | - | - | no pairs |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | empire_faith_delta | 249 | 100% | 43.135 | 0.195 | 43.135 | OK |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | empire_favor_delta | 249 | 100% | 0.996 | 0.000 | 2.357 | OK |
 | [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | empire_gold_delta | 249 | 100% | 133.990 | 7.293 | 133.990 | OK |
-| [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | tourism | 0 | 0% | - | - | - | no pairs |
+| [civvis-20260818T155500Z](civvis-20260818T155500Z.md) | 2026-08-25 | tourism | 0 | 0% | - | - | 0.487 | no pairs |

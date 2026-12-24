@@ -1,5 +1,54 @@
 use super::*;
 
+#[test]
+fn portugals_first_contact_grants_capacity_before_the_trader_unlock() {
+    let (mut game, origin, _) = distant_route();
+    game.players[0].civ = "Portugal".into();
+    let foreign_trade = crate::name!("foreign_trade");
+    game.players[0].civics.remove(&foreign_trade);
+    let trader = Item::Unit {
+        unit: crate::name!("trader"),
+    };
+    assert_eq!(game.trade_capacity(0), 1);
+    assert!(!game.can_produce(0, origin, &trader));
+    game.players[0].civics.insert(foreign_trade);
+    assert_eq!(game.trade_capacity(0), 2);
+    assert!(game.can_produce(0, origin, &trader));
+    game.record_contact(1, 0);
+    assert_eq!(game.trade_capacity(0), 2);
+    game.players[1].alive = false;
+    assert_eq!(game.trade_capacity(0), 2);
+    std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_JOAO_III".into());
+    assert_eq!(game.trade_capacity(0), 2);
+    std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_OTHER".into());
+    assert_eq!(game.trade_capacity(0), 1);
+
+    // The host already counted its contacts in GetOutgoingRouteCapacity.
+    std::sync::Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 7);
+    assert_eq!(game.trade_capacity(0), 7);
+}
+
+#[test]
+fn only_distinct_major_contacts_count_and_only_for_portugal() {
+    let mut game = Game::new_full(3, 44, 28, 7431, 250, 1, true);
+    game.players[0].civ = "Portugal".into();
+    game.players[1].civ = "Rome".into();
+    for pid in [0, 1, 2] {
+        game.players[pid].met.clear();
+    }
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    game.record_contact(minor, 0);
+    assert!(game.has_met(0, minor));
+    assert_eq!(game.trade_capacity(0), 0);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
+    assert_eq!(game.trade_capacity(0), 2);
+    assert_eq!(game.trade_capacity(1), 0);
+    let saved = serde_json::to_string(&game).unwrap();
+    let restored: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.trade_capacity(0), 2);
+}
+
 fn distant_route() -> (Game, u32, u32) {
     let mut game = Game::new_full(2, 64, 16, 3, 250, 0, false);
     let sites = game
@@ -19,6 +68,38 @@ fn distant_route() -> (Game, u32, u32) {
     game.record_contact(0, 1);
     game.players[0].civics.insert(crate::name!("foreign_trade"));
     (game, origin, destination)
+}
+
+#[test]
+fn routes_to_one_city_use_distinct_origins_and_a_slot_each() {
+    let mut game = Game::new_full(2, 42, 26, 742_101, 250, 0, false);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let capital = game.place_city(0, (12, 10), None);
+    let first = game.place_city(0, (16, 10), None);
+    let second = game.place_city(0, (12, 6), None);
+    Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 2);
+    let a = game.spawn_unit("trader", 0, game.cities[&first].pos);
+    game.do_trade_route(0, a, capital).unwrap();
+
+    let duplicate = game.spawn_unit("trader", 0, game.cities[&first].pos);
+    let b = game.spawn_unit("trader", 0, game.cities[&second].pos);
+    let options = game.legal_actions_within(0, ActionFamilies::EMPIRE);
+    let serves = |uid| {
+        options.iter().any(|action| {
+            matches!(action, Action::TradeRoute { unit, city } if *unit == uid && *city == capital)
+        })
+    };
+    assert!(!serves(duplicate));
+    assert!(serves(b));
+    assert!(game.do_trade_route(0, duplicate, capital).is_err());
+    game.do_trade_route(0, b, capital).unwrap();
+    assert_eq!(game.active_routes(0), 2);
+    assert!(game.do_trade_route(0, duplicate, second).is_err());
+    assert!(game.units.contains_key(&duplicate));
+    assert!(game.can_establish_trade_route(0, capital, first));
 }
 
 #[test]
@@ -101,4 +182,175 @@ fn a_new_native_trader_cannot_promise_roads_for_later_orders_in_the_same_respons
     );
     assert!(modeled.map.tiles[&city].road > 0);
     assert_eq!(modeled.routes[0].dest, destination);
+}
+
+#[test]
+fn online_prices_the_minimum_before_counting_complete_return_trips() {
+    let (mut g, _, _) = distant_route();
+    g.game_speed = GameSpeed::Online;
+    for (era, one_way, turns) in [
+        (0, 4, 16),
+        (1, 5, 20), // First return exactly on the minimum.
+        (1, 6, 12),
+        (2, 4, 16),
+        (3, 20, 40), // One round trip already clears the minimum.
+        (4, 10, 40),
+        (6, 11, 22),
+        (7, 4, 32),
+        (8, 13, 26),
+    ] {
+        assert_eq!(g.trade_route_duration(one_way, era), turns);
+    }
+}
+
+#[test]
+fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
+    // civvis-t11-20261207T025600Z t81. Four steps each way. Still
+    // trading after 16 turns, then home for reassignment after 24.
+    let mut g = Game::new_full(2, 32, 20, 742_401, 250, 0, false);
+    g.game_speed = GameSpeed::Online;
+    g.turn = 81;
+    g.world_era = 3;
+    let origin = g.place_city(0, (10, 10), None);
+    let destination = g.place_city(0, (14, 10), None);
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    let trader = g.spawn_unit("trader", 0, g.cities[&origin].pos);
+    g.do_trade_route(0, trader, destination).unwrap();
+    assert_eq!(g.routes[0].ends, 97);
+
+    let mut due = g.clone();
+    due.turn = 97;
+    due.world_era_countdown_end = Some(97);
+    due.process_eras();
+    assert_eq!(due.world_era, 4);
+    assert_eq!(due.routes[0].ends, 97);
+    due.process_routes(0);
+    assert!(due.routes.is_empty());
+
+    g.turn = 91;
+    g.world_era_countdown_end = Some(g.turn);
+    g.process_eras();
+    assert_eq!(g.routes[0].ends, 105);
+    let mut g: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    g.turn = 97;
+    g.process_routes(0);
+    assert_eq!(g.active_routes(0), 1);
+    g.turn = 105;
+    g.process_routes(0);
+    assert_eq!(g.active_routes(0), 0);
+}
+
+#[test]
+fn an_era_transition_leaves_the_host_route_placeholder_alone() {
+    let (mut g, origin, dest) = distant_route();
+    g.game_speed = GameSpeed::Online;
+    g.world_era = 7;
+    let ends = g.turn + g.max_turns;
+    g.routes.push(TradeRoute {
+        origin,
+        dest,
+        owner: 0,
+        ends,
+    });
+    g.extend_trade_routes_for_era(6);
+    assert_eq!(g.routes[0].ends, ends);
+}
+
+fn transfers(game: &Game) -> Vec<(u32, u32)> {
+    game.legal_actions(0)
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::TransferTrader { unit, city } => Some((unit, city)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_idle_trader_transfers_to_another_of_our_cities_for_the_rest_of_its_turn() {
+    let (mut game, origin, far) = distant_route();
+    game.cities.get_mut(&far).unwrap().owner = 0;
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let order = Action::TransferTrader {
+        unit: trader,
+        city: far,
+    };
+    // No free route slot is needed, however far the other city is.
+    let ends = game.turn + 10;
+    game.routes.push(TradeRoute {
+        origin,
+        dest: far,
+        owner: 0,
+        ends,
+    });
+    assert_eq!(game.active_routes(0), game.trade_capacity(0));
+    assert_eq!(transfers(&game), vec![(trader, far)]);
+    game.apply(0, &order).unwrap();
+    assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
+    assert_eq!(game.city_at(game.units[&trader].pos), Some(far));
+    assert_eq!(game.units[&trader].moves_left, 0.0);
+    assert!(!game.units_at(home).contains(&trader));
+    // It cannot go back the same turn.
+    assert_eq!(transfers(&game), Vec::new());
+    let back = Action::TransferTrader {
+        unit: trader,
+        city: origin,
+    };
+    assert!(game.apply(0, &back).is_err());
+}
+
+#[test]
+fn only_a_trader_in_our_city_transfers_and_only_to_our_city() {
+    let (mut game, origin, foreign) = distant_route();
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let to = |unit, city| Action::TransferTrader { unit, city };
+    assert!(game.apply(0, &to(trader, foreign)).is_err(), "not ours");
+    assert!(game.apply(0, &to(trader, origin)).is_err(), "already there");
+    assert_eq!(transfers(&game), Vec::new());
+    game.cities.get_mut(&foreign).unwrap().owner = 0;
+    let builder = game.spawn_unit("builder", 0, home);
+    assert!(game.apply(0, &to(builder, foreign)).is_err(), "a Builder");
+    let field = game
+        .nbrs(home)
+        .into_iter()
+        .find(|pos| game.city_at(*pos).is_none())
+        .unwrap();
+    game.relocate(trader, field);
+    assert!(
+        game.apply(0, &to(trader, foreign)).is_err(),
+        "outside a city"
+    );
+    game.relocate(trader, home);
+    assert!(game.apply(0, &to(trader, foreign)).is_ok());
+}
+
+#[test]
+fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
+    let (mut game, origin, far) = distant_route();
+    game.cities.get_mut(&far).unwrap().owner = 0;
+    game.current = 0;
+    let home = game.cities[&origin].pos;
+    let trader = game.spawn_unit("trader", 0, home);
+    let escort = game.spawn_unit("warrior", 0, home);
+    let order = Action::TransferTrader {
+        unit: trader,
+        city: far,
+    };
+    let link = Action::LinkUnits {
+        unit: escort,
+        with: trader,
+    };
+    game.apply(0, &link).unwrap();
+    assert!(game.apply(0, &order).is_err());
+    assert_eq!(transfers(&game), Vec::new());
+    assert_eq!(game.units[&trader].pos, home);
+    game.apply(0, &Action::UnlinkUnits { unit: escort })
+        .unwrap();
+    assert_eq!(transfers(&game), vec![(trader, far)]);
+    game.apply(0, &order).unwrap();
+    assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
 }

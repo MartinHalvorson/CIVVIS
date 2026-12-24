@@ -36,6 +36,7 @@ fn domestic_tourists_never_go_negative() {
 fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     let mut g = two_majors();
     g.game_speed = crate::setup::GameSpeed::Online;
+    g.world_era = g.rules.civics["feudalism"].era;
     g.players[0].civ = "Rome".to_string();
     g.players[0].culture_lifetime = 1_550.0;
     g.players[0].civics.extend(
@@ -80,7 +81,7 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
         .boosted_civics
         .contains(&crate::name!("feudalism")));
     assert!(g.players[0].civic.is_none());
-    assert_eq!(g.players[0].culture_lifetime, 1_610.0);
+    assert_eq!(g.players[0].culture_lifetime, 1_609.0);
     assert_eq!(g.domestic_tourists(0), 16);
     g.do_civic(0, "feudalism").unwrap();
     assert!(g.players[0].civic_progress > 0.0);
@@ -90,7 +91,7 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     assert!(!g.players[0]
         .boosted_civics
         .contains(&crate::name!("feudalism")));
-    assert_eq!(g.players[0].culture_lifetime, 1_610.0);
+    assert_eq!(g.players[0].culture_lifetime, 1_609.0);
     assert_eq!(g.domestic_tourists(0), 16);
 }
 

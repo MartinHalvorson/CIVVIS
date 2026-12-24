@@ -30,7 +30,6 @@ fn fixture(hp: i32) -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: 1,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 3);

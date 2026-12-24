@@ -23,6 +23,7 @@
 //! tile in rings one and two, which makes the closest workable site win while
 //! still recognizing a durable, purchasable third-ring science asset.
 
+use super::settling::{board_wonder_proximity, BoardWonderProximity};
 use super::{AdvancedAi, SETTLEMENT_FORECAST_POPULATION};
 use crate::game::Game;
 use crate::rules::Yields;
@@ -40,17 +41,22 @@ impl AdvancedAi {
     /// Triangle tile. Reading the feature's `adjacent_yields` is the same rule
     /// `Game::ground_tile_yields` uses for a worked plot, restricted here to
     /// the water-wonder Science that a new city needs to acquire.
-    fn known_water_wonder_science(g: &Game, pid: usize, pos: Pos) -> f64 {
-        g.nbrs(pos)
-            .into_iter()
-            .filter(|neighbor| g.players[pid].explored.contains(neighbor))
-            .filter_map(|neighbor| {
-                let tile = g.map.get(neighbor)?;
-                (g.rules.is_water(tile) && g.tile_is_natural_wonder(tile))
-                    .then_some(tile.feature.as_deref()?)
-            })
-            .map(|feature| g.rules.features[feature].adjacent_yields.science)
-            .sum()
+    fn known_water_wonder_science_at(g: &Game, pid: usize, index: usize, tiles: &[Tile]) -> f64 {
+        let mut total = 0.0;
+        let explored = &g.players[pid].explored;
+        for &nb in g.map.neighbor_indices(index).as_slice() {
+            let nb_tile = &tiles[nb as usize];
+            let Some(feature) = nb_tile.feature else {
+                continue;
+            };
+            if g.rules.is_water(nb_tile)
+                && g.tile_is_natural_wonder(nb_tile)
+                && explored.contains(&nb_tile.pos)
+            {
+                total += g.rules.features[feature].adjacent_yields.science;
+            }
+        }
+        total
     }
 
     /// Whether a prospective city can eventually work and buy this water
@@ -63,13 +69,9 @@ impl AdvancedAi {
             && tile.district.is_none()
             && tile.district_foundation.is_none()
             && tile.wonder.is_none()
-            && !tile.improvement.as_deref().is_some_and(|improvement| {
-                g.rules.improvements[improvement]
-                    .effects
-                    .get("unworkable")
-                    .copied()
-                    .unwrap_or(0.0)
-                    > 0.0
+            && !tile.improvement.is_some_and(|improvement| {
+                let effects = &g.rules.improvements[improvement].effects;
+                !effects.is_empty() && effects.get("unworkable").copied().unwrap_or(0.0) > 0.0
             })
     }
 
@@ -77,52 +79,98 @@ impl AdvancedAi {
     /// neighbour is the exact one-plot bridge `plot_purchase_cost` needs to
     /// expose a third-ring tile. Do not reserve science beyond a foreign or
     /// already-owned border that this new city cannot buy through.
-    fn has_known_ring_two_purchase_bridge(
+    fn has_known_ring_two_purchase_bridge_at(
         g: &Game,
         pid: usize,
         city_pos: Pos,
-        target: Pos,
+        target_index: usize,
+        tiles: &[Tile],
     ) -> bool {
-        if !g.annexes_tiles_with_own_yields(pid) {
-            return false;
-        }
-        g.nbrs(target).into_iter().any(|bridge| {
-            g.wdist(city_pos, bridge) == CITY_WORK_RADIUS - 1
-                && g.players[pid].explored.contains(&bridge)
-                && g.map
-                    .get(bridge)
-                    .is_some_and(|tile| tile.owner_city.is_none())
-        })
+        let explored = &g.players[pid].explored;
+        g.map
+            .neighbor_indices(target_index)
+            .as_slice()
+            .iter()
+            .any(|&nb| {
+                let bridge = &tiles[nb as usize];
+                bridge.owner_city.is_none()
+                    && g.wdist_capped(city_pos, bridge.pos, CITY_WORK_RADIUS)
+                        == CITY_WORK_RADIUS - 1
+                    && explored.contains(&bridge.pos)
+            })
     }
 
-    /// The strongest known water-wonder Science jobs just beyond the ordinary
-    /// two-ring forecast. The sort both caps the reservation at the four
-    /// workers the forecast models and makes the returned selection stable in
-    /// value regardless of map iteration order.
+    #[cfg(test)]
     fn water_science_wonder_ring_three_science(
         &self,
         g: &Game,
         pid: usize,
         city_pos: Pos,
     ) -> Vec<f64> {
-        if !self.wonder_adjacent_sites_on() {
+        let wonder_prox = super::settling::board_wonder_proximity(g);
+        self.water_science_wonder_ring_three_science_with_prox(
+            g,
+            pid,
+            city_pos,
+            g.map.tiles.index_of(city_pos),
+            &wonder_prox,
+        )
+    }
+
+    /// The strongest known water-wonder Science jobs just beyond the ordinary
+    /// two-ring forecast. The sort both caps the reservation at the four
+    /// workers the forecast models and makes the returned selection stable in
+    /// value regardless of map iteration order.
+    fn water_science_wonder_ring_three_science_with_prox(
+        &self,
+        g: &Game,
+        pid: usize,
+        city_pos: Pos,
+        center_idx: Option<usize>,
+        wonder_prox: &BoardWonderProximity,
+    ) -> Vec<f64> {
+        if !self.wonder_adjacent_sites_on()
+            || !wonder_prox.has_any_water_science_within_4
+            || center_idx.is_some_and(|ci| !wonder_prox.water_science_within_4_bits.contains(ci))
+            || !g.annexes_tiles_with_own_yields(pid)
+        {
             return Vec::new();
         }
-        let mut science = g
-            .wdisk(city_pos, CITY_WORK_RADIUS)
-            .into_iter()
-            .filter(|pos| g.wdist(city_pos, *pos) == CITY_WORK_RADIUS)
-            .filter(|pos| g.players[pid].explored.contains(pos))
-            .filter_map(|pos| {
-                let tile = g.map.get(pos)?;
-                (Self::is_unowned_workable_water_tile(g, tile)
-                    && Self::has_known_ring_two_purchase_bridge(g, pid, city_pos, pos))
-                .then(|| Self::known_water_wonder_science(g, pid, pos))
-            })
-            .filter(|science| *science > 0.0)
-            .collect::<Vec<_>>();
-        science.sort_by_shared(|left, right| right.total_cmp(left));
-        science.truncate(SETTLEMENT_FORECAST_POPULATION);
+        let tiles = g.map.tiles.values().as_slice();
+        let explored = &g.players[pid].explored;
+        let mut science = Vec::new();
+        let mut visit = |pos: Pos| {
+            if g.wdist_capped(city_pos, pos, CITY_WORK_RADIUS) != CITY_WORK_RADIUS {
+                return;
+            }
+            let Some(index) = g.map.tiles.index_of(pos) else {
+                return;
+            };
+            let tile = &tiles[index];
+            if !Self::is_unowned_workable_water_tile(g, tile) || !explored.contains(&pos) {
+                return;
+            }
+            // Check for an adjacent water natural wonder before searching for a
+            // ring-two purchase bridge: almost every water tile has no adjacent
+            // feature at all.
+            let proj = Self::known_water_wonder_science_at(g, pid, index, tiles);
+            if proj > 0.0
+                && Self::has_known_ring_two_purchase_bridge_at(g, pid, city_pos, index, tiles)
+            {
+                science.push(proj);
+            }
+        };
+        if g.map.sphere().is_none() && g.map.width > CITY_WORK_RADIUS * 2 {
+            g.map.for_each_disk(city_pos, CITY_WORK_RADIUS, visit);
+        } else {
+            for pos in g.wdisk(city_pos, CITY_WORK_RADIUS) {
+                visit(pos);
+            }
+        }
+        if science.len() > 1 {
+            science.sort_by_shared(|left, right| right.total_cmp(left));
+            science.truncate(SETTLEMENT_FORECAST_POPULATION);
+        }
         science
     }
 
@@ -131,21 +179,49 @@ impl AdvancedAi {
     /// charging each ring-three job once at the canonical settlement yield
     /// weights prefers closeness without pretending every future citizen is
     /// working from turn one.
+    pub(super) fn water_science_wonder_site_value_with_prox(
+        &self,
+        g: &Game,
+        pid: usize,
+        city_pos: Pos,
+        center_idx: Option<usize>,
+        wonder_prox: &BoardWonderProximity,
+    ) -> f64 {
+        if !self.wonder_adjacent_sites_on()
+            || !wonder_prox.has_any_water_science_within_4
+            || center_idx.is_some_and(|ci| !wonder_prox.water_science_within_4_bits.contains(ci))
+        {
+            return 0.0;
+        }
+        self.water_science_wonder_ring_three_science_with_prox(
+            g,
+            pid,
+            city_pos,
+            center_idx,
+            wonder_prox,
+        )
+        .into_iter()
+        .map(|science| {
+            Self::settlement_yield_value(Yields {
+                science,
+                ..Yields::default()
+            })
+        })
+        .sum()
+    }
+
     pub(super) fn water_science_wonder_site_value(
         &self,
         g: &Game,
         pid: usize,
         city_pos: Pos,
     ) -> f64 {
-        self.water_science_wonder_ring_three_science(g, pid, city_pos)
-            .into_iter()
-            .map(|science| {
-                Self::settlement_yield_value(Yields {
-                    science,
-                    ..Yields::default()
-                })
-            })
-            .sum()
+        if !self.wonder_adjacent_sites_on() {
+            return 0.0;
+        }
+        let wonder_prox = board_wonder_proximity(g);
+        let center_idx = g.map.tiles.index_of(city_pos);
+        self.water_science_wonder_site_value_with_prox(g, pid, city_pos, center_idx, &wonder_prox)
     }
 
     /// Keep the global shortlist in agreement with the final site score.

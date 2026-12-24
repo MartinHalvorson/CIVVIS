@@ -20,6 +20,42 @@
 //! A confirmed foreign majority one city above a tie can get one nearby
 //! Missionary's charge before it falls, if native pressure rows show the loss
 //! approaching. Otherwise a converted major continues to release the corps.
+//!
+//! ## thin-majority-keeps-the-corps
+//!
+//! A converted major releases the corps only once its majority stands more
+//! than one city above half. Until then its cities that do not follow our
+//! faith stay campaign targets, for the spreaders' target list, the wounded
+//! spreader's spend and the pressure plan alike.
+//!
+//! **Why (live Civ 6, 2026-12-11..13: 28 Religious-target games, 19 won).**
+//! Our faith took a rival major's majority 192 times and lost it again 106
+//! times. Before every one of those 106 losses, our faith held at most half
+//! the civilization's cities plus one, counting the cities we could see
+//! (51 with every city seen, 55 with one to four unseen). Not one majority
+//! with a wider margin was lost. Half of all the turns a rival major followed
+//! us (1,846 of 3,613) stood at that margin, and on each of them version one
+//! released the corps from that civilization's holdouts:
+//! - Emperor civvis-t12-20261212T201353Z reached 5 of 6 majors at t200 and
+//!   lost to a rival's Science at t205, having lost majorities at t144, t171,
+//!   t187 and t204. From t150 its spreaders spent 937 unit-turns charting for
+//!   a rival's unseen cities, while each city of Rome and Indonesia, whose
+//!   majorities came and went, logged "needs no foreign spread" 1,200 to
+//!   1,560 times.
+//! - Deity civvis-t12-20261213T094432Z lost all five majorities it took (t154
+//!   to t179) and lost to a rival's Science at t192.
+//!
+//! The fragile-majority reinforcement above stays as it is. It asks for every
+//! city of the civilization to be seen, native pressure rows, a Missionary
+//! within two tiles and exactly half plus one, which together held on few of
+//! those turns.
+//!
+//! **The reading.** Our faith's cities are the rival's cities we know that
+//! follow it; the civilization's size is the host's public city count, or
+//! the cities we know where the host gives none. The majority is thin while
+//! the first is at most half the second plus one. Unseen cities count against
+//! the margin, so a civilization we cannot see well enough stays a target.
+//! Off, nothing changes: version one's verdict is returned unread.
 
 use super::*;
 
@@ -225,9 +261,6 @@ impl AdvancedAi {
         }
         let faith = g.players[pid].religion.clone()?;
         let order = self.plan_fragile_foreign_majority(g, pid, uid, &faith)?;
-        if self.religious_unit_holds_to_heal(g, pid, uid) {
-            return None;
-        }
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &faith) {
             return Some(acted);
         }
@@ -250,7 +283,7 @@ impl AdvancedAi {
             return true;
         }
         let owner = &g.players[city.owner];
-        if !owner.alive || owner.is_minor || owner.is_barbarian {
+        if !owner.alive || !owner.is_major() {
             return false;
         }
         let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
@@ -261,6 +294,82 @@ impl AdvancedAi {
                 city.owner, religion);
         }
         !converted
+    }
+
+    /// Whether the corps leaves `owner` alone: it follows `religion`
+    /// (`religion-finishes-majorities`) and, under
+    /// `thin-majority-keeps-the-corps`, by more than half plus one. With that
+    /// gene off this is version one's verdict.
+    pub(super) fn religion_campaign_releases_civ(
+        &self,
+        g: &Game,
+        owner: usize,
+        religion: &str,
+    ) -> bool {
+        Self::religion_campaign_has_converted_civ(g, owner, religion)
+    }
+
+    /// Whether an offensive spreader on a Religion seat may target a foreign
+    /// city owned by `owner`.
+    ///
+    /// Peaceful rivals are always allowed. Once `corps-comes-home-alive` (so
+    /// `condemners_near` keeps spreaders outside every visible enemy soldier's
+    /// and warship's reach) and `religion-finishes-majorities` are both armed
+    /// on a Religion-target founder, an at-war living major rival also becomes
+    /// eligible whenever no peaceful living major rival still has a known
+    /// unconverted city that the campaign needs. This keeps peaceful fronts
+    /// first while preventing a stubborn wartime holdout from freezing the
+    /// Apostle corps indefinitely.
+    pub(super) fn religion_target_war_allowed(
+        &self,
+        g: &Game,
+        pid: usize,
+        owner: usize,
+        religion: &str,
+    ) -> bool {
+        if !g.is_at_war(pid, owner) {
+            return true;
+        }
+        if !self.corps_comes_home_alive
+            || !self.religion_finishes_majorities
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g.victory_conditions.religious
+            || g.players[pid].religion.as_deref() != Some(religion)
+        {
+            return false;
+        }
+        let target = &g.players[owner];
+        if !target.alive || !target.is_major() || g.same_team(pid, owner) {
+            return false;
+        }
+        !g.cities.values().any(|city| {
+            let rival = &g.players[city.owner];
+            city.owner != pid
+                && !g.is_at_war(pid, city.owner)
+                && !g.same_team(pid, city.owner)
+                && rival.alive
+                && rival.is_major()
+                && g.city_religion(city) != Some(religion)
+                && !self.religion_campaign_releases_civ(g, city.owner, religion)
+        })
+    }
+
+    /// Whether a visible hostile non-air military unit sits within two tiles
+    /// of `city_pos` (used to prefer unguarded at-war cities over garrisoned
+    /// ones so spreaders convert open flanks first).
+    pub(super) fn city_guarded_by_war_enemy(&self, g: &Game, pid: usize, city_pos: Pos) -> bool {
+        g.units.values().any(|soldier| {
+            soldier.owner != pid
+                && Some(soldier.owner) != g.barb_pid
+                && soldier.hp > 0
+                && g.is_at_war(pid, soldier.owner)
+                && g.wdist(city_pos, soldier.pos) <= 2
+                && self.battlefront_unit_visible(g, pid, soldier.id)
+                && {
+                    let spec = &g.rules.units[soldier.kind];
+                    spec.class == "military" && spec.domain.as_deref() != Some("air")
+                }
+        })
     }
 
     /// Never let the visible subset stand in for a missing native verdict.

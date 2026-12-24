@@ -129,17 +129,13 @@ impl AdvancedAi {
         self.army_edge_raids_the_neighbour
             && !g.victory_conditions.diplomatic
             && g.military_power(pid) >= RAID_EDGE * self.steady_rival_power(g, target).max(1.0)
-            // `edge-raid-spares-a-richer-neighbour`: not a neighbour over 4/3
-            // of our score. `false` with the gene off. See
-            // `advanced/edge_raid_spares_a_richer_neighbour.rs`.
-            && !self.edge_raid_spares_the_richer(g, pid, target)
     }
 
     /// The edge raid's declaration: a casus belli already legal, else the
     /// surprise war. It is `raid_opening` without the capture forecast, which
     /// prices a siege this war does not lay.
     pub(super) fn edge_raid_opening(&self, g: &Game, pid: usize, target: usize) -> Option<Action> {
-        if !self.raid_edge_over(g, pid, target) {
+        if !self.raid_edge_over(g, pid, target) || self.napoleon_waits_to_declare(g, pid, target) {
             return None;
         }
         if let Some(action) = self.preferred_war_opening_ungated(g, pid, target) {

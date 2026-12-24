@@ -23,7 +23,7 @@
 //! - **Flank pre-mortem (VIII).** Before a land soldier outside a city
 //!   marches, it asks what happens if every enemy soldier that can reach its
 //!   tile next turn attacks it there: the expected damage of each blow, by the
-//!   engine's own damage curve (`30·e^((attack − defence)/25)`), summed. When
+//!   engine's own damage curve (`29.5·1.04^(attack − defence)`), summed. When
 //!   that sum would kill it and no friendly soldier stands beside it, it steps
 //!   to the neighbouring tile where the same sum is smallest, if that tile
 //!   survives the reading or halves it, and holds there.
@@ -97,12 +97,6 @@ pub(crate) const OBJECTIVE_RATIO: f64 = 1.5;
 /// VIII: a step must cut the reading to this share of the current one when it
 /// does not make the tile survivable.
 pub(crate) const PREMORTEM_RELIEF: f64 = 0.5;
-
-/// The engine's expected damage of one blow (`game::damage` without its
-/// 0.8-1.2 roll).
-pub(crate) fn expected_blow(attack: f64, defence: f64) -> f64 {
-    (30.0 * ((attack - defence) / 25.0).exp()).clamp(1.0, 100.0)
-}
 
 /// What the attack scorer knows of one candidate blow.
 #[derive(Clone, Copy, Debug)]
@@ -298,12 +292,14 @@ impl AdvancedAi {
         let Some(unit) = after.units.get(&uid) else {
             return true;
         };
-        let envelopes = self.base.enemy_attack_envelopes(&after, pid);
+        let envelopes = self
+            .base
+            .enemy_attack_envelopes_for_tile_speculative(&after, pid, unit.pos);
         let incoming = BasicAi::incoming_damage(&after, pid, uid, unit.pos, &envelopes);
         incoming.total >= f64::from(unit.hp)
     }
 
-    fn napoleon_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
+    pub(crate) fn napoleon_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"
             && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
@@ -338,7 +334,7 @@ impl AdvancedAi {
         hostiles
             .iter()
             .filter(|(pos, _, reach)| g.wdist(*pos, at) <= *reach)
-            .map(|(_, attack, _)| expected_blow(*attack, defence))
+            .map(|(_, attack, _)| crate::game::expected_damage(*attack, defence))
             .sum()
     }
 
@@ -481,9 +477,15 @@ impl AdvancedAi {
     /// `napoleon-cool-head` read it this turn, else the raw one.
     pub(crate) fn planned_threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
         if self.napoleon_cool_head && self.napoleon_cool_head_state.turn == g.turn {
-            return self.napoleon_cool_head_state.held;
+            return self
+                .napoleon_cool_head_state
+                .held
+                .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city));
         }
+        // `napoleon-marches-to-meet-it`: not a threat the soldiers there
+        // already outweigh. See `advanced/napoleon_campaign.rs`.
         self.threatened_city(g, pid)
+            .filter(|city| !self.napoleon_meets_the_threat(g, pid, *city))
     }
 
     /// V `napoleon-war-needs-its-objective`: whether a declaration of war on

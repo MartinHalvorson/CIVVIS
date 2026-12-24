@@ -50,9 +50,6 @@
 //! to a declaration on a major passes here. Off, nothing reads it and every
 //! opening is what it was.
 
-mod declared_objective;
-pub(crate) use declared_objective::DeclaredCapture;
-
 use super::assault_forecast::{AssaultCorps, ShortOf, CALIBRATED_FROM, HIGH_BIN_TAKEN};
 use super::AdvancedAi;
 use crate::game::Game;
@@ -112,9 +109,6 @@ pub(crate) struct CaptureMemo {
     turn: u32,
     windows: BTreeMap<usize, Option<usize>>,
     reported_runway: BTreeSet<usize>,
-    /// `declared-capture-is-the-objective`: this turn's Go readings, by
-    /// target. See `declaration_needs_a_capture/declared_objective.rs`.
-    go: BTreeMap<usize, CaptureReading>,
 }
 
 /// The raw reading whose calibrated value is `bar` against `walls`.
@@ -152,18 +146,6 @@ fn pool_member(g: &Game, pid: usize, uid: u32) -> bool {
             || SUPPORT_KINDS.contains(&unit.kind.as_str()))
 }
 
-/// Our pool members within [`POOL_TURNS`] turns of their moves of `pos`.
-fn pool_in_reach(g: &Game, pid: usize, pos: Pos) -> Vec<u32> {
-    g.player_unit_ids(pid)
-        .into_iter()
-        .filter(|uid| pool_member(g, pid, *uid))
-        .filter(|uid| {
-            let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
-            g.wdist(g.units[uid].pos, pos) <= reach
-        })
-        .collect()
-}
-
 /// Whether `uid` can open the walls of `cid`: a land siege gun, or a Ram or
 /// Tower the city's walls admit.
 fn opens_walls(g: &Game, uid: u32, cid: u32) -> bool {
@@ -187,17 +169,7 @@ impl AdvancedAi {
         let Some(player) = g.players.get(target) else {
             return false;
         };
-        if target == pid
-            || player.is_minor
-            || player.is_barbarian
-            || !player.alive
-            || g.is_at_war(pid, target)
-        {
-            return false;
-        }
-        // `launcher-war-raids-without-a-capture`: a war on a space racer whose
-        // pad our soldiers reach is fought for the pad, not a city.
-        if self.pad_raid_waives_the_capture(g, pid, target) {
+        if target == pid || !player.is_major() || !player.alive || g.is_at_war(pid, target) {
             return false;
         }
         let cached = {
@@ -209,7 +181,8 @@ impl AdvancedAi {
             }
         };
         let window = cached.unwrap_or_else(|| {
-            let verdict = self.capture_verdict(g, pid, target);
+            let need_hold_details = self.journal().wants(crate::reasoning::Level::Decision);
+            let verdict = self.capture_verdict_inner(g, pid, target, need_hold_details);
             self.journal_capture_verdict(g, target, &verdict);
             let window = match &verdict {
                 CaptureVerdict::Go(reading) => Some(reading.window),
@@ -220,10 +193,8 @@ impl AdvancedAi {
                 memo.turn = g.turn;
                 memo.windows.clear();
                 memo.reported_runway.clear();
-                memo.go.clear();
             }
             memo.windows.insert(target, window);
-            declared_objective::remember_go(&mut memo, target, &verdict);
             window
         });
         let Some(window) = window else { return true };
@@ -302,11 +273,26 @@ impl AdvancedAi {
     }
 
     /// The gate's reading of a war on `target` begun this turn.
+    #[cfg(test)]
     pub(crate) fn capture_verdict(&self, g: &Game, pid: usize, target: usize) -> CaptureVerdict {
-        let ours: Vec<u32> = g
+        self.capture_verdict_inner(g, pid, target, true)
+    }
+
+    fn capture_verdict_inner(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        need_hold_details: bool,
+    ) -> CaptureVerdict {
+        let ours: Vec<(u32, i32)> = g
             .player_unit_ids(pid)
             .into_iter()
             .filter(|uid| pool_member(g, pid, *uid))
+            .map(|uid| {
+                let reach = (POOL_TURNS * g.unit_max_moves(uid).max(1.0)).ceil() as i32;
+                (uid, reach)
+            })
             .collect();
         // The target's cities with a pool member in reach, most first.
         let mut cities: Vec<(usize, i32, u32, Vec<u32>)> = g
@@ -316,10 +302,8 @@ impl AdvancedAi {
                 let pos = g.cities.get(&cid)?.pos;
                 let pool: Vec<u32> = ours
                     .iter()
-                    .copied()
-                    .filter(|uid| {
-                        let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
-                        g.wdist(g.units[uid].pos, pos) <= reach
+                    .filter_map(|&(uid, reach)| {
+                        (g.wdist(g.units[&uid].pos, pos) <= reach).then_some(uid)
                     })
                     .collect();
                 if pool.is_empty() {
@@ -337,27 +321,32 @@ impl AdvancedAi {
         cities.truncate(MAX_CITIES);
         let mut best: Option<CaptureReading> = None;
         for (_, _, cid, pool) in cities {
-            let Some(reading) = self.capture_reading(g, pid, cid, &pool) else {
+            let Some(reading) = self.capture_reading_inner(g, pid, cid, &pool, need_hold_details)
+            else {
                 continue;
             };
             if reading.passes() {
                 return CaptureVerdict::Go(reading);
             }
-            let better = best.as_ref().is_none_or(|held| {
-                (!reading.needs_breaker, reading.chance) > (!held.needs_breaker, held.chance)
-            });
-            if better {
-                best = Some(reading);
+            if need_hold_details {
+                let better = best.as_ref().is_none_or(|held| {
+                    (!reading.needs_breaker, reading.chance) > (!held.needs_breaker, held.chance)
+                });
+                if better {
+                    best = Some(reading);
+                }
             }
         }
         // What one more unit would lift the best reading most, read with the
-        // short-of reruns only for the line that holds the war.
-        if let Some(reading) = best.as_mut() {
-            reading.short_of = if reading.needs_breaker {
-                Some(ShortOf::Breaker)
-            } else {
-                self.capture_short_of(g, pid, reading)
-            };
+        // short-of reruns only when a caller or journal inspects the Hold line.
+        if need_hold_details {
+            if let Some(reading) = best.as_mut() {
+                reading.short_of = if reading.needs_breaker {
+                    Some(ShortOf::Breaker)
+                } else {
+                    self.capture_short_of(g, pid, reading)
+                };
+            }
         }
         CaptureVerdict::Hold(best)
     }
@@ -403,16 +392,35 @@ impl AdvancedAi {
         })
     }
 
-    fn capture_reading(
+    fn capture_reading_inner(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         pool: &[u32],
+        need_hold_details: bool,
     ) -> Option<CaptureReading> {
         let city = g.cities.get(&cid)?;
         let walls = g.city_max_wall_hp(city).max(city.wall_hp);
         let open = city.wall_hp <= 0;
+        if !need_hold_details {
+            // Every corps is a subset of `pool`: if walls stand and no unit in
+            // `pool` can open them, `needs_breaker` is guaranteed true and the
+            // city cannot pass. Likewise, only non-siege, non-ranged melee
+            // units receive `F_CAPTURES` in `assault_forecast`.
+            if !open && !pool.iter().any(|uid| opens_walls(g, *uid, cid)) {
+                return None;
+            }
+            let has_capturer = pool.iter().any(|uid| {
+                g.units.get(uid).is_some_and(|u| {
+                    let spec = &g.rules.units[u.kind];
+                    !spec.siege && !spec.has_ranged_attack() && spec.is_melee_capable()
+                })
+            });
+            if !has_capturer {
+                return None;
+            }
+        }
         let window = if open { OPEN_WINDOW } else { WALLED_WINDOW };
         let AssaultCorps { members, forecast } =
             self.assault_corps_best(g, pid, cid, pool, raw_for(DECLARE_P, walls), window)?;

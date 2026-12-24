@@ -240,6 +240,68 @@ fn unknown_rival_research_and_treasury_are_not_exposed() {
 }
 
 #[test]
+fn a_met_leaders_attitude_to_the_viewer_is_shown_and_no_other() {
+    let mut game = Game::new_full(3, 40, 30, 91_706, 120, 0, false);
+    for seat in [0, 2] {
+        game.players[1]
+            .observed_diplomatic_state
+            .insert(seat, "NEUTRAL".into());
+    }
+    let shown = |game: &Game| {
+        game.player_decision_view(0).players[1]
+            .observed_diplomatic_state
+            .clone()
+    };
+    assert!(shown(&game).is_empty(), "nobody has met");
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    assert_eq!(shown(&game), BTreeMap::from([(0, "NEUTRAL".to_string())]));
+    // The kept copy of a rival follows a change, and a state taken away.
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    assert_eq!(
+        shown(&game),
+        BTreeMap::from([(0, "UNFRIENDLY".to_string())])
+    );
+    game.players[1].observed_diplomatic_state.remove(&0);
+    assert!(shown(&game).is_empty());
+}
+
+/// A rival's Delegation or Embassy with the viewer is shown once they have met,
+/// as the live mirror fills it in, and it counts toward that rival's sight of
+/// us. Its missions at other courts are on no screen of ours.
+#[test]
+fn a_met_rivals_mission_with_the_viewer_is_shown_and_no_other() {
+    let mission = |kind: &str| DiplomaticMission {
+        kind: kind.into(),
+        sent: 3,
+    };
+    let mut game = Game::new_full(3, 40, 30, 91_706, 120, 0, false);
+    for court in [0, 2] {
+        game.players[1]
+            .diplomatic_missions
+            .insert(court, mission("delegation"));
+    }
+    let shown = |game: &Game| {
+        let view = game.player_decision_view(0);
+        let at = |court| view.diplomatic_mission_to(1, court).map(|m| m.kind.clone());
+        (at(0), at(2), view.diplomatic_visibility(1, 0))
+    };
+    assert_eq!(shown(&game), (None, None, 0.0), "nobody has met");
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    assert_eq!(shown(&game), (Some("delegation".into()), None, 1.0));
+    // The kept copy of a rival follows an Embassy, and a mission war ends.
+    game.players[1]
+        .diplomatic_missions
+        .insert(0, mission("embassy"));
+    assert_eq!(shown(&game), (Some("embassy".into()), None, 1.0));
+    game.players[1].diplomatic_missions.remove(&0);
+    assert_eq!(shown(&game), (None, None, 0.0));
+}
+
+#[test]
 fn global_religion_choices_survive_anonymous_rival_redaction() {
     let mut game = Game::new_full(2, 30, 20, 812, 40, 0, false);
     game.players[0].met.clear();
@@ -415,7 +477,15 @@ fn a_wonder_finished_in_an_unseen_city_leaves_the_observers_build_list() {
 }
 
 /// Compare both flags, the number of writes and the order of those writes.
-fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
+/// Every tile's two assumptions, the epoch, and the writes since a base.
+type FrontierReading = (Vec<(Pos, bool, bool)>, u64, Option<Vec<Pos>>);
+
+/// What a frontier pass left: every tile's two assumptions, how far it moved
+/// the epoch, and the tiles it wrote since `base`, the chain the boards being
+/// compared share (`None` for a whole-map write). Two boards never share a
+/// chain past a whole-map write, so the writes since a common start are what
+/// can be compared.
+fn frontier_reading(view: &Game, base: u64) -> FrontierReading {
     (
         view.map
             .tiles
@@ -423,8 +493,87 @@ fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
             .map(|tile| (tile.pos, tile.assumed_traversable, tile.assumed_navigable))
             .collect(),
         view.map.tiles.epoch(),
-        view.map.tiles.write_chain(),
+        view.map.tiles.writes_since(base),
     )
+}
+
+#[test]
+fn frontier_visits_match_the_coordinate_walk_across_seams_and_replaced_maps() {
+    use crate::world::{Topology, WorldMap};
+    let game = Game::new_full(2, 30, 20, 918, 40, 0, false);
+    let mut view = game.player_decision_view(0);
+    let mut changed = WorldMap::arena(11, 10);
+    changed.topology = Topology::Cylinder;
+    let mut replaced = WorldMap::new(11, 10);
+    replaced.tiles = WorldMap::arena(11, 10).tiles;
+    for (n, map) in [
+        WorldMap::new(1, 11),
+        WorldMap::new(11, 10),
+        WorldMap::mobius(9, 8),
+        WorldMap::arena(13, 9),
+        WorldMap::globe(3),
+        WorldMap::solid(crate::sphere::Solid::Tetrahedron, 5),
+        changed,
+        replaced,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        view.map = map;
+        assert_eq!(view.map.indexed_edits().is_some(), n < 6);
+        for (i, tile) in view.map.tiles.values_mut().enumerate() {
+            tile.terrain = match i % 9 {
+                0 | 5 => crate::name!("grassland"),
+                2 | 8 => crate::name!("coast"),
+                _ => crate::name!("unknown"),
+            };
+            tile.feature = (i % 9 == 8).then_some(crate::name!("ice"));
+            tile.assumed_traversable = i % 2 == 0;
+            tile.assumed_navigable = i % 2 == 1;
+        }
+        let base = view.map.tiles.write_chain();
+        let original = frontier_reading(&view, base);
+        for depth in [0, 1, 2, 6, 60] {
+            let mut actual = view.clone();
+            let mut reference = view.clone();
+            actual.grow_player_frontier(depth);
+            reference.grow_player_frontier_by_ordered_set(depth);
+            assert_eq!(
+                frontier_reading(&actual, base),
+                frontier_reading(&reference, base),
+                "map {n}, depth {depth}"
+            );
+            assert_eq!(frontier_reading(&view, base), original);
+        }
+    }
+}
+
+#[test]
+fn indexed_tile_writes_keep_the_exact_history_including_repeats_and_log_wraps() {
+    let mut map = crate::world::WorldMap::new(17, 15);
+    let mut other = map.clone();
+    let positions: Vec<_> = map.tiles.keys().copied().collect();
+    let mut checkpoints = vec![map.tiles.write_chain()];
+    for block in 0..16 {
+        let (_, mut edits) = map.indexed_edits().unwrap();
+        for offset in 0..80 {
+            let index = (13 * block + offset * 5 / 6) % positions.len();
+            edits.open(index).assumed_traversable = true;
+            other
+                .tiles
+                .get_mut(&positions[index])
+                .unwrap()
+                .assumed_traversable = true;
+        }
+        assert_eq!(map.tiles.epoch(), other.tiles.epoch());
+        assert_eq!(map.tiles.write_chain(), other.tiles.write_chain());
+        for &at in &checkpoints {
+            assert_eq!(map.tiles.writes_since(at), other.tiles.writes_since(at));
+        }
+        checkpoints.push(map.tiles.write_chain());
+    }
+    assert!(map.tiles.writes_since(checkpoints[0]).is_none());
+    assert_eq!(map.tiles.writes_since(checkpoints[15]).unwrap().len(), 80);
 }
 
 /// The frontier flood keeps what it has reached in a table in the map's own
@@ -461,20 +610,25 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
                 "ordered sight and the tile bits disagree for seat {pid} on turn {}",
                 game.turn
             );
-            assert_eq!(frontier_reading(&view), frontier_reading(&reference));
+            let built = game.map.tiles.write_chain();
+            assert_eq!(
+                frontier_reading(&view, built),
+                frontier_reading(&reference, built)
+            );
             assert!(
                 view.map.tiles.values().any(|t| t.terrain == "unknown"),
                 "seat {pid} has nothing left to flood into"
             );
+            let base = view.map.tiles.write_chain();
             for depth in [0, 1, 2, 6, 60] {
                 let mut table = view.clone();
                 let mut ordered_set = view.clone();
                 table.grow_player_frontier(depth);
                 ordered_set.grow_player_frontier_by_ordered_set(depth);
-                let reading = frontier_reading(&table);
+                let reading = frontier_reading(&table, base);
                 assert_eq!(
                     reading,
-                    frontier_reading(&ordered_set),
+                    frontier_reading(&ordered_set, base),
                     "seat {pid} at depth {depth}, turn {}",
                     game.turn
                 );
@@ -495,9 +649,10 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
     // The view itself is built with the table, and at the depth it uses the
     // two give one view.
     let mut again = played.player_decision_view(0);
-    let built = frontier_reading(&again);
+    let base = again.map.tiles.write_chain();
+    let built = frontier_reading(&again, base);
     again.grow_player_frontier_by_ordered_set(6);
-    assert_eq!(built.0, frontier_reading(&again).0);
+    assert_eq!(built.0, frontier_reading(&again, base).0);
 }
 
 /// A map whose grid holds a tile outside its own rectangle has no slot for
@@ -538,10 +693,14 @@ fn the_frontier_table_agrees_on_a_grid_with_a_tile_outside_its_rectangle() {
     }
     let mut table = view.clone();
     let mut ordered_set = view.clone();
+    let base = view.map.tiles.write_chain();
     table.grow_player_frontier(6);
     ordered_set.grow_player_frontier_by_ordered_set(6);
-    assert_eq!(frontier_reading(&table), frontier_reading(&ordered_set));
-    assert!(frontier_reading(&table)
+    assert_eq!(
+        frontier_reading(&table, base),
+        frontier_reading(&ordered_set, base)
+    );
+    assert!(frontier_reading(&table, base)
         .0
         .iter()
         .any(|(_, land, water)| *land || *water));
@@ -561,7 +720,9 @@ fn replacing_a_seat_is_the_assignment_without_the_copy() {
         serde_json::to_value(&assigned.players).unwrap(),
         serde_json::to_value(&replaced.players).unwrap()
     );
-    assert_eq!(assigned.players.epoch(), replaced.players.epoch());
+    // Both move the roster's stamp. Two rosters never share a stamp they
+    // drew (`fresh_players_stamp`), so the two moves are not equal.
+    assert_ne!(assigned.players.epoch(), game.players.epoch());
     assert_ne!(replaced.players.epoch(), game.players.epoch());
     assert_ne!(
         serde_json::to_value(&game.players[1]).unwrap(),

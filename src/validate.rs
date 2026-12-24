@@ -231,7 +231,7 @@ fn world_events(check: &mut Check) {
             );
         }
         for (name, len) in [
-            ("pillage_chance", spec.pillage_chance.len()),
+            ("damage", spec.damage.len()),
             ("fertility_chance", spec.fertility_chance.len()),
             (
                 "fertility_production_chance",
@@ -827,6 +827,30 @@ fn people(check: &mut Check) {
         if spec.charges == 0 && spec.effects.is_empty() {
             check.warn(&subject, "has no charges and no effects");
         }
+        if let Some(gifts) = &spec.gifts {
+            let rules = check.rules;
+            for (named, known) in [
+                (
+                    &gifts.district,
+                    gifts
+                        .district
+                        .is_none_or(|n| rules.districts.contains_key(n)),
+                ),
+                (
+                    &gifts.unit,
+                    gifts.unit.is_none_or(|n| rules.units.contains_key(n)),
+                ),
+            ] {
+                if let Some(name) = named.filter(|_| !known) {
+                    check.error(&subject, format!("gives {name:?}, which no rule defines"));
+                }
+            }
+            for &building in &gifts.buildings {
+                if !rules.buildings.contains_key(building) {
+                    check.error(&subject, format!("gives an unknown building {building:?}"));
+                }
+            }
+        }
     }
 
     for (id, spec) in &check.rules.governors.clone() {
@@ -857,12 +881,12 @@ fn people(check: &mut Check) {
         "unit_production_pct",
         "settler_production_pct",
         "building_production_pct",
+        "industrial_zone_building_production_pct",
+        "military_engineer_production_pct",
         "district_production_pct",
-        "encampment_district_production_pct",
-        "holy_site_district_production_pct",
-        "theater_square_district_production_pct",
         "dam_district_production_pct",
         "wonder_production_pct",
+        "science_pct",
         "happy_science_pct",
         "happy_production_pct",
         "happy_campus_scientist_gpp",
@@ -971,6 +995,7 @@ fn setup(check: &mut Check) {
     let difficulties = check.rules.difficulties.clone();
     let units = check.rules.units.clone();
     let buildings = check.rules.buildings.clone();
+    let techs = check.rules.techs.clone();
     let mut orders: Vec<usize> = difficulties.values().map(|spec| spec.order).collect();
     orders.sort_unstable();
     if orders != (0..difficulties.len()).collect::<Vec<_>>() {
@@ -1024,6 +1049,16 @@ fn setup(check: &mut Check) {
         }
         if spec.barb_spawn_scale <= 0.0 {
             check.error(&subject, "stops barbarian camps spawning entirely");
+        }
+        for tech in spec.barb_field_techs.keys() {
+            if !techs.contains_key(tech) {
+                check.error(
+                    &subject,
+                    format!(
+                        "clocks the barbarian field on {tech:?}, which is not a known technology"
+                    ),
+                );
+            }
         }
     }
 

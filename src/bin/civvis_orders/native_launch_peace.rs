@@ -1,4 +1,4 @@
-//! Price the retry of an already chosen peace when war weariness stalls a native launch.
+//! Limit what a planned native peace retry can cost.
 //!
 //! In Deity Korea civvis-t7-20261204T140625Z, Seoul's Moon Landing had thirteen
 //! turns left on t171 at -30% yield from amenities. Vietnam had refused two
@@ -23,7 +23,10 @@ fn strained_launch(city: &StateCity) -> bool {
         "PROJECT_TERRESTRIAL_LASER",
         "PROJECT_ORBITAL_LASER",
     ];
-    let deficit = city.amenities_needed - city.amenities;
+    let Some((amenities, needed)) = city.amenity_ledger() else {
+        return false;
+    };
+    let deficit = needed - amenities;
     // One turn of work is not the case this buys. Unknown values, including
     // native -1 sentinels, must not masquerade as a material yield penalty.
     city.producing
@@ -31,9 +34,6 @@ fn strained_launch(city: &StateCity) -> bool {
         .is_some_and(|name| LAUNCH_PROJECTS.contains(&name))
         && city.production_turns.is_finite()
         && city.production_turns > 1.0
-        && city.amenities.is_finite()
-        && city.amenities >= 0.0
-        && city.amenities_needed.is_finite()
         && deficit >= 2.0
         && city.amenities_war_weariness.is_finite()
         && city.amenities_war_weariness >= deficit
@@ -66,6 +66,30 @@ fn sole_beleaguering_major(state: &StateSnapshot) -> Option<&StateRival> {
     Some(rival)
 }
 
+fn refused_white(
+    target: i64,
+    turn: u32,
+    retries: &HostPeaceRetries,
+    refusals: &HostOrderRefusals,
+) -> bool {
+    let Some(&last) = retries.last_request.get(&target) else {
+        return false;
+    };
+    if !retries.permits(target, turn)
+        || turn.saturating_sub(last) >= super::ORDER_REFUSAL_COOLDOWN_TURNS
+    {
+        return false;
+    }
+    [None, Some((0, 0))].into_iter().any(|pos| {
+        let key = ("peace".into(), Some("MAKE_PEACE".into()), Some(target), pos);
+        refusals.failed_on.get(&key) == Some(&last)
+            && refusals
+                .seen
+                .get(&key)
+                .is_some_and(|record| record.reason == "peace_declined")
+    })
+}
+
 /// A changed package consumes its own outbound identity. Require the most
 /// recent paced request to have been a confirmed refusal of WHITE peace. No
 /// price on the opening offer, no fresh cap on every subsequent frame, and
@@ -78,20 +102,9 @@ pub(super) fn price_retry(
 ) -> Option<(i64, i32)> {
     let rival = sole_beleaguering_major(state)?;
     let target = rival.player as i64;
-    let last = *retries.last_request.get(&target)?;
-    if last >= state.turn || !retries.permits(target, state.turn) {
-        return None;
-    }
-    let white_declined = [None, Some((0, 0))].into_iter().any(|pos| {
-        let key = ("peace".into(), Some("MAKE_PEACE".into()), Some(target), pos);
-        refusals.failed_on.get(&key) == Some(&last)
-            && refusals
-                .seen
-                .get(&key)
-                .is_some_and(|record| record.reason == "peace_declined")
-            && state.turn.saturating_sub(last) < super::ORDER_REFUSAL_COOLDOWN_TURNS
-    });
-    if !white_declined || !state.cities.iter().any(strained_launch) {
+    if !refused_white(target, state.turn, retries, refusals)
+        || !state.cities.iter().any(strained_launch)
+    {
         return None;
     }
     let cap = peace_tribute_cap(state, true);
@@ -205,6 +218,16 @@ mod tests {
     }
 
     #[test]
+    fn amenities_below_zero_still_measure_the_strain() {
+        let (retries, refusals) = refusal(5, None, "peace_declined");
+        let mut state = board();
+        state.cities[0].amenities = -1.0;
+        state.cities[0].amenities_war_weariness = 8.0;
+        state.cities[0].happiness_yield_mult = -40.0;
+        assert!(price_retry(&mut [peace()], &state, &retries, &refusals).is_some());
+    }
+
+    #[test]
     fn requires_measured_recoverable_weariness_rather_than_any_bad_happiness() {
         let (retries, refusals) = refusal(5, None, "peace_declined");
         let baseline = board();
@@ -222,6 +245,7 @@ mod tests {
             {
                 let mut s = baseline.clone();
                 s.cities[0].amenities = -1.0;
+                s.cities[0].amenities_needed = -1.0;
                 s
             },
             {

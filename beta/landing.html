@@ -3,34 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171d25">
-<!-- The parts of this page are shown by the scripts at its foot, each from
-     its own slot, and not in the order they stand in: ELO Rankings, the
-     first part, is shown by the last script. A slow computer paints between
-     two of those scripts, so a part appeared and the next one shoved it a
-     screen down (2026-12-06, a 4 GB Snapdragon laptop: a layout shift of
-     0.20 to 0.25 on Home, Tournaments and ELO Rankings, in 10 of 33 loads
-     with the page's files cached and in all four cold loads of Home). So
-     the first paint waits for the mark after the last script,
-     `#slots-read`, the last element of the page. Chromium holds it; a
-     browser that does not know `rel="expect"` paints as it did.
-     `beta/page_jump_test.py` holds the two ends of it. -->
-<link rel="expect" href="#slots-read" blocking="render">
+<meta name="theme-color" content="#10161f">
+<!-- The header and the introduction are painted as soon as they arrive, and
+     the rest all at once when the last script at the foot of the page has
+     run: until then it is laid out and not seen, so a part that shows late
+     moves nothing a reader is looking at. `beta/page_jump_test.py` has what
+     this replaced, and the figures. -->
+<link rel="expect" href="#intro-read" blocking="render">
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>CIVVIS.ai</title>
+<link rel="preconnect" href="https://i.ytimg.com" crossorigin>
 <meta name="description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <link rel="canonical" href="https://civvis.ai/home/">
+<!-- What a shared link shows, and a search engine: neither runs a script. -->
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CIVVIS.ai">
+<meta property="og:description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
+<meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
+<meta property="og:image:width" content="900">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
+  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
   :root {
     color-scheme: dark;
-    --bg: #171d25;
-    --panel: #1f2733;
-    --panel-raised: #242f3d;
-    --border: #2e3a4a;
-    --border-strong: #46566a;
-    --text: #e2e8ef;
-    --muted: #93a3b5;
-    --faint: #67788b;
+    --bg: #10161f;
+    --panel: #18202c;
+    --panel-raised: #202b3b;
+    --border: #283548;
+    --border-strong: #3d5068;
+    --text: #e6edf5;
+    --muted: #9aaabf;
+    --faint: #788ba2;
     --accent: #66c0f4;
     --action-bg: #274b66;
     --action-fg: #a8d8f5;
@@ -39,6 +45,11 @@
     --yt: #b3261e;
     --yt-edge: #d9534a;
     --yt-mark: #ff6257;
+    --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    --shadow-raise: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   }
 
@@ -46,13 +57,22 @@
   html { background: var(--bg); }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   body {
-    min-width: 320px;
+    min-width: 0;
+    min-height: 100vh;
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
+      radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
+      linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
     font: 15px/1.55 var(--sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
   }
   /* 1120px, up from 1060px on 2026-11-22: the header's row of links grew
      when GitHub and YouTube were made to stand out, and at 1060px it no
@@ -61,63 +81,109 @@
   main { padding-bottom: 48px; }
   /* The non-affiliation notice, at footer weight under everything else
      (README.md, "Licence and trademarks"). */
-  .site-foot { margin-top: 40px; }
-  .site-foot p { margin: 0; padding: 14px 0 32px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .site-foot { margin-top: 48px; }
+  .site-foot p { margin: 0; padding: 16px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.14); color: var(--faint); font-size: 12px; line-height: 1.55; }
 
   .site-header {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 18px;
+    gap: 14px 18px;
     flex-wrap: wrap;
-    padding-top: 26px;
+    padding-top: 20px;
     padding-bottom: 18px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(102, 192, 244, 0.14);
   }
-  .site-title { margin: 0; color: #fff; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
-  .site-title span { color: var(--accent); font-weight: 600; }
-  .site-tagline { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
-  /* `margin-left: auto` keeps the row against the right edge even when the
-     header's own wrap drops it onto a second line, where `space-between`
-     alone would park it back on the left under the title. */
-  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }
-  .utility-nav > .utility-link { min-height: 44px; }
+  .site-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(102, 192, 244, 0.50), rgba(215, 182, 106, 0.34) 44%, transparent 100%);
+  }
+  .site-title {
+    margin: 0;
+    color: #f4f7fb;
+    font: 700 29px/1.12 var(--display);
+    letter-spacing: 0.06em;
+    text-shadow: 0 2px 18px rgba(102, 192, 244, 0.18);
+  }
+  .site-title span {
+    color: var(--accent);
+    font-family: var(--sans);
+    font-size: 0.82em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .site-tagline { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 8px; margin-left: auto; }
+  .utility-nav > .utility-link { min-height: 40px; }
   .utility-link {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-height: 38px;
-    padding: 0 14px;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 11px;
     border: 1px solid var(--border-strong);
-    border-radius: 3px;
-    background: var(--panel);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(180deg, var(--panel-raised) 0%, var(--panel) 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     color: var(--text);
     cursor: pointer;
     font-family: inherit;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
   }
   .utility-link svg { width: 15px; height: 15px; flex: none; }
   .utility-link:hover,
-  .utility-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; }
+  .utility-link:focus-visible {
+    background: var(--panel-raised);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    transform: translateY(-1px);
+  }
   .utility-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The project's two homes stand out from the row (operator, 2026-11-22:
      "make the GitHub, dev progress stand out a bit more"): GitHub filled in
      the site's blue, with what it holds under its name ("everything open
      source, free"), and YouTube in its red. */
   .utility-link.is-github,
-  .utility-link.is-youtube { min-height: 44px; color: #fff; font-size: 14px; font-weight: 700; }
+  .utility-link.is-youtube { min-height: 40px; color: #fff; font-size: 13.5px; font-weight: 700; }
   .utility-link.is-github svg,
-  .utility-link.is-youtube svg { width: 20px; height: 20px; }
+  .utility-link.is-youtube svg { width: 18px; height: 18px; }
   .utility-link.is-github { border-color: var(--accent); background: var(--action-bg); }
+  .utility-link.is-github {
+    border-color: color-mix(in srgb, var(--accent) 75%, var(--border-strong));
+    background-image: linear-gradient(180deg, #2e597a 0%, var(--action-bg) 100%);
+    box-shadow: 0 4px 14px rgba(39, 75, 102, 0.42), inset 0 1px 0 rgba(168, 216, 245, 0.24);
+  }
   .utility-link.is-github:hover,
-  .utility-link.is-github:focus-visible { background: var(--action-hover); border-color: #fff; }
-  .utility-link.is-github span { display: grid; line-height: 1.25; }
-  .utility-link.is-github small { color: var(--action-fg); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .utility-link.is-github:focus-visible {
+    background: linear-gradient(180deg, #37688d 0%, var(--action-hover) 100%);
+    border-color: var(--accent);
+    box-shadow: 0 6px 18px rgba(39, 75, 102, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
+  .utility-link.is-github span { display: grid; line-height: 1.2; }
+  .utility-link.is-github small { color: var(--action-fg); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
   .utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }
+  .utility-link.is-youtube {
+    background-image: linear-gradient(180deg, #c62f26 0%, var(--yt) 100%);
+    box-shadow: 0 4px 14px rgba(179, 38, 30, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
   .utility-link.is-youtube:hover,
-  .utility-link.is-youtube:focus-visible { background: #c9342b; border-color: #fff; }
+  .utility-link.is-youtube:focus-visible {
+    background: linear-gradient(180deg, #d73a30 0%, #bf2a21 100%);
+    border-color: #ff8a82;
+    box-shadow: 0 6px 18px rgba(179, 38, 30, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
   /* With YouTube, the channel's top playlists, one to a line (operator,
      2026-11-22: "list top playlists under youtube. maybe in a vertical
      list"). Since 2026-12-04 the list stands at the button's right, joined
@@ -128,23 +194,36 @@
      same height. */
   .utility-group { display: flex; align-items: stretch; }
   .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
-  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
-  .utility-list {
-    display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 2px;
-    color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; text-decoration: none; white-space: nowrap;
+  .utility-group > .utility-link.is-youtube { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+  .utility-group > .utility-link.is-youtube:hover,
+  .utility-group > .utility-link.is-youtube:focus-visible { transform: none; }
+  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 7px 0 4px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
+  .utility-lists {
+    padding: 0 8px 0 5px;
+    border-color: color-mix(in srgb, var(--yt-edge) 75%, var(--border-strong));
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background-image: linear-gradient(180deg, #1b2431 0%, #151c27 100%);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
-  .utility-list svg { width: 14px; height: 14px; flex: none; color: var(--yt-mark); }
+  .utility-list {
+    display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 2px;
+    color: var(--text); font-size: 11.5px; font-weight: 600; line-height: 1.3; text-decoration: none; white-space: nowrap;
+  }
+  .utility-list svg { width: 13px; height: 13px; flex: none; color: var(--yt-mark); }
   .utility-list:hover,
   .utility-list:focus-visible { color: #fff; text-decoration: underline; }
   .utility-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* Where the row no longer fits beside itself it is a grid as wide as the
-     page, so no link is left alone at the end of a ragged line: GitHub and
-     YouTube side by side over Suggest Feature, and on a phone one under
-     another. */
-  @media (max-width: 819px) {
+  /* When the utility buttons no longer fit beside the title, move them
+     flush-left on one clean row before switching to a 2-over-1 grid on
+     narrow tablets and one column on phones. */
+  @media (max-width: 979px) {
+    .utility-nav { flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }
+  }
+  @media (max-width: 759px) {
     .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }
     .utility-nav > .utility-link { justify-content: center; }
-    .utility-nav > #report-open { grid-column: 1 / -1; }
+    .utility-nav > #report-open,
+    .utility-nav > .utility-link:last-child { grid-column: 1 / -1; }
     .utility-group > .utility-link.is-youtube { flex: 1 0 auto; justify-content: center; }
   }
   @media (max-width: 559px) {
@@ -162,26 +241,27 @@
   .site-lockup { min-width: 0; }
   .site-tagline span { display: block; }
   .site-link {
-    display: block;
-    /* 8px a side, not 12, and 5px between, not 6: with CIVVIS in three of
-       the names (2026-11-26) the row is one line again on a desktop screen. */
-    padding: 3px 8px 4px;
-    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    padding: 4.5px 7px;
+    border-radius: 5px;
     background: var(--action-bg);
     color: var(--action-fg);
-    font-size: 11.5px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 1px 2px rgba(0, 0, 0, 0.24);
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    line-height: 1.4;
+    letter-spacing: 0.06em;
+    line-height: 1.35;
     white-space: nowrap;
     text-decoration: none;
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
     text-transform: uppercase;
   }
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -260,35 +340,6 @@
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
   }
-  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
-     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
-     battles") wears a war correspondent's colours: a field jacket's olive
-     drab running into a signal flare's red, ringed in brass, the name in a
-     dispatch's parchment (the colours are this lane's choice). */
-  .site-link[href$="/three-fronts"] {
-    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
-    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
-  }
-  .site-link[href$="/three-fronts"]:hover,
-  .site-link[href$="/three-fronts"]:focus-visible {
-    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
-    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
-  }
-  /* CIVVIS: At World's End (operator, 2026-12-03: "add a minigame - CIVVIS:
-     At World's End that plays a 4P game on a Mobius strip. small continents
-     / islands type map where players sail around") wears a sea chart's
-     colours: deep water running into the shallows' teal, ringed in the
-     brass of a compass, the name in sea foam (the colours are this lane's
-     choice). */
-  .site-link[href$="/at-worlds-end"] {
-    background: linear-gradient(135deg, #0c2740 35%, #1c7f86); color: #eefaf4;
-    box-shadow: inset 0 0 0 1px #d8c27a, 0 0 6px rgba(90, 210, 220, 0.45);
-  }
-  .site-link[href$="/at-worlds-end"]:hover,
-  .site-link[href$="/at-worlds-end"]:focus-visible {
-    background: linear-gradient(135deg, #123452 35%, #25a0a6); color: #fff;
-    box-shadow: inset 0 0 0 1px #efe0a4, 0 0 10px rgba(120, 230, 235, 0.75);
-  }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
      2026-11-23: "highlight dr strange civ 6 button in dr strange colors"):
@@ -311,8 +362,11 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     eight pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page: Civ Analytics since 2026-12-10, when
+     nine pages under it (Tournaments, a name of the list's own until
+     2026-12-20, is the third of them: "lets move tournaments under
+     charts/"), and the reader picks one. Charts/ itself still
+     opens the folder's first page: General since 2026-12-20, when the list
+     took the order asked that day, and Civ Analytics from 2026-12-10, when
      Civ AI Interpretability went under ELO Rankings (operator: "lets move
      civ ai interpreability under elo rankings in the list"), and Civ AI
      Interpretability before that, since 2026-12-04, when the one chart on AI Insights, the page
@@ -322,13 +376,14 @@
      a touch screen the first tap opens the list (the script after the
      row). A strip as tall as the gap over the list keeps it open on the
      pointer's way down to it. */
-  .site-folder { position: relative; }
-  .site-folder > .site-link::after { content: "\25BE"; margin-left: 6px; letter-spacing: 0; }
+  .site-folder { position: relative; display: flex; }
+  .site-folder > .site-link::after { content: "\25BE"; margin-left: 4px; letter-spacing: 0; }
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
-    display: none; gap: 4px; width: max-content; min-width: 100%; padding: 6px;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    border: 1px solid var(--border-strong); border-radius: 8px;
+    background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   .site-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 7px; }
   .site-folder:hover > .site-menu,
@@ -352,6 +407,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   /* The report dialog: a visitor's bug or feature request, headed for the
      project's GitHub issue tracker — filed by the site itself for anonymous
@@ -361,12 +424,13 @@
     width: min(560px, calc(100vw - 32px));
     padding: 0;
     border: 1px solid var(--border-strong);
-    border-radius: 4px;
-    background: var(--panel);
+    border-radius: 12px;
+    background: linear-gradient(180deg, #1d2736 0%, var(--panel) 100%);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     color: var(--text);
   }
-  .report-dialog::backdrop { background: rgba(9, 12, 17, 0.72); }
-  .report-form { display: grid; gap: 14px; padding: 18px; }
+  .report-dialog::backdrop { background: rgba(7, 10, 16, 0.78); }
+  .report-form { display: grid; gap: 14px; padding: 20px; }
   .report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   /* The title yields width instead of forcing Close to wrap under it. */
   .report-heading > div:first-child { flex: 1 1 320px; min-width: 0; }
@@ -377,16 +441,17 @@
     min-height: 34px;
     padding: 0 12px;
     border: 1px solid var(--border-strong);
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--panel-raised);
     color: var(--muted);
     cursor: pointer;
     font: 600 12.5px/1 var(--sans);
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
   }
   .report-close { flex: none; color: var(--text); }
   .report-close:hover,
   .report-choice:hover { border-color: var(--accent); color: #fff; }
-  .report-choice[aria-pressed="true"] { border-color: var(--accent); background: #2a3f52; color: #fff; }
+  .report-choice[aria-pressed="true"] { border-color: var(--accent); background: linear-gradient(180deg, #2e4c66 0%, #243b4f 100%); color: #fff; }
   .report-choices { display: flex; flex-wrap: wrap; gap: 8px; }
   .report-field { display: grid; gap: 5px; }
   /* `display: grid` above outranks the hidden attribute's own display rule,
@@ -398,14 +463,15 @@
     width: 100%;
     padding: 9px 11px;
     border: 1px solid var(--border-strong);
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);
     font: 400 14px/1.5 var(--sans);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
   }
   .report-field textarea { min-height: 110px; resize: vertical; }
   .report-field input:focus-visible,
-  .report-field textarea:focus-visible { border-color: var(--accent); outline: none; }
+  .report-field textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.16); outline: none; }
   .report-hint { margin: 0; color: var(--faint); font-size: 12px; line-height: 1.5; }
   /* The consent line: a checkbox, not a form field — device details ride
      along only when the reporter ticks it, and only a bug report asks. */
@@ -416,14 +482,15 @@
   .report-submit {
     min-height: 36px;
     padding: 0 18px;
-    border: 0;
-    border-radius: 3px;
-    background: var(--action-bg);
+    border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+    border-radius: var(--radius-sm);
+    background: linear-gradient(180deg, #2e597a 0%, var(--action-bg) 100%);
     color: var(--action-fg);
     cursor: pointer;
     font: 700 13px/1 var(--sans);
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
   }
-  .report-submit:hover { background: var(--action-hover); color: #fff; }
+  .report-submit:hover { background: linear-gradient(180deg, #37688d 0%, var(--action-hover) 100%); border-color: var(--accent); color: #fff; }
   .report-submit:disabled { cursor: default; opacity: 0.6; }
   .report-status { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
   .report-status a { color: var(--accent); }
@@ -433,184 +500,236 @@
   /* The honeypot: a field no person ever sees or fills; a filled one is a bot. */
   .report-nectar { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
-  .intro { max-width: 860px; margin: 18px 0 22px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+  .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
   .intro a { color: var(--accent); }
 
-  /* The page's first part, over the ELO Leaderboard: how many games were
-     played this week (operator, 2026-12-11: "top of home add:
-     CIVVIS->Firaxis Civ 6 Testing games and the count (for the week) and to
-     the right of that add CIVVIS self-play games count for the week ...
-     having these on the top of home is good for tracking"). Two figures side
-     by side, the testing games at the left and the self-play games at the
-     right, one under the other on a phone. A figure is its name, its
-     count for the last seven days, which way that went against the seven
-     days before, and at its right the count through the last eight weeks
-     as a line that ends in a dot, today. The figure opens its chart on
-     General (`beta/general.html`), which draws the same record
-     (`beta/general_page.py`, the `general-data` slot) through time. Each
-     kind has the colour it has there, blue for the testing games and orange
-     for self-play, on its dots alone: a number is never written in it. */
-  .home-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0 0 26px; }
+  /* Under the ELO Leaderboard and above the six videos: vertically stacked
+     rows showing all-time game totals, short explanations, trend sparklines,
+     estimated game duration ranges, and YouTube video counts (Firaxis
+     self-play, CIVVIS self-play games, Firaxis Single Player Benchmarking,
+     Firaxis Hotseat Testing, and Dev Playtesting with Centaur Games indented
+     underneath), with peak
+     single-day (UTC) maxes on CIVVIS self-play games and Firaxis Single
+     Player Benchmarking, followed by a final Thought exercises / Minigames
+     row with each browser-tracked mode subindented underneath. Ledger rows
+     open their live charts on General (`beta/general.html`), sharing the
+     same colour dot and `general-data` slot (`beta/general_page.py`);
+     Thought exercises rows read browser-local play counts written by
+     `web/assets/app_debugger.js`. */
+  .home-games { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 26px; }
   .home-games[hidden], .games-tile[hidden] { display: none; }
-  @media (max-width: 639px) { .home-games { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+  .games-head {
+    display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 86px 76px; align-items: end; gap: 0 16px;
+    padding: 0 17px 2px; color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .games-head span { text-align: right; white-space: nowrap; }
+  .games-head span:first-child { text-align: left; }
+  .games-head span:nth-child(3) { text-align: center; }
   .games-tile {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 14px;
-    min-width: 0; padding: 12px 14px 11px; border: 1px solid var(--border); border-radius: 4px;
-    background: var(--panel); color: var(--text); text-decoration: none;
+    position: relative; overflow: hidden;
+    display: grid; grid-template-columns: minmax(0, 1fr) 132px 104px 86px 76px; align-items: center; gap: 8px 16px;
+    min-width: 0; padding: 15px 16px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--c) 8%, var(--panel)) 0%, var(--panel) 32%);
+    box-shadow: var(--shadow-card); color: var(--text); text-decoration: none;
+    transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease, transform 150ms ease;
   }
-  .games-tile:hover, .games-tile:focus-visible { border-color: var(--accent); }
+  .games-tile::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--c); opacity: 0.88;
+  }
+  .games-tile:hover, .games-tile:focus-visible {
+    border-color: color-mix(in srgb, var(--c) 62%, var(--border-strong));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--c) 13%, var(--panel-raised)) 0%, var(--panel-raised) 36%);
+    box-shadow: var(--shadow-raise);
+    transform: translateY(-1px);
+  }
   .games-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .games-tile.is-firaxis { --c: #3987e5; }
-  .games-tile.is-self-play { --c: #d95926; }
-  .games-tile-label { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1.35; }
-  .games-swatch { align-self: center; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
-  /* The count is the tile's one large number, in the type's own digit
-     widths: a figure standing alone is not a column. */
-  .games-tile-value { margin-top: 4px; color: #fff; font-size: 32px; font-weight: 700; line-height: 1.1; }
-  .games-tile-value small { margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
-  .games-tile-more { grid-column: 1; margin-top: 3px; color: var(--faint); font-size: 12px; line-height: 1.4; }
-  /* More games than the week before, or fewer: the arrow says which and is
-     the only thing coloured; the words beside it say it too. */
-  .games-up, .games-down { margin-right: 4px; font-size: 10px; }
-  .games-up { color: #45c486; }
-  .games-down { color: #e5786f; }
-  .games-tile-spark { grid-column: 2; grid-row: 2 / span 2; display: block; overflow: visible; }
-  .games-tile-spark path { fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-  .games-tile-spark circle { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
-
-  /* Over the videos, the Firaxis Civ 6 AI
-     benchmark: CIVVIS's win rate against the game's own AI at each level,
-     with the Diplomatic victory allowed, with it off, and at Deity with
-     the Religious victory off as well (operator,
-     2026-11-24: "above the videos, lets copy the Firaxis Civ 6 Benchmarks
-     showing our win rate (both diplo on and off), same as the chart is now.
-     then the videos below"). It is Win Analytics' first chart, copied: the
-     rules from here to the next comment are that page's own, line for line
-     (`beta/research.html`), and `beta/home_rankings_test.py` holds the two
-     pages to each other, so the chart cannot change there and stay as it
-     was here. The record is the same one too, written into this page's
-     `home-benchmark` slot when the site is published. */
-  .res-block { display: grid; gap: 8px; min-width: 0; }
-  .res-block[hidden] { display: none; }
-  .res-side-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 0 2px 6px; border-bottom: 2px solid var(--border-strong); }
-  .res-side-name { min-width: 0; }
-  .res-side-title { margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
-  .res-counted { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  .res-section { min-width: 0; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
-  .res-scroll { overflow-x: auto; }
-  .rank-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .rank-table th { padding: 4px 12px 4px 0; color: var(--faint); font-size: 11.5px; font-weight: 500; text-align: right; white-space: nowrap; }
-  .rank-table th:first-child, .rank-table td:first-child { text-align: left; }
-  .rank-table th.is-group { padding-bottom: 0; color: var(--muted); font-weight: 700; text-align: center; }
-  .rank-table td { padding: 5px 12px 5px 0; border-top: 1px solid var(--border); color: var(--text); text-align: right; white-space: nowrap; }
-  .rank-table td:first-child { color: #fff; font-weight: 600; }
-  .rank-table .is-zero { color: var(--faint); }
-  /* Two tables to a row, the four in two rows at every desktop width
-     (operator, 2026-12-04: "our 4 tables on home/ should be 2 rows of 2
-     tables each"); from 2026-11-30 a screen 1700px wide set them four in a
-     row, out past the page's edges. One under another on a narrow screen. */
-  .res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
-  @media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }
-  .res-bench-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 8px; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.3; }
-  .res-bench-title small { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-  .res-rates { border-collapse: separate; border-spacing: 3px; }
-  .res-rates th { padding-right: 8px; vertical-align: bottom; }
-  .res-rates th.is-group { padding: 0 2px 3px 0; border-bottom: 1px solid var(--border); font-size: 12px; text-align: center; }
-  .res-rates td { padding: 7px 8px; border-top: 0; border-radius: 4px; font-size: 14.5px; }
-  .res-rates td:first-child { padding-left: 0; }
-  .res-rates td.is-rate { color: #fff; font-weight: 700; }
-  .res-rates td.is-zero { box-shadow: inset 0 0 0 1px var(--border); }
-  .res-rates td.is-few { background: rgba(147, 163, 181, 0.14); color: var(--muted); }
-  .res-rates td small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
-  .res-rates td.is-rate small { color: inherit; opacity: 0.75; }
-  @media (max-width: 479px) {
-    .res-rates { border-spacing: 2px; }
-    .res-rates th { padding-right: 5px; }
-    .res-rates td { padding: 6px 5px; font-size: 13.5px; line-height: 1.25; }
-    .res-rates td small { display: block; font-size: 11.5px; }
-    .res-rates .res-wide { display: none; }
+  .games-tile.is-sub {
+    margin-left: 26px; margin-top: -4px; padding: 9px 16px; border-radius: 8px;
+    border-left: 2px solid color-mix(in srgb, var(--c) 60%, var(--border));
+    background: color-mix(in srgb, var(--panel) 84%, var(--bg));
   }
-  /* This page's own: the room under the benchmark, and at the head's right
-     the way to the page it is copied from. */
-  .home-bench { margin: 0 0 26px; }
+  .games-tile.is-sub::before { display: none; }
+  .games-tile.is-sub:hover, .games-tile.is-sub:focus-visible { border-left-color: var(--accent); background: var(--panel-raised); }
+  .games-tile.is-self-play { --c: #d95926; }
+  .games-tile.is-firaxis-self-play { --c: #e58359; }
+  .games-tile.is-firaxis { --c: #3987e5; }
+  .games-tile.is-hotseat-testing { --c: #199e70; }
+  .games-tile.is-dev-playtesting { --c: #a78bfa; }
+  .games-tile.is-centaur-games { --c: #c4b5fd; }
+  .games-tile.is-thought-exercises { --c: #d7b66a; }
+  .games-tile.is-edge-of-tomorrow { --c: #ff7a26; }
+  .games-tile.is-doctor-strange { --c: #d93855; }
+  .games-tile.is-moneyball { --c: #38a057; }
+  .games-tile-copy { display: grid; gap: 3px; min-width: 0; }
+  .games-tile-label { display: flex; align-items: baseline; gap: 8px; color: #fff; font-size: 14.5px; font-weight: 700; line-height: 1.3; }
+  .games-tile.is-sub .games-tile-label { font-size: 13px; color: var(--text); }
+  .games-swatch { align-self: center; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px color-mix(in srgb, var(--c) 65%, transparent); }
+  .games-tile.is-sub .games-swatch { width: 7px; height: 7px; }
+  .games-tile-desc { color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .games-tile.is-sub .games-tile-desc { font-size: 12px; }
+  /* A seven-figure total is wider than its column: it runs over on the left,
+     into the gap, so every total ends on one line. */
+  .games-tile-stats { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 3px; min-width: 0; }
+  .games-tile-value { color: #fff; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
+  .games-tile.is-sub .games-tile-value { font-size: 21px; }
+  .games-tile-unit { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+  .games-tile-max { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
+  .games-tile-max[hidden] { display: none; }
+  .games-tile-max b { color: var(--text); font-weight: 700; }
+  .games-tile-spark { display: block; width: 104px; height: 36px; overflow: visible; }
+  .games-tile.is-sub .games-tile-spark { height: 28px; }
+  .games-tile-spark path { fill: none; stroke: color-mix(in srgb, var(--c) 52%, var(--faint)); stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; }
+  .games-tile-spark circle { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
+  .games-tile-time, .games-tile-videos { display: grid; justify-items: end; gap: 2px; min-width: 0; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .games-tile-time-val { color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .games-tile.is-sub .games-tile-time-val { font-size: 12px; }
+  .games-tile-videos-val { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.2; }
+  .games-tile.is-sub .games-tile-videos-val { font-size: 13.5px; }
+  .games-yt-icon { flex: none; width: 15px; height: 15px; color: var(--yt-mark); }
+  .games-tile.is-sub .games-yt-icon { width: 13px; height: 13px; }
+  .games-tile-videos.is-empty .games-tile-videos-val,
+  .games-tile-videos.is-empty .games-yt-icon { color: var(--faint); font-weight: 500; }
+  .games-tile-meta-lbl { color: var(--faint); font-size: 11px; line-height: 1.2; }
+  .games-tile-cta {
+    grid-column: 3 / -1; justify-self: end;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    width: 114px; min-height: 30px; padding: 0 10px;
+    border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border));
+    border-radius: var(--radius-sm); background: color-mix(in srgb, var(--c) 10%, var(--bg));
+    color: var(--text); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+    transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+  }
+  .games-tile-cta.is-note {
+    border-color: var(--border); background: transparent; color: var(--faint);
+    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
+  }
+  .games-tile:hover .games-tile-cta:not(.is-note),
+  .games-tile:focus-visible .games-tile-cta:not(.is-note) {
+    border-color: color-mix(in srgb, var(--c) 75%, #fff);
+    background: color-mix(in srgb, var(--c) 22%, var(--bg)); color: #fff;
+  }
+  @media (max-width: 820px) {
+    .games-head { display: none; }
+    .games-tile { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 10px 14px; padding: 13px 15px; }
+    .games-tile.is-sub { margin-left: 16px; padding: 9px 14px; }
+    .games-tile-copy { grid-column: 1 / -1; }
+    .games-tile-stats { justify-items: start; }
+    .games-tile-value { font-size: 24px; text-align: left; }
+    .games-tile.is-sub .games-tile-value { font-size: 20px; }
+    .games-tile-max { text-align: left; }
+    .games-tile-cta { grid-column: 2 / -1; width: auto; min-width: 88px; justify-self: end; }
+  }
+  @media (max-width: 540px) {
+    .games-tile { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    .games-tile-spark { justify-self: end; }
+    .games-tile-time { justify-items: start; text-align: left; }
+    .games-tile-videos { justify-items: end; text-align: right; }
+    .games-tile-cta { grid-column: 2; justify-self: end; }
+  }
+  /* Flanking visual pair for `#games`: Firaxis Civilization VI on the left
+     (ground-level 3D world) and CIVVIS on the right (zoomed-out strategic
+     globe abstraction). On wide viewports (`>= 1500px`) the two cards sit in
+     the left and right margins outside the 1120px `.shell` so the stacked rows
+     keep their exact alignment with `#elo` and `#watch` regardless of how many
+     rows or subrows `#games` carries; on narrower viewports they settle into a
+     side-by-side comparison strip inside `#games` (stacking cleanly on phones). */
+  .home-games { position: relative; }
+  .games-visuals {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch; gap: 12px; margin-top: 4px;
+  }
+  .games-visual {
+    position: relative; display: flex; flex-direction: column; min-width: 0; margin: 0;
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel);
+    overflow: hidden; box-shadow: var(--shadow-card);
+  }
+  .games-visual::before { content: ""; display: block; height: 2px; border-radius: 9px 9px 0 0; background: var(--vis-bar, var(--border-strong)); }
+  .games-visual.is-firaxis-view { --vis-c: #3987e5; --vis-bar: linear-gradient(90deg, #3987e5, #66c0f4); }
+  .games-visual.is-civvis-view { --vis-c: #d95926; --vis-bar: linear-gradient(90deg, #d95926, var(--gold)); }
+  .games-visual-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 7px 10px; border-bottom: 1px solid var(--border);
+  }
+  .games-visual-name {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+    color: #fff; font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+  }
+  .games-visual-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--vis-c); }
+  .games-visual-tag {
+    padding: 2px 5px; border: 1px solid color-mix(in srgb, var(--vis-c) 45%, var(--border));
+    border-radius: 3px; background: color-mix(in srgb, var(--vis-c) 14%, var(--bg));
+    color: var(--text); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em;
+    line-height: 1.1; text-transform: uppercase; white-space: nowrap;
+  }
+  .games-visual-frame {
+    position: relative; display: block; aspect-ratio: 10 / 7; overflow: hidden;
+    background: #050607; text-decoration: none;
+  }
+  .games-visual-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  a.games-visual-frame:hover img,
+  a.games-visual-frame:focus-visible img { transform: scale(1.025); transition: transform 180ms ease; }
+  a.games-visual-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .games-visual.is-civvis-view:has(a.games-visual-frame:hover),
+  .games-visual.is-civvis-view:has(a.games-visual-frame:focus-visible) { border-color: var(--accent); }
+  .games-visual figcaption { display: grid; gap: 2px; padding: 8px 10px 9px; border-top: 1px solid var(--border); }
+  .games-visual figcaption b { color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.25; }
+  .games-visual figcaption span { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  .games-visual-bridge {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 0 2px; color: var(--faint); font-size: 10px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; user-select: none;
+  }
+  .games-visual-bridge svg { width: 22px; height: 22px; color: var(--accent); }
+  @media (min-width: 1500px) {
+    .home-games { --games-aside-gap: 16px; --games-aside-w: min(296px, calc((100vw - 1056px) / 2 - 40px)); }
+    .games-visuals { display: contents; }
+    .games-visual-bridge { display: none; }
+    .games-visual {
+      position: absolute; top: 50%; transform: translateY(-50%);
+      width: var(--games-aside-w); overflow: visible;
+    }
+    .games-visual > .games-visual-head { border-radius: 4px 4px 0 0; }
+    .games-visual.is-firaxis-view { right: calc(100% + var(--games-aside-gap)); }
+    .games-visual.is-civvis-view { left: calc(100% + var(--games-aside-gap)); }
+    .games-visual.is-firaxis-view::after,
+    .games-visual.is-civvis-view::after {
+      content: ""; position: absolute; top: 50%; width: var(--games-aside-gap); height: 2px;
+      margin-top: -1px; pointer-events: none;
+    }
+    .games-visual.is-firaxis-view::after {
+      left: 100%; background: linear-gradient(90deg, color-mix(in srgb, #3987e5 70%, transparent), color-mix(in srgb, var(--border-strong) 45%, transparent));
+    }
+    .games-visual.is-civvis-view::after {
+      right: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--border-strong) 45%, transparent), color-mix(in srgb, #d95926 75%, transparent));
+    }
+  }
+  @media (min-width: 1680px) {
+    .home-games { --games-aside-gap: 20px; --games-aside-w: min(328px, calc((100vw - 1056px) / 2 - 44px)); }
+  }
+  @media (max-width: 639px) {
+    .games-visuals { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .games-visual-bridge { flex-direction: row; padding: 2px 0; }
+    .games-visual-bridge svg { transform: rotate(90deg); width: 18px; height: 18px; }
+  }
+
+  /* Shared section head and card rules used by the ELO Leaderboard (`#elo`). */
+  .res-block { display: grid; gap: 10px; min-width: 0; }
+  .res-block[hidden] { display: none; }
+  .res-side-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 0 2px 9px; border-bottom: 1px solid var(--border-strong); }
+  .res-side-name { min-width: 0; }
+  .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
+  .res-section { min-width: 0; padding: 12px 14px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .home-bench-more { margin: 0; font-size: 13px; }
-  .home-bench-more a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+  .home-bench-more a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .home-bench-more a:hover { text-decoration: underline; }
 
   /* Over the benchmark, the ELO Leaderboard (operator, 2026-11-27: "put
      the elo chart at the top of home/ too, above the benchmarks"): Home's
      one Elo table, the scoreboard, since 2026-12-10 ("drop the second elo
      table from home/"). */
-  .home-elo { margin: 0 0 26px; }
-  /* The scoreboard (operator, 2026-12-08: "we should have a noncheating elo
-     section on home as teh default and user can check cheating to include
-     the cheating as well (they can uncheck noncheating if they want) ... 4
-     cols"): one table, a row a player, a column each of the four kinds of
-     game, with the Scale of Cheating before them (2026-12-10: "add scale of
-     cheating to the tpo elo chart too. col before the maps"); over it a
-     switch between the games that rate it, Firaxis play or CIVVIS
-     self-play, and the checks that say which players are listed. A row is
-     tinted by what its player is, as on ELO Rankings; a mod's and a
-     person's have tints of their own. On a narrow screen the columns
-     scroll under the players' names. */
-  .fair-elo { display: grid; gap: 8px; min-width: 0; }
-  .fair-elo[hidden] { display: none; }
-  .fair-elo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 2px 0; }
-  /* Under the heading, which play rates the table and who is listed. */
-  .fair-elo-scale { margin: 1px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
-  .fair-elo-scale:empty { display: none; }
-  /* The switch: Firaxis play or CIVVIS self-play, one pressed. */
-  .fair-elo-play { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
-  .fair-elo-play button { min-height: 28px; margin: 0; padding: 0 12px; border: 0; background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
-  .fair-elo-play button + button { border-left: 1px solid var(--border); }
-  .fair-elo-play button:hover { color: var(--text); }
-  .fair-elo-play button[aria-pressed="true"] { background: #2a3f52; color: #fff; }
-  .fair-elo-play button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .fair-elo-checks { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; border: 0; }
-  .fair-elo-checks label { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; user-select: none; }
-  .fair-elo-checks label:hover { color: var(--text); }
-  .fair-elo-checks label:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); color: #fff; }
-  .fair-elo-checks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .fair-elo-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-  .fair-elo-sub { margin: 0 2px; color: var(--faint); font-size: 12px; line-height: 1.45; }
-  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; }
-  .fair-elo-scroll { min-width: 0; overflow-x: auto; }
-  .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .fair-elo-table th, .fair-elo-table td { padding: 0 8px; white-space: nowrap; }
-  .fair-elo-table thead th { padding-top: 4px; padding-bottom: 5px; color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1.25; text-align: right; vertical-align: bottom; }
-  .fair-elo-table thead th.is-ident { text-align: left; }
-  .fair-elo-table thead th[data-fair-col] { width: 17%; }
-  .fair-elo-table thead th small { display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; }
-  .fair-elo-table thead th button { display: inline-block; margin: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
-  .fair-elo-table thead th button:hover, .fair-elo-table thead th[aria-sort] button { color: #fff; }
-  .fair-elo-table thead th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .fair-elo-table thead th[aria-sort] button b::after { content: " \25BE"; color: var(--accent); }
-  .fair-elo-table thead th button b { font-weight: 600; }
-  .fair-elo-table td { height: 27px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); }
-  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
-  .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
-  .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 15%, transparent); }
-  .fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
-  .fair-elo-table .is-ident { position: sticky; left: 0; z-index: 1; min-width: 150px; color: var(--text); font-weight: 600; text-align: left; }
-  .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
-  .fair-elo-table thead th.is-ident { background: var(--panel); }
-  .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
-  .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: left; }
-  .fair-elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
-  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
-  .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
-  .fair-elo-table td.is-value small { display: inline-block; min-width: 2.9em; margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; text-align: left; }
-  /* A margin of error that rests on more than 200 games is white, as its
-     figure is (operator 2026-12-10: "we should highlight elo margins of
-     error over 200 games in white too"); one on fewer stays grey. */
-  .fair-elo-table td.is-value small.is-firm { color: #fff; }
-  .fair-elo-table td.is-none { color: var(--faint); font-weight: 400; text-align: right; }
-  .fair-elo-table td.is-none::after { content: ""; display: inline-block; width: calc(2.9em + 3px); }
-  .fair-elo-table td.is-sorted, .fair-elo-table th.is-sorted { background-image: linear-gradient(color-mix(in srgb, #fff 4%, transparent), color-mix(in srgb, #fff 4%, transparent)); }
-  .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
-  .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
-  .fair-elo-empty[hidden] { display: none; }
+  .home-elo { margin: 0 0 28px; }
+  /* scoreboard: rules */
 
   /* Under it the page is six videos, two by two by two (operator,
      2026-11-22, four of them; 2026-11-24, six): a single player's view of a game upper
@@ -627,10 +746,18 @@
      the video Titles above the video and bigger or more readable"). The
      video sits at the tile's foot, so two videos in a row line up when one
      title takes a line more than the other. */
-  .watch-tile { display: flex; flex-direction: column; min-width: 0; margin: 0; }
+  .watch-tile {
+    display: flex; flex-direction: column; min-width: 0; margin: 0;
+    padding: 14px 15px 15px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--panel); box-shadow: var(--shadow-card);
+    transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  }
+  .watch-tile:hover { border-color: var(--border-strong); box-shadow: var(--shadow-raise); transform: translateY(-1px); }
   .watch-poster {
     position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; margin-top: auto;
-    border: 1px solid var(--border-strong); border-radius: 4px; background: #0d1117;
+    border: 1px solid var(--border-strong); border-radius: 7px; background: #0b1017;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+    transition: border-color 150ms ease;
   }
   .watch-poster img, .watch-poster iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .watch-poster img { object-fit: cover; }
@@ -639,14 +766,17 @@
   .watch-poster:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .watch-play {
     position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 68px; height: 48px; margin: -24px 0 0 -34px;
-    border-radius: 12px; background: rgba(13, 17, 23, 0.82); color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px;
+    background: rgba(11, 16, 23, 0.84); color: #fff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
   }
   .watch-play svg { width: 22px; height: 22px; }
-  .watch-poster:hover .watch-play, .watch-poster:focus-visible .watch-play { background: var(--yt); }
+  .watch-poster:hover .watch-play, .watch-poster:focus-visible .watch-play { background: var(--yt); border-color: rgba(255, 255, 255, 0.32); transform: scale(1.06); }
   /* Over a video: what it is, in the page's largest type after its name,
      with where there is more of it at the line's end, and under that the
      video's own title, whole, on as many lines as it needs. */
-  .watch-tile figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 12px; margin-bottom: 8px; }
+  .watch-tile figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 11px; }
   .watch-tile figcaption b { color: #fff; font-size: 20px; font-weight: 700; line-height: 1.3; }
   .watch-tile figcaption span { order: 3; flex-basis: 100%; min-width: 0; color: var(--text); font-size: 15px; line-height: 1.4; }
   /* The fastest game's time is part of its title, in the title's type.
@@ -671,39 +801,37 @@
          row across the top of the page (operator, 2026-11-24: "try putting
          the vertical menu from home... civ across the top instad"), where
          until then they stood in a column to the left of the title. Charts/
-         is a folder and drops down like one to its eight pages ("charts/ can
+         is a folder and drops down like one to its nine pages ("charts/ can
          drop down folder style and the user can pick the right chart"). The
          page on screen is ringed in white: this is Home, a page of its own.
          Every link is lane-relative (this page lives at <lane>/home/), so
          the test lane's page opens the test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="./" aria-current="page">Home</a>
-      <a class="site-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
-      <div class="site-folder">
-        <a class="site-link" href="../charts/civ-analytics/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
-        <div class="site-menu">
-          <a class="site-link sub-link" href="../charts/civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
-          <a class="site-link sub-link" href="../charts/win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
-          <a class="site-link sub-link" href="../charts/elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
-          <a class="site-link sub-link" href="../charts/civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
-          <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
-          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
-          <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
-          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: the testing games inside Civilization VI and the CIVVIS self-play games.">General</a>
-        </div>
-      </div>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <div class="site-folder">
+        <a class="site-link" href="../charts/general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <div class="site-menu">
+          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
+          <a class="site-link sub-link" href="../charts/elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
+          <a class="site-link sub-link" href="../charts/win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
+          <a class="site-link sub-link" href="../charts/civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
+          <a class="site-link sub-link" href="../charts/civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
+          <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
+          <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
+          <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
+        </div>
+      </div>
       <div class="site-folder game-folder">
         <a class="site-link" href="../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
-          <a class="site-link sub-link" href="../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
-          <a class="site-link sub-link" href="../at-worlds-end" title="Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.">CIVVIS: At World's End</a>
         </div>
       </div>
     </nav>
@@ -785,50 +913,12 @@
       with some new ideas built on top. Whole site remains a best-effort work
       in progress. Lots still to polish.
     </p>
+    <span id="intro-read" hidden></span>
 
-    <!-- How many games were played this week, the page's first part
-         (operator, 2026-12-11: "top of home add: CIVVIS->Firaxis Civ 6
-         Testing games and the count (for the week) and to the right of that
-         add CIVVIS self-play games count for the week. Add the live charts
-         for these over time a new chart/General. but having these on the
-         top of home is good for tracking"). At the left the testing games,
-         a CIVVIS AI agent inside Civilization VI against the game's own AI:
-         every finished game on the run ledger, a game once. At the right
-         the self-play games, CIVVIS against itself in the simulator: the
-         games of the self-play tournaments Tournaments lists. Each is the
-         count of the seven days of 24 hours to the moment the site was
-         published, so a week in which nothing was played reads as none, and
-         each opens its chart on General, the same record through time. The
-         record is the page's `general-data` slot (`beta/general_page.py`);
-         a figure whose kind could not be read stays hidden, and with
-         neither the section does. -->
-    <section class="home-games" id="games" aria-label="Games played in the last 7 days" hidden>
-      <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Finished games of a CIVVIS AI agent inside Civilization VI against the game&#8217;s own AI, in the 7 days to the site&#8217;s last publish. Opens them over time." hidden>
-        <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS &#8594; Firaxis Civ 6 testing games</span>
-        <span class="games-tile-value"><span data-games-week></span><small data-games-span>last 7 days</small></span>
-        <span class="games-tile-more" data-games-more></span>
-        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
-      </a>
-      <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Games CIVVIS played against itself in the simulator, in its self-play tournaments, in the 7 days to the site&#8217;s last publish. Opens them over time." hidden>
-        <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
-        <span class="games-tile-value"><span data-games-week></span><small data-games-span>last 7 days</small></span>
-        <span class="games-tile-more" data-games-more></span>
-        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
-      </a>
-    </section>
-
-    <!-- The ELO Leaderboard, the page's first part until the week's two
-         counts were put over it on 2026-12-11 (operator, 2026-11-27:
-         "put the elo chart at the top of home/ too, above the benchmarks"):
-         its head, the title and at the right the page with the ratings over
-         time, and under it the scoreboard, Home's one Elo table. ELO
-         Rankings' one table stood under it until 2026-12-10 ("drop the
-         second elo table from home/"); it is still on Tournaments and ELO
-         Rankings. The title says who is listed (2026-12-10: "change elo
-         rankings to ELO Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ
-         6 AI)"): the non-cheating players alone, or with the Cheating check
-         the Firaxis AI's handicapped levels too. The section stays hidden on
-         a page that was not given a record. -->
+    <!-- The ELO Leaderboard, first on Home: its head, the title and at the
+         right the page with the ratings over time, and under it the
+         scoreboard, Home's one Elo table. The section stays hidden on a page
+         that was not given a record. -->
     <section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>
       <header class="res-side-head">
         <div class="res-side-name">
@@ -837,161 +927,217 @@
         </div>
         <p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>
       </header>
-      <!-- The scoreboard, Home's one Elo table (operator, 2026-12-08: "we
-           should have a noncheating elo section on home as teh default and
-           user can check cheating to include the cheating as well (they
-           can uncheck noncheating if they want).. lv 4 prince is 1000 for
-           all elo scales. 4 cols: 6P continenst (all (often diplo), no
-           diplo (often religion), no diplo or religion (often science or
-           culture)), and 2P domination or score only"). A row a player:
-           every CIVVIS AI strategy, the Firaxis AI at each level, the AI
-           mods at each level, Dev, and the centaurs, Dev with a strategy
-           closing the game out; a column each kind of game. The first two
-           checks say which rows are listed by the Scale of Cheating: the
-           players at 0 ("Non-cheating", checked when the page opens) and
-           those above it ("Cheating"). The third, "Include centaur games"
-           (operator, 2026-12-09: "on our home/ elo chart, we should have an
-           option to check "include centaur games" and add the centaur games
-           into the elo table"), off when the page opens, lists the
-           centaurs: a game a person began and a strategy finished, named
-           for the person, the turn they handed over at counted at Online
-           speed, and the strategy, dev-54-holyroller. The Scale of
-           Cheating is a column of its own before the kinds of game, always
-           (2026-12-10: "add scale of cheating to the tpo elo chart too. col
-           before the maps"), written in stars, a star a step and none no
-           star (2026-12-10: "lets use stars to denote cheat level"). Each
-           column says its game in full (2026-12-10: "should say 6P
-           continents ... for middle 2 cols and 2P Pangaea Duel on the right
-           col"). The switch says which games rate the table
-           (2026-12-10: "we should expand the first table with an firaxis
-           play or civvis self-play. defaults to firaxis but same table with
-           values for both that swap with the switch"): Firaxis play, the
-           official games in Civilization VI, when the page opens, or CIVVIS
-           self-play, the same rows and columns with the simulator's figures.
-           Its script draws it from the `elo-data` record (`scoreboard`);
-           until it does it stays hidden. -->
-      <div class="fair-elo" hidden>
-        <div class="fair-elo-bar">
-          <div class="fair-elo-play" role="group" aria-label="The games that rate the players">
-            <button type="button" data-fair-play="firaxis" aria-pressed="true" title="Official games in Civilization VI against the Firaxis AI, single player and hot seat">Firaxis play</button>
-            <button type="button" data-fair-play="self" aria-pressed="false" title="CIVVIS self-play in the simulator: the strategies at its tables, and each Firaxis AI level by its stand-in, our agent with that level&#8217;s handicap">CIVVIS self-play</button>
-          </div>
-          <fieldset class="fair-elo-checks">
-            <label><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
-            <label><input type="checkbox" data-fair-check="cheat"> Cheating</label>
-            <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-holyroller is dev&#8217;s game to turn 54, counted at Online speed, played out from there by HolyRoller"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
-          </fieldset>
-        </div>
-        <p class="fair-elo-sub" data-fair-sub>Official games in Civilization VI against the Firaxis AI. Lv 4 Prince is 1000 on every scale.</p>
-        <div class="res-section fair-elo-card">
-          <div class="fair-elo-scroll">
-            <table class="fair-elo-table" aria-labelledby="home-elo-title">
-              <thead>
-                <tr>
-                  <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
-                  <th class="is-ident" scope="col">Player</th>
-                  <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: a star for each step of the AI bonuses a player is given, none at Lv 4 Prince to &#9733;&#9733;&#9733;&#9733; at Lv 8 Deity">Scale of Cheating</th>
-                  <th scope="col" data-fair-col="continents6"><button type="button"><b>6P Continents</b><small>All victories · often Diplomatic</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b>6P Continents · No Diplo</b><small>often Religious</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b>6P Continents · No Diplo or Religion</b><small>often Science or Culture</small></button></th>
-                  <th scope="col" data-fair-col="pangaea2_domination"><button type="button"><b>2P Pangaea Duel</b><small>Domination or Score only</small></button></th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-          <p class="fair-elo-empty" data-fair-empty hidden>Check Non-cheating, Cheating or Include centaur games to list players.</p>
-        </div>
-      </div>
+      <!-- scoreboard: markup -->
     </section>
 
-    <!-- The Firaxis Civ 6 AI benchmark, over the videos (operator,
-         2026-11-24: "above the videos, lets copy the Firaxis Civ 6
-         Benchmarks showing our win rate (both diplo on and off), same as
-         the chart is now. then the videos below"). The speed timeline stood
-         over it until later that day, when it went to CIVVIS Performance,
-         whose figures it draws (operator: "move the civvis performance
-         timeline thing from home/ to the civvis performance section. middle
-         of the page or so"): `beta/performance.html`, `#perf-line`. It is the
-         chart Win Analytics opens on, copied: the tables, the games
-         that allowed the Diplomatic victory at the left and the games with
-         it off at the right, each titled with the games it counts ("6P
-         Continents Online", and ", Diplo Off" for the right; operator,
-         2026-11-26, in place of the note of the 1/6 par that stood over
-         them, and only that since later that day: "remove the diplo
-         vicotry alloewd and diplo vicotry off parts of the title. leave
-         diplo off at the end of the second"), a row per level from Lv 8 Deity down to Lv 4 Prince and a
-         column per window, and under the left one a third, "6P Continents
-         Online, Diplo Off, Religion Off", the Lv 8 Deity games with the
-         Religious victory off as well (operator, 2026-11-27: "add a third
-         category to the tournament for lv 8 deity no diplo no religion").
-         Home puts the victory qualifiers first in its Continents titles. The
-         rest of the table markup, the script that fills it, and the shade
-         of a cell match Win Analytics
-         (`beta/home_rankings_test.py` holds the two pages to each other).
-         The record is the page's `home-benchmark` slot, the one Win
-         Analytics is given as `tournament_rates`
-         (`research_page.tournament_rates`, written by
-         `beta/home_rankings.py` when the site is published), and the
-         section stays hidden on a page that was not given one. How the
-         games are counted is on Win Analytics, where the head's link goes. -->
-    <section class="res-block home-bench" id="bench" aria-labelledby="res-title-tourney" hidden>
-      <header class="res-side-head">
-        <div class="res-side-name">
-          <h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>
-          <p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>
-        </div>
-        <p class="home-bench-more"><a href="../charts/win-analytics/">Win Analytics</a></p>
-      </header>
-      <div class="res-bench-pair">
-        <div class="res-section" id="res-bench-on">
-          <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7, T11) <small id="res-rates-count-on"></small></h3>
-          <div class="res-scroll">
-            <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
-              <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
-              </thead>
-              <tbody></tbody>
-            </table>
+    <!-- Vertically stacked game-count rows under the ELO Leaderboard and
+         above the six videos: Firaxis self-play (Firaxis's own AI in every
+         seat: what self-play could do before CIVVIS, operator 2026-12-20
+         "Firaxis self-play should represent the previous potential
+         speed/ability of self-play games within firaxis. say like 6 firaxis
+         ais competing in a hotseat game or whatever"), CIVVIS self-play games,
+         Firaxis Single Player Benchmarking, Firaxis Hotseat Testing, and
+         Dev Playtesting (with Centaur Games indented underneath), followed by
+         Thought exercises / Minigames with CIVVIS:
+         Edge of Tomorrow, Doctor Strange's CIVVIS (tracking sets of
+         simulations and total subsimulations), and CIVVIS: Moneyball
+         subindented underneath from browser-local `localStorage`
+         (`civvis-thought-exercises-v1`, written by `web/assets/app_debugger.js`).
+         The Firaxis Civ 6 AI benchmark win-rate tables moved from here to the
+         bottom of Tournaments on 2026-12-13. -->
+    <section class="home-games" id="games" aria-label="Games played" hidden>
+      <div class="games-head" aria-hidden="true">
+        <span>Game mode</span>
+        <span>Games</span>
+        <span>8-week trend</span>
+        <span>Time / game</span>
+        <span>YouTube</span>
+      </div>
+      <a class="games-tile is-firaxis-self-play" id="games-firaxis-self-play" href="../charts/general/#firaxis-self-play" title="Total Firaxis self-play games: Civilization VI itself with Firaxis&#8217;s own AI in every seat and no CIVVIS agent in the game. Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis self-play</span>
+          <span class="games-tile-desc">The baseline before CIVVIS: Civilization VI itself, with Firaxis&#8217;s own AI in every seat.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the Firaxis self-play games timed so far, each end to end: 5 min 32 s, and 10 min on a busier computer (CIVVIS Performance&#8217;s speed timeline)">
+          <span class="games-tile-time-val">5.5–10 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Total CIVVIS self-play games in the simulator. Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
+          <span class="games-tile-desc">CIVVIS AI agents against one another in the simulator: our fastest way to test a strategy.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+          <span class="games-tile-max" data-games-max hidden></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">4–6 s</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Total finished Firaxis Single Player Benchmarking games in Civilization VI. Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Single Player Benchmarking</span>
+          <span class="games-tile-desc">Our source of truth: CIVVIS AI against the original Firaxis AI and AI mods in standard Civilization VI. ELO ratings come from these games.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+          <span class="games-tile-max" data-games-max hidden></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">10–31 min</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</span>
+          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games: Firaxis AI, CIVVIS AI and AI mods at one table.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Wall-clock time of the middle eight in ten games">
+          <span class="games-tile-time-val">2–5 hrs</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-dev-playtesting" id="games-dev-playtesting" href="../charts/general/#dev-playtesting" title="Total Dev Playtesting games in Civilization VI (20+ turns played by dev, including centaur games). Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Dev Playtesting</span>
+          <span class="games-tile-desc">Civilization VI games dev played for 20 turns or more, centaur games included.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated human playtesting time per game">
+          <span class="games-tile-time-val">1–10 hrs</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-centaur-games is-sub" id="games-centaur-games" href="../charts/general/#centaur-games" title="Total Centaur Games in Civilization VI (opened by dev for 20+ turns, finished by CIVVIS AI). Opens them over time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Centaur Games</span>
+          <span class="games-tile-desc">The Dev Playtesting games that dev opened and a CIVVIS AI agent finished.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total></span>
+        </span>
+        <svg class="games-tile-spark" data-games-spark width="104" height="28" viewBox="0 0 104 28" aria-hidden="true"></svg>
+        <span class="games-tile-time" data-games-time title="Estimated wall-clock time per centaur game (human opening plus CIVVIS AI closeout)">
+          <span class="games-tile-time-val">1–5 hrs</span>
+          <span class="games-tile-meta-lbl">per game</span>
+        </span>
+        <span class="games-tile-videos" data-games-videos>
+          <span class="games-tile-videos-val"><svg class="games-yt-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg><span data-games-video-count></span></span>
+          <span class="games-tile-meta-lbl" data-games-video-lbl>videos</span>
+        </span>
+      </a>
+      <a class="games-tile is-thought-exercises" id="games-thought-exercises" href="../edge-of-tomorrow" title="Thought exercises and minigames you have played in this browser. Opens CIVVIS: Edge of Tomorrow." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Thought exercises / Minigames</span>
+          <span class="games-tile-desc">CIVVIS as a game to play: time loops, parallel timelines, and picking by the stats alone.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total>0</span>
+          <span class="games-tile-max" data-games-max>games played</span>
+        </span>
+        <span class="games-tile-cta is-note" aria-hidden="true">This browser</span>
+      </a>
+      <a class="games-tile is-sub is-edge-of-tomorrow" id="games-edge-of-tomorrow" href="../edge-of-tomorrow" title="Play CIVVIS: Edge of Tomorrow &#8212; one civilization with time-loop checkpoints and jump backs." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS: Edge of Tomorrow</span>
+          <span class="games-tile-desc">Play one civilization, and jump back to a checkpoint when a timeline goes wrong.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total>0</span>
+          <span class="games-tile-max" data-games-max>games played</span>
+        </span>
+        <span class="games-tile-cta" aria-hidden="true">Play &#8594;</span>
+      </a>
+      <a class="games-tile is-sub is-doctor-strange" id="games-doctor-strange" href="../doctor-strange" title="Play Doctor Strange's CIVVIS &#8212; one world branched into parallel timelines simulating rival strategies side by side." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Doctor Strange's CIVVIS</span>
+          <span class="games-tile-desc">Branch one world into parallel timelines and simulate rival AI strategies side by side.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value"><span data-games-total>0</span> <small class="games-tile-unit" data-games-unit>sets</small></span>
+          <span class="games-tile-max" data-games-max><b>0</b> subsimulations</span>
+        </span>
+        <span class="games-tile-cta" aria-hidden="true">Play &#8594;</span>
+      </a>
+      <a class="games-tile is-sub is-moneyball" id="games-moneyball" href="../moneyball" title="Play CIVVIS: Moneyball &#8212; draft player strategies from their stats alone, ten turns at a time." hidden>
+        <span class="games-tile-copy">
+          <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS: Moneyball</span>
+          <span class="games-tile-desc">Draft player strategies from their stats alone, ten turns at a time, to guide a civ to victory.</span>
+        </span>
+        <span class="games-tile-stats">
+          <span class="games-tile-value" data-games-total>0</span>
+          <span class="games-tile-max" data-games-max>games played</span>
+        </span>
+        <span class="games-tile-cta" aria-hidden="true">Play &#8594;</span>
+      </a>
+      <div class="games-visuals" aria-label="Zooming out from Firaxis Civilization VI to CIVVIS">
+        <figure class="games-visual is-firaxis-view" id="games-visual-firaxis">
+          <div class="games-visual-head">
+            <span class="games-visual-name"><span class="games-visual-dot" aria-hidden="true"></span>Firaxis Civ 6</span>
+            <span class="games-visual-tag">Full 3D</span>
           </div>
-        </div>
-        <div class="res-section" id="res-bench-off">
-          <h3 class="res-bench-title" id="res-title-rates-off">No Diplo, 6P Continents Online (T7, T11) <small id="res-rates-count-off"></small></h3>
-          <div class="res-scroll">
-            <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
-              <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
-              </thead>
-              <tbody></tbody>
-            </table>
+          <div class="games-visual-frame">
+            <img src="assets/firaxis-civ6.webp" width="900" height="630" loading="lazy" decoding="async" alt="Detailed 3D view of French cities, the Taj Mahal, rivers, coastline, and mountains in Sid Meier&#8217;s Civilization VI">
           </div>
+          <figcaption>
+            <b>Ground-level 3D world</b>
+            <span>Detailed 3D cities — benchmark ground truth.</span>
+          </figcaption>
+        </figure>
+        <div class="games-visual-bridge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
+          <span>Zoom out</span>
         </div>
-        <div class="res-section" id="res-bench-religion_off">
-          <h3 class="res-bench-title" id="res-title-rates-religion_off">No Diplo or Religion, 6P Continents Online (T7, T11) <small id="res-rates-count-religion_off"></small></h3>
-          <div class="res-scroll">
-            <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
-              <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
-              </thead>
-              <tbody></tbody>
-            </table>
+        <figure class="games-visual is-civvis-view" id="games-visual-civvis">
+          <div class="games-visual-head">
+            <span class="games-visual-name"><span class="games-visual-dot" aria-hidden="true"></span>CIVVIS</span>
+            <span class="games-visual-tag">Zoomed out</span>
           </div>
-        </div>
-        <div class="res-section" id="res-bench-duel">
-          <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9, T11) <small id="res-rates-count-duel"></small></h3>
-          <div class="res-scroll">
-            <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
-              <thead>
-                <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
+          <a class="games-visual-frame" href="../" title="Open the live CIVVIS simulator">
+            <img src="assets/civvis-sim.webp" width="900" height="630" loading="lazy" decoding="async" alt="Zoomed-out CIVVIS simulator view showing the whole-world strategic hex globe, six-player standings, and victory tracker">
+          </a>
+          <figcaption>
+            <b>Zoomed-out abstraction</b>
+            <span>Whole-world globe built for fast self-play.</span>
+          </figcaption>
+        </figure>
       </div>
     </section>
 
@@ -1107,370 +1253,223 @@
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
   </footer>
 
-  <!-- The week's two counts: `beta/publish.sh` fills this slot with the
-       General page's own record (`beta/general_page.py`), and the script
-       below writes its two figures into the tiles at the top of the page. -->
+  <!-- The six game-count rows (four primary rows and two indented subrows):
+       `beta/publish.sh` fills this slot with the General page's own record
+       (`beta/general_page.py`), and the script below writes each row's
+       all-time total, 1-day UTC max (on self-play and Firaxis Single Player
+       Benchmarking), recent trend sparkline, and YouTube video count. -->
   <script type="application/json" id="general-data">null</script>
   <script>
-  // The two figures at the top of the page: for each kind of game the
-  // record holds, its count for the last `span` days (`week`), which way
-  // that went against the `span` days before (`prior`), and the count
-  // through the last eight weeks as a line. The line is General's own: at
-  // each day the games of the `span` days to it, added up from the games of
-  // each day (`daily`), and at its end, today, the week's figure itself. A
-  // kind the record does not hold keeps its tile hidden, and with no tile
-  // the section stays hidden.
+  // The six vertically stacked game-count rows under the ELO Leaderboard:
+  // for each kind of game the record holds, its all-time total (`total`),
+  // peak single UTC day (`max(daily)`) on self-play and Firaxis Single Player
+  // Benchmarking (matching Charts/General's "Each day" bar chart and table),
+  // the 7-day rolling trend line over the last eight weeks (General's own
+  // curve, ending in a dot today), how long a game takes where the record
+  // measured it (`time`), and the count of YouTube videos posted to
+  // @civvis (`videos`). A kind the record does not hold keeps its row hidden,
+  // and with no row the section stays hidden.
   (() => {
     let GAMES = null;
     try { GAMES = JSON.parse(document.getElementById("general-data").textContent); } catch (_) {}
     const section = document.getElementById("games");
     if (!section || !GAMES || typeof GAMES !== "object") return;
     const SVG = "http://www.w3.org/2000/svg";
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const DAY = 86400000;
     const span = Number.isInteger(GAMES.span) && GAMES.span > 0 ? GAMES.span : 7;
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
-    // The days the line reads back over.
+    // The days the trend sparkline reads back over, the same for every row:
+    // a kind that began since stands at none until it did. Until 2026-12-22
+    // each line ran from its own first game, so sixteen days of one took the
+    // width of another's fifty-six.
     const TREND = 56;
+    const date = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
+    // The middle eight in ten games, in seconds under two minutes, in minutes
+    // under two hours and in hours from there: "4–6 s", "10–31 min", "2–5 hrs".
+    const clock = (secs) => (secs >= 7200 ? String(+(secs / 3600).toFixed(1)) + " hours" : secs < 120 ? (secs < 10 ? String(+secs.toFixed(1)) : String(Math.round(secs))) + " s" : (secs / 60 < 100 ? String(+(secs / 60).toFixed(1)) : fmt(Math.round(secs / 60))) + " min");
+    const range = (low, high) => {
+      const [unit, per] = high < 120 ? ["s", 1] : high < 7200 ? ["min", 60] : ["hrs", 3600], ends = [low, high].map((secs) => String(Math.max(1, Math.round(secs / per))));
+      return (ends[0] === ends[1] ? ends[0] : ends.join("–")) + " " + unit;
+    };
     let shown = 0;
-    for (const [key, id] of [["firaxis", "games-firaxis"], ["self_play", "games-self-play"]]) {
+    for (const [key, id] of [
+      ["firaxis_self_play", "games-firaxis-self-play"],
+      ["self_play", "games-self-play"],
+      ["firaxis", "games-firaxis"],
+      ["hotseat_testing", "games-hotseat-testing"],
+      ["dev_playtesting", "games-dev-playtesting"],
+      ["centaur_games", "games-centaur-games"],
+    ]) {
       const part = GAMES[key], tile = document.getElementById(id);
-      if (!tile || !part || !Number.isFinite(part.week)) continue;
-      const week = count(part.week), moved = week - count(part.prior);
-      tile.querySelector("[data-games-week]").textContent = fmt(week);
-      tile.querySelector("[data-games-span]").textContent = "last " + span + " days";
-      const more = tile.querySelector("[data-games-more]");
-      more.replaceChildren();
-      if (moved) {
-        const arrow = document.createElement("span");
-        arrow.className = moved > 0 ? "games-up" : "games-down";
-        arrow.textContent = moved > 0 ? "\u25B2" : "\u25BC";
-        more.append(arrow, fmt(Math.abs(moved)) + (moved > 0 ? " more" : " fewer") + " than the " + span + " days before");
-      } else {
-        more.textContent = "the same as the " + span + " days before";
-      }
+      if (!tile || !part || !Number.isFinite(part.total)) continue;
+      const total = count(part.total);
+      const week = Number.isFinite(part.week) ? count(part.week) : null;
+      tile.querySelector("[data-games-total]").textContent = fmt(total);
       const spark = tile.querySelector("[data-games-spark]"), daily = Array.isArray(part.daily) ? part.daily.map(count) : [];
+      const maxEl = tile.querySelector("[data-games-max]");
+      if (maxEl) {
+        let peak = 0, peakAt = -1;
+        daily.forEach((games, at) => { if (games > 0 && games >= peak) { peak = games; peakAt = at; } });
+        if (peak > 0) {
+          const num = document.createElement("b");
+          num.textContent = fmt(peak);
+          maxEl.replaceChildren("24 hr peak: ", num);
+          let peakTitle = "Peak single UTC day: " + fmt(peak) + (peak === 1 ? " game" : " games");
+          if (/^\d{4}-\d{2}-\d{2}$/.test(String(part.from))) {
+            const first = Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10));
+            const atDay = new Date(first + peakAt * DAY);
+            peakTitle += " on " + MONTHS[atDay.getUTCMonth()] + " " + atDay.getUTCDate() + ", " + atDay.getUTCFullYear();
+          }
+          maxEl.title = peakTitle;
+          maxEl.hidden = false;
+        } else {
+          maxEl.replaceChildren();
+          maxEl.removeAttribute("title");
+          maxEl.hidden = true;
+        }
+      }
+      const timeEl = tile.querySelector("[data-games-time]"), took = part.time;
+      if (timeEl && took && Array.isArray(took.p) && took.p.length === 3 && took.p.every((secs) => Number.isFinite(secs) && secs > 0)) {
+        const [low, middle, high] = took.p;
+        timeEl.querySelector(".games-tile-time-val").textContent = range(low, high);
+        timeEl.title = "Half of the games take under " + clock(middle) + ", and eight in ten take " + clock(low) + " to " + clock(high)
+          + ": " + fmt(took.games) + " games timed, " + (took.from === took.to ? "" : date(took.from) + "–") + date(took.to);
+      }
+      const videosEl = tile.querySelector("[data-games-videos]");
+      if (videosEl) {
+        const vids = Number.isFinite(part.videos) ? count(part.videos) : 0;
+        videosEl.querySelector("[data-games-video-count]").textContent = fmt(vids);
+        videosEl.querySelector("[data-games-video-lbl]").textContent = vids === 1 ? "video" : "videos";
+        videosEl.classList.toggle("is-empty", vids === 0);
+        videosEl.title = vids === 0
+          ? "No YouTube videos posted yet on @civvis for this mode"
+          : fmt(vids) + (vids === 1 ? " video" : " videos") + " posted on the CIVVIS YouTube channel (@civvis)";
+      }
       const rolling = [];
       let sum = 0;
       daily.forEach((games, at) => { sum += games - (at >= span ? daily[at - span] : 0); rolling.push(sum); });
-      if (rolling.length) rolling[rolling.length - 1] = week;
-      const trend = rolling.slice(-TREND);
+      if (rolling.length && week !== null) rolling[rolling.length - 1] = week;
+      const trend = rolling.length ? [...new Array(Math.max(0, TREND - rolling.length)).fill(0), ...rolling.slice(-TREND)] : [];
       spark.replaceChildren();
       if (trend.length > 1) {
-        const W = 124, H = 38, PAD = 6, top = Math.max(1, ...trend);
+        const W = Number(spark.getAttribute("width")) || 104, H = Number(spark.getAttribute("height")) || 36;
+        const PAD = 5, top = Math.max(1, ...trend);
         const x = (at) => PAD + (W - 2 * PAD) * at / (trend.length - 1), y = (games) => H - PAD - (H - 2 * PAD) * games / top;
+        const tip = document.createElementNS(SVG, "title");
+        const peakTrend = Math.max(...trend), latest = trend[trend.length - 1];
+        let spanText = "Last " + trend.length + " days";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(String(part.from))) {
+          const firstMs = Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10));
+          const startDay = new Date(firstMs + (rolling.length - trend.length) * DAY);
+          const endDay = new Date(firstMs + (rolling.length - 1) * DAY);
+          spanText = MONTHS[startDay.getUTCMonth()] + " " + startDay.getUTCDate() + "–" + MONTHS[endDay.getUTCMonth()] + " " + endDay.getUTCDate();
+        }
+        tip.textContent = spanText + " (" + span + "-day rolling total): latest " + fmt(latest) + " · peak " + fmt(peakTrend);
         const path = document.createElementNS(SVG, "path");
         path.setAttribute("d", "M" + trend.map((games, at) => x(at).toFixed(1) + "," + y(games).toFixed(1)).join("L"));
         const dot = document.createElementNS(SVG, "circle");
         dot.setAttribute("cx", x(trend.length - 1).toFixed(1));
         dot.setAttribute("cy", y(trend[trend.length - 1]).toFixed(1));
-        dot.setAttribute("r", "4");
-        spark.append(path, dot);
+        dot.setAttribute("r", "3.5");
+        spark.append(tip, path, dot);
+        spark.style.visibility = "";
       } else {
-        spark.style.display = "none";
+        spark.style.visibility = "hidden";
       }
       tile.hidden = false;
       shown += 1;
     }
-    if (shown) section.hidden = false;
+    const THOUGHT_KEY = "civvis-thought-exercises-v1";
+    const readThoughtExercises = () => {
+      const out = { tomorrow: 0, strangeSets: 0, strangeSubsims: 0, moneyball: 0 };
+      try {
+        const raw = JSON.parse(localStorage.getItem(THOUGHT_KEY) || "null");
+        if (!raw || typeof raw !== "object") return out;
+        if (raw.tomorrow && typeof raw.tomorrow === "object") out.tomorrow = count(Number(raw.tomorrow.games));
+        if (raw.strange && typeof raw.strange === "object") {
+          out.strangeSets = count(Number(raw.strange.sets));
+          out.strangeSubsims = count(Number(raw.strange.subsims));
+        }
+        if (raw.moneyball && typeof raw.moneyball === "object") out.moneyball = count(Number(raw.moneyball.games));
+      } catch (_) {}
+      return out;
+    };
+    const renderThoughtExercises = () => {
+      const played = readThoughtExercises();
+      const total = played.tomorrow + played.strangeSets + played.moneyball;
+      const parentTile = document.getElementById("games-thought-exercises");
+      if (parentTile) {
+        parentTile.querySelector("[data-games-total]").textContent = fmt(total);
+        const sub = parentTile.querySelector("[data-games-max]");
+        if (sub) {
+          if (played.strangeSubsims > 0) {
+            const subNum = document.createElement("b");
+            subNum.textContent = fmt(played.strangeSubsims);
+            sub.replaceChildren(
+              total === 1 ? "game · " : "games · ",
+              subNum,
+              played.strangeSubsims === 1 ? " subsim" : " subsims",
+            );
+          } else {
+            sub.textContent = total === 1 ? "game played" : "games played";
+          }
+          sub.title = "Played in this browser: " + fmt(played.tomorrow) + " Edge of Tomorrow, "
+            + fmt(played.strangeSets) + " Doctor Strange " + (played.strangeSets === 1 ? "set" : "sets")
+            + " (" + fmt(played.strangeSubsims) + " " + (played.strangeSubsims === 1 ? "subsimulation" : "subsimulations") + "), "
+            + fmt(played.moneyball) + " Moneyball.";
+        }
+        parentTile.hidden = false;
+      }
+      for (const [id, games] of [
+        ["games-edge-of-tomorrow", played.tomorrow],
+        ["games-moneyball", played.moneyball],
+      ]) {
+        const tile = document.getElementById(id);
+        if (!tile) continue;
+        tile.querySelector("[data-games-total]").textContent = fmt(games);
+        const sub = tile.querySelector("[data-games-max]");
+        if (sub) sub.textContent = games === 1 ? "game played" : "games played";
+        tile.hidden = false;
+      }
+      const strangeTile = document.getElementById("games-doctor-strange");
+      if (strangeTile) {
+        strangeTile.querySelector("[data-games-total]").textContent = fmt(played.strangeSets);
+        const unit = strangeTile.querySelector("[data-games-unit]");
+        if (unit) unit.textContent = played.strangeSets === 1 ? "set" : "sets";
+        const sub = strangeTile.querySelector("[data-games-max]");
+        if (sub) {
+          const subNum = document.createElement("b");
+          subNum.textContent = fmt(played.strangeSubsims);
+          sub.replaceChildren(
+            subNum,
+            played.strangeSubsims === 1 ? " subsimulation" : " subsimulations",
+          );
+          sub.title = "Doctor Strange's CIVVIS in this browser: "
+            + fmt(played.strangeSets) + (played.strangeSets === 1 ? " set of simulations, " : " sets of simulations, ")
+            + fmt(played.strangeSubsims) + (played.strangeSubsims === 1 ? " total subsimulation." : " total subsimulations.");
+        }
+        strangeTile.hidden = false;
+      }
+    };
+    if (shown) {
+      renderThoughtExercises();
+      window.addEventListener("pageshow", renderThoughtExercises);
+      window.addEventListener("storage", (event) => {
+        if (!event.key || event.key === THOUGHT_KEY) renderThoughtExercises();
+      });
+      section.hidden = false;
+    }
   })();
   </script>
   <script type="application/json" id="home-videos">null</script>
-  <script type="application/json" id="home-benchmark">null</script>
-  <script>
-  // The Firaxis Civ 6 AI benchmark, over the videos: the record Win
-  // Analytics opens on, drawn as that page draws it. The slot is its
-  // `tournament_rates`, four tables, `on`, `off`, `religion_off` and `duel`,
-  // the benchmark's games and T11's, each in the table of its own category
-  // (operator 2026-12-05: "games from this tourney should update the
-  // respective cateorgy for our elo scoring and win rates"),
-  // each a row per level, highest first, and in a row a cell
-  // per window: the wins as a share of the cell's games, then the games in
-  // brackets, on a background that is
-  // white at the 1/6 par of a 6-player game, dark green at 100% and red at
-  // 0%; a cell of fewer than 5 games is a grey tile with no rate. The
-  // helpers, the shade and the loop that fills the tables are that
-  // page's own lines (`beta/home_rankings_test.py` holds them to it). A
-  // level's name is the slot's (`rungs`). With no slot the section stays
-  // hidden.
-  (() => {
-    let BENCH = null;
-    try { BENCH = JSON.parse(document.getElementById("home-benchmark").textContent); } catch (_) {}
-    const section = document.getElementById("bench");
-    if (!section || !BENCH || !BENCH.tables) return;
-    const RUNGS = BENCH.rungs && typeof BENCH.rungs === "object" ? BENCH.rungs : {};
-    const el = (tag, cls, text) => {
-      const node = document.createElement(tag);
-      if (cls) node.className = cls;
-      if (text != null) node.textContent = text;
-      return node;
-    };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
-    const pct = (x) => (x > 0 && x < 0.0005 ? "<0.1%" : (100 * x).toFixed(x >= 0.1 || !x ? 0 : 1) + "%");
-    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return MONTHS[m - 1] + " " + d; };
-    const PAR = 1 / 6, PAR_WHITE = [255, 255, 255], PAR_GREEN = [22, 101, 52], PAR_RED = [220, 38, 38];
-    // A cell of fewer than 5 games is left out of the results (operator
-    // 2026-11-26: "lets exclude cells with sample size less than 5 from
-    // results. can show the box grayed out"): a grey tile with no rate and
-    // no shade, only its games in brackets.
-    const MIN_GAMES = 5;
-    const shade = (rate, par = PAR) => {
-      const [to, t] = rate >= par ? [PAR_GREEN, (rate - par) / (1 - par)] : [PAR_RED, (par - rate) / par];
-      const rgb = PAR_WHITE.map((c, i) => Math.round(c + (to[i] - c) * Math.min(1, Math.max(0, t))));
-      const [r, g, b] = rgb.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
-      const light = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
-      return { background: "rgb(" + rgb.join(", ") + ")", color: 1.05 / light >= light / 0.0587 ? "#fff" : "#101820" };
-    };
-    {
-      const count = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
-      const [date, time] = String(BENCH.to).split(" ");
-      // The widest window is every game (`null`) since 2026-12-11 (operator:
-      // "lets change last 30 days on our win rate tables to 'All'").
-      const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
-      document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
-        + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
-      for (const name of ["on", "off", "religion_off", "duel"]) {
-        const table = BENCH.tables[name] || {};
-        document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
-        const body = document.querySelector("#res-rates-" + name + " tbody");
-        body.replaceChildren();
-        for (const row of Array.isArray(table.levels) ? table.levels : []) {
-          const tr = el("tr");
-          const level = el("td", "", String(row.level));
-          if (RUNGS[row.level]) level.append(el("span", "res-wide", " " + RUNGS[row.level]));
-          tr.append(level);
-          for (const w of Array.isArray(row.windows) ? row.windows : []) {
-            const games = Number(w.games) || 0, wins = Number(w.wins) || 0, rated = games >= MIN_GAMES;
-            const td = el("td", rated ? "is-rate" : games ? "is-few" : "is-zero", rated ? pct(wins / games) : "—");
-            if (games) td.append(" ", el("small", "", "(" + fmt(games) + ")"));
-            if (rated) Object.assign(td.style, shade(wins / games, name === "duel" ? 1 / 2 : PAR));
-            else if (games) td.title = "Fewer than " + MIN_GAMES + " games: left out, too few to rate";
-            tr.append(td);
-          }
-          body.append(tr);
-        }
-      }
-    }
-    section.hidden = false;
-  })();
-  </script>
   <!-- The ELO Leaderboard's figures: `beta/publish.sh` fills this slot
        with the ELO Rankings page's own record (`beta/elo_page.py`), whose
        `scoreboard` the script below draws. -->
   <script type="application/json" id="elo-data">null</script>
   <script>
-  // The scoreboard (`.fair-elo`, Home's own), its one Elo table (operator
-  // 2026-12-08: "we should have a noncheating elo section on home as teh
-  // default and user can check cheating to include the cheating as well
-  // (they can uncheck noncheating if they want)"). The record's
-  // `scoreboard` (`beta/elo_page.py`) is its rows, a player each with its
-  // place on the Scale of Cheating and its Elo in each of the four kinds of
-  // game ("4 cols: 6P continenst (all (often diplo), no diplo (often
-  // religion), no diplo or religion (often science or culture)), and 2P
-  // domination or score only"), every figure from the official games in
-  // Civilization VI against the Firaxis AI alone ("only can count official
-  // games played against firaxis ai (single player or hotseat setups)"), Lv
-  // 4 Prince held at 1000 in each ("lv 4 prince is 1000 for all elo
-  // scales"). The two checks say which rows are listed: the players given
-  // no AI bonus (Non-cheating, the one checked when the page opens) and the
-  // players given some (Cheating), so with both checked every player is
-  // ranked together, and with neither none is. The third check lists the
-  // centaurs (operator 2026-12-09: "on our home/ elo chart, we should have
-  // an option to check "include centaur games" and add the centaur games
-  // into the elo table"), off when the page opens: a game a person began
-  // and a strategy closed out, played by a player of its own named for the
-  // person, the Online turn they handed over at and the strategy
-  // (`dev-54-holyroller`). They were placed as a person is, so listing
-  // them moves no other figure. The heading says who is listed (operator
-  // 2026-12-10: "change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI
-  // (and swaps to ...Civ 6 AI)"), and the Scale of Cheating is a column of
-  // its own before the kinds of game, always ("add scale of cheating to the
-  // tpo elo chart too. col before the maps"). The switch over the table
-  // says which games rate it ("we should expand the first table with an
-  // firaxis play or civvis self-play. defaults to firaxis but same table
-  // with values for both that swap with the switch"): Firaxis play, the
-  // official games above, or CIVVIS self-play, a row's `self` figures, each
-  // column read at its self-play fit (`elo_page.self_fit`), a level by its
-  // stand-in, our agent with that level's handicap, Prince's at 1000. It
-  // opens on Firaxis play unless nothing is rated there. A margin of error
-  // that rests on more than 200 games is white, as its figure is ("we
-  // should highlight elo margins of error over 200 games in white too").
-  // A column's name ranks the
-  // table by it; a player with no figure in that column follows those with
-  // one, by its best figure elsewhere. A player not rated yet keeps its row
-  // ("we want all civvis ai strategies, eventually all tested 0-4 cheat
-  // level"), its figures dashes. Every figure arrives through textContent.
-  (() => {
-    let data = null;
-    try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
-    const block = document.querySelector(".fair-elo");
-    const board = data && typeof data === "object" ? data.scoreboard : null;
-    if (!block || !board || !Array.isArray(board.rows) || !Array.isArray(board.columns)) return;
-    const section = block.closest("section") || document;
-    const make = (tag, cls, text) => {
-      const node = document.createElement(tag);
-      if (cls) node.className = cls;
-      if (text != null) node.textContent = text;
-      return node;
-    };
-    const count = (n) => Number(n).toLocaleString("en-US");
-    const figure = (x) => (x.bound === "upper" ? "≤" : "") + Math.round(x.elo) + (x.bound === "lower" ? "+" : "");
-    const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
-      continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
-      pangaea2_domination: "2P Pangaea duel, Domination or Score only" };
-    // A self-play fit a column is read at when it has none of its own.
-    const FITS = { ...SAYS, pangaea2_no_religion: "2P Pangaea, Religious victory off" };
-    const FIRM = 200;
-    // A place on the Scale of Cheating in stars, a star a step (operator
-    // 2026-12-10: "lets use stars to denote cheat level"). None is no star.
-    const stars = (n) => "★".repeat(Math.max(0, Number(n) || 0));
-    const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
-      centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
-    const ORDER = ["agent", "centaur", "person", "mod", "level"];
-    const columns = board.columns.map((c) => c.key);
-    const days = board.days || 30;
-    const columnOf = (key) => board.columns.find((c) => c.key === key) || {};
-    const nameOf = (key) => { const head = block.querySelector('[data-fair-col="' + key + '"] b'); return head ? head.textContent : key; };
-    // A row's figures in a play: the official games' (`elo`) or self-play's (`self`).
-    const ratedIn = (play, r, key) => ((play === "self" ? r.self : r.elo) || {})[key] || null;
-    const opening = (play) => columns.find((key) => board.rows.some((r) => ratedIn(play, r, key))) || null;
-    const play = opening("firaxis") || !opening("self") ? "firaxis" : "self";
-    const state = { play, fair: true, cheat: false, centaur: false, sort: opening(play) || columns[0] };
-    const rated = (r, key) => ratedIn(state.play, r, key);
-    const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
-    // Whether a row is listed: a centaur by its own check, every other
-    // player by its place on the Scale of Cheating.
-    const listing = (r) => (r.kind === "centaur" ? state.centaur : r.cheat > 0 ? state.cheat : state.fair);
-    // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then HolyRoller".
-    const handed = (r) => r.kind === "centaur"
-      ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
-    const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
-    const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + ", so at least this" : x.bound === "upper" ? "; " + none + ", so at most this" : "");
-    // In CIVVIS self-play: the column's fit, the nearest one where it has none of its own.
-    const selfSaid = (r, key) => {
-      const x = rated(r, key);
-      const fit = (columnOf(key).self || {}).fit;
-      const at = fit && fit !== key ? " (read at the " + (FITS[fit] || fit) + " self-play fit, the nearest one played)" : "";
-      const who = r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
-      if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
-      if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
-      if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at;
-      return who + ": " + figure(x) + interval(x) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, "never beaten there", "no win there yet");
-    };
-    const said = (r, key) => {
-      if (state.play === "self") return selfSaid(r, key);
-      const x = rated(r, key);
-      const where = SAYS[key] || key;
-      if (!x) return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": no official game leads to Lv 4 Prince yet";
-      if (x.baseline) return "Firaxis AI, Lv 4 Prince · " + where + ": the baseline, held at 1000. Our seats won "
-        + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
-      const games = r.kind === "level" || r.kind === "mod"
-        ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
-        : "won " + count(x.wins) + " of " + count(x.games) + " official games";
-      return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": " + figure(x)
-        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "no win there yet");
-    };
-    // A column's name, as its button says it: the games it counts.
-    const headSaid = (key) => {
-      const column = columnOf(key);
-      if (state.play === "self") {
-        const own = column.self;
-        return (SAYS[key] || "") + ": " + (own && own.tables
-          ? "CIVVIS self-play, " + count(own.tables) + " simulator tables" + (own.players ? " of " + own.players + " players" : "")
-            + (own.fit !== key ? ", read at the " + (FITS[own.fit] || own.fit) + " fit, the nearest one played" : "") + ". Rank by this column"
-          : "no CIVVIS self-play fit yet");
-      }
-      return (SAYS[key] || "") + ": " + (column.rated
-        ? count(column.rated) + " official games in the last " + days + " days. Rank by this column"
-        : column.games ? count(column.games) + " official games in the last " + days + " days, none against Lv 4 Prince yet: nothing here can be measured from it"
-        : "no official game in the last " + days + " days");
-    };
-    const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
-    const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
-    const tables = fitted.reduce((sum, f) => sum + (f.tables || 0), 0);
-    const MARGIN = "± is the 95% margin of error, white where it rests on more than " + FIRM + " games; a dash is a player not rated there yet. "
-      + "A star on the Scale of Cheating is a step of the AI bonuses a player is given: none at Prince, " + stars(4) + " at Deity.";
-    const sub = () => (state.play === "self"
-      ? "From CIVVIS self-play in the simulator alone (" + count(tables) + " tables), no game in Civilization VI. Each Firaxis AI level is the simulator’s "
-        + "stand-in for it, our agent with that level’s handicap; Lv 4 Prince’s is 1000 on every scale, and every other figure is measured from it. "
-        + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
-          .map((c) => nameOf(c.key) + " is read at the " + (FITS[c.self.fit] || c.self.fit) + " fit, the nearest one played. ").join("")
-      : "From official games in Civilization VI against the Firaxis AI alone, single player and hot seat (" + count(total) + " in the last "
-        + days + " days), no self-play. Lv 4 Prince is 1000 on every scale, and every other figure is measured from it. ") + MARGIN;
-    const body = block.querySelector("tbody");
-    const draw = () => {
-      const listed = board.rows.filter(listing);
-      listed.sort((a, b) => {
-        const x = rated(a, state.sort), y = rated(b, state.sort);
-        if (!x !== !y) return x ? -1 : 1;
-        if (x && y && x.elo !== y.elo) return y.elo - x.elo;
-        const p = best(a), q = best(b);
-        if (p !== q) return q - p;
-        return (ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)) || String(a.name).localeCompare(String(b.name)) || (a.cheat - b.cheat);
-      });
-      body.textContent = "";
-      let place = 0;
-      for (const r of listed) {
-        const row = make("tr", "is-" + r.kind);
-        row.dataset.cheat = String(r.cheat);
-        row.append(make("td", "is-n", rated(r, state.sort) ? String(++place) : ""));
-        const name = make("td", "is-ident", r.name);
-        if (r.note) name.append(make("small", "", r.note));
-        name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
-          + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
-            : ": plays with no bonus") + handed(r);
-        row.append(name);
-        // Its place on the scale in stars, a star a step: none is no star.
-        // The cell says the number to a reader who is read the page.
-        const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : ""), stars(r.cheat));
-        cheat.setAttribute("aria-label", String(r.cheat));
-        row.append(cheat);
-        for (const key of columns) {
-          const x = rated(r, key);
-          const cell = make("td", (x ? "is-value" : "is-none") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
-          if (x) cell.append(make("small", !x.baseline && Number(x.games) > FIRM ? "is-firm" : "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
-          cell.title = said(r, key);
-          row.append(cell);
-        }
-        body.append(row);
-      }
-      for (const head of block.querySelectorAll("[data-fair-col]")) {
-        const on = head.dataset.fairCol === state.sort;
-        head.classList.toggle("is-sorted", on);
-        if (on) head.setAttribute("aria-sort", "descending"); else head.removeAttribute("aria-sort");
-        head.querySelector("button").title = headSaid(head.dataset.fairCol);
-      }
-      for (const button of block.querySelectorAll("[data-fair-play]")) button.setAttribute("aria-pressed", String(button.dataset.fairPlay === state.play));
-      block.querySelector("[data-fair-empty]").hidden = listed.length > 0;
-      block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
-      section.querySelector("[data-fair-title]").textContent = "ELO Leaderboard: " + (state.cheat ? "Civ 6 AI" : "Civ 6 no-cheat AI");
-      section.querySelector("[data-fair-scale]").textContent = [state.play === "self" ? "CIVVIS self-play" : "Firaxis play",
-        state.fair && !state.cheat ? "Scale of Cheating: no stars" : state.cheat && !state.fair ? "Scale of Cheating: " + stars(1) + " and up" : state.cheat ? "non-cheating and cheating" : "",
-        state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
-      block.querySelector("[data-fair-sub]").textContent = sub();
-    };
-    for (const head of block.querySelectorAll("[data-fair-col]")) {
-      head.querySelector("button").addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });
-    }
-    // The switch: the same rows and columns, the other play's figures. A
-    // column with nothing rated in that play gives the ranking to the first
-    // one that has.
-    for (const button of block.querySelectorAll("[data-fair-play]")) {
-      button.addEventListener("click", () => {
-        state.play = button.dataset.fairPlay;
-        if (!board.rows.some((r) => rated(r, state.sort))) state.sort = opening(state.play) || state.sort;
-        draw();
-      });
-    }
-    for (const check of block.querySelectorAll("[data-fair-check]")) {
-      check.checked = !!state[check.dataset.fairCheck];
-      check.addEventListener("change", () => { state[check.dataset.fairCheck] = check.checked; draw(); });
-    }
-    draw();
-    block.hidden = false;
-    section.hidden = false;
-  })();
+  // scoreboard: script
   </script>
   <script>
   // The video tiles. A tile's video is its `data-video`, and the fastest
@@ -1596,6 +1595,7 @@
         if (seen && !lent) seen.unobserve(tile);
         const player = document.createElement("iframe");
         player.src = PLAYER + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + id + (muted ? "&mute=1" : "") + (tool ? "&controls=0" : "") + (start ? "&start=" + start + "&enablejsapi=1" : "");
+        if (muted && !start && !small) player.src += "&enablejsapi=1";
         if (start) keepStart(player, Number(start));
         player.title = title;
         player.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
@@ -1627,6 +1627,32 @@
       });
       if (seen) { starts.set(tile, play); seen.observe(tile); }
     }
+  })();
+  </script>
+  <script>
+  // On desktop, muted autoplay YouTube iframes stay mounted after entering
+  // view, so pause/resume them via postMessage when scrolled off-screen or
+  // when the tab is hidden to avoid background video decoding CPU.
+  (() => {
+    const small = navigator.deviceMemory <= 4 || !!(navigator.connection && navigator.connection.saveData);
+    if (small || !("IntersectionObserver" in window)) return;
+    const PLAYER = "https://www.youtube-nocookie.com";
+    const visible = new WeakMap();
+    const sync = (tile) => {
+      const iframe = tile.querySelector('iframe[src*="mute=1"][src*="enablejsapi=1"]');
+      if (!iframe || !iframe.contentWindow) return;
+      const func = !document.hidden && visible.get(tile) ? "playVideo" : "pauseVideo";
+      iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: [] }), PLAYER);
+    };
+    const tiles = [...document.querySelectorAll(".watch-tile")];
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        visible.set(entry.target, entry.isIntersecting);
+        sync(entry.target);
+      }
+    }, { threshold: 0 });
+    for (const tile of tiles) watch.observe(tile);
+    document.addEventListener("visibilitychange", () => { for (const tile of tiles) sync(tile); });
   })();
   </script>
 
@@ -1827,6 +1853,5 @@
   </script>
   <!-- Every script over this has run: the first paint was waiting for it
        (the `rel="expect"` link in the head). Nothing goes under it. -->
-  <span id="slots-read" hidden></span>
 </body>
 </html>

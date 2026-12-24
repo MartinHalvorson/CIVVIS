@@ -13,6 +13,7 @@ const LAUNCHES: [&str; 4] = [
     "exoplanet_expedition",
 ];
 const LASERS: [&str; 2] = ["lagrange_laser_station", "terrestrial_laser_station"];
+const LOGISTICS: &str = "industrial_zone_logistics";
 
 impl AdvancedAi {
     /// A Culture target does not start a space program for an idle person.
@@ -39,7 +40,7 @@ impl AdvancedAi {
                 || Self::science_project_is_queued(g, pid, "exoplanet_expedition")
                 // `launch-commits-the-endgame`: our own Earth Satellite commits
                 // an assigned lane too. See `advanced/launch_commits_endgame.rs`.
-                || ((self.raced_target().is_none() || self.our_launch_commits_the_endgame(g, pid))
+                || ((self.raced_target().is_none())
                     && LAUNCHES
                         .iter()
                         .any(|project| g.players[pid].science_projects.contains(*project))))
@@ -52,12 +53,23 @@ impl AdvancedAi {
     /// completed Earth Satellite into an abandoned Moon Landing.
     pub(super) fn science_endgame_production_committed(&self, g: &Game, pid: usize) -> bool {
         self.science_endgame_lane_committed(g, pid)
-            && (self.raced_target() == Some(VictoryTarget::Science)
-                || self.our_launch_commits_the_endgame(g, pid))
+            && (self.raced_target() == Some(VictoryTarget::Science))
             && LAUNCHES.iter().any(|project| {
                 g.players[pid].science_projects.contains(*project)
                     || Self::science_project_is_queued(g, pid, project)
             })
+    }
+
+    /// Rocketry opens the pad. Research can run ahead of construction:
+    /// waiting for the Moon queue to protect Nanotechnology leaves the pad
+    /// idle after the Moon. This priority sits below immediate defences in
+    /// advanced_research and drops out during a city emergency.
+    fn launch_research_underway(&self, g: &Game, pid: usize) -> bool {
+        self.science_victory_drive_2
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && g.players[pid].techs.contains(&crate::name!("rocketry"))
+            && !Self::our_cities_falling(g, pid)
+            && self.threatened_city(g, pid).is_none()
     }
 
     pub(super) fn science_endgame_research_goal(
@@ -65,11 +77,16 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<&'static str> {
-        if !self.science_endgame_lane_committed(g, pid)
-            || !(g.players[pid]
-                .science_projects
-                .contains("launch_moon_landing")
-                || Self::science_project_is_queued(g, pid, "launch_moon_landing"))
+        if !self.science_endgame_lane_committed(g, pid) {
+            return None;
+        }
+        if self.launch_research_underway(g, pid) {
+            return Self::science_drive_milestone(g, pid);
+        }
+        if !g.players[pid]
+            .science_projects
+            .contains("launch_moon_landing")
+            && !Self::science_project_is_queued(g, pid, "launch_moon_landing")
         {
             return None;
         }
@@ -103,14 +120,79 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
+        city: u32,
         item: &Item,
     ) -> bool {
         self.science_endgame_lane_committed(g, pid)
             && matches!(
                 item,
                 Item::Project { project }
-                    if LAUNCHES.contains(&project.as_str()) || LASERS.contains(&project.as_str())
+                    if LAUNCHES.contains(&project.as_str())
+                        || LASERS.contains(&project.as_str())
+                        || (project == LOGISTICS
+                            && g.laser_power_shortfall(city)
+                            && g.players[pid].science_projects.contains("exoplanet_expedition"))
             )
+    }
+
+    /// A completed Terrestrial Laser Station adds one light-year per turn
+    /// only while its city is fully powered. Industrial Zone Logistics gives
+    /// the city full Power while active (Projects_XP2). An additional station
+    /// would increase the shortfall by five and leave the flight unchanged.
+    fn power_terrestrial_stations(
+        g: &mut Game,
+        pid: usize,
+        city: u32,
+        head: Option<&Item>,
+    ) -> bool {
+        if !g.laser_power_shortfall(city) {
+            return false;
+        }
+        // The mirror has already checked the native commitment. A bid
+        // for an idle city would otherwise be replaced by a new unpowered
+        // station below. Preserve Logistics and any new orbital station.
+        if matches!(head, Some(Item::Project { project }) if project == LOGISTICS || project == LASERS[0])
+        {
+            return true;
+        }
+        Self::offered_logistics(g, pid, city)
+            .is_some_and(|item| g.apply(pid, &Action::Produce { city, item }).is_ok())
+    }
+
+    fn offered_logistics(g: &Game, pid: usize, city: u32) -> Option<Item> {
+        let item = Item::Project {
+            project: Name::new(LOGISTICS),
+        };
+        // A mirrored board asks the host's menu; a native one has none, and
+        // `can_produce` is the whole answer there.
+        if !g.host_buildable.is_empty() {
+            g.host_production_turns(city, &item)?;
+        }
+        g.can_produce(pid, city, &item).then_some(item)
+    }
+
+    /// The deferred production prompt can arrive after Logistics expires,
+    /// before another turn of planning. Avoid restarting the unpowered laser
+    /// there too. A defender or an orbital station keeps its priority.
+    pub(super) fn powered_laser_hint(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        choice: &Item,
+    ) -> Item {
+        if matches!(choice, Item::Project { project } if project == LASERS[1])
+            && g.laser_power_shortfall(city)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+            && self.science_endgame_lane_committed(g, pid)
+        {
+            if let Some(item) = Self::offered_logistics(g, pid, city) {
+                return item;
+            }
+        }
+        choice.clone()
     }
 
     /// Once the serial launch chain has reached its late research rungs, the
@@ -125,6 +207,13 @@ impl AdvancedAi {
         pid: usize,
         goal: Option<&str>,
     ) -> bool {
+        if goal.is_some()
+            && goal == Self::science_drive_milestone(g, pid)
+            && self.launch_research_underway(g, pid)
+            && self.science_endgame_lane_committed(g, pid)
+        {
+            return true;
+        }
         goal.is_some_and(|goal| {
             matches!(
                 goal,
@@ -176,7 +265,6 @@ impl AdvancedAi {
             threatened_city: None,
             desired_cities: g.player_city_ids(pid).len(),
             assessed_turn: g.turn,
-            rush: false,
         };
         let counts = self.counts(g, pid);
         g.producible_items(pid, cid)
@@ -276,12 +364,16 @@ impl AdvancedAi {
             // t196 ordered it in all three pad cities, Akhetaten took it,
             // Nekhen answered `producing=UNIT_MISSILE_CRUISER` and Ra-Kedet
             // stood empty; both took the Terrestrial station a turn later.
-            // The model carries no price for it, so only a host menu's offer
-            // is rationed: one new Lagrange station a turn, the Terrestrial
-            // one for every other pad that may build it.
+            // Only a host menu's offer is rationed: one new Lagrange station a
+            // turn, the Terrestrial one for every other pad that may build it.
+            // A simulated board charges the first start itself, so the second
+            // pad's `can_produce` already answers for the stock that is left.
             let mut lagrange_started = false;
             for city in cities {
                 let head = g.cities[&city].queue.first().cloned();
+                if Self::power_terrestrial_stations(g, pid, city, head.as_ref()) {
+                    continue;
+                }
                 let mut offered: Vec<Item> = LASERS
                     .into_iter()
                     .map(|project| Item::Project {

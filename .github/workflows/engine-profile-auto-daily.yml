@@ -1,0 +1,74 @@
+name: engine-profile-auto-daily
+
+# Records which code of the engine a game runs, and how often, once a day, for
+# the compiler to build civvis.ai's engine from. The name says when it runs.
+#
+# `beta/publish.sh --make-engine-profile` compiles the engine with a counter on
+# every branch and plays two watched games in it; tools/engine_profile.py says
+# how, and what the engine gains by it. The record is kept in the Actions cache
+# under the compiler that made it. to-test-auto-30 takes the newest one of its
+# own compiler for each engine it builds, and wasm-qualify does the same.
+#
+# It is made here and not in the publish because it takes a whole build of the
+# engine more, on every publish of a new commit, to say what yesterday's
+# already says: a function that changed since is compiled as it always was, and
+# the rest are as they were. Nothing waits for this job. When it fails, or no
+# record is kept, engines are built from the last one, or without.
+#
+# A record is no part of what a game does: engines built with and without one
+# play the same games. So an engine that is kept is never built again for a
+# newer record (tools/engine_cache.py, "--advice").
+#
+# A pull request that changes how it is made makes one, and keeps nothing: it is
+# the run's artifact.
+
+on:
+  schedule:
+    # An odd minute, away from the rush on the hour.
+    - cron: "23 10 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/engine-profile-auto-daily.yml
+      - tools/engine_profile.py
+      - tools/engine_profile_play.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-profile-auto-daily-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # The same toolchain step as the publish job, and the one tool that
+      # writes the record in the form the compiler reads.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: llvm-tools
+      - name: Name the compiler
+        id: compiler
+        run: echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Play two games in an engine that counts
+        run: |
+          ./beta/publish.sh --commit HEAD --make-engine-profile "$PWD/engine-profile/engine.profdata"
+          ls -l engine-profile
+          cat engine-profile/engine.profdata.json
+      - name: Keep it for the publish job
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: engine-profile
+          key: engine-profile-${{ steps.compiler.outputs.key }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-profile
+          path: engine-profile
+          if-no-files-found: error
+          retention-days: 14

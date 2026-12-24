@@ -59,6 +59,14 @@ impl AdvancedAi {
         if let Some(worked) = g.observed_city_worked_tiles.get(&cid) {
             return worked.contains(&pos);
         }
+        {
+            let frame = self.builder_worked_frame.borrow();
+            if frame.turn == Some(g.turn) && frame.pid == pid {
+                if let Some(worked) = frame.worked.get(&cid) {
+                    return worked.contains(&pos);
+                }
+            }
+        }
         let mut frame = self.builder_worked_frame.borrow_mut();
         if frame.turn != Some(g.turn) || frame.pid != pid {
             *frame = WorkedTilesFrame {
@@ -98,24 +106,192 @@ impl AdvancedAi {
         let Some(spec) = g.rules.improvements.get(improvement) else {
             return 0.0;
         };
-        let production =
-            spec.yields.production + Self::improvement_tree_yields(g, pid, improvement).production;
-        if production <= 0.0 || !self.city_works_the_tile(g, pid, cid, pos) {
-            return 0.0;
-        }
-        let surplus = g.city_yields(cid).food - 2.0 * city.pop as f64;
-        if surplus <= WORKED_FOOD_SURPLUS_FLOOR && g.city_housing_headroom(city) > 1.0 {
-            return 0.0;
-        }
-        self.yield_value(
-            Yields {
-                production,
-                ..Yields::default()
-            },
+        let tree_prod = Self::improvement_tree_yields(g, pid, improvement).production;
+        let mut city_ctx = builders::BuilderCityCtx::new(cid, city.pop);
+        let tile_worked = std::cell::OnceCell::new();
+        self.worked_production_premium_with_ctx(
+            g,
+            pid,
+            pos,
+            city,
+            spec,
+            tree_prod,
             strategy,
-        ) * WORKED_PRODUCTION_PREMIUM
-            * (1.0
-                + self.city_production_foundation_shortfall(g, pid, cid)
-                    * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
+            &mut city_ctx,
+            &tile_worked,
+        )
+    }
+
+    /// Additional Farm adjacency Food (Feudalism pair bonus / Replaceable
+    /// Parts per-Farm bonus) gained by building a Farm at `pos`: both the
+    /// adjacency earned on `pos` itself and the marginal adjacency lift on
+    /// neighboring owned Farms.
+    fn farm_adjacency_food_gain(g: &Game, pid: usize, pos: Pos) -> f64 {
+        let mechanized = g.tree_effect(pid, crate::name!("farm_adjacency_food"));
+        let pair = if mechanized > 0.0 {
+            0.0
+        } else {
+            g.tree_effect(pid, crate::name!("farm_pair_adjacency_food"))
+        };
+        if mechanized <= 0.0 && pair <= 0.0 {
+            return 0.0;
+        }
+        let farm_name = crate::name!("farm");
+        let is_farm = |p: Pos| {
+            g.map
+                .get(p)
+                .is_some_and(|t| t.improvement == Some(farm_name) && !t.pillaged)
+        };
+        let mut adj_farms = 0usize;
+        let mut neighbor_gain = 0.0;
+        for nbr in g.nbrs(pos) {
+            if !is_farm(nbr) {
+                continue;
+            }
+            adj_farms += 1;
+            let nbr_owned = g
+                .map
+                .get(nbr)
+                .and_then(|t| t.owner_city)
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|c| c.owner == pid);
+            if !nbr_owned {
+                continue;
+            }
+            if mechanized > 0.0 {
+                neighbor_gain += mechanized;
+            } else {
+                // Adding this Farm lifts a neighbor's adjacent-farm count from
+                // `before` to `before + 1`; Feudalism pays on every even count.
+                let before = g
+                    .nbrs(nbr)
+                    .into_iter()
+                    .filter(|&nn| nn != pos && is_farm(nn))
+                    .count();
+                if (before + 1) % 2 == 0 {
+                    neighbor_gain += pair;
+                }
+            }
+        }
+        let self_gain = if mechanized > 0.0 {
+            adj_farms as f64 * mechanized
+        } else {
+            (adj_farms / 2) as f64 * pair
+        };
+        self_gain + neighbor_gain
+    }
+
+    /// Science Pop-15 Rationalism growth & housing premium on Food/Housing
+    /// improvements in a content Pop 10..14 University/Research Lab city:
+    /// credits Feudalism/Replaceable Parts Farm adjacency Food, values `+0.5`
+    /// Housing when growth is housing-throttled (`headroom < 2.0`), and boosts
+    /// Food improvements in low-surplus Campus cities pushing toward
+    /// Rationalism's Pop-15 +50% Campus building Science tier.
+    ///
+    /// Gated to Pop 10..14 cities that already hold a University or Research
+    /// Lab and non-negative Amenities so early-game Mines/Production and
+    /// unhappy cities are never distorted.
+    #[allow(clippy::too_many_arguments)]
+    fn science_pop15_growth_premium_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        strategy: GrandStrategy,
+        city_ctx: &mut builders::BuilderCityCtx,
+    ) -> f64 {
+        if self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || city.pop < 10
+            || city.pop >= 15
+            || !g.city_has_district_family(city, crate::name!("campus"))
+        {
+            return 0.0;
+        }
+        let has_uni_or_lab = city.buildings.iter().any(|b| {
+            !city.pillaged_buildings.contains(b)
+                && (g.building_is_family(*b, crate::name!("university"))
+                    || g.building_is_family(*b, crate::name!("research_lab")))
+        });
+        if !has_uni_or_lab || g.city_amenity_surplus(city) < 0 {
+            return 0.0;
+        }
+        if g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
+            > crate::game::CITY_WORK_RANGE
+        {
+            return 0.0;
+        }
+        let is_farm = spec.yields.food > 0.0
+            && spec.yields.production == 0.0
+            && spec.housing > 0.0
+            && spec.resources.iter().any(|r| r.as_str() == "wheat");
+        let adj_food = if is_farm {
+            Self::farm_adjacency_food_gain(g, pid, pos)
+        } else {
+            0.0
+        };
+        let mut bonus = if adj_food > 0.0 {
+            self.yield_value(
+                Yields {
+                    food: adj_food,
+                    ..Yields::default()
+                },
+                strategy,
+            )
+        } else {
+            0.0
+        };
+        let headroom = city_ctx.housing_headroom(g, city);
+        if spec.housing > 0.0 && headroom < 2.0 {
+            // Crossing Housing headroom 1 -> 2 lifts growth from 25%/50% back
+            // to 100%, unlocking Pop 15 for Rationalism.
+            bonus += spec.housing * 6.0;
+        }
+        let added_food = spec.yields.food + adj_food;
+        if added_food > 0.0 && headroom >= 1.0 && city_ctx.food_surplus(g) < 6.0 {
+            bonus += added_food * 1.5;
+        }
+        bonus
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn worked_production_premium_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        tree_prod: f64,
+        strategy: GrandStrategy,
+        city_ctx: &mut builders::BuilderCityCtx,
+        tile_worked: &std::cell::OnceCell<bool>,
+    ) -> f64 {
+        if !self.builders_improve_the_worked_for_production {
+            return 0.0;
+        }
+        let growth_bonus =
+            self.science_pop15_growth_premium_with_ctx(g, pid, pos, city, spec, strategy, city_ctx);
+        let production = spec.yields.production + tree_prod;
+        if production <= 0.0
+            || !*tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos))
+        {
+            return growth_bonus;
+        }
+        if city_ctx.food_surplus(g) <= WORKED_FOOD_SURPLUS_FLOOR
+            && city_ctx.housing_headroom(g, city) > 1.0
+        {
+            return growth_bonus;
+        }
+        growth_bonus
+            + self.yield_value(
+                Yields {
+                    production,
+                    ..Yields::default()
+                },
+                strategy,
+            ) * WORKED_PRODUCTION_PREMIUM
+                * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
     }
 }

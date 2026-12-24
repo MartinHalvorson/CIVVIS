@@ -27,12 +27,43 @@ use super::*;
 /// point at which rivals start to vote B on the leader.
 pub(super) const DIPLO_MATCH_POINT_DVP: i64 = 16;
 
+/// Once the Statue of Liberty is no longer open (already built or unavailable),
+/// no four-point wonder jump remains and Civil Engineering cannot be displaced.
+/// Start the Future-era Seasteads and Global Warming Mitigation climb from
+/// fourteen points so Recovery detours do not strand the seat short of twenty.
+pub(super) const DIPLO_POST_STATUE_MATCH_POINT_DVP: i64 = 14;
+
 impl AdvancedAi {
+    /// Diplomatic Victory Points still earnable from the tech and civic trees
+    /// (Seasteads and Global Warming Mitigation, one point each).
+    fn remaining_diplo_tree_points(g: &Game, pid: usize) -> i64 {
+        let player = &g.players[pid];
+        let seasteads = i64::from(!player.techs.contains(&crate::name!("seasteads")));
+        let mitigation = i64::from(
+            !player
+                .civics
+                .contains(&crate::name!("global_warming_mitigation")),
+        );
+        seasteads + mitigation
+    }
+
     fn diplo_match_point(&self, g: &Game, pid: usize) -> bool {
-        self.diplo_match_point_beelines
-            && self.victory_target == Some(VictoryTarget::Diplomacy)
-            && !self.lane_lost
-            && g.players[pid].dvp >= DIPLO_MATCH_POINT_DVP
+        if !self.diplo_match_point_beelines || !g.victory_conditions.diplomatic || self.lane_lost {
+            return false;
+        }
+        let dvp = g.players[pid].dvp;
+        let banked = self.diplo_finisher_banked_points(g, pid);
+        if self.victory_target == Some(VictoryTarget::Diplomacy) {
+            if dvp + banked >= DIPLO_MATCH_POINT_DVP {
+                return true;
+            }
+            return dvp >= DIPLO_POST_STATUE_MATCH_POINT_DVP && !Self::statue_still_open(g);
+        }
+        // Any non-Diplomatic seat one point from 20/20 (including a banked
+        // finisher Statue) takes Seasteads or Global Warming Mitigation for an
+        // unblockable immediate win.
+        let tree_points = Self::remaining_diplo_tree_points(g, pid);
+        tree_points > 0 && dvp + banked >= 19
     }
 
     /// The research goal at a Diplomatic match point: Seasteads until known.
@@ -42,13 +73,38 @@ impl AdvancedAi {
         .then_some("seasteads")
     }
 
+    /// A seat that reached the Future era through Nuclear Fusion can still
+    /// have Electricity and Flight outstanding. The rolling era window then
+    /// hides the victory point even after the host offers it outright.
+    pub(super) fn admit_offered_seasteads(
+        &self,
+        g: &Game,
+        pid: usize,
+        selected: Option<&str>,
+        available: &mut Vec<Name>,
+    ) {
+        let point = crate::name!("seasteads");
+        if selected == Some("seasteads")
+            && g.victory_conditions.diplomatic
+            && self.diplo_match_point_tech(g, pid) == selected
+            && !available.contains(&point)
+            && g.host_research_prerequisites_revealed(point)
+            && g.host_can_research(pid, point) == Some(true)
+            && g.available_techs(pid).contains(&point)
+        {
+            available.push(point);
+        }
+    }
+
     /// The civic goal at a Diplomatic match point: Global Warming Mitigation
-    /// until adopted.
+    /// until adopted. With `statue-civic-before-the-match-point` it waits
+    /// while the Statue of Liberty's Civil Engineering goal stands.
     pub(super) fn diplo_match_point_civic(&self, g: &Game, pid: usize) -> Option<&'static str> {
         (self.diplo_match_point(g, pid)
             && !g.players[pid]
                 .civics
-                .contains(&crate::name!("global_warming_mitigation")))
+                .contains(&crate::name!("global_warming_mitigation"))
+            && !self.statue_civic_goes_first(g, pid))
         .then_some("global_warming_mitigation")
     }
 }

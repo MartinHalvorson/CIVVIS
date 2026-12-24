@@ -14,7 +14,6 @@ fn plan(turn: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: turn,
-        rush: false,
     }
 }
 
@@ -249,7 +248,7 @@ fn the_queued_sea_scout_holds_only_while_the_contact_gap_is_open() {
     );
 
     let mut off = game.clone();
-    diplomat(false).advanced_production(&mut off, 0, &plan, false);
+    diplomat(false).advanced_production(&mut off, 0, &plan);
     assert_ne!(
         off.cities[&city].queue.first(),
         Some(&hull),
@@ -259,7 +258,7 @@ fn the_queued_sea_scout_holds_only_while_the_contact_gap_is_open() {
     let mut on = game.clone();
     let mut armed = diplomat(true);
     assert!(armed.naval_eye_holds(&on, 0, city, &plan, &hull));
-    armed.advanced_production(&mut on, 0, &plan, false);
+    armed.advanced_production(&mut on, 0, &plan);
     assert_eq!(
         on.cities[&city].queue.first(),
         Some(&hull),
@@ -272,7 +271,7 @@ fn the_queued_sea_scout_holds_only_while_the_contact_gap_is_open() {
     assert!(!BasicAi::contact_fleet_gap(&closed, 0));
     let mut armed = diplomat(true);
     assert!(!armed.naval_eye_holds(&closed, 0, city, &plan, &hull));
-    armed.advanced_production(&mut closed, 0, &plan, false);
+    armed.advanced_production(&mut closed, 0, &plan);
     assert_ne!(
         closed.cities[&city].queue.first(),
         Some(&hull),

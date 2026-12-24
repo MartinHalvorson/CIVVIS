@@ -359,8 +359,7 @@
     "great_work_slots": {
       "religious_art": 1
     },
-    "worship_belief": "cathedral",
-    "purchase_only": true
+    "worship_belief": "cathedral"
   },
   "dar_e_mehr": {
     "cost": 190,
@@ -373,7 +372,6 @@
     },
     "citizen_slots": 1,
     "worship_belief": "dar_e_mehr",
-    "purchase_only": true,
     "effects": {
       "faith_per_era_since_built": 1,
       "immune_to_disasters": 1
@@ -391,8 +389,7 @@
     },
     "housing": 1,
     "citizen_slots": 1,
-    "worship_belief": "gurdwara",
-    "purchase_only": true
+    "worship_belief": "gurdwara"
   },
   "meeting_house": {
     "cost": 190,
@@ -405,8 +402,7 @@
       "production": 2
     },
     "citizen_slots": 1,
-    "worship_belief": "meeting_house",
-    "purchase_only": true
+    "worship_belief": "meeting_house"
   },
   "mosque": {
     "cost": 190,
@@ -419,7 +415,6 @@
     },
     "citizen_slots": 1,
     "worship_belief": "mosque",
-    "purchase_only": true,
     "effects": {
       "religious_unit_spread_charges": 1
     }
@@ -435,7 +430,6 @@
     },
     "citizen_slots": 1,
     "worship_belief": "pagoda",
-    "purchase_only": true,
     "effects": {
       "diplomatic_favor": 1
     }
@@ -451,8 +445,7 @@
     },
     "amenity": 1,
     "citizen_slots": 1,
-    "worship_belief": "stupa",
-    "purchase_only": true
+    "worship_belief": "stupa"
   },
   "synagogue": {
     "cost": 190,
@@ -464,8 +457,7 @@
       "faith": 5
     },
     "citizen_slots": 1,
-    "worship_belief": "synagogue",
-    "purchase_only": true
+    "worship_belief": "synagogue"
   },
   "wat": {
     "cost": 190,
@@ -478,8 +470,7 @@
       "science": 2
     },
     "citizen_slots": 1,
-    "worship_belief": "wat",
-    "purchase_only": true
+    "worship_belief": "wat"
   },
   "market": {
     "cost": 120,
@@ -698,6 +689,7 @@
     },
     "effects": {
       "melee_anti_cavalry_ranged_xp_pct": 25,
+      "hetairoi_siege_xp_pct": 25,
       "science_per_unit_cost_pct": 25,
       "strategic_stockpile": 10
     }
@@ -738,7 +730,7 @@
     "trade_route_capacity": 1,
     "effects": {
       "coast_tile_food": 1,
-      "coastal_city_housing": 1,
+      "coastal_city_housing": 2,
       "naval_unit_xp_pct": 25
     }
   },
@@ -828,9 +820,6 @@
     },
     "great_work_slots": {
       "art": 3
-    },
-    "effects": {
-      "rock_concert_tourism": 500
     }
   },
   "archaeological_museum": {
@@ -854,9 +843,6 @@
     },
     "great_work_slots": {
       "artifact": 3
-    },
-    "effects": {
-      "rock_concert_tourism": 500
     }
   },
   "broadcast_center": {
@@ -1097,8 +1083,7 @@
     "maintenance": 2,
     "regional_range": 6,
     "effects": {
-      "rainforest_marsh_science": 1,
-      "rock_concert_tourism": 500
+      "rainforest_marsh_science": 1
     }
   },
   "stadium": {
@@ -1156,8 +1141,7 @@
     "regional_range": 6,
     "effects": {
       "geothermal_fissure_amenity": 2,
-      "geothermal_fissure_tourism": 3,
-      "rock_concert_tourism": 500
+      "geothermal_fissure_tourism": 3
     }
   },
   "ferris_wheel": {
@@ -1186,8 +1170,7 @@
     "regional_range": 9,
     "effects": {
       "reef_science": 1,
-      "coast_resource_science": 1,
-      "rock_concert_tourism": 500
+      "coast_resource_science": 1
     }
   },
   "aquatics_center": {
@@ -1307,13 +1290,13 @@
     "maintenance": 2,
     "effects": {
       "influence_points": 3,
-      "enemy_spy_level_reduction": 1,
       "spy_capture_or_kill_science_per_level": 50
     }
   },
   "ancestral_hall": {
     "cost": 150,
     "district": "government_plaza",
+    "government_tier": 1,
     "excludes": [
       "audience_chamber",
       "warlords_throne"
@@ -1327,6 +1310,7 @@
   "audience_chamber": {
     "cost": 150,
     "district": "government_plaza",
+    "government_tier": 1,
     "excludes": [
       "ancestral_hall",
       "warlords_throne"
@@ -1341,6 +1325,7 @@
   "warlords_throne": {
     "cost": 150,
     "district": "government_plaza",
+    "government_tier": 1,
     "excludes": [
       "ancestral_hall",
       "audience_chamber"
@@ -1354,6 +1339,7 @@
   "foreign_ministry": {
     "cost": 290,
     "district": "government_plaza",
+    "government_tier": 2,
     "requires_any": [
       "ancestral_hall",
       "audience_chamber",
@@ -1374,6 +1360,7 @@
   "intelligence_agency": {
     "cost": 290,
     "district": "government_plaza",
+    "government_tier": 2,
     "requires_any": [
       "ancestral_hall",
       "audience_chamber",
@@ -1385,14 +1372,17 @@
       "queens_bibliotheque"
     ],
     "maintenance": 2,
+    "modifiers": [
+      "gov_grant_spy"
+    ],
     "effects": {
-      "spy_capacity": 1,
       "offensive_spy_level": 1
     }
   },
   "grand_masters_chapel": {
     "cost": 290,
     "district": "government_plaza",
+    "government_tier": 2,
     "requires_any": [
       "ancestral_hall",
       "audience_chamber",
@@ -1416,6 +1406,7 @@
   "queens_bibliotheque": {
     "cost": 217,
     "district": "government_plaza",
+    "government_tier": 2,
     "unique_to": "Sweden",
     "requires_any": [
       "ancestral_hall",
@@ -1442,6 +1433,7 @@
   "national_history_museum": {
     "cost": 440,
     "district": "government_plaza",
+    "government_tier": 3,
     "requires_any": [
       "foreign_ministry",
       "intelligence_agency",
@@ -1460,6 +1452,7 @@
   "royal_society": {
     "cost": 440,
     "district": "government_plaza",
+    "government_tier": 3,
     "requires_any": [
       "foreign_ministry",
       "intelligence_agency",
@@ -1478,6 +1471,7 @@
   "war_department": {
     "cost": 440,
     "district": "government_plaza",
+    "government_tier": 3,
     "requires_any": [
       "foreign_ministry",
       "intelligence_agency",

@@ -40,6 +40,7 @@ fn field_position() -> (Game, Vec<Shooter>, Vec<Target>, Vec<Candidate>) {
         kill_value: 280.0,
         siege: false,
         captures: true,
+        ranged: false,
         wall_threat: 0.0,
         hostage: 0.0,
     };

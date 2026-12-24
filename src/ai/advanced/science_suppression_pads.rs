@@ -62,9 +62,8 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && rival.is_major()
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && rival.science_projects.contains("launch_mars_colony")
                     && !rival.science_projects.contains("exoplanet_expedition")
@@ -105,7 +104,7 @@ impl AdvancedAi {
         let at_war = g.is_at_war(pid, rival);
         g.cities
             .values()
-            .filter(|city| city.owner == rival)
+            .filter(|city| city.owner == rival && g.players[pid].explored.contains(&city.pos))
             .filter(|city| {
                 city.districts.iter().any(|(district, pad)| {
                     g.district_family(*district) == "spaceport"
@@ -120,12 +119,14 @@ impl AdvancedAi {
                     .map(|home| g.wdist(*home, city.pos))
                     .min()
                     .unwrap_or(i32::MAX);
-                (reach, g.city_yields(city.id).production, city.id)
+                // Population, which the city banner shows, not the rival
+                // city's production, which nothing shows.
+                (reach, city.pop, city.id)
             })
             .min_by(|left, right| {
                 left.0
                     .cmp(&right.0)
-                    .then(right.1.total_cmp(&left.1))
+                    .then(right.1.cmp(&left.1))
                     .then(left.2.cmp(&right.2))
             })
             .map(|(_, _, city)| city)

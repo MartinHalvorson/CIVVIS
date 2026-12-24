@@ -165,6 +165,8 @@ DealManager = {
 			pending[a] = pending[a] or {}; pending[a][b] = true
 		elseif action == "CLOSED" then
 			if pending[a] then pending[a][b] = nil end
+		elseif opts.sticky then
+			-- An answer the engine has not taken: their deal stays pending.
 		else
 			if pending[b] then pending[b][a] = nil end
 		end
@@ -388,6 +390,10 @@ check("ten of it", built[2].amount, 10)
 check("PROPOSED sent", logged("send:PROPOSED:2>1"), 1)
 check("our proposal is tracked", trade.seat.mine[1] ~= nil, true)
 check("by the id of what was sent", trade.seat.mine[1].id, idOf("outgoing", 2, 1, 2))
+check("we remember the amount they saw", trade.seat.mine[1].give[1].amount, 30)
+check("the board reader can price the payment", trade.seat.mine[1].give[1].type, "GOLD")
+check("and the goods", trade.seat.mine[1].get[1].type, "RESOURCE")
+check("iron is a strategic", trade.seat.mine[1].get[1].class, "strategic")
 check("a second proposal while one is pending", order("deal", 1, "PROPOSE;give=GOLD=5"), "deal_pending_exists")
 pending[2][1] = nil
 turn = 31
@@ -411,7 +417,7 @@ possible[2] = {
 	greatwork = { { ForType = 900, ForTypeDescriptionID = 61, IsValid = true } },
 	resources = { { ForType = 12, IsValid = true } },
 }
-possible[3] = { agreements = { { SubType = "open_borders", Duration = 30, IsValid = true } } }
+possible[3] = { agreements = { { SubType = "open_borders", Duration = 20, IsValid = true } } }
 check("a mixed proposal", order("deal", 3, "PROPOSE;give=GREATWORK#900,RESOURCE_DYES=1@30;get=OPEN_BORDERS@30"),
 	"deal_proposed")
 built = items("outgoing", 2, 3)
@@ -420,7 +426,10 @@ check("the work's instance", built[1].value, 900)
 check("a luxury for 30 turns", built[2].duration, 30)
 check("open borders from them", built[3].from, 3)
 check("by subtype", built[3].sub, "open_borders")
-check("for the entry's duration", built[3].duration, 30)
+check("for the entry's duration", built[3].duration, 20)
+check("the host sets the term we remember", trade.seat.mine[3].get[1].duration, 20)
+check("the work keeps its class", trade.seat.mine[3].give[1].object, "GREATWORKOBJECT_WRITING")
+check("the luxury keeps its name", trade.seat.mine[3].give[2].name, "RESOURCE_DYES")
 
 -- Counter: our terms in place of theirs, ADJUSTED.
 reset()
@@ -430,6 +439,7 @@ trade.seat.seen[1] = { id = idOf("incoming", 2, 1, 2), first = 39, round = 1 }
 check("countered", order("deal", 1, "COUNTER;get=GOLD=20", idOf("incoming", 2, 1, 2)), "deal_countered")
 check("ADJUSTED sent", logged("send:ADJUSTED:2>1"), 1)
 check("our counter carries round 2", trade.seat.mine[1].round, 2)
+check("the counter also records typed terms", trade.seat.mine[1].get[1].type, "GOLD")
 
 -- Withdraw.
 reset()
@@ -449,6 +459,8 @@ trade.seatBoard(player, 2, turn)
 check("their silence is a refusal", trade.seat.refused[toPerson] ~= nil, true)
 check("the board keeps the refused terms",
 	trade.seatBoard(player, 2, turn).refused_by_person[1].give[1].amount, 40)
+check("the person refused Gold",
+	trade.seatBoard(player, 2, turn).refused_by_person[1].give[1].type, "GOLD")
 turn = 80
 check("the same terms are not sent again", order("deal", 0, "PROPOSE;give=GOLD=40"), "deal_refused_before")
 check("other terms may be", order("deal", 0, "PROPOSE;give=GOLD=41"), "deal_proposed")
@@ -492,6 +504,8 @@ turn = 91
 local answered = trade.seatBoard(player, 2, turn)
 check("an accepted proposal reads accepted", answered.outcomes[#answered.outcomes].outcome, "accepted")
 check("and says who said so", answered.outcomes[#answered.outcomes].said, "ACCEPT")
+check("the accepted outcome keeps the typed goods", answered.outcomes[#answered.outcomes].get[1].type, "RESOURCE")
+check("and the right item", answered.outcomes[#answered.outcomes].get[1].name, "RESOURCE_IRON")
 turn = 95
 check("proposed once more", order("deal", 1, "PROPOSE;give=GOLD=6;get=RESOURCE_IRON=10"), "deal_proposed")
 ExposedMembers.CivvisDealAnswers["2:1"] = { id = proposal, verb = "ACCEPT", turn = 90 }
@@ -514,6 +528,94 @@ check("no purchase from one", order("buy", 0, "OPEN_BORDERS", 28), "deal_human_s
 CivvisControlConfig.Hotseat = false
 check("outside hotseat the sale lane is unchanged", order("sell", 1, "RESOURCE_DYES=1", 10) ~= "deal_human_seat", true)
 CivvisControlConfig.Hotseat = true
+
+-- ★★★ A FIRAXIS AI'S DEAL THE DECIDER ACCEPTS (seat 4). Phoenicia's
+-- counter to the Culture seat's Open Borders ask (rhai5-match-20261218T040455Z):
+-- Open Borders to us for 1 Gold, our own ask still pending beside it.
+local function clearEvents() for i = #events, 1, -1 do events[i] = nil end end
+local function aiDeal(list, ours)
+	reset(); clearEvents()
+	pending = { [4] = { [2] = true } }
+	if ours then pending[2] = { [4] = true } end
+	working = { outgoing = { [4] = { [2] = list } } }
+	return idOf("outgoing", 4, 2, 2)
+end
+trade.sessions = {}
+turn = 120
+local aiId = aiDeal({
+	{ kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.OPEN_BORDERS, duration = 30, id = 1 },
+	{ kind = DealItemTypes.GOLD, from = 2, amount = 1, duration = 0, id = 2 },
+}, true)
+check("an AI's deal the decider accepts is accepted", order("deal", 4, "ACCEPT", aiId), "deal_accepted")
+check("ACCEPTED sent once, from us to it", logged("send:ACCEPTED:2>4"), 1)
+check("no session is opened for it", logged("session:"), 0)
+check("nothing else sent", logged("send:"), 1)
+local accepted = items("outgoing", 2, 4)
+check("what we accept is their deal, item for item", #accepted, 2)
+check("their Open Borders", accepted[1] and accepted[1].sub, DealAgreementTypes.OPEN_BORDERS)
+check("our 1 Gold", accepted[2] and accepted[2].amount, 1)
+check("written down as an answer to an AI", field(last("deal_answer"), "to_kind"), "ai")
+check("sent without a session", field(last("deal_answer"), "sessionless"), "true")
+check("with our own ask pending beside it", field(last("deal_answer"), "pending_from_us"), "true")
+check("ours is not withdrawn in the same frame", logged("send:CLOSED"), 0)
+check("one accept to an AI a turn", order("deal", 4, "ACCEPT"), "deal_ai_accepted_this_turn")
+-- A later frame: their deal is gone, so it landed, and our own ask goes.
+trade.aiDealCheck(2, turn)
+check("their deal gone: landed", field(last("deal_ai_accept"), "phase"), "landed")
+check("for the deal accepted", field(last("deal_ai_accept"), "id"), tostring(aiId))
+check("our own ask withdrawn once theirs landed", logged("send:CLOSED:2>4"), 1)
+clearEvents()
+trade.aiDealCheck(2, turn)
+check("written down once", last("deal_ai_accept"), nil)
+
+-- Gold for nothing (rhai5-match-20261217T051110Z, turn 68: 11 Gold from an AI).
+turn = turn + 1
+aiId = aiDeal({ { kind = DealItemTypes.GOLD, from = 4, amount = 11, duration = 0, id = 1 } })
+check("a deal changed since the board read it is not accepted", order("deal", 4, "ACCEPT", aiId + 1), "deal_changed")
+check("Gold for nothing is taken", order("deal", 4, "ACCEPT", aiId), "deal_accepted")
+trade.aiDealCheck(2, turn)
+check("landed", field(last("deal_ai_accept"), "phase"), "landed")
+check("nothing of ours to withdraw", logged("send:CLOSED"), 0)
+
+-- An accept the engine does not take: still pending as the same deal a turn
+-- on. That AI's deals go back to the sell/buy lane for the match.
+turn = turn + 1
+aiId = aiDeal({ { kind = DealItemTypes.GOLD, from = 4, amount = 7, duration = 0, id = 1 } })
+opts.sticky = true
+check("accepted", order("deal", 4, "ACCEPT", aiId), "deal_accepted")
+trade.aiDealCheck(2, turn)
+check("still pending the same turn: not judged yet", last("deal_ai_accept"), nil)
+turn = turn + 1
+trade.aiDealCheck(2, turn)
+check("still pending a turn on: missed", field(last("deal_ai_accept"), "phase"), "missed")
+check("its deals are the lane's again", order("deal", 4, "ACCEPT", aiId), "deal_not_human")
+opts.sticky = nil
+trade.aiDealMissed = nil
+
+-- What is never accepted from an AI.
+turn = turn + 1
+aiDeal({ { kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.JOINT_WAR, id = 1 } })
+check("an agreement but Open Borders", order("deal", 4, "ACCEPT"), "deal_ai_agreement")
+aiDeal({ { kind = DealItemTypes.CITIES, from = 2, sub = 0, value = 77, id = 1 },
+	{ kind = DealItemTypes.GOLD, from = 4, amount = 500, duration = 0, id = 2 } })
+check("a city of ours", order("deal", 4, "ACCEPT"), "deal_ai_our_city")
+aiDeal({ { kind = DealItemTypes.GOLD, from = 4, amount = 9, duration = 0, id = 1 } })
+diplomacy.IsAtWarWith = function(_, other) return other == 4 end
+check("at war it is the peace arm's", order("deal", 4, "ACCEPT"), "deal_at_war")
+diplomacy.IsAtWarWith = function() return false end
+trade.sessions[4] = { kind = "buy", turn = turn }
+check("not inside the lane's own session", order("deal", 4, "ACCEPT"), "deal_session_busy")
+trade.sessions[4] = nil
+check("a counter to an AI is still the lane's", order("deal", 4, "COUNTER;give=GOLD=1"), "deal_not_human")
+check("and a proposal", order("deal", 4, "PROPOSE;give=GOLD=1"), "deal_not_human")
+pending = {}
+check("nothing pending from it", order("deal", 4, "ACCEPT"), "deal_none_incoming")
+aiDeal({ { kind = DealItemTypes.GOLD, from = 4, amount = 9, duration = 0, id = 1 } })
+CivvisControlConfig.HotseatAcceptsAiDeals = false
+check("switched off: refused as before", order("deal", 4, "ACCEPT"), "deal_not_human")
+CivvisControlConfig.HotseatAcceptsAiDeals = nil
+check("no ACCEPTED for any of these", logged("send:ACCEPTED"), 0)
+check("and each refusal written down", field(last("deal_refused"), "why"), "deal_not_human")
 
 print = realPrint
 if failures > 0 then

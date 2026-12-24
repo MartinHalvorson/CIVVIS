@@ -11,8 +11,10 @@
                                       mod into a scratch tree, relay a recorded board through
                                       a scratch Automation.log, and have a real decision
                                       worker answer it into SQLite
+    civvis-hotseat mods [status|fetch] show or fetch the 7 standard UI mods and BBS
     civvis-hotseat uninstall          remove the control mod from the game (Civ VI closed)
     civvis-hotseat civ6_brain.py ...  (internal) one CIVVIS seat's decision worker
+    civvis-hotseat steam-workshop ... (internal) Steam Workshop download helper
 
 `tools/package_hotseat.py` freezes this file with PyInstaller. From a checkout it
 runs the same way: `python3 tools/civvis_hotseat_app.py doctor`.
@@ -37,8 +39,10 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -66,11 +70,10 @@ APP_COMMAND = "app"
 SEAT = 1
 
 WINDOWS_WARNING = (
-    "WINDOWS: this bundle builds and passes its self-check on Windows, but nothing "
-    "about the game itself has been measured on Windows -- where Civilization VI "
-    "looks for mods, whether it writes Logs\\Automation.log, whether the mod's "
-    "ATTACH DATABASE works, the Hot Seat menus. Treat a game here as an experiment; "
-    "docs/CIV6_HOTSEAT_RELEASE.md lists what to measure.")
+    "WINDOWS: CIVVIS has played the first 11 turns of Civilization VI on one "
+    "Windows 11 laptop (2026-12-16: Steam, DirectX 11). Later turns, DirectX 12 and "
+    "other computers are unmeasured; docs/CIV6_HOTSEAT_RELEASE.md lists what to "
+    "measure.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -79,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     command = argv[0] if argv else ""
     if command == WORKER_COMMAND:
         return run_worker(argv[1:])
+    if command == "steam-workshop":
+        return run_workshop(argv[1:])
+    if command == "mods":
+        return run_mods(argv[1:])
     if opens_the_window(argv, FROZEN):
         return run_window(argv[1:] if command == APP_COMMAND else [])
     if command in ("doctor", "--doctor"):
@@ -117,6 +124,18 @@ def run_worker(argv: list[str]) -> int:
     import civ6_brain  # noqa: PLC0415
     sys.argv = [WORKER_COMMAND, *argv]
     return civ6_brain.main()
+
+
+def run_workshop(argv: list[str]) -> int:
+    """`civ6_control/steam_workshop.py`, for frozen Workshop downloads."""
+    from civ6_control import steam_workshop  # noqa: PLC0415
+    return steam_workshop.main(argv)
+
+
+def run_mods(argv: list[str]) -> int:
+    """`civ6_control/player_mods.py` (`status` / `fetch`)."""
+    from civ6_control import player_mods  # noqa: PLC0415
+    return player_mods.main(argv or ["status"])
 
 
 def uninstall(argv: list[str]) -> int:
@@ -182,17 +201,142 @@ def _file_facts(path: Path) -> dict:
     return facts
 
 
+def _app_bundle_for(executable: Path) -> Path | None:
+    for parent in executable.parents:
+        if parent.suffix == ".app":
+            return parent
+    return None
+
+
+def _dir_writable(path: Path) -> bool:
+    """True when the current user can create/remove a file in `path` (or its
+    nearest existing ancestor), without needing UAC elevation."""
+    probe = path
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    if not probe.is_dir():
+        return False
+    return os.access(probe, os.W_OK | os.X_OK)
+
+
+def first_run_guidance(system: str, *, signed: bool | None) -> str:
+    """Concise macOS & Windows first-run guidance for signed vs unsigned builds."""
+    if system == "darwin":
+        if signed is True:
+            return ("Signed macOS build: opens directly after download without a Gatekeeper "
+                    "malware refusal.")
+        return ("Unsigned macOS build: a browser download stops once with Gatekeeper — click "
+                "Done, then System Settings -> Privacy & Security -> Open Anyway (or use the "
+                "Terminal curl + ditto install command from civvis.ai, which opens immediately).")
+    if system == "win32":
+        if signed is True:
+            return ("Signed Windows build (Authenticode valid): publisher identity verified; "
+                    "SmartScreen reputation still builds with downloads.")
+        return ("Unsigned Windows build: a browser download may show Windows SmartScreen "
+                "(\"Windows protected your PC\") — click More info -> Run anyway (or use the "
+                "PowerShell install command from civvis.ai).")
+    return "Running from a checkout or unsupported desktop packaging platform."
+
+
+def signing_status(
+    executable: Path | None = None,
+    *,
+    frozen: bool | None = None,
+    system: str | None = None,
+    run=subprocess.run,
+    which=shutil.which,
+) -> dict:
+    """Inspect whether this running binary/bundle is publisher-signed or unsigned."""
+    is_frozen = FROZEN if frozen is None else frozen
+    plat = sys.platform if system is None else system
+    exe = Path(sys.executable) if executable is None else Path(executable)
+    if not is_frozen:
+        return {
+            "state": "checkout",
+            "signed": None,
+            "authority": None,
+            "hardened_runtime": None,
+            "guidance": first_run_guidance(plat, signed=False),
+        }
+    if plat == "darwin":
+        target = _app_bundle_for(exe) or exe
+        try:
+            res = run(["codesign", "-dvv", str(target)], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as err:
+            return {"state": "unknown", "signed": None, "authority": None,
+                    "hardened_runtime": None, "error": str(err),
+                    "guidance": first_run_guidance(plat, signed=False)}
+        text = (res.stderr or "") + "\n" + (res.stdout or "")
+        authority = None
+        signature = None
+        hardened = False
+        for raw in text.splitlines():
+            line = raw.strip()
+            if line.startswith("Authority=") and authority is None:
+                authority = line.split("=", 1)[1].strip()
+            elif line.startswith("Signature="):
+                signature = line.split("=", 1)[1].strip()
+            elif line.startswith("CodeDirectory"):
+                match = re.search(r"\bflags=0x([0-9a-fA-F]+)(?:\(([^)]*)\))?", line)
+                if match:
+                    hardened = bool(int(match.group(1), 16) & 0x10000) or (
+                        "runtime" in (match.group(2) or "").lower()
+                    )
+        is_dev_id = bool(authority and authority.startswith("Developer ID Application:"))
+        state = "developer-id" if is_dev_id else ("adhoc" if signature == "adhoc" else "unsigned")
+        return {
+            "state": state,
+            "signed": is_dev_id,
+            "authority": authority,
+            "hardened_runtime": hardened,
+            "guidance": first_run_guidance(plat, signed=is_dev_id),
+        }
+    if plat == "win32":
+        shell = which("pwsh") or which("powershell")
+        if not shell:
+            return {"state": "unknown", "signed": None, "authority": None,
+                    "hardened_runtime": None,
+                    "guidance": first_run_guidance(plat, signed=False)}
+        escaped = str(exe).replace("'", "''")
+        ps = (
+            f"$s = Get-AuthenticodeSignature -FilePath '{escaped}'; "
+            "@{ status = [string]$s.Status; "
+            "subject = if ($s.SignerCertificate) { [string]$s.SignerCertificate.Subject } else { $null } } "
+            "| ConvertTo-Json -Compress"
+        )
+        try:
+            res = run([shell, "-NoProfile", "-NonInteractive", "-Command", ps],
+                      capture_output=True, text=True, timeout=10)
+            data = json.loads((res.stdout or "").strip())
+        except (OSError, subprocess.SubprocessError, ValueError):
+            data = {}
+        status = str(data.get("status") or "Unknown")
+        valid = status == "Valid"
+        state = "authenticode" if valid else ("unsigned" if status == "NotSigned" else status.lower())
+        return {
+            "state": state,
+            "signed": valid,
+            "authority": data.get("subject"),
+            "hardened_runtime": None,
+            "guidance": first_run_guidance(plat, signed=valid),
+        }
+    return {"state": "unsigned", "signed": False, "authority": None,
+            "hardened_runtime": None, "guidance": first_run_guidance(plat, signed=False)}
+
+
 def doctor_report() -> dict:
     import civ6_env as env  # noqa: PLC0415
     import civ6_hotseat  # noqa: PLC0415
     from civ6_control import install as modinstall  # noqa: PLC0415
 
+    plat = "win32" if env.on_windows() else sys.platform
     report: dict = {
         "platform": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": sys.version.split()[0],
         "utf8_mode": bool(sys.flags.utf8_mode),
         "windows": env.on_windows(),
         "bundle": bundle_contents(),
+        "signing": signing_status(system=plat),
         "notes": [],
     }
     try:
@@ -205,6 +349,7 @@ def doctor_report() -> dict:
         report["steam_libraries"] = [str(library) for root in env.windows_steam_roots()
                                      for library in env.steam_libraries(root)]
         report["user_dir_candidates"] = [str(c) for c in env.windows_user_dir_candidates()]
+        report["game_exes_watched"] = list(env.WINDOWS_GAME_EXES)
     user = env.user_dir()
     report["user_dir"] = _file_facts(user)
     report["app_options"] = _file_facts(env.app_options_path())
@@ -216,22 +361,32 @@ def doctor_report() -> dict:
     try:
         target = modinstall.install_dir()
         installed = modinstall.installed_config()
+        dlc_writable = _dir_writable(env.assets_dir() / "DLC") if env.on_windows() else None
         report["mod"] = {"install_dir": str(target), "installed": target.is_dir(),
                          "run_tag": (installed or {}).get("RunTag"),
-                         "hotseat": bool((installed or {}).get("Hotseat"))}
+                         "hotseat": bool((installed or {}).get("Hotseat")),
+                         **({"dlc_writable": dlc_writable} if dlc_writable is not None else {})}
     except SystemExit as missing:
         report["mod"] = {"install_dir": None, "installed": False, "error": str(missing)}
-    pids = env.game_pids()
+    procs = env.game_processes()
+    pids = [pid for pid, _exe in procs]
     report["game_running"] = bool(pids)
     report["game_pids"] = pids
+    report["game_processes"] = [{"pid": pid, "exe": exe} for pid, exe in procs]
     current = civ6_hotseat.read_current()
     from civ6_control import screen_free  # noqa: PLC0415
     report["screen_free"] = {"engaged": screen_free.engaged(),
                              "loaded_for_real": screen_free.loaded_for_real(),
                              "environment": os.environ.get(screen_free.ENV)}
-    report["harness"] = {"runs": str(civ6_hotseat.RUN_ROOT), "current": current,
-                         "running": bool(current and civ6_hotseat.harness_alive(
-                             current.get("pid", -1)))}
+    orders_example = civ6_hotseat.RUN_ROOT / "orders.sqlite"
+    orders_error = civ6_hotseat.orders_db_path_error(orders_example, windows=env.on_windows())
+    report["harness"] = {
+        "runs": str(civ6_hotseat.RUN_ROOT),
+        "orders_db_sql_path": civ6_hotseat.mod_path(orders_example, windows=env.on_windows()),
+        "orders_db_path_ok": orders_error is None,
+        "current": current,
+        "running": bool(current and civ6_hotseat.harness_alive(current.get("pid", -1))),
+    }
     if not report["utf8_mode"] and env.on_windows():
         report["notes"].append("Python is not in UTF-8 mode: the mod's sources are UTF-8 "
                                "and will not read under the Windows code page "
@@ -239,10 +394,16 @@ def doctor_report() -> dict:
     if not env.on_windows() and sys.platform == "darwin" and not shutil.which("swiftc"):
         report["notes"].append("no swiftc on PATH: the automatic, screen-read game setup "
                                "cannot run here; set the game up by hand (--manual-lobby)")
-    if "'" in str(civ6_hotseat.RUN_ROOT):
-        report["notes"].append(f"the runs folder {civ6_hotseat.RUN_ROOT} holds an apostrophe, "
-                               "which the mod strips from the path it attaches: set "
-                               "CIVVIS_HOTSEAT_RUNS to a folder without one")
+    if orders_error:
+        report["notes"].append(orders_error)
+    if env.on_windows() and report["mod"].get("dlc_writable") is False:
+        report["notes"].append(
+            f"install DLC ({report.get('assets_dir')}\\DLC) is not writable without "
+            f"administrator rights; CIVVIS will automatically fall back to user Mods "
+            f"({report['mods_dir']['path']}) for Hot Seat games"
+        )
+    if report["signing"].get("signed") is False:
+        report["notes"].append(report["signing"]["guidance"])
     if env.on_windows():
         report["notes"].append(WINDOWS_WARNING)
     return report
@@ -264,6 +425,14 @@ def print_report(report: dict) -> None:
                      f"UTF-8 mode {'on' if report['utf8_mode'] else 'off'}")
     bundle = report["bundle"]
     line("program", f"{bundle['program']} ({'bundle' if bundle['frozen'] else 'checkout'})")
+    signing = report.get("signing") or {}
+    if signing:
+        sig_desc = str(signing.get("state") or "unknown")
+        if signing.get("authority"):
+            sig_desc += f" ({signing['authority']})"
+        elif signing.get("hardened_runtime"):
+            sig_desc += " (hardened runtime)"
+        line("signing", sig_desc)
     line("game install", report.get("install_dir") or f"NOT FOUND: {report.get('install_error')}")
     for library in report.get("steam_libraries", []):
         line("  steam library", library)
@@ -277,7 +446,15 @@ def print_report(report: dict) -> None:
                            if mod.get("installed") else "not installed") + ")")
     for location in report["mod_locations"]:
         line(f"  {location['name']}", f"{location['path']}: {location['evidence']}")
-    line("game running", f"yes, pid {report['game_pids']}" if report["game_running"] else "no")
+    if report["game_running"]:
+        procs = report.get("game_processes") or []
+        names = ", ".join(sorted({p["exe"] for p in procs if p.get("exe")}))
+        suffix = f" ({names})" if names else ""
+        line("game running", f"yes, pid {report['game_pids']}{suffix}")
+    else:
+        watched = report.get("game_exes_watched") or []
+        suffix = f" (watching {', '.join(watched)})" if watched else ""
+        line("game running", f"no{suffix}")
     harness = report["harness"]
     line("harness", ("running: " + str((harness["current"] or {}).get("tag")))
          if harness["running"] else f"not running (runs in {harness['runs']})")
@@ -364,6 +541,7 @@ def selfcheck(argv: list[str]) -> int:
         "CIVVIS_GAME_LOCK_DIR": str(root / "game.lock"),
         "CIVVIS_OPERATOR_HALT_FILE": str(root / "operator-halt.json"),
         "CIVVIS_HOTSEAT_RUNS": str(root / "runs"),
+        "CIVVIS_PLAYER_MODS_DIR": str(root / "player-mods"),
         # As `--manual-lobby` runs, the mode this bundle is for: screen-free
         # from the first import, here and in every worker started from here.
         "CIVVIS_SCREEN_FREE": "1",
@@ -805,6 +983,11 @@ def _check_window_play(state: dict, root: Path, orders_bin: str | None) -> str:
         target = modinstall.install_dir()
         _need(target.is_relative_to(root) and target.is_dir(), f"no mod at {target}")
         session.stop()
+        # Capture the immediate "stopping" phase before polling: a fast clean
+        # shutdown can exit before the first `reader.read()` returns.
+        stopping_phase = session.view().phase
+        if not seen or seen[-1] != stopping_phase:
+            seen.append(stopping_phase)
         until("stopped", 120)
         if env.game_pids():
             modinstall.uninstall()  # left in place beside a running game, as it should be

@@ -18,14 +18,10 @@ run, and this prints what is true today.
 
 Where the numbers come from. The live seat appends every run it plays to the
 `ledger` branch (`tools/civ6_ladder.py publish-run`), one line per run in
-`results.jsonl`. By default this fetches that branch (`git fetch origin
-ledger`, read from `FETCH_HEAD`); when the fetch fails it reads the file from
-GitHub's raw address, and when that fails too, the clone's
-`refs/remotes/origin/ledger` as it is. `--ref` reads a ref without fetching,
-`--ledger` reads a file. ⚠ The FIRST fetch of the ledger branch into a clone
-is large (every run's gzipped events log is on it) and can take many minutes
-on a slow line; later fetches are small. `--ref refs/remotes/origin/ledger`
-reads what the clone already has, and the raw file alone is about 2 MB.
+`results.jsonl`. By default the filtered ledger remote brings the branch
+without its game logs. Read the results at that tracking ref, then try the
+raw results file on GitHub if the refresh failed. A cached tracking ref is
+the last resort. Use `--ref` to read a specific ref or `--ledger` for a file.
 
 How a game is counted, exactly as the site's Tournaments page counts it
 (`beta/home_rankings.tournament_series`, which `beta/tournaments_page.py`
@@ -63,7 +59,10 @@ from a seat's own run directories). With `--victory-settings` each lane is
 split by the Diplomatic setting too. The same read separates stock Firaxis
 rivals from games with rival mods. Only the counted seat's explicit empty
 `rival_mods` list confirms stock. A missing readback stays unknown, even
-when the game was launched as a stock game.
+when the game was launched as a stock game. Within the stock field the
+report also separates games by all six standard victory switches. A game
+with just Diplomatic off and one with Religious off as well have different
+routes to a win, even for two seats both assigned Science.
 
 Two graded readings per lane come from the run summaries, not the rows:
 the clock margin (`tools/clock_margin.py`, the `clock_margin` every summary
@@ -117,6 +116,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 import _common  # noqa: E402
+import live_screen  # noqa: E402
 
 #: The ledger branch's record, straight from GitHub. The repository is asked
 #: for, not written (`_common.repository_slug`): its owner is an account, and
@@ -171,6 +171,13 @@ RAW_SUMMARY_LIMIT = 24
 RAW_WORKERS = 8
 RAW_TIMEOUT = 30.0
 RAW_DEADLINE = 45.0
+
+#: Seconds one request for the summaries a filtered clone lacks may take, and
+#: the newest games of the window whose opponent is read (`opponents`).
+TOP_UP_TIMEOUT = 60.0
+OPPONENT_LIMIT = 400
+#: This many of the newest games against one AI, and the report says so.
+ONE_OPPONENT_RUN = 20
 
 #: The clock margin's sign, in `tools/clock_margin.py`'s own words.
 MARGIN_SIGN = ("margin = the rival's clock - our turns short: positive, we were ahead; "
@@ -236,17 +243,18 @@ def load(args) -> tuple[list[dict], dict]:
         return parse_rows(blob.decode("utf-8", "replace")), {"source": f"{args.ref} {commit[:8]}", "ref": commit}
     notes = []
     try:
-        fetched = _git(repo, "fetch", "--quiet", "origin", LEDGER_BRANCH, timeout=args.fetch_timeout)
-        commit = resolve(repo, "FETCH_HEAD") if fetched.returncode == 0 else None
+        import civvis_collab
+        fetched = civvis_collab.fetch_ledger_without_logs(repo, timeout=args.fetch_timeout)
+        commit = resolve(repo, TRACKING_REF) if fetched else None
+    except (ImportError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        notes.append(f"filtered ledger fetch failed: {error}")
+    else:
         if commit:
             blob = show(repo, commit, RESULTS)
             if blob is not None:
                 return parse_rows(blob.decode("utf-8", "replace")), {
                     "source": f"origin/{LEDGER_BRANCH} {commit[:8]} (fetched)", "ref": commit}
-        notes.append(f"git fetch origin {LEDGER_BRANCH} failed: "
-                     f"{fetched.stderr.decode(errors='replace').strip()[:200]}")
-    except (OSError, subprocess.SubprocessError) as error:
-        notes.append(f"git fetch origin {LEDGER_BRANCH} failed: {error}")
+        notes.append(f"filtered ledger refresh did not deliver {RESULTS}")
     try:
         with urllib.request.urlopen(RAW_URL, timeout=args.fetch_timeout) as answer:
             text = answer.read().decode("utf-8", "replace")
@@ -401,6 +409,13 @@ def tally(labels: list[str]) -> list[list]:
 class SeatSettings(NamedTuple):
     diplomatic: dict[str, bool]
     opponents: dict[str, str]
+    disabled: dict[str, tuple[str, ...]]
+
+
+def race_record(group: list[dict]) -> dict:
+    losses = [loss_cause(g["row"]) for g in group if g["row"]["outcome"] != "win"]
+    return {**record(group), "rival_science": losses.count("rival Science"),
+            "eliminated": losses.count("eliminated")}
 
 
 def opponent_records(at: list[dict], seats: SeatSettings) -> list[dict]:
@@ -412,11 +427,173 @@ def opponent_records(at: list[dict], seats: SeatSettings) -> list[dict]:
         value = seats.diplomatic.get(key)
         switch = "off" if value is False else "on" if value is True else "unknown"
         groups.setdefault((opponent, switch), []).append(game)
+    return [{"opponents": opponent, "diplomatic": switch, **race_record(group)}
+            for (opponent, switch), group in sorted(groups.items())]
+
+
+def opponent_name(summary: dict | None) -> str | None:
+    """The AI a game was played against, from the seat's own readback: "stock",
+    the rival mod by its registry name, or None when it was not read. The game
+    reports mod ids; one the registry does not know keeps its id."""
+    seat = (summary or {}).get("seat")
+    kind = opponent_kind(seat) if isinstance(seat, dict) else None
+    if kind != "modded":
+        return kind
+    from civ6_control import rival_mods  # noqa: PLC0415 - stdlib-only sibling, read only when a mod was played
+    names = {mod.mod_id.lower(): mod.name for mod in rival_mods.REGISTRY.values()}
+    names[rival_mods.OWN_MOD_ID.lower()] = rival_mods.OWN_NAME
+    names[rival_mods.TRIAL_MOD_ID.lower()] = rival_mods.TRIAL_NAME
+    return " + ".join(sorted(names.get(mod.lower(), mod) for mod in seat["rival_mods"]))
+
+
+#: What a summary says of the live screen (`civ6_play.screen_record`).
+SCREEN_FIELDS = ("screen_gene", "screen_arm", "screen_arms", "screen_idle")
+#: The newest games the live screen section reads.
+SCREEN_GAMES = 20
+
+#: Where `live_builds` looks a game's build up, how far back, and the age at
+#: launch from which a build of `main` counts as old.
+MAIN_REF = "refs/remotes/origin/main"
+MAIN_COMMITS = 4000
+STALE_BUILD_HOURS = 24
+
+
+def live_screen_slot(counted: list[dict], by_key: dict[str, dict]) -> dict:
+    """What the newest games were testing (`docs/LIVE_SCREEN.md`): every rule
+    dealt with its games on and off, the games dealt none, and why a rule in
+    the slot was dealt to none. A screen that went idle on 2026-12-22 cost a
+    day of games because only a supervisor's log said so."""
+    newest = sorted((game for game in counted if game["key"] in by_key),
+                    key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)[:SCREEN_GAMES]
+    rules: dict[str, dict[str, int]] = {}
+    idle: dict[str, str] = {}
+    undealt = 0
+    for game in newest:
+        summary = by_key[game["key"]]
+        arms = summary.get("screen_arms") or (
+            {summary["screen_gene"]: summary.get("screen_arm")} if summary.get("screen_gene") else {})
+        undealt += not arms
+        for rule, arm in arms.items():
+            rules.setdefault(rule, {"on": 0, "off": 0})[arm if arm in ("on", "off") else "off"] += 1
+        for rule, reason in (summary.get("screen_idle") or {}).items():
+            idle.setdefault(rule, reason)  # the newest game's reason leads
+    return {"games": len(newest), "undealt": undealt, "rules": rules, "idle": idle}
+
+
+def main_commits(repo: Path) -> dict[str, dt.datetime]:
+    """The newest commits of `main` as this clone last fetched it, each with
+    the time it landed. Empty where the clone holds no `main`."""
+    try:
+        run = _git(repo, "log", f"--max-count={MAIN_COMMITS}", "--format=%H %ct", MAIN_REF)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if run.returncode != 0:
+        return {}
+    pairs = (line.split() for line in run.stdout.decode().splitlines())
+    return {sha: dt.datetime.fromtimestamp(int(when), dt.timezone.utc) for sha, when in pairs}
+
+
+def live_builds(counted: list[dict], by_key: dict[str, dict], commits: dict[str, dt.datetime]) -> dict | None:
+    """Which builds played the newest games: how many of the games ran one
+    that `main` does not hold, and how many one that was `STALE_BUILD_HOURS`
+    old at launch. From 2026-12-23 04:20Z the only computer playing ran private
+    builds for a day: its games paid twice for purchases a merged fix had
+    already put right (#8805), and nothing said so."""
+    if not commits:
+        return None
+    newest = sorted((game for game in counted if (by_key.get(game["key"]) or {}).get("decider_revisions")),
+                    key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)[:SCREEN_GAMES]
+    private: dict[str, int] = {}
+    stale = 0
+    for game in newest:
+        build = str(by_key[game["key"]]["decider_revisions"][-1])
+        landed = commits.get(build)
+        stamp = re.search(r"\d{8}T\d{6}Z", str(last_segment(game).get("tag") or ""))
+        if landed is None:
+            private[build[:10]] = private.get(build[:10], 0) + 1
+        elif stamp:
+            launched = dt.datetime.strptime(stamp[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+            stale += launched - landed > dt.timedelta(hours=STALE_BUILD_HOURS)
+    return {"games": len(newest), "not_on_main": sum(private.values()), "private": private, "stale": stale}
+
+
+def build_lines(b: dict | None) -> list[str]:
+    """The builds in words, only when the newest games did not play `main`."""
+    out = []
+    if b and b["not_on_main"]:
+        named = ", ".join(f"{build} x{count}" for build, count in b["private"].items())
+        out.append(f"⛔ LIVE GAMES NOT PLAYED BY MAIN: {b['not_on_main']} of the newest {b['games']} games ran a build "
+                   f"this clone's main does not hold ({named}), so they do not test what was merged")
+    if b and b["stale"]:
+        out.append(f"⛔ LIVE GAMES PLAYED BY AN OLD BUILD: {b['stale']} of the newest {b['games']} games ran a build "
+                   f"more than {STALE_BUILD_HOURS} h old when they were launched")
+    return out
+
+
+def screen_lines(s: dict) -> list[str]:
+    """The live screen in words, the idle part first and loud."""
+    out = []
+    if s["undealt"]:
+        out.append(f"⛔ {live_screen.IDLE}: {s['undealt']} of the newest {s['games']} games were dealt no rule, "
+                   "so nothing is learned from them (python3 tools/live_screen.py check)")
+    out += [live_screen.idle_line(rule, reason) for rule, reason in s["idle"].items()]
+    if s["rules"]:
+        out.append(f"live screen, newest {s['games']} games: "
+                   + "; ".join(f"{rule} on {n['on']} off {n['off']}" for rule, n in s["rules"].items())
+                   + " (python3 tools/live_screen.py read)")
+    return out
+
+
+def opponents(counted: list[dict], by_key: dict[str, dict]) -> dict:
+    """The window's record by the AI it was played against, at every level.
+
+    The live host changes the rival AI for days at a time, and the AIs are not
+    equally strong: from 2026-12-20 every game was against `rhai-5`, and the
+    win rate by day fell at every level with no change of ours behind it. A
+    trend is only readable inside one row of this table."""
+    named = {game["key"]: opponent_name(by_key.get(game["key"])) for game in counted}
+    groups: dict[str, list[dict]] = {}
+    for game in counted:
+        groups.setdefault(named[game["key"]] or "not read", []).append(game)
+    newest = sorted(counted, key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)
+    latest = named[newest[0]["key"]] if newest else None
+    run = 0
+    for game in newest:
+        if latest is None or named[game["key"]] != latest:
+            break
+        run += 1
+    levels = sorted({lv for lv in (level(game["row"].get("difficulty")) for game in counted) if lv})
+    ended = lambda group: sorted(str(last_segment(game).get("utc") or "")[:10] for game in group)  # noqa: E731
+    return {
+        "levels": levels, "latest": latest, "latest_run": run,
+        "rows": [{"opponent": name, "first": ended(group)[0], "last": ended(group)[-1], **race_record(group),
+                  "levels": {str(lv): {**record(at), "losses": tally([
+                      loss_cause(g["row"]) for g in at if g["row"]["outcome"] != "win"])}
+                      for lv in levels
+                      for at in ([g for g in group if level(g["row"].get("difficulty")) == lv],)}}
+                 for name, group in sorted(groups.items(), key=lambda item: (item[0] == "not read", -len(item[1])))],
+    }
+
+
+def ratios(rows: list[dict]) -> dict | None:
+    return percentiles([row["score"] / row["rival_best"] for row in rows
+                        if isinstance(row.get("score"), (int, float))
+                        and isinstance(row.get("rival_best"), (int, float)) and row["rival_best"] > 0])
+
+
+def stock_races(at: list[dict], seats: SeatSettings) -> list[dict]:
+    """Each confirmed stock game counts once. An incomplete rules read stays separate."""
+    groups = {}
+    for game in at:
+        key = game["key"]
+        if seats.opponents.get(key) == "stock":
+            groups.setdefault(seats.disabled.get(key), []).append(game)
     rows = []
-    for (opponent, switch), group in sorted(groups.items()):
-        losses = [loss_cause(g["row"]) for g in group if g["row"]["outcome"] != "win"]
-        rows.append({"opponents": opponent, "diplomatic": switch, **record(group),
-                     "rival_science": losses.count("rival Science"), "eliminated": losses.count("eliminated")})
+    for disabled in sorted(groups, key=lambda value: (value is None, value)):
+        group = groups[disabled]
+        rows.append({"disabled": list(disabled) if disabled is not None else None,
+                     **race_record(group), "score_ratio": ratios([g["row"] for g in group]),
+                     "by_lane": by_lane(group)})
     return rows
 
 
@@ -436,11 +613,6 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None
     for name in sorted({victory_name(row) for row in won}):
         turns[f"our {name} wins"] = percentiles([row.get("turns") for row in won if victory_name(row) == name])
     turns["our eliminations"] = percentiles([row.get("turns") for row in lost if row["outcome"] == "defeat"])
-
-    def ratios(rows):
-        return percentiles([row["score"] / row["rival_best"] for row in rows
-                            if isinstance(row.get("score"), (int, float))
-                            and isinstance(row.get("rival_best"), (int, float)) and row["rival_best"] > 0])
 
     families: dict[str, list[dict]] = {}
     for game in at:
@@ -462,6 +634,7 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None
         victory_settings = victory_settings(at, summaries["by_key"] if summaries else {})
     if isinstance(victory_settings, SeatSettings):
         out["by_opponent"] = opponent_records(at, victory_settings)
+        out["stock_races"] = stock_races(at, victory_settings)
         victory_settings = victory_settings.diplomatic
     if victory_settings is not None:
         known = {key: value for key, value in victory_settings.items() if type(value) is bool}
@@ -536,6 +709,52 @@ def by_day(counted: list[dict]) -> list[dict]:
     for game in counted:
         days.setdefault(str(game["row"].get("utc") or "")[:10] or "unknown", []).append(game)
     return [{"day": day, **record(group)} for day, group in sorted(days.items())]
+
+
+#: Hours without a finished game that the report opens with. A game takes 10 to
+#: 60 minutes, and a build between two games up to 25.
+QUIET_HOURS = 3.0
+
+
+def quiet_line(rows: list[dict], now: dt.datetime, why: str | None = None,
+               filed: tuple[dt.datetime, str] | None = None) -> str | None:
+    """That no game has ended for a while, first in the report: 42 hours went
+    by at a locked screen (2026-12-17) with nothing but a day's idle share to
+    show for it. `why` is this computer's own answer, when it plays the games.
+    `filed` is the ledger's newest entry (`newest_filed`): a test game that adds
+    no row to `results.jsonl` still shows a computer at work."""
+    ends = [end for end in (parse_utc(row.get("utc")) for row in rows) if end is not None]
+    hours = (now - max(ends)).total_seconds() / 3600 if ends else 0.0
+    if hours < QUIET_HOURS:
+        return None
+    other = ""
+    if filed and filed[0] > max(ends) and filed[1] not in {row.get("tag") for row in rows}:
+        other = (f"; {filed[1]} was filed {filed[0]:%Y-%m-%dT%H:%MZ} and is not counted here, "
+                 "so a computer may be busy with test games")
+    return (f"⛔ NO LIVE GAME HAS ENDED FOR {hours:.1f} h (the last at {max(ends):%Y-%m-%dT%H:%MZ})"
+            + (f": {why}" if why else "") + other)
+
+
+def newest_filed(repo: Path, ref: str | None) -> tuple[dt.datetime, str] | None:
+    """When the ledger branch at `ref` last took a run, and which: its newest
+    commit is `ledger: <run>`."""
+    if not ref:
+        return None
+    try:
+        shown = _git(repo, "log", "-1", "--format=%ct %s", ref)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.match(r"(\d+) ledger: (.+)", shown.stdout.decode("utf-8", "replace"))
+    return (dt.datetime.fromtimestamp(int(found[1]), dt.timezone.utc), found[2].strip()) if found else None
+
+
+def why_quiet() -> str | None:
+    """Why the computer this runs on starts no game, as far as it can tell."""
+    from civ6_control import gamelock, macos_window  # noqa: PLC0415 - read only on a host that plays
+    held = gamelock.standing_hold() or gamelock.verification_intent_description()
+    if held:
+        return held
+    return "its screen is locked; unlock it" if macos_window.screen_locked() else None
 
 
 def throughput(rows: list[dict], since: str | None, through: dt.datetime | None) -> dict:
@@ -614,6 +833,10 @@ def seat_event(blob: bytes) -> dict | None:
         except zlib.error:
             return None
         *lines, pending = pending.split(b"\n")
+        if inflate.eof and pending:
+            # A complete gzip member can end on the final JSON object.
+            lines.append(pending)
+            pending = b""
         for line in lines:
             if b'"seat"' not in line:
                 continue
@@ -645,8 +868,22 @@ def diplomatic_switch(victories) -> bool | None:
     return value if type(value) is bool else None
 
 
+def read_switches(seat: dict, key: str, opponents: dict | None, disabled: dict | None) -> bool | None:
+    """Keep the complete read and its opponent on the counted segment."""
+    if opponents is not None and (kind := opponent_kind(seat)):
+        opponents.setdefault(key, kind)
+    victories = seat.get("victories")
+    if disabled is not None and isinstance(victories, dict):
+        # CivvisControlAgent.lua reads Game.IsVictoryEnabled for these six.
+        switches = ("conquest", "culture", "diplomatic", "religious", "score", "technology")
+        if all(type(victories.get(name)) is bool for name in switches):
+            disabled[key] = tuple(name for name in switches if not victories[name])
+    return diplomatic_switch(victories)
+
+
 def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
-                        keys: list[str], *, opponents: dict | None = None) -> dict[str, bool]:
+                        keys: list[str], *, opponents: dict | None = None,
+                        disabled: dict | None = None) -> dict[str, bool]:
     """Look up seat readbacks by run tag, locally first, then on the tree.
 
     civ6_play saves the seat event in summary.json. Older summaries may lack
@@ -662,9 +899,7 @@ def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
     def remember(key, seat):
         if not seat:
             return
-        if opponents is not None and (kind := opponent_kind(seat)):
-            opponents.setdefault(key, kind)
-        if (value := diplomatic_switch(seat.get("victories"))) is not None:
+        if (value := read_switches(seat, key, opponents, disabled)) is not None:
             found[key] = value
 
     readers = (("summary.json", from_summary), ("events.jsonl.gz", seat_event))
@@ -695,7 +930,8 @@ def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
     """
     known = {}
     missing = {}
-    opponents = {}
+    opponents = {} if include_opponents else None
+    disabled = {} if include_opponents else None
     tags = {}
     for game in at:
         key = game["key"]
@@ -703,23 +939,21 @@ def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
         tags[tag] = key
         if last_segment(game).get("tag") == tag:
             seat = by_key.get(key, {}).get("seat", {})
-            if include_opponents and (kind := opponent_kind(seat)):
-                opponents[tag] = kind
-            value = diplomatic_switch(seat.get("victories"))
+            value = read_switches(seat, tag, opponents, disabled)
             if value is not None:
                 known[key] = value
                 continue
         missing[tag] = key
-    found = diplomatic_settings(repo, ref, runs_dir, list(missing),
-                                opponents=opponents if include_opponents else None)
+    found = diplomatic_settings(repo, ref, runs_dir, list(missing), opponents=opponents, disabled=disabled)
     for tag, value in found.items():
         known[missing[tag]] = value
     roots = [key for tag, key in missing.items() if key != tag and key not in known]
     known.update(diplomatic_settings(repo, ref, runs_dir, roots))
-    if include_opponents:
+    if opponents is not None and disabled is not None:
         # A saved game's victory rules persist. The active mods can change
         # at a restart, so never borrow a different segment's opponent.
-        return SeatSettings(known, {tags[tag]: kind for tag, kind in opponents.items()})
+        return SeatSettings(known, {tags[tag]: kind for tag, kind in opponents.items()},
+                            {tags[tag]: rules for tag, rules in disabled.items()})
     return known
 
 
@@ -750,6 +984,36 @@ def tree_blobs(repo: Path, ref: str, paths: list[str]):
         batch.stdout.close()
 
 
+def top_up(repo: Path, ref: str | None, paths: list[str], timeout: float = TOP_UP_TIMEOUT) -> int:
+    """Fetch the files of `paths` this clone does not hold, in one request, and
+    say how many it asked for. The managed ledger fetch is filtered
+    (`civvis_collab.fetch_ledger_without_logs`), and once more than 500 small
+    files are missing it brings the results table and no summary. `tree_blobs`
+    then finds none, because nothing here may fetch file by file."""
+    if not ref or not paths:
+        return 0
+    name = "origin-ledger"
+    try:
+        if _git(repo, "config", "--get", f"remote.{name}.url").returncode != 0:
+            return 0
+        listing = _git(repo, "ls-tree", "-r", ref, "--", *paths)
+        wanted = [line.split()[2] for line in listing.stdout.decode().splitlines()]
+        held = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+                              input="\n".join(wanted) + "\n", capture_output=True, text=True, check=False,
+                              env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+        lacking = [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
+        if lacking:
+            subprocess.run(["git", "-C", str(repo), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop",
+                            "fetch", "--quiet", name, "--no-tags", "--no-write-fetch-head",
+                            "--recurse-submodules=no", "--filter=blob:none", "--stdin"],
+                           input="\n".join(lacking) + "\n", text=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        return len(lacking)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+
+
 # ─── The clock margin and the seat's reach, read from each game's summary ────
 
 
@@ -776,7 +1040,8 @@ def _slim(blob: bytes) -> dict | None:
         return None
     if not isinstance(summary, dict):
         return None
-    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
+    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks", "decider_revisions",
+                                                   *SCREEN_FIELDS)}
     seat = summary.get("seat")
     if isinstance(seat, dict):
         result["seat"] = {key: seat[key] for key in ("victories", "rival_mods") if key in seat}
@@ -835,6 +1100,7 @@ def game_summaries(repo: Path, ref: str | None, runs_dir: Path | None, at: list[
         elif not ref and len(raw_wanted) < raw_limit:
             raw_wanted[tag] = game["key"]
     from_tree = 0
+    top_up(repo, ref, list(wanted))
     for path, blob in tree_blobs(repo, ref, list(wanted)) if ref else ():
         summary = _slim(blob)
         if summary is not None:
@@ -1119,10 +1385,13 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
-           source: dict | None = None, read_summaries=None) -> dict:
+           source: dict | None = None, read_summaries=None, read_opponents=None,
+           commits: dict[str, dt.datetime] | None = None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
-    `read_summaries` is `focus`'s: the level's games in, their summaries out."""
+    `read_summaries` is `focus`'s: the level's games in, their summaries out.
+    `read_opponents` answers the same way for the whole window. `commits` is
+    `main_commits`: without it nothing is said about the games' builds."""
     counted_all = games(rows)
     through = max((parse_utc(row.get("utc")) for row in rows if parse_utc(row.get("utc"))), default=None)
     if since == "" and through is not None:
@@ -1146,6 +1415,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
     unfinished = sum(1 for key, runs in never.items() if (not since or launched_day(key, runs) >= since)
                      and (not tags or any(key.startswith(tag) for tag in tags)))
     levels = sorted({lv for lv in (level(game["row"].get("difficulty")) for game in counted) if lv})
+    window_summaries = read_opponents(counted)["by_key"] if read_opponents else {}
     return {
         "source": (source or {}).get("source"),
         "through": through.strftime("%Y-%m-%dT%H:%M:%SZ") if through else None,
@@ -1156,6 +1426,9 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         "levels": [{"level": lv, "name": level_name(lv),
                     **record([game for game in counted if level(game["row"].get("difficulty")) == lv])}
                    for lv in levels],
+        **({"opponents": opponents(counted, window_summaries),
+            "live_screen": live_screen_slot(counted, window_summaries),
+            "live_builds": live_builds(counted, window_summaries, commits or {})} if read_opponents else {}),
         "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
@@ -1171,6 +1444,14 @@ def pct(value) -> str:
 
 def interval_text(rec: dict) -> str:
     return "-" if not rec.get("interval") else f"{pct(rec['interval'][0])}-{pct(rec['interval'][1])}"
+
+
+def stock_columns(row: dict) -> tuple[str, str, str]:
+    disabled = "unknown" if row["disabled"] is None else ", ".join(row["disabled"]) or "none"
+    ratio = row["score_ratio"]
+    median = f"{ratio['p50']:.2f} (n={ratio['n']})" if ratio else "-"
+    lanes = ", ".join(f"{lane['lane']} {lane['wins']}/{lane['games']}" for lane in row["by_lane"])
+    return disabled, median, lanes
 
 
 def turns_text(p: dict | None) -> str:
@@ -1292,6 +1573,50 @@ def summary_lines(f: dict) -> list[str]:
     return out
 
 
+def opponent_cells(row: dict, levels: list[int]) -> list[str]:
+    return [f"{rec['wins']}/{rec['games']}" if rec["games"] else "-"
+            for rec in (row["levels"][str(lv)] for lv in levels)]
+
+
+def level_by_opponent(o: dict | None, lv: int) -> list[dict]:
+    """One level's record against each AI that was played there, most games
+    first, or nothing when the level was played against one AI only.
+
+    The level's own line adds unlike opponents together. In the seven days to
+    2026-12-24 it read 12/52 at Lv 8 with 23 eliminations in 40 losses: every
+    elimination was against `rhai-5` (3/37), and the other AIs had been beaten
+    9 times in 15."""
+    rows = [{"opponent": row["opponent"], **row["levels"][str(lv)]} for row in (o or {"rows": []})["rows"]
+            if row["levels"].get(str(lv), {}).get("games")]
+    return sorted(rows, key=lambda row: -row["games"]) if len(rows) > 1 else []
+
+
+def losses_text(losses: list[list]) -> str:
+    return ", ".join(f"{name} {count}" for name, count in losses) or "no losses"
+
+
+def one_opponent_note(o: dict) -> str | None:
+    if o["latest"] is None or o["latest_run"] < ONE_OPPONENT_RUN or len(o["rows"]) < 2:
+        return None
+    return (f"the newest {o['latest_run']} games are all against {o['latest']}: a change in the win rate by day "
+            f"or level is a change of opponent until one row here shows it too")
+
+
+def opponent_lines(o: dict) -> list[str]:
+    """The record by rival AI, as text."""
+    width = max([len(row["opponent"]) for row in o["rows"]] + [8]) + 2
+    out = ["", "Record by the AI the seat played  (wins/games at each level; the game's own readback)",
+           "  " + "rival AI".ljust(width) + "".join(f"Lv {lv}".rjust(9) for lv in o["levels"])
+           + "      all  eliminated  days ended"]
+    for row in o["rows"]:
+        out.append("  " + row["opponent"].ljust(width)
+                   + "".join(cell.rjust(9) for cell in opponent_cells(row, o["levels"]))
+                   + f"{row['wins']}/{row['games']}".rjust(9) + str(row["eliminated"]).rjust(12)
+                   + f"  {row['first']} to {row['last']}")
+    note = one_opponent_note(o)
+    return out + ([f"  NOTE: {note}"] if note else [])
+
+
 def text(state: dict) -> str:
     f = state["focus"]
     out = [
@@ -1302,6 +1627,8 @@ def text(state: dict) -> str:
         f"counted: {state['counting']['games']} games (a game counts once, by its best run); "
         f"{state['counting']['outside_setup']} outside the setup; "
         f"{state['counting']['launches_never_finished']} launches never finished",
+        *build_lines(state.get("live_builds")),
+        *(screen_lines(state["live_screen"]) if state.get("live_screen") else []),
         "",
         "Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)",
         f"  {'level':<14}{'wins/games':>11}{'rate':>7}{'95%':>11}{'par':>6}  vs par",
@@ -1309,9 +1636,17 @@ def text(state: dict) -> str:
     for rec in state["levels"]:
         out.append(f"  {rec['name']:<14}{rec['wins']:>5}/{rec['games']:<5}{pct(rec['rate']):>7}"
                    f"{interval_text(rec):>11}{pct(rec['par']):>6}  {rec['verdict'] or '-'}")
+    if state.get("opponents"):
+        out += opponent_lines(state["opponents"])
     rec = f["record"]
     out += ["", f"{f['name']}: {rec['wins']}/{rec['games']} = {pct(rec['rate'])} "
                 f"(95% {interval_text(rec)}, par {pct(rec['par'])}, {rec['verdict'] or 'no games'})"]
+    against = level_by_opponent(state.get("opponents"), f["level"])
+    if against:
+        out.append("  by the AI across the table, and how each was lost (the line above adds these together):")
+        for row in against:
+            out.append(f"    {row['opponent']:<22} {row['wins']:>3}/{row['games']:<4} {pct(row['rate']):>5}  "
+                       f"95% {interval_text(row)}  ({losses_text(row['losses'])})")
     if "diplomatic" in f:
         d = f["diplomatic"]
         out.append(f"  Diplomatic victory off: {d['off']['wins']}/{d['off']['games']} = {pct(d['off']['rate'])} "
@@ -1325,6 +1660,14 @@ def text(state: dict) -> str:
             out.append(f"    {row['opponents']:<8} Diplomatic {row['diplomatic']:<7} "
                        f"{row['wins']}/{row['games']} = {pct(row['rate'])} (95% {interval_text(row)})  "
                        f"rival Science {row['rival_science']}  eliminated {row['eliminated']}")
+    if f.get("stock_races"):
+        out.append("  Stock Firaxis games by disabled victories and assigned lane")
+        for row in f["stock_races"]:
+            disabled, median, lanes = stock_columns(row)
+            out.append(f"    off [{disabled}]  {row['wins']}/{row['games']} = {pct(row['rate'])} "
+                       f"(95% {interval_text(row)})  rival Science {row['rival_science']}  "
+                       f"eliminated {row['eliminated']}  median score / best rival {median}")
+            out.append(f"      {lanes}")
     out.append("  by UTC day the game ended:")
     for day in f["by_day"]:
         out.append(f"    {day['day']}  {day['wins']:>3}/{day['games']:<4} {pct(day['rate']):>5}")
@@ -1396,6 +1739,9 @@ def text(state: dict) -> str:
                            f"{len(lf['unknown'])} not in the registry")
             out.append(f"  opt-in and not armed: {g['opt_in_not_armed']} (neither on by default nor in "
                        f"{g.get('armed_from') or 'any force-on list'})")
+            for parent, children in (g.get("cannot_act") or {}).items():
+                out.append(f"  ⚠ armed and can never act, because {parent} is off: {', '.join(children)} "
+                           f"(python3 tools/silent_genes.py)")
             played = g.get("played")
             if played:
                 vs = played.get("vs_force_file")
@@ -1476,6 +1822,23 @@ def markdown(state: dict) -> str:
     for rec in state["levels"]:
         out.append(f"| {rec['name']} | {rec['wins']} / {rec['games']} | {pct(rec['rate'])} | "
                    f"{interval_text(rec)} | {pct(rec['par'])} | {rec['verdict'] or '-'} |")
+    if state.get("opponents"):
+        o = state["opponents"]
+        out += ["", "| rival AI | " + " | ".join(f"Lv {lv}" for lv in o["levels"]) + " | all | eliminated | days ended |",
+                "|---|" + "---:|" * (len(o["levels"]) + 2) + "---|"]
+        for row in o["rows"]:
+            out.append(f"| {row['opponent']} | " + " | ".join(opponent_cells(row, o["levels"]))
+                       + f" | {row['wins']}/{row['games']} | {row['eliminated']} | {row['first']} to {row['last']} |")
+        note = one_opponent_note(o)
+        if note:
+            out += ["", f"**Note:** {note}."]
+    against = level_by_opponent(state.get("opponents"), f["level"])
+    if against:
+        out += ["", f"**{f['name']}** by the AI across the table:", "",
+                "| rival AI | wins / games | rate | 95% | how it was lost |", "|---|---:|---:|---:|---|"]
+        for row in against:
+            out.append(f"| {row['opponent']} | {row['wins']} / {row['games']} | {pct(row['rate'])} | "
+                       f"{interval_text(row)} | {losses_text(row['losses'])} |")
     out += ["", f"**{f['name']}** by UTC day the game ended:", "", "| day | wins / games | rate |", "|---|---:|---:|"]
     for day in f["by_day"]:
         out.append(f"| {day['day']} | {day['wins']} / {day['games']} | {pct(day['rate'])} |")
@@ -1489,6 +1852,15 @@ def markdown(state: dict) -> str:
         for row in f["by_opponent"]:
             out.append(f"| {row['opponents']} | {row['diplomatic']} | {row['wins']} / {row['games']} | "
                        f"{pct(row['rate'])} | {interval_text(row)} | {row['rival_science']} | {row['eliminated']} |")
+    if f.get("stock_races"):
+        out += ["", "**Stock Firaxis games** by disabled victories and assigned lane", "",
+                "| victories off | wins / games | rate | 95% | rival Science | eliminated | "
+                "median score / best rival | wins / games by lane |",
+                "|---|---:|---:|---:|---:|---:|---:|---|"]
+        for row in f["stock_races"]:
+            disabled, median, lanes = stock_columns(row)
+            out.append(f"| {disabled} | {row['wins']} / {row['games']} | {pct(row['rate'])} | "
+                       f"{interval_text(row)} | {row['rival_science']} | {row['eliminated']} | {median} | {lanes} |")
     out += ["", f"**{f['name']}** by the lane the seat was assigned:", "",
             "| lane | wins / games | rate | 95% | eliminated | wins by victory |", "|---|---:|---:|---:|---:|---|"]
     for lane in f["by_lane"]:
@@ -1545,8 +1917,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--level", default=DEFAULT_LEVEL, choices=RUNGS,
                         help="the level the detail sections read (default: deity)")
     parser.add_argument("--victory-settings", action="store_true",
-                        help="split the level by rival mods and the Diplomatic victory setting, read from each game's "
-                             "recorded seat (summary first, then the event log if needed)")
+                        help="split the level by rival mods and Diplomatic victory, and stock games by all six "
+                             "victory switches from each recorded seat (summary first, event log if needed)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
     parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
@@ -1586,6 +1958,10 @@ def main(argv: list[str] | None = None) -> int:
                 played_genome(repo, origin["ref"], runs_dir, rows, online=origin["source"] == RAW_URL),
                 {path.stem: path.read_text(encoding="utf-8")
                  for path in sorted(LANE_FORCE_DIR.glob("*.txt"))})
+            if not args.json and not args.markdown:  # two seconds of reading source, for the printed page
+                import silent_genes  # noqa: PLC0415 - stdlib-only sibling, read lazily
+
+                genes_section["cannot_act"] = silent_genes.silent(silent_genes.armed_tags(REPO))
         except Exception as error:  # noqa: BLE001 - the backlog must not cost the win rates
             genes_section = {"error": f"gene backlog unreadable: {error!r}"}
     tree = origin["ref"] if args.summaries > 0 else None
@@ -1598,14 +1974,26 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as error:  # noqa: BLE001 - the summaries must not cost the win rates
                 return {"by_key": {}, "source": {"games": len(at), "read": 0,
                                                  "error": f"run summaries unreadable: {error!r}"}}
+    read_opponents = None
+    if runs_dir is not None or tree:
+        def read_opponents(at: list[dict]) -> dict:
+            try:
+                return game_summaries(repo, tree, runs_dir, at, OPPONENT_LIMIT)
+            except Exception:  # noqa: BLE001 - the opponents must not cost the win rates
+                return {"by_key": {}}
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
                    victory_settings=settings, genes_section=genes_section, source=origin,
-                   read_summaries=read_summaries)
+                   read_summaries=read_summaries, read_opponents=read_opponents,
+                   commits=main_commits(repo) if read_opponents else None)
     if args.json:
         print(json.dumps(state, indent=1, sort_keys=False))
     elif args.markdown:
         print(markdown(state), end="")
     else:
+        plays = live_screen.SLOT.is_file()  # this computer plays the games: its own slot and its own reasons
+        quiet = quiet_line(rows, dt.datetime.now(dt.timezone.utc), why_quiet() if plays else None,
+                           newest_filed(repo, origin["ref"]))
+        print("".join(f"{line}\n" for line in [quiet, *(live_screen.check()[1] if plays else [])] if line), end="")
         print(text(state), end="")
     return 0
 

@@ -188,6 +188,118 @@ fn install_spy_district(game: &mut Game, city: u32, district: &str) -> Pos {
     position
 }
 
+/// Units.xml:769 has no PrereqCivic on UNIT_SPY. The Agency's
+/// GOV_GRANT_SPY and GOV_ADD_SPY_UNIT (Expansion1_Buildings.xml:187-188)
+/// give it its own slot. In civvis-t12-20261222T081858Z at turn 88 the
+/// host offered a replacement in eight cities before Diplomatic Service.
+#[test]
+fn the_agency_can_replace_a_lost_spy_before_diplomatic_service() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_272);
+    install_spy_district(&mut game, home, "government_plaza");
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(game.spy_capacity(0), 0);
+    assert!(!game.can_produce(0, home, &spy));
+
+    let agency = Item::Building {
+        building: crate::name!("intelligence_agency"),
+    };
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(game.spy_capacity(0), 1);
+    assert_eq!(game.spy_agents(0), 1);
+    assert!(!game.can_produce(0, home, &spy));
+
+    let agent = *game.spies.keys().next().unwrap();
+    game.spies.remove(&agent);
+    assert!(!game.players[0]
+        .civics
+        .contains(&crate::name!("diplomatic_service")));
+    assert!(game.can_produce(0, home, &spy));
+    assert!(game.producible_items(0, home).contains(&spy));
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.spy_agents(0), 1);
+    assert!(!game.can_produce(0, home, &spy));
+}
+
+#[test]
+fn the_agency_grants_one_spy_in_its_city_and_counts_toward_the_next_quote() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_272);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    install_spy_district(&mut game, home, "government_plaza");
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let agency = Item::Building {
+        building: crate::name!("intelligence_agency"),
+    };
+    // Khmer in civvis-t11-20261212T012206Z trained its first Spy, then
+    // finished the Agency on turn 117. The next quote was 187 on turn 121.
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 112.0);
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.item_cost_for(0, &spy), 150.0);
+    let before = game.spy_capacity(0);
+    let new_id = game.next_id;
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(game.spy_capacity(0), before + 1);
+    assert_eq!(game.spy_agents(0), 2);
+    assert_eq!(game.spies[&new_id].city, Some(home));
+    assert_eq!(game.spies[&new_id].ready_turn, game.turn);
+    assert_eq!(game.spies[&new_id].level, 0);
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 187.0);
+    assert!(!game.can_produce(0, home, &spy));
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(
+        game.spy_agents(0),
+        2,
+        "a stale queued Agency gives no second grant"
+    );
+    game.spies.remove(&new_id);
+    let mut loaded: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(loaded.can_produce(0, home, &spy));
+    assert_eq!(
+        loaded.item_cost_for(0, &spy),
+        187.0,
+        "a loss only frees a slot"
+    );
+    assert!(loaded.complete_item(0, home, &spy));
+    assert_eq!(loaded.item_cost_for(0, &spy), 225.0);
+    assert_eq!(loaded.item_cost_for(1, &spy), 112.0);
+}
+
+#[test]
+fn the_spy_curve_keeps_survivors_from_old_saves_and_defers_to_the_host() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_273);
+    game.game_speed = crate::setup::GameSpeed::Standard;
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(game.item_cost_for(0, &spy), 225.0);
+    assert!(game.complete_item(0, home, &spy));
+    game.players[0].counters.remove("trained:spy");
+    assert_eq!(game.item_cost_for(0, &spy), 300.0);
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.item_cost_for(0, &spy), 375.0);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    for quote in [187.0, 225.0, 262.0, 300.0, 337.0, 375.0, 412.0, 450.0] {
+        assert_eq!(game.item_cost_for(0, &spy), quote);
+        assert!(game.complete_item(0, home, &spy));
+    }
+    let entry = HostMenuEntry {
+        cost: Some(337.0),
+        turns: Some(4.0),
+    };
+    game.replace_host_menus(
+        [(home, [(Game::production_block_key(&spy), entry)].into())].into(),
+        Default::default(),
+        Default::default(),
+    );
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 337.0);
+}
+
 #[test]
 fn spy_production_purchase_maintenance_and_promotion_rules_execute() {
     let (mut game, home, _, _) = game_with_spy_cities(774_262);
@@ -384,7 +496,9 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     assert_eq!(game.cities[&target].production, 0.0);
     game.apply_spy_mission_effect(spy_id, &mission("breach_dam", dam), true);
     assert!(game.map.tiles[&dam].pillaged);
-    assert!(game.map.tiles[&floodplain].pillaged);
+    // The flood is the worst one: what it reaches is pillaged or destroyed.
+    let flooded = &game.map.tiles[&floodplain];
+    assert!(flooded.pillaged || flooded.improvement.is_none());
 }
 
 #[test]
@@ -403,7 +517,7 @@ fn listening_posts_and_city_state_scandals_change_diplomatic_information() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let spy_id = game.next_id;
@@ -834,6 +948,30 @@ fn cultural_dominance_uses_both_public_counters_and_the_actual_target() {
     );
 }
 
+/// A Counterspy costs an intruder what Civ VI's `UnitOperations` charges:
+/// `EnemyProbChange` 3 plus `EnemyLevelProbChange` 1 per level, the game
+/// counting levels from 1. So a fresh one takes four levels, not one, and each
+/// level after takes one more. A fresh Spy siphoning against a fresh
+/// Counterspy succeeds 20 times in 216 in the game.
+#[test]
+fn a_counterspy_costs_three_levels_plus_its_own_counted_from_one() {
+    let (mut game, _home, target, district) = game_with_spy_cities(774_272);
+    let plain = spy_with(&mut game, 0, target, "");
+    let mission = SpyMission {
+        kind: "siphon_funds".to_string(),
+        city: target,
+        target: district,
+        started: game.turn,
+        ends: game.turn + 8,
+    };
+    let open = game.spy_effective_level(plain, &mission);
+    let guard = counterspy_with(&mut game, 1, target, district, "");
+    assert_eq!(game.spies[&guard].level, 0, "a fresh Counterspy");
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 4);
+    game.spies.get_mut(&guard).unwrap().level = 2;
+    assert_eq!(game.spy_effective_level(plain, &mission), open - 6);
+}
+
 fn counterspy_with(game: &mut Game, owner: usize, city: u32, target: Pos, promotion: &str) -> u32 {
     let id = spy_with(game, owner, city, promotion);
     game.spies.get_mut(&id).unwrap().mission = Some(SpyMission {
@@ -1115,4 +1253,97 @@ fn a_city_may_keep_the_spy_it_queued_in_the_last_free_slot() {
         !game.can_produce(0, second, &spy),
         "the only free slot is already claimed by the first city's queue"
     );
+}
+
+/// 1,246 live Online trips: 3 turns to a city with no way in but its City
+/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+#[test]
+fn a_spy_travels_by_the_destinations_best_way_in() {
+    let (mut game, home, target, hub) = game_with_spy_cities(774_290);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let turns = |game: &mut Game, promotion: &str, from: u32, to: u32| {
+        let spy = spy_with(game, 0, from, promotion);
+        game.apply(0, &Action::AssignSpy { spy, city: to }).unwrap();
+        let turns = game.spies[&spy].ready_turn - game.turn;
+        game.spies.remove(&spy);
+        turns
+    };
+    assert_eq!(turns(&mut game, "", home, target), 2);
+    game.map.tiles.get_mut(&hub).unwrap().pillaged = true;
+    assert_eq!(turns(&mut game, "", home, target), 3);
+    assert_eq!(turns(&mut game, "disguise", home, target), 1);
+    install_spy_district(&mut game, target, "aerodrome");
+    assert_eq!(turns(&mut game, "", home, target), 1);
+    // The way back to one's own city needs no settling in.
+    assert_eq!(turns(&mut game, "", target, home), 2);
+}
+
+#[test]
+fn siphoned_gold_is_the_citys_income_over_the_missions_turns() {
+    let (mut game, _, target, district) = game_with_spy_cities(774_291);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[1].gold = 10_000.0;
+    let income = game.city_yields(target).gold.floor();
+    assert!(income > 0.0);
+    let spy = spy_with(&mut game, 0, target, "");
+    for turns in [4, 3] {
+        let before = game.players[0].gold;
+        let mission = SpyMission {
+            kind: "siphon_funds".to_string(),
+            city: target,
+            target: district,
+            started: game.turn,
+            ends: game.turn + turns,
+        };
+        game.apply_spy_mission_effect(spy, &mission, true);
+        assert_eq!(game.players[0].gold - before, income * f64::from(turns));
+    }
+}
+
+/// Every way a mission can end, with what it leaves behind.
+#[test]
+fn only_a_spy_lost_in_peacetime_brings_grievances() {
+    for war in [false, true] {
+        let (mut game, home, target, district) = game_with_spy_cities(774_292);
+        if war {
+            game.at_war.insert((0, 1));
+        }
+        let (mut kept, mut home_again, mut captured, mut killed) = (0, 0, 0, 0);
+        for _ in 0..400 {
+            let spy = spy_with(&mut game, 0, target, "");
+            game.players[1].grievances.clear();
+            game.spies.get_mut(&spy).unwrap().mission = Some(SpyMission {
+                kind: "sabotage_production".to_string(),
+                city: target,
+                target: district,
+                started: game.turn,
+                ends: game.turn,
+            });
+            game.resolve_spy_mission(spy);
+            let lost = match game.spies.get(&spy) {
+                None => {
+                    killed += 1;
+                    true
+                }
+                Some(agent) if agent.captured_by == Some(1) => {
+                    captured += 1;
+                    true
+                }
+                Some(agent) if agent.city == Some(home) => {
+                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    home_again += 1;
+                    false
+                }
+                Some(agent) => {
+                    assert_eq!(agent.city, Some(target));
+                    kept += 1;
+                    false
+                }
+            };
+            let held = game.players[1].grievances.get(&0).copied().unwrap_or(0.0);
+            assert_eq!(held, if lost && !war { 25.0 } else { 0.0 });
+            game.spies.remove(&spy);
+        }
+        assert!(kept > 0 && home_again > 0 && captured > 0 && killed > 0);
+    }
 }

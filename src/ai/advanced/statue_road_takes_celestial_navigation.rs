@@ -8,7 +8,7 @@
 //! of the twenty Diplomatic Victory points, no rival built it in any of the
 //! 17 games, and the seat held it in four of the six wins. The road to it is
 //! a chain: the Statue stands on a coast beside a Harbor, so
-//! `diplo-seat-statue-harbor` claims that Harbor first (from turn 120 for a
+//! `diplo-seat-statue-harbor-2` claims that Harbor first (from turn 120 for a
 //! Science, Culture or Religion seat), and `racer-seat-statue-civic-first`
 //! takes Civil Engineering only once a Harbor with the Statue's room stands
 //! or is queued. The Harbor needs Celestial Navigation, a 120-cost Classical
@@ -29,7 +29,7 @@
 //! on whose empire touches the coast, from [`STATUE_ROAD_FROM_STANDARD`]
 //! standard turns (turn 60 Online), while the Statue is still open and
 //! Celestial Navigation is not known, and only for a seat that will reach for
-//! the Statue (`diplo-seat-statue-harbor` on, and a Diplomacy seat, a Science
+//! the Statue (`diplo-seat-statue-harbor-2` on, and a Diplomacy seat, a Science
 //! seat under `science-seat-builds-the-statue` or a Culture or Religion seat
 //! under `culture-and-religion-build-the-statue`): Celestial Navigation and
 //! each technology on the way to it (Sailing, Astrology) are worth

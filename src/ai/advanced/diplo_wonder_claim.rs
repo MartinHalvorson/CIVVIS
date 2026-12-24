@@ -107,7 +107,8 @@
 //!
 //! **`religion-seat-claims-the-mahabodhi`** (2026-12-07): a seat aiming at a
 //! Religious victory claims the Mahabodhi Temple, and only it unless
-//! `culture-and-religion-build-the-statue` also gives it the Statue. The
+//! `culture-and-religion-build-the-statue` or `diplo-seat-statue-harbor-2`
+//! also gives it the Statue. The
 //! wonder's two Apostles are the lane's own currency, with the Diplomatic
 //! victory on or off; its two points come on top.
 //!
@@ -123,6 +124,21 @@
 //! Read it back per game from the run summary's
 //! `diplo_wonder_marks.mahabodhi_temple` (`offered`, `started`, `built`).
 //!
+//! **The Mahabodhi Temple needs a religion** (2026-12-23). Only a founder may
+//! build it, so in a lobby of four or more majors with Diplomatic Victory open
+//! a Diplomatic seat under this gene also enters the Prophet race
+//! ([`AdvancedAi::prophet_race_enabled_for`]). Until then it did so only under
+//! `enter-the-prophet-race-2`, which is off by default because it earns nothing
+//! in the other lobbies.
+//!
+//! **A Science, Culture or Religious seat on fifteen points or more** also
+//! claims the one- and two-point wonders, when one takes at most
+//! [`LESSER_WONDER_MAX_TURNS`] ([`AdvancedAi::lesser_wonder_counts`]). Five
+//! of 75 lost Emperor, Immortal and Deity games with the Diplomatic victory
+//! on (2026-12-05..24) ended on exactly nineteen points; in one of them,
+//! civvis-20261224T030320Z, the Potala Palace was open for thirty turns. It
+//! never delays the Statue, and a running competition keeps its city.
+//!
 //! Off, or for a seat not assigned Diplomacy, nothing changes.
 
 use super::*;
@@ -130,6 +146,10 @@ use super::*;
 /// `religion-seat-claims-the-mahabodhi`: the one wonder a Religious seat's
 /// claim takes for its own lane.
 pub(super) const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
+
+/// The Statue of Liberty, which a calibrated rival chair leaves to others
+/// ([`AdvancedAi::rival_leaves_the_statue`]).
+pub(super) const STATUE_OF_LIBERTY: &str = "statue_of_liberty";
 
 /// The slowest a claimed Diplomatic-point wonder may be, in turns at the
 /// claiming city's Production. The Statue of Liberty (1,240) at Modern-era
@@ -142,6 +162,17 @@ pub(super) const DIPLO_WONDER_MIN_CITIES: usize = 3;
 /// The fewest points a wonder pays before a Science seat claims it
 /// (`science-seat-builds-the-statue`): the Statue of Liberty's four.
 pub(super) const SCIENCE_SEAT_WONDER_POINTS: f64 = 4.0;
+
+/// The points from which a Science, Culture or Religious seat's claim takes a
+/// wonder worth less than the Statue ([`AdvancedAi::lesser_wonder_counts`]).
+/// Rivals vote points away from a seat that enters a session on 15 or more
+/// (21 of 21 such sessions, 1 of 76 from 13 or fewer: live Immortal and Deity,
+/// 2026-12-12..22), so from here a wonder's point costs no session.
+pub(super) const LESSER_WONDER_FROM_POINTS: i64 = 15;
+
+/// The slowest such a wonder may be. The rival Science victories that end
+/// these games come at a median t164 on Online.
+pub(super) const LESSER_WONDER_MAX_TURNS: f64 = 15.0;
 
 /// `diplo-seat-statue-is-the-finisher`: the fewest points a wonder pays to be
 /// held as the finishing move: the Statue of Liberty's four.
@@ -214,6 +245,13 @@ pub(super) fn diplomatic_points(g: &Game, item: &Item) -> f64 {
 impl AdvancedAi {
     /// Whether the gene acts for this seat this turn.
     pub(super) fn diplo_wonder_claim_on(&self, g: &Game) -> bool {
+        // Willi Mapu, 071536Z t150, gave its Research Lab's turn to a
+        // fifteen-turn Statue for four points in a game with Diplomatic
+        // victory disabled. The Temple's Apostles still help a Religious
+        // seat in that lobby. Keep its separate claim and only that claim.
+        if !g.victory_conditions.diplomatic {
+            return self.diplo_seat_wonder_claim && self.religion_claims_the_mahabodhi(g);
+        }
         // `diplo-seat-statue-harbor-2`: the Statue claim for every racing
         // lane in a game with Diplomatic Victory on, from its turn. False
         // with it off.
@@ -246,13 +284,22 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
     }
 
+    /// Whether a Religious seat that claims the Mahabodhi Temple claims the
+    /// Statue of Liberty beside it: under
+    /// `culture-and-religion-build-the-statue`, and from its turn under
+    /// `diplo-seat-statue-harbor-2`, which has already spent the seat's Harbor
+    /// and its civic slot on the Statue's road.
+    fn religion_seat_builds_the_statue(&self, g: &Game) -> bool {
+        self.culture_and_religion_build_the_statue || self.every_lane_reaches_for_the_statue(g)
+    }
+
     /// Whether this seat's claim takes `wonder`, worth `points`. Exactly
     /// [`AdvancedAi::diplo_wonder_worth_it`] while
     /// `religion-seat-claims-the-mahabodhi` is off.
     fn diplo_wonder_wanted(&self, g: &Game, wonder: &Name, points: f64) -> bool {
         if self.religion_claims_the_mahabodhi(g) {
             return *wonder == MAHABODHI_TEMPLE
-                || (self.culture_and_religion_build_the_statue
+                || (self.religion_seat_builds_the_statue(g)
                     && self.diplo_wonder_worth_it(g, points));
         }
         self.diplo_wonder_worth_it(g, points)
@@ -262,9 +309,78 @@ impl AdvancedAi {
     /// Culture or Religious seat takes only the Statue of Liberty: a lesser
     /// wonder's points do not pay for the Production it takes from the lane.
     fn diplo_wonder_worth_it(&self, g: &Game, points: f64) -> bool {
-        points > 0.0
+        g.victory_conditions.diplomatic
+            && points > 0.0
             && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
                 || points >= SCIENCE_SEAT_WONDER_POINTS)
+    }
+
+    /// Whether a seat on another lane takes a wonder worth less than the
+    /// Statue of Liberty because it is close to twenty points. Live Deity
+    /// civvis-20261224T030320Z (Religious) lost at t155 on 19 points: a rival
+    /// had the Statue, and from t126 its capital could have built the Potala
+    /// Palace in 7 to 9 turns.
+    pub(super) fn lesser_wonder_counts(&self, g: &Game, pid: usize, points: f64) -> bool {
+        g.victory_conditions.diplomatic
+            && points > 0.0
+            && points < SCIENCE_SEAT_WONDER_POINTS
+            && matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+            )
+            && g.players[pid].dvp >= LESSER_WONDER_FROM_POINTS
+    }
+
+    /// Producible Diplomatic-point wonders for `cid` matching `want_wonder`,
+    /// mirroring `Game::producible_items`'s wonder loop without enumerating
+    /// every unit, building, non-diplomatic wonder, project, and district.
+    fn diplo_wonder_items(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        mut want_wonder: impl FnMut(&Name, f64) -> bool,
+    ) -> Vec<(Item, f64)> {
+        let refused = g.blocked_wonders.get(&cid);
+        let host_sites = g.host_wonder_sites.get(&cid);
+        let mut out = Vec::new();
+        for (name, spec) in &g.rules.wonders {
+            let points = spec
+                .effects
+                .get("diplomatic_victory_points")
+                .copied()
+                .unwrap_or(0.0);
+            if points <= 0.0
+                || !want_wonder(name, points)
+                || g.host_unavailable_wonders.contains(name)
+            {
+                continue;
+            }
+            let has_host_sites = host_sites
+                .and_then(|by_wonder| by_wonder.get(name))
+                .is_some_and(|sites| !sites.is_empty());
+            let unlocked = spec
+                .tech
+                .as_ref()
+                .is_none_or(|tech| g.players[pid].techs.contains(tech))
+                && spec
+                    .civic
+                    .as_ref()
+                    .is_none_or(|civic| g.players[pid].civics.contains(civic));
+            if !has_host_sites
+                && (refused.is_some_and(|blocked| blocked.contains(name)) || !unlocked)
+            {
+                continue;
+            }
+            let mut sites = g.wonder_sites(cid, name.as_str());
+            sites.sort();
+            for pos in sites.into_iter().take(2) {
+                let item = Item::Wonder { wonder: *name, pos };
+                if g.can_produce(pid, cid, &item) {
+                    out.push((item, points));
+                }
+            }
+        }
+        out
     }
 
     /// The Diplomatic-point wonder `cid` would claim: its points and build
@@ -277,8 +393,6 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64, f64)> {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
         if !self.diplo_wonder_claim_on(g) {
             return None;
         }
@@ -286,11 +400,26 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || g.player_city_ids(pid).len() < DIPLO_WONDER_MIN_CITIES
         {
             return None;
         }
+        // `statue-starts-the-day-it-can`: the four points alone are claimed
+        // in a smaller empire too.
+        let small = g.player_city_ids(pid).len() < DIPLO_WONDER_MIN_CITIES;
+        if small && !self.statue_starts_the_day_it_can {
+            return None;
+        }
         let refused = g.blocked_wonders.get(&cid);
+        let candidates = Self::diplo_wonder_items(g, pid, cid, |wonder, points| {
+            !refused.is_some_and(|blocked| blocked.contains(wonder))
+                && (self.diplo_wonder_wanted(g, wonder, points)
+                    || self.lesser_wonder_counts(g, pid, points))
+        });
+        if candidates.is_empty() {
+            return None;
+        }
+        // One memo for the remaining yield and finisher checks; see `Game::query_memo`.
+        let _memo = g.query_memo();
         // `diplo-seat-statue-is-the-finisher`: a finisher held at its last
         // turn is not offered, here or in another city of ours, and one not
         // yet that close is claimed past the 30-turn bar. Nothing is held and
@@ -308,22 +437,12 @@ impl AdvancedAi {
             .turn_limit()
             .map_or(f64::INFINITY, |limit| limit.saturating_sub(g.turn) as f64);
         let production = g.city_yields(cid).production.max(0.5);
-        g.producible_items(pid, cid)
+        candidates
             .into_iter()
-            .filter_map(|item| {
-                let Item::Wonder { wonder, .. } = &item else {
-                    return None;
-                };
-                if refused.is_some_and(|blocked| blocked.contains(wonder))
-                    || g.host_unavailable_wonders.contains(wonder)
+            .filter_map(|(item, points)| {
+                if held.iter().any(|kept| same_wonder(kept, &item))
+                    || (small && points < DIPLO_FINISHER_POINTS)
                 {
-                    return None;
-                }
-                if held.iter().any(|kept| same_wonder(kept, &item)) {
-                    return None;
-                }
-                let points = diplomatic_points(g, &item);
-                if !self.diplo_wonder_wanted(g, wonder, points) {
                     return None;
                 }
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
@@ -331,8 +450,18 @@ impl AdvancedAi {
                         - g.item_invested_production(cid, &item);
                     remaining.max(0.0) / production
                 });
-                let early = finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock;
-                (early || turns <= DIPLO_WONDER_MAX_TURNS).then_some((item, points, turns))
+                // `statue-claim-counts-to-twenty`: the same start past the
+                // bar for every seat the claim serves, when the wonder's
+                // points make twenty as it lands. False with the gene off.
+                let early = (finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock)
+                    || self.statue_counts_to_twenty(g, pid, points, turns, clock)
+                    || self.statue_starts_today(g, points, turns, clock);
+                let bar = if self.lesser_wonder_counts(g, pid, points) {
+                    LESSER_WONDER_MAX_TURNS
+                } else {
+                    DIPLO_WONDER_MAX_TURNS
+                };
+                (early || turns <= bar).then_some((item, points, turns))
             })
             .max_by(|a, b| {
                 a.1.total_cmp(&b.1)
@@ -355,9 +484,10 @@ impl AdvancedAi {
             return false;
         }
         // `religion-seat-claims-the-mahabodhi`: a Religious seat the gene
-        // alone arms keeps only the Mahabodhi Temple.
+        // alone arms keeps only the Mahabodhi Temple. See
+        // `religion_seat_builds_the_statue`.
         if self.religion_claims_the_mahabodhi(g)
-            && !self.culture_and_religion_build_the_statue
+            && !(g.victory_conditions.diplomatic && self.religion_seat_builds_the_statue(g))
             && !matches!(item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             return false;
@@ -381,6 +511,7 @@ impl AdvancedAi {
     /// `science-seat-races-the-congress`.
     fn diplo_finisher_on(&self, g: &Game) -> bool {
         self.diplo_seat_statue_is_the_finisher
+            && g.victory_conditions.diplomatic
             && self.diplo_wonder_claim_on(g)
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Diplomacy) => true,
@@ -401,21 +532,19 @@ impl AdvancedAi {
         if !self.diplo_finisher_on(g) {
             return None;
         }
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
         let city = g.cities.get(&cid)?;
         if city.owner != pid {
             return None;
         }
+        let candidates =
+            Self::diplo_wonder_items(g, pid, cid, |_, points| points >= DIPLO_FINISHER_POINTS);
+        if candidates.is_empty() {
+            return None;
+        }
+        // One memo for the yield and cost lookups; see `Game::query_memo`.
+        let _memo = g.query_memo();
         let production = g.city_yields(cid).production.max(0.5);
-        g.producible_items(pid, cid).into_iter().find_map(|item| {
-            if !matches!(item, Item::Wonder { .. }) {
-                return None;
-            }
-            let points = diplomatic_points(g, &item);
-            if points < DIPLO_FINISHER_POINTS {
-                return None;
-            }
+        candidates.into_iter().find_map(|(item, points)| {
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
                 let remaining =
                     g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
@@ -425,17 +554,39 @@ impl AdvancedAi {
         })
     }
 
+    /// Diplomatic Victory Points banked in a finisher wonder that a city of
+    /// ours could land within [`DIPLO_FINISHER_HOLD_TURNS`]. `0` when the
+    /// finisher rule is off or no city holds one at the finish line.
+    pub(super) fn diplo_finisher_banked_points(&self, g: &Game, pid: usize) -> i64 {
+        if !self.diplo_finisher_on(g) {
+            return 0;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| self.diplo_finisher_in_reach(g, pid, cid))
+            .map(|(_, points)| points as i64)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The fewest turns any city of ours needs for the wonder `item` names,
     /// whatever its queue holds this turn.
     fn diplo_finisher_soonest(&self, g: &Game, pid: usize, item: &Item) -> Option<f64> {
+        let Item::Wonder { wonder: target, .. } = item else {
+            return None;
+        };
+        let _memo = g.query_memo();
         g.player_city_ids(pid)
             .into_iter()
             .flat_map(|cid| {
+                let offers = Self::diplo_wonder_items(g, pid, cid, |name, _| name == target);
+                if offers.is_empty() {
+                    return Vec::new();
+                }
                 let production = g.city_yields(cid).production.max(0.5);
-                g.producible_items(pid, cid)
+                offers
                     .into_iter()
-                    .filter(|offer| same_wonder(offer, item))
-                    .map(move |offer| {
+                    .map(move |(offer, _)| {
                         g.host_production_turns(cid, &offer).unwrap_or_else(|| {
                             let remaining = g.item_cost_for_city(pid, cid, &offer)
                                 - g.item_invested_production(cid, &offer);
@@ -469,12 +620,7 @@ impl AdvancedAi {
             return Some("the turn limit is here");
         }
         let arriving = g.players.iter().any(|rival| {
-            if rival.id == pid
-                || !rival.alive
-                || rival.is_minor
-                || rival.is_barbarian
-                || g.same_team(pid, rival.id)
-            {
+            if rival.id == pid || !rival.alive || !rival.is_major() || g.same_team(pid, rival.id) {
                 return false;
             }
             let speed = g.exoplanet_speed(rival.id);
@@ -588,14 +734,7 @@ impl AdvancedAi {
             let name = g.cities[&cid].name.clone();
             let release = self.diplo_finisher_release(g, pid, points).or_else(|| {
                 let threatened = *endangered.get_or_insert_with(|| {
-                    let at_major_war = g.players.iter().any(|rival| {
-                        rival.id != pid
-                            && rival.alive
-                            && !rival.is_minor
-                            && !rival.is_barbarian
-                            && !rival.is_free_city
-                            && g.is_at_war(pid, rival.id)
-                    });
+                    let at_major_war = g.at_war_with_a_major(pid);
                     // This runs after the military response. Re-read the
                     // threat after our moves, not from the old war plan.
                     at_major_war.then(|| self.threatened_city(g, pid)).flatten()
@@ -642,6 +781,45 @@ impl AdvancedAi {
         }
     }
 
+    /// A calibrated rival chair's last production writer
+    /// (`gene_screen --rivals firaxis-faithful`, set by
+    /// [`AdvancedAi::set_rival_leaves_the_statue`]): a city whose queue head
+    /// is the Statue of Liberty builds what its governor would start
+    /// instead, or the cheapest building, project or unit. The faithful
+    /// chairs play our own genome, whose Statue claims race the live seat
+    /// for it; the live Deity field does not. On the calibrated Deity proxy
+    /// a rival held the Statue at the end of 9 of 10 games (2026-12-15),
+    /// where in the live Deity Small games that offered it to our seat a
+    /// rival completed it once in 41 (`diplo_wonder_marks.statue_of_liberty`
+    /// `withdrawn`, t179) and our seat built it in 7 of 18 with every victory
+    /// on. Exact no-op for every other seat.
+    pub(super) fn rival_leaves_the_statue(&mut self, g: &mut Game, pid: usize) {
+        // `Game::rivals_may_build_the_statue`: from then on the chairs race for it.
+        if !self.rival_leaves_statue || g.rivals_may_build_the_statue(pid) {
+            return;
+        }
+        let statue = |item: &Item| matches!(item, Item::Wonder { wonder, .. } if wonder.as_str() == STATUE_OF_LIBERTY);
+        for cid in g.player_city_ids(pid) {
+            if !g.cities[&cid].queue.first().is_some_and(statue) {
+                continue;
+            }
+            let Some(next) = self
+                .preview_live_production(g, pid, cid)
+                .filter(|item| !statue(item))
+                .or_else(|| Self::diplo_finisher_stand_in(g, pid, cid))
+            else {
+                continue;
+            };
+            let _ = g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: next,
+                },
+            );
+        }
+    }
+
     /// See the module: one Diplomatic-point wonder in production, in the
     /// strongest city that can finish one. Exact no-op with the gene off or
     /// for another target.
@@ -650,30 +828,27 @@ impl AdvancedAi {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        if city_ids.iter().any(|cid| {
-            g.cities[cid]
-                .queue
-                .first()
-                .is_some_and(|head| diplomatic_points(g, head) > 0.0)
-        }) {
+        let under_way = city_ids
+            .iter()
+            .filter_map(|cid| g.cities[cid].queue.first())
+            .map(|head| diplomatic_points(g, head))
+            .fold(0.0, f64::max);
+        // One at a time, but a lesser wonder never keeps the Statue waiting.
+        if under_way > 0.0 && !self.lesser_wonder_counts(g, pid, under_way) {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            let Some((item, points, turns)) = self.diplo_wonder_item(g, pid, cid, plan) else {
+            let Some((item, points, turns)) = self
+                .diplo_wonder_item(g, pid, cid, plan)
+                .filter(|(_, points, _)| *points > under_way)
+            else {
                 continue;
             };
             if let Some(head) = g.cities[&cid].queue.first() {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
-                    || self.capital_monument_holds(g, pid, cid, plan, head)
                     || self.deterrence_unit_holds(g, pid, head)
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)
@@ -717,6 +892,16 @@ impl AdvancedAi {
             && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
         {
             ("its two Apostles", "religion-seat-claims-the-mahabodhi")
+        } else if turns > DIPLO_WONDER_MAX_TURNS && !self.diplo_finisher_on(g) {
+            // `statue-claim-counts-to-twenty`: only it starts a wonder past
+            // the bar for a seat the finisher does not serve, or
+            // `statue-starts-the-day-it-can` whatever the points.
+            let gene = if self.statue_starts_the_day_it_can {
+                "statue-starts-the-day-it-can"
+            } else {
+                "statue-claim-counts-to-twenty"
+            };
+            ("the Diplomatic victory", gene)
         } else {
             ("the Diplomatic victory", "diplo-seat-wonder-claim")
         };
