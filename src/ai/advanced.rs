@@ -7900,6 +7900,11 @@ pub struct AdvancedAi {
     /// that outguns us. See `advanced/racer_chart_buys_the_passage.rs`. Off
     /// by default.
     racer_chart_buys_the_passage: bool,
+    /// `religion-seat-buys-the-passage`: a Religion seat that has founded
+    /// buys Open Borders from a met rival whose cities it knows too few of,
+    /// and the passage gate's military hold is waived for it. See
+    /// `advanced/religion_seat_buys_the_passage.rs`. Off by default.
+    religion_seat_buys_the_passage: bool,
     /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
     /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
     /// Off by default.
@@ -9560,6 +9565,9 @@ mod embassy_capital;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
+/// `religion-seat-buys-the-passage`: see
+/// `advanced/religion_seat_buys_the_passage.rs`.
+mod religion_seat_buys_the_passage;
 /// `religion-seat-builds-the-worship-house`: see
 /// `advanced/religion_seat_builds_the_worship_house.rs`.
 mod religion_seat_builds_the_worship_house;

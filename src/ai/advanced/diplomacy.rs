@@ -263,6 +263,7 @@ impl AdvancedAi {
             trade_turn && self.journal().wants(crate::reasoning::Level::Decision);
         if !can_keep_borders_open
             && !self.foreign_site_buys_the_open_border
+            && !self.religion_seat_buys_the_passage
             && !can_regular_trade
             && !wants_passage_journal
         {
@@ -310,6 +311,20 @@ impl AdvancedAi {
             &culture_threats,
             &science_threats,
         ) {
+            return;
+        }
+        // `religion-seat-buys-the-passage`: a Religion seat's Scouts and
+        // ships into the rivals it cannot see. Never on the trade slot. Exact
+        // no-op while the gene is off. See
+        // `advanced/religion_seat_buys_the_passage.rs`.
+        if self.religion_seat_buys_the_passage(
+            g,
+            pid,
+            excluded_partner,
+            &culture_threats,
+            &science_threats,
+        ) > 0
+        {
             return;
         }
         if objective == GrandStrategy::Culture && trade_turn {
