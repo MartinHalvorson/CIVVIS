@@ -2570,3 +2570,128 @@ fn war_policy_via_board_restores_peace_routed_and_bounded_tribute_when_losing_ci
         .expect("simulated white peace deal proposed");
     assert_eq!(white.give_gold, 0.0);
 }
+
+#[test]
+fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holding_conquest_and_legacy(
+) {
+    let mut g = Game::new_full(2, 24, 16, 7_853, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let home0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let home1 = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.units.clear();
+    for _ in 0..5 {
+        g.spawn_test_unit("swordsman", 0, home0);
+    }
+    g.spawn_test_unit("warrior", 1, home1);
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.world_era = 1; // Classical: calibrated price = 50 Gold
+    g.turn = 50;
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(g.player_city_ids(1)[0]),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let expires = g.turn + 5;
+    let peace_deal = |give_gold| DiplomaticDeal {
+        id: 1,
+        from: 1,
+        to: 0,
+        give_gold,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship: false,
+        peace: true,
+        alliance: None,
+        defensive_pact: false,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires,
+    };
+
+    let rival = AdvancedAi::new();
+    assert_eq!(AdvancedAi::denied_peace_tribute_price(&g), 25.0);
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(0.0), &plan) < 0.0,
+        "white peace from a denied partner is still rejected"
+    );
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(15.0), &plan) < 0.0,
+        "under-priced tribute below the Classical 25 Gold threshold is rejected"
+    );
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(30.0), &plan) >= 0.0,
+        "realistic Classical 30 Gold tribute is accepted when grievances are zero"
+    );
+
+    // Later eras scale up to the 60 Gold live median cap.
+    g.world_era = 5;
+    assert_eq!(AdvancedAi::denied_peace_tribute_price(&g), 60.0);
+    assert!(rival.incoming_deal_value(&g, 0, &peace_deal(45.0), &plan) < 0.0);
+    assert!(rival.incoming_deal_value(&g, 0, &peace_deal(60.0), &plan) >= 0.0);
+    g.world_era = 1;
+
+    // High grievances (e.g. if the offerer was the aggressor) still reject 60 Gold.
+    g.players[0].grievances.insert(1, 100.0);
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(60.0), &plan) < 0.0,
+        "grievances still raise the required tribute"
+    );
+    g.players[0].grievances.clear();
+
+    // Small early-game treasuries (60 Gold -> 15 Gold at 25%) emit tribute on
+    // modern controllers while frozen legacy() retains its 25 Gold floor.
+    let mut routed_ai = AdvancedAi::new();
+    routed_ai.peace_routed.insert(1);
+    g.players[0].gold = 60.0;
+    g.turn = 51;
+    assert_eq!(routed_ai.peace_tribute_offer(&g, 0, 1), 15.0);
+    let mut legacy_routed = AdvancedAi::legacy();
+    legacy_routed.peace_routed.insert(1);
+    assert_eq!(legacy_routed.peace_tribute_offer(&g, 0, 1), 0.0);
+    g.turn = 50;
+
+    // Active Domination seats, imminent Take sieges, urgent victory-denial wars,
+    // and frozen legacy() controllers all retain the -260 refusal wall.
+    let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(
+        dom.incoming_deal_value(&g, 0, &peace_deal(100.0), &plan) < 0.0,
+        "Domination seat refuses 100 Gold tribute from its target"
+    );
+    let legacy = AdvancedAi::legacy();
+    assert!(
+        legacy.incoming_deal_value(&g, 0, &peace_deal(100.0), &plan) < 0.0,
+        "frozen legacy() keeps the historical -260 valuation"
+    );
+    let mut taking = AdvancedAi::new();
+    let target_city = g.player_city_ids(1)[0];
+    taking.sieges.insert(
+        target_city,
+        crate::ai::advanced::siege_train::Siege {
+            stage: crate::ai::advanced::siege_train::SiegeStage::Take,
+            taker: None,
+            entered: g.turn,
+            assessed: g.turn,
+            posts: Default::default(),
+            short_since: None,
+        },
+    );
+    assert!(
+        taking.incoming_deal_value(&g, 0, &peace_deal(100.0), &plan) < 0.0,
+        "a siege in Take stage refuses 100 Gold tribute"
+    );
+}

@@ -159,6 +159,31 @@ class SpeedCheckoutTests(unittest.TestCase):
         self.git(self.limited, "checkout", "--detach", self.merged_with)
         self.assertEqual((self.limited / "src/main.rs").read_text(), "baseline source\n")
 
+    def test_the_step_measures_what_can_change_a_turn_and_nothing_else(self):
+        """The step as the runner runs it, over trees that differ by the named
+        files. Until 2026-12-24 a record only a chart reads was measured."""
+        for files, measured in (
+            (["data/research/late_marks.json"], "false"),
+            (["data/tournaments.json", "beta/random.html", "docs/NOTE.md"], "false"),
+            (["data/performance/turn_split.json", "data/units.json"], "true"),
+            (["data/research/late_marks.json", "src/main.rs"], "true"),
+            (["data/void_games.json"], "true"),
+            (["tools/speed_ab.py"], "true"),
+            ([], "false"),
+        ):
+            with self.subTest(files=files):
+                self.git(self.full, "checkout", "--detach", self.merged_with)
+                for name in files:
+                    at = self.full / name
+                    at.parent.mkdir(parents=True, exist_ok=True)
+                    at.write_text("changed\n")
+                if files:
+                    self.commit("changed")
+                self.output.write_text("")
+                decided = subprocess.run(["bash", "-e", "-c", script_of("Is there anything to measure?")], cwd=self.full,
+                                         env=dict(OFFLINE, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output)), text=True, capture_output=True)
+                self.assertEqual((decided.returncode, self.output.read_text()), (0, f"measure={measured}\n"), decided.stderr)
+
     def test_unavailable_baseline_fails_without_changing_the_candidate(self):
         # Not this pull request's merge, so the event's base is asked for,
         # and the remote has no such commit.

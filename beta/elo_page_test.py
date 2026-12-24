@@ -1143,7 +1143,7 @@ class Testable(unittest.TestCase):
         # ELO Rankings says it over everything as well.
         self.assertIn("Only the strategies Civilization VI can test are listed.", (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8"))
         self.assertIn("The CIVVIS strategies that <cite>Civilization VI</cite> can test, and the game&#8217;s own AI, on one Elo scale.", PAGE)
-        self.assertIn("CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>", PAGE)
+        self.assertIn("Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI.</p>", PAGE)
         self.assertNotIn("top 10", PAGE)
 
 
@@ -1652,8 +1652,8 @@ class TheLevelsAreToldApart(unittest.TestCase):
     def test_the_graph_says_its_scale_is_not_the_table_s(self):
         # The table holds Lv 4 Prince at 1000 and the graph places each level
         # by our agents' self-play ratings, so one player has two figures.
-        said = "; the table above has a scale of its own, Lv 4 Prince at 1000."
-        self.assertEqual(PAGE.count(said), 1)
+        self.assertEqual(PAGE.count(". The table above has its own."), 1)
+        self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
 
 
 if __name__ == "__main__":
