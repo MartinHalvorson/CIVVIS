@@ -528,9 +528,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // comes with Construction and needs no Iron.
     // 2026-12-24: museums, Zoos, Aquariums and Thermal Baths are no concert
     // venues, and Kurgans and Kampungs pay Tourism for their Faith and Food.
+    // 2026-12-24: New Deal, Finest Hour, Martial Law, Third Alternative,
+    // Collectivization and Defense of the Motherland name their government.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e98b9ad7cda70b40"
+        "fnv1a64:3f9936508876f6ac"
     );
 }
 
