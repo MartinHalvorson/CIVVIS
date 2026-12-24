@@ -2461,8 +2461,7 @@ they follow it; no log shows them.
 
 Paid in full, as before: Favor, experience, Envoys and Governor titles, which
 carry no speed marker. Initiation Rites' 50 Faith carries none either, and no
-logged seat of ours has held it. Not modelled: Julius Caesar's 300 to 700 Gold
-for a captured city and Gorgo's Culture for kills.
+logged seat of ours has held it.
 
 ## Closed: Barbarian camps belong to their tribes
 
@@ -6675,6 +6674,46 @@ Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
 that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
 played as him (12 of 12), but the engine keeps no unit for a General.
+
+## The rest of eight leaders' abilities (2026-12-24)
+
+`game/leader_remainders.rs`. Each of these was missing, or given to the wrong
+leader, while the rest of the same trait was in.
+
+| Row | What it does | Seen in |
+|---|---|---|
+| `TRAIT_LEADER_FAITH_KILLS` 50 | Tamar: Faith for half the Strength of what a unit of hers kills | 12 games: 215 kills by units paid, 20 by cities paid nothing |
+| `LEVY_MILITARY_TWO_FREE_ENVOYS` 2 | Matthias: two Envoys with the city-state he levies | 8 of 9 levies; the ninth added none |
+| `LEVY_UNITUPGRADEDISCOUNT` 75 | Matthias: a levied unit upgrades for a quarter | 15 levied units in 60 games |
+| `TRAIT_ADJUST_INQUISITOR_CHARGES` 1 | Philip II: four charges, not three | 6 of 6: 4, and 5 from a city with a Mosque |
+| `JANISSARY_LOSE_POPULATION_IN_FOUNDED_CITIES` -1 | Suleiman: a Janissary costs its city a citizen | 47 of 47 in cities of three or more |
+| `TRAIT_EARLY_OCEAN_NAVIGATION` | Norway: Ocean with Shipbuilding for embarked units too, not only ships | 4 games |
+| (Sailing and Shipbuilding) | Kupe starts with both | 9 of 9 first turns |
+| `TRAJANS_COLUMN_TRAIT` | The free Monument is Trajan's, not Rome's | 5 games of Trajan with it, 5 of Caesar without |
+
+**The upgrade share comes after everything else.** A Field Cannon Corps costs
+Matthias 430 Gold, or 105 levied. An Army costs 645, 320 with Force
+Modernization, and 80 levied with the card. So the quarter multiplies what the
+card left. Resources are cut the same way and rounded *down*, where an ordinary
+bill rounds up: 10 Niter becomes 2, 5 becomes 1, 1 becomes none.
+
+**A city of two keeps both citizens.** All five Janissaries that such a city
+trained or bought left it at two. The rows do not say so. An upgrade into a
+Janissary costs nobody (6 of 6).
+
+**Every civilization's Inquisitors had too few charges.** A Mosque gives them one
+more and a golden Exodus of the Evangelists two, as it does Missionaries and
+Apostles: the shipped rows name all three. Of 90 Inquisitors in 44 games, Philip's
+left out, 86 had 3 with neither, 4 with a Mosque, 5 with the dedication and 6 with
+both; the other four, all Peter's, are unexplained. Ours always had 3, because the
+bonus asked for a unit that spreads. Hagia Sophia's charge comes from its row;
+none of those games had it.
+
+**From the rows and the text alone:** Gorgo's Culture for kills
+(`UNIQUE_LEADER_CULTURE_KILLS`, the same effect as Tamar's); that Philip's
+Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EVICT`
+25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
+city-state is Pericles's and not Gorgo's.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 

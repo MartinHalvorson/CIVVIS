@@ -2635,7 +2635,7 @@ impl Game {
                 }
             }
         }
-        if self.has_ability(pid, "trajans_column") && !is_minor {
+        if !is_minor && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument")); // Trajan's Column
             city.building_eras
                 .insert(crate::name!("monument"), self.world_era);
@@ -5540,7 +5540,7 @@ impl Game {
             .map(|site| self.spawn_unit(unit, pid, site))
             .or_else(|| self.place_new_unit(unit, pid, pos))
             .ok_or_else(|| "no space to place unit".to_string())?;
-        if religious && self.rules.units[unit].religious_spread > 0.0 {
+        if religious && units::carries_spread_charges(&self.rules.units[unit], unit) {
             // spawn_unit applies a building bonus only at a city center.
             // A purchase always takes that bonus from its source city,
             // including when district placement or overflow moves it away.
@@ -5583,6 +5583,7 @@ impl Game {
         if unit == "settler" && self.settler_consumes_population(pid, cid) {
             self.cities.get_mut(&cid).unwrap().pop -= 1;
         }
+        self.janissary_takes_a_citizen(pid, cid, unit);
         bump(&mut self.players[pid], &format!("trained:{unit}"));
         if formation == 1 {
             bump(&mut self.players[pid], "corps");
