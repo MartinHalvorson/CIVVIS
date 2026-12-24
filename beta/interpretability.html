@@ -1544,9 +1544,15 @@
         const did = why && big && past.began < why.since;
         const cause = !why ? "" : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
           + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
+        // With Diplomatic off a Diplomatic seat's wins are mostly Culture: a
+        // seat with no victory to play for opens on it.
+        const loose = plans.culture_since && state.rule !== "none" ? aims.filter((a) => a === "civvis" || state.rule.split("+").includes(a)) : [];
+        const won = Object.fromEntries(VICTORIES.map((v) => [v, loose.reduce((sum, a) => sum + (Number((now[a].won_by || {})[v]) || 0), 0)]));
+        const turnedTo = VICTORIES.every((v) => won[v] <= won.culture) && won.culture
+          ? "Since " + plans.culture_since + " a seat with no victory to play for opens on Culture, not Science, and " + pct(won.culture / games(won), 0) + " of its wins are by Culture. " : "";
         answer("int-aims-say", games(ends) > 0 && pct(ends[top] / games(ends), 0) + " of these games end in a " + VICTORY[top] + " victory"
           + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the batch of " + past.began : "") + ".",
-        cause + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
+        cause + turnedTo + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
           ? "by aim: " + listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(now[a])))) + "."
           : "no kind of seat has changed by more than chance.")));
       };
