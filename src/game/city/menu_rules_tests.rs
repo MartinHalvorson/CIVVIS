@@ -234,6 +234,17 @@ fn a_bonus_resource_goes_under_a_district_and_a_wonder() {
         assert_eq!(left(resource, &campus), None, "{resource}");
         assert_eq!(left(resource, &petra), None, "{resource}");
     }
+    let etemenanki = |game: &mut Game, city: u32, pos: Pos| {
+        let marsh = Some(crate::name!("marsh"));
+        game.map.tiles.get_mut(&pos).unwrap().feature = marsh;
+        let wonder = crate::name!("etemenanki");
+        assert!(game.complete_item(0, city, &Item::Wonder { wonder, pos }));
+        assert_eq!(
+            game.map.tiles[&pos].feature, marsh,
+            "it stands in the Marsh"
+        );
+    };
+    assert_eq!(left("rice", &etemenanki), None);
     // Nobody here knows of the Iron, so it cannot keep the plot free.
     let iron = Some(crate::name!("iron"));
     assert_eq!(left("iron", &campus), iron);

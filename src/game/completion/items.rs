@@ -319,7 +319,8 @@ impl Game {
         let spec = self.rules.wonders[wonder].clone();
         let news = format!("completed {}", pretty(&wonder));
         self.note(pid, "Cities", news, Some(pos));
-        self.clear_for_building(pos, false);
+        // Chichen Itza stands in its Rainforest, the Mahabodhi Temple in its Woods.
+        self.clear_for_building(pos, !spec.feature.is_empty());
         self.map.tiles.get_mut(&pos).unwrap().wonder = Some(wonder);
         let city = self.cities.get_mut(&cid).unwrap();
         city.wonders.insert(wonder, pos);
