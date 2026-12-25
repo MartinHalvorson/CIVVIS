@@ -251,6 +251,29 @@ impl Game {
         }
     }
 
+    /// What a religious unit has against `opponent`'s in a fight over `ground`,
+    /// beside its own strength. The host's previews of 2,366 such fights name
+    /// Diplomatic Visibility, a Military Alliance, and of the leaders' rows the
+    /// two whose abilities carry a religious class: Philip II's and Ba Trieu's.
+    /// Wars of Religion is for units without `CLASS_RELIGIOUS`, which is the
+    /// Inquisitor alone (40 of 40).
+    pub(super) fn religious_strength_against(&self, u: &Unit, opponent: usize, ground: Pos) -> f64 {
+        let leader = match self.leader_combat(u.owner) {
+            Some(LeaderCombat::Philip) => self.leader_strength_against(u.owner, opponent),
+            Some(row @ LeaderCombat::Trieu) => self.leader_row_ground_strength(row, u, ground),
+            _ => 0.0,
+        };
+        let card = if u.kind == "inquisitor" {
+            self.wars_of_religion_strength(u.owner, opponent)
+        } else {
+            0.0
+        };
+        leader
+            + card
+            + self.visibility_combat_bonus(u.owner, opponent)
+            + self.common_vs_bonus(u.owner, opponent)
+    }
+
     /// `REQUIRES_OPPONENT_IS_OTHER_RELIGION`: both have one, and not the same.
     /// A player's is the one it founded, or else the one most of its cities
     /// follow. All 305 logged blows under Philip II's trait or our own Wars of

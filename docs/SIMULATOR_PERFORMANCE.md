@@ -38,6 +38,16 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: strikes are asked for alone
+
+A commander looking for a shot from a walled city or an Encampment asked for
+every core action: upgrades, spy missions, and all the technologies and civics
+on offer, most turns without a wall standing. `ActionFamilies::STRIKES` lists
+the shots alone, in the order `CORE` has them.
+
+`civvis site-bench` does **0.32%** less over 100 turns (seven globes, -0.04 to
+-0.57%), and **0.62%** less on four flat maps, every game and document the same.
+
 ## 2026-12-24: known technologies are counted once, and a path is read from a table
 
 - **How far a civilization has come** sets the price of every plot and

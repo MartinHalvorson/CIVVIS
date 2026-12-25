@@ -772,7 +772,10 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
         (6, "deity", no_diplomacy, Religion),
         (6, "king", no_diplomacy, Religion),
         (4, "emperor", no_diplomacy, Religion),
-        (6, "deity", neither, Science),
+        (6, "deity", neither, Culture),
+        (6, "emperor", neither, Culture),
+        (4, "king", neither, Culture),
+        (6, "deity", "science,domination,score", Science),
         (4, "deity", all, Religion),
         (3, "deity", all, Religion),
         (6, "prince", all, Culture),
@@ -832,6 +835,17 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
         "science,culture,religious,diplomatic,domination,score",
     );
     assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+    lobby(&mut g, "science,culture,domination,score");
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+    g.rivals_play_rhai_5 = false;
+    assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+
+    // A table of three with both closed opens on nothing, as before.
+    let mut g = opening(3);
+    lobby(&mut g, "science,culture,domination,score");
+    g.difficulty = "deity".to_string();
+    g.host_observed = Arc::new([(0, 0)].into());
+    assert_eq!(choice(&g), None);
 
     assert!(AdvancedAi::strangers_at_a_bonus(&table(true), 0, 6));
     assert!(!AdvancedAi::strangers_at_a_bonus(&table(false), 0, 6));

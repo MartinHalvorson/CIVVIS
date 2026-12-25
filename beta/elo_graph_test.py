@@ -35,7 +35,7 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
     agent rated `first` there: its id, name, rating, games, and the gap it has
     to have over each of the others to lead them."""
     return {
-        "agents": [{"id": key, "name": name, "tilt": "", "player": f"Lv 4 (Prince) CIVVIS {name}", "version": "26-12-9", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
+        "agents": [{"id": key, "name": name, "tilt": "", "player": f"Lv 4 (Prince) CIVVIS {name}", "version": "20261209", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
                    for key, (name, elo, margin) in agents.items()],
         "fits": 2,
         "firaxis": {
@@ -258,7 +258,7 @@ class Graph(unittest.TestCase):
             self.assertEqual(stacked, width < 1160, width)
             self.assertEqual([row[0][1] for row in rows], [day[:10] + " 00:00" for day in DAYS], width)
             self.assertEqual(rows[1][1:], [["Lv 8 (Deity) Firaxis", "1800±170"], ["Lv 4 (Prince) Firaxis", "≤500±380"]], width)
-            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS HolyRoller 26-12-9", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-9", "1500±80"],
+            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS HolyRoller 20261209", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotMaven 20261209", "1500±80"],
                                                       ["Lv 4 (Prince) Firaxis", "≤500±380"], ["Lv 8 (Deity) Firaxis", "1800±170"]], width)
 
     def test_ci_bands_respect_one_sided_bounds(self):

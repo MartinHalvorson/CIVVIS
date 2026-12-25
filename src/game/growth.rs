@@ -21,6 +21,10 @@ impl Game {
 
     /// Bank Food once at the population that actually consumes it. A city
     /// can gain at most one citizen and keeps any fractional overflow.
+    ///
+    /// A city that cannot feed itself loses a citizen, and what is left of its
+    /// bank. It then stands one deficit short of growing back, which is why
+    /// live cities flip between two sizes for turns on end.
     pub(super) fn bank_city_food(&mut self, cid: u32, surplus: f64) {
         let need = self.growth_cost(self.cities[&cid].pop);
         let city = self.cities.get_mut(&cid).unwrap();
@@ -29,8 +33,15 @@ impl Game {
             city.food -= need;
             self.increase_city_population(cid, 1);
         } else if city.food < 0.0 {
-            city.pop = (city.pop - 1).max(1);
-            city.food = 0.0;
+            let left = city.pop - 1;
+            if left > 0 {
+                let need = self.growth_cost(left);
+                let city = self.cities.get_mut(&cid).unwrap();
+                city.pop = left;
+                city.food = (need + surplus).max(0.0);
+            } else {
+                city.food = 0.0;
+            }
         }
     }
 

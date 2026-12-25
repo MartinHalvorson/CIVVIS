@@ -113,7 +113,10 @@ impl EmbarkUnitTables {
             let religious_exempt = matches!(
                 spec.class.as_str(),
                 "religious" | "religious_apostle" | "support"
-            );
+            )
+                // No `CLASS_RELIGIOUS` among its tags: 4 logged Inquisitors had
+                // Defender of the Faith, and 40 had Wars of Religion.
+                && name != crate::name!("inquisitor");
             let mut flags = 0u8;
             if is_land {
                 flags |= EmbarkUnitMeta::LAND_UNIT;

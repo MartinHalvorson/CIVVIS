@@ -936,8 +936,6 @@ pub struct BuildingSpec {
     #[serde(default)]
     pub builder_charges: i32,
     #[serde(default)]
-    pub unit_levels: i32,
-    #[serde(default)]
     pub unique_to: Option<String>,
     #[serde(default)]
     pub replaces: Option<Name>,

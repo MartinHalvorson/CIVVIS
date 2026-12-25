@@ -199,20 +199,22 @@ fn a_barbary_corsair_raids_without_spending_movement() {
 
 #[test]
 fn a_city_of_one_trains_no_janissary() {
-    let (mut game, center, _) = controlled_game(512_009);
-    game.players[0].civ = "Ottomans".to_string();
-    game.players[0].techs.insert(crate::name!("gunpowder"));
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("niter"), 50.0);
-    let city = game.found_city_for(0, center, None);
-    let item = Item::Unit {
-        unit: crate::name!("janissary"),
-    };
-    game.cities.get_mut(&city).unwrap().pop = 1;
-    assert!(!game.can_produce(0, city, &item), "PrereqPopulation is 2");
-    game.cities.get_mut(&city).unwrap().pop = 2;
-    assert!(game.can_produce(0, city, &item));
+    // PrereqPopulation is 2.
+    for (people, trains) in [(1, false), (2, true)] {
+        let (mut game, center, _) = controlled_game(512_009);
+        game.players[0].civ = "Ottomans".to_string();
+        game.players[0].techs.insert(crate::name!("gunpowder"));
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("niter"), 50.0);
+        let city = game.found_city_for(0, center, None);
+        let item = Item::Unit {
+            unit: crate::name!("janissary"),
+        };
+        game.cities.get_mut(&city).unwrap().pop = people;
+        assert_eq!(game.can_produce(0, city, &item), trains);
+        assert_eq!(game.producible_items(0, city).contains(&item), trains);
+    }
 }
 
 #[test]

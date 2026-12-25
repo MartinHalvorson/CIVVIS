@@ -791,8 +791,9 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         .promotions
         .remove("grand_inquisitor");
     assert_eq!(
-        game.theological_strength(&game.units[&inquisitor])
-            - without_inquisitor.theological_strength(&without_inquisitor.units[&inquisitor]),
+        game.theological_strength(&game.units[&inquisitor], center)
+            - without_inquisitor
+                .theological_strength(&without_inquisitor.units[&inquisitor], center),
         10.0
     );
     let warrior = game.spawn_test_unit("warrior", 0, center);
