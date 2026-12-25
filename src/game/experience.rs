@@ -101,7 +101,9 @@ impl Game {
         };
         let gained = self.modified_xp(uid, base * factor);
         let most = self.rules.parameters.experience_maximum_one_combat;
-        self.gain_xp(uid, gained.min(most));
+        let gained = gained.min(most);
+        self.gain_xp(uid, gained);
+        self.share_combat_experience(uid, opponent.owner, gained);
     }
 
     /// Kabul doubles experience from every battle the unit initiates,

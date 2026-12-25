@@ -196,8 +196,7 @@ impl AdvancedAi {
             }
             let under_assault = free_change && close >= 2 && (at_gate || siege_at_walls);
             let wall_near_completion = city.queue.first().is_some_and(|item| {
-                if !matches!(item, Item::Building { building } if g.rules.buildings[building].outer_defense > 0)
-                {
+                if !matches!(item, Item::Building { building } if g.rules.is_wall(*building)) {
                     return false;
                 }
                 let paid = g.item_invested_production(cid, item);
@@ -205,7 +204,8 @@ impl AdvancedAi {
                     return false;
                 }
                 let turns = g.host_production_turns(cid, item).unwrap_or_else(|| {
-                    let per_turn = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+                    let per_turn =
+                        g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
                     (g.item_cost_for_city(pid, cid, item) - paid) / per_turn
                 });
                 turns <= f64::from(g.standard_duration(10).max(1))

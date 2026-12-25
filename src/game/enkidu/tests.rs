@@ -1,0 +1,94 @@
+use super::*;
+
+/// Seat 0 allied with seat 2, and seat 1 at war with whom `wars` says.
+fn allied(ours: &str, ally: &str, wars: &[usize]) -> Game {
+    let mut game = Game::new_full(3, 30, 20, 591_106, 250, 0, false);
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    for tile in game.map.tiles.values_mut() {
+        let owner = tile.owner_city;
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.owner_city = owner;
+        tile.terrain = crate::name!("grassland");
+    }
+    for (player, civ) in game.players.iter_mut().zip([ours, "Rome", ally]) {
+        player.civ = civ.into();
+        player.grievances.clear();
+    }
+    for one in 0..3 {
+        for other in 0..3 {
+            if one != other {
+                game.players[one].met.insert(other);
+            }
+        }
+    }
+    for (one, other) in [(0, 2), (2, 0)] {
+        game.players[one].alliances.insert(
+            other,
+            AllianceState {
+                kind: "research".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: game.turn + 30,
+            },
+        );
+    }
+    for &seat in wars {
+        game.at_war.insert(pair(1, seat));
+    }
+    game
+}
+
+#[test]
+fn gilgamesh_joins_an_allys_war_without_grievances() {
+    let held_against_us = |ours: &str, wars: &[usize]| {
+        let mut game = allied(ours, "Phoenicia", wars);
+        game.do_declare_war(0, 1).unwrap();
+        assert!(game.is_at_war(0, 1));
+        game.players[1].grievances.get(&0).copied().unwrap_or(0.0)
+    };
+    assert_eq!(held_against_us("Sumeria", &[2]), 0.0);
+    assert_eq!(held_against_us("Sumeria", &[]), 150.0, "nobody's war");
+    assert_eq!(held_against_us("Phoenicia", &[2]), 150.0, "not Gilgamesh");
+}
+
+#[test]
+fn comrades_learn_within_five_tiles_of_the_fight() {
+    let learned = |ours: &str, wars: &[usize]| {
+        let mut game = allied(ours, "Phoenicia", wars);
+        let fighter = game.spawn_test_unit("warrior", 0, (10, 10));
+        let foe = game.spawn_test_unit("warrior", 1, (11, 10));
+        let near = game.spawn_test_unit("warrior", 2, (5, 10));
+        let far = game.spawn_test_unit("warrior", 2, (4, 10));
+        let foe = game.units[&foe].clone();
+        game.award_unit_combat_xp(fighter, &foe, false, true, false);
+        [fighter, near, far].map(|uid| game.units[&uid].xp)
+    };
+    let [own, near, far] = learned("Sumeria", &[0, 2]);
+    assert!(own > 0);
+    assert_eq!((near, far), (own, 0));
+    assert_eq!(learned("Sumeria", &[0]), [own, 0, 0], "his war alone");
+    assert_eq!(learned("Phoenicia", &[0, 2]), [own, 0, 0]);
+}
+
+#[test]
+fn comrades_share_what_is_pillaged() {
+    let paid = |ours: &str, wars: &[usize]| {
+        let mut game = allied(ours, "Phoenicia", wars);
+        let city = game.place_city(1, (12, 10), None);
+        let mine = game.nbrs((12, 10))[0];
+        let tile = game.map.tiles.get_mut(&mine).unwrap();
+        tile.improvement = Some(crate::name!("mine"));
+        tile.owner_city = Some(city);
+        let raider = game.spawn_test_unit("warrior", 0, mine);
+        let before = [0, 2].map(|pid| game.players[pid].gold);
+        game.pillage_tile(0, raider, mine, false, true).unwrap();
+        [0, 2].map(|pid| game.players[pid].gold - before[usize::from(pid == 2)])
+    };
+    let [own, theirs] = paid("Sumeria", &[0, 2]);
+    assert!(own > 0.0);
+    assert_eq!(own, theirs);
+    assert_eq!(paid("Sumeria", &[0]), [own, 0.0]);
+    assert_eq!(paid("Rome", &[0, 2]), [own, 0.0]);
+}

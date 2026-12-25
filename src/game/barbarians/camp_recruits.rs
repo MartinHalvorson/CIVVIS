@@ -77,7 +77,7 @@ mod tests {
     use crate::setup::GameSpeed;
 
     fn camp_board() -> (Game, usize, Pos) {
-        let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+        let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true).with_opening_camps();
         let barbarian = game.barb_pid.unwrap();
         let camp = *game.barb_camps.keys().next().expect("opening camp");
         game.barb_camps.retain(|other, _| *other == camp);
