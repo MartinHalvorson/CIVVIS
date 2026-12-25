@@ -445,7 +445,7 @@ fn a_trade_ban_leaves_city_states_alone() {
     let running: Vec<(u32, u32)> = game.routes.iter().map(|r| (r.origin, r.dest)).collect();
     assert_eq!(running, [(homes[0], homes[3]), (homes[1], homes[2])]);
     let banned = |from: usize, to: usize| {
-        game.validate_trade_route_destination(from, homes[from], homes[to])
+        game.validate_trade_route(from, homes[from], homes[to], |_, _| true)
             .is_err_and(|refusal| refusal.contains("embargoes"))
     };
     assert_eq!(

@@ -1,6 +1,6 @@
 //! Trade routes: establishing, pricing, running and cancelling them.
 //!
-//! Whether a route can be established (`validate_trade_route_destination`,
+//! Whether a route can be established (`validate_trade_route`,
 //! `can_establish_trade_route`), the `do_trade_route` order, a route's
 //! duration, yields and district/Trading Post/Trading Dome gold, the cities
 //! it passes, the turn's `process_routes`, and recalling or cancelling
@@ -469,33 +469,33 @@ impl Game {
             .count()
     }
 
-    fn validate_trade_route_destination(
+    /// Whether `pid` may start a route between the two cities, and if not, why.
+    /// `reaches` answers whether a Trader gets from the one to the other.
+    fn validate_trade_route(
         &self,
         pid: usize,
         origin: u32,
         dest: u32,
-    ) -> Result<(), String> {
+        reaches: impl FnOnce(Pos, Pos) -> bool,
+    ) -> Result<(), &'static str> {
         let origin_city = self
             .cities
             .get(&origin)
             .filter(|city| city.owner == pid)
-            .ok_or_else(|| "route must originate in one of your cities".to_string())?;
-        let dc = self
-            .cities
-            .get(&dest)
-            .ok_or_else(|| "no such city".to_string())?;
+            .ok_or("route must originate in one of your cities")?;
+        let dc = self.cities.get(&dest).ok_or("no such city")?;
         if dest == origin {
-            return Err("destination is the origin".into());
+            return Err("destination is the origin");
         }
         if self.is_at_war(pid, dc.owner) {
-            return Err("cannot trade with an enemy".into());
+            return Err("cannot trade with an enemy");
         }
         if !self.blocked_trade_routes.is_empty()
             && self
                 .blocked_trade_routes
                 .contains(&(origin_city.pos, dc.pos))
         {
-            return Err("host rejected that trade route".into());
+            return Err("host rejected that trade route");
         }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
             let mut pid_buf = [0u8; 20];
@@ -507,15 +507,15 @@ impl Game {
                     fmt_usize_stack(dc.owner, &mut dest_buf),
                 )
             {
-                return Err("World Congress embargoes that trade route".into());
+                return Err("World Congress embargoes that trade route");
             }
         }
         // The native chooser's CanStartRoute offers account for extended
         // range and trading posts. A current offer for this exact pair is
         // stronger evidence than the search of `trade_routes/range.rs`.
         if !self.observed_route_options.contains_key(&(origin, dest)) {
-            if !self.trade_route_reaches(pid, origin_city.pos, dc.pos) {
-                return Err("destination out of range".into());
+            if !reaches(origin_city.pos, dc.pos) {
+                return Err("destination out of range");
             }
             // `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES`: Portugal trades abroad
             // from shore to shore, and a Harbor is a shore.
@@ -526,7 +526,7 @@ impl Game {
                         || self.city_has_district_family(city, crate::name!("harbor"))
                 })
             {
-                return Err("Portugal trades abroad between coastal cities only".into());
+                return Err("Portugal trades abroad between coastal cities only");
             }
         }
         // TradeRouteChooser.lua:227 asks CanStartRoute for a directed
@@ -537,7 +537,7 @@ impl Game {
             .iter()
             .any(|route| route.owner == pid && route.origin == origin && route.dest == dest)
         {
-            return Err("route already active".into());
+            return Err("route already active");
         }
         Ok(())
     }
@@ -547,7 +547,8 @@ impl Game {
     /// intentionally excluded so AI planning can count concrete route
     /// opportunities before deciding how many Traders to build.
     pub(crate) fn can_establish_trade_route(&self, pid: usize, origin: u32, dest: u32) -> bool {
-        self.validate_trade_route_destination(pid, origin, dest)
+        let reaches = |from, to| self.trade_route_reaches(pid, from, to);
+        self.validate_trade_route(pid, origin, dest, reaches)
             .is_ok()
     }
 
@@ -597,7 +598,8 @@ impl Game {
             .city_at(u.pos)
             .filter(|cid| self.cities[cid].owner == pid)
             .ok_or_else(|| "trader must be in one of your cities".to_string())?;
-        self.validate_trade_route_destination(pid, origin, dest)?;
+        let reaches = |from, to| self.trade_route_reaches(pid, from, to);
+        self.validate_trade_route(pid, origin, dest, reaches)?;
         if self.active_routes(pid) >= self.trade_capacity(pid) {
             return Err("no trading capacity".into());
         }
