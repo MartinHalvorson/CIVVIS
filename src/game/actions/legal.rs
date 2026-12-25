@@ -150,8 +150,9 @@ struct PurchaseUnitRule {
     tech_mask: u128,
     civic_mask: u128,
     obsolete_mask: u128,
+    obsolete_civic_mask: u128,
     exact_bits: bool,
-    has_obsolete_tech: bool,
+    goes_obsolete: bool,
     upgrade_to: Option<Name>,
     upgrade_target_buildable: bool,
     upgrade_target_tech_mask: u128,
@@ -349,6 +350,8 @@ impl PurchaseRuleTables {
             let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
             let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
             let (obsolete_mask, obs_ok) = Self::bit_for_tech(rules, spec.obsolete_tech);
+            let (obsolete_civic_mask, obs_civic_ok) =
+                Self::bit_for_civic(rules, spec.obsolete_civic);
             let req_district_family = spec
                 .requires_district
                 .map(|d| Self::resolve_district_family(rules, d))
@@ -384,8 +387,9 @@ impl PurchaseRuleTables {
                 tech_mask,
                 civic_mask,
                 obsolete_mask,
-                exact_bits: tech_ok && civic_ok && obs_ok,
-                has_obsolete_tech: spec.obsolete_tech.is_some(),
+                obsolete_civic_mask,
+                exact_bits: tech_ok && civic_ok && obs_ok && obs_civic_ok,
+                goes_obsolete: spec.obsolete_tech.is_some() || spec.obsolete_civic.is_some(),
                 upgrade_to: spec.upgrade_to,
                 upgrade_target_buildable,
                 upgrade_target_tech_mask,
@@ -1287,21 +1291,20 @@ impl Game {
                     if (flags & PU_SETTLER) != 0 && (p.is_minor || has_no_settling) {
                         continue;
                     }
-                    if row.has_obsolete_tech {
-                        let obsolete = if let Some((tb, _)) = tech_civic_bits {
-                            if row.exact_bits {
-                                (tb & row.obsolete_mask) != 0
-                            } else {
-                                let spec = self.rules.units.value_at(row.spec_idx).unwrap();
-                                spec.obsolete_tech.is_some_and(|tech| {
-                                    self.has_tech_with_bits(pid, tech_civic_bits, tech)
-                                })
-                            }
-                        } else {
+                    if row.goes_obsolete {
+                        let by_name = || {
                             let spec = self.rules.units.value_at(row.spec_idx).unwrap();
                             spec.obsolete_tech.is_some_and(|tech| {
                                 self.has_tech_with_bits(pid, tech_civic_bits, tech)
+                            }) || spec.obsolete_civic.is_some_and(|civic| {
+                                self.has_civic_with_bits(pid, tech_civic_bits, civic)
                             })
+                        };
+                        let obsolete = match tech_civic_bits {
+                            Some((tb, cb)) if row.exact_bits => {
+                                (tb & row.obsolete_mask) != 0 || (cb & row.obsolete_civic_mask) != 0
+                            }
+                            _ => by_name(),
                         };
                         if obsolete {
                             continue;
@@ -1448,6 +1451,12 @@ impl Game {
             faith_buildings,
             units,
         }
+    }
+
+    /// A bought Trader needs a Trade Route too, but not one that a Trader still
+    /// in training would take.
+    fn trader_is_for_sale(&self, pid: usize, cid: u32) -> bool {
+        self.has_trader_slot(pid, cid, super::super::city::TradersInTraining::Ignore)
     }
 
     /// The inner purchase-menu sweep, optionally sharing price quotes with an
@@ -1602,9 +1611,9 @@ impl Game {
                             0.0,
                             ships_hint,
                             Some(prefilter.tech_civic_bits),
-                        )
+                        ) && (unit != names.trader || self.trader_is_for_sale(pid, cid))
                     } else {
-                        self.can_produce(pid, cid, &Item::Unit { unit })
+                        self.can_supply(pid, cid, &Item::Unit { unit })
                     };
                     if !ok {
                         continue;
@@ -2013,7 +2022,10 @@ impl Game {
                                     spec.requires_building.is_none_or(has_built_family);
                                 let district_ok =
                                     entry.req_district_family.is_none_or(has_district_family);
+                                let trader_ok =
+                                    unit != names.trader || self.trader_is_for_sale(pid, cid);
                                 settler_ok
+                                    && trader_ok
                                     && sea_ok
                                     && building_ok
                                     && district_ok
@@ -2027,7 +2039,7 @@ impl Game {
                                                 >= resource_cost
                                     })
                             } else {
-                                self.can_produce(pid, cid, &Item::Unit { unit })
+                                self.can_supply(pid, cid, &Item::Unit { unit })
                             };
                             if !ok {
                                 continue;

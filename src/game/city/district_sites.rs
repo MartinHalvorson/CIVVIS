@@ -68,7 +68,6 @@ struct DistrictSiteNames {
     grassland_floodplains: Name,
     plains_floodplains: Name,
     city_center: Name,
-    canal: Name,
     free_warrior_monks: Name,
     thanh: Name,
     preserve: Name,
@@ -98,7 +97,6 @@ impl DistrictSiteNames {
             grassland_floodplains: crate::name!("grassland_floodplains"),
             plains_floodplains: crate::name!("plains_floodplains"),
             city_center: crate::name!("city_center"),
-            canal: crate::name!("canal"),
             free_warrior_monks: crate::name!("free_warrior_monks"),
             thanh: crate::name!("thanh"),
             preserve: crate::name!("preserve"),
@@ -116,7 +114,8 @@ const SITE_RIVER: u16 = 1 << 3;
 const SITE_DIST_BASE_OK: u16 = 1 << 4;
 const SITE_DIST_FEAT_REMOVABLE: u16 = 1 << 5;
 const SITE_WONDER_BASE_OK: u16 = 1 << 6;
-const SITE_RES_NON_BONUS_UNLOCKED: u16 = 1 << 7;
+/// The ground keeps a Wonder off this tile unless one was begun there already.
+const SITE_GROUND_BARRED: u16 = 1 << 7;
 const SITE_ADJ_LAND: u16 = 1 << 8;
 const SITE_ADJ_COAST: u16 = 1 << 9;
 const SITE_ADJ_MOUNTAIN: u16 = 1 << 10;
@@ -176,7 +175,7 @@ struct SiteResourceMeta {
     civic: Option<Name>,
     tech_bit: u8,
     civic_bit: u8,
-    is_bonus_or_artifact: bool,
+    is_bonus: bool,
     imp_tech: Option<Name>,
     imp_tech_bit: u8,
 }
@@ -254,8 +253,8 @@ impl SiteRuleTables {
             if id >= resource_meta.len() {
                 resource_meta.resize(id + 1, None);
             }
-            let is_bonus_or_artifact = matches!(spec.class.as_str(), "bonus" | "artifact");
-            let imp_tech = if is_bonus_or_artifact {
+            let is_bonus = spec.class == "bonus";
+            let imp_tech = if is_bonus {
                 rules
                     .improvements
                     .get(&spec.improvement)
@@ -268,7 +267,7 @@ impl SiteRuleTables {
                 civic: spec.civic,
                 tech_bit: tech_bit_of(spec.tech),
                 civic_bit: civic_bit_of(spec.civic),
-                is_bonus_or_artifact,
+                is_bonus,
                 imp_tech,
                 imp_tech_bit: tech_bit_of(imp_tech),
             });
@@ -671,6 +670,7 @@ impl Game {
         let names = DistrictSiteNames::get();
         let terrain_flags = &TerrainFlagsTable::get(&self.rules).terrain_flags;
         let tiles_slice = self.map.tiles.values().as_slice();
+        let never_harvests = self.never_harvests(city.owner);
         let has_mining = self.has_tech_with_bits(city.owner, bits, names.mining);
         let has_bronze_working = self.has_tech_with_bits(city.owner, bits, names.bronze_working);
         let has_irrigation = self.has_tech_with_bits(city.owner, bits, names.irrigation);
@@ -827,7 +827,7 @@ impl Game {
                     };
                 let wonder_base_ok = !feat_impassable && tile.feature != Some(names.reef);
                 let mut res_blocks_district = false;
-                let mut res_non_bonus_unlocked = false;
+                let mut ground_barred = feat_blocks_district;
                 if let Some(rm) = tile.resource.and_then(|r| {
                     stables
                         .resource_meta
@@ -858,9 +858,9 @@ impl Game {
                         None => self.unlocked_with_bits(city.owner, bits, &rm.tech, &rm.civic),
                     };
                     if res_unlocked {
-                        if !rm.is_bonus_or_artifact {
+                        if !rm.is_bonus || never_harvests {
                             res_blocks_district = true;
-                            res_non_bonus_unlocked = true;
+                            ground_barred = true;
                         } else if let Some(imp_tech) = rm.imp_tech {
                             let has_imp_tech = match bits {
                                 Some((tb, _)) if rm.imp_tech_bit != NO_TECH_BIT => {
@@ -918,8 +918,8 @@ impl Game {
                 if wonder_base_ok {
                     flags |= SITE_WONDER_BASE_OK;
                 }
-                if res_non_bonus_unlocked {
-                    flags |= SITE_RES_NON_BONUS_UNLOCKED;
+                if ground_barred {
+                    flags |= SITE_GROUND_BARRED;
                 }
                 if let Some(f) = tile.feature {
                     if f == names.forest || f == names.jungle {
@@ -1139,17 +1139,8 @@ impl Game {
             if !spec.feature.is_empty() && !st.feature.is_some_and(|f| spec.feature.contains(&f)) {
                 continue;
             }
-            if (st.flags & SITE_RES_NON_BONUS_UNLOCKED) != 0
-                && !city.queue.first().is_some_and(|item| {
-                    matches!(item, Item::Wonder { wonder, pos: placed }
-                        if *wonder == wname && *placed == st.pos)
-                })
-                && !city
-                    .production_progress
-                    .contains_key(&Self::item_progress_key(&Item::Wonder {
-                        wonder: wname,
-                        pos: st.pos,
-                    }))
+            if (st.flags & SITE_GROUND_BARRED) != 0
+                && !Self::wonder_is_begun_at(city, wname, st.pos)
             {
                 continue;
             }
@@ -1207,55 +1198,9 @@ impl Game {
                 WonderPlacement::AdjacentCapital => (st.flags & SITE_ADJ_OWN_CAPITAL) != 0,
                 WonderPlacement::LakeAdjacentLand => (st.flags & SITE_ADJ_LAND) != 0,
                 WonderPlacement::PanamaCanal => {
-                    if (st.flags & SITE_HILLS) != 0 {
-                        false
-                    } else {
-                        let neighbors = self.nbrs(st.pos);
-                        let mut connections = [0usize; 6];
-                        let mut conn_len = 0usize;
-                        for (index, neighbor) in neighbors.iter().enumerate() {
-                            if *neighbor == city.pos
-                                || self.map.get(*neighbor).is_some_and(|candidate| {
-                                    self.rules.is_water(candidate)
-                                        || candidate.district.is_some_and(|district| {
-                                            self.district_is_family(district, names.canal)
-                                        })
-                                })
-                            {
-                                connections[conn_len] = index;
-                                conn_len += 1;
-                            }
-                        }
-                        let connections = &connections[..conn_len];
-                        connections.iter().any(|a| {
-                            connections.iter().any(|b| {
-                                let difference = (*a as i32 - *b as i32).abs();
-                                difference.min(6 - difference) >= 2
-                            })
-                        })
-                    }
+                    (st.flags & SITE_HILLS) == 0 && self.panama_canal_fits(city.owner, st.pos)
                 }
-                WonderPlacement::GoldenGateBridge => {
-                    let neighbors = self.nbrs(st.pos);
-                    let mut land_sides = [0usize; 6];
-                    let mut land_len = 0usize;
-                    for (index, neighbor) in neighbors.iter().enumerate() {
-                        if self
-                            .map
-                            .get(*neighbor)
-                            .is_some_and(|candidate| !self.rules.is_water(candidate))
-                        {
-                            land_sides[land_len] = index;
-                            land_len += 1;
-                        }
-                    }
-                    let land_sides = &land_sides[..land_len];
-                    land_sides.iter().any(|a| {
-                        land_sides
-                            .iter()
-                            .any(|b| (*a as i32 - *b as i32).abs() == 3)
-                    })
-                }
+                WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(st.pos),
                 _ => true,
             };
             if special_valid {
@@ -1559,28 +1504,7 @@ impl Game {
                         }
                     }
                     DistrictPlacement::Dam => self.dam_has_available_river(st.pos),
-                    DistrictPlacement::Canal => {
-                        let mut connections = [0usize; 6];
-                        let mut conn_len = 0usize;
-                        for (index, neighbor) in self.nbrs(st.pos).iter().enumerate() {
-                            if *neighbor == city.pos
-                                || self
-                                    .map
-                                    .get(*neighbor)
-                                    .is_some_and(|tile| self.rules.is_water(tile))
-                            {
-                                connections[conn_len] = index;
-                                conn_len += 1;
-                            }
-                        }
-                        let connections = &connections[..conn_len];
-                        connections.iter().any(|a| {
-                            connections.iter().any(|b| {
-                                let difference = (*a as i32 - *b as i32).abs();
-                                difference.min(6 - difference) >= 2
-                            })
-                        })
-                    }
+                    DistrictPlacement::Canal => self.canal_fits(st.pos),
                     _ => true,
                 };
                 if valid && consider_fresh(st.pos, st.idx as usize) {
@@ -1647,6 +1571,103 @@ impl Game {
         }
     }
 
+    /// Whether `feature` keeps a district and a Wonder off its tile for good.
+    /// Both columns of the shipped `Features_XP2` (`ValidDistrictPlacement`,
+    /// `ValidWonderPlacement`) name Floodplains and Volcanic Soil only; anything
+    /// else has to be one a Builder can clear.
+    fn feature_bars_a_site(&self, feature: Name) -> bool {
+        self.rules
+            .features
+            .get_interned(feature)
+            .is_some_and(|feature| feature.natural_wonder || feature.blocks_district)
+    }
+
+    /// Whether `pid` still has to learn how to clear `feature`.
+    fn feature_awaits_a_technology(
+        &self,
+        pid: usize,
+        bits: Option<(u128, u128)>,
+        feature: Name,
+    ) -> bool {
+        let names = DistrictSiteNames::get();
+        let needed = if feature == names.forest {
+            names.mining
+        } else if feature == names.jungle {
+            names.bronze_working
+        } else if feature == names.marsh {
+            names.irrigation
+        } else {
+            return false;
+        };
+        !self.has_tech_with_bits(pid, bits, needed)
+    }
+
+    /// Whether the resource keeps a district and a Wonder off its tile. Only a
+    /// Bonus resource is cleared away, and not by the Maori, who harvest
+    /// nothing. An Antiquity Site or a Shipwreck holds its tile like a deposit.
+    /// None of them can bar a site while `pid` cannot see it.
+    fn resource_bars_a_site(&self, pid: usize, bits: Option<(u128, u128)>, resource: Name) -> bool {
+        self.rules
+            .resources
+            .get_interned(resource)
+            .is_some_and(|spec| {
+                self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic)
+                    && (spec.class != "bonus" || self.never_harvests(pid))
+            })
+    }
+
+    /// A district also waits for the technology that clears a Bonus resource.
+    fn resource_bars_a_district(
+        &self,
+        pid: usize,
+        bits: Option<(u128, u128)>,
+        resource: Name,
+    ) -> bool {
+        let Some(spec) = self.rules.resources.get_interned(resource) else {
+            return false;
+        };
+        self.resource_bars_a_site(pid, bits, resource)
+            || (self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic)
+                && self.rules.improvements[&spec.improvement]
+                    .tech
+                    .is_some_and(|tech| !self.has_tech_with_bits(pid, bits, tech)))
+    }
+
+    /// Mana, `TRAIT_MAORI_PREVENT_HARVEST`.
+    fn never_harvests(&self, pid: usize) -> bool {
+        self.has_ability(pid, "mana")
+    }
+
+    /// Whether `pid` could zone a land district on `tile` as it stands, before
+    /// the district's own rules.
+    pub(super) fn ground_is_free(&self, pid: usize, tile: &crate::game::Tile) -> bool {
+        let bits = self.player_tech_civic_bits(pid);
+        !tile.flooded
+            && tile.fallout_until <= self.turn
+            && tile.district_foundation.is_none()
+            && tile.wonder.is_none()
+            && tile.improvement != Some(DistrictSiteNames::get().national_park)
+            && self.rules.is_passable(tile)
+            && !tile.feature.is_some_and(|feature| {
+                self.feature_bars_a_site(feature)
+                    || self.feature_awaits_a_technology(pid, bits, feature)
+            })
+            && !tile
+                .resource
+                .is_some_and(|resource| self.resource_bars_a_district(pid, bits, resource))
+    }
+
+    /// Whether `city` has begun this Wonder on this tile. Its ground was
+    /// cleared then, so neither a discovery nor a fire can take the site back,
+    /// even while the work is paused for something else.
+    fn wonder_is_begun_at(city: &City, wonder: Name, pos: Pos) -> bool {
+        let work = Item::Wonder { wonder, pos };
+        city.queue.first() == Some(&work)
+            || city
+                .production_progress
+                .contains_key(&Self::item_progress_key(&work))
+    }
+
     pub fn district_sites(&self, cid: u32, dname: impl AsName) -> Vec<Pos> {
         let dname = dname.as_name();
         // A positive answer from the host is stronger than our reconstructed
@@ -1703,9 +1724,6 @@ impl Game {
         let bits = self.player_tech_civic_bits(city.owner);
         let vietnam_specialty = player.civ == "Vietnam" && spec.is_land_specialty();
         let gaul_specialty = player.civ == "Gaul" && spec.specialty;
-        let has_mining = self.has_tech_with_bits(city.owner, bits, names.mining);
-        let has_bronze_working = self.has_tech_with_bits(city.owner, bits, names.bronze_working);
-        let has_irrigation = self.has_tech_with_bits(city.owner, bits, names.irrigation);
         let national_park = names.national_park;
         let forest = names.forest;
         let jungle = names.jungle;
@@ -1752,18 +1770,9 @@ impl Game {
                 continue;
             }
             if let Some(feature) = t.feature {
-                if !vietnam_specialty
-                    && ((feature == forest && !has_mining)
-                        || (feature == jungle && !has_bronze_working)
-                        || (feature == marsh && !has_irrigation))
-                {
-                    continue;
-                }
-                if self
-                    .rules
-                    .features
-                    .get_interned(feature)
-                    .is_some_and(|feature| feature.natural_wonder || feature.blocks_district)
+                if self.feature_bars_a_site(feature)
+                    || (!vietnam_specialty
+                        && self.feature_awaits_a_technology(city.owner, bits, feature))
                 {
                     continue;
                 }
@@ -1805,27 +1814,10 @@ impl Game {
             if !basic_ok {
                 continue;
             }
-            // Undiscovered deposits cannot veto a site the owner observes as
-            // resource-free, including through the removal-technology check.
-            // Antiquity Sites and Shipwrecks are buried, not deposits: they
-            // are invisible until Natural History or Cultural Heritage and
-            // never reserve a tile. Building over one destroys it, exactly as
-            // a Bonus resource is destroyed.
-            if let Some(res_spec) = t
-                .resource
-                .and_then(|r| self.rules.resources.get_interned(r))
+            if t.resource
+                .is_some_and(|resource| self.resource_bars_a_district(city.owner, bits, resource))
             {
-                if self.unlocked_with_bits(city.owner, bits, &res_spec.tech, &res_spec.civic) {
-                    if !matches!(res_spec.class.as_str(), "bonus" | "artifact") {
-                        continue;
-                    }
-                    if self.rules.improvements[&res_spec.improvement]
-                        .tech
-                        .is_some_and(|tech| !self.has_tech_with_bits(city.owner, bits, tech))
-                    {
-                        continue;
-                    }
-                }
+                continue;
             }
             let valid = match placement {
                 DistrictPlacement::CoastOrWaterPark => match pos_idx {
@@ -1880,28 +1872,7 @@ impl Game {
                         }
                 }
                 DistrictPlacement::Dam => self.dam_has_available_river(pos),
-                DistrictPlacement::Canal => {
-                    let mut connections = [0usize; 6];
-                    let mut conn_len = 0usize;
-                    for (index, neighbor) in self.nbrs(pos).iter().enumerate() {
-                        if *neighbor == city.pos
-                            || self
-                                .map
-                                .get(*neighbor)
-                                .is_some_and(|tile| self.rules.is_water(tile))
-                        {
-                            connections[conn_len] = index;
-                            conn_len += 1;
-                        }
-                    }
-                    let connections = &connections[..conn_len];
-                    connections.iter().any(|a| {
-                        connections.iter().any(|b| {
-                            let difference = (*a as i32 - *b as i32).abs();
-                            difference.min(6 - difference) >= 2
-                        })
-                    })
-                }
+                DistrictPlacement::Canal => self.canal_fits(pos),
                 _ => true,
             };
             if !valid {
@@ -2013,7 +1984,6 @@ impl Game {
         let coast = names.coast;
         let mountain = names.mountain;
         let city_center = names.city_center;
-        let canal = names.canal;
         let reef = names.reef;
         let placement = WonderPlacement::parse(spec.placement.as_str());
         let needs_neighbors = spec.coast
@@ -2058,34 +2028,13 @@ impl Game {
                     let feature = &self.rules.features[feature];
                     feature.natural_wonder || feature.impassable
                 })
-                || tile.resource.is_some_and(|resource| {
-                    // A buried Artifact reserves nothing — see `district_sites`.
-                    // As with districts, an undiscovered deposit cannot veto
-                    // a site its owner observes as resource-free. Discovery
-                    // also cannot invalidate a wonder already placed here,
-                    // including one paused in favor of another queue head.
-                    self.rules
-                        .resources
-                        .get_interned(resource)
-                        .is_some_and(|res_spec| {
-                            self.unlocked_with_bits(
-                                city.owner,
-                                bits,
-                                &res_spec.tech,
-                                &res_spec.civic,
-                            ) && !matches!(res_spec.class.as_str(), "bonus" | "artifact")
-                        })
-                        && !city.queue.first().is_some_and(|item| {
-                            matches!(item, Item::Wonder { wonder, pos: placed }
-                                if *wonder == wname && *placed == pos)
-                        })
-                        && !city
-                            .production_progress
-                            .contains_key(&Self::item_progress_key(&Item::Wonder {
-                                wonder: wname,
-                                pos,
-                            }))
-                })
+                || ((tile
+                    .feature
+                    .is_some_and(|feature| self.feature_bars_a_site(feature))
+                    || tile.resource.is_some_and(|resource| {
+                        self.resource_bars_a_site(city.owner, bits, resource)
+                    }))
+                    && !Self::wonder_is_begun_at(city, wname, pos))
             {
                 continue;
             }
@@ -2163,55 +2112,9 @@ impl Game {
                         .iter()
                         .any(|&ni| !self.rules.is_water(&tiles_slice[ni as usize])),
                     WonderPlacement::PanamaCanal => {
-                        if tile.hills {
-                            false
-                        } else {
-                            let neighbors = self.nbrs(pos);
-                            let mut connections = [0usize; 6];
-                            let mut conn_len = 0usize;
-                            for (index, neighbor) in neighbors.iter().enumerate() {
-                                if *neighbor == city.pos
-                                    || self.map.get(*neighbor).is_some_and(|candidate| {
-                                        self.rules.is_water(candidate)
-                                            || candidate.district.is_some_and(|district| {
-                                                self.district_is_family(district, canal)
-                                            })
-                                    })
-                                {
-                                    connections[conn_len] = index;
-                                    conn_len += 1;
-                                }
-                            }
-                            let connections = &connections[..conn_len];
-                            connections.iter().any(|a| {
-                                connections.iter().any(|b| {
-                                    let difference = (*a as i32 - *b as i32).abs();
-                                    difference.min(6 - difference) >= 2
-                                })
-                            })
-                        }
+                        !tile.hills && self.panama_canal_fits(city.owner, pos)
                     }
-                    WonderPlacement::GoldenGateBridge => {
-                        let neighbors = self.nbrs(pos);
-                        let mut land_sides = [0usize; 6];
-                        let mut land_len = 0usize;
-                        for (index, neighbor) in neighbors.iter().enumerate() {
-                            if self
-                                .map
-                                .get(*neighbor)
-                                .is_some_and(|candidate| !self.rules.is_water(candidate))
-                            {
-                                land_sides[land_len] = index;
-                                land_len += 1;
-                            }
-                        }
-                        let land_sides = &land_sides[..land_len];
-                        land_sides.iter().any(|a| {
-                            land_sides
-                                .iter()
-                                .any(|b| (*a as i32 - *b as i32).abs() == 3)
-                        })
-                    }
+                    WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(pos),
                     _ => true,
                 };
                 if special_valid {
@@ -2292,53 +2195,9 @@ impl Game {
                     })
                 }),
                 WonderPlacement::PanamaCanal => {
-                    if tile.hills {
-                        false
-                    } else {
-                        let mut connections = [0usize; 6];
-                        let mut conn_len = 0usize;
-                        for (index, neighbor) in neighbors.iter().enumerate() {
-                            if *neighbor == city.pos
-                                || self.map.get(*neighbor).is_some_and(|candidate| {
-                                    self.rules.is_water(candidate)
-                                        || candidate.district.is_some_and(|district| {
-                                            self.district_is_family(district, canal)
-                                        })
-                                })
-                            {
-                                connections[conn_len] = index;
-                                conn_len += 1;
-                            }
-                        }
-                        let connections = &connections[..conn_len];
-                        connections.iter().any(|a| {
-                            connections.iter().any(|b| {
-                                let difference = (*a as i32 - *b as i32).abs();
-                                difference.min(6 - difference) >= 2
-                            })
-                        })
-                    }
+                    !tile.hills && self.panama_canal_fits(city.owner, pos)
                 }
-                WonderPlacement::GoldenGateBridge => {
-                    let mut land_sides = [0usize; 6];
-                    let mut land_len = 0usize;
-                    for (index, neighbor) in neighbors.iter().enumerate() {
-                        if self
-                            .map
-                            .get(*neighbor)
-                            .is_some_and(|candidate| !self.rules.is_water(candidate))
-                        {
-                            land_sides[land_len] = index;
-                            land_len += 1;
-                        }
-                    }
-                    let land_sides = &land_sides[..land_len];
-                    land_sides.iter().any(|a| {
-                        land_sides
-                            .iter()
-                            .any(|b| (*a as i32 - *b as i32).abs() == 3)
-                    })
-                }
+                WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(pos),
                 WonderPlacement::LakeAdjacentLand => neighbors.iter().any(|neighbor| {
                     self.map
                         .get(*neighbor)

@@ -68,6 +68,56 @@ struct Report {
     compared_turns: usize,
     skipped: Vec<String>,
     subsystems: BTreeMap<&'static str, Subsystem>,
+    menus: BTreeMap<String, MenuRow>,
+}
+
+/// One entry of the build menu over the whole run ([`mirror::board_menu`]).
+#[derive(Default, serde::Serialize)]
+struct MenuRow {
+    /// Readings on which the game and the engine both list it.
+    both: usize,
+    game_only: Vec<MenuSpell>,
+    ours_only: Vec<MenuSpell>,
+}
+
+/// Successive readings of one city on which one side alone lists the entry.
+#[derive(serde::Serialize)]
+struct MenuSpell {
+    city: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<(i32, i32)>,
+    first: u32,
+    last: u32,
+    readings: usize,
+}
+
+fn count_menu(menus: &mut BTreeMap<String, MenuRow>, turn: u32, entry: mirror::MenuEntry) {
+    let row = menus.entry(entry.key).or_default();
+    let spells = match (entry.live, entry.ours) {
+        (true, false) => &mut row.game_only,
+        (false, true) => &mut row.ours_only,
+        _ => {
+            row.both += 1;
+            return;
+        }
+    };
+    let open = spells
+        .iter_mut()
+        .rev()
+        .find(|spell| spell.city == entry.city && spell.at == entry.at);
+    match open {
+        Some(spell) if spell.last + 1 >= turn => {
+            spell.last = turn;
+            spell.readings += 1;
+        }
+        _ => spells.push(MenuSpell {
+            city: entry.city,
+            at: entry.at,
+            first: turn,
+            last: turn,
+            readings: 1,
+        }),
+    }
 }
 
 /// Full Movement of our units: what the game reported against what the engine
@@ -582,6 +632,7 @@ fn main() {
         compared_turns: 0,
         skipped: Vec::new(),
         subsystems: BTreeMap::new(),
+        menus: BTreeMap::new(),
     };
     let describe: [(&'static str, &'static str, &'static str); 12] = [
         ("city_science", "yield/turn", "per-city science at t+1, live export vs engine model"),
@@ -765,7 +816,10 @@ fn main() {
                             turns_fallback,
                             frontier,
                         ) {
-                            Ok(pairs) => {
+                            Ok((pairs, menu)) => {
+                                for entry in menu {
+                                    count_menu(&mut report.menus, prev.turn, entry);
+                                }
                                 report.compared_turns += 1;
                                 for (name, pair) in pairs {
                                     if let Some(sub) = report.subsystems.get_mut(name) {
@@ -807,7 +861,7 @@ fn compare_turn(
     players_fallback: usize,
     turns_fallback: u32,
     frontier: u32,
-) -> Result<Vec<(&'static str, Pair)>, String> {
+) -> Result<(Vec<(&'static str, Pair)>, Vec<mirror::MenuEntry>), String> {
     let players = if prev.seat.players > 0 {
         prev.seat.players
     } else {
@@ -833,6 +887,7 @@ fn compare_turn(
     for pair in movement_pairs(prev, &mirror) {
         out.push(("unit_movement", pair));
     }
+    let menu = mirror::board_menu(prev, &mirror);
     out.extend(board_yield_pairs(prev, &mirror));
     out.extend(
         mirror::board_numbers(prev, &mirror)
@@ -882,7 +937,7 @@ fn compare_turn(
             .into_iter()
             .map(|p| ("city_religion", p)),
     );
-    Ok(out)
+    Ok((out, menu))
 }
 
 #[cfg(test)]

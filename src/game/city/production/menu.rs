@@ -444,6 +444,7 @@ impl<'a> Menu<'a> {
             && self.replacement_of(name) == name
             && !self.successor_is_open(unit)
             && (name != self.names.spy || self.game.can_produce_spy_unit(self.pid, self.cid, name))
+            && (name != self.names.trader || self.has_trader_slot())
             && unit.requires_resource.is_none_or(|resource| {
                 self.is_committed(&item) || self.has_resource_for(&item, resource)
             })
@@ -463,7 +464,7 @@ impl<'a> Menu<'a> {
         bit_has_tech(self.bits, unit.obsolete_tech_bit).unwrap_or_else(|| {
             let tech = self.game.rules.units[unit.name].obsolete_tech;
             tech.is_some_and(|tech| self.game.has_tech_with_bits(self.pid, self.bits, tech))
-        })
+        }) || self.game.civic_retires(self.pid, self.bits, unit)
     }
 
     fn settling_is_forbidden(&self) -> bool {
@@ -570,7 +571,12 @@ impl<'a> Menu<'a> {
             return false;
         }
         let district = building.district_family;
-        if district != self.names.city_center && !working.unoccupied.contains(district) {
+        let has_its_district = if district == self.names.city_center {
+            !city.center_pillaged
+        } else {
+            working.unoccupied.contains(district)
+        };
+        if !has_its_district {
             return false;
         }
         let unlocked = self.unlocked(building.tech_bit, building.civic_bit, || {
@@ -614,6 +620,11 @@ impl<'a> Menu<'a> {
         let item = Item::Building { building: name };
         game.can_produce_building_special_checks(pid, self.cid, city, &item, building)
             && self.host_allows(&item)
+    }
+
+    fn has_trader_slot(&self) -> bool {
+        self.game
+            .has_trader_slot(self.pid, self.cid, TradersInTraining::Count)
     }
 
     /// Whether one of this player's own buildings stands in the place of this one.
@@ -730,9 +741,19 @@ impl<'a> Menu<'a> {
         let slice = |names: &'a [Name], (start, len): (u16, u16)| {
             &names[usize::from(start)..usize::from(start + len)]
         };
+        // A project that names no district is worked on in the City Center.
+        let has_center = !self.city.center_pillaged;
+        if project.main_district_fam.is_none() && !has_center {
+            return false;
+        }
         if let Some(district) = project.main_district_fam {
-            let works =
-                |family: Name| family == self.names.city_center || working.all.contains(family);
+            let works = |family: Name| {
+                if family == self.names.city_center {
+                    has_center
+                } else {
+                    working.all.contains(family)
+                }
+            };
             let others = slice(
                 &self.tables.project_alt_district_fams,
                 project.alt_district_range,

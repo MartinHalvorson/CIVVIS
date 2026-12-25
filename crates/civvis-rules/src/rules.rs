@@ -368,8 +368,10 @@ pub struct FeatureSpec {
     /// came out of them and no Volcanic Soil was ever laid down around one.
     #[serde(default)]
     pub volcano: bool,
-    /// Civilization VI refuses a district on this feature and a Builder cannot
-    /// remove it: the Oasis is the shipped case. The rule was half-modelled —
+    /// Civilization VI refuses a district and a Wonder on this feature, and a
+    /// Builder cannot remove it: the Oasis, the Geothermal Fissure, and Woods
+    /// and Rainforest that burn or have burnt. (A Reef bars Wonders too; its
+    /// tile is left to the rules of the water districts.) The rule was half-modelled —
     /// city founding knew it, district siting did not — so run
     /// civvis-20260811T230324Z asked the host for a Campus on one oasis tile
     /// 40 times and was refused every time.
@@ -772,6 +774,10 @@ pub struct UnitSpec {
     /// until they are upgraded.
     #[serde(default)]
     pub obsolete_tech: Option<Name>,
+    /// The shipped `ObsoleteCivic`, the same for a civic. Civil Engineering
+    /// takes the Battering Ram and the Siege Tower off the menu.
+    #[serde(default)]
+    pub obsolete_civic: Option<Name>,
     /// Data-driven auras and special unit rules. Support units currently use
     /// `adjacent_siege_range`, `adjacent_siege_bombard`, `adjacent_heal`, and
     /// `adjacent_movement`; unknown entries remain forward-compatible.
