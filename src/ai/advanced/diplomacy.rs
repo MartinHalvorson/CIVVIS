@@ -218,7 +218,7 @@ impl AdvancedAi {
         if deal.open_borders {
             let seeking_culture = plan.strategy == GrandStrategy::Culture
                 || self.active_victory_target(g) == Some(VictoryTarget::Culture);
-            if !seeking_culture && self.culture_open_borders_threats(g, pid).contains(&partner) {
+            if !seeking_culture && self.is_culture_open_borders_threat(g, pid, partner) {
                 return -1_000.0;
             }
             value += match plan.strategy {
@@ -3016,6 +3016,27 @@ impl AdvancedAi {
         let denial_pads = self.science_denial_pad_cities(g, pid);
         let denial_seats = self.science_threat_seats(g, pid);
         let culture_spy_threats = self.culture_trade_threats(g, pid);
+        let culture_heist_cities: BTreeSet<u32> =
+            if culture_spy_threats.is_empty() {
+                BTreeSet::new()
+            } else {
+                let mut cities = BTreeSet::new();
+                for &rival in &culture_spy_threats {
+                    if g.players[rival].great_work_pieces.is_empty() {
+                        continue;
+                    }
+                    for (&cid, works) in g.housed_great_works(rival).iter() {
+                        if g.cities.get(&cid).is_some_and(|c| {
+                            c.districts.contains_key(crate::name!("theater_square"))
+                        }) && works.iter().any(|(kind, &count)| {
+                            count > 0 && g.can_house_additional_great_work(pid, kind)
+                        }) {
+                            cities.insert(cid);
+                        }
+                    }
+                }
+                cities
+            };
         // `science-denial-spy-reads-the-leader`: the leading threat's launch
         // city, which outranks every other posting. `None` when the gene is
         // off.
@@ -3862,19 +3883,7 @@ impl AdvancedAi {
                                 // Against a Culture threat, post spare spies
                                 // to Theater Square cities holding Great Works
                                 // we have an open slot to house.
-                                + if culture_spy_threats.contains(&target.owner)
-                                    && target
-                                        .districts
-                                        .contains_key(crate::name!("theater_square"))
-                                    && g.housed_great_works(target.owner)
-                                        .get(city)
-                                        .is_some_and(|works| {
-                                            works.iter().any(|(kind, &count)| {
-                                                count > 0
-                                                    && g.can_house_additional_great_work(pid, kind)
-                                            })
-                                        })
-                                {
+                                + if culture_heist_cities.contains(city) {
                                     160
                                 } else {
                                     0

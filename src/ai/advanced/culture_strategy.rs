@@ -237,17 +237,79 @@ impl AdvancedAi {
         Self::culture_deal_safe(deal, threats)
     }
 
+    /// Zero-allocation single-rival check matching [`Self::culture_threats_at`]
+    /// for hot loops (`culture_route_bonus`, `incoming_deal_value`).
+    pub(super) fn is_culture_threat_at(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        min_pressure: i32,
+    ) -> bool {
+        if !self.victory_planning
+            || !g.victory_conditions.culture
+            || target == pid
+            || g.same_team(pid, target)
+            || !g.has_met(pid, target)
+            || !g.players[target].alive
+            || !g.players[target].is_major()
+        {
+            return false;
+        }
+        let foreign = g.foreign_tourists(target);
+        if foreign <= 0 {
+            return false;
+        }
+        let bar = g
+            .observed_culture_target(target)
+            .map(|required| (required - 1).max(1))
+            .unwrap_or_else(|| {
+                g.players
+                    .iter()
+                    .filter(|other| other.alive && other.is_major() && other.id != target)
+                    .map(|other| g.domestic_tourists(other.id))
+                    .max()
+                    .unwrap_or(1)
+                    .max(1)
+            });
+        let raw = (100 * foreign / bar).clamp(0, 100) as i32;
+        self.engine_culture_pressure(g, target, raw) >= min_pressure
+    }
+
+    pub(super) fn is_culture_open_borders_threat(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+    ) -> bool {
+        g.world_era >= 4
+            && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
+            && self.is_culture_threat_at(g, pid, target, CULTURE_OPEN_BORDERS_PRESSURE)
+    }
+
     /// Late tourism defense is useful even when someone else holds the
     /// domestic bar. Only consider censorship once a threatening opponent
     /// can field Rock Bands and is actually near the global victory bar; its
     /// amenity cost is not a low-pressure or opening-game tax.
     pub(super) fn culture_defense_cards(&self, g: &Game, pid: usize) -> Vec<&'static str> {
-        let threats = self.culture_trade_threats(g, pid);
+        if !self.victory_planning || !g.victory_conditions.culture {
+            return Vec::new();
+        }
+        let pressures = self.rival_culture_pressures(g);
+        let threats: BTreeSet<usize> = pressures
+            .iter()
+            .filter(|&(&rival, &pressure)| {
+                rival != pid
+                    && !g.same_team(pid, rival)
+                    && g.has_met(pid, rival)
+                    && pressure >= CULTURE_THREAT_PRESSURE
+            })
+            .map(|(&rival, _)| rival)
+            .collect();
         if threats.is_empty() {
             return Vec::new();
         }
         let mut cards = vec!["future_counter_culture"];
-        let pressures = self.rival_culture_pressures(g);
         let max_threat_pressure = threats
             .iter()
             .filter_map(|rival| pressures.get(rival).copied())
@@ -477,7 +539,7 @@ impl AdvancedAi {
                 && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
                 && g.alliance_with(pid, target)
                     .is_none_or(|alliance| alliance.kind != "research")
-                && self.culture_trade_threats(g, pid).contains(&target)
+                && self.is_culture_threat_at(g, pid, target, CULTURE_THREAT_PRESSURE)
             {
                 -75.0
             } else {
