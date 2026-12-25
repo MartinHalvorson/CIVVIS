@@ -2285,7 +2285,10 @@
       else setTimeout(next);
       draw();
     };
-    if (waits) addEventListener("DOMContentLoaded", () => setTimeout(next));
+    // After the page's first picture, which a timer alone does not wait for.
+    if (waits) addEventListener("DOMContentLoaded", () => {
+      if (document.hidden) setTimeout(next); else requestAnimationFrame(() => setTimeout(next));
+    });
     const now = (draws) => {
       undrawn = undrawn.filter((draw) => !draws.includes(draw));
       if (!undrawn.length) root.classList.remove("drawing");
