@@ -405,6 +405,7 @@ impl From<GameSer> for Game {
             decided: s.decided,
             victory_conditions: s.victory_conditions,
             mercy_rule: s.mercy_rule,
+            mercy_evaluator: None,
             mercy_lanes: s.mercy_lanes,
             required_victory_types: s.required_victory_types,
             tactics: s.tactics,

@@ -305,6 +305,12 @@ report's `bonus_database` field says whether the game had already loaded
 the effects or the check ran the SQL in memory. The check substitutes
 unique test IDs for Civ VI's hash function. Verify in-game execution separately.
 
+For a game run by the test controller, pass `--logs PATH_TO_LOGS` and
+`--cache PATH_TO_CACHE` from the same game. Add `--expect-ai split` for a
+split lineup. When the controller set the defaults for that game, the report
+shows the loaded lineup and level in `bench_setup`. They must match the
+configuration database. A cache alone still checks the shipping defaults.
+
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
 25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
 every civilization in the three rulesets, with and without the civilization
