@@ -22,10 +22,9 @@
 //!   aggressor" (Expansion1_Civilopedia_Text.xml,
 //!   `LOC_PEDIA_CONCEPTS_PAGE_DIPLO_12_CHAPTER_CONTENT_PARA_2` and
 //!   `..._DIPLO_11_CHAPTER_CONTENT_PARA_1`). So whoever declares on us is at
-//!   war with the ally too, and the +5 holds against them. ⚠ The engine
-//!   models the pact as a separate deal item only (`Game::start_war`,
-//!   `defensive_pact_until`), so a native screen under-reads this half of the
-//!   gene; the live host plays it.
+//!   war with the ally too, and the +5 holds against them. The engine
+//!   has played this half since 2026-12-24 (`Game::pact_allies`); native screens
+//!   of the gene from before then read it without.
 //! - Any alliance needs declared friends and Civil Service on both sides
 //!   (Expansion1_Alliances.xml:33; "This relationship state is required to
 //!   make an Alliance", DIPLO_12 above), one alliance per pair.

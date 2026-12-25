@@ -537,35 +537,79 @@ fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
     }
 }
 
+/// "Allies automatically form a Defensive Pact", and it is one hop: the ally of
+/// an ally stays out, and so does the attacker's. In the logged games the ally
+/// of a civilization that was struck was at war with the attacker at once, or on
+/// the next reading, unless the two were friends.
 #[test]
-fn an_alliance_never_auto_joins_but_a_defensive_pact_joins_once() {
-    let mut game = game_with_contacts(4, 91_103);
+fn an_ally_of_the_one_who_is_struck_joins_and_nobody_else_does() {
+    let mut game = game_with_contacts(5, 91_103);
     install_alliance(&mut game, 1, 2);
     install_alliance(&mut game, 2, 3);
+    install_alliance(&mut game, 0, 4);
+    let mut friends = game.clone();
+    let mut started_by_the_ally = game.clone();
 
-    let mut alliance_only = game.clone();
-    alliance_only
-        .do_declare_war(0, 1)
-        .expect("the principal declaration is legal");
-    assert!(
-        !alliance_only.is_at_war(0, 2),
-        "an Alliance itself is not an invisible Defensive Pact"
-    );
-
-    for (first, second) in [(1, 2), (2, 3)] {
-        game.players[first]
-            .defensive_pacts
-            .insert(second, game.turn + 30);
-        game.players[second]
-            .defensive_pacts
-            .insert(first, game.turn + 30);
-    }
     game.do_declare_war(0, 1).unwrap();
-    assert!(game.is_at_war(0, 2), "the named pact responds");
+    assert!(game.is_at_war(0, 2), "the ally answers");
+    assert!(!game.is_at_war(0, 3), "the ally's own ally does not");
+    assert!(!game.is_at_war(4, 1) && !game.is_at_war(4, 2));
+
+    friends.players[0].friends_until.insert(2, 500);
+    friends.players[2].friends_until.insert(0, 500);
+    friends.do_declare_war(0, 1).unwrap();
+    assert!(friends.is_at_war(0, 1));
     assert!(
-        !game.is_at_war(0, 3),
-        "a defender's Defensive Pact does not chain into a second pact"
+        !friends.is_at_war(0, 2),
+        "a friend of the attacker stays out"
     );
+    assert!(friends.are_friends(0, 2) && friends.are_allied(1, 2));
+
+    started_by_the_ally.do_declare_war(1, 0).unwrap();
+    assert!(
+        !started_by_the_ally.is_at_war(0, 2),
+        "a war the ally starts is its own"
+    );
+    assert!(
+        started_by_the_ally.is_at_war(1, 4),
+        "and the other side's ally answers"
+    );
+}
+
+/// `DiplomaticStateActions` has the Alliance only among declared friends. The
+/// friendship and the Alliance may be agreed on one turn, so one offer may ask
+/// for both. No Defensive Pact is signed beside it.
+#[test]
+fn an_alliance_is_offered_to_a_declared_friend() {
+    let mut game = game_with_contacts(2, 91_103);
+    for seat in [0, 1] {
+        game.players[seat]
+            .civics
+            .insert(crate::name!("civil_service"));
+    }
+    let offer = |friendship: bool| Action::ProposeDeal {
+        player: 1,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship,
+        peace: false,
+        alliance: Some("military".to_string()),
+    };
+    assert!(game.apply(0, &offer(false)).is_err());
+    game.clone().apply(0, &offer(true)).unwrap();
+    for (seat, other) in [(0, 1), (1, 0)] {
+        game.players[seat].friends_until.insert(other, 500);
+    }
+    game.apply(0, &offer(false)).unwrap();
+    let deal = game.pending_deals.last().unwrap().id;
+    game.current = 1;
+    game.apply(1, &Action::AcceptDeal { deal }).unwrap();
+    assert!(game.are_allied(0, 1));
+    assert!(game
+        .apply(1, &Action::ProposeDefensivePact { player: 0 })
+        .is_err());
 }
 
 #[test]
