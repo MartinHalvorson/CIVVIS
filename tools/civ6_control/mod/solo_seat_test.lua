@@ -25,7 +25,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
@@ -162,7 +162,14 @@ local function game(refuse, set, X0)
 			GetLocalObserver = function() return g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
-		UI = { RequestAction = function(action)
+		PlayerOperations = { EXECUTE_SCRIPT = "script" },
+		UI = { IsGameCoreBusy = function() return (g.busy or 0) > 0 end,
+		-- Only the core runs these scripts, and only for a seat whose turn it is.
+		RequestPlayerOperation = function(id, operation, order)
+			assert(operation == "script" and hooks[order.OnStart])
+			if g.shut then return end
+			core(function() if g.active == id then g.core = true; fire(hooks[order.OnStart], id, order); g.core = nil end end)
+		end, RequestAction = function(action)
 			if g.unheard then
 				g.woken = (g.woken or 0) + 1
 				if not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0) end
@@ -174,7 +181,8 @@ local function game(refuse, set, X0)
 			if g.localPlayer == g.active then g.over = true end
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
-			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays) },
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
+			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
@@ -293,6 +301,30 @@ assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 1, "the next player's turn rel
 assert(a.Game.GetLocalPlayer() == 0, "and the agent stands down")
 assert(a.CivvisControlConfig.OrphanSessionSeconds == math.huge, "a person may read an offer for as long as they like")
 assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
+
+-- What changes the game is only done by the core, once it is through with the seat's orders:
+-- from the interface's thread it wrote the same lists as a core still at work, and Civ VI
+-- stopped (single-20261225T001615Z t124). One End Turn at a time, however long that takes.
+do
+	local h = game(); h.toFirst(); h.frame(0.01)
+	local finish, me, war = h.shared.UnitManager.FinishMoves, h.shared.PlayerManager.SetLocalPlayerAndObserver, nil
+	h.shared.UnitManager.FinishMoves = function() assert(h.core, "not on the interface's thread"); finish() end
+	h.shared.PlayerManager.SetLocalPlayerAndObserver = function(id) assert(h.core); me(id) end
+	h.busy = 8
+	h.agent.DiplomacyManager.RequestSession(1, 4, "DECLARE_SURPRISE_WAR")
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 78 do h.frame(0.1); assert(#h.sent == 0 and h.finished == 0 and h.war == nil) end
+	for _ = 1, 4 do h.frame(0.1) end
+	assert(h.war == "1>4 surprise true" and #h.sent == 1 and h.finished == 2 and h.X.CivvisSoloOpen.presses == 1 and h.over)
+	-- It takes no order for a seat whose turn is over. That seat is let go of all the same.
+	h = game(); h.toFirst(); h.frame(0.01); h.shut = true
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 40 do h.frame(0.1) end
+	assert(#h.sent == 0 and h.X.CivvisSoloOpen ~= nil)
+	h.active = nil
+	for _ = 1, 20 do h.frame(0.1) end
+	assert(h.X.CivvisSoloOpen == nil and h.slot[1] == 1 and h.finished == 0)
+end
 
 -- A refused End Turn is pressed again. A deal left waiting holds the turn for good, and
 -- is turned down in a session from the other side; so is the person's, but later, for
@@ -463,7 +495,7 @@ for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
 	put(g, g.agent, 1, 2, "accepted", 50); g.busy = busy
 	local shut = false; g.hooks.shut[#g.hooks.shut + 1] = function() shut = true end
-	for _ = 1, 400 do
+	for _ = 1, 800 do
 		g.frame(0.05); assert(not g.over)
 		assert(shut or busy == 30 or #g.sent == 0, "End Turn waits until the session is closed")
 		assert(busy ~= 2 or not g.busy or #g.closed == 0, "closed only once the deal is made")
@@ -672,7 +704,7 @@ assert(g.slot[4] == 1, "a mark left in a save comes off")
 assert(g.X.CivvisSoloSeats[1] and g.X.CivvisSoloSeats[5] and not g.X.CivvisSoloSeats[0])
 assert(g.X.CivvisAiFixRest == ",")
 assert(table.concat(g.log):find('"seats":[1,2,3,4,5],"lineup":"mixed","person":0', 1, true))
-assert(table.concat(g.log):find('"max_turns":250,"seed":"shipped","open":["technology","religious","diplomatic"],"no_religion":[2]}', 1, true))
+assert(table.concat(g.log):find('"max_turns":250,"seed":"shipped","open":["technology","religious","diplomatic","conquest"],"no_religion":[2]}', 1, true))
 do
 	local function one(row)
 		return function()

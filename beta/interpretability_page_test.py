@@ -16,6 +16,7 @@ import time
 import unittest
 
 import interpretability_page
+import pages_draw_test
 from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -871,6 +872,30 @@ class Drawn(unittest.TestCase):
     def read(self, expression: str):
         return self.dev.evaluate(expression)
 
+    def test_the_rules_are_drawn_after_the_page_s_first_picture(self):
+        # 1,400 of the page's 2,900 elements, 2,250 px down: the page waited
+        # for them, and with a timer in place of the picture it still did.
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        watch = self.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """window.look = () => ["#int-turn *", "#int-genes-plot svg", "#int-genes-best tbody tr", "#int-genes-worst tbody tr", "#int-subjects > *", "#int-apart > *"]
+            .map((all) => document.querySelectorAll(all).length);
+          addEventListener("DOMContentLoaded", () => requestAnimationFrame(() => setTimeout(() => { window.first = look(); })));"""})
+        self.addCleanup(self.dev.call, "Page.removeScriptToEvaluateOnNewDocument", {"identifier": watch["identifier"]})
+
+        def seen(at: str) -> tuple:
+            self.dev.call("Page.navigate", {"url": "about:blank"})
+            pages_draw_test.opened(self.dev, self.address + at, 1440)
+            until = time.time() + 10
+            while time.time() < until and not self.dev.evaluate("!!window.first"):
+                time.sleep(0.02)
+            return self.dev.evaluate("window.first"), self.dev.evaluate("look()")
+
+        first, after = seen("")
+        self.assertGreater(min(after), 0, after)
+        self.assertEqual(first, [after[0], 0, 0, 0, 0, 0])
+        # A link into the page lands where its part will stay.
+        self.assertEqual(seen("#int-apart-box"), (after, after))
+
     def test_the_rules_clear_of_chance_are_counted_named_and_stand_in_the_plot(self):
         for width in (1440, 390):
             self.opened(width)
@@ -1330,6 +1355,30 @@ class Drawn(unittest.TestCase):
         since = said[said.index("Since then, by aim: "):]
         self.assertEqual(re.findall(r"(its own choice|[A-Z][a-z]+) (rose|fell) from", since), [(name, way) for _, name, way in sorted(moved, reverse=True)])
         self.assertIn("The batch of " + before["began"], self.read("document.getElementById('int-aims-key').textContent"))
+
+    def test_a_kind_of_seat_the_batch_before_did_not_have_stands_alone(self):
+        # ProdMaxxer's seats came to the tables on 2026-12-24. The batch before
+        # had none, the page stopped at the first of them, and no batch could
+        # be published after it.
+        page = self.stage / "newcomer.html"
+        plans = json.loads(json.dumps(self.plans))
+        was = plans["before"]["rules"]["none"]["targets"]
+        for gone in (lambda: was.pop("culture"), lambda: was["science"].update(seats=0, wins=0)):
+            gone()
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
+        self.opened(1440, page.as_uri())
+        rows = json.loads(self.read("""JSON.stringify([...document.querySelectorAll("#int-aims .int-aim")].map((row) => {
+            row.dispatchEvent(new PointerEvent("pointermove"));
+            const tip = document.getElementById("int-tip").textContent;
+            return [row.querySelector(".int-aim-name").textContent, !!row.querySelector(".int-aim-was"), tip.includes("In the batch of 2026-11-01 it was ")]; }))"""))
+        self.assertEqual(len(rows), 7)
+        for name, ringed, told in rows:
+            with self.subTest(name):
+                self.assertEqual((ringed, told), (name not in ("Science", "Culture"),) * 2)
+        said = self.read("document.getElementById('int-aims-say').textContent")
+        moved = said[said.index("by aim: "):]
+        self.assertIn("Diplomatic", moved)
+        self.assertNotIn("Culture", moved)
 
     def test_the_page_says_what_made_nine_games_in_ten_end_by_diplomacy(self):
         # The page told the jump, from 31% to 90%, and not its cause: every

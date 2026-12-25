@@ -226,6 +226,34 @@ pub enum WonderShape {
     Roraima,
     /// Piopiotahi/Lysefjord's triangle with land behind and water in front.
     CoastalTriangle,
+    /// `PLACEMENT_TORRES_DEL_PAINE` and `PLACEMENT_YOSEMITE`: a hex and the
+    /// one due east of it, in no other heading. Eyjafjallajokull uses it too.
+    EastWest,
+    /// `PLACEMENT_PAITITI`: a triangle that always points north.
+    PointingUp,
+    /// `PLACEMENT_CLIFFS_DOVER`: a hex with two hexes of sea side by side, and
+    /// the next one along that shore.
+    Shore,
+    /// `PLACEMENT_GIANTS_CAUSEWAY`: a flat hex and the first sea beside it.
+    Causeway,
+}
+
+impl WonderShape {
+    /// Whether `Features.CustomPlacement` names this layout. The script cuts
+    /// a cliff along every shore of a wonder it lays out itself
+    /// (`SetNaturalCliff`) and leaves the others' alone.
+    pub fn is_custom(self) -> bool {
+        match self {
+            Self::Single | Self::Adjacent | Self::Triangle | Self::Diamond => false,
+            Self::Straight
+            | Self::Roraima
+            | Self::CoastalTriangle
+            | Self::EastWest
+            | Self::PointingUp
+            | Self::Shore
+            | Self::Causeway => true,
+        }
+    }
 }
 
 /// Where on the map a Natural Wonder is allowed to appear.
@@ -312,12 +340,26 @@ pub struct FeatureSpec {
     /// project these yields onto each neighbouring tile instead of their own.
     #[serde(default)]
     pub adjacent_yields: Yields,
+    /// `Features.DoubleAdjacentTerrainYield`, Torres del Paine's alone: what
+    /// the bare ground of a neighbouring tile pays, Hills included, is paid
+    /// twice. However many of its tiles touch, it is twice and no more.
+    #[serde(default)]
+    pub doubles_adjacent_ground: bool,
     /// Movement added on top of the terrain cost, the game database's
     /// ``MovementChange`` column: Woods on Hills costs 1 + 1 + 1 = 3 MP.
     #[serde(default)]
     pub move_cost: f64,
     #[serde(default)]
     pub natural_wonder: bool,
+    /// `Features.AddsFreshWater`: land beside this has fresh water. The Oasis
+    /// and four Natural Wonders: Crater Lake, Ik-Kil, Pamukkale and the
+    /// Fountain of Youth.
+    #[serde(default)]
+    pub fresh_water: bool,
+    /// `Features.Lake`: the wonder is a lake, so its hexes are water. Crater
+    /// Lake, the Dead Sea and Lake Retba; only the first waters a city.
+    #[serde(default)]
+    pub lake: bool,
     /// `Features_XP2.Volcano`: this feature is a volcanic cone that can go
     /// active and erupt. Gathering Storm ships the flag on four features, not
     /// one — the generic Volcano and the three volcanic Natural Wonders,
@@ -363,6 +405,23 @@ pub struct FeatureSpec {
     pub chop: BTreeMap<String, f64>,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+}
+
+impl FeatureSpec {
+    /// What a tile beside this can expect of it, for judging land before its
+    /// ground is read. Doubled ground is mostly 2 yields; the usual pair is
+    /// one Food and one Production (Plains).
+    pub fn expected_adjacent_yields(&self) -> Yields {
+        if self.doubles_adjacent_ground {
+            Yields {
+                food: 1.0,
+                production: 1.0,
+                ..Yields::default()
+            }
+        } else {
+            self.adjacent_yields
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1491,18 +1550,12 @@ pub struct GovSpec {
     pub slots: PolicySlots,
 }
 
-/// Shipped `StartBias*` rows for a civilization. A lower `Tier` is a stronger
-/// pull, so the weight a satisfied bias carries is `6 - tier`.
+/// Shipped `StartBias*` rows for a civilization or a city-state. A lower
+/// `Tier` chooses its start sooner; 0 is no row.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct StartBias {
     #[serde(default)]
-    pub terrain: Vec<Name>,
-    /// Every shipped terrain row for this civilization is a Hills variant, so
-    /// the bias is really "hills", not the base terrain underneath it.
-    #[serde(default)]
-    pub terrain_hills: bool,
-    #[serde(default)]
-    pub terrain_tier: i32,
+    pub terrain: Vec<TerrainBias>,
     #[serde(default)]
     pub feature: Vec<Name>,
     #[serde(default)]
@@ -1515,14 +1568,15 @@ pub struct StartBias {
     pub river_tier: i32,
 }
 
-impl StartBias {
-    pub fn weight(tier: i32) -> i32 {
-        if tier <= 0 {
-            0
-        } else {
-            (6 - tier).max(1)
-        }
-    }
+/// One terrain of `StartBiasTerrains`. The game has a Hills variant of each
+/// terrain; here `hills` says which of the two is asked for, or both without
+/// it. A Mountain is one terrain here whatever its climate.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TerrainBias {
+    pub terrain: Name,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hills: Option<bool>,
+    pub tier: i32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -3376,6 +3430,9 @@ pub struct CityStateSpec {
     /// The shipped Suzerain text, for clients and the Civilopedia.
     #[serde(default)]
     pub effect: String,
+    /// `StartBias*` rows. Three shipped city-states have any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_bias: Option<StartBias>,
     /// Where this city-state really stood, in the WGS84 degrees
     /// `data/leader_roster.json` already uses for a civilization's homeland.
     /// True Start Earth seats it here; every other script ignores the position
@@ -4623,6 +4680,22 @@ impl Rules {
     #[inline]
     pub fn is_water(&self, t: &impl RuleTile) -> bool {
         self.terrains[t.terrain()].water
+    }
+
+    /// Whether this tile gives fresh water to the land beside it, a river
+    /// apart (a river belongs to the edges of the land it waters): any lake,
+    /// and every `Features.AddsFreshWater` feature. The Dead Sea and Lake
+    /// Retba are lakes without the flag, and water nobody.
+    #[inline]
+    pub fn is_fresh_water_source(&self, t: &impl RuleTile) -> bool {
+        let lake = t.terrain() == crate::name!("lake");
+        match t.feature() {
+            Some(feature) => {
+                let spec = &self.features[feature];
+                spec.fresh_water || (lake && !spec.natural_wonder)
+            }
+            None => lake,
+        }
     }
 
     /// Whether this tile carries a volcanic cone — the shipped

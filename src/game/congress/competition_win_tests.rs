@@ -19,13 +19,7 @@ fn fair_ends_with_the_leader_on(points: i64) -> Game {
     }
     game.native_competitions = true;
     game.world_era = 5;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|running| running.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR")
-    );
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.score_great_person_point_competition(1, 12.0);
     game.players[1].dvp = points;
     game.turn = game.competition.as_ref().unwrap().ends;

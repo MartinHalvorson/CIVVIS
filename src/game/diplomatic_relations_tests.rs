@@ -165,7 +165,6 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
     let attacker = 0;
     let target = 1;
     let member = 2;
-    let second_attacker = 3;
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
@@ -178,7 +177,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
         .do_declare_war(attacker, target)
         .expect("a surprise war adds declaration grievances after this check");
     assert!(
-        under_threshold.competition.is_none(),
+        under_threshold.pending_emergencies.is_empty(),
         "the declaration's own grievances cannot satisfy Military Aid's pre-war 200-point minimum"
     );
 
@@ -198,10 +197,8 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
             .is_some_and(|grievances| *grievances >= MILITARY_AID_REQUEST_GRIEVANCES_MIN),
         "the target retains the qualifying grievance ledger after the declaration"
     );
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a qualifying grievance war seats the shipped Military Aid request");
+    game.pass_every_request();
+    let running = &game.aid_requests[0];
     assert_eq!(running.kind, "EMERGENCY_SEND_MILITARY_AID");
     assert_eq!(running.target, Some(target));
     assert_eq!(running.ends, game.turn + game.standard_duration(30));
@@ -221,30 +218,16 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     assert!(game.complete_item(member, member_city, &aid));
     assert_eq!(
-        game.competition.as_ref().unwrap().scores[&member],
-        game.rules.projects["send_aid"].competition_score,
+        game.aid_requests[0].scores[&member], game.rules.projects["send_aid"].competition_score,
         "the request uses Gathering Storm's 200-point Send Aid project"
     );
     let before = game.players[member].dvp;
-    game.turn = game.competition.as_ref().unwrap().ends;
+    game.turn = game.aid_requests[0].ends;
     game.close_native_competition();
     assert_eq!(
         game.players[member].dvp - before,
         2,
         "Military Aid pays its first-place member two Diplomatic Victory Points"
-    );
-    assert_eq!(
-        game.competition_lockout_until["EMERGENCY_SEND_MILITARY_AID"],
-        game.turn + game.standard_duration(30),
-        "Military Aid carries its own 30-turn lockout"
-    );
-
-    game.add_grievances(target, second_attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN);
-    game.do_declare_war(second_attacker, target)
-        .expect("a second grievance war may occur during the request lockout");
-    assert!(
-        game.competition.is_none(),
-        "a second war cannot bypass Military Aid's own lockout"
     );
 }
 
@@ -328,6 +311,37 @@ fn grievance_spillover_is_pairwise_and_never_cascades() {
         Some(&25.0),
         "a friend of the ally must not receive a second propagated share"
     );
+}
+
+/// `SHARE_WAR_GRIEVANCES_*`: in 1,500 live games no third party gained anything
+/// from a denouncement or a promise.
+#[test]
+fn only_what_a_war_does_is_shared_with_allies() {
+    let against_the_offender = |game: &Game| -> [f64; 2] {
+        [1, 2].map(|pid: usize| game.players[pid].grievances.get(&0).copied().unwrap_or(0.0))
+    };
+    let mut start = game_with_contacts(3, 91_102);
+    install_alliance(&mut start, 1, 2);
+    start.current = 0;
+
+    let mut denounced = start.clone();
+    denounced.apply(0, &Action::Denounce { player: 1 }).unwrap();
+    assert_eq!(against_the_offender(&denounced), [25.0, 0.0]);
+
+    let mut broken = start.clone();
+    let until = broken.turn + 30;
+    let promises = broken.players[0].promises.entry(1).or_default();
+    promises.insert("no_spying".to_string(), until);
+    assert!(broken.break_promise(0, 1, "no_spying"));
+    assert_eq!(
+        against_the_offender(&broken),
+        [PROMISE_BROKEN_GRIEVANCES, 0.0]
+    );
+
+    start.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let [victim, ally] = against_the_offender(&start);
+    assert!(victim > 0.0);
+    assert_eq!(ally, victim / 2.0);
 }
 
 #[test]
@@ -589,34 +603,117 @@ fn joint_war_records_both_signatories_and_enforces_its_thirty_turn_term() {
     assert_eq!(observed["wars"][0]["joint_war_until"], until);
 }
 
+/// `DiplomaticActions_XP2`: asking costs 30 Favor. A refusal gives it back,
+/// costs 25 Grievances and stands 30 turns at every speed. Each thing done
+/// meanwhile costs 25 more, and a promise broken costs 100.
 #[test]
-fn city_state_promises_are_scoped_to_the_requesters_suzerainties() {
-    let mut game = game_with_contacts(3, 911_041);
-    let protected = game.players.len();
-    game.players.push(Player::new(protected, "Geneva", true));
-    let unrelated = game.players.len();
-    game.players.push(Player::new(unrelated, "Kabul", true));
-    game.players[0].envoys.push((protected, 3));
-    assert_eq!(game.suzerain_of(protected), Some(0));
-    game.players[1]
-        .promises
-        .entry(0)
-        .or_default()
-        .insert("no_city_state_attack".to_string(), game.turn + 30);
+fn a_refused_promise_costs_twenty_five_and_so_does_carrying_on() {
+    let owed = |game: &Game| game.players[0].grievances.get(&1).copied().unwrap_or(0.0);
+    let ask = Action::RequestPromise {
+        player: 1,
+        promise: "no_spying".to_string(),
+    };
+    for speed in [GameSpeed::Standard, GameSpeed::Online] {
+        let mut game = game_with_contacts(3, 911_041);
+        game.game_speed = speed;
+        game.players[0].diplomatic_favor = 45.0;
+        game.break_promises_on_spying(1, 0);
+        assert_eq!(owed(&game), 0.0, "conduct nobody has complained of");
+        game.apply(0, &ask).unwrap();
+        assert_eq!(game.players[0].diplomatic_favor, 15.0);
+        let deal = game.pending_deals.last().unwrap().id;
+        game.current = 1;
+        game.apply(1, &Action::RejectDeal { deal }).unwrap();
+        assert_eq!(
+            (owed(&game), game.players[0].diplomatic_favor),
+            (25.0, 45.0)
+        );
+        game.break_promises_on_spying(1, 0);
+        game.break_promises_on_spying(1, 2);
+        assert_eq!(owed(&game), 50.0, "the third leader never asked");
+        game.at_war.insert((0, 1));
+        game.break_promises_on_spying(1, 0);
+        assert_eq!(owed(&game), 50.0, "nothing counts between enemies");
+        game.at_war.clear();
+        game.turn += 29;
+        game.break_promises_on_spying(1, 0);
+        assert_eq!(owed(&game), 75.0);
+        game.turn += 1;
+        game.break_promises_on_spying(1, 0);
+        assert_eq!(owed(&game), 75.0, "the refusal has lapsed");
 
-    game.break_promises_on_city_state_attack(1, unrelated);
-    assert!(game.promise_active(1, 0, "no_city_state_attack"));
-    assert!(!game.promise_request_incident_exists(0, 1, "no_city_state_attack"));
+        // Accepted this time, and kept for 30 turns.
+        for (later, broken) in [(29, true), (30, false)] {
+            let mut game = game.clone();
+            game.current = 0;
+            game.apply(0, &ask).unwrap();
+            let deal = game.pending_deals.last().unwrap().id;
+            game.current = 1;
+            game.apply(1, &Action::AcceptDeal { deal }).unwrap();
+            assert_eq!(game.players[0].diplomatic_favor, 15.0);
+            game.turn += later;
+            game.break_promises_on_spying(1, 0);
+            assert_eq!(owed(&game), if broken { 175.0 } else { 75.0 });
+        }
+    }
+}
 
-    game.break_promises_on_city_state_attack(1, protected);
-    assert!(!game.promise_active(1, 0, "no_city_state_attack"));
-    assert!(game.promise_request_incident_exists(0, 1, "no_city_state_attack"));
+/// "If you ignore or deny a Request ... the other civilization gets
+/// Grievances against you."
+#[test]
+fn an_unanswered_promise_request_is_a_refusal() {
+    let mut game = game_with_contacts(2, 911_042);
+    game.players[0].diplomatic_favor = 30.0;
+    game.break_promises_on_conversion(1, 0);
+    game.do_request_promise(0, 1, "no_conversion").unwrap();
+    assert_eq!(game.players[0].diplomatic_favor, 0.0);
+    game.turn = game.pending_deals[0].expires + 1;
+    game.process_diplomacy(1);
+    assert!(game.pending_deals.is_empty());
+    assert_eq!(game.players[0].diplomatic_favor, 30.0);
+    assert!(game.promise_refused_until(1, 0, "no_conversion") > game.turn);
+}
+
+/// `CITY_MIN_DISTANCE_FOR_INCURSION` 8. In 360 live games 131 of 386 cities
+/// founded within 8 hexes drew a request, and 1 of 80 at 9.
+#[test]
+fn a_city_within_eight_hexes_is_settled_too_near() {
+    let mut game = game_with_contacts(2, 911_043);
+    let theirs = game.cities[&game.player_city_ids(0)[0]].pos;
+    for distance in [4, 8, 9] {
+        game.players[0].diplomatic_incidents.clear();
+        let site = *game
+            .map
+            .tiles
+            .keys()
+            .find(|site| game.wdist(theirs, **site) == distance)
+            .unwrap();
+        game.break_promises_on_settlement(1, site);
+        assert_eq!(
+            game.promise_request_incident_exists(0, 1, "no_settling"),
+            distance <= 8,
+            "{distance}"
+        );
+    }
+}
+
+/// Digging on another's land is the fourth thing a leader can ask you to stop.
+#[test]
+fn an_artifact_dug_up_on_their_land_can_be_complained_of() {
+    let mut game = game_with_contacts(2, 911_044);
+    let theirs = game.cities[&game.player_city_ids(0)[0]].pos;
+    game.break_promises_on_excavating(0, theirs);
+    game.break_promises_on_excavating(1, theirs);
+    assert!(game.promise_request_incident_exists(0, 1, "no_excavating"));
+    assert!(game.players[1].diplomatic_incidents.is_empty());
+    assert!(!Game::valid_promise_kind("no_city_state_attack"));
 }
 
 #[test]
 fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
     let mut game = game_with_contacts(2, 91_105);
     game.current = 0;
+    game.players[0].diplomatic_favor = 200.0;
     assert!(game
         .apply(
             0,
@@ -652,7 +749,7 @@ fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
     assert!(game.break_promise(1, 0, "no_spying"));
     assert_eq!(
         game.players[0].grievances.get(&1),
-        Some(&PROMISE_BROKEN_FIRST_GRIEVANCES)
+        Some(&PROMISE_BROKEN_GRIEVANCES)
     );
     game.turn += game.standard_duration(STANDARD_DEAL_TURNS);
     game.current = 0;
@@ -676,12 +773,8 @@ fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
     assert!(game.break_promise(1, 0, "no_spying"));
     assert_eq!(
         game.players[0].grievances.get(&1),
-        Some(
-            &(PROMISE_BROKEN_FIRST_GRIEVANCES
-                + PROMISE_BROKEN_FIRST_GRIEVANCES
-                + PROMISE_BROKEN_REPEAT_GRIEVANCES)
-        ),
-        "the second broken promise costs 125 after the initial 100"
+        Some(&(2.0 * PROMISE_BROKEN_GRIEVANCES)),
+        "the second broken promise costs what the first did"
     );
     game.players[0].civics.insert(crate::name!("early_empire"));
     game.current = 0;
@@ -725,36 +818,9 @@ fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
     demand
         .apply(1, &Action::RejectDeal { deal: demand_offer })
         .unwrap();
-    assert_eq!(
-        demand.players[0].grievances.get(&1),
-        None,
-        "the first 25-point refusal offsets the denounced leader's 25-point balance"
-    );
-    demand.current = 0;
-    demand
-        .apply(
-            0,
-            &Action::DemandGold {
-                player: 1,
-                gold: 20.0,
-            },
-        )
-        .unwrap();
-    let repeat_demand_offer = demand.pending_deals.last().unwrap().id;
-    demand.current = 1;
-    demand
-        .apply(
-            1,
-            &Action::RejectDeal {
-                deal: repeat_demand_offer,
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        demand.players[0].grievances.get(&1),
-        Some(&(REQUEST_REFUSAL_FIRST_GRIEVANCES + REQUEST_REFUSAL_REPEAT_GRIEVANCES)),
-        "the second refusal is the escalating 50-point event after the first offset"
-    );
+    // The Grievance log has no line for a refused demand.
+    assert_eq!(demand.players[0].grievances.get(&1), None);
+    assert_eq!(demand.players[1].grievances.get(&0), Some(&25.0));
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(

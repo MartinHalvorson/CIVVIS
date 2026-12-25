@@ -1321,6 +1321,8 @@ fn active_emergency_members_share_live_sight_not_only_map_memory() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
 
     assert!(game.player_visibility(0).contains(&center));
