@@ -2598,7 +2598,6 @@ pub(crate) struct UnitPowerTable {
     defend_promo_rows: Vec<[f64; 4]>,
     era_embarked_strength: [f64; 9],
     fascism_combat_strength: f64,
-    prince_yield_pct: Option<Yields>,
     deity_yield_pct: Option<Yields>,
 }
 
@@ -2670,10 +2669,6 @@ impl UnitPowerTable {
             .governments
             .get("fascism")
             .map_or(0.0, |spec| spec.effects.combat_strength);
-        let prince_yield_pct = rules
-            .difficulties
-            .get("prince")
-            .map(|spec| spec.ai_yield_pct);
         let deity_yield_pct = rules
             .difficulties
             .get("deity")
@@ -2688,7 +2683,6 @@ impl UnitPowerTable {
             defend_promo_rows,
             era_embarked_strength,
             fascism_combat_strength,
-            prince_yield_pct,
             deity_yield_pct,
         }
     }
@@ -14552,10 +14546,11 @@ impl Game {
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
     /// (`Rules::cheat_rung`; level 0 is `None`), whoever plays it. Any other
-    /// major reads the game's rung (Prince's, which hands out nothing, at a
-    /// Prince table) unless a person holds it or it is exempt.
+    /// major reads the game's rung (at a Prince table Prince's, which makes no
+    /// discrete grant) unless a person holds it or it is exempt.
     /// The yield percentage is `handicap_yield_pct`'s to say, because an
-    /// undealt seat's may sit on another rung (`ai_yield_rung`).
+    /// undealt seat's may sit on another rung (`ai_yield_rung`) and a Prince
+    /// table with nobody outside the bargain pays none (`rung_yield_pct`).
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
             return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
@@ -14850,6 +14845,26 @@ impl Game {
             .is_some_and(|player| !player.is_minor && !player.is_barbarian)
     }
 
+    /// The percentage the game's rung adds to an undealt AI seat's yields,
+    /// before the calibration knobs of [`Game::handicap_yield_pct`].
+    ///
+    /// Prince pays Civilization VI's AI one step (+8% Science, Culture and
+    /// Faith, +20% Production and Gold) and its human nothing. A Prince table
+    /// with no person and no exempt seat is this project's base-rules table:
+    /// every chair stands for a CIVVIS seat, which the game pays nothing, so
+    /// nobody is paid there. From King up such a table asks for the rung's
+    /// bonuses and gets them.
+    pub fn rung_yield_pct(&self) -> Yields {
+        if self.difficulty == "prince"
+            && self.ai_yield_rung.is_none()
+            && self.human_seats.is_empty()
+            && self.handicap_exempt.is_empty()
+        {
+            return Yields::default();
+        }
+        self.handicap_yield_spec().ai_yield_pct
+    }
+
     /// Percentage added to each of this seat's city yields. Food is never
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
@@ -14868,16 +14883,13 @@ impl Game {
         let mut pct = if self.ai_yield_rung.is_none() {
             let power = UnitPowerTable::get(&self.rules);
             match self.difficulty.as_str() {
-                "prince" => power
-                    .prince_yield_pct
-                    .unwrap_or_else(|| self.handicap_yield_spec().ai_yield_pct),
                 "deity" => power
                     .deity_yield_pct
                     .unwrap_or_else(|| self.handicap_yield_spec().ai_yield_pct),
-                _ => self.handicap_yield_spec().ai_yield_pct,
+                _ => self.rung_yield_pct(),
             }
         } else {
-            self.handicap_yield_spec().ai_yield_pct
+            self.rung_yield_pct()
         };
         // `GameOptions::ai_late_science_pct`: from the late mark the rival's
         // Science, bonus included, is that share of what it was.

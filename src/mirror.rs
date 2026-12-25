@@ -7618,7 +7618,8 @@ fn step_human_seat(ctx: &mut HostStepCtx<'_>) {
     // board paid seat 0 King's own AI bonus: measured over the 150 turns of
     // run civvis-20260826T184456Z with `tools/civ6_yield_drift.py`, the
     // model's city production, gold read exactly 1.20× the host's and science,
-    // culture and faith 1.08× — `ai_yield_pct` to the digit, food untouched
+    // culture and faith 1.08× — the `ai_yield_pct` King had then (one step
+    // short of what the game pays; data corrected 2026-12-24), food untouched
     // because food is never handicapped — in 288 of 299 persistent episodes.
     // The board's corrected totals hid it; every plan the seat priced on its
     // own model was priced in a currency 8–20 % richer than the host pays.
