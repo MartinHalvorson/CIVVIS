@@ -7423,10 +7423,10 @@ pub struct AdvancedAi {
     /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
     outgunned_seat_opens_armed: bool,
     // ---- append: p-r ------------------------------------------------
-    /// `pingala-takes-the-first-titles`: a Science or Religion target gives
-    /// its first Governor titles to Pingala. See
-    /// `advanced/culture_pingala_first.rs`. Off by default.
-    pingala_takes_the_first_titles: bool,
+    /// `science-seat-appoints-pingala-first`: a Science target gives its first
+    /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
+    /// Off by default.
+    science_seat_appoints_pingala_first: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,

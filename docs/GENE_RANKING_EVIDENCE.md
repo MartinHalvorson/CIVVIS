@@ -152,7 +152,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `friend-gift-grants-borders` | off (unmeasured) | Opt-in gene `friend-gift-grants-borders`: the gift that warms a cold rival grants our Open Borders too; see `bin/civvis_orders/friend_price.rs`. | 1 \| 1 |
 | `luxury-asks-twice-a-week` | off (unmeasured) | Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a luxury three turns after the first; see `bin/civvis_orders/luxury_second_round.rs`. | 1 \| 1 |
-| `pingala-takes-the-first-titles` | off (unmeasured) | `pingala-takes-the-first-titles`: see `advanced/culture_pingala_first.rs`. | 1 \| 1 |
+| `science-seat-appoints-pingala-first` | off (unmeasured) | `science-seat-appoints-pingala-first`: see `advanced/culture_pingala_first.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
