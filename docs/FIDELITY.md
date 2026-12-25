@@ -2502,7 +2502,7 @@ now follow `RandomEvents` and `RandomEvent_Damages`
 
 What the rows leave open was read on 2026-12-25 from the installed game's own
 library, `GameCore_XP2`, whose dice rolls carry labels. Its older Windows build
-does the same. No logged game has had an accident.
+does the same.
 
 - **An accident is a slice of the disaster wheel**, so the world has at most one
   disaster a turn. For each plant the slice of each severity is the reactor's age,
@@ -2519,6 +2519,23 @@ does the same. No logged game has had an accident.
 - **A pillaged plant grows older and has no accidents.** An accident does not make
   the reactor new. Recommission Reactor does, and repairs the plant.
 - Reinforced Materials spares the district and its other buildings, not the plant.
+
+Twenty logged games on Online speed had a plant of ours, 724 plant-turns in all.
+Seventeen times one was newly pillaged. Six of those were nuclear strikes, which
+took four to seven citizens as well. Two took all three buildings and left the
+district, as a Spy's sabotage does, and one came a turn after the plant was built.
+The other eight are accidents:
+
+| Taken | Times | Reactor age |
+|---|---|---|
+| the plant alone | 4 | 16, 21, 52, 64 |
+| the plant and the Factory | 1 | 46 |
+| the district with all three buildings | 3 | 25, 42, 50 |
+
+The slices above come to 7.3 accidents over those plant-turns, the flat odds to
+5.1. In all eight every other district stood and the City Center, one or two tiles
+off, took no damage. One of the three district falls cost a citizen, so it was a
+meltdown. No building was destroyed.
 
 ## Closed: what one pillaging roll takes (2026-12-25)
 
