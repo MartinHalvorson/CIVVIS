@@ -858,7 +858,8 @@ fn assault(
         odds = (odds * crate::rival_war_pace::scratch_dial("CIVVIS_ASSAULT", rates.assault_factor) / (0.5 + 0.5 * exact)).min(1.0);
     }
     if holds && crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0) > 0.0 {
-        odds = odds.max(rates.siege_holds);
+        let hold = crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0);
+        odds = odds.max(if hold >= 1.0 { rates.siege_holds } else { hold });
     }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
