@@ -847,13 +847,18 @@ fn assault(
     });
     if holds {
         counts.siege_chances += 1;
-        odds = odds.max(rates.siege_holds);
+        if crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0) == 0.0 {
+            odds = odds.max(rates.siege_holds);
+        }
     }
     if rates.open_reach {
         // Turns with a unit in open reach and none in exact reach draw
         // nothing: half the missing share is made up here.
         let exact = in_reach.len() as f64 / counted as f64;
         odds = (odds * crate::rival_war_pace::scratch_dial("CIVVIS_ASSAULT", rates.assault_factor) / (0.5 + 0.5 * exact)).min(1.0);
+    }
+    if holds && crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0) > 0.0 {
+        odds = odds.max(rates.siege_holds);
     }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
