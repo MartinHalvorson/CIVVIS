@@ -1557,6 +1557,18 @@ const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
 function healthFigureLegible(context, size, scale = canvasScale(context)) {
   return size * scale >= HEALTH_FIGURE_MIN_DEVICE_PX;
 }
+// A bar grows with the map, and the browser makes a font for every size it is asked for:
+// a zoom asked for some hundred that nothing would use again, and as it keeps fifty to a
+// canvas the plates' own went with them. So the letters keep to one size and the canvas
+// grows them, round the point they are written at. The caller restores it.
+const HEALTH_FIGURE_FONT = '900 10px "Arial Narrow",Inter,sans-serif';
+function inOneFont(context, font, size, x, y) {
+  const grown = size / parseFloat(font.slice(font.indexOf(" ")));
+  context.save();
+  context.translate(x * (1 - grown), y * (1 - grown)); context.scale(grown, grown);
+  context.font = font;
+  return grown;
+}
 // How many device pixels one unit of a canvas is. Each answer is an object of
 // the browser's own, about a kilobyte that stays until the browser next clears
 // up, so a painter that has just set the scale itself hands it on instead: the
@@ -5669,23 +5681,40 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
   return true;
 }
 
-// ── the signs on a nameplate ─────────────────────────────────────────────────
+// ── the letters of the map ───────────────────────────────────────────────────
 // A capital's star is not in the plate's font, nor a building's sign in any the
 // page names: the first of each sends the browser looking for a font that has
 // it, 79 ms for the star on a slow computer, and that came in the middle of the
-// first zoom on a city. They are looked for once the page has been up a while,
-// each in an idle moment of its own.
-const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", CITY_SIGNS_AFTER_MS = 3000;
-const CITY_SIGNS = [["800 12px Georgia, serif", "★"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"]];
-function findCitySigns() {
-  if (!CITY_SIGNS.length || typeof requestIdleCallback !== "function") return;
+// first zoom on a city. So did the narrow figures of a health bar, 30 ms. They
+// are looked for once the page has been up a while: by a worker, which has
+// nothing to paint meanwhile, and what it has found is found for the page too
+// (283 ms of first uses came to 38, docs/VIEWER_SMOOTHNESS.md). The page asks
+// for each after it, in an idle moment of its own: that is quick then, and where
+// there is no such worker it is how they are found.
+const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", MAP_LETTERS_AFTER_MS = 1500;
+const MAP_LETTERS = [["800 12px Georgia, serif", "★ CITY"], ["700 12px Georgia, serif", "12"], [HEALTH_FIGURE_FONT, "72"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"], ["10px " + CITY_SIGN_FONT, "🛡"]];
+const MAP_LETTERS_WORKER = `onmessage = event => {
+  const g = new OffscreenCanvas(1, 1).getContext("2d");
+  for (const [font, letters] of event.data) { g.font = font; g.measureText(letters); }
+  postMessage(0);
+};`;
+function findMapLetters() {
+  if (!MAP_LETTERS.length || typeof requestIdleCallback !== "function") return;
   requestIdleCallback(() => {
-    const g = document.createElement("canvas").getContext("2d"), [font, sign] = CITY_SIGNS.shift();
-    g.font = font; g.measureText(sign);
-    findCitySigns();
+    const g = document.createElement("canvas").getContext("2d"), [font, letters] = MAP_LETTERS.shift();
+    g.font = font; g.measureText(letters);
+    findMapLetters();
   });
 }
-setTimeout(findCitySigns, CITY_SIGNS_AFTER_MS);
+function sendForMapLetters() {
+  try {
+    const source = URL.createObjectURL(new Blob([MAP_LETTERS_WORKER], {type: "text/javascript"}));
+    const worker = new Worker(source);
+    worker.onmessage = worker.onerror = () => { worker.terminate(); URL.revokeObjectURL(source); findMapLetters(); };
+    worker.postMessage(MAP_LETTERS);
+  } catch (_) { findMapLetters(); }
+}
+setTimeout(sendForMapLetters, MAP_LETTERS_AFTER_MS);
 
 // ── a nameplate's glow ───────────────────────────────────────────────────────
 // A page that is not lean has a soft glow of the owner's colour round each
