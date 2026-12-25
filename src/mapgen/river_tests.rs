@@ -61,72 +61,72 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
 const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
-    (1013, GLOBE, MapScript::Continents, 0x71db_8ca9_40a2_379b),
-    (1037, GLOBE, MapScript::Continents, 0xc43e_2bc5_3ca1_a675),
-    (4242, GLOBE, MapScript::Continents, 0x3018_8446_2be9_6d1e),
-    (31337, GLOBE, MapScript::Continents, 0xe62a_0e7a_2a76_ada9),
-    (777, FLAT, MapScript::Continents, 0x2fc4_a33b_eb7e_7f9c),
-    (4242, FLAT, MapScript::Continents, 0x795a_403e_0764_393c),
+    (1013, GLOBE, MapScript::Continents, 0xeaa5_d44e_88ed_1859),
+    (1037, GLOBE, MapScript::Continents, 0xf9fc_431c_5556_7fc7),
+    (4242, GLOBE, MapScript::Continents, 0x019c_239e_82a7_e118),
+    (31337, GLOBE, MapScript::Continents, 0x4609_2039_6ee2_4a4d),
+    (777, FLAT, MapScript::Continents, 0xb6fa_5f01_5a1c_f9c2),
+    (4242, FLAT, MapScript::Continents, 0x5328_e5bf_7c20_dca0),
     // The default script, on the topology the CLI also defaults to.
     // Seeds 1013 and 31337 are the two that demonstrably moved when the
     // seam geometry stopped calling the platform's trig.
-    (1013, GLOBE, MapScript::TeninsBall, 0x3981_dfa8_6781_90eb),
-    (31337, GLOBE, MapScript::TeninsBall, 0x94e8_1084_a9cb_bf12),
-    (4242, GLOBE, MapScript::TeninsBall, 0x8638_9708_96de_7781),
-    (777, FLAT, MapScript::TeninsBall, 0x9033_9da9_b5a0_fcd8),
+    (1013, GLOBE, MapScript::TeninsBall, 0x0d48_8d98_630e_bdef),
+    (31337, GLOBE, MapScript::TeninsBall, 0x6bf3_e1d1_12bb_0f1e),
+    (4242, GLOBE, MapScript::TeninsBall, 0xc7db_68e7_f745_eb37),
+    (777, FLAT, MapScript::TeninsBall, 0x3b7b_f381_92d7_9e08),
     // Every other script that rolls ground from a seed. Ten of the
     // twelve were unpinned until `every_rolled_map_script_has_a_pinned_world`
     // went looking, so a platform-trig call in any of them could not have
     // failed anything. A globe row carries the geometry the rule is about;
     // the flat row is the control that flat generation did not move.
-    (1013, GLOBE, MapScript::LandOnly, 0xfbfa_1423_5709_cdfe),
-    (777, FLAT, MapScript::LandOnly, 0x1ac7_6095_7f7f_3f67),
-    (1013, GLOBE, MapScript::Lakes, 0x250d_f52d_c7de_3576),
-    (777, FLAT, MapScript::Lakes, 0xf42d_6763_8c23_da07),
-    (1013, GLOBE, MapScript::InlandSea, 0x9efb_13fb_9cc8_de91),
-    (777, FLAT, MapScript::InlandSea, 0x5e6c_d678_ced3_5474),
-    (1013, GLOBE, MapScript::GrandCanals, 0x64da_7790_6504_a7d6),
-    (777, FLAT, MapScript::GrandCanals, 0x085a_d81a_7473_507e),
+    (1013, GLOBE, MapScript::LandOnly, 0xf213_724e_6705_a114),
+    (777, FLAT, MapScript::LandOnly, 0x2b2e_8bee_316f_8a0d),
+    (1013, GLOBE, MapScript::Lakes, 0xf922_f003_df0e_afc2),
+    (777, FLAT, MapScript::Lakes, 0xbded_45e6_e739_c387),
+    (1013, GLOBE, MapScript::InlandSea, 0x6172_6598_6846_eb61),
+    (777, FLAT, MapScript::InlandSea, 0x0c92_fabf_9350_0506),
+    (1013, GLOBE, MapScript::GrandCanals, 0xbf88_b90a_32c1_1180),
+    (777, FLAT, MapScript::GrandCanals, 0x8c90_3fcf_8424_af96),
     (
         1013,
         GLOBE,
         MapScript::GrandCanalsTwo,
-        0x7fbf_1c66_3cc8_4102,
+        0x961c_992b_2669_7b78,
     ),
-    (777, FLAT, MapScript::GrandCanalsTwo, 0x8645_8e24_fbeb_bd70),
-    (1013, GLOBE, MapScript::Pangaea, 0x631c_be6a_b543_be6c),
-    (777, FLAT, MapScript::Pangaea, 0x1a46_f2e6_2e69_ee3d),
+    (777, FLAT, MapScript::GrandCanalsTwo, 0xbaf8_d57e_b781_adf0),
+    (1013, GLOBE, MapScript::Pangaea, 0xaf70_c4ec_e391_58d4),
+    (777, FLAT, MapScript::Pangaea, 0x0c2d_1ad2_691c_61db),
     (
         1013,
         GLOBE,
         MapScript::SmallContinents,
-        0x681f_9741_43db_3823,
+        0x90cd_53ea_441a_59f4,
     ),
-    (777, FLAT, MapScript::SmallContinents, 0xebbb_67aa_813b_32dc),
-    (1013, GLOBE, MapScript::Fjords, 0x55ee_798e_a9c5_56a4),
-    (777, FLAT, MapScript::Fjords, 0x8738_73de_e5bd_4521),
-    (1013, GLOBE, MapScript::Islands, 0x5224_1766_442e_b5fd),
-    (777, FLAT, MapScript::Islands, 0x46e9_ffab_28ad_5edd),
-    (1013, GLOBE, MapScript::WaterWorld, 0xe07f_e1cb_e7e6_e3c0),
-    (777, FLAT, MapScript::WaterWorld, 0xd9b5_526f_7747_896f),
+    (777, FLAT, MapScript::SmallContinents, 0x779b_aa98_9cb3_114a),
+    (1013, GLOBE, MapScript::Fjords, 0x2ed1_faa8_a017_f0fc),
+    (777, FLAT, MapScript::Fjords, 0x9f28_b2c8_3cdc_36d4),
+    (1013, GLOBE, MapScript::Islands, 0x2920_57b0_4d64_6a67),
+    (777, FLAT, MapScript::Islands, 0xda20_1b8d_3fca_86ba),
+    (1013, GLOBE, MapScript::WaterWorld, 0xb97f_03f3_31b1_c85a),
+    (777, FLAT, MapScript::WaterWorld, 0x39b8_67e0_8f6c_3d16),
     // The mirror worlds are globes whatever shape they are asked with, and
     // their own geometry (which tile reflects onto which, where a border's
     // passes fall) is trig on top of the base script's. Two seeds each.
-    (1013, GLOBE, MapScript::DuelPangaea, 0x005a_3b7e_21b4_3b9d),
-    (31337, GLOBE, MapScript::DuelPangaea, 0xdf93_eafb_c118_460a),
-    (1013, GLOBE, MapScript::MirrorPlanet, 0x19f8_6ce6_69e1_7878),
-    (31337, GLOBE, MapScript::MirrorPlanet, 0x00aa_78d2_ac98_6544),
+    (1013, GLOBE, MapScript::DuelPangaea, 0xab73_762a_b367_9b7c),
+    (31337, GLOBE, MapScript::DuelPangaea, 0xd7cb_9d4e_7bd3_fa98),
+    (1013, GLOBE, MapScript::MirrorPlanet, 0x034f_60d6_e78d_f0de),
+    (31337, GLOBE, MapScript::MirrorPlanet, 0xe833_c517_92d6_2c0e),
     (
         1013,
         GLOBE,
         MapScript::MirrorTennisBall,
-        0x8b43_d292_dccb_5eaa,
+        0x7ad2_0db5_c5ee_1c84,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorTennisBall,
-        0xebb5_2fc5_4ed6_824b,
+        0x5530_8120_dea6_e3db,
     ),
     // Mirror Continents draws its coastlines with trig of its own as well:
     // every swell of one is a sine across the globe.
@@ -134,27 +134,27 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
         1013,
         GLOBE,
         MapScript::MirrorContinents,
-        0xa728_8644_d6d3_a080,
+        0x05d5_4c04_2450_d69e,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorContinents,
-        0xbd19_f4f2_f3fe_c82f,
+        0xdff0_8e3b_81ae_d5ab,
     ),
     // The Tetrahedron is its own solid whatever shape it is asked with. Its
     // lattice is trig of its own (`sphere::flat_rhombus_point`), and so is
     // which tile a symmetry carries onto which.
-    (1013, GLOBE, MapScript::Tetrahedron, 0x32b8_6eb0_dbc5_105c),
-    (31337, GLOBE, MapScript::Tetrahedron, 0xaf1f_6024_c5fe_4d87),
+    (1013, GLOBE, MapScript::Tetrahedron, 0x5c42_4f84_ef8e_0e40),
+    (31337, GLOBE, MapScript::Tetrahedron, 0xd30d_5ccf_83c5_dbcf),
     // A strip whatever shape is asked for, like the mirror worlds above.
     // Both faces of the band end to end since 2026-12-23.
-    (1013, FLAT, MapScript::MobiusStrip, 0x8e47_c3af_db99_7c67),
-    (31337, GLOBE, MapScript::MobiusStrip, 0x4a85_ec75_0660_23f5),
+    (1013, FLAT, MapScript::MobiusStrip, 0x77a4_ca50_0a20_28e3),
+    (31337, GLOBE, MapScript::MobiusStrip, 0x567e_0d9d_90a9_d129),
     // Zones cut from a flat world of the type: gates on land, both, and at sea.
-    (1013, PORTALS, MapScript::Lakes, 0xa5d6_c3fa_d7a8_89f1),
-    (1013, PORTALS, MapScript::Continents, 0x3659_b2ac_fb1f_e672),
-    (1013, PORTALS, MapScript::Islands, 0x1f6f_a4a4_75a0_ccfd),
+    (1013, PORTALS, MapScript::Lakes, 0x5e11_57ea_7176_e8d3),
+    (1013, PORTALS, MapScript::Continents, 0xbad5_367a_9c64_fe0c),
+    (1013, PORTALS, MapScript::Islands, 0x9c84_b1d5_225c_50d6),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
@@ -219,7 +219,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "2e965e108ef9cb8c",
+        "ec5b36e30a849707",
         "a river floods other ground than every platform agreed on"
     );
 }
@@ -3584,61 +3584,21 @@ fn every_strategic_resource_is_on_every_world_type() {
     }
 }
 
-/// Antiquity Sites and Shipwrecks are allocated per civilization, not
-/// rolled per tile. `ARCHAEOLOGY_SITES_PER_CIV_LAND` is 6 and
-/// `ARCHAEOLOGY_SITES_PER_CIV_SEA` is 2, so the eight-player tournament map
-/// carries 48 dig sites and 16 wrecks. Under the old lottery it averaged
-/// 17.8 and 9.0 — barely a third of the Artifacts Archaeology and the
-/// Culture victory are balanced around.
+/// Antiquity Sites and Shipwrecks are laid in play, when the first civilization
+/// learns Natural History (`game/antiquities.rs`): no map is made with one.
 #[test]
-fn artifacts_are_allocated_per_civilization_not_rolled_per_tile() {
+fn no_map_is_made_with_an_antiquity_site() {
     let rules = Rules::embedded();
     for (index, script) in ROLLED_TYPES.into_iter().enumerate() {
-        let majors = 8;
         let mut rng = Rng::new(82_000 + index as u64);
-        let (world, _) = generate_with_script(
-            &rules, 84, 54, majors, 12, 5, 4, script, FLAT, POLED, &mut rng,
+        let (world, _) =
+            generate_with_script(&rules, 84, 54, 8, 12, 5, 4, script, FLAT, POLED, &mut rng);
+        assert!(
+            world.tiles.values().all(|tile| tile
+                .resource
+                .is_none_or(|resource| rules.resources[resource].class != "artifact")),
+            "{script:?}"
         );
-        // A quota is a ceiling, not a promise: a water-poor script can run
-        // out of eligible Coast and a land-only one out of unclaimed dig
-        // terrain. So assert the quota is met *or* that nothing eligible is
-        // left over — never that some tiles were simply skipped.
-        for (resource, per_civ) in [("antiquity_site", 6), ("shipwreck", 2)] {
-            let spec = &rules.resources[resource];
-            let placed = world
-                .tiles
-                .values()
-                .filter(|tile| tile.resource.as_deref() == Some(resource))
-                .count();
-            let quota = per_civ * majors;
-            assert!(
-                placed <= quota,
-                "{script:?} placed {placed} {resource}, over the {quota} quota"
-            );
-            if placed == quota {
-                continue;
-            }
-            let spare = world
-                .tiles
-                .values()
-                .filter(|tile| {
-                    if tile.resource.is_some() {
-                        return false;
-                    }
-                    let by_feature = tile
-                        .feature
-                        .as_ref()
-                        .is_some_and(|feature| spec.feature.contains(feature));
-                    let by_terrain = tile.feature.is_none() && spec.terrain.contains(&tile.terrain);
-                    (by_feature || by_terrain) && spec.hills.is_none_or(|want| want == tile.hills)
-                })
-                .count();
-            assert_eq!(
-                spare, 0,
-                "{script:?} placed only {placed} of {quota} {resource} \
-                     with {spare} eligible tiles still free"
-            );
-        }
     }
 }
 

@@ -31,7 +31,8 @@ use super::clock_model::{
     SET_UP_TOGETHER_WHERE_PRICED, TABLES, WAIT_BEHIND,
 };
 use super::{
-    empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
+    empire_yields, grown_turns, growth_origin, ResearchOwed, VictoryEstimate, VictoryTarget,
+    MAX_CLOCK_TURNS,
 };
 use crate::ai::AdvancedAi;
 use crate::game::{Game, Item, MIRRORED_SEAT};
@@ -877,6 +878,8 @@ impl ScienceParts {
                 / (production * g.item_prod_mult(pid, cid, Some(item))).max(0.1)
         };
         let mut stages = Vec::new();
+        let mut research = ResearchOwed::read(g, pid);
+        research.toward(crate::name!("rocketry"));
         let pad = crate::name!("spaceport");
         parts.pad = AdvancedAi::city_has_spaceport(g, cid);
         if !parts.pad {
@@ -893,12 +896,8 @@ impl ScienceParts {
                 return parts;
             };
             let item = Item::District { district: pad, pos };
-            stages.push((
-                AdvancedAi::tech_work(g, pid, crate::name!("rocketry")),
-                build(&item),
-            ));
+            stages.push((research.total(), build(&item)));
         }
-        let mut goals = vec![crate::name!("rocketry")];
         for name in LAUNCHES {
             if player.science_projects.contains(name) {
                 continue;
@@ -907,12 +906,12 @@ impl ScienceParts {
                 return parts;
             };
             if let Some(tech) = project.tech {
-                goals.push(tech);
+                research.toward(tech);
             }
             let item = Item::Project {
                 project: Name::new(name),
             };
-            stages.push((AdvancedAi::tech_work_many(g, pid, &goals), build(&item)));
+            stages.push((research.total(), build(&item)));
         }
         parts.stages = stages;
         parts
@@ -1322,16 +1321,17 @@ pub(super) fn unseen_science(
         return None;
     }
     let player = &g.players[pid];
-    let mut goals = vec![crate::name!("rocketry")];
+    let mut research = ResearchOwed::read(g, pid);
+    research.toward(crate::name!("rocketry"));
     for name in LAUNCHES {
         if player.science_projects.contains(name) {
             continue;
         }
         if let Some(tech) = g.rules.projects.get(name).and_then(|project| project.tech) {
-            goals.push(tech);
+            research.toward(tech);
         }
     }
-    let research = AdvancedAi::tech_work_many(g, pid, &goals) / parts.science;
+    let research = research.total() / parts.science;
     let tree = (parts.tree - parts.known).max(0.0) / parts.science;
     let origin = growth_origin(g);
     let reported = g

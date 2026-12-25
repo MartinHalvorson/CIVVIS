@@ -1,21 +1,32 @@
--- "CIVVIS bonuses" on the setup screen (CivvisSetup.sql): every computer player CIVVIS plays
--- (Observe.lua, `civvisSeat`) is raised to the level picked there, past what its difficulty
--- gives it. The bonus script below this one does the giving; these are its settings. The
--- files are in a game only when a level was picked (`CivvisBonusesPicked` in the modinfo).
+-- The setup screen keeps the ordinary game difficulty separate. A saved
+-- lv5 to lv8 game still has the game's own starts and the old raises.
+-- ai1 to ai8 games hand out one complete package per computer player.
 local CivvisControlConfig = (function()
     local picked = tostring(GameConfiguration.GetValue("CIVVIS_BONUSES"))
-    local level = tonumber(string.match(picked, "^lv(%d+)$"))
-    if not civvisGame or level == nil then return {} end
+    local exact = tonumber(string.match(picked, "^ai([1-8])$"))
+    local level = exact or tonumber(string.match(picked, "^lv(%d+)$"))
+    if level == nil or (not exact and not civvisGame) then return {} end
     local seats
     return {
         HandicapSinglePlayer = true,
         HotseatAgentCheatNewGame = true,
+        HandicapExact = exact ~= nil,
         HandicapSeats = function()
             if seats then return seats end
             local found = {}
             for _, player in ipairs(originalMajors()) do
-                -- Level 4 on the setup screen is Prince, the bottom of the scale.
-                if civvisSeat(player:GetID()) then found[tostring(player:GetID())] = level - 4 end
+                local id = player:GetID()
+                local selected = civvisGame and civvisSeat(id)
+                -- A saved turn can briefly mark a computer seat as human.
+                -- Wait for the same assignment that our AI will use.
+                if civvisGame and not assigned then return {} end
+                if selected then
+                    found[tostring(id)] = level - 4
+                elseif exact and not player:IsHuman() then
+                    -- In a split lineup the original opponents keep the
+                    -- actual effects and difficulty of their own rows.
+                    found[tostring(id)] = "stock"
+                end
             end
             if next(found) ~= nil then seats = found end
             return found

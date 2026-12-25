@@ -881,6 +881,7 @@ impl Game {
             let d_dead = self.units[&did].hp <= 0;
             let downer = self.units[&did].owner;
             self.record_emergency_combat(pid, downer, d_dead);
+            self.leave_a_battle(target, pid, downer, d_dead);
             if d_dead && self.has_ability(pid, "killer_of_cyrus") {
                 if let Some(mu) = self.units.get_mut(&uid) {
                     mu.hp = (mu.hp + 30).min(100); // Tomyris
@@ -942,6 +943,13 @@ impl Game {
             }
             if attacker_dead {
                 if self.units.contains_key(&uid) {
+                    if self
+                        .map
+                        .get(attacker.pos)
+                        .is_some_and(|tile| self.rules.is_water(tile))
+                    {
+                        self.leave_in_the_ground(attacker.pos, downer, Some(pid));
+                    }
                     self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
                     self.remove_unit(uid);
@@ -1203,6 +1211,7 @@ impl Game {
                 attacker_killed: false,
             });
             self.record_emergency_combat(pid, downer, defender_dead);
+            self.leave_a_battle(target, pid, downer, defender_dead);
             self.award_unit_combat_xp(uid, &defender, true, true, defender_dead);
             if !defender_dead {
                 self.award_unit_combat_xp(did, &attacker, true, false, false);
@@ -1637,6 +1646,7 @@ impl Game {
             self.apply_unit_damage(uid, defender_id, dealt);
             let killed = self.units[&defender_id].hp <= 0;
             self.record_emergency_combat(pid, defender.owner, killed);
+            self.leave_a_battle(target, pid, defender.owner, killed);
             self.award_unit_combat_xp(uid, &defender, true, true, killed);
             if killed {
                 let weapon = self.units[&uid].kind;
@@ -2252,6 +2262,7 @@ impl Game {
         self.units.get_mut(&did).unwrap().hp -= dmg;
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);
+        self.leave_a_battle(target, pid, d.owner, defender_dead);
         if !defender_dead {
             self.award_district_fire_xp(did);
         } else {
