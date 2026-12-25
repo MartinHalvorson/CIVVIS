@@ -1,0 +1,428 @@
+//! What came back from the host about one unit's order, judged by its verb.
+
+use civvis::mirror::StateUnit;
+use serde_json::Value;
+
+use super::*;
+
+type Hex = (i32, i32);
+
+/// A [`Readback`] with the unit it is about, found on both boards.
+struct UnitReadback<'a> {
+    all: &'a Readback<'a>,
+    id: i64,
+    /// The verb up to its colon, and what follows it: `IMPROVE`, `IMPROVEMENT_FARM`.
+    op: &'a str,
+    arg: &'a str,
+    was: Option<&'a StateUnit>,
+    now: Option<&'a StateUnit>,
+}
+
+impl Readback<'_> {
+    pub(super) fn unit(&self) -> Verdict {
+        let Some(id) = self.order.subject else {
+            return Verdict::failed("no_subject");
+        };
+        let verb = self.verb();
+        let (op, arg) = verb.split_once(':').unwrap_or((verb, ""));
+        if unverifiable_unit_verb(op) {
+            return Verdict::Unverifiable;
+        }
+        let unit = UnitReadback {
+            all: self,
+            id,
+            op,
+            arg,
+            was: own_unit(self.before, id),
+            now: own_unit(self.after, id),
+        };
+        unit.verdict()
+    }
+}
+
+fn hex(unit: &StateUnit) -> Hex {
+    (unit.x, unit.y)
+}
+
+/// The tile that an event of the host's log names.
+fn event_hex(event: &Value) -> Option<Hex> {
+    let read = |key: &str| i32::try_from(event[key].as_i64()?).ok();
+    Some((read("x")?, read("y")?))
+}
+
+fn gone() -> Verdict {
+    Verdict::failed("unit_gone")
+}
+
+impl<'a> UnitReadback<'a> {
+    fn verdict(&self) -> Verdict {
+        let Readback {
+            order,
+            turn,
+            before,
+            after,
+            tiles,
+            evidence,
+            later,
+        } = *self.all;
+        match self.op {
+            "MOVE_TO" | "CAPTURE" | "SWAP" | "REBASE" | "TELEPORT_TO_CITY" => match order.pos {
+                Some(want) => self.walked_to(want),
+                None => Verdict::failed("no_destination"),
+            },
+            "FOUND_CITY" => {
+                let site = order.pos.or(self.was.map(hex));
+                let founded = site.is_some_and(|site| self.new_city_at(site))
+                    || (self.now.is_none() && after.cities.len() > before.cities.len());
+                Verdict::of(founded, "no_city")
+            }
+
+            "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" => self.strike(),
+            "COASTAL_RAID" => {
+                // The raider stays at sea. The proof is the shore tile it named.
+                let shore = order.pos.and_then(|pos| tiles.plot(pos));
+                Verdict::of(shore.is_some_and(|plot| plot.p), "not_pillaged")
+            }
+            // A raider walks first and pillages where it ends, so either tile proves it.
+            "PILLAGE" => {
+                let pillaged = |unit: &StateUnit| tiles.plot(hex(unit)).is_some_and(|plot| plot.p);
+                let done = self.was.is_some_and(pillaged) || self.now.is_some_and(pillaged);
+                Verdict::of(done, "not_pillaged")
+            }
+            "WMD_NUCLEAR_DEVICE" | "WMD_THERMONUCLEAR_DEVICE" => Verdict::of(
+                launch_landed(self.op, before, after, order.pos),
+                "device_not_spent",
+            ),
+
+            "FORTIFY" => self.fortify(),
+            "UPGRADE" => self.upgrade(),
+            "PROMOTE" => self.still_ours(|unit| {
+                let mut held = unit.promotions.iter().flatten();
+                Verdict::of(held.any(|have| have == self.arg), "not_promoted")
+            }),
+            "DELETE" => Verdict::of(self.now.is_none(), "still_exists"),
+            // Corps and Armies are single units, so their tier proves them and the number of
+            // members does not. A missing tier proves nothing.
+            "FORM_CORPS" | "FORM_ARMY" => self.still_ours(|unit| match unit.formation {
+                Some(tier @ 0..=2) => {
+                    let wanted = if self.op == "FORM_CORPS" { 1 } else { 2 };
+                    Verdict::of(tier >= wanted, "military_formation_tier_too_low")
+                }
+                _ => Verdict::Unverifiable,
+            }),
+            "ENTER_FORMATION" => {
+                self.still_ours(|unit| Verdict::of(unit.formation_count > 1, "not_in_formation"))
+            }
+            "EXIT_FORMATION" => {
+                self.still_ours(|unit| Verdict::of(unit.formation_count <= 1, "still_in_formation"))
+            }
+
+            "REPAIR" => {
+                verify_builder_repair(turn, before.frame, self.id, order.pos, tiles, evidence)
+            }
+            "IMPROVE"
+            | "DESIGNATE_PARK"
+            | "EXCAVATE"
+            | "REMOVE_FEATURE"
+            | "HARVEST_RESOURCE"
+            | "PLANT_FOREST"
+            | "CLEAR_CONTAMINATION" => Verdict::of(self.worked_the_land(), "no_improvement"),
+            "TRADE_ROUTE" => {
+                host_trade_route_receipts::verify(self.id, order.pos, before, after, later.states)
+            }
+
+            // `generals-lead-the-army`: the General is still ours after the frame.
+            "KEEP_GREAT_PERSON" => Verdict::of(self.now.is_some(), "general_gone"),
+            "ACTIVATE_GREAT_PERSON" => {
+                let charges = |unit: &StateUnit| Some(unit.great_person.as_ref()?.charges);
+                let done = self.spent(charges) || great_work_made(self.was, before, after);
+                Verdict::of(done, "not_activated")
+            }
+            "SPREAD_RELIGION" | "RELIGIOUS_HEAL" | "REMOVE_HERESY" | "LAUNCH_INQUISITION"
+            | "CONVERT_BARBARIANS" => {
+                // A Guru heals from a pool of its own; its spread charges read 0.
+                let spent = if self.op == "RELIGIOUS_HEAL" {
+                    self.spent(|unit| unit.heal_charges)
+                } else {
+                    self.spent(|unit| unit.spread_charges)
+                };
+                Verdict::of(spent, "charge_not_spent")
+            }
+            // A soldier has no charge to read. The host logs the unit it removed; a target
+            // out of sight, or a lost soldier, would prove nothing.
+            "CONDEMN_HERETIC" => {
+                let removed = self.events("condemn_removed").any(|event| {
+                    event["target_player"].as_u64().is_some() && event["target"].as_u64().is_some()
+                });
+                Verdict::of(removed, "no_condemn_removal")
+            }
+            _ => Verdict::Unverifiable,
+        }
+    }
+
+    /// What the host logged under `kind` about this unit on the order's turn.
+    fn events(&self, kind: &'a str) -> impl Iterator<Item = &'a Value> {
+        let id = self.id;
+        let logged = self.all.events(kind);
+        logged.filter(move |event| event["unit"].as_i64() == Some(id))
+    }
+
+    fn still_ours(&self, judge: impl FnOnce(&StateUnit) -> Verdict) -> Verdict {
+        self.now.map_or_else(gone, judge)
+    }
+
+    fn stands_on(&self, hex_: Hex) -> bool {
+        self.now.is_some_and(|unit| hex(unit) == hex_)
+    }
+
+    /// Whether the unit has fewer charges, or used its last one and is gone.
+    fn spent<T: PartialOrd>(&self, charges: impl Fn(&StateUnit) -> Option<T>) -> bool {
+        let left = (self.was.and_then(&charges), self.now.and_then(&charges));
+        self.now.is_none() || matches!(left, (Some(before), Some(after)) if after < before)
+    }
+
+    fn new_city_at(&self, site: Hex) -> bool {
+        own_city_at(self.all.after, site).is_some() && own_city_at(self.all.before, site).is_none()
+    }
+
+    fn improved(&self, site: Hex) -> bool {
+        let mut improved = self.all.events("improved");
+        improved.any(|event| event_hex(event) == Some(site))
+    }
+
+    fn walked_to(&self, want: Hex) -> Verdict {
+        // A move that ended there is done, even if we moved the unit on in a later frame, or
+        // lost it.
+        let reached = self.was.is_some() && self.all.later.move_reached;
+        let there = self.stands_on(want);
+        match self.op {
+            "MOVE_TO" if there || reached => Verdict::Verified,
+            "MOVE_TO" => self.fell_short_of(want),
+            "CAPTURE" if there || reached || self.civilian_taken_at(want) => Verdict::Verified,
+            "CAPTURE" => self.still_ours(|_| Verdict::failed("not_captured")),
+            // Either half proves a swap.
+            "SWAP" if there || self.partner_took_our_tile(want) => Verdict::Verified,
+            "SWAP" => self.still_ours(|_| match self.was {
+                Some(_) => Verdict::failed("not_swapped"),
+                None => Verdict::Unverifiable,
+            }),
+            "REBASE" => self.still_ours(|_| Verdict::of(there, "not_rebased")),
+            _ => self.still_ours(|unit| {
+                let at_home =
+                    unit.kind == "UNIT_TRADER" && own_city_at(self.all.after, want).is_some();
+                Verdict::of(there && at_home, "trade_origin_not_changed")
+            }),
+        }
+    }
+
+    /// A `MOVE_TO` whose unit does not stand on `want`.
+    fn fell_short_of(&self, want: Hex) -> Verdict {
+        let (was, now) = match (self.was, self.now) {
+            (Some(was), Some(now)) => (was, now),
+            // A Settler founds where it walked to, and a Builder spends its last charge
+            // there. Both are used up by what they walked for.
+            (Some(was), None) => {
+                let built = was.kind == "UNIT_BUILDER" && self.also_builds() && self.improved(want);
+                return Verdict::of(built || self.new_city_at(want), "unit_gone");
+            }
+            // First seen on a later board, so there is no start to measure from.
+            (None, _) => return Verdict::Unverifiable,
+        };
+        let Readback {
+            order,
+            turn,
+            before,
+            evidence,
+            later,
+            ..
+        } = *self.all;
+        let (start, end) = (
+            offset_distance(hex(was), want),
+            offset_distance(hex(now), want),
+        );
+        let fled = was.kind == "UNIT_SETTLER"
+            && settler_capture_escape_reached(evidence, turn, self.id, want, hex(now));
+        if fled || start == 0 || end < start {
+            return Verdict::Verified;
+        }
+        if end > start {
+            return Verdict::failed("moved_away");
+        }
+        if later.moved {
+            // The end alone cannot tell our own later move from a step that never happened.
+            return Verdict::failed("superseded_by_move");
+        }
+        let step = host_move_refusal::Key {
+            turn,
+            frame: before.frame,
+            unit: self.id,
+            to: want,
+        };
+        let only_one = host_move_refusal::unique_target(order, later.same_turn_orders);
+        let why = host_move_refusal::reason(evidence, step, hex(was), only_one);
+        Verdict::Failed(why.unwrap_or_else(|| "did_not_move".to_string()))
+    }
+
+    /// Whether we also told the unit to work the land on this turn.
+    fn also_builds(&self) -> bool {
+        self.all.later.same_turn_orders.iter().any(|order| {
+            let verb = order.verb.as_deref().unwrap_or("");
+            order.subject == Some(self.id)
+                && order.kind == "unit"
+                && (verb.starts_with("IMPROVE:")
+                    || matches!(
+                        verb,
+                        "REMOVE_FEATURE"
+                            | "HARVEST_RESOURCE"
+                            | "PLANT_FOREST"
+                            | "CLEAR_CONTAMINATION"
+                    ))
+        })
+    }
+
+    /// Whether the civilian on `want` is ours, dead, or put to flight: some retreat home
+    /// when they are captured.
+    fn civilian_taken_at(&self, want: Hex) -> bool {
+        let Readback {
+            turn,
+            before,
+            after,
+            later,
+            ..
+        } = *self.all;
+        target_harmed(before, after, want)
+            || retreating_civilian_displaced(before, turn, want, later.states, after)
+    }
+
+    fn partner_took_our_tile(&self, want: Hex) -> bool {
+        let Some(was) = self.was else { return false };
+        let partner = |unit: &StateUnit| own_unit(self.all.before, unit.id).map(hex) == Some(want);
+        let mut units = self.all.after.units.iter();
+        units.any(|unit| unit.id != self.id && hex(unit) == hex(was) && partner(unit))
+    }
+
+    /// A blow has to be this unit's, on this target: someone else can harm the same plot
+    /// between two frames. Only an air strike rests on the harm alone, because the host
+    /// can resolve one without logging who fought.
+    fn strike(&self) -> Verdict {
+        let Readback {
+            order,
+            turn,
+            before,
+            after,
+            evidence,
+            ..
+        } = *self.all;
+        let (id, pos, verb) = (self.id, order.pos, self.all.verb());
+        let by_air = verb == "AIR_ATTACK";
+        let by_land = matches!(verb, "ATTACK" | "RANGE_ATTACK");
+        let harmed = pos.is_some_and(|pos| target_harmed(before, after, pos));
+        let refusal = strike_refusal_reason(evidence, turn, id, pos);
+        if combat_evidence(evidence, turn, id, pos) || (by_air && harmed && refusal.is_none()) {
+            return Verdict::Verified;
+        }
+        // The host kept the blow in reserve, or logged an air fight without its target.
+        let unsaid = (by_land && strike_reserve_released(evidence, turn, id, verb, pos))
+            || (by_air && anonymous_air_combat(evidence, turn, id));
+        // Another unit of ours had killed the target.
+        let overkill = by_land
+            && matches!(refusal.as_deref(), None | Some("host_refused_strike"))
+            && sibling_killed_target_at(evidence, turn, before, after, id, pos);
+        // The host logs no fight of a computer player's seat that a person cannot see.
+        let unseen = harmed && unseen_fights::could_have_landed(evidence, turn, id, verb, pos);
+        if overkill || (refusal.is_none() && (unsaid || unseen)) {
+            return Verdict::Unverifiable;
+        }
+        let unproven = by_land && harmed;
+        Verdict::Failed(refusal.unwrap_or_else(|| {
+            let why = if unproven {
+                "attacker_unproven"
+            } else {
+                "target_unharmed"
+            };
+            why.to_string()
+        }))
+    }
+
+    fn fortify(&self) -> Verdict {
+        let all = self.all;
+        // The unit can stand fortified for another reason, so a refusal comes first.
+        if host_refused_fortify(all.evidence, all.turn, all.before.frame, self.id) {
+            return Verdict::failed("host_refused_fortify");
+        }
+        let fortified = |unit: &StateUnit| unit.fortified || unit.fortify_turns > 0;
+        // A later move ends it before the turn does. That it held on a later frame counts
+        // only for a unit that was not fortified already.
+        if all.later.fortified && self.was.is_some_and(|unit| !fortified(unit)) {
+            return Verdict::Verified;
+        }
+        self.still_ours(|unit| match fortified(unit) {
+            false if all.later.moved => Verdict::failed("superseded_by_move"),
+            holds => Verdict::of(holds, "not_fortified"),
+        })
+    }
+
+    fn upgrade(&self) -> Verdict {
+        match (self.was, self.now) {
+            (Some(was), Some(now)) => Verdict::of(was.kind != now.kind, "same_unit_type"),
+            // The host can give the upgraded unit a new id.
+            (Some(was), None) => {
+                let replaces = |unit: &StateUnit| {
+                    hex(unit) == hex(was)
+                        && unit.kind != was.kind
+                        && own_unit(self.all.before, unit.id).is_none()
+                };
+                Verdict::of(self.all.after.units.iter().any(replaces), "unit_gone")
+            }
+            (None, Some(_)) => Verdict::Unverifiable,
+            (None, None) => gone(),
+        }
+    }
+
+    /// Whether the plot, the unit's charges or the host's log shows the work done. A unit
+    /// that spends its last charge is used up.
+    fn worked_the_land(&self) -> bool {
+        self.spent(|unit| unit.build_charges)
+            || self.was.is_some_and(|unit| {
+                let plot = self.all.tiles.plot(hex(unit));
+                let built = plot.and_then(|plot| plot.im.as_deref());
+                let wanted = match self.op {
+                    "IMPROVE" if !self.arg.is_empty() => Some(self.arg),
+                    "DESIGNATE_PARK" => Some("IMPROVEMENT_NATIONAL_PARK"),
+                    _ => None,
+                };
+                (wanted.is_some() && built == wanted) || self.improved(hex(unit))
+            })
+            || (self.op == "EXCAVATE" && self.artifact_found())
+            || (self.op == "IMPROVE" && !self.arg.is_empty() && self.old_improvement_cleared())
+    }
+
+    /// An Archaeologist has no Builder's charge and leaves nothing on the plot. The host
+    /// logs who dug and what was found.
+    fn artifact_found(&self) -> bool {
+        let player = self.all.before.seat.local_player;
+        let digger = self
+            .was
+            .is_some_and(|unit| unit.kind == "UNIT_ARCHAEOLOGIST");
+        digger
+            && player >= 0
+            && self.events("artifact_extraction_pending").any(|event| {
+                event["player"].as_i64() == Some(i64::from(player))
+                    && event["artifact"].as_i64().is_some_and(|index| index >= 0)
+            })
+    }
+
+    /// Another improvement stood on a newly revealed resource. Clearing it costs a turn and
+    /// no charge; the new one follows on the next.
+    fn old_improvement_cleared(&self) -> bool {
+        let mut started = self.events("improvement_replacement_started");
+        started.any(|event| {
+            event["want"].as_str() == Some(self.arg)
+                && event_hex(event).is_some_and(|site| {
+                    let old = event["previous"].as_str();
+                    let plot = self.all.tiles.plot(site);
+                    plot.is_none_or(|plot| old.is_none_or(|old| plot.im.as_deref() != Some(old)))
+                })
+        })
+    }
+}

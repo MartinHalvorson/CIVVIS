@@ -1267,6 +1267,21 @@ impl Game {
         self.recall_trade_routes(recalled);
     }
 
+    /// End the routes to cities at war with the route's owner. A declaration
+    /// ends those between its own two sides; a city-state follows its Suzerain
+    /// into a war, or takes a new one, without any.
+    pub(super) fn recall_routes_to_enemies(&mut self) {
+        if self.at_war.is_empty() {
+            return;
+        }
+        let to_an_enemy = |route: &&TradeRoute| {
+            let dest = self.cities.get(&route.dest);
+            dest.is_some_and(|city| self.is_at_war(route.owner, city.owner))
+        };
+        let recalled: Vec<TradeRoute> = self.routes.iter().filter(to_an_enemy).cloned().collect();
+        self.recall_trade_routes(recalled);
+    }
+
     // -------------------------------------------------- religion
 
     pub(super) const RELIGION_NAMES: [&'static str; 51] = [
