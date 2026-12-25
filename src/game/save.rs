@@ -557,7 +557,12 @@ impl From<GameSer> for Game {
 
 /// The rules the game was played by, with the technologies and civics its own seed drew.
 fn saved_rules(s: &GameSer) -> Arc<Rules> {
-    let mut rules = Rules::for_game(s.seed, s.future_tree_layout.as_ref(), s.future_era);
+    let mut rules = Rules::for_game(
+        s.seed,
+        s.future_tree_layout.as_ref(),
+        s.base_ruleset,
+        s.future_era,
+    );
     if s.map.tiles.values().any(|tile| tile.terrain == "unknown") {
         // Mirror-only terrain is injected after normal ruleset loading so it
         // survives a save round trip without changing the audited fingerprint.

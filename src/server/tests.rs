@@ -5962,11 +5962,11 @@ fn planetary_future_era_world_is_supported() {
     assert_eq!(session.game.world_era, start_era_from_id("future").unwrap());
 }
 
-/// The first question the lobby asks. One ruleset is modeled, so the
-/// setting has exactly one legal answer, and an id from some other game
-/// leaves it on Civilization VI rather than being taken at face value.
+/// The first question the lobby asks. An id from some other game leaves it on
+/// Civilization VI rather than being taken at face value, and the league's
+/// rules are the rules of that one game: the next is stock again.
 #[test]
-fn the_base_ruleset_setting_accepts_only_the_game_this_models() {
+fn the_base_ruleset_setting_accepts_only_the_games_this_models() {
     let stock = current();
     assert_eq!(stock.base_ruleset, BaseRuleset::Civ6);
     assert_eq!(
@@ -5977,6 +5977,22 @@ fn the_base_ruleset_setting_accepts_only_the_game_this_models() {
     assert_eq!(asked.base_ruleset, BaseRuleset::Civ6);
     assert_eq!(simulation_settings(&asked)["base_ruleset"], "civ6");
     assert_eq!(Session::new(asked).game.base_ruleset, BaseRuleset::Civ6);
+
+    let asked = new_game_params(&stock, &json!({"base_ruleset": "bbg"}));
+    assert_eq!(simulation_settings(&asked)["base_ruleset"], "bbg");
+    let league = Session::new(asked);
+    assert_eq!(league.game.base_ruleset, BaseRuleset::Bbg);
+    assert_eq!(league.state()["base_ruleset"], "bbg");
+    // The page's costs and strengths come from the game it shows.
+    let strength = |session: &Session| {
+        crate::routes::rules(session, false)["units"]["warrior"]["strength"].clone()
+    };
+    assert_eq!(strength(&league), 24.0);
+    let saved = serde_json::to_string(&league.game).unwrap();
+    let restored: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.base_ruleset, BaseRuleset::Bbg);
+    assert_eq!(restored.rules.units["warrior"].strength, 24.0);
+    assert_eq!(strength(&Session::new(stock)), 20.0);
 }
 
 /// A rung that is declared but not built is refused, not substituted: a

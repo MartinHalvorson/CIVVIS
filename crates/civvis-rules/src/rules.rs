@@ -4020,9 +4020,10 @@ static SHARED: OnceLock<Arc<Rules>> = OnceLock::new();
 /// checkout: there the shipped values are the active ones.
 static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::new();
 
-/// The active ruleset with the Modified Future Era merged on, built at most
-/// once per process and shared exactly like the stock one.
-static MODIFIED_FUTURE_ERA: OnceLock<Arc<Rules>> = OnceLock::new();
+/// The active ruleset with each pick of overlays a lobby can ask for merged
+/// on, built at most once per process and shared exactly like the stock one.
+/// See [`Rules::variant`].
+static VARIANTS: [OnceLock<Arc<Rules>>; 4] = [const { OnceLock::new() }; 4];
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
@@ -4040,6 +4041,105 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
         include_str!("../../../mods/modified-future-era/resources.json"),
     ),
 ];
+
+/// The numbers of Better Balanced Game, embedded from
+/// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
+/// writes that folder.
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
+    (
+        "buildings",
+        include_str!("../../../mods/better-balanced-game/buildings.json"),
+    ),
+    (
+        "civics",
+        include_str!("../../../mods/better-balanced-game/civics.json"),
+    ),
+    (
+        "disasters",
+        include_str!("../../../mods/better-balanced-game/disasters.json"),
+    ),
+    (
+        "districts",
+        include_str!("../../../mods/better-balanced-game/districts.json"),
+    ),
+    (
+        "features",
+        include_str!("../../../mods/better-balanced-game/features.json"),
+    ),
+    (
+        "goody_huts",
+        include_str!("../../../mods/better-balanced-game/goody_huts.json"),
+    ),
+    (
+        "governments",
+        include_str!("../../../mods/better-balanced-game/governments.json"),
+    ),
+    (
+        "great_people",
+        include_str!("../../../mods/better-balanced-game/great_people.json"),
+    ),
+    (
+        "improvements",
+        include_str!("../../../mods/better-balanced-game/improvements.json"),
+    ),
+    (
+        "parameters",
+        include_str!("../../../mods/better-balanced-game/parameters.json"),
+    ),
+    (
+        "policies",
+        include_str!("../../../mods/better-balanced-game/policies.json"),
+    ),
+    (
+        "projects",
+        include_str!("../../../mods/better-balanced-game/projects.json"),
+    ),
+    (
+        "promotions",
+        include_str!("../../../mods/better-balanced-game/promotions.json"),
+    ),
+    (
+        "resources",
+        include_str!("../../../mods/better-balanced-game/resources.json"),
+    ),
+    (
+        "techs",
+        include_str!("../../../mods/better-balanced-game/techs.json"),
+    ),
+    (
+        "terrains",
+        include_str!("../../../mods/better-balanced-game/terrains.json"),
+    ),
+    (
+        "tree_effects",
+        include_str!("../../../mods/better-balanced-game/tree_effects.json"),
+    ),
+    (
+        "units",
+        include_str!("../../../mods/better-balanced-game/units.json"),
+    ),
+    (
+        "wonders",
+        include_str!("../../../mods/better-balanced-game/wonders.json"),
+    ),
+];
+
+/// Merge one embedded overlay into a ruleset's JSON.
+fn merge_embedded(
+    values: &mut BTreeMap<String, serde_json::Value>,
+    what: &str,
+    files: &[(&str, &str)],
+) {
+    for (file, text) in files {
+        let overlay: serde_json::Value = serde_json::from_str(text)
+            .unwrap_or_else(|error| panic!("{what}'s {file}.json is malformed: {error}"));
+        let base = values
+            .get_mut(*file)
+            .unwrap_or_else(|| panic!("{what} overlays unknown file {file}.json"));
+        crate::mods::merge(base, overlay)
+            .unwrap_or_else(|error| panic!("cannot merge {what}'s {file}.json: {error}"));
+    }
+}
 
 impl Rules {
     /// The unhandicapped rung's `order`: the zero of the scale of cheating.
@@ -4111,32 +4211,59 @@ impl Rules {
             .unwrap_or_else(Rules::shipped_values)
     }
 
-    /// The active ruleset plus the Modified Future Era.
+    /// The active ruleset with the overlays these two lobby settings name.
     ///
-    /// The overlay merges onto [`Rules::active_values`] rather than onto the
-    /// shipped files, so a game played with both a mod and this Future Era
-    /// gets both rather than silently losing the mod.
-    pub fn modified_future_era() -> Arc<Rules> {
-        MODIFIED_FUTURE_ERA
+    /// They merge onto [`Rules::active_values`] rather than onto the shipped
+    /// files, so a game played with a mod and one of them gets both rather
+    /// than silently losing the mod.
+    fn variant(
+        base_ruleset: crate::setup::BaseRuleset,
+        future_era: crate::setup::FutureEra,
+    ) -> Arc<Rules> {
+        let balanced = base_ruleset == crate::setup::BaseRuleset::Bbg;
+        let modified = future_era == crate::setup::FutureEra::Modified;
+        if !balanced && !modified {
+            return Self::shared();
+        }
+        VARIANTS[usize::from(balanced) * 2 + usize::from(modified)]
             .get_or_init(|| {
                 let mut values = Rules::active_values();
-                for (file, text) in FUTURE_ERA_MODIFIED_FILES {
-                    let overlay: serde_json::Value =
-                        serde_json::from_str(text).unwrap_or_else(|error| {
-                            panic!("the Modified Future Era's {file}.json is malformed: {error}")
-                        });
-                    let base = values.get_mut(file).unwrap_or_else(|| {
-                        panic!("the Modified Future Era overlays unknown file {file}.json")
-                    });
-                    crate::mods::merge(base, overlay).unwrap_or_else(|error| {
-                        panic!("cannot merge the Modified Future Era's {file}.json: {error}")
-                    });
+                if balanced {
+                    merge_embedded(
+                        &mut values,
+                        "Better Balanced Game",
+                        &BETTER_BALANCED_GAME_FILES,
+                    );
                 }
-                Arc::new(Rules::from_values(values).unwrap_or_else(|error| {
-                    panic!("the Modified Future Era does not load: {error}")
-                }))
+                if modified {
+                    merge_embedded(
+                        &mut values,
+                        "the Modified Future Era",
+                        &FUTURE_ERA_MODIFIED_FILES,
+                    );
+                }
+                Arc::new(
+                    Rules::from_values(values)
+                        .unwrap_or_else(|error| panic!("a lobby's ruleset does not load: {error}")),
+                )
             })
             .clone()
+    }
+
+    /// The active ruleset plus the Modified Future Era.
+    pub fn modified_future_era() -> Arc<Rules> {
+        Self::variant(
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Modified,
+        )
+    }
+
+    /// The active ruleset with Better Balanced Game's numbers.
+    pub fn better_balanced_game() -> Arc<Rules> {
+        Self::variant(
+            crate::setup::BaseRuleset::Bbg,
+            crate::setup::FutureEra::Classic,
+        )
     }
 
     /// Build the immutable rules snapshot for one match. Gathering Storm's
@@ -4144,19 +4271,17 @@ impl Rules {
     /// once here keeps that variation out of every hot-path query, while
     /// tactical/search clones continue to share the resulting [`Arc`].
     ///
-    /// `future_era` is the one lobby setting that changes the rules rather
-    /// than the world, so it is resolved here too: the classic era is the
-    /// active ruleset unchanged, and the modified one is that ruleset with the
-    /// Moon's ore and the mass driver merged onto it.
+    /// `base_ruleset` and `future_era` are the lobby settings that change the
+    /// rules rather than the world, so they are resolved here too: the stock
+    /// pair is the active ruleset unchanged, and the others merge Better
+    /// Balanced Game's numbers, or the Moon's ore and the mass driver, onto it.
     pub fn for_game(
         seed: u64,
         saved: Option<&FutureTreeLayout>,
+        base_ruleset: crate::setup::BaseRuleset,
         future_era: crate::setup::FutureEra,
     ) -> Arc<Rules> {
-        let shared = match future_era {
-            crate::setup::FutureEra::Classic => Self::shared(),
-            crate::setup::FutureEra::Modified => Self::modified_future_era(),
-        };
+        let shared = Self::variant(base_ruleset, future_era);
         let layout = match saved {
             Some(layout) => layout.clone(),
             None => FutureTreeLayout::generate(&shared, seed)
