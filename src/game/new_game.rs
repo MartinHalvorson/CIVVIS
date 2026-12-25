@@ -206,6 +206,10 @@ impl GameOptions {
             self.map_poles,
             &leader_starts,
             &minor_starts,
+            mapgen::StartRule {
+                position: self.start_position,
+                era: self.start_era,
+            },
             rng,
         );
         // A battle may be asked for with more sides than it has stations; those

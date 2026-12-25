@@ -2706,6 +2706,54 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## Balanced and Legendary starts (2026-12-25)
+
+Civ VI's Start Position has three settings, and CIVVIS played only Standard.
+`--start-position balanced|standard|legendary` now takes all three, by
+`AssignStartingPlots.lua` (`src/mapgen/starts/sites.rs`, `starts/gifts.rs`).
+Standard is still the default, and its worlds are the same as before, seed for
+seed.
+
+**Balanced** asks more of a major's site (`__GetValidAdjacent`) and changes the
+ground around it (`__AddResourcesBalanced`):
+
+| | Standard | Balanced |
+|---|---:|---:|
+| impassable plots beside it, at most | 1 | 0 |
+| water plots beside it, at most | 2 | 1 |
+| water and impassable together, at most | 3 | 2 |
+| Desert, Snow, its own plot included, at most | 2, 1 | 1, 0 |
+
+- **One resource within three plots is taken away.** `__RemoveBonus` means a bonus
+  resource, but it searches the list of all of them in table order. So a start
+  with no bonus resource in reach loses a luxury. Bananas, the first row, are
+  never taken, because `ipairs` starts at the second.
+- **Each strategic resource of the opening era and the eras beside it is within
+  three plots,** laid within two where one of them can take it. From the Ancient
+  era that is Horses and Iron (`RevealedEra` files Iron under Classical).
+- 🟡 **No luxury and no bonus resource is added.** The script has a loop for each,
+  which runs while the fertility of the start's own plot is at least 250 or 75.
+  `GetPlotFertility` is compiled. Its shipped terms are 1 for a river or a
+  Mountain, 2 for fresh water and 5 for a luxury, `Continents.lua` asks 150 of a
+  whole region, and 455 recorded starts were chosen by their own plot alone. So
+  a plot cannot come near 75. This is read from the script and not checked against
+  a recorded Balanced game.
+
+**Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
+lays the same strategic resources, and shares out three luxuries and five bonus
+resources. The script counts both down over all the starts together, so the first
+start in line gets nearly all of them. A start with two continents within four
+plots spends a luxury and gets none; water counts as another continent there
+(`GetContinentType` is -1).
+
+Neither setting reaches a True Start, a mirrored world, a Portals world or an
+arena, which place their starts by rules of their own. A globe has no west to
+walk from, so its plots are tried in the order of its lattice.
+
+Over 120 starts on six-player Continents, Horses and Iron are both in reach of 5%
+at Standard, 93% at Balanced and 89% at Legendary. The rest have no plot that can
+take one.
+
 ## Closed: Tribal Villages and the wonder buffer
 
 Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
@@ -2713,8 +2761,7 @@ Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
 `__NaturalWonderBuffer` refuses a site with a wonder within
 `START_DISTANCE_MAJOR_NATURAL_WONDER` 2 or `START_DISTANCE_MINOR_NATURAL_WONDER`
 3, that distance included. CIVVIS allowed a wonder at exactly that distance. The
-shipped buffer is skipped under the Legendary Start setting. CIVVIS has no such
-setting, so the buffer always applies.
+Legendary Start setting skips it, here too.
 
 **Tribal Villages** now follow `AddGoodies` and `CanPlaceGoodyAt` in
 `MapUtilities.lua`, run last as the scripts run them. CIVVIS had rolled 2.5% of
