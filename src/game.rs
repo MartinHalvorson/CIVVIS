@@ -17208,6 +17208,17 @@ impl Game {
         if !self.victory_conditions.religious {
             return;
         }
+        // ★ A SEAT'S PLAN IS NOT THE GAME. A planning copy and a board mirrored
+        // from Civilization VI hold only the cities the seat knows. Crowned
+        // from those, a finished world refuses every later order of the turn
+        // ("game over") while the real game goes on. Hot Seat
+        // `rhai5-ffa-20261225T042810Z` turn 160: the turn's first spread gave
+        // our faith the last majority on the map we knew, 37 of the turn's 86
+        // orders were dropped, 25 Apostles stood still, and Khmer founded
+        // another city the same round. Only the real board ends a game.
+        if self.planning_role == PlanningRole::Seat || !self.host_observed.is_empty() {
+            return;
+        }
         if self.is_finished() {
             return;
         }
