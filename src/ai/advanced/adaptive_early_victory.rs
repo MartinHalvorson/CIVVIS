@@ -137,8 +137,14 @@ impl AdvancedAi {
         };
         if self.victory_target != Some(VictoryTarget::Religion)
             || !g.is_handicap_exempt(pid)
-            || !(from..=to).contains(&g.turn)
         {
+            return false;
+        }
+        // Lane 0: stays in the race whatever the published rules say.
+        if lane == 0.0 {
+            return true;
+        }
+        if !(from..=to).contains(&g.turn) {
             return false;
         }
         let ours = g.players[pid].religion.as_deref();
