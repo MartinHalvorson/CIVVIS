@@ -425,7 +425,9 @@ class EachWayOverTime(unittest.TestCase):
         # answer was nought, and all were drawn before the page was seen.
         stage, dev = pathlib.Path(tempfile.mkdtemp(prefix="civvis-first-")), browser(self)
         self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
-        (stage / "index.html").write_text(performance_page.fill(PAGE, performance_page.performance(ROOT)), encoding="utf-8")
+        control = {"days": [{"day": f"2026-12-{day}", "games": 3, "p": [600, 700, 800], "a_turn": [3, 4, 5]} for day in (21, 22)], "week": {"from": "2026-12-21", "to": "2026-12-22", "games": 6, "p": [600, 700, 800]}}
+        record = {**performance_page.performance(ROOT), "control": control, "turn": WhereATurnGoes.READING}
+        (stage / "index.html").write_text(performance_page.fill(PAGE, record), encoding="utf-8")
         dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """window.look = () => ["#perf-line *", "#perf-control-plot svg", "#perf-trends svg", "#perf-path-plot svg", "#perf-turn-plot svg"]
             .map((all) => document.querySelectorAll(all).length);
           addEventListener("DOMContentLoaded", () => requestAnimationFrame(() => setTimeout(() => { window.first = look(); })));"""})
