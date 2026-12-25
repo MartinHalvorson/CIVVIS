@@ -1,7 +1,7 @@
 name: exp-map-shapes
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): who draws the 300 shapes over the globe, and what does each painter cost?
+# runner"): who draws over the globe, as an ordinary visitor and on a lean page
 
 on:
   pull_request:
@@ -26,7 +26,7 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          PAINTERS: 'drawPlanetUnitFlag,drawPlanetUnitMovementTails,strokePlanetTailRoute,drawPlanetEmpireLabels,drawPlanetSky,drawPlanetSurveyGrid,drawPlanetStrategicMark,drawPlanetFrontiers,drawCityIcon,drawWorldWonderMarker,drawPlanetNaturalWonders,drawSkyLaunches,drawSkyLaunchLabel,drawPlanetVisibilityPerimeter,drawPlanetCoastlines,drawPlanetCityBanner,drawStrategicUnitCounter,drawUnitPictogram'
+          PAINTERS: 'drawPlanetUnitFlag,drawPlanetUnitMovementTails,drawPlanetEmpireLabels,drawCityIcon,drawPlanetNaturalWonders,drawPlanetSky,drawCityNameplate,drawStrategicUnitHealth,drawMini,drawPlayerHud'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """What is drawn on the map canvas for each picture of the globe, by who draws it, and what each painter costs."""
@@ -66,7 +66,7 @@ jobs:
             for (const n of names) { was[n] = P[n]; P[n] = function (...a) { if (on && this.canvas === map) { const at = (new Error().stack || '').split('\\n').slice(2).map(l => (/at (?:Object\\.|[\\w$]+\\.)?([\\w$]+)/.exec(l) || [0, '?'])[1]).filter(f => f.length > 3 && !/^(https?|anonymous|draw|drawScene|drawPlanetMap|drawAnimationFrame|animTick|Array|forEach|Object)$/.test(f)); const key = at.slice(0, 3).join(' < ') || '?', e = by[key] ||= {}; e[n] = (e[n] || 0) + 1; } return was[n].apply(this, a); }; }
             const fast = window.planetSoftFillFast; window.planetSoftFillFast = function () { pictures++; return fast.apply(this, arguments); };
             await new Promise(r => setTimeout(r, 4000)); on = false; for (const n of names) P[n] = was[n]; window.planetSoftFillFast = fast;
-            return {pictures, by: Object.entries(by).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([n, c]) => [n, +(c / Math.max(1, pictures)).toFixed(1)])), Object.values(v).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]).slice(0, 34).map(([k, v]) => k + ' ' + JSON.stringify(v))}; })()"""
+            return {pictures, by: Object.entries(by).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([n, c]) => [n, +(c / Math.max(1, pictures)).toFixed(1)])), Object.values(v).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]).slice(0, 16).map(([k, v]) => k + ' ' + JSON.stringify(v))}; })()"""
           RASTER = """new Promise(done => { const at = performance.now(); let n = 0; const fast = window.planetSoftFillFast; window.planetSoftFillFast = function () { n++; return fast.apply(this, arguments); }; setTimeout(() => { window.planetSoftFillFast = fast; done(1000 * n / (performance.now() - at)); }, MS); })"""
           def main_ms(dev, seconds=2.5):
               """Pictures of the globe a second, and what the browser's own part of a frame takes on the page's thread."""
@@ -81,7 +81,7 @@ jobs:
                   stack.append((e["ts"] + e.get("dur", 0), e["name"]))
               return globes, 1000 * own / seconds / 1000 / max(globes, .1) * 1, script / seconds / max(globes, .1), own / seconds
           import statistics
-          for page_ in ("?fx=full", "?mode=fronts&fx=full"):
+          for page_ in os.environ.get("VISITS", ",?mode=fronts,?fx=lean,?mode=fronts&fx=lean").split(","):
               prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--window-size=1920,1080", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               try:
                   for _ in range(60):
@@ -95,13 +95,14 @@ jobs:
                               if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= turn: break
                           except RuntimeError: pass
                       got = dev.call("Runtime.evaluate", {"expression": COUNT, "awaitPromise": True, "returnByValue": True})["result"].get("value")
-                      print(f"\n== {page_} turn {turn}: {got['pictures'] / 4:.1f} globes a second; what is drawn on the map for each"); print("\n".join("  " + l for l in got["by"]), flush=True)
+                      print(f"\n== {page_ or 'front page'} turn {turn}, {dev.evaluate('(window.CIVVIS_LEAN_FX || \"not lean\") + \", \" + Math.round(performance.now() / 1000) + \" s in, \" + (state.map.tiles.length) + \" tiles, \" + Object.keys(state.units || {}).length + \" units\"')}: {got['pictures'] / 4:.1f} globes a second; what is drawn on the map for each"); print("\n".join("  " + l for l in got["by"]), flush=True)
                   # each painter silenced by turns with nothing silenced
                   res = collections.defaultdict(list)
                   PAINTERS = [p for p in os.environ["PAINTERS"].split(",") if dev.evaluate(f"typeof {p}") == "function"]; print("  painters:", PAINTERS)
                   for round_ in range(3):
                       for k, p in enumerate(PAINTERS):
                           res["-"].append(main_ms(dev, 1.5)); dev.evaluate(f"(() => {{ window.__was = {p}; {p} = () => undefined; }})()"); time.sleep(.15); res[p].append(main_ms(dev, 1.5)); dev.evaluate(f"(() => {{ {p} = window.__was; }})()")
+                  print("  lean by now:", dev.evaluate("window.CIVVIS_LEAN_FX || 'no'"))
                   for p in ["-"] + PAINTERS: r = res[p]; print(f"  without {p:30} globes a second {statistics.median(x[0] for x in r):5.1f} | browser's own ms a globe {statistics.median(x[1] for x in r):5.2f} | script ms a globe {statistics.median(x[2] for x in r):5.1f}", flush=True)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           EOF_PY
