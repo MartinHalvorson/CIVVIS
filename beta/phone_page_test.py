@@ -302,6 +302,9 @@ class OnAPhone(first_frame.Drawn):
         self.assertTrue(one["seen"], one)
         self.assertGreaterEqual(one["close"], FINGER)
         self.assertGreater(one["says"], 20, "what the civilization can do")
+        # Its words are for a player; what the audit adds to them is left out.
+        audit = dev.evaluate("Object.keys(RULES.civs).filter(civ => /\\bmodelled\\b|[; ]is$|_/.test(fdAbility(civ).text))")
+        self.assertLessEqual(set(audit), {"Inca"}, "the Inca's whole line is the audit's, until it is written again")
         self.assertEqual(self.tap(".dossier-window .overlay-close"), self.before)
         self.assertIsNone(dev.evaluate(window), "its own button takes it away")
         # And the bar's buttons do too.
