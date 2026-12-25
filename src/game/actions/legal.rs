@@ -1596,16 +1596,15 @@ impl Game {
                         let coastal_hint = (spec.domain.as_deref() == Some("sea")).then(|| {
                             *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city))
                         });
-                        self.can_produce_unit_spec_with_bits(
+                        self.can_produce_unit_fast(
                             pid,
                             cid,
                             city,
                             unit,
-                            spec,
                             true,
                             0.0,
                             coastal_hint,
-                            prefilter.tech_civic_bits,
+                            Some(prefilter.tech_civic_bits),
                         )
                     } else {
                         self.can_produce(pid, cid, &Item::Unit { unit })
