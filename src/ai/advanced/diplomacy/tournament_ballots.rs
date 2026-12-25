@@ -223,3 +223,62 @@ fn the_last_free_vote_waits_for_a_city_decision_and_respects_session_bounds() {
         .iter()
         .all(|r| r.ballots[&0].1 == 1));
 }
+
+#[test]
+fn heritage_organization_votes_outcome_b_against_culture_threat_on_non_culture_seat() {
+    let mut game = session();
+    game.world_era = 4;
+    let res = CongressResolution {
+        id: "heritage_organization".into(),
+        title: "Heritage Organization".into(),
+        choices: vec![
+            "A:writing".into(),
+            "B:writing".into(),
+            "A:art".into(),
+            "B:art".into(),
+        ],
+        ballots: Default::default(),
+    };
+    for (pid, domestic, foreign) in [(0, 100, 0), (1, 100, 48)] {
+        let stats = Arc::make_mut(&mut game.observed_public_empire_stats)
+            .entry(pid)
+            .or_default();
+        stats.domestic_tourists = Some(domestic);
+        stats.foreign_tourists = Some(foreign);
+    }
+    for i in 0..3 {
+        game.players[1]
+            .great_work_pieces
+            .push(crate::game::GreatWorkPiece {
+                kind: "art".to_string(),
+                era: 3,
+                creator: format!("Artist {i}"),
+                object: None,
+                kept_in: None,
+                doubles_tourism: false,
+                made: 0,
+            });
+    }
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(
+        sci.congress_choice(&game, 0, &res, GrandStrategy::Science)
+            .as_deref(),
+        Some("B:art"),
+        "Science seat bans the 42% Culture threat's top Great Work type"
+    );
+    assert_eq!(
+        cult.congress_choice(&game, 0, &res, GrandStrategy::Culture)
+            .as_deref(),
+        Some("A:writing"),
+        "Culture seat keeps voting Outcome A for Tourism"
+    );
+    assert_eq!(
+        AdvancedAi::legacy()
+            .congress_choice(&game, 0, &res, GrandStrategy::Science)
+            .as_deref(),
+        Some("A:writing"),
+        "legacy() remains unchanged"
+    );
+}

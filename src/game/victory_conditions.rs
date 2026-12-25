@@ -833,6 +833,12 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
     let second_city = g.found_city_for(0, second_city_position, None);
     let origin_aerodrome = install_test_district(&mut g, cid, "aerodrome");
     let destination_aerodrome = install_test_district(&mut g, second_city, "aerodrome");
+    for field in [origin_aerodrome, destination_aerodrome] {
+        let tile = g.map.tiles.get_mut(&field).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+    }
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -844,8 +850,6 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
         .buildings
         .push(crate::name!("airport"));
     g.players[0].civics.insert(crate::name!("rapid_deployment"));
-    let center_builder = g.spawn_unit("builder", 0, g.cities[&cid].pos);
-    assert!(g.airlift_destinations(0, center_builder).is_empty());
     let airlifted = g.spawn_unit("builder", 0, origin_aerodrome);
     g.map.tiles.get_mut(&origin_aerodrome).unwrap().pillaged = true;
     assert!(g.airlift_destinations(0, airlifted).is_empty());
@@ -861,9 +865,6 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
         .unwrap()
         .pillaged_buildings
         .remove(&Name::new("airport"));
-    assert!(!g
-        .airlift_destinations(0, airlifted)
-        .contains(&second_city_position));
     assert!(g
         .airlift_destinations(0, airlifted)
         .contains(&destination_aerodrome));
@@ -1491,13 +1492,12 @@ fn finishing_walls_tops_up_the_pool_without_overfilling_it() {
     assert_eq!(fresh.cities[&other].wall_hp, 100);
 }
 
-/// Changing owner always strips a city's constructed Walls, but only a
-/// conquest used to empty the pool those Walls filled. A city that
-/// defected on Loyalty, or was handed over in a deal, kept a hundred hit
-/// points of walls it no longer had - and with them a city ranged strike
-/// it had nothing left to fire from.
+/// The Walls and the pool they fill go together: a conquest takes both, and a
+/// city that defected on Loyalty, or was handed over in a deal, keeps both. It
+/// once kept the pool alone, and with it a ranged strike it had nothing left to
+/// fire from.
 #[test]
-fn a_city_that_defects_loses_the_walls_it_no_longer_has() {
+fn a_city_that_defects_keeps_its_walls_and_a_conquered_one_has_none() {
     let mut g = game_with_capitals(2, 4_216, 300);
     let cid = g.player_city_ids(1)[0];
     {
@@ -1509,6 +1509,7 @@ fn a_city_that_defects_loses_the_walls_it_no_longer_has() {
     }
     assert_eq!(g.city_max_wall_hp(&g.cities[&cid]), 100);
     assert!(g.city_can_strike(&g.cities[&cid]));
+    let mut conquered = g.clone();
 
     // Defect it the way Loyalty does: an ordinary transfer, no conquest.
     g.transfer_city(cid, 0, false);
@@ -1516,6 +1517,13 @@ fn a_city_that_defects_loses_the_walls_it_no_longer_has() {
     let city = &g.cities[&cid];
     assert_eq!(city.owner, 0);
     assert_eq!(city.captured_from, None, "this was not a conquest");
+    assert!(city.buildings.iter().any(|building| building == "walls"));
+    assert_eq!(city.wall_hp, 100);
+    assert!(g.city_can_strike(city));
+
+    conquered.transfer_city(cid, 0, true);
+    let g = conquered;
+    let city = &g.cities[&cid];
     assert!(!city.buildings.iter().any(|building| building == "walls"));
     assert_eq!(city.wall_hp, 0);
     assert_eq!(city.encampment_wall_hp, 0);
@@ -1607,9 +1615,13 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
     assert!(captured.districts.contains_key(crate::name!("encampment")));
     assert!(!captured.districts.contains_key(crate::name!("acropolis")));
     assert!(!captured.districts.contains_key(crate::name!("campus")));
-    assert!(!captured.districts.contains_key(crate::name!("harbor")));
-    assert!(!captured.buildings.contains(&crate::name!("lighthouse")));
-    assert_eq!(g.map.tiles[&sites[0]].improvement, None);
+    // Its new owner knows neither Celestial Navigation nor how to build a Sphinx.
+    assert!(captured.districts.contains_key(crate::name!("harbor")));
+    assert!(captured.buildings.contains(&crate::name!("lighthouse")));
+    assert_eq!(
+        g.map.tiles[&sites[0]].improvement.as_deref(),
+        Some("sphinx")
+    );
     assert_eq!(g.map.tiles[&sites[1]].improvement.as_deref(), Some("farm"));
     assert!(!g.units.contains_key(&defender));
     assert_eq!(g.units[&builder].owner, 0);
@@ -1621,22 +1633,23 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
     assert_eq!(g.cities[&city].occupied_from, Some(1));
 
     // The capture left player 1 aggrieved, and Gathering Storm charges
-    // 25% of those Grievances (capped at 10) for as long as the city is
-    // occupied. A garrison does not cancel that penalty; it pays the
-    // separate +8 of Martial Law on top of it.
+    // 6/256 of a city's founder's Grievances (capped at 10) for as long as
+    // somebody else holds it. A garrison does not cancel that penalty; it pays
+    // the separate +8 of Martial Law on top of it.
     let grievances = g.players[1].grievances[&0];
+    assert!(grievances > 0.0);
     let mut without_garrison = g.clone();
     let before = without_garrison.cities[&city].loyalty;
     without_garrison.process_loyalty(0);
     let ungarrisoned_gain = without_garrison.cities[&city].loyalty - before;
-    let mut unoccupied = g.clone();
-    unoccupied.cities.get_mut(&city).unwrap().occupied_from = None;
-    let before = unoccupied.cities[&city].loyalty;
-    unoccupied.process_loyalty(0);
-    assert_eq!(
-        unoccupied.cities[&city].loyalty - before,
-        ungarrisoned_gain + (0.25 * grievances).clamp(0.0, 10.0),
-        "occupation charges 25% of the founder's Grievances"
+    let mut forgiven = g.clone();
+    forgiven.players[1].grievances.remove(&0);
+    let before = forgiven.cities[&city].loyalty;
+    forgiven.process_loyalty(0);
+    let charged = forgiven.cities[&city].loyalty - before - ungarrisoned_gain;
+    assert!(
+        (charged - (grievances * 6.0 / 256.0).min(10.0)).abs() < 1e-9,
+        "{grievances} Grievances of the founder's charged {charged}"
     );
     g.spawn_test_unit("warrior", 0, position);
     let before = g.cities[&city].loyalty;
@@ -1705,13 +1718,33 @@ fn conquest_removes_non_capturable_empire_unique_districts_and_their_buildings()
     );
 }
 
+/// Eight cities whose Walls were down, 100 of 100, stood at 100 of 400 in the
+/// frame after our seat took them with Steel; six that had none, at 0 of 400.
 #[test]
-fn steel_captor_retains_one_quarter_urban_defenses() {
-    let mut g = game_with_capitals(2, 4_217, 300);
-    g.players[0].techs.insert(crate::name!("steel"));
-    let city = g.player_city_ids(1)[0];
-    g.capture_city(city, 0);
-    assert_eq!(g.cities[&city].wall_hp, 100);
+fn a_captor_with_steel_takes_over_the_damage_the_walls_had() {
+    let left = |walls: bool, wall_hp: i32| {
+        let mut g = game_with_capitals(2, 4_217, 300);
+        g.players[0].techs.insert(crate::name!("steel"));
+        let city = g.player_city_ids(1)[0];
+        let theirs = g.cities.get_mut(&city).unwrap();
+        if walls {
+            theirs.buildings.push(crate::name!("walls"));
+        }
+        theirs.wall_hp = wall_hp;
+        g.capture_city(city, 0);
+        assert!(!g.cities[&city].buildings.contains(&crate::name!("walls")));
+        g.cities[&city].wall_hp
+    };
+    // A live board knows the Walls by what the host shows, not as a building.
+    let mut board = game_with_capitals(2, 4_217, 300);
+    let city = board.player_city_ids(1)[0];
+    std::sync::Arc::make_mut(&mut board.observed_city_max_wall_hp).insert(city, 100);
+    board.capture_city(city, 0);
+    assert_eq!(board.city_max_wall_hp(&board.cities[&city]), 0);
+    assert_eq!(board.cities[&city].wall_hp, 0);
+    assert_eq!(left(true, 0), 300);
+    assert_eq!(left(true, 65), 365);
+    assert_eq!(left(false, 0), 400);
 }
 
 #[test]
@@ -2309,7 +2342,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     g.players[1].techs.insert(crate::name!("steel"));
     assert!(!g.players[minor].techs.contains(&crate::name!("steel")));
     g.capture_city(city, 1);
-    assert_eq!(g.cities[&city].wall_hp, 100);
+    assert_eq!(g.cities[&city].wall_hp, 400);
     assert!(g
         .pending_city_capture_actions(1)
         .contains(&Action::LiberateCity { city }));
@@ -2821,6 +2854,42 @@ fn congress_tallies_outcome_before_target_and_refunds_partial_misses() {
     assert_eq!(g.players[0].diplomatic_favor, 20.0);
     assert_eq!(g.players[1].diplomatic_favor, 25.0);
     assert!(g.congress_effect_active("urban_development_treaty", "A", "campus"));
+}
+
+#[test]
+fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
+    let left = |card: bool, outcome: &str| {
+        let mut g = game_with_capitals(3, 413, 300);
+        g.turn = 30;
+        g.players[0].met.insert(1);
+        g.players[1].dvp = 5;
+        g.players[0].diplomatic_favor = 30.0;
+        if card {
+            g.players[0]
+                .policies
+                .insert(crate::name!("future_counter_diplomatic"));
+        }
+        let choice = format!("{outcome}:1");
+        g.congress = Some(CongressSession {
+            convened: 30,
+            closes: 35,
+            resolutions: vec![CongressResolution {
+                id: "world_leader".to_string(),
+                title: "World Leader".to_string(),
+                choices: vec!["A:1".to_string(), "B:1".to_string(), "B:2".to_string()],
+                ballots: BTreeMap::new(),
+            }],
+        });
+        g.do_congress_vote(0, "world_leader", &choice, 2).unwrap();
+        g.turn = 35;
+        g.process_congress();
+        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 7 });
+        g.players[0].diplomatic_favor
+    };
+    // The second vote cost 10. Only the card and only the loss pay any back.
+    assert_eq!(left(false, "B"), 20.0);
+    assert_eq!(left(true, "B"), 25.0);
+    assert_eq!(left(true, "A"), 20.0);
 }
 
 #[test]

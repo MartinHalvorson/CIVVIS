@@ -31,6 +31,9 @@ struct Interrupts {
     war_castle: Option<Name>,
     /// The native duel's wall tier, else `war_castle`.
     capital_walls: Option<Name>,
+    /// Next step toward `masonry` when entering a post-peace defense hold
+    /// without Masonry yet (`post_peace_defense_hold`).
+    post_peace_masonry: Option<Name>,
 }
 
 impl Interrupts {
@@ -41,6 +44,7 @@ impl Interrupts {
             || self.prophet.is_some()
             || self.ranged_duel_defense.is_some()
             || self.capital_walls.is_some()
+            || self.post_peace_masonry.is_some()
     }
 
     /// Whether `tech` may replace the one under way, `goal` owning the slot.
@@ -48,6 +52,7 @@ impl Interrupts {
         let step = Some(tech.as_str());
         self.revealed_launch
             .is_some_and(|(launch, next)| goal == Some(launch) && tech == next)
+            || (goal == Some("masonry") && self.post_peace_masonry == Some(tech))
             || goal == step
                 && (self.walls == step
                     || [
@@ -87,6 +92,9 @@ struct TechnologyGoals {
     /// declaration; version 2 climbs to Castles / Siege Tactics once Ancient
     /// Walls stand. See `advanced/border_cities_wall_against_the_stronger.rs`.
     border_masonry: Option<&'static str>,
+    /// Post-peace defense hold Masonry unlock so Ancient-era survivors can
+    /// finish Ancient Walls before the 10-turn peace treaty expires.
+    post_peace_masonry: Option<&'static str>,
     opening_archery: Option<&'static str>,
     native_line: Option<NativeLineDefender>,
 
@@ -265,6 +273,7 @@ impl AdvancedAi {
             Some(_) => None,
             None => self.war_castle_research(g, pid),
         };
+        let post_peace_masonry = self.post_peace_masonry_research_switch(g, pid);
         Interrupts {
             revealed_launch,
             walls,
@@ -273,6 +282,7 @@ impl AdvancedAi {
             ranged_duel_defense,
             war_castle,
             capital_walls: duel_walls.or(war_castle),
+            post_peace_masonry,
         }
     }
 
@@ -315,10 +325,12 @@ impl AdvancedAi {
         let capital_archers = self.capital_archers_research_goal(g, pid);
         let edge_unit = self.edge_unit_research_goal(g, pid);
         let border_masonry = self.border_masonry_research(g, pid);
+        let post_peace_masonry = self.post_peace_masonry_research(g, pid);
         let city_walls = self
             .frontier_walls_research_goal(g, pid)
             .or_else(|| self.defensive_walls_research_goal(g, pid, plan))
-            .or(border_masonry);
+            .or(border_masonry)
+            .or(post_peace_masonry);
         let standing_army_fuel = self.standing_army_fuel_goal(g, pid);
         let arms_continuity = self.wartime_arms_continuity_goal(g, pid, plan);
         let frontier_archers = self.frontier_archers_goal(g, pid);
@@ -363,6 +375,7 @@ impl AdvancedAi {
             capital_archers: capital_archers.map(Name::as_str),
             city_walls: city_walls.map(Name::as_str),
             border_masonry: border_masonry.map(Name::as_str),
+            post_peace_masonry: post_peace_masonry.map(Name::as_str),
             opening_archery: opening_archery.map(Name::as_str),
             native_line,
             edge_unit: edge_unit.map(Name::as_str),
@@ -1066,6 +1079,11 @@ impl AdvancedAi {
         }
         if owns(goals.border_masonry) {
             if let Some(reason) = self.border_masonry_research_reason(g, pid) {
+                return Some(reason);
+            }
+        }
+        if owns(goals.post_peace_masonry) {
+            if let Some(reason) = self.post_peace_masonry_research_reason(g, pid) {
                 return Some(reason);
             }
         }

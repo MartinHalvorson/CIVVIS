@@ -1,0 +1,46 @@
+{
+  "craftsmanship": {
+    "boost": {
+      "count": 2
+    }
+  },
+  "cultural_hegemony": {
+    "boost": {
+      "count": 5,
+      "trigger": "units_of:spy"
+    }
+  },
+  "exodus_imperative": {
+    "boost": {
+      "count": 2,
+      "trigger": "district:spaceport"
+    }
+  },
+  "foreign_trade": {
+    "boost": {
+      "trigger": "units_of:scout"
+    }
+  },
+  "global_warming_mitigation": {
+    "boost": {
+      "count": 3,
+      "trigger": "improvement:wind_farm"
+    }
+  },
+  "humanism": {
+    "boost": {
+      "count": 2,
+      "trigger": "building:amphitheater"
+    }
+  },
+  "information_warfare": {
+    "boost": {
+      "trigger": "units_of:giant_death_robot"
+    }
+  },
+  "smart_power_doctrine": {
+    "boost": {
+      "trigger": "tech:predictive_systems"
+    }
+  }
+}

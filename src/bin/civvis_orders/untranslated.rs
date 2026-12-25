@@ -83,6 +83,7 @@ fn reason(
         | Action::AirStrike { unit, .. }
         | Action::AirPillage { unit, .. }
         | Action::AirRebase { unit, .. }
+        | Action::Paradrop { unit, .. }
         | Action::AirPatrol { unit, .. }
         | Action::FoundCity { unit }
         | Action::Improve { unit, .. }
@@ -94,7 +95,8 @@ fn reason(
         Action::KeepCity { .. }
         | Action::RazeCity { .. }
         | Action::LiberateCity { .. }
-        | Action::RestoreCity { .. } => "city_not_mapped".to_string(),
+        | Action::RestoreCity { .. }
+        | Action::RefuseCity { .. } => "city_not_mapped".to_string(),
         Action::FoundReligion { .. } => "prophet_not_on_founding_site".to_string(),
         _ => action_variant(action),
     }

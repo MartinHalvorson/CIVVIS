@@ -199,8 +199,27 @@ do
 	assert(sweep(5, true, player) == 0, "last citizen")
 	pop, net = 6, 0
 	assert(sweep(6, true, player) == 0)
-	net, env.cfg.TileYields = -1, false
-	assert(sweep(7, true, player) == 0)
+	-- A small city that has stalled, or grows by two or less, is refreshed
+	-- too, while it has room and the growth request can still be made.
+	local housing = 7
+	growth.GetHousing = function() return housing end
+	pop = 5
+	for turn, surplus in pairs({ [7]=0, [8]=2 }) do
+		net = surplus
+		assert(sweep(turn, true, player) == 1, "a slow small city")
+		assert(sweep(turn, false, player) == 0, "a replan stays quiet")
+	end
+	net = 2.5
+	assert(sweep(9, true, player) == 0, "it grows well")
+	net, housing = 0, 6
+	assert(sweep(10, true, player) == 0, "no room to grow")
+	housing, pop = 9, 6
+	assert(sweep(11, true, player) == 0, "a large city")
+	pop = 1
+	assert(sweep(99, true, player) == 1, "a lone citizen can stall")
+	assert(sweep(101, true, player) == 0, "past the growth request")
+	pop, net, env.cfg.TileYields = 6, -1, false
+	assert(sweep(102, true, player) == 0)
 end
 do
 	local s, sweep = fixture(current, 1, 1)

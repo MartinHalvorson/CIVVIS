@@ -186,6 +186,8 @@ struct PurchasePrefilter<'a> {
     annexes_tiles: bool,
     plot_r12_cost: f64,
     plot_r3_cost: f64,
+    /// Canada's Tundra and Snow (`game/city/last_best_west.rs`).
+    cold_plots_for_half: bool,
     faith_buys_beyond_belief: bool,
     blocked_purchases_empty: bool,
     host_purchasable_empty: bool,
@@ -781,6 +783,7 @@ impl Game {
             annexes_tiles,
             plot_r12_cost,
             plot_r3_cost,
+            cold_plots_for_half: self.has_last_best_west(pid),
             faith_buys_beyond_belief,
             blocked_purchases_empty: self.blocked_purchases.is_empty(),
             host_purchasable_empty: self.host_purchasable.is_empty(),
@@ -1259,10 +1262,18 @@ impl Game {
             }
             return;
         }
-        if gold + f64::EPSILON < prefilter.plot_r12_cost {
+        let cold = crate::name!("tundra");
+        let cheapest = |price: f64| {
+            if prefilter.cold_plots_for_half {
+                Self::last_best_west_plot_price(price, cold)
+            } else {
+                price
+            }
+        };
+        if gold + f64::EPSILON < cheapest(prefilter.plot_r12_cost) {
             return;
         }
-        let max_ring = if gold + f64::EPSILON >= prefilter.plot_r3_cost {
+        let max_ring = if gold + f64::EPSILON >= cheapest(prefilter.plot_r3_cost) {
             3
         } else {
             2
@@ -1283,6 +1294,11 @@ impl Game {
                 1 | 2 => prefilter.plot_r12_cost,
                 3 => prefilter.plot_r3_cost,
                 _ => return,
+            };
+            let cost = if prefilter.cold_plots_for_half {
+                Self::last_best_west_plot_price(cost, tile.terrain)
+            } else {
+                cost
             };
             if gold + f64::EPSILON < cost {
                 return;
@@ -1425,7 +1441,9 @@ impl Game {
         let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
-            self.legal_unit_upgrade_actions(pid)
+            let mut acts = self.asking_city_actions(pid);
+            acts.extend(self.legal_unit_upgrade_actions(pid));
+            acts
         } else {
             Vec::new()
         };
@@ -1664,6 +1682,7 @@ impl Game {
                         to: destination,
                     });
                 }
+                acts.extend(self.paradrop_actions(pid, uid));
                 if spec.class == "military" {
                     if !embarked
                         && spec.has_ranged_attack()
@@ -2482,8 +2501,7 @@ impl Game {
                         || self.emergency_coalition_pair(pid, o.id);
                     if !non_aggression
                         && !self.host_blocks_war(pid, o.id)
-                        && !self.are_friends(pid, o.id)
-                        && !self.are_allied(pid, o.id)
+                        && !self.pact_bars_war(pid, o.id)
                     {
                         if self.surprise_war_allowed(pid, o.id) {
                             acts.push(Action::DeclareWar { player: o.id });
@@ -2549,21 +2567,33 @@ impl Game {
                             give_gold: 0.0,
                             give_gpt: 0.0,
                             request_gold: 0.0,
+                            request_gpt: 0.0,
                             open_borders: false,
                             friendship: true,
                             peace: false,
                             alliance: None,
                         });
                     }
-                    if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
+                    // Teammates too: theirs is an alliance without a kind, and
+                    // `DiplomaticStateActions` offers them each of these as
+                    // `TeamOnly`.
+                    if self.can_ally(pid, o.id) && self.alliance_with(pid, o.id).is_none() {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
+                            // "You already have an Alliance of this type with
+                            // another civilization", or they have.
+                            if self.alliance_kind_taken(pid, pid, kind)
+                                || self.alliance_kind_taken(pid, o.id, kind)
+                            {
+                                continue;
+                            }
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,
                                 give_gpt: 0.0,
                                 request_gold: 0.0,
+                                request_gpt: 0.0,
                                 open_borders: self.tree_effect(pid, "open_borders") > 0.0,
-                                friendship: true,
+                                friendship: !self.same_team(pid, o.id),
                                 peace: false,
                                 alliance: Some(kind.to_string()),
                             });
@@ -2581,8 +2611,7 @@ impl Game {
                     }
                 } else if !p.is_minor
                     && !self.host_blocks_war(pid, o.id)
-                    && !self.are_friends(pid, o.id)
-                    && !self.are_allied(pid, o.id)
+                    && !self.pact_bars_war(pid, o.id)
                     && self.peace_treaty_until(pid, o.id).is_none()
                     && self.surprise_war_allowed(pid, o.id)
                 {

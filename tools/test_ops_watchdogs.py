@@ -388,6 +388,24 @@ class WatchdogWiringTest(unittest.TestCase):
                       "core_busy": True, "active_players": [2], "utc": utc}
             self.assertEqual(watchdog_state.ai_phase_stall([report], now=100), (1, 34.4))
 
+    def test_rival_progress_must_match_this_run_turn_and_warning(self) -> None:
+        check = watchdog_state.ai_phase_stall
+        report = {"kind": "ai_phase_stall", "run": "slow", "turn": 103, "waited": 30.3,
+                  "stall_id": 1, "active_players": [3], "core_busy": False}
+        advanced = {"kind": "ai_phase_advanced", "run": "slow", "turn": 103,
+                    "stall_id": 1, "why": "rival", "previous": 3, "rival": 4}
+        self.assertIsNone(check([report, advanced]))
+        for changed in ({"turn": 102}, {"turn": 104}, {"run": "old"}, {"stall_id": 2},
+                        {"stall_id": None}, {"stall_id": True}, {"kind": "controller_wake"}):
+            with self.subTest(changed):
+                self.assertEqual(check([report, dict(advanced, **changed)]), (103, 30.3))
+        self.assertIsNone(check([report, advanced, report]))
+        later = dict(report, stall_id=2, waited=93.4, active_players=[4], core_busy=True,
+                     utc="1970-01-01T00:01:40Z")
+        events = [report, advanced, later, advanced]
+        self.assertIsNone(check(events, now=159))
+        self.assertEqual(check(events, now=160), (103, 93.4))
+
     def test_a_later_turn_or_the_end_resolves_an_ai_phase_stall(self) -> None:
         stalled = [{"kind": "turn", "turn": 117},
                    {"kind": "ai_phase_stall", "turn": 117, "waited": 31}]

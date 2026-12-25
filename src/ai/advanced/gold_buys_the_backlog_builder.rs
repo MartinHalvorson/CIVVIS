@@ -437,10 +437,14 @@ impl AdvancedAi {
                     .count()
             })
             .sum();
+        let held = afield + training;
+        let most = cities.len().div_ceil(2);
+        if held >= most {
+            return None;
+        }
         let quota = BasicAi::unimproved_worked_tiles(g, pid)
             .div_ceil(3)
-            .min(cities.len().div_ceil(2));
-        let held = afield + training;
+            .min(most);
         (held < quota).then_some((quota, held))
     }
 
@@ -451,17 +455,19 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         let faith_bought = self.monumentality_faith_purchase(g, pid, plan);
-        let Some((quota, held)) = self.backlog_builder_shortfall(g, pid, plan) else {
-            return faith_bought;
-        };
         // `watched-capital-keeps-its-defender-gold`: the capital's missing
         // defenders keep their price in the bank. Zero with the gene off.
         let budget = g.players[pid].gold
             - self.purchase_upkeep_floor(g, pid, 0.0)
             - self.watched_capital_defender_reserve(g, pid);
-        if budget <= 0.0 {
+        let price_in = |g: &Game, cid| g.unit_purchase_cost(pid, cid, "builder", "gold");
+        let affords = |cid| price_in(g, cid).is_some_and(|price| price <= budget + 1e-9);
+        if budget <= 0.0 || !g.player_city_ids(pid).into_iter().any(affords) {
             return faith_bought;
         }
+        let Some((quota, held)) = self.backlog_builder_shortfall(g, pid, plan) else {
+            return faith_bought;
+        };
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };
@@ -491,7 +497,7 @@ impl AdvancedAi {
                 if own == 0 {
                     continue;
                 }
-                let Some(price) = g.unit_purchase_cost(pid, cid, "builder", "gold") else {
+                let Some(price) = price_in(g, cid) else {
                     continue;
                 };
                 if price > budget + 1e-9 {

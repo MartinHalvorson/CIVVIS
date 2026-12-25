@@ -1344,7 +1344,8 @@ impl Game {
         }
         // Standard placement fills compatible typed slots first (religious art
         // takes a Cathedral's slot and then any slot for art; other art never
-        // enters a Cathedral), then places overflow into `"any"` slots.
+        // enters a Cathedral), then places overflow into `"any"` slots, which
+        // take every kind but artifacts (`GreatWork_ValidSubTypes`).
         // Multipliers choose which slot gets a work, never total capacity.
         let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
             if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
@@ -1374,9 +1375,8 @@ impl Game {
                 + w[2].min(s_music)
                 + in_cathedrals
                 + (w[0] + w[4] - in_cathedrals).min(s_art)
-                + w[1].min(s_artifact)
                 + w[5].min(s_writing);
-            total.min(typed + s_any)
+            (total - w[1]).min(typed + s_any) + w[1].min(s_artifact)
         };
         let before = total_housed(counts, named_total);
         let mut after_counts = counts;
@@ -1404,7 +1404,7 @@ impl Game {
     }
 
     /// Whether the Bank Giovanni de' Medici gave a city is open for his works.
-    fn bank_holds_works(&self, city: &City) -> bool {
+    pub(in crate::game) fn bank_holds_works(&self, city: &City) -> bool {
         city.buildings.iter().any(|bank| {
             self.building_is_family(*bank, crate::name!("bank"))
                 && !city.pillaged_buildings.contains(bank)
@@ -1721,6 +1721,15 @@ impl Game {
                 }
                 if remaining == 0 {
                     return housed;
+                }
+
+                // The other artifacts have nowhere to go: a slot for any work
+                // takes every kind but theirs (`GreatWork_ValidSubTypes`).
+                if let Ok(artifacts) = available.binary_search_by_key(&"artifact", |(k, _)| *k) {
+                    remaining -= std::mem::take(&mut available[artifacts].1);
+                    if remaining == 0 {
+                        return housed;
+                    }
                 }
 
                 any_slots.clear();
@@ -2684,17 +2693,23 @@ impl Game {
             .counters
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
+        let made = self.turn;
         let pieces = &mut self.players[pid].great_work_pieces;
         let earlier = pieces
             .iter()
             .filter(|piece| piece.kind == kind && piece.creator == creator)
             .count();
-        pieces.push(GreatWorkPiece::new(kind, era, creator, earlier));
+        pieces.push(GreatWorkPiece {
+            made,
+            ..GreatWorkPiece::new(kind, era, creator, earlier)
+        });
     }
 
     /// The pieces each city houses: the counted distribution decides how
     /// many works of each kind a city holds, and the player's pieces fill
-    /// those holdings in creation order.
+    /// those holdings in creation order, art and artifacts as
+    /// [`Self::great_works_as_hung`] moves them. The host's own housing of our
+    /// works on a live board stands as it is.
     pub(super) fn housed_great_work_pieces(&self, pid: usize) -> Arc<GreatWorkPiecesByCity> {
         crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
             let player = &self.players[pid];
@@ -2747,6 +2762,27 @@ impl Game {
                 pool.push(piece);
             } else {
                 extra_pools.push((piece.kind.as_str(), vec![piece]));
+            }
+        }
+        if !(pid == 0 && self.observed_great_work_housing.is_some()) {
+            for (slot, kind, museum) in [
+                (1, "art", crate::name!("art_museum")),
+                (3, "artifact", crate::name!("archaeological_museum")),
+            ] {
+                if by_slot[slot].len() < 2 {
+                    continue;
+                }
+                let halls: Vec<_> = housed
+                    .iter()
+                    .map(|(city, kinds)| super::art_museum::Hall {
+                        works: kinds.get(kind).copied().unwrap_or(0),
+                        museum: self
+                            .cities
+                            .get(city)
+                            .is_some_and(|city| city.buildings.contains(&museum)),
+                    })
+                    .collect();
+                by_slot[slot] = self.great_works_as_hung(&by_slot[slot], &halls);
             }
         }
         let mut slot_cursors = [0usize; 6];
