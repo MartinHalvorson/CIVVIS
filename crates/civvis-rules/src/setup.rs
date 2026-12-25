@@ -1162,6 +1162,41 @@ impl StartPosition {
     }
 }
 
+/// Civ VI's own World Age setting: how much of the land is raised. A new world
+/// has more Hills and Volcanoes and an old one fewer. Its Mountains stand in
+/// more ranges and fewer lone peaks, which comes to about as many.
+///
+/// The game's fourth choice, Random, is a draw between these and is not one of
+/// its own. League games are played on New (`docs/COMPETITIVE.md`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldAge {
+    New,
+    #[default]
+    Standard,
+    Old,
+}
+
+impl WorldAge {
+    pub const ALL: [Self; 3] = [Self::New, Self::Standard, Self::Old];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Standard => "standard",
+            Self::Old => "old",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|age| age.id() == id)
+    }
+
+    pub fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
 /// The parts of the lobby's Map menu, in the order it lists them.
 ///
 /// The menu had grown to one long list of every world type there is. It is

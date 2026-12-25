@@ -1105,6 +1105,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             "wrap_x": g.map.wraps_east_west(),
             "poles": g.map_poles.id(),
             "start_position": g.start_position.id(),
+            "world_age": g.world_age.id(),
             "width": g.map.width,
             "height": g.map.height,
             "default_players": g.map_size().default_players,
