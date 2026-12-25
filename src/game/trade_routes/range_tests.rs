@@ -232,12 +232,13 @@ fn a_canal_wonder_on_the_way_is_worth_fifteen() {
 }
 
 #[test]
-fn of_two_ways_as_long_the_trader_takes_the_one_past_a_post() {
+fn of_two_ways_as_cheap_the_trader_takes_the_less_bare_then_the_one_with_more_cities() {
     let mut game = plain();
     let from = at(5);
     let to = crate::hex::offset_to_axial(12, 18);
     let home = game.place_city(0, from, None);
     let far = game.place_city(1, to, None);
+    let way = |game: &Game| game.trade_route_way(0, from, to).unwrap().tiles;
     // Tiles four steps out, each on a way as short as any.
     let halfway: Vec<Pos> = game
         .map
@@ -248,13 +249,44 @@ fn of_two_ways_as_long_the_trader_takes_the_one_past_a_post() {
             game.wdist(from, pos) == 4 && 4 + game.wdist(pos, to) == game.wdist(from, to)
         })
         .collect();
-    let (railroad, city) = (halfway[0], *halfway.last().unwrap());
-    assert!(game.wdist(railroad, city) >= 2, "{halfway:?}");
-    game.map.tiles.get_mut(&railroad).unwrap().road = 5;
-    let midway = game.place_city(0, city, None);
-    assert!(offered(&game, home, far) > 0.0, "past the Railroad");
-    game.establish_trading_post(0, midway);
-    assert_eq!(offered(&game, home, far), 0.0, "past the post");
+    let (paved, city) = (halfway[0], *halfway.last().unwrap());
+    assert!(game.wdist(paved, city) >= 2, "{halfway:?}");
+    let pave = |game: &mut Game, pos: Pos| game.map.tiles.get_mut(&pos).unwrap().road = 1;
+    pave(&mut game, paved);
+    let by_road = way(&game);
+    assert!(by_road.contains(&paved), "the road");
+    // A city is no more bare than a road, and decides between the two.
+    game.place_city(0, city, None);
+    assert!(way(&game).contains(&city), "the city");
+    pave(&mut game, by_road[0]);
+    pave(&mut game, by_road[1]);
+    assert!(way(&game).contains(&paved), "less bare land by road");
+    assert!(game.can_establish_trade_route(0, home, far));
+}
+
+/// Over a hill in two steps or round it in three, for 3 either way.
+#[test]
+fn of_two_ways_as_cheap_and_as_bare_the_trader_takes_the_shorter() {
+    let mut game = plain();
+    let (from, hill, to) = (at(5), at(6), at(7));
+    game.place_city(0, from, None);
+    game.place_city(1, to, None);
+    game.map.tiles.get_mut(&hill).unwrap().hills = true;
+    let beside = |end: Pos| {
+        let mut both = game.map.neighbors(end).to_vec();
+        both.retain(|&pos| game.wdist(pos, hill) == 1 && pos != from && pos != to);
+        both
+    };
+    let first = beside(from)[0];
+    let second = beside(to)
+        .into_iter()
+        .find(|&pos| game.wdist(pos, first) == 1)
+        .unwrap();
+    let way = |game: &Game| game.trade_route_way(0, from, to).unwrap().tiles;
+    game.map.tiles.get_mut(&first).unwrap().road = 1;
+    assert_eq!(way(&game)[..], [hill, to]);
+    game.map.tiles.get_mut(&second).unwrap().road = 1;
+    assert_eq!(way(&game)[..], [first, second, to]);
 }
 
 #[test]

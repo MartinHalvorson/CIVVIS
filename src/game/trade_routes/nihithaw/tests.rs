@@ -107,8 +107,9 @@ fn a_cree_route_claims_the_open_land_it_crosses_near_a_city() {
         }
         g.do_trade_route(0, trader, second).unwrap();
         g.current = 0;
-        for _ in 0..g.route_ways[0].tiles.len() {
-            assert_eq!(g.map.tiles[&claimed[claimed.len() - 1]].owner_city, None);
+        for pos in g.route_ways[0].tiles.clone() {
+            // Not before the Trader comes there.
+            assert!(!claimed.contains(&pos) || g.map.tiles[&pos].owner_city.is_none());
             g.traders_step(0);
             g.turn += 1;
         }

@@ -238,7 +238,11 @@ impl Game {
             else {
                 continue;
             };
-            let steps = self.trader_steps(a.pos, b.pos);
+            // A route without a way of its own is an old save's or the host's.
+            let steps = self.kept_way(route.origin, route.dest).map_or_else(
+                || self.wdist(a.pos, b.pos).max(1) as u32,
+                |way| way.tiles.len() as u32,
+            );
             let before = Self::round_trip_duration(steps, old);
             // A mirrored route has a placeholder deadline beyond the game.
             if route.ends - self.turn > before {
@@ -599,7 +603,10 @@ impl Game {
         }
         let way = self.trade_route_way(pid, self.cities[&origin].pos, self.cities[&dest].pos);
         let steps = way.map_or_else(
-            || self.wdist(self.cities[&origin].pos, self.cities[&dest].pos) as u32,
+            || {
+                self.wdist(self.cities[&origin].pos, self.cities[&dest].pos)
+                    .max(1) as u32
+            },
             |way| way.tiles.len() as u32,
         );
         let ends = self
@@ -625,13 +632,52 @@ impl Game {
     /// from their namesake eras (each route's PrereqEra). Railroads are
     /// never trader-laid - they are engineer-built only.
     pub(super) fn road_level_for(&self, pid: usize) -> u8 {
-        let level = match self.player_era(pid) {
+        (Self::road_level_of(self.player_era(pid)) + self.satrapies_road_level(pid)).min(4)
+    }
+
+    fn road_level_of(era: usize) -> u8 {
+        match era {
             era if era >= 5 => 4,
             era if era >= 4 => 3,
             era if era >= 1 => 2,
             _ => 1,
-        };
-        (level + self.satrapies_road_level(pid)).min(4)
+        }
+    }
+
+    /// The first technology or civic of an era with a better road makes every
+    /// road on `pid`'s land one, there and then. A worse road that joins the
+    /// empire later waits for the next such era, or for a Trader. `node` is
+    /// already known. The host does this itself on a board that mirrors it.
+    pub(super) fn better_roads_for_a_new_era(&mut self, pid: usize, technology: bool, node: &str) {
+        if !self.host_observed.is_empty() {
+            return;
+        }
+        let player = &self.players[pid];
+        let techs = player
+            .techs
+            .iter()
+            .filter(|name| !technology || name.as_str() != node)
+            .filter_map(|name| self.rules.techs.get_interned(*name).map(|spec| spec.era));
+        let civics = player
+            .civics
+            .iter()
+            .filter(|name| technology || name.as_str() != node)
+            .filter_map(|name| self.rules.civics.get_interned(*name).map(|spec| spec.era));
+        let before = techs.chain(civics).max().unwrap_or(0).max(self.start_era);
+        if Self::road_level_of(self.player_era(pid)) <= Self::road_level_of(before) {
+            return;
+        }
+        let level = self.road_level_for(pid);
+        let worse: Vec<Pos> = self
+            .player_city_ids(pid)
+            .iter()
+            .flat_map(|cid| &self.cities[cid].owned_tiles)
+            .copied()
+            .filter(|pos| self.map.tiles[pos].road > 0)
+            .collect();
+        for pos in worse {
+            self.lay_road(pos, level);
+        }
     }
 
     /// Lay a road of the given route level on one tile of land. A better one

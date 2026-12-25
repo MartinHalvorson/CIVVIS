@@ -46,10 +46,12 @@ const RAILROAD: u8 = 16;
 const RAILROAD_LEVEL: u8 = 5;
 /// The Golden Gate Bridge or the Panama Canal, open by land and by water.
 const PORTAL: u8 = 32;
-/// The two bits above hold what stepping onto the tile costs, less one.
+/// The two bits above hold what stepping onto the tile costs, less one, or
+/// `PAVED` for a road, which costs 1.
 const COST_SHIFT: u32 = 6;
-/// The dearest step there is room for: hills under woods cost 3.
-const DEAREST: usize = 4;
+const PAVED: u8 = 3;
+/// The dearest step: hills under woods.
+const DEAREST: usize = 3;
 
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` and
 /// `_SCORE_BEST_ROUTE_TILE`.
@@ -268,10 +270,12 @@ impl Game {
         });
         let is_water = self.rules.terrains[tile.terrain].water;
         let costs = crate::game::movement::movement_tables(&self.rules);
-        let cost = if is_city || is_water || tile.road > 0 {
-            1
+        let cost = if is_city || is_water {
+            0
+        } else if tile.road > 0 {
+            PAVED
         } else {
-            (costs.move_cost(&self.rules, tile) as usize).clamp(1, DEAREST)
+            (costs.move_cost(&self.rules, tile) as u8).clamp(1, DEAREST as u8) - 1
         };
         let is_portal = tile.wonder.is_some_and(|wonder| {
             let spec = &self.rules.wonders[wonder];
@@ -285,7 +289,7 @@ impl Game {
             | bit(self.rules.is_passable(tile), OPEN)
             | bit(tile.road == RAILROAD_LEVEL, RAILROAD)
             | bit(is_portal, PORTAL)
-            | ((cost - 1) as u8) << COST_SHIFT
+            | cost << COST_SHIFT
     }
 
     fn trader_range(&self, pid: usize) -> TraderRange {
@@ -320,10 +324,11 @@ impl Game {
     }
 
     /// Every city within the range of a route from `origin`, with the way a
-    /// Trader takes there: the one that costs least to walk, of two such the one
-    /// past more posts, and then the one with more water and Railroads. A tile
+    /// Trader takes there, which is the one that costs least to walk. A tile
     /// costs what its ground does, or 1 under a road, on water and in a city;
-    /// a river and going aboard cost nothing.
+    /// a river and going aboard cost nothing. Of two ways as cheap it takes the
+    /// one with less land that has neither road nor city, then the one through
+    /// more cities, then the shorter.
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
@@ -354,7 +359,9 @@ impl Game {
         let mut spent = 0;
         while piles.iter().any(|pile| !pile.is_empty()) {
             let mut here = std::mem::take(&mut piles[spent % (DEAREST + 1)]);
-            here.sort_by_key_shared(|trader| std::cmp::Reverse((trader.posts, trader.score)));
+            here.sort_by_key_shared(|trader| {
+                (trader.bare, std::cmp::Reverse(trader.cities), trader.steps)
+            });
             for trader in &here {
                 let left = &mut most[trader.at][trader.by];
                 if trader.left < *left {
@@ -370,7 +377,7 @@ impl Game {
                             let steps = way_back(&trail, stood);
                             let pos = |&at: &usize| tiles.values().as_slice()[at].pos;
                             Way {
-                                share: share_of(trader.score, steps.len() as u32),
+                                share: share_of(trader.score, trader.steps),
                                 tiles: steps.iter().rev().map(pos).collect(),
                             }
                         });
@@ -393,13 +400,12 @@ impl Game {
                         at,
                         left: trader.left - 1,
                         from: stood,
+                        steps: trader.steps + 1,
                         ..*trader
                     };
                     there.crosses(found);
-                    let cost = usize::from(found >> COST_SHIFT) + 1;
-                    let next = &mut piles[(spent + cost) % (DEAREST + 1)];
+                    let next = &mut piles[(spent + step_cost(found)) % (DEAREST + 1)];
                     if posts.contains(&at) {
-                        there.posts += 1;
                         next.extend(Trader::sets_out(at, range).map(|full| Trader {
                             by: full.by,
                             left: full.left,
@@ -425,6 +431,14 @@ impl Game {
             spent += 1;
         }
         cities
+    }
+}
+
+/// What it costs to step onto a tile.
+fn step_cost(ground: u8) -> usize {
+    match ground >> COST_SHIFT {
+        PAVED => 1,
+        more => usize::from(more) + 1,
     }
 }
 
@@ -471,8 +485,12 @@ struct Trader {
     from: usize,
     /// The tiles it may still walk.
     left: u8,
-    /// The Trading Posts it passed.
-    posts: u16,
+    /// The tiles it walked.
+    steps: u32,
+    /// Those of land with neither a road nor a city.
+    bare: u32,
+    /// The cities it passed.
+    cities: u32,
     /// What its tiles are worth, the first and the last included.
     score: u32,
 }
@@ -488,12 +506,17 @@ impl Trader {
                 by,
                 from: NOWHERE,
                 left,
-                posts: 0,
+                steps: 0,
+                bare: 0,
+                cities: 0,
                 score: 0,
             })
     }
 
     fn crosses(&mut self, ground: u8) {
         self.score += tile_score(ground);
+        self.cities += u32::from(ground & CITY != 0);
+        let bare = ground & (WATER | CITY) == 0 && ground >> COST_SHIFT != PAVED;
+        self.bare += u32::from(bare);
     }
 }
