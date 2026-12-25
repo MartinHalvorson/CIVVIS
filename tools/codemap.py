@@ -29,11 +29,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 GENES = "src/ai/advanced/genes.rs"
-TURN_FILE = "src/ai/advanced.rs"
-TURN_FN = "fn take_turn_inner"
-#: The rest of that turn, once every production queue stands. `TURN_FN` ends
-#: in a call to it.
-TURN_TAIL_FN = "fn take_turn_after_production"
+#: The turn: `TURN_FN` calls its phases, functions of the same file, and they
+#: call the steps.
+TURN_FILE = "src/ai/advanced/empire_turn.rs"
+TURN_FN = "take_turn_inner"
 LIVE_GENES = "deploy/live-force-on.txt"
 #: One file a victory lane, its genes armed for a seat assigned that lane on
 #: top of `LIVE_GENES` (`tools/lane_force.py`).
@@ -345,59 +344,73 @@ def print_gene(tag: str, repo: Path = REPO) -> int:
     return 0
 
 
-def _body_of(text: str, signature: str) -> tuple[int, str]:
-    """The braced body of the function ``signature`` opens, and its first line."""
-    start = text.find(signature)
-    if start < 0:
-        raise SystemExit(f"codemap: {signature!r} is gone from {TURN_FILE}; point TURN_FN at its replacement")
-    opening = text.index("{", start)
+def _body_of(text: str, name: str) -> tuple[int, str]:
+    """The braced body of the function called ``name``, and its first line."""
+    found = re.search(rf"\bfn {name}\(", text)
+    if not found:
+        raise SystemExit(f"codemap: {name!r} is gone from {TURN_FILE}; point TURN_FN at its replacement")
+    opening = text.index("{", found.end())
     depth = 0
-    index_ = opening
-    while index_ < len(text):
-        char = text[index_]
-        if char == "{":
+    for index_ in range(opening, len(text)):
+        if text[index_] == "{":
             depth += 1
-        elif char == "}":
+        elif text[index_] == "}":
             depth -= 1
             if depth == 0:
                 return text.count("\n", 0, opening) + 1, text[opening : index_ + 1]
-        index_ += 1
-    raise SystemExit(f"codemap: unbalanced braces after {signature!r}")
+    raise SystemExit(f"codemap: unbalanced braces after {name!r}")
 
 
-def turn_order(repo: Path = REPO) -> list[tuple[int, str, str]]:
-    """Each step ``take_turn_inner`` calls, in source order: line, method, home.
+@dataclass
+class Step:
+    line: int
+    name: str
+    home: str
+    phase: str
 
-    The steps of ``take_turn_after_production``, which it ends in, follow its
-    own. An older tree keeps the whole turn in the one function."""
+
+def turn_order(repo: Path = REPO) -> list[Step]:
+    """Each step of a turn at its first call, in the order the turn reaches it.
+
+    A phase is a function of ``TURN_FILE``: its steps are listed, not itself."""
     text = (repo / TURN_FILE).read_text(encoding="utf-8", errors="replace")
-    bodies = [_body_of(text, TURN_FN)]
-    if TURN_TAIL_FN in text:
-        bodies.append(_body_of(text, TURN_TAIL_FN))
+    phases = {name for name, _ in _functions(_RUST_FN, text)}
     homes: dict[str, str] = {}
     for path, source in shipping_rust(repo).items():
         if not path.startswith("src/ai"):
             continue
         for name, line in _functions(_RUST_FN, source):
             homes.setdefault(name, f"{path}:{line}")
-    steps = []
-    seen = {TURN_TAIL_FN.replace("fn ", "")}
-    for first_line, body in bodies:
-        for match in re.finditer(r"\bself\.([a-z_][a-z0-9_]*)\(\s*(?:g\b|&\*g|&mut \*g)", body):
-            name = match.group(1)
+    steps: list[Step] = []
+    seen = {TURN_FN}
+
+    def walk(phase: str) -> None:
+        first_line, body = _body_of(text, phase)
+        for call in re.finditer(r"\bself\.([a-z_][a-z0-9_]*)\(\s*(?:g\b|&\*g|&mut \*g)", body):
+            name = call.group(1)
             if name in seen:
                 continue
             seen.add(name)
-            steps.append((first_line + body.count("\n", 0, match.start()), name, homes.get(name, "?")))
+            if name in phases:
+                walk(name)
+            else:
+                line = first_line + body.count("\n", 0, call.start())
+                steps.append(Step(line, name, homes.get(name, "?"), phase))
+
+    walk(TURN_FN)
     return steps
 
 
 def print_turn(repo: Path = REPO) -> int:
     steps = turn_order(repo)
-    print(f"{len(steps)} steps of {TURN_FN} in {TURN_FILE}, in source order")
-    print("(many sit behind a condition; open the line to see which)\n")
-    for line, name, home in steps:
-        print(f"{line:6}  {name:48} {home}")
+    print(f"{len(steps)} steps of {TURN_FN} in {TURN_FILE}, by phase, in the order of a turn")
+    print("(many sit behind a condition; open the line to see which)")
+    phase = None
+    for step in steps:
+        if step.phase != phase:
+            phase = step.phase
+            print(f"\n{phase}")
+        print(f"{step.line:6}  {step.name:48} {step.home}")
     return 0
 
 
