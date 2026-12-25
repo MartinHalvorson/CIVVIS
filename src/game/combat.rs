@@ -217,6 +217,8 @@ mod gaesatae_tests;
 #[cfg(test)]
 mod host_preview_tests;
 #[cfg(test)]
+mod promotion_deck_tests;
+#[cfg(test)]
 mod strike_boundary_tests;
 
 /// A step that spends the remaining movement on terrain can neither
@@ -1748,6 +1750,23 @@ impl Game {
         })
     }
 
+    /// Leave three of `cards`, as Civ VI offers them to an Apostle, a Spy or a
+    /// Rock Band: at random, but those the empire has not taken yet come first.
+    pub(super) fn deal_promotions(
+        &self,
+        owner: usize,
+        uid: u32,
+        level: i32,
+        cards: &mut Vec<Name>,
+    ) {
+        let taken = &self.players[owner].promotions_taken;
+        cards.sort_by_key_shared(|name| {
+            let key = Self::promotion_offer_key(uid, level, name);
+            (taken.contains(name), key, *name)
+        });
+        cards.truncate(3);
+    }
+
     fn promotion_offer_key(uid: u32, level: i32, name: &str) -> u64 {
         // Stable FNV-1a ranking gives every promotion event a deterministic
         // three-card offer without consuming the simulation RNG merely by
@@ -1861,10 +1880,7 @@ impl Game {
             || (class == "religious_apostle"
                 && !self.grants_city_state_unique_bonus(unit.owner, "Yerevan"));
         if limited_offer {
-            available.sort_by_key_shared(|name| {
-                (Self::promotion_offer_key(unit.id, unit.level, name), *name)
-            });
-            available.truncate(3);
+            self.deal_promotions(unit.owner, unit.id, unit.level, &mut available);
         }
         available
     }
