@@ -1733,6 +1733,13 @@ fn a_captor_with_steel_takes_over_the_damage_the_walls_had() {
         assert!(!g.cities[&city].buildings.contains(&crate::name!("walls")));
         g.cities[&city].wall_hp
     };
+    // A live board knows the Walls by what the host shows, not as a building.
+    let mut board = game_with_capitals(2, 4_217, 300);
+    let city = board.player_city_ids(1)[0];
+    std::sync::Arc::make_mut(&mut board.observed_city_max_wall_hp).insert(city, 100);
+    board.capture_city(city, 0);
+    assert_eq!(board.city_max_wall_hp(&board.cities[&city]), 0);
+    assert_eq!(board.cities[&city].wall_hp, 0);
     assert_eq!(left(true, 0), 300);
     assert_eq!(left(true, 65), 365);
     assert_eq!(left(false, 0), 400);

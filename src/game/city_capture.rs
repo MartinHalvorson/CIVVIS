@@ -60,6 +60,10 @@ impl Game {
     /// of 400, and a city that never had Walls stands at 400. For any other owner
     /// the Walls are as new, if a conquest did not take them down.
     fn hand_over_outer_defenses(&mut self, cid: u32, old_max: i32) {
+        // What the host showed was its last owner's.
+        if self.observed_city_max_wall_hp.contains_key(&cid) {
+            Arc::make_mut(&mut self.observed_city_max_wall_hp).remove(&cid);
+        }
         let city = &self.cities[&cid];
         let max = self.city_max_wall_hp(city);
         let steel = self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0;
