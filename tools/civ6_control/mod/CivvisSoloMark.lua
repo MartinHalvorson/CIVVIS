@@ -593,7 +593,7 @@ local function announce(list, lineup)
 	local races = "";
 	pcall(function()
 		local open, barred = {}, {};
-		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC" }) do
+		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
 			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
 		-- Some game contexts lack rule tables. Keep the seed and victories

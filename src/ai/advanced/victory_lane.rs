@@ -627,7 +627,7 @@ mod tests {
     /// why: turning it on changes what every participant faces and moves the
     /// frozen rating anchor, so it is an arm to be priced (`--native-competitions`,
     /// `docs/ELO_REPINS.md`), not a silent rules change. With it off,
-    /// `open_native_competition` returns immediately and no scored competition
+    /// `competition_vote` returns nothing and no scored competition
     /// is ever seated, so `gene_screen`'s native games cannot price this gene
     /// — it reads exactly +0.0 there, which is what an unreachable branch
     /// reads. The two regimes it IS live in are the `--native-competitions`
@@ -645,6 +645,7 @@ mod tests {
             ends: g.turn + 30,
             target: None,
             scores: BTreeMap::new(),
+            members: Default::default(),
         });
         let plan = StrategicPlan {
             strategy: GrandStrategy::Diplomacy,

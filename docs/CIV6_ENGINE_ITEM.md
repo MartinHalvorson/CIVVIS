@@ -38,6 +38,8 @@ launch agent of the player's own account that watches the game's log folder. The
 its logs anew one second after it starts, launchd runs `civvis-hotseat single-player
 --from-game`, and that ends with the game. macOS says so in a notice and lists it under Login
 Items. A CIVVIS window opened meanwhile says that CIVVIS is already playing, and can stop it.
+Closing a window leaves the switch on; the switch itself, **Remove CIVVIS from Civ VI** and
+`civvis-hotseat uninstall` turn it off.
 
 Measured on 2026-12-24 with the packaged app: the engine ran two seconds after Civ VI was
 started, played all five rivals from turn 1, and was gone one second after the game. When the

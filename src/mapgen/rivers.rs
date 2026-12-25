@@ -197,8 +197,13 @@ pub(super) fn river_edge_has_outlet(
 }
 
 /// Civ VI's `AddRivers`. `land` is every land tile in the order the script
-/// walks its plots, south to north.
-pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
+/// walks its plots, south to north. Returns each river's course from its
+/// source down. A tributary is a river of its own that ends where it joins.
+pub(super) fn generate_rivers(
+    wm: &mut WorldMap,
+    land: &[Pos],
+    rng: &mut Rng,
+) -> Vec<Vec<RiverEdge>> {
     let water_tiles: Vec<Pos> = wm
         .tiles
         .iter()
@@ -206,7 +211,7 @@ pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
         .map(|(pos, _)| *pos)
         .collect();
     if water_tiles.is_empty() || land.is_empty() {
-        return;
+        return Vec::new();
     }
 
     let is_water = |pos: Pos| {
@@ -255,7 +260,7 @@ pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
     let mut edges = vec![0usize; landmasses.len()];
 
     let values = river_values(wm);
-    let mut rivers: BTreeSet<RiverEdge> = BTreeSet::new();
+    let mut courses: Vec<Vec<RiverEdge>> = Vec::new();
     let mut on_a_river: BTreeSet<RiverCorner> = BTreeSet::new();
     let mut fresh_water = vec![false; wm.tiles.len()];
 
@@ -302,18 +307,19 @@ pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
             }
             let course = trace_river(wm, start, &values, &on_a_river, &is_water, rng);
             edges[landmass] += course.len();
-            for edge in course {
-                rivers.insert(edge);
+            for edge in &course {
                 fresh_water[wm.tiles.index_of(edge.0).unwrap()] = true;
                 fresh_water[wm.tiles.index_of(edge.1).unwrap()] = true;
-                on_a_river.extend(corners_of_edge(wm, edge));
+                on_a_river.extend(corners_of_edge(wm, *edge));
             }
+            courses.push(course);
         }
     }
 
-    for (a, b) in rivers {
-        wm.set_river_edge(a, b, true);
+    for (a, b) in courses.iter().flatten() {
+        wm.set_river_edge(*a, *b, true);
     }
+    courses
 }
 
 /// Keep every river mouth off the shoreline edge and on its inland reach.

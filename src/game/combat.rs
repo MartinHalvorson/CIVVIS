@@ -1669,17 +1669,27 @@ impl Game {
         positions
     }
 
-    /// Combat is a stock Emergency contribution even when the attacker never
-    /// finishes a turn inside the target's territory. One point records the
-    /// attack and a second records a kill; rewards only require a positive
-    /// contribution, while the score remains useful for observation/replays.
+    /// `*_EMERGENCY_SCORE_KILLED_ENEMY`, 5: a unit of the target killed. A blow
+    /// that leaves it standing has no row.
     pub(super) fn record_emergency_combat(&mut self, member: usize, target: usize, killed: bool) {
+        if killed {
+            self.score_in_emergencies(member, target, 5);
+        }
+    }
+
+    /// `*_EMERGENCY_SCORE_ATTACK_CITY`, 5: an attack on any city of the target.
+    pub(super) fn record_emergency_attack_on_city(&mut self, member: usize, target: usize) {
+        self.score_in_emergencies(member, target, 5);
+    }
+
+    fn score_in_emergencies(&mut self, member: usize, target: usize, points: i64) {
         for emergency in &mut self.active_emergencies {
             if emergency.ends > self.turn
+                && emergency.is_a_war()
                 && emergency.target == target
                 && emergency.members.contains(&member)
             {
-                *emergency.contributions.entry(member).or_insert(0) += 1 + i64::from(killed);
+                *emergency.contributions.entry(member).or_insert(0) += points;
             }
         }
     }

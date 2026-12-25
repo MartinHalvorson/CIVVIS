@@ -50,6 +50,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::RejectDeal { .. } => "reject_deal",
         Action::Trade { .. } => "trade",
         Action::CongressVote { .. } => "congress_vote",
+        Action::CallSpecialSession { .. } => "call_special_session",
         Action::AssignSpy { .. } => "assign_spy",
         Action::SpyMission { .. } => "spy_mission",
         Action::PromoteSpy { .. } => "promote_spy",

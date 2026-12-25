@@ -47,6 +47,7 @@ tagma-timing-needs-the-edge  # leave the founder's plan in place when no electiv
 
 # The Diplomatic Victory, on the tables that leave it on.
 favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
+culture-and-religion-race-the-congress  # the seat buys the cheap Congress votes and claims the points for itself; the simulator never reads this rule and a batch dropped it from the genome on 2026-12-22 (see culture.txt); racing Deity seats 2026-12-04 to 12-24 won 13 of 27, 10 of them by the Diplomatic Victory
 
 # Sweden had charted one Maya city on turn 150. It lost on turn 185
 # with 123 spread charges left and only one Maya city converted. Send
