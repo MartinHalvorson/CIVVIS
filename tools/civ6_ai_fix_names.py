@@ -16,9 +16,10 @@ game (`civ6_control/rivals/play.lua`) supplied the function, so every test passe
     python3 tools/civ6_ai_fix_names.py --record   # on a Mac with Civ VI: write the record anew
 
 A script may call a function some ruleset lacks only if it looks for it first: through
-`read(object, "Name", ...)`, or with a test such as `if object.Name then`. A name in the
-record says that this part of the game knows the word, not that every object has it, so a
-new call still has to be seen working in Civ VI once.
+`read(object, "Name", ...)`, or with a test such as `if object.Name then`. And `WITHOUT`
+below must say what a rival does then: a test that ends the script is worse than none,
+since nothing shows. A name in the record says that this part of the game knows the word,
+not that every object has it, so a new call still has to be seen working in Civ VI once.
 """
 
 from __future__ import annotations
@@ -37,6 +38,20 @@ RECORD = Path(__file__).with_name("civ6_ai_fix_names.json")
 PARTS = {"b": "GameCore_Base.dll", "r": "GameCore_XP1.dll", "g": "GameCore_XP2.dll", "a": "Civ6_Exe_Child"}
 RULESETS = {"b": "the standard rules", "r": "Rise and Fall", "g": "Gathering Storm"}
 GAMEPLAY, INTERFACE = "CivvisRivals.lua", "CivvisReport.lua"
+#: The functions some ruleset lacks, and what the scripts do there. `if not culture.CanPolicyBeSlotted then return end`
+#: passed every check, and until version 8 no rival chose a policy card outside Gathering Storm.
+WITHOUT = {
+    "CanPolicyBeSlotted": "a card that is unlocked and not obsolete can be chosen",
+    "IsPolicyBanned": "no card is banned: there is no World Congress",
+    "GetCoastalLowlandType": "no tile floods, so no city needs a Flood Barrier",
+    "IsProtected": "no tile floods, so no city needs a Flood Barrier",
+    "GetDiplomaticVictoryPoints": "nobody has points: there is no Diplomatic Victory",
+    "GetFavor": "nobody has Diplomatic Favor",
+    "GetScienceVictoryPoints": "no expedition is under way: Mars ends the Science Victory",
+    "GetScienceVictoryPointsPerTurn": "no expedition is under way: Mars ends the Science Victory",
+    "GetScienceVictoryPointsTotalNeeded": "no expedition is under way: Mars ends the Science Victory",
+    "IsHotseat": "the gameplay script reads the setting GAME_MODE instead",
+}
 #: Came to Civ VI together: a script that has looked for the second may call the first.
 TOGETHER = {"GetCoastalLowlandType": "IsProtected"}
 
@@ -71,12 +86,14 @@ def faults(files: dict[str, str], record: dict[str, str]) -> list[str]:
             if where is None:
                 found.append(f"{script} calls {name}, which is not in {RECORD.name}: check that Civ VI has it "
                              "there, then run civ6_ai_fix_names.py --record on a Mac with the game")
-            elif looks or script == INTERFACE and "a" in where:
+            elif script == INTERFACE and "a" in where or looks and name in WITHOUT:
                 continue
             elif lacks := [RULESETS[part] for part in RULESETS if part not in where]:
                 only = " (only the interface has it)" if where == "a" else ""
                 found.append(f"{script} calls {name} without looking for it first, and the engine of "
-                             f"{', '.join(lacks)} does not have it{only}")
+                             f"{', '.join(lacks)} does not have it{only}" if not looks else
+                             f"{script} looks for {name} first, but WITHOUT does not say what a rival does under "
+                             f"{', '.join(lacks)}, which does not have it{only}")
     return found
 
 

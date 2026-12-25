@@ -2891,6 +2891,54 @@ resources are the shared passes'.
 The shipped Lua drew five fixtures and 36 further worlds, over four sizes and the
 three World Ages, and the port drew each of them plot for plot.
 
+## Highlands, and rivers walked up from the sea (2026-12-25)
+
+`Highlands_XP2.lua` (the Byzantium & Gaul Pack) is land from edge to edge, cut
+from three fractals: one for lakes and small seas, 15% of the map, one for
+heights, whose top quarter is Mountain and next third Hills, and one that opens
+the ranges with passes of Hills. No plate is laid and no lone peak raised. The
+script never reads World Age. Majors keep off the 5% of rows at each pole, where every
+other script keeps them off 15%, and the sea is dealt as few luxuries as Inland
+Sea's.
+
+It lays its rivers with functions of its own, and `InlandSea.lua` carries the same
+ones. CIVVIS had given Inland Sea the rivers every other map has:
+
+| | Every other script | Inland Sea and Highlands |
+|---|---|---|
+| Starts | in the hills, 4 plots clear of any river | where it meets the water, 5 plots clear of any other mouth and not beside a Mountain |
+| Runs | down to the sea or into another river | inland, for `8 + 3 * map size` sides and on to a Mountain, or half as long again |
+| Faces | any way | south in the west half and north in the east, west in the south half and east in the north |
+| Ends | one mouth to a river | at any water it meets, so some have water at both ends |
+
+(`src/mapgen/shipped/sea_rivers.rs`.) What that comes to at Small, flat, over 20
+worlds each:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes | Rivers | River sides | Land beside a river |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Highlands | 86% | 51% | 14% | 22 | 33 | 418 | 15% |
+| Inland Sea | 82% | 25% | 11% | 14 | 10 | 158 | 6% |
+| Inland Sea before | 83% | 25% | 11% | 14 | 11 | 1,021 | 35% |
+| Continents, to compare | 34% | 27% | 10% | 7 | 13 | 234 | 21% |
+
+`InlandSea.lua` is also the one script that never marks coastal lowlands, so a
+rising sea takes nothing there. CIVVIS had marked them and no longer does.
+
+Three slips in those functions are ported as they run: a turn is judged by a plot
+the river has left behind, the first river of a world is not one the others keep
+clear of, and the Mountains it heads for are the script's own and not the ones
+raised along the continents' seams. Where a river runs into water from behind, the
+script also marks one side of the water; CIVVIS leaves that side off. 🟡 The order
+Lua walks its table of directions in decides which plot gets which dice, and is
+read off Lua 5.1.
+
+The walk goes by the points of the compass, which a globe does not have, so on a
+globe and the other shapes both maps keep the rivers every other map has.
+
+The shipped Lua drew ten fixtures and 72 further worlds of the two scripts, over
+four sizes and the three World Ages, with their rivers, and the port drew each of
+them plot for plot and side for side.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2901,6 +2949,7 @@ new|standard|old` now gives each script the number its own file gives it:
 | Island Plates | 3 | 2 | 1 |
 | Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands, Tilted Axis | 5 | 3 | 2 |
 | Primordial | 7 | 5 | 3 |
+| Highlands, for its Volcanoes alone | 5 | 5 | 5 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
 middle column. It widens the two bands of the hills field and lowers the cuts for
@@ -6293,6 +6342,44 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   game works move freely inside a city, so its museum takes the best three: a
   themed trio, else one work by each artist, with repeats in the city's other
   slots for art while there are any.
+- **Works move between cities too (2026-12-25).** A simulated game handed them to
+  its cities in the order they were made, so an artist's three works shared one
+  museum, paid 5 where three artists pay 9, and a theme came about by chance. A
+  player moves them on the Great Works screen. No order for that exists here, so
+  they hang as a player would want them: themes in as many museums as can be,
+  then three artists in each of the other Art Museums. Both limits of that
+  screen's `CanMoveWorkAtAll` hold:
+  - a work of art stays put for the 10 turns after it is made
+    (`GREATWORK_ART_LOCK_TIME`; the screen adds it to the turn as it is, so it is
+    10 at every speed; the host refused 69 swaps of ours for it in one live game);
+  - artifacts are only swapped between Archaeological Museums that are full.
+  🟡 A new work hangs in the last open slot, where a player picks the museum in
+  which the artist makes it. The live board keeps the host's own housing.
+- **A repeated artist pays less in other halls too (2026-12-25).** We cut the
+  repeat in the Art Museum alone. Over 330 logged games, what one more work added
+  to its city's "from GreatWorks" line, for a second work by the same person in
+  the same hall:
+
+  | Hall (its `NonUniquePersonYield`) | Art | Writing, music |
+  |---|---|---|
+  | Art Museum (1) | 1 in 288 of 290 (the other two themed a whole museum) | |
+  | Palace (1) | 1 in 4 of 4 | 4 in 1 of 1 |
+  | Bank with a gift of slots (no row) | 0 in 14 of 14 | in full, 6 of 6 |
+  | National History Museum (0) | | in full, 1 of 1 |
+  | Apadana (1) | | 2 in 1 of 1 |
+  | Amphitheater, Market (0) | | in full, 190 of 190 |
+
+  So the row counts for art alone, and where it names no amount a repeat pays
+  nothing. That holds for the National History Museum's four slots as well (🟡 by
+  the row; no log has art twice there). The Hermitage and the Queen's
+  Bibliotheque name 3 and 2 and pay every work in full. A simulated game hangs a
+  repeat where it pays most. Tourism follows `NonUniquePersonTourism`, 1 or 0, by
+  the rows.
+- **An Artifact fits an Archaeological Museum and nothing else (2026-12-25).**
+  `GreatWork_ValidSubTypes` gives the slots of the Palace, the Apadana and the
+  National History Museum every kind but that one. All 104 logged Artifacts were
+  in a museum, and 301 works of the other kinds in the Palace, the Apadana, a
+  Bank or a National History Museum. We put a fourth in the Palace.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
 

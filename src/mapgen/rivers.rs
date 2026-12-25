@@ -322,6 +322,59 @@ pub(super) fn generate_rivers(
     courses
 }
 
+/// The rivers of a flat Inland Sea or Highlands world, which its script walks
+/// up from the sea ([`shipped::sea_rivers`]). Each course is returned from its
+/// source down, as [`generate_rivers`] returns them.
+///
+/// The script marks a side of the water where a river runs into it from
+/// behind. A river with water for a bank is no river here, so those are left
+/// off.
+pub(super) fn rivers_from_the_sea(
+    wm: &mut WorldMap,
+    table_mountains: &BTreeSet<Pos>,
+    rng: &mut Rng,
+) -> Vec<Vec<RiverEdge>> {
+    let grid = shipped::Grid {
+        w: wm.width,
+        h: wm.height,
+        wrap_x: wm.wraps_east_west(),
+    };
+    let positions: Vec<Pos> = (0..grid.h)
+        .flat_map(|row| (0..grid.w).map(move |col| hex::offset_to_axial(col, row)))
+        .collect();
+    let elevation: Vec<i32> = positions
+        .iter()
+        .map(|pos| plot_elevation(wm, *pos))
+        .collect();
+    let ground = shipped::sea_rivers::Ground {
+        water: elevation.iter().map(|height| *height == 1).collect(),
+        table_mountain: positions
+            .iter()
+            .map(|pos| table_mountains.contains(pos))
+            .collect(),
+        elevation,
+    };
+    let size = resources::size_rank(wm) as i32;
+    let mut courses = Vec::new();
+    for course in shipped::sea_rivers::rivers_from_the_sea(grid, &ground, size, rng) {
+        let edges: Vec<RiverEdge> = course
+            .into_iter()
+            .rev()
+            .filter_map(|(plot, side)| {
+                let across = grid.across(plot, side)?;
+                (!ground.water[plot as usize] && !ground.water[across as usize]).then(|| {
+                    canonical_river_edge(positions[plot as usize], positions[across as usize])
+                })
+            })
+            .collect();
+        for (a, b) in &edges {
+            wm.set_river_edge(*a, *b, true);
+        }
+        courses.push(edges);
+    }
+    courses
+}
+
 /// Keep every river mouth off the shoreline edge and on its inland reach.
 ///
 /// Tracing downstream already ends a river at the corner where it meets the
