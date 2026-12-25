@@ -656,7 +656,10 @@ impl Game {
         for (buyer, gold, ends) in crate::scratch::debts(self.seed) {
             if self.turn < ends && self.players[buyer].alive && !self.is_at_war(pid, buyer) {
                 let before = self.players[pid].gold;
-                self.transfer_gold(buyer, pid, gold);
+                // The ceiling: what the buyer cannot pay comes from nowhere.
+                let short = (gold - self.players[buyer].gold.max(0.0)).max(0.0);
+                self.transfer_gold(buyer, pid, gold - short);
+                self.players[pid].gold += short;
                 crate::scratch::paid(self.seed, self.players[pid].gold - before);
             }
         }
@@ -680,12 +683,12 @@ impl Game {
                 .iter()
                 .copied()
                 .filter(|&p| self.has_met(pid, p) && !self.is_at_war(pid, p))
-                .max_by(|a, b| self.empire_gold_per_turn(*a).total_cmp(&self.empire_gold_per_turn(*b)));
+                .max_by(|a, b| self.players[*a].gold.total_cmp(&self.players[*b].gold));
             let Some(buyer) = buyer else {
                 crate::scratch::note(self.seed, format!("DOX t{} {name} hp {hp} no buyer", self.turn));
                 continue;
             };
-            let income = self.empire_gold_per_turn(buyer);
+            let income = self.players[buyer].gold;
             let items = DealItems { cities: vec![cid], ..DealItems::default() };
             self.transfer_city_items(pid, buyer, &items);
             crate::scratch::owe(self.seed, (buyer, gold / 30.0, self.turn + 30));
