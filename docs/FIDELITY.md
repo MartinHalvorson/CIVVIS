@@ -7269,8 +7269,8 @@ and districts fall with their buildings too often to tell. 🟡 The two offers b
 two and three citizens; a citizen born on the same turn hides one that died. The three turns
 without an offer (seven, five and four losses) are not explained. Whether units killed count is
 unknown: those lost on these turns were nearly all Settlers that founded a city and Builders used
-up. The engine asked after any citizen: in simulated Deity games 3.2 requests had passed by turn
-130, against 0.95 in 66 live games.
+up. The engine asked after any citizen: in 150 simulated Deity games 3.1 requests had passed by
+turn 130, against 0.95 in 66 live games. With this rule 1.1 have, on the same maps.
 
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
