@@ -4204,7 +4204,7 @@ impl Game {
                 yields.add(self.leader_land_plot(land, pos, tile.resource, imp));
             }
             if let Some(land) = ctx.leader_land {
-                yields.production += Self::standing_wood_production(land, tile);
+                yields.add(Self::leader_ground_yields(land, tile));
             }
             if ctx.great_mountains {
                 self.add_great_mountains_plot(pos, tile, &mut yields);
@@ -4242,7 +4242,7 @@ impl Game {
             yields.add(self.leader_land_yields(pid, pos, tile.resource, imp));
         }
         if let Some(land) = self.leader_land(pid) {
-            yields.production += Self::standing_wood_production(land, tile);
+            yields.add(Self::leader_ground_yields(land, tile));
         }
         if self.has_great_mountains(pid) {
             self.add_great_mountains_plot(pos, tile, &mut yields);

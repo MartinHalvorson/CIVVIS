@@ -586,6 +586,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
+    // 2026-12-24: a disaster kills the citizen working the tile it strikes, at
+    // the odds of its `POPULATION_LOSS` row, and wounds a City Center and its
+    // walls (`CITY_GARRISON`, `CITY_WALLS`).
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
@@ -611,7 +614,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // pays 1 Food and 1 Production for each of its tiles.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dbc17ea7d6d07d5a"
+        "fnv1a64:9f042196cf1b4a54"
     );
 }
 

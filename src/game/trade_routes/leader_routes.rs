@@ -112,6 +112,29 @@ impl Game {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 
+    /// `ELIZABETH_TRADE_ROUTES_MODIFIER`: two Trade Routes more once she has
+    /// had a Great Admiral.
+    pub(super) fn drake_trade_routes(&self, pid: usize) -> i64 {
+        let admirals = |player: &Player| player.gp_claimed.get("admiral").copied().unwrap_or(0);
+        if self.route_trait(pid) == Some(RouteTrait::Elizabeth) && admirals(&self.players[pid]) > 0
+        {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// `TRAIT_ALLIANCE_POINTS_FROM_TRADE`: "Trading with Allies earns twice as
+    /// many bonus Alliance Points" for Cleopatra.
+    pub(in crate::game) fn alliance_trade_multiplier(&self, pid: usize, partner: usize) -> f64 {
+        let hers = |pid: usize| self.route_trait(pid) == Some(RouteTrait::Cleopatra);
+        if hers(pid) || hers(partner) {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
     fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
         let player = &self.players[pid];
         if player.is_minor {

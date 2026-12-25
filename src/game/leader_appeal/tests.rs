@@ -174,3 +174,29 @@ fn an_australian_city_on_the_coast_houses_three_more() {
     assert_eq!(housing("Australia", true) - housing("Rome", true), 3.0);
     assert_eq!(housing("Australia", false), housing("Rome", false));
 }
+
+#[test]
+fn the_ptolemaic_cleopatra_likes_her_floodplains() {
+    for feature in ["floodplains", "grassland_floodplains", "plains_floodplains"] {
+        for (leader, owned, each) in [
+            (Some("LEADER_CLEOPATRA_ALT"), true, 1),
+            (Some("LEADER_CLEOPATRA_ALT"), false, -1),
+            (Some("LEADER_CLEOPATRA"), true, -1),
+            (None, true, -1),
+        ] {
+            let (mut game, id) = board("Egypt");
+            if let Some(leader) = leader {
+                Arc::make_mut(&mut game.observed_leader_types).insert(0, leader.to_string());
+            }
+            surround(&mut game, feature, 2);
+            for at in game.nbrs(SITE).into_iter().take(2) {
+                if owned {
+                    give(&mut game, id, at);
+                } else {
+                    tile(&mut game, at).owner_city = None;
+                }
+            }
+            assert_eq!(game.tile_appeal(SITE), 2 * each, "{leader:?} {feature}");
+        }
+    }
+}
