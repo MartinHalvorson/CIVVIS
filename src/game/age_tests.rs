@@ -454,16 +454,20 @@ fn dark_age_cards_the_engine_lacks_are_never_offered() {
     game.players[0].age = "dark".to_string();
 
     let available = game.available_policies(0);
-    for card in ["twilight_valor", "letters_of_marque"] {
-        assert!(
-            !game.rules.policies.contains_key(card),
-            "{card} has no rule behind it yet"
-        );
-        assert!(
-            !available.contains(&Name::new(card)),
-            "{card} must not be offered without one"
-        );
-    }
+    let card = "letters_of_marque";
+    assert!(
+        !game.rules.policies.contains_key(card),
+        "{card} has no rule behind it yet"
+    );
+    assert!(
+        !available.contains(&Name::new(card)),
+        "{card} must not be offered without one"
+    );
+    // Twilight Valor has had its rules since 2026-12-24: Classical to Renaissance.
+    let valor = crate::name!("twilight_valor");
+    assert!(available.contains(&valor));
+    game.world_era = 4;
+    assert!(!game.available_policies(0).contains(&valor));
 }
 
 #[test]
@@ -474,9 +478,9 @@ fn every_dark_age_card_is_a_wildcard_with_a_cost() {
         .iter()
         .filter(|(_, spec)| spec.dark_age)
         .collect();
-    // Thirteen ship. Twilight Valor and Letters of Marque are not modelled;
-    // only the Dramatic Ages mode deletes them.
-    assert_eq!(dark.len(), 11);
+    // Thirteen ship. Letters of Marque is not modelled; only the Dramatic Ages
+    // mode deletes it.
+    assert_eq!(dark.len(), 12);
     for (name, spec) in dark {
         assert_eq!(spec.slot, "wildcard", "{name} must take a Wildcard slot");
         assert!(
