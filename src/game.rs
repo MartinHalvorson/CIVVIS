@@ -2899,6 +2899,9 @@ pub struct QueryCache {
     /// every origin and destination pair, and each pair asks for the whole
     /// empire's Tourism.
     tourism: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (f64, f64)>>>,
+    /// `player_yield_extras` per player. The standings read every rival's
+    /// income for each seat, from two forecasts.
+    yield_extras: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Yields>>>,
     /// `tree_effect` per player and effect (the effect's interned id). Tile
     /// yields, traversal classes and formation checks ask the same few
     /// effects of the same seat over and over, and each answer walks the
@@ -3645,6 +3648,7 @@ struct QueryMemoSpares {
     wonder_effects: WonderEffectsByPlayer,
     tourism: crate::fast_map::FastMap<usize, (f64, f64)>,
     domestic_tourists: crate::fast_map::FastMap<usize, i64>,
+    yield_extras: crate::fast_map::FastMap<usize, Yields>,
 }
 
 thread_local! {
@@ -3876,6 +3880,12 @@ impl QueryMemo<'_> {
                 &mut s.domestic_tourists,
                 &mut s.populated_mask,
                 27,
+            );
+            recycle_query_map(
+                &q.yield_extras,
+                &mut s.yield_extras,
+                &mut s.populated_mask,
+                28,
             );
         });
         q.alternate_production.set(None);
@@ -17320,9 +17330,16 @@ impl Game {
     /// Civilization VI's top bar next to the city sum, so every reader of
     /// "yields per turn" adds this to the cities.
     pub fn player_yield_extras(&self, pid: usize) -> Yields {
-        let mut extras = self.player_income_yields(pid, true);
-        extras.add(self.empire_percent_yields(pid));
-        extras
+        let paid = || {
+            let mut extras = self.player_income_yields(pid, true);
+            extras.add(self.empire_percent_yields(pid));
+            extras
+        };
+        // A trace has to see what every reading asks the policy deck.
+        if self.query_memo.policy_reads_on.get() {
+            return paid();
+        }
+        remembered(&self.query_memo.yield_extras, pid, paid)
     }
 
     /// The income paid to the player before the percentages on the whole

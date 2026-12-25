@@ -5565,6 +5565,7 @@ impl Game {
                 *q.wonder_effects.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.tourism.borrow_mut() = Some(crate::fast_map::FastMap::default());
                 *q.domestic_tourists.borrow_mut() = Some(crate::fast_map::FastMap::default());
+                *q.yield_extras.borrow_mut() = Some(crate::fast_map::FastMap::default());
             } else {
                 s.populated_mask = 0;
                 *q.yields.borrow_mut() = take_masked(&mut s.yields, mask, 0);
@@ -5598,6 +5599,7 @@ impl Game {
                 *q.wonder_effects.borrow_mut() = take_masked(&mut s.wonder_effects, mask, 25);
                 *q.tourism.borrow_mut() = take_masked(&mut s.tourism, mask, 26);
                 *q.domestic_tourists.borrow_mut() = take_masked(&mut s.domestic_tourists, mask, 27);
+                *q.yield_extras.borrow_mut() = take_masked(&mut s.yield_extras, mask, 28);
             }
         });
         *q.air_patrols.borrow_mut() = None;
