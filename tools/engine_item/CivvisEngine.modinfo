@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="5b0c1f6e-3a0d-4c55-9d5b-7a1f0c6f2e94" version="1">
+  <Properties>
+    <Name>CIVVIS Engine</Name>
+    <Teaser>The full CIVVIS engine plays your opponents. Windows only.</Teaser>
+    <Description>Starts the CIVVIS engine by itself when you start or load a Gathering Storm game, and stops it when you close Civ VI. It plays the opponents that CIVVIS AI fix gives to CIVVIS, which has to be enabled too. On a Mac this mod does nothing: open the free CIVVIS app instead.</Description>
+    <Authors>CIVVIS</Authors>
+    <EnabledByDefault>1</EnabledByDefault>
+    <CompatibleVersions>2.0</CompatibleVersions>
+    <AffectsSavedGames>0</AffectsSavedGames>
+  </Properties>
+  <Dependencies>
+    <Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" title="CIVVIS AI fix" />
+  </Dependencies>
+  <FrontEndActions>
+    <UpdateDatabase id="CivvisEngineGameCore">
+      <File>CivvisEngine.sql</File>
+    </UpdateDatabase>
+  </FrontEndActions>
+  <Files>
+    <File>Binaries/Win64/CivvisGameCore_FinalRelease.dll</File>
+    <File>CivvisEngine.sql</File>
+  </Files>
+</Mod>

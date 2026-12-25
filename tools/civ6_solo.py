@@ -110,6 +110,8 @@ def parser() -> argparse.ArgumentParser:
                     help="play the computer rivals of the Single Player games a person starts")
     ap.add_argument("--with-game", action="store_true",
                     help="with --person: stop when Civ VI is closed again")
+    ap.add_argument("--from-game", action="store_true",
+                    help="with --person: the game that runs now started this (docs/CIV6_ENGINE_ITEM.md, start_with_civ.py)")
     ap.add_argument("play", nargs="*", help="further civ6_play.py arguments, after --")
     return ap
 
@@ -284,6 +286,8 @@ def persons_own(settings: dict) -> dict:
 
 def person(args: argparse.Namespace) -> int:
     """`--person`: be there for the Single Player games a person starts."""
+    if args.from_game and sys.platform == "darwin" and not env.game_pids():
+        return 0  # start_with_civ.py: the log folder also changes as the game closes
     tag = args.tag or f"single-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     # Beside the Hot Seat runs, where `civvis-hotseat --stop` and the window look.
     run_dir = hotseat.RUN_ROOT / tag
@@ -339,7 +343,8 @@ def person(args: argparse.Namespace) -> int:
         status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
         log("ready: start or load a Single Player game in Civ VI" if not blind else
             "quit Civ VI and start it again, so that it sees the mod")
-        seen, looked = False, 0.0
+        # Started by the game, it ends with that game, whether or not its mod folder is new.
+        seen, looked = args.from_game and bool(env.game_pids()), 0.0
         while not stopped.is_set() and not (run_dir / "stop.json").is_file():
             beat.beat()
             watch.relay_for([relay], 0.5, READ_S)

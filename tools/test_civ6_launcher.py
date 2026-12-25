@@ -24,6 +24,75 @@ def _osascript(stdout: str, returncode: int = 0):
         return_value=mock.Mock(stdout=stdout, stderr="", returncode=returncode))
 
 
+class LaunchReadinessTest(unittest.TestCase):
+    def test_only_the_users_steam_client_counts(self):
+        # The real false positive was a zsh command containing "steam_osx".
+        # Also reject a helper and a Steam client in another login.
+        with mock.patch.object(launcher.os, "getuid", create=True, return_value=501):
+            for found in (False, True):
+                result = subprocess.CompletedProcess([], 0 if found else 1,
+                                                     stdout="42\n" if found else "")
+                with mock.patch.object(launcher.subprocess, "run", return_value=result) as run:
+                    self.assertIs(launcher.steam_running(), found)
+                self.assertEqual(run.call_args.args[0], ["pgrep", "-U", "501", "-x", "steam_osx"])
+
+    def test_no_desktop_precedes_the_steam_check(self):
+        with mock.patch.object(launcher.sys, "platform", "darwin"), \
+             mock.patch.object(Path, "owner", return_value="_windowserver"), \
+             mock.patch.object(launcher, "steam_running") as steam:
+            reason = launcher.launch_blocker()
+        self.assertIn("desktop", reason)
+        self.assertNotIn("Steam", reason)
+        steam.assert_not_called()
+
+    def test_a_missing_owner_record_does_not_block_a_working_desktop(self):
+        with mock.patch.object(launcher.sys, "platform", "darwin"), \
+             mock.patch.object(launcher, "steam_running", return_value=True) as steam:
+            for owner in ["player", KeyError(77), OSError("console unavailable")]:
+                with mock.patch.object(Path, "owner", side_effect=[owner]):
+                    self.assertIsNone(launcher.launch_blocker())
+            steam.return_value = False
+            with mock.patch.object(Path, "owner", return_value="player"):
+                self.assertEqual(launcher.launch_blocker(), "the Steam client is not running")
+
+    def test_other_platforms_do_not_read_the_mac_console(self):
+        with mock.patch.object(launcher.sys, "platform", "linux"), \
+             mock.patch.object(Path, "owner") as owner, \
+             mock.patch.object(launcher, "steam_running", return_value=True):
+            self.assertIsNone(launcher.launch_blocker())
+        owner.assert_not_called()
+
+    def test_a_ready_desktop_can_launch_civ_with_the_requested_arguments(self):
+        binary = Path(__file__)
+        with mock.patch.object(launcher, "desktop_unavailable", return_value=False), \
+             mock.patch.object(launcher, "steam_running", return_value=True), \
+             mock.patch.object(launcher, "game_binary", return_value=binary), \
+             mock.patch.object(launcher.subprocess, "Popen") as start:
+            self.assertIs(launcher.launch(["-arg"]), start.return_value)
+        start.assert_called_once()
+        self.assertEqual(start.call_args.args[0], [str(binary), "-arg"])
+        self.assertEqual(start.call_args.kwargs["env"]["SteamAppId"], "289070")
+
+    def test_blocked_launch_and_restart_preserve_process_and_logs(self):
+        with TemporaryDirectory() as directory, \
+             mock.patch.object(launcher, "launch_blocker", return_value="no desktop"), \
+             mock.patch.object(launcher, "game_binary", return_value=Path(__file__)), \
+             mock.patch.object(launcher, "steam_running", return_value=True), \
+             mock.patch.object(launcher, "stop") as stop, \
+             mock.patch.object(launcher, "clear_run_logs") as clear, \
+             mock.patch.object(launcher, "wait_for_launched_main_menu"), \
+             mock.patch.object(launcher.subprocess, "Popen") as start:
+            log = Path(directory) / "stdout.log"
+            log.write_text("prior run")
+            for method in (launcher.launch, launcher.restart):
+                with self.assertRaisesRegex(SystemExit, "no desktop"):
+                    method(stdout=log)
+                self.assertEqual(log.read_text(), "prior run")
+            stop.assert_not_called()
+            clear.assert_not_called()
+            start.assert_not_called()
+
+
 class GatekeeperRefusalTest(unittest.TestCase):
     def test_the_damaged_modal_is_reported_with_its_own_words(self) -> None:
         with _osascript(DAMAGED):

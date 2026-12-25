@@ -32,8 +32,29 @@
 //! 2. If none passes, the legal-site tier (tier 3) is asked over seen plots
 //!    only, with its own safety, Loyalty and route checks unchanged.
 //! 3. Only then are the ranked tier's unseen plots asked, in its order, and
-//!    after them tier 3 over every plot. If the native expansion fallback
-//!    names fog facing open water, try a nearby continuation of land first.
+//!    after them tier 3 over every plot.
+//!
+//! Fog that is almost surely sea is never named, and a march to a fog plot ends
+//! once only sea is seen around it. A stranded Settler steps toward such fog
+//! only when there is no other ([`AdvancedAi::fog_is_sea`]).
+//!
+//! ## Which fog is sea (2026-12-24)
+//!
+//! Every plot unseen at turn 15, 25 or 35 of 142 live games and seen later, by
+//! the nearest plots seen around it then:
+//!
+//! | Nearest seen plots | 1 tile away | 2 tiles | 3 tiles |
+//! |---|---|---|---|
+//! | all land | land 89-99% | 83% | 74% |
+//! | land and Coast | 42-64% | 39% | 35% |
+//! | all Coast | 0-10% | 8% | 9% |
+//! | all sea, Ocean among them | 0% of 2,265 | 1% | 2% |
+//!
+//! Before this, fog facing open water gave way only to land-facing fog at most
+//! two tiles farther off, and was kept where there was none. In
+//! `single-20261224T225040Z` the Settler seat 5 trained on turn 16 was sent to
+//! (31, 18), (33, 18) and (33, 32), all three sea, and back again. It walked
+//! until turn 128 and founded nothing.
 //!
 //! A seen site taken while an unseen plot ranked above it is journalled as
 //! "Settler takes seen ground before the fog", naming both plots.
@@ -86,10 +107,14 @@ use crate::setup::{GameSpeed, MapScript};
 use crate::think;
 use crate::Pos;
 
+/// How far [`AdvancedAi::fog_is_sea`] looks for seen plots around fog.
+const FOG_SIGHT: i32 = 3;
+
 #[derive(Clone, Copy)]
 pub(super) enum Ground {
     Seen,
-    LandEdge,
+    /// Any plot but fog that is almost surely sea ([`AdvancedAi::fog_is_sea`]).
+    NotSea,
     Any,
 }
 
@@ -98,23 +123,7 @@ impl Ground {
         match self {
             Self::Any => true,
             Self::Seen => !AdvancedAi::plot_is_unseen(g, pos),
-            Self::LandEdge => {
-                if !AdvancedAi::plot_is_unseen(g, pos) {
-                    return false;
-                }
-                let mut land = false;
-                for n in g.map.neighbors(pos) {
-                    let Some(tile) = g.map.get(n) else { continue };
-                    if g.rules.is_unknown(tile) {
-                        continue;
-                    }
-                    if g.rules.is_water(tile) {
-                        return false;
-                    }
-                    land |= g.rules.is_passable(tile);
-                }
-                land
-            }
+            Self::NotSea => !AdvancedAi::fog_is_sea(g, pos),
         }
     }
 }
@@ -135,71 +144,34 @@ impl AdvancedAi {
         g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
     }
 
-    /// Two stretches of Coast without any known land also suggest water.
-    fn faces_open_water(g: &Game, pos: Pos) -> bool {
-        let mut coast = 0;
-        let mut land = false;
-        for n in g.map.neighbors(pos) {
-            let Some(tile) = g.map.get(n) else { continue };
-            if g.rules.is_unknown(tile) {
-                continue;
+    /// Whether `pos` is fog that is almost surely sea: the nearest plots seen
+    /// around it, at most [`FOG_SIGHT`] tiles away, are all sea, or one beside
+    /// it is Ocean, which never touches land.
+    pub(super) fn fog_is_sea(g: &Game, pos: Pos) -> bool {
+        if !Self::plot_is_unseen(g, pos) {
+            return false;
+        }
+        for reach in 1..=FOG_SIGHT {
+            let (mut sea, mut land, mut ocean) = (false, false, false);
+            for near in g.wring(pos, reach) {
+                let Some(tile) = g.map.get(near) else {
+                    continue;
+                };
+                if g.rules.is_unknown(tile) {
+                    continue;
+                }
+                if g.rules.is_water(tile) {
+                    sea = true;
+                    ocean |= tile.terrain == "ocean";
+                } else {
+                    land = true;
+                }
             }
-            if tile.terrain == "ocean" {
-                return true;
-            }
-            if tile.terrain == "coast" {
-                coast += 1;
-            } else if !g.rules.is_water(tile) {
-                land = true;
+            if sea || land {
+                return !land || (reach == 1 && ocean);
             }
         }
-        coast >= 2 && !land
-    }
-
-    /// Unknown plots are routes for exploration. A charted Ocean beside
-    /// the unseen site is a poor prospect for founding a city.
-    /// Search the land frontier no more than two tiles
-    /// farther away. Keep every safety and reservation check and retain
-    /// the original trip if the frontier offers nothing.
-    pub(super) fn reconsider_ocean_site(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        site: Pos,
-        avoided: Option<Pos>,
-        cache: &mut SettlerDecisionCache,
-    ) -> Pos {
-        if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || !self.exhaustion_prefers_seen_ground(g, pid)
-            || !Self::plot_is_unseen(g, site)
-            || !g.cities.values().any(|c| c.owner == pid)
-            || !Self::faces_open_water(g, site)
-        {
-            return site;
-        }
-        let radius = (g.wdist(g.units[&uid].pos, site) + 2).min(14);
-        let Some(edge) = self.exhaustion_legal_site_with_cache(
-            g,
-            pid,
-            uid,
-            radius,
-            avoided,
-            Ground::LandEdge,
-            cache,
-        ) else {
-            return site;
-        };
-        if self.settler_capture_scars.contains_key(&edge)
-            || self.fresh_war_holds_the_ground(edge)
-            || self.lens_refuses_the_march(g, pid, uid, edge)
-        {
-            return site;
-        }
-        think!(self.journal(), Expansion, Decision, "Settler follows the land frontier";
-            "settler-fallback-takes-seen-ground: {site:?} faces open water and {edge:?} continues known land"; edge);
-        edge
+        false
     }
 
     /// A march into fog is provisional. A colony seen along the way need
@@ -242,7 +214,8 @@ impl AdvancedAi {
     }
 
     /// Move the unseen plots out of the exhaustion fallback's ranked list and
-    /// return them; both keep their ranked order. Outside the native policy
+    /// return them; both keep their ranked order, and fog that is almost
+    /// surely sea is in neither. Outside the native policy
     /// and exploratory opt-in, `ranked` is untouched and the result is empty.
     pub(super) fn exhaustion_fog_set_aside(
         &self,
@@ -255,6 +228,7 @@ impl AdvancedAi {
         }
         let (seen, fog): (Vec<_>, Vec<_>) = std::mem::take(ranked)
             .into_iter()
+            .filter(|(pos, _)| !Self::fog_is_sea(g, *pos))
             .partition(|(pos, _)| !Self::plot_is_unseen(g, *pos));
         *ranked = seen;
         fog
