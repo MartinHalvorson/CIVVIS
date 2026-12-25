@@ -137,8 +137,17 @@ fn sunk_land_is_walked_until_it_changes_hands() {
         }
         assert!(walks(&mut game, unit, dry));
 
-        // Another player takes the city, and from then on it is sea.
+        // Another player takes the city, and from then on it is sea. A second
+        // city keeps the first player in the game.
         let mut taken = game.clone();
+        let far = taken
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|pos| taken.wdist(*pos, dry) > 6)
+            .unwrap();
+        taken.found_city_for(0, far, None);
         taken.at_war.insert(pair(0, 1));
         taken.transfer_city(city, 1, true);
         assert!(taken.map.tiles[&sunk].submerged);
