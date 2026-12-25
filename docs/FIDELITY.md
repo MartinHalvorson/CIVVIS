@@ -554,10 +554,10 @@ database with a cell whose text begins `DIFFICULTY_`.
 
 | shipped source | what it says | CIVVIS |
 |---|---|---|
-| `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung off Prince | `ai_yield_pct` 8/16/24/32 ✅ |
-| `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
+| `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung; real games pay one rung more than the row reads from Prince up | `ai_yield_pct` 8/16/24/32/40, Prince to Deity ✅ since 2026-12-24 ([readings](fidelity/native-difficulty-yields-2026-12-24.json)); one rung low before |
+| `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung, likewise | `ai_yield_pct` 20/40/60/80/100 ✅ since 2026-12-24 |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
-| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
+| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40, King to Deity ⚠ as the row reads; the extra rung of the yields is not measured here |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
@@ -4521,8 +4521,9 @@ and a fortified unit re-ordered to move (29). Each is measurable the same way.
 `tools/civ6_yield_drift.py` on the same run: 299 persistent city-yield
 episodes, **288 of them model-high**, and the ratios are constant across every
 city and population — production and gold **×1.20**, science, culture and
-faith **×1.08**, food **×1.00**. That is `data/difficulties.json` King
-`ai_yield_pct` to the digit, food exempt because food is never handicapped.
+faith **×1.08**, food **×1.00**. That is the King
+`ai_yield_pct` `data/difficulties.json` had then (the game pays King's AI ×1.40
+and ×1.16, corrected 2026-12-24) to the digit, food exempt because food is never handicapped.
 `Game::handicap_yield_pct` withholds the bonus from `human_seats`, and no
 mirror path ever put seat 0 there: on the board the seat this project plays
 was an AI seat at King, paid the bonus the host pays only to its rivals. The
@@ -5679,6 +5680,41 @@ limit from the tables: `DiplomacyDealView.lua` writes 30 turns into the item, at
 every game speed. Luxuries that came back at other ages had other causes, such as a
 new copy; there is no second peak. Gold per turn is written by the same screen
 (`ms_DefaultMultiTurnGoldDuration = 30`) and was not measured by itself.
+
+## What a district scores, and a wonder (2026-12-24)
+
+The live seat reads its own score with every state, and the host logs it by
+category (`Game_PlayerScores.csv`). The row of a turn is the position at the end
+of the turn before, so each score is set against that turn's last frame.
+
+- A district scores 2 if it takes a population slot (`RequiresPopulation`), and
+  a unique one 2 more if the district it replaces takes one.
+- A wonder scores 15 as a wonder and 1 as a building. Walls and the Palace are
+  buildings too.
+
+| District | Points each | Seen in |
+|---|---|---|
+| Campus, Theater Square, Government Plaza, Diplomatic Quarter, Aerodrome | 2 | five seats of one game |
+| Royal Navy Dockyard, Street Carnival, Observatory | 4 | three games |
+| Aqueduct, Dam, Canal, Spaceport | 0 | five seats, and the Spaceport in two more games |
+| Bath | 0 | one game, one and two of them |
+| Thành | 2 | two games, one to seven of them |
+
+The engine gave every district 2, a unique one 4, and a wonder 15 only. In one
+game with all categories logged the corrected sum is the host's on 586 of 650
+turns. In 60 games of 2026-12-22 the Great People are not exported, so the test
+is whether what is left over is a multiple of their 5 points:
+
+| Rule | Turns of 7,580 |
+|---|---|
+| As it was | 4,445 |
+| Districts by slot only | 5,052 |
+| Wonders as buildings only | 5,361 |
+| Both | 6,625 |
+
+Most misses last one turn: a city grew, fell or changed its religion between the
+two readings. Not seen: the Mbanza, which by this rule scores 0. The points for
+beliefs (5 each, not 10 for founding) are a separate correction, #9512.
 
 ## War Weariness: who tires, and which cities pay (2026-12-24)
 

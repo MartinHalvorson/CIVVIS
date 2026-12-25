@@ -740,9 +740,9 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
 
     def test_a_handicap_scales_linearly_off_prince(self):
         projected = civ6_fidelity.project_difficulties(self.ladder_database())
-        self.assertEqual(projected["prince"]["ai_science_pct"], 0)
-        self.assertEqual(projected["king"]["ai_science_pct"], 8)
-        self.assertEqual(projected["deity"]["ai_science_pct"], 32)
+        self.assertEqual(projected["prince"]["ai_science_pct"], 8)
+        self.assertEqual(projected["king"]["ai_science_pct"], 16)
+        self.assertEqual(projected["deity"]["ai_science_pct"], 40)
         # Below the requirement's floor the modifier is not attached at all.
         self.assertEqual(projected["warlord"]["ai_science_pct"], 0)
 

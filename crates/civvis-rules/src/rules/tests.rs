@@ -599,10 +599,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // one charge, and Sky and Stars scores Aerodrome buildings.
     // 2026-12-24: the notes of France and Canada say what Catherine and the Four
     // Faces of Peace give, and Catherine's Spy place is hers alone.
+    // 2026-12-24: the yields a computer player is paid went up one step at every
+    // level from Prince, as real games pay them.
     // 2026-12-24: Twilight Valor joins the Dark Age cards.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:fb320f23c3350ced"
+        "fnv1a64:d4c280aba27a90f5"
     );
 }
 

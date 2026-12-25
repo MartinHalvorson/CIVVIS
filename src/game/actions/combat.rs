@@ -1300,8 +1300,10 @@ impl Game {
         }
         // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
         // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The native
-        // host requires the full cost before the action. T9's Crossbowman
-        // at 2 and Rocket Artillery at 2.5 were both refused.
+        // host requires the full cost before the action: "3 Movement Points,
+        // or all your movement (if you have Movement Points of less than 3)"
+        // (Civilopedia_Concepts_Text.xml). So a Warrior pillages at 2 of 2,
+        // and Rocket Artillery at 2.5 of 3 is refused.
         let cost: f64 = if self.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0 {
             1.0
         } else {
@@ -1312,8 +1314,9 @@ impl Game {
             // correction is for proposals to the observed native host.
             return Some(cost.min(unit.moves_left));
         }
-        if unit.moves_left >= cost {
-            return Some(cost);
+        let due = cost.min(self.unit_max_moves(unit.id));
+        if unit.moves_left + 1e-9 >= due {
+            return Some(due.min(unit.moves_left));
         }
         // The model also uses this action to clear a camp already under the
         // unit. That is distinct from spending movement on a native pillage.
