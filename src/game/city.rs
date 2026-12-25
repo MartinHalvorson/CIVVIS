@@ -47,7 +47,6 @@ mod passages;
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
-pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -2442,7 +2441,7 @@ impl Game {
                 * city
                     .buildings
                     .iter()
-                    .filter(|building| self.rules.buildings[building].outer_defense > 0)
+                    .filter(|building| self.rules.is_wall(**building))
                     .count() as f64;
         }
         s += 2.0 * self.city_defense_district_count(city) as f64;

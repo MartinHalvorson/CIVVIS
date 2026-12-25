@@ -1679,7 +1679,10 @@ impl AdvancedAi {
         } else {
             crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
         }
-        self.propose_protective_friendship(g, pid);
+        // Nobody is left to befriend in a final war. See `last_civ_standing`.
+        if !last_civ_standing::fights_the_final_war(g, pid) {
+            self.propose_protective_friendship(g, pid);
+        }
         let incoming: Vec<u32> = g
             .pending_deals
             .iter()
@@ -1901,6 +1904,11 @@ impl AdvancedAi {
         // `advanced/faith_war_before_the_flip.rs`.
         self.faith_war_track(g, pid);
         for other in &rivals {
+            // Nothing ends the war a world plays out to its last
+            // civilization, so nobody asks.
+            if g.fight_to_the_last(pid, *other) {
+                continue;
+            }
             // `air-surge-2`: the Domination wing's own front. See
             // `AdvancedAi::air_surge_holds_front`.
             // `stalled-surge-takes-the-peace`: a surge war that has stalled
@@ -3623,14 +3631,15 @@ impl AdvancedAi {
                 .and_then(|city| g.cities.get(&city))
                 .is_some_and(|city| city.owner != pid);
             if offensive {
-                // `seen-pad-starts-the-denial`: in a racer's seen pad city,
-                // Disrupt Rocketry before the training step and the steal, from
-                // the first seen pad on. `None` with the gene off.
-                let seen_pad_disrupt = if self.disrupt_held_for_the_match_point(g, spy_id) {
-                    None
-                } else {
-                    Self::seen_pad_disrupt(g, pid, spy_id, &seen_pad_racers)
-                };
+                // A seen Spaceport normally triggers disruption before the
+                // training step. Both routes must honor the same preparation.
+                let prepare = self.spy_prepares_before_mars(g, spy_id, &legal);
+                let seen_pad_disrupt =
+                    if prepare || self.disrupt_held_for_the_match_point(g, spy_id) {
+                        None
+                    } else {
+                        Self::seen_pad_disrupt(g, pid, spy_id, &seen_pad_racers)
+                    };
                 if let Some(action) = seen_pad_disrupt {
                     if g.apply(pid, &action).is_ok() {
                         *g.players[pid]
@@ -3653,6 +3662,7 @@ impl AdvancedAi {
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
                 let training_yields = g.spies[&spy_id].level < 2
+                    && !prepare
                     && self.training_yields_to_the_disrupt(
                         g,
                         spy_id,

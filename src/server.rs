@@ -1405,7 +1405,7 @@ pub struct Shared {
     /// browser persists and reasserts its choice when the supervisor starts a
     /// fresh process.
     pub between_game_countdown_ms: AtomicU64,
-    /// One more turn left "Always on": when a result's countdown ends, the
+    /// Last civ standing left "Always on": when a result's countdown ends, the
     /// same world plays on to its last civilization instead of a new one
     /// starting. A viewer preference like the interval, off until asked for.
     pub always_play_on: AtomicBool,
@@ -3080,6 +3080,7 @@ impl Session {
             o["spectator_paused"] = json!(self.spectator_paused);
             o["view_player"] = json!(self.view_player);
             o["leader_pool"] = json!(self.game.leader_pool.id());
+            o["base_ruleset"] = json!(self.game.base_ruleset.id());
             o["turn_structure"] = json!(self.game.turn_structure.id());
             if self.game.turn_structure == TurnStructure::Simultaneous {
                 // The regime's health instrument, for the same panel that
@@ -3146,6 +3147,7 @@ impl Session {
         o["supervised"] = json!(self.params.supervised);
         o["view_player"] = json!(0);
         o["leader_pool"] = json!(self.game.leader_pool.id());
+        o["base_ruleset"] = json!(self.game.base_ruleset.id());
         o["turn_structure"] = json!(self.game.turn_structure.id());
         o["teams"] = json!(major_teams(&self.game));
         o["barbarians"] = json!(self.game.barb_pid.is_some());
@@ -3592,7 +3594,7 @@ impl Session {
         }
     }
 
-    /// "One more turn": put the decided world back into play.
+    /// "Last civ standing": put the decided world back into play.
     ///
     /// A victory can be declared in the middle of a round, which leaves the
     /// turn parked on whichever seat was up. A spectated world does not care —
@@ -4652,7 +4654,7 @@ fn auto_step_loop(sh: Arc<Shared>) {
                 let t0 = over_since.unwrap_or_else(Instant::now);
                 let left = final_countdown_ms(&sh).saturating_sub(t0.elapsed().as_millis() as u64);
                 sh.restart_in.store(left, Ordering::Relaxed);
-                // Always on: the count ends in One more turn. The engine
+                // Always on: the count ends in Last civ standing. The engine
                 // refuses it for a draw and for a world already down to one
                 // civilization, and those are succeeded as ever. A supervised
                 // world is played on here too: its supervisor reads the world

@@ -492,6 +492,12 @@ Leaving wins no fewer tables; it is the filmed strategies that may not. Of the 3
 these tables with one seat of each lane, as in the films, ours won 33 with the option:
 12 by the Culture seat, 12 by the Science seat, 9 by the Religion seat.
 
+**The option covers Domination too (#10008).** A native Domination seat at peace that
+holds no city a major founded leaves conquest at turn 75, at Prince for Culture; a filmed
+one leaves at turn 119, for Science (`stalled_conquest_takes_science.rs`). In 240 tables
+without the option (540000000+) 56 of the 64 wins by Domination seats were Culture wins.
+With it such a seat keeps the live clock and the live lane.
+
 ⚠ Still off at Prince: the chairs won none of the 40 games, RHAI 4 of the 23. The war
 rates, `JOINS` and the +3 Combat Strength are Deity's at every level.
 

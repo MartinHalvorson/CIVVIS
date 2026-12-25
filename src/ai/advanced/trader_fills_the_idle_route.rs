@@ -195,19 +195,13 @@ impl AdvancedAi {
                 Some(_) => *unit == "scout",
                 None => false,
             },
-            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
+            Item::Building { building } => {
+                !g.rules.is_wall(*building)
                     && !matches!(
                         building.as_str(),
-                        "walls"
-                            | "medieval_walls"
-                            | "renaissance_walls"
-                            | "shrine"
-                            | "temple"
-                            | "granary"
-                            | "water_mill"
+                        "shrine" | "temple" | "granary" | "water_mill"
                     )
-            }),
+            }
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
                 family != crate::name!("aqueduct")

@@ -929,7 +929,7 @@ class Drawn(unittest.TestCase):
         idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 700), 3), 50.0, "", 0.075, 0] for i in range(700)]
         # One rule its batches disagree about.
         rows = [["best", 1, 5.6, 100.0, "", 0.1, 0], ["unsettled", 1, 0.4, 80.0, "", 0.5, 0], *idle, ["worse", 0, -0.7, 0.0, "", 0.075, 0], ["worst", 0, -0.9, 0.0, "", 0.075, 0]]
-        for on, ends in ((0, ", all of them switched off."), (1, ", all but one of them switched off.")):
+        for on, ends in ((0, " (both are switched off)."), (1, " (all but one of those 2 are switched off).")):
             made = [[*row[:1], on if row[0] == "worst" else row[1], *row[2:]] for row in rows]
             page = self.stage / f"well-{on}.html"
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {"seats": 1_230_234, "games": 205_039, "on": 352 + on, "bar": 4.0, "subjects": ["Settling"],
@@ -1199,7 +1199,10 @@ class Drawn(unittest.TestCase):
                 # One column out of line is no phase.
                 ({"expansion": [90, 90, 40, 90, 90, 90], "science": [10, 10, 60, 10, 10, 10]}, "Expansion throughout."),
                 ({"expansion": [90, 90, 90, 40, 30, 30], "science": [0, 0, 0, 30, 45, 45], "religion": [10, 10, 10, 30, 25, 25]},
-                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%.")):
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%."),
+                # A share that rounds to a half is not told as "50%" where none has it.
+                ({"expansion": [90, 90, 90, 40, 30, 25], "science": [0, 0, 0, 30, 45, 49.6], "religion": [10, 10, 10, 30, 25, 25]},
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with just under half.")):
             self.assertEqual(told(**postures), most + says)
 
     def test_the_whole_plan_follows_the_victories_allowed(self):

@@ -15272,6 +15272,114 @@ fn native_sundiata_market_counts_occupied_writing_and_pillage() {
 /// simulated draw named a promotion the host refused for 26 of 27 Apostles
 /// that went unpromoted on 2026-11-09.
 #[test]
+fn an_archer_can_take_a_current_offer_after_two_temporary_refusals() {
+    let snapshot = open_grass_board(12);
+    let mut state = StateSnapshot {
+        turn: 4,
+        cities: vec![StateCity {
+            id: 1,
+            name: "Athens".into(),
+            x: 5,
+            y: 5,
+            pop: 4,
+            ..StateCity::default()
+        }],
+        units: vec![StateUnit {
+            id: 1179656,
+            kind: "UNIT_ARCHER".into(),
+            x: 5,
+            y: 5,
+            hp: 100.0,
+            moves: 2.0,
+            xp: Some(15),
+            level: Some(1),
+            promotions: Some(vec![]),
+            offered_promotions: Some(vec![
+                "PROMOTION_GARRISON".into(),
+                "PROMOTION_BATTLECRY".into(),
+                "PROMOTION_ARROW_STORM".into(),
+            ]),
+            ..StateUnit::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    state.seat.moves_at_turn_start = true;
+    state.refused_promotions.insert(
+        1179656,
+        ["PROMOTION_GARRISON".into(), "PROMOTION_VOLLEY".into()]
+            .into_iter()
+            .collect(),
+    );
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let uid = mirror.uid_of[&1179656];
+    assert_eq!(
+        mirror.game.available_promotions(uid),
+        vec![crate::name!("garrison")],
+        "the current offer wins, subject to the unit class and prerequisites"
+    );
+    state.units[0].offered_promotions = None;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "no stale offer on a legacy frame"
+    );
+    state.refused_promotions.clear();
+    state.units[0].offered_promotions = Some(vec![]);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.promotion_pending(uid),
+        "the archer is still at the XP cap"
+    );
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "the command is unavailable"
+    );
+    state.units[0].offered_promotions = Some(vec!["PROMOTION_VOLLEY".into()]);
+    state.units[0].xp = Some(14);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "no free XP"
+    );
+    state.units[0].xp = Some(15);
+    state.units[0].moves = 0.0;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(
+        mirror.game.available_promotions(uid).is_empty(),
+        "no free moves"
+    );
+    state.units[0].moves = 2.0;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(
+        mirror.game.available_promotions(uid),
+        vec![crate::name!("volley")]
+    );
+    mirror
+        .game
+        .apply(
+            0,
+            &crate::game::Action::Promote {
+                unit: uid,
+                promotion: crate::name!("volley"),
+            },
+        )
+        .unwrap();
+    assert!(mirror.game.units[&uid]
+        .promotions
+        .contains(&crate::name!("volley")));
+
+    // This archer first appears on a refresh, after the initial id mapping.
+    state.units[0].id = 1703947;
+    state.units[0].x = 6;
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.game.host_band_promotions.contains_key(&uid));
+    assert_eq!(
+        mirror.game.available_promotions(mirror.uid_of[&1703947]),
+        vec![crate::name!("volley")]
+    );
+}
+
+#[test]
 fn native_apostle_choices_replace_the_simulated_offer() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 120,

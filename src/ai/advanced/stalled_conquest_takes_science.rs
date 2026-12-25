@@ -42,7 +42,21 @@
 //!
 //! **A duel is left from turn 75 too**, where a better race than Science is open
 //! ([`AdvancedAi::stalled_duel_lane`]).
-//! In teams and on a live board nothing changes.
+//! In teams and on a live board nothing changes, nor for a bench seat told to
+//! play as a filmed one (`gene_screen --assigned-lanes-stay`).
+//!
+//! **On the live clock the air surge under way finishes** (2026-12-25). The
+//! hand-over comes at turn 119, about when a conquest's first Bombers do, and
+//! since #9919 a seat at peace that turns to Science drops its surge. In game
+//! rhai5-ffa-20261224T213307Z, before that rule, seat 1 handed over at 119 with
+//! its wing in production, opened its war at 122, held seven Persian cities by
+//! 146 and won by Science at 178. Over 480 filmed-style
+//! tables at Prince (540000000+ and 580000000+, 240 each) a Domination seat that
+//! keeps that surge takes 1.18 cities against 1.03 (+0.15, 95% ±0.15, +0.15 in
+//! each half); its side wins 409 against 406 (7 gained, 4 lost), and the seat's
+//! own wins, cities lost and Science do not move. Only the surge appointed
+//! before the hand-over is kept; one from a later campaign still ends. Off the
+//! live clock this was not measured and nothing changes.
 
 use super::*;
 
@@ -60,19 +74,26 @@ pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 const IDLE_CONQUEST_PERCENT: u32 = 30;
 
 impl AdvancedAi {
+    /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
+    /// A live board does, and so does a bench seat told to play as one
+    /// (`gene_screen --assigned-lanes-stay`).
+    fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+        self.keeps_its_assignment || super::battle_planner::mirrored_board(g, pid)
+    }
+
     /// A free-for-all against two rivals or more, off a live Civilization VI
     /// board: the tables a conquest is left early at.
-    fn conquest_among_several(g: &Game, pid: usize) -> bool {
+    fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
         Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !super::battle_planner::mirrored_board(g, pid)
+            && !self.conquest_keeps_the_live_clock(g, pid)
     }
 
     /// Whether a stalled conquest here goes to Culture rather than Science: on
     /// level terms only. Above them Science won more.
-    fn stalled_conquest_plays_culture(g: &Game, pid: usize) -> bool {
+    fn stalled_conquest_plays_culture(&self, g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
-            && Self::conquest_among_several(g, pid)
+            && self.conquest_among_several(g, pid)
     }
 
     /// Where a duel's stalled conquest goes. With Religion closed, Culture: it
@@ -80,10 +101,11 @@ impl AdvancedAi {
     /// and Science won 12 of 105 and 20 of 78. With Religion open, Diplomacy on
     /// level terms: 73 of 97 against 33 of 94. `None` leaves the usual clock and
     /// lanes. No plan won more than those with Religion open against a bonus or
-    /// with Diplomacy closed.
-    fn stalled_duel_lane(g: &Game, pid: usize) -> Option<VictoryTarget> {
+    /// with Diplomacy closed. A Science seat that trails in a duel takes it too
+    /// (`science_leaves_for_culture.rs`).
+    pub(super) fn stalled_duel_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if Self::rivals_without_teams(g, pid) != Some(1)
-            || super::battle_planner::mirrored_board(g, pid)
+            || self.conquest_keeps_the_live_clock(g, pid)
         {
             return None;
         }
@@ -99,7 +121,7 @@ impl AdvancedAi {
     /// peace with every major and holds no city one of them founded.
     fn idle_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
         let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
-        (Self::conquest_among_several(g, pid) || Self::stalled_duel_lane(g, pid).is_some())
+        (self.conquest_among_several(g, pid) || self.stalled_duel_lane(g, pid).is_some())
             && self.forced_target_player.is_none()
             && 100 * g.turn >= IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
             && !g.at_war_with_a_major(pid)
@@ -127,11 +149,11 @@ impl AdvancedAi {
     /// The lane a stalled conquest takes: a duel's own
     /// ([`Self::stalled_duel_lane`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
-    fn stalled_conquest_lane(g: &Game, pid: usize) -> Option<VictoryTarget> {
-        if let Some(lane) = Self::stalled_duel_lane(g, pid) {
+    fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if let Some(lane) = self.stalled_duel_lane(g, pid) {
             return Some(lane);
         }
-        if Self::stalled_conquest_plays_culture(g, pid) {
+        if self.stalled_conquest_plays_culture(g, pid) {
             return Some(VictoryTarget::Culture);
         }
         [VictoryTarget::Science, VictoryTarget::Culture]
@@ -310,13 +332,18 @@ impl AdvancedAi {
                 return;
             }
         }
-        let Some(lane) = Self::stalled_conquest_lane(g, pid) else {
+        let Some(lane) = self.stalled_conquest_lane(g, pid) else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,
                "Handing the Domination lane to {}", lane.as_str();
                "stalled-conquest-takes-science: turn {} and no rival capital is ours; a Domination victory needs every one",
                g.turn);
+        self.conquest_surge_appointed = self
+            .air_surge_plan
+            .as_ref()
+            .filter(|_| self.conquest_keeps_the_live_clock(g, pid))
+            .map(|surge| surge.appointed_turn);
         self.retarget(lane);
     }
 }

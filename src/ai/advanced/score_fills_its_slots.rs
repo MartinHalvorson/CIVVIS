@@ -212,13 +212,7 @@ impl AdvancedAi {
         let Item::Building { building } = item else {
             return false;
         };
-        let plain = g.rules.buildings.get(building).is_some_and(|spec| {
-            !spec.wonder
-                && !matches!(
-                    building.as_str(),
-                    "walls" | "medieval_walls" | "renaissance_walls"
-                )
-        });
+        let plain = !g.rules.is_wall(*building);
         let cost = g.item_cost_for_city(pid, cid, item);
         let invested = g.item_invested_production(cid, item);
         plain && invested <= SCORE_SLOT_HEAD_PAID_SHARE * cost && cost - invested >= district_cost

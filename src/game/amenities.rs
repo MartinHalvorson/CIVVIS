@@ -160,6 +160,8 @@ pub(crate) struct AmenityRuleTables {
     resource_slot: Vec<u16>,
     resource_entries: Box<[ResourceEntry]>,
     resource_extra_imps: Box<[Name]>,
+    /// What every city has for nothing.
+    free_amenities: f64,
     palace_amenity: f64,
     pub(super) palace_housing: f64,
     pub(super) encampment: Name,
@@ -469,7 +471,7 @@ impl AmenityRuleTables {
             };
 
             let any_housing = spec.housing != 0.0 || h_coastal != 0.0 || h_governor != 0.0;
-            let is_wall = spec.outer_defense > 0;
+            let is_wall = spec.is_wall();
             let is_shrine_family = name == shrine || spec.replaces == Some(shrine);
             let is_temple_family = name == temple || spec.replaces == Some(temple);
             let mut meta_flags = 0u8;
@@ -781,6 +783,7 @@ impl AmenityRuleTables {
             resource_slot,
             resource_entries: resource_entries.into_boxed_slice(),
             resource_extra_imps: resource_extra_imps.into_boxed_slice(),
+            free_amenities: rules.parameters.city_amenities_for_free,
             palace_amenity,
             palace_housing,
             encampment: names.encampment,
@@ -3106,6 +3109,7 @@ impl Game {
             .rules
             .amenity_rule_tables
             .get_or_init(|| AmenityRuleTables::build(&self.rules));
+        supply += tables.free_amenities;
         supply += if self.palace_works(city) {
             tables.palace_amenity
         } else {
@@ -4452,6 +4456,7 @@ impl Game {
         }
 
         let mut supply = self.policy_effect(pid, names.city_amenities);
+        supply += tables.free_amenities;
         supply += if is_palace {
             tables.palace_amenity
         } else {
@@ -4605,48 +4610,17 @@ impl Game {
         amenities
     }
 
+    /// The row of `Happinesses` a city stands on. The stock game's, since the
+    /// December 2020 restoration: Ecstatic from 5 Amenities over the need,
+    /// Happy from 3, and Displeased from -2 down to Revolt at -7 or worse.
+    pub(super) fn happiness_band(&self, city: &City) -> &HappinessBand {
+        self.rules
+            .parameters
+            .happiness_at(self.city_amenity_surplus(city))
+    }
+
     pub(super) fn amenity_yield_mult(&self, city: &City) -> f64 {
-        Self::amenity_yield_mult_for(self.city_amenity_surplus(city))
-    }
-
-    /// Final Gathering Storm satisfaction bands after the December 2020
-    /// restoration: Ecstatic begins at +5 and Happy at +3; the negative
-    /// bands remain Displeased -1/-2 through Revolt at -7 or worse.
-    pub(super) fn amenity_yield_mult_for(surplus: i64) -> f64 {
-        if surplus >= 5 {
-            1.20
-        } else if surplus >= 3 {
-            1.10
-        } else if surplus >= 0 {
-            1.0
-        } else if surplus >= -2 {
-            0.90
-        } else if surplus >= -4 {
-            0.80
-        } else if surplus >= -6 {
-            0.70
-        } else {
-            0.60
-        }
-    }
-
-    /// Final Gathering Storm growth bands: Ecstatic +20%, Happy +10%,
-    /// Displeased -15%, Unhappy -30%, Unrest and Revolt -100%. These are
-    /// the Happiness contribution before adding other growth bonuses.
-    pub(super) fn amenity_growth_mult(surplus: i64) -> f64 {
-        if surplus >= 5 {
-            1.20
-        } else if surplus >= 3 {
-            1.10
-        } else if surplus >= 0 {
-            1.0
-        } else if surplus >= -2 {
-            0.85
-        } else if surplus >= -4 {
-            0.70
-        } else {
-            0.0
-        }
+        self.happiness_band(city).yield_multiplier()
     }
 
     /// How many connected copies of every resource a player holds, in one

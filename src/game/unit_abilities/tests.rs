@@ -581,7 +581,12 @@ fn a_carolean_strikes_with_the_movement_it_had_before_the_blow() {
     game.current = 0;
     let (attack, defence) = game.melee_exchange_strengths(ours, foe).unwrap();
     assert_eq!(attack, 55.0 + 9.0);
-    let blow = damage(attack, defence, &mut game.rng.clone());
+    let blow = damage(
+        attack,
+        defence,
+        &game.rules.parameters,
+        &mut game.rng.clone(),
+    );
     let target = THEIRS;
     game.apply(0, &Action::Attack { unit: ours, target })
         .unwrap();

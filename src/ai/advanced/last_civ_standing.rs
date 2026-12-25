@@ -6,21 +6,30 @@
 //!
 //! Walls are what stalled those wars. Every late city stands behind 400 of
 //! them at strength 120 to 140, and a siege read 0% for a 107-unit army for
-//! 117 turns. The bomb is the answer the rules offer, so the war economy
-//! builds it (`last_civ_standing/arsenal.rs`), the launch orders spend it
-//! where a soldier can follow (`last_civ_standing/strikes.rs`), and the
+//! 117 turns. The rules offer two answers. The bomb: the war economy builds it
+//! (`last_civ_standing/arsenal.rs`), keeps the uranium for it
+//! (`last_civ_standing/uranium.rs`), and the launch orders spend it where
+//! soldiers can follow (`last_civ_standing/strikes.rs`). And a wing of
+//! Bombers flown together at one city (`last_civ_standing/wing.rs`). The
 //! nearest soldiers walk into whatever stands open
-//! (`last_civ_standing/takers.rs`). Twelve site worlds played 300 turns past
-//! their first result, before and after: worlds that reached a last
-//! civilization 0 and 12 (161 turns on, on average), cities taken 20 and 66 a
-//! world, nuclear strikes 0 and 290. An earlier build with no soldiers sent
-//! into open cities ended 6 of the 12.
+//! (`last_civ_standing/takers.rs`).
+//!
+//! Measured on the site's stock table of six, 300 turns past the first result.
+//! Three seats of each world playing this and three the doctrine of November:
+//! 140 of 160 worlds ended, 132 of them won by this one, with 30 nuclear
+//! strikes a seat against 7. Worlds where every seat plays it or a close
+//! variant: 302 of 320 ended, half of them within 151 turns. Before, with
+//! Emergencies still putting their members at peace, 28 of 160 did.
+//!
+//! Tried and dropped, each worse than without it: turning Production into Gold
+//! before the treasury empties, city queues cleared of all peacetime
+//! buildings, and holding a device until four soldiers stand by.
 //!
 //! A war can also end up with nobody to fight: a seat acts on what it has
 //! seen, and a city taken out of its sight stays in its memory under the old
-//! owner. Soldiers go and look for those. Played on for up to 800 turns, 60
-//! worlds of 60 now reach a last civilization, 55 of them within 300; before,
-//! one of 12 never did.
+//! owner. Soldiers go and look for those. When they first did (#9046), 60
+//! worlds of 60 played on for up to 800 turns reached a last civilization;
+//! before, one of 12 never did.
 
 use super::*;
 
@@ -36,6 +45,9 @@ pub(super) const FINAL_WAR_DEFICIT_RUNWAY: f64 = 20.0;
 /// campaign leaves it.
 pub(super) const FINAL_WAR_OBJECTIVE_SLACK: i32 = 3;
 
+/// Tiles nearer a rival city with uranium counts to a seat that has none.
+const URANIUM_LEAN: i32 = 8;
+
 /// Whether `pid` is a civilization fighting a world's final war: the world
 /// plays to its last civilization and this seat is one of them.
 pub(super) fn fights_the_final_war(g: &Game, pid: usize) -> bool {
@@ -49,13 +61,19 @@ fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
 }
 
 impl AdvancedAi {
-    /// Once "one more turn" has made the survivor the only possible result,
+    /// Once "last civ standing" has made the survivor the only possible result,
     /// science, culture, faith and votes can win nothing, so every civilization
     /// plays for conquest for the rest of the game.
     pub(super) fn plays_for_the_last_civ(&mut self, g: &Game, pid: usize) {
-        if fights_the_final_war(g, pid) && self.victory_target != Some(VictoryTarget::Domination) {
+        if !fights_the_final_war(g, pid) {
+            return;
+        }
+        if self.victory_target != Some(VictoryTarget::Domination) {
             self.retarget(VictoryTarget::Domination);
         }
+        // A peace signed before the press holds nobody back.
+        self.peace_until = 0;
+        self.campaign_retry_after = 0;
     }
 
     /// Whether the treasury carries `upkeep` more Gold a turn: income stays
@@ -131,6 +149,9 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
+        // A seat with no uranium of its own takes some.
+        let wants_uranium = g.resource_visible_to(pid, crate::name!("uranium"))
+            && g.strategic_resource_rate(pid, "uranium") <= 0.0;
         let mut by_land: BTreeMap<usize, bool> = BTreeMap::new();
         let mut ranked: Vec<(u8, i32, u32, usize)> = Vec::new();
         for city in g.cities.values() {
@@ -150,6 +171,13 @@ impl AdvancedAi {
                 .map(|mine| g.wdist(*mine, city.pos))
                 .min()
                 .unwrap_or(i32::MAX);
+            let digs = wants_uranium
+                && city.owned_tiles.iter().any(|pos| {
+                    g.map
+                        .get(*pos)
+                        .is_some_and(|tile| tile.resource == Some(crate::name!("uranium")))
+                });
+            let reach = if digs { reach - URANIUM_LEAN } else { reach };
             ranked.push((u8::from(!land), reach, city.id, city.owner));
         }
         let best = ranked.iter().copied().min()?;
@@ -172,6 +200,8 @@ impl AdvancedAi {
 mod arsenal;
 mod strikes;
 mod takers;
+mod uranium;
+mod wing;
 
 #[cfg(test)]
 mod tests;

@@ -611,6 +611,7 @@ fn a_flood_covers_its_own_river() {
             tiles: ground[..3].to_vec(),
             wonder: None,
         }),
+        plant: None,
         per_game: 1.0,
     };
     game.strike(&slice, &mut Rng::new(5));

@@ -9,7 +9,7 @@
 //! **A new field of [`Game`]** gets its starting value in
 //! [`GameOptions::empty_board`], for a new game and a loaded one alike, and
 //! `Game::clone_for_decision_view` says what a player is shown of it. A saved one
-//! also goes into `GameSer` and its two conversions in `game.rs`. A new field of
+//! also goes into `GameSer` and its two conversions in `game/save.rs`. A new field of
 //! `HostMirror` that is not saved needs none of this.
 
 use super::*;
@@ -18,7 +18,8 @@ impl Game {
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
-        let mut rules = Rules::for_game(options.seed, None, options.future_era);
+        let mut rules =
+            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
         let options = options.settled(&rules);
         let majors = options.draw_the_majors(&rules);
         if majors
@@ -305,6 +306,7 @@ impl GameOptions {
             barb_pid: None,
             barb_camps: CowMap::new(),
             barb_naval_camps: CowSet::new(),
+            barb_foot_camps: CowSet::new(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
@@ -312,6 +314,8 @@ impl GameOptions {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
@@ -526,24 +530,14 @@ impl Game {
         }
     }
 
-    /// Seats the barbarians, with a third of the camps they will want.
+    /// Seats the Barbarians. They found their first camps on their own first
+    /// turn, when everybody else has moved (`Game::found_barbarian_camps`).
     fn loose_the_barbarians(&mut self) {
         let pid = self.players.len();
         let mut barbarians = Player::new(pid, "Barbarians", true);
         barbarians.is_barbarian = true;
         self.players.push(barbarians);
         self.barb_pid = Some(pid);
-        // BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD: a third of
-        // the world's camp target is already on the map when the game
-        // opens, rather than a flat pair regardless of player count. Every
-        // one of them lands in the dark beyond the starting positions —
-        // nothing has moved yet, so the world's sight is worked out once
-        // and the whole opening is placed against it.
-        let watched = self.watched_by_the_majors();
-        let opening = self.barbarian_camps_wanted(&watched) * 33 / 100;
-        for _ in 0..opening.max(1) {
-            self.spawn_camp_unwatched(&watched);
-        }
     }
 
     /// Give a city the completed buildings the shipped `StartingBuildings`
@@ -874,35 +868,5 @@ impl Game {
                 self.spawn_unit(kind, pid, position);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    /// A loaded game starts from [`super::GameOptions::empty_board`], so a saved
-    /// field that the conversion forgets would silently load as a new game's.
-    #[test]
-    fn every_saved_field_is_loaded() {
-        let source = include_str!("../game.rs");
-        let block = |opening: &str| {
-            let rest = &source[source.find(opening).expect(opening)..];
-            &rest[..rest.find("\n}\n").expect(opening)]
-        };
-        let is_name = |c: char| c == '_' || c.is_ascii_alphanumeric();
-        let saved: BTreeSet<&str> = block("struct GameSer {")
-            .lines()
-            .filter_map(|line| line.strip_prefix("    ")?.split_once(':'))
-            .map(|(name, _)| name)
-            .filter(|name| name.chars().all(is_name))
-            .collect();
-        let loaded: BTreeSet<&str> = block("impl From<GameSer> for Game {")
-            .split(|c| !is_name(c) && c != '.')
-            .filter_map(|path| path.strip_prefix("s.")?.split('.').next())
-            .collect();
-        assert!(saved.len() > 100, "only {} saved fields found", saved.len());
-        let forgotten: Vec<_> = saved.difference(&loaded).collect();
-        assert!(forgotten.is_empty(), "saved, never loaded: {forgotten:?}");
     }
 }

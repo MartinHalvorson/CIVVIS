@@ -2003,7 +2003,7 @@ of 2026-12-23, Russia under Peter:
 - **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
   a part of three counted as three explains 5,154; rounding down, 1,786.
 
-Not modelled: the Blizzard rows of Gathering Storm.
+The Blizzard rows of Gathering Storm are in "Whose units a storm leaves alone".
 
 ## Fallout on the live board (2026-12-23)
 
@@ -2490,30 +2490,81 @@ now follow `RandomEvents` and `RandomEvent_Damages`
 
 | | Steam Venting | Radiation Leak | Meltdown |
 |---|---|---|---|
-| Reactor age from which it can happen, Standard speed | 10 | 20 | 30 |
+| `MinTurnAtRisk`, Standard speed | 10 | 20 | 30 |
 | ... Online speed | 5 | 10 | 15 |
-| ... before | 11 | 30 | 50 |
-| Fallout, turns at every speed | 2 | 10 | 20 |
-| ... before | 10 | 20 | 30 |
-| Improvement pillaged | 10% | 40% | 100% |
-| District pillaged | - | 50% | 100% |
-| Building | 20% pillaged | pillaged | destroyed |
+| Fallout on the plant's tile, turns at every speed | 2 | 10 | 20 |
+| The Nuclear Power Plant pillaged | always | always | always |
+| The dearest other building pillaged | 20% | always | always |
+| The district pillaged, with every building in it | - | 50% | always |
 | Citizen lost | - | - | 80% |
-| Civilian unit killed | - | 50% | 100% |
-| Soldiers, ships, the city's garrison: 20 to 50 HP | - | 50% | 100% |
+| Civilian unit on the tile killed | - | 50% | always |
+| Soldier or ship on the tile: 20 to 50 HP | - | 50% | always |
 
-The ages (`MinTurnAtRisk`) scale as costs do, which is how the game's library
-reads them; no logged game has shown it. The fallout does not scale.
+What the rows leave open was read on 2026-12-25 from the installed game's own
+library, `GameCore_XP2`, whose dice rolls carry labels. Its older Windows build
+does the same.
 
-Each is expected once a game (`RandomEvent_Frequencies`), twice at the lowest
-disaster setting. The risk per turn was 0.05% for each turn past the tenth, up to
-5%.
+- **An accident is a slice of the disaster wheel**, so the world has at most one
+  disaster a turn. For each plant the slice of each severity is the reactor's age,
+  times `OccurrencesPerGame` (1, or 2 at the lowest setting), less `MinTurnAtRisk`,
+  in tenths of an occurrence a game. A plant 60 turns old in a Standard-speed game
+  of 500 turns has 5.0 + 4.0 + 3.0 = 12 accidents a game ahead of it, 2.4% a turn.
+  CIVVIS had a flat one a game for each severity, 0.6% a turn, however old it was.
+- **It stays on the plant's own tile.** `Hexes` is 0 and the library adds nothing
+  to it. CIVVIS reached 1 tile with a leak and 2 with a meltdown. The
+  `CITY_GARRISON` rows never act, because the tile is no City Center.
+- **Nothing is destroyed.** The library does not know the row's
+  `BUILDING_DESTROYED`, by text or by hash. CIVVIS removed every building of the
+  district.
+- **A pillaged plant grows older and has no accidents.** An accident does not make
+  the reactor new. Recommission Reactor does, and repairs the plant.
+- Reinforced Materials spares the district and its other buildings, not the plant.
 
-Not in the shipped files: how far an accident reaches (`Hexes` is 0, as for a
-flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
-tiles around the plant. The logs cannot settle it yet: the bridge has exported
-fallout only since 2026-12-23, and the yields it exported before do not change on
-contaminated ground. "Destroyed" is read as the plant's own district.
+Twenty logged games on Online speed had a plant of ours, 724 plant-turns in all.
+Seventeen times one was newly pillaged. Six of those were nuclear strikes, which
+took four to nine citizens as well. Two took all three buildings and left the
+district, as a Spy's sabotage does, and one came a turn after the plant was built.
+The other eight are accidents:
+
+| Taken | Times | Reactor age |
+|---|---|---|
+| the plant alone | 4 | 16, 21, 52, 64 |
+| the plant and the Factory | 1 | 46 |
+| the district with all three buildings | 3 | 25, 42, 50 |
+
+The slices above come to 7.3 accidents over those plant-turns, the flat odds to
+5.1. In all eight every other district stood and the City Center, one or two tiles
+off, took no damage. One of the three district falls cost a citizen, as a meltdown
+may. No building was destroyed.
+
+## Closed: what one pillaging roll takes (2026-12-25)
+
+Floods, storms, eruptions and accidents roll `BUILDING_PILLAGED` and
+`DISTRICT_PILLAGED` once for each tile they strike. The library gives:
+
+| Roll | It takes | CIVVIS before |
+|---|---|---|
+| `BUILDING_PILLAGED` | the dearest building that stands, and only that one | each building, on a roll of its own |
+| `DISTRICT_PILLAGED` | the district and every building in it | the district; its buildings kept standing |
+
+A district with hit points of its own (an Encampment) loses no single building. It
+falls whole, to a disaster or to the unit that storms it. When a unit stormed one,
+CIVVIS pillaged the district and left its Barracks and Armory standing.
+
+In 330 logged games, districts of ours other than City Centers:
+
+- fell 1,170 times with no building pillaged before: all 2,376 buildings in them
+  were pillaged that turn;
+- lost buildings and stood 946 times, Industrial Zones aside (a Spy's sabotage
+  takes all of theirs): 938 times it was one building. Of all 1,105 one-building
+  falls, 554 had a choice, and the dearest that stood went every time;
+- Encampments fell with a building standing 71 times and lost every one of them
+  each time; none lost a building and stood;
+- were repaired 752 times: every building that was pillaged with the district was
+  still pillaged after it. So the flag is each building's own.
+
+The logs do not say what struck. The first figure holds disasters, stormed
+Encampments and nuclear strikes together.
 
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
@@ -3174,11 +3225,142 @@ disagreements. Heavy cavalry was 1 of the 1,186. All 113 camps seen were clear
 of resources, on open ground or on the Forest, Jungle, Marsh and Floodplains
 that `Improvement_ValidFeatures` allows, so camp placement now requires both.
 
-Still not modelled, because the rules live in the compiled game:
+**Which tribe a camp gets (2026-12-25).** The game's own library asks the three
+rows in turn when a camp is founded, rolls nothing, and never asks again
+(`Game::founding_tribe`):
 
-- `CityAttackBoldness` (25), and with it the *Attack* bands of
-  `BarbarianAttackForces` and the `Barbarian City Assault` operation. Rare live:
-  5 siege units and 3 Battering Rams among the 1,186.
+1. Naval on a landmass of fewer than 15 tiles, inland too. Elsewhere, Naval on a
+   tile with more than three water neighbours that a ship can enter (Sea Ice is
+   none), at least one of them not a lake.
+2. Cavalry with Horses within 3 tiles that nobody owns.
+3. Melee otherwise.
+
+CIVVIS rolled one in six for any camp beside water, the shipped
+`BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`, which the choice does not read. It also counted
+Horses that had an owner. The 831 camps in 330 logged games, by the units first seen
+within 2 tiles of them (142 showed only guards and Scouts, or units of two tribes, and 4
+stood on land only partly seen):
+
+| Ground | Naval | Cavalry | Melee |
+|---|---:|---:|---:|
+| Landmass under 15 tiles | 6 | 0 | 0 |
+| More than three open waters, one of them sea | 129 | 0 | 3 |
+| Fewer, with Horses nobody owns | 1 | 65 | 2 |
+| Fewer, all Horses owned | 0 | 1 | 3 |
+| Fewer, no Horses | 2 | 3 | 470 |
+
+`CityAttackBoldness`, the *Attack* bands of `BarbarianAttackForces` and the
+`Barbarian City Assault` operation follow in the next section.
+
+## What a Barbarian camp does with a report (2026-12-25)
+
+`BehaviorTrees.xml`, `Operations.xml` and `Barbarians.xml` say what a raid and an
+assault are, and the game's own library says when a camp starts one. Both were
+read here. The code is `src/game/barbarians/scout_reports.rs` and `raids.rs`.
+
+**The Scout.**
+
+| Rule | The engine before |
+|---|---|
+| It reports land of a full civilization's city that holds an improvement or a district, and the city is what gets raided | the nearest city, Settler or lone unit it saw, and the raid went there |
+| A Settler, a Builder or a soldier is no news, wherever it stands | each was |
+| A civilization it has seen is not reported again, by any camp, for `BARBARIAN_MAX_THROTTLE_PER_RAID` 18 turns less `BARBARIAN_LOWER_THROTTLE_PER_DIFFICULTY` 3 for each level: 9 at Prince, 3 at Emperor, none from Immortal | no pause |
+| Its report waits on the camp's list until the camp can act on it, the last one first | the Scout waited beside its camp |
+| A camp without a Scout raises one on the fifth turn it waits, at any speed, up to two tiles away | a roll of one in five each turn, beside the camp |
+
+**The camp.** Its boldness is as the section on raids says. A camp with nobody out
+looks at two lists each turn:
+
+1. Cities a raid has come home from. At a boldness of 25 (`CityAttackBoldness`) it
+   sends an assault to the last of them. A camp that is not that bold does nothing,
+   even with other cities to raid.
+2. Cities its Scout has reported. At 10 (`RaidingBoldness`) it sends a raid.
+
+A city that has changed hands since is struck off.
+
+**The party.**
+
+| | Raid | Assault | The engine before |
+|---|---|---|---|
+| Tree | "Raid City" | "Barbarian City Attack" | raids only |
+| Melee, ranged, siege, support: to Chieftain | 1, 0, 0, 0 | 2, 1, 1, 0 | |
+| Warlord to Emperor | 2, 1, 0, 0 | 3, 2, 1, 1 | |
+| from Immortal | 3, 2, 0, 0 | 4, 3, 2, 1 | |
+| Time to raise it, at Standard speed | 10 turns | 15 | |
+| Who goes | exactly these; the camp's spare soldiers fill places and the others stay | the same | every soldier the camp had |
+| At the city | until more than 10 turns have passed, at any speed, or until it has pillaged twice (each scores 5, "Barbarian Raid Check" wants 10) | until it or the city falls | 10 turns |
+| Then | walks home; once one of them is beside the camp and all are within 4 tiles, the city goes on the first list | | ended at the city |
+
+The siege place is a Catapult or its successors for a Melee tribe, heavy cavalry for
+a Cavalry one and a ranged ship for a Naval one. Only the Melee tribe has a support
+unit, the Battering Ram. A class the Barbarians have no unit of yet is left out.
+
+Different Barbarian units one seat has seen, live / simulated: 196 logged games on six-player
+maps, one seat each, against 24 simulated ones on the same setting (144 seats,
+Continents, Online, Deity):
+
+| By turn | Land soldiers | Ships | Scouts and their successors | Seats that met siege, support or heavy cavalry |
+|---|---:|---:|---:|---:|
+| 20 | 1.8 / 2.5 | 0.3 / 0.3 | 1.3 / 2.3 | 0% / 0% |
+| 60 | 9.0 / 10.5 | 2.0 / 1.4 | 3.0 / 5.6 | 4% / 6% |
+| 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
+| 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
+
+🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
+the nearest city from their first turn.
+
+Two things are ours. A party still on the road, or still on its way home, after 15
+turns is given up, because the trees set no limit. And the pause between two reports
+follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
+where the library takes that of the player reported.
+
+## Where a Barbarian camp stands (2026-12-25)
+
+`GlobalParameters` holds the distances and the opening share. How one plot is
+weighed against another, and which plots are out, is in the game's own library
+alone, and was read there. The code is `src/game/barbarians/camp_places.rs`.
+
+A plot is out when somebody owns it, when a full civilization sees it, when a
+feature or a resource forbids the improvement, or by one of these:
+
+| Rule | The engine before |
+|---|---|
+| nearer than 4 tiles to a full civilization's City Center (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`) | the same, and as far from a Settler |
+| a person's City Center, one tile more for each level below Prince that the game is played at (`BARBARIAN_CAMP_EXTRA_DISTANCE_PER_LOW_DIFFICULTY`) | no such rule |
+| within 7 tiles of a standing camp (`BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`), so that two stand 8 apart at the least | 7 apart |
+| on a continent of 10 tiles or fewer that is a landmass of its own | no such rule |
+
+Of the others, the camp takes the one with the highest sum, by lot among equals:
+
+- the tiles to the nearest standing camp, to the second nearest, and to the nearest
+  camp there has ever been;
+- the tiles to the farthest City Center of a full civilization within 7 tiles, or 0
+  without one.
+
+CIVVIS counted the nearest camp there has ever been and nothing else.
+
+**The first camps.** They come in the Barbarians' first turn, when everybody has
+moved and most capitals are founded: `BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD`
+33% of the camps wanted, rounded down. All are weighed before any stands, so the
+highest sum is the 7 tiles from a capital. Each comes to another continent, and
+one drawn within 7 tiles of the last is dropped. CIVVIS put them down at setup, on any
+legal plot.
+
+**Live.** 330 logged games show 984 camps:
+
+| | |
+|---|---|
+| Two camps at once, 7 tiles apart or nearer | none |
+| 8, 9 and 10 apart | 11, 15 and 18 pairs |
+| First seen by turn 12, from our capital: 4, 5, 6, 7, 8 tiles | 20, 13, 17, 44, 1 |
+| First seen later | 32, 26, 50, 189, 14 |
+
+A capital founded on turn 1 (237 games) has by turn 12 shown 42 camps for each
+thousand free land tiles 7 tiles away, 6 to 12 for the rings of 4 to 6, and none
+at 8 or 9.
+
+A game for one civilization gets one camp at the start here. The real game has no
+such game.
 
 ## Closed: Barbarian camps are as sparse, and raids as small, as in live games
 
@@ -3215,13 +3397,14 @@ counts, because the shipped rules live in the compiled game:
   search on for a legal plot, which kept 17.8 camps standing.
 - One Scout's report raises one party. A camp used to replace its dead raiders
   for the whole fifteen-turn alert.
-- A camp without a Scout raises another, one turn in a few
-  (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
+- A camp without a Scout raises another, one turn in a few. It used to go without
+  for good.
 
 The "After" column is two draws and one turn in eight, with raids that had no
 end. The next section gives raids theirs and sets six draws and one in five.
 Since then the game's own logs have given the rule for new camps, and the draws
-are gone: "Barbarian camps and soldiers, as logged".
+are gone: "Barbarian camps and soldiers, as logged". A new Scout comes on the
+fifth turn, by the library: "What a Barbarian camp does with a report".
 
 ## Closed: a Barbarian raid ends
 
@@ -3229,7 +3412,8 @@ A raid that nobody called home kept a raider near our cities for 9.0 turns, live
 5.4. The shipped raid is one operation with an end. `BehaviorTrees.xml`, "Raid
 City", runs in this order: the party recruits at the camp (`Turn Limiter` 10),
 marches while fighting what it meets, pillages at the target for at least 10
-turns, goes home, and tells its owner it is over.
+turns, goes home, and tells its owner it is over. What the camp makes of that is
+in "What a Barbarian camp does with a report", with when a raid leaves early.
 
 | Rule | Shipped source | Where |
 |---|---|---|
@@ -4904,8 +5088,8 @@ meets, and only the `*_MODE.xml` files wait on `GAMEMODE_APOCALYPSE`. In the
 live lane, with every mode verified off, 42 of 110 games showed Meteor Sites:
 68 sites, all on unowned land. The export carries only plots the seat has
 revealed, so that is a floor; one game showed six by turn 165. A game expects
-4, 6, 10 or 15 showers at disaster intensity 1 to 4 (Light, Moderate, Heavy,
-Hyperreal; intensity 0 is CIVVIS's own "no disasters") and 20 under the
+3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
+Moderate, Heavy, Hyperreal) and 20 under the
 Apocalypse mode, on the shipped strike terrains outside anyone's territory.
 Live sites also sat on Floodplains and an Oasis, which
 `Improvement_ValidFeatures` does not list, so the event does not consult it.
@@ -5005,7 +5189,7 @@ the tiles export.
 
 | Shipped row | CIVVIS |
 |---|---|
-| `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15 per class | `per_intensity` in `data/disasters.json`: 0, 4, 6, 10, 15 at `--disasters 0..4` (0 is CIVVIS's "no disasters", as for the meteor) |
+| `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15 per class | `per_intensity_tiers` in `data/disasters.json`, at `--disasters 0..4` |
 | `RandomEvent_Features`: Forest for `RANDOM_EVENT_FOREST_FIRE`, Jungle for `RANDOM_EVENT_JUNGLE_FIRE`; no `AvoidTerritory` | the fire breaks out on any tile of its feature, owned or not |
 | `RandomEvent_Yields` Turn 0 / 2 / 6 | the tile turns Burning on the turn it catches, Burnt with +1 Food on its second turn, and its own feature again with +1 Production on its sixth |
 | `SPREAD` 50%, turns 1–2 | on each of its next two turns a burning tile lights each neighbour of its own feature half the time; a lit tile keeps its own clock |
@@ -6779,14 +6963,15 @@ Two readings are ours. The land goes to the nearest Cree city, the older of two 
 near, since the log does not say which city took a tile. And all of it is taken as the
 route leaves, when the engine lays the route's road too, where the game takes each
 tile as the Trader reaches it. On a live board the host hands out both the Trader and
-the land. Not modelled: Poundmaker's shared sight with allies.
+the land. His shared sight with allies came later ("What Poundmaker,
+Qin, Jadwiga and Gilgamesh were never given").
 
 ## What a city gets when it is founded and when it builds (2026-12-24)
 
 | Rule | Shipped | Live | CIVVIS before |
 |---|---|---|---|
 | A finished Wonder moves the border by two tiles | `WONDER_FREE_TILES_UPON_COMPLETION` 2 | two or more tiles for 200 of 224 Wonders with that much free land within three tiles; none for all 146 with no free land within five | no tile |
-| A Culture Bomb takes land another player owns | Civilopedia, "Culture Bomb"; only `GAUL_MINE_CULTURE_BOMB` and the Preserve have `CaptureOwnedTerritory` 0 | not seen | unowned land only |
+| A Culture Bomb takes land another player owns | Civilopedia, "Culture Bomb"; only `GAUL_MINE_CULTURE_BOMB` and the Preserve have `CaptureOwnedTerritory` 0 | seen for Poland: twelve cities lost a tile and their faith at once | unowned land only |
 | It ends three tiles from the city | the same page | not seen | no limit |
 | A Dutch Harbor and a Khmer Holy Site are Culture Bombs | `TRAIT_HARBOR_CULTURE_BOMB`, `TRAIT_HOLY_SITE_CULTURE_BOMB` | not seen | no |
 | The Oracle adds 2 points of one class to each district | seven `ORACLE_*` rows; the Theater Square's is the Writer's | not seen | 2 of every class, so 6 for a Theater Square |
@@ -6799,8 +6984,8 @@ owner. What was still being built on a tile it takes is lost, with the Productio
 paid. Rome's road needs the city to be within a Trade Route's 15 tiles, as the crow
 flies, which is how the engine measures routes.
 
-Not modelled: a city that loses land to Jadwiga's Culture Bomb takes her religion
-(`TRAIT_CULTURE_BOMB_CONVERTS_CITY`).
+A city that loses land to Jadwiga's Culture Bomb takes her religion since "What
+Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## Gaul's Mines and Ambiorix's fighters (2026-12-24)
 
@@ -8522,6 +8707,84 @@ has reached its most, 10, Loyalty stood still on 514.
 - At 100 Grievances a conquest loses 2.3 a turn. CIVVIS took 10.
 - Open: whether a founder who has fallen still charges. No log says; CIVVIS charges nothing.
 
+## Who presses on a city, and how hard (2026-12-25)
+
+Three corrections to the pressure of Citizens near a city. Issue #9962 named the first two;
+all three are read from `loyalty_per_turn` of cities we founded, in logged games since
+2026-12-14.
+
+**A civilization not met yet presses on nobody.** 14 cities had such a neighbor near enough
+to tell. All 14 read a whole number, most of them 20, until the turn we met it, and a
+fraction from then on: Bergen 20, 20, 20, then 1.9 beside Ulundi.
+
+**A culturally dominant one presses 25% harder**
+(`CITIZEN_IDENTITY_PRESSURE_MOD_CULTURAL_DOMINANCE`). It is dominant when more tourists visit
+it, from everywhere, than the city's owner keeps at home. Every other part of these cities'
+Loyalty is a whole number, so the right pressure leaves one. Of 6,519 readings beside a
+dominant neighbor, in a sample of half the games:
+
+| Weight of its Citizens | Leaves a whole number |
+|---|---|
+| as usual | 34 |
+| a quarter more, the Capital's extra included | 926 |
+| a quarter more, the Capital's extra left out | 773 |
+
+On the rest a rival city we had not seen, or a turn's delay, changes the sum too.
+
+**The balance is 10 for each time over** the greater side outweighs the lesser, at most 20:
+`10 * (more / less - 1)`. CIVVIS added 0.5 to the lesser, which made the balance a little too
+flat. Beside neighbors not dominant 67% of 28,357 readings now come within 0.1 of a whole
+number, and 53% did.
+
+- The host counts in 256ths and cuts each step, which CIVVIS does not follow: a few
+  hundredths a turn. The order it cuts in is not known.
+- A live board hears only whom our own seat has met, so there two rivals pass for acquainted.
+- Not known: whether anyone can be culturally dominant over a city-state or a Free City.
+  CIVVIS says no.
+
+## A civilization hands out only the tourists it has (2026-12-25)
+
+Items 4, 7, 12 and 13 of issue #9962, read in the logged games.
+
+**The cap.** What every rival would draw from a civilization is added up, and past the
+tourists its Culture has made each share is cut to fit. CIVVIS gave every rival its full
+count. In 17 logged duels our own home tourists ran out for eight turns or more. Until the
+end of those stretches the rival gained:
+
+| | Visitors |
+|---|---:|
+| in the game | 808 |
+| our Culture for each 100, Inspirations left out | 645 |
+| what its Tourism would have drawn at the rate from before | 2,529 |
+
+The host's count of home tourists then reads 0, and now and then -1 or -2.
+
+**A Trade Route either way** brings both civilizations the Tourism bonus. CIVVIS counted
+only the source's own routes. A rival's visitors from us, in logged duels, against 400
+Tourism a visitor less what differing late governments cost:
+
+| Routes between us | Turns | Visitors | Due without the bonus |
+|---|---:|---:|---:|
+| none | 13,341 | 3,976 | 3,594 |
+| ours only | 2,350 | 1,235 | 711 |
+| its own only | 860 | 413 | 210 |
+| both | 2,205 | 2,065 | 1,047 |
+
+The first row shows how far that estimate runs low, about a tenth. Even so scaled, 786 were
+due with only our route. More than the 25% came with a route of either kind: policy cards and Great People that pay
+for trade partners add to it, and a log does not name a rival's.
+
+**The Favor penalty is for net Grievances**: those held against us less those we hold
+against other civilizations. It fits all 239 turns with more than 150 held against us, in a
+sample of 134 logged games; the total CIVVIS used fits 124. At 561 against us and 343 of our
+own the game charged nothing, and CIVVIS 7 Favor a turn.
+
+- Open: whether the Enlightenment's and another religion's halves of religious Tourism
+  multiply, as the issue says, or add up to nothing, as here; and whether "another
+  religion" means the one most of the other's cities follow, as it says, or the one the
+  other founded. No logged game tells. From #10017 on, a live game records the host's own
+  account of each rival's tourists (`tourists_sources`), which will.
+
 ## What Pingala's Grants doubles (2026-12-25)
 
 Grants doubles the Great Person points of the city Pingala is in
@@ -8933,7 +9196,7 @@ Spy's partisans: 291 of the 333 bands in the logs are those two alone),
 | `UNIQUE_LEADER_ADD_VISIBILITY` 1 | Catherine: one level of visibility more with everybody she has met | 76 of 81 rivals stood at one on the turn they met; at none for 103 of 131 of Eleanor's | `diplomatic_visibility` |
 | `UNIQUE_LEADER_ADD_SPY_UNIT`, `_ADD_SPY_CAPACITY` | Catherine: a Spy and a place for it with Castles | the place on that turn, 5 of 5 games; the Spy too in the 2 that had none yet | |
 | `UNIQUE_LEADER_SPIES_START_PROMOTED` | Catherine: a promotion for every new Spy | offered on the first turn, 5 of 5; to Eleanor's never, 4 of 4 | `grant_spy` |
-| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `district_purchase_cost` |
+| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `Shop::district_price` |
 | `Improvements.BuildInLine`, `BuildOnFrontier` | China: the Great Wall stands at the edge of the owner's land, in a line | 276 of 280 segments of 57 games on the edge when first seen; none with more than two others beside it, and those two never side by side | `wall_may_stand` |
 
 The Spy capacity was given to Eleanor's France as well.
@@ -9190,10 +9453,9 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
-move of the capital and the embarked Settlers' rules beyond their sight. Bolivar's
-Comandante Generals and Lincoln's Plantations are in "What Kupe, Bolívar and
-Laurier were never given".
+**Not modelled:** Dido's move of the capital and the embarked Settlers' rules
+beyond their sight. Bolivar's Comandante Generals and Lincoln's Plantations are in
+"What Kupe, Bolívar and Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
 
@@ -9636,7 +9898,8 @@ What changed in between:
   construction count at once. So a district that finishes makes the next one of its
   family cheap again until then. A district finished in the turn processing that also
   completes the technology joins its family's count and not the total. Of 10,953 offers
-  in 14 games, 169 differed before and 59 differ now.
+  in 14 games, 169 differed before and 59 differ now. Founding a city counts
+  them again too: see "Three rules from a reader's list".
 
 What is left is in the reading, or known:
 
@@ -9653,6 +9916,21 @@ What is left is in the reading, or known:
   ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
+
+## Three rules from a reader's list (2026-12-25)
+
+Issue #9962 lists fifteen differences between these rules and the game. Three of
+them, each checked here on 330 of our own logged games before anything changed:
+
+| Rule | In the logs | Before |
+|---|---|---|
+| A conquered city keeps three quarters of its Citizens, rounded **down**, one at the least | from 5 Citizens 70 kept 3 and 2 kept 4; from 6, 73 kept 4 and 2 kept 5; from 7, 62 kept 5 and none 6; from 10, 50 kept 7 and none 8 | rounded up |
+| A land unit at sea heals **15** a turn in friendly waters, on a Harbor's tile too | 1,254 turns at 15, 105 of them on a district; 94 at 20, in 11 games. Eight of those log al-Zahrawi, who adds 5, and heal 15 only before him and 20 only after; the other three are logs of a game already under way | 20, a ship's rate |
+| **Founding a city counts the districts again** for the discount, those just finished with them | 418 menu prices after a founding, before any technology or civic, where the new and the old count disagree: 370 follow the new one | only a technology or a civic did |
+
+The first state after a founding often still shows the old prices (82 of 138), so
+those are left out of the last row. The other rules on the list: aircraft and robots
+in a city's Strength are done (#9952), and the rest is being checked.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
@@ -10244,7 +10522,7 @@ we also have):
 |---|---|---|
 | camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
 | a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
-| a new camp stands as far as it can from every camp so far, cleared ones too | the median of 32 stood on one of the three farthest plots | anywhere legal |
+| a new camp stands far from every camp so far, cleared ones too ([the whole rule](#where-a-barbarian-camp-stands-2026-12-25)) | the median of 32 stood on one of the three farthest plots | anywhere legal |
 | only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
 | a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
 | one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
@@ -10523,3 +10801,69 @@ Whoever retires heals the Llaneros beside him. The Strength stays with the unit
 stands on the map, which a simulated Bolívar goes without; and whether a policy
 card's extra unit is doubled for Canada, as no logged game had the card and only
 cold sources. On a live board the host hands all of this out itself.
+
+## Whose units a storm leaves alone (2026-12-25)
+
+- `TRAIT_BLIZZARD_PREVENTION_SIGNIFICANT` and `_CRIPPLING`, Russia's, and
+  `TRAIT_HURRICANE_PREVENTION_CAT_4` and `_CAT_5`, Hojo Tokimune's: no unit of
+  theirs is hurt or killed in a blizzard, or in a hurricane, wherever it stands.
+- `TRAIT_BLIZZARD_DOUBLE_DAMAGE_*` and `TRAIT_HURRICANE_DOUBLE_DAMAGE_*`, 100: a
+  unit whose civilization is at war with them loses twice as much to that storm
+  while it stands in their territory.
+
+The game's text for both abilities says the same and speaks of units alone:
+improvements, districts and buildings are struck as anybody's. The effect of a
+storm on a unit is not in the logs, which do not name storms, so this rests on the
+shipped rows and that text. The simulator had neither rule.
+
+## What Poundmaker, Qin, Jadwiga and Gilgamesh were never given (2026-12-25)
+
+Four more civilizations a simulated game plays whose trait had a part missing.
+
+| Shipped row | What the simulator does now | In the logged games |
+|---|---|---|
+| Poundmaker, `TRAIT_ALLIANCE_SHARED_VIS` | he and any ally of his see what the other sees and get each other's explored map, whatever the Alliance and its level (`Game::alliance_shares_sight`) | see below |
+| Qin, `TRAIT_CANAL_UNLOCK_MASONRY` | a Canal needs Masonry, not Steam Power (`Game::digs_early`) | all 22 games of `LEADER_QIN` had it in a city's list before Steam Power, 13 on the very turn of Masonry; no game of `LEADER_QIN_ALT` and none of 60 others did |
+| Jadwiga, `TRAIT_CULTURE_BOMB_CONVERTS_CITY` | a city that loses land to a Polish Culture Bomb takes the faith most of Poland's cities follow (`outright_conversion.rs`) | twelve cities of players, city-states and a Free City gained double the Pressure of a conversion to Poland's own faith; those that followed it already gained nothing |
+| Gilgamesh, `TRAIT_ADJUST_ALLIED_WAR_DISCOUNT` 150, `_JOINTWAR_EXPERIENCE` 5, `_JOINTWAR_PLUNDER` 100 | no Grievances for joining an ally's war; what a unit learns fighting a unit of the common foe, units of the other learn too within five tiles; what one pillages from him, the other gets as well (`enkidu.rs`) | not seen: one game of 82 had him fight beside an ally, and their armies never met |
+
+**What allies share.** Four first-level Alliances with Poundmaker, three of Research and
+one Military, one of them a rival Poundmaker's with us, showed all of the ally's land on
+every turn they lasted: 40 of 132 known tiles in sight became 135 of 135, 13 of 80 became
+114 of 114, none of 179 became 180 of 180. When one ended, 177 of 177 became 13 of 178. An
+Alliance of Research without him showed none of 114. The ally's explored map comes along,
+and stays. On the turn they agreed, 13 of 16 Alliances with him brought between 73 and
+1,032 tiles that were not in sight, and the other three came after an earlier one in the
+same game; of 249 Alliances without him one brought 99 and the rest under 60. The same
+happens in a Military Alliance as it reaches its second level, 120 to 815 tiles in all
+six logged, which the simulator had already.
+
+A Religious Emergency shares no sight: `EmergencyAlliances.ShareVis` is 0 for it and 1 for
+the other hostile ones. The simulator kept its members' maps apart but let each see through
+the units of the others. No logged seat of ours was in a hostile one; an Aid Request, 0 in
+the same column, showed nothing in eleven cases.
+
+**What a conversion adds.** The game does not clear the other faiths out of a city it
+converts at one stroke. The new faith gains, on top of what it had,
+
+    others + (odd Citizens: all ÷ Citizens) + 1
+
+where `others` is the Pressure of every other row, the one of no faith included, and
+`all` counts the new faith's own as well: half the Citizens, or the first whole one past
+half. Of 213 cities turned to another faith in one turn, 188 fit within the Pressure the
+turn itself brought, and those where that is known fit to the cent: others of 3,469.64 in
+a city of 16 gave 3,470.64; 8,070 in one of 17 gave 8,545.70; 1,912.83 in one of 15 that
+had 1,133 of the new faith gave 2,116.88. Twelve of the other 25 grew or shrank on that
+turn; the rest are not explained.
+
+A Polish Culture Bomb adds it twice. All twelve cities that gained exactly double took
+Poland's own majority faith, and none was Poland's: 2 × 1,755 for ours of ten with 1,754
+of others, 2 × 1,520 for a Free City of two with 1,519, 2 × 3,554 for ours of eleven.
+
+The Rock Band's Religious Rock uses the same function. It used to put the faith level with
+the rest and, where that seated too few, at the rest times the Citizens, which could make
+the faith of a city of 17 sixteen times as strong as the game does. It also set the
+Pressure instead of adding to it, so a band could weaken its own faith.
+
+**Not measured:** whether Gilgamesh's fights with cities teach his ally too, which the
+simulator leaves out.

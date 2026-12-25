@@ -140,7 +140,7 @@ impl Game {
             .rules
             .buildings
             .iter()
-            .filter(|(_, spec)| conquest && spec.outer_defense > 0)
+            .filter(|(_, spec)| conquest && spec.is_wall())
             .map(|(name, _)| *name)
             .collect();
         let converted_districts: Vec<(Name, Pos, bool)> = self.cities[&cid]
@@ -227,6 +227,10 @@ impl Game {
         if let Some((former, amount)) = lost_occupation {
             self.owe_capture_refund(former, old, amount);
         }
+        let back_at = self
+            .rules
+            .parameters
+            .loyalty_after_transferred_by_combat_owner_before_occupation;
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
@@ -235,6 +239,7 @@ impl Game {
             city.queue.clear();
             city.production_progress
                 .retain(|item, _| !item.starts_with("district:"));
+            let taken_back = city.occupied_from == Some(new_owner);
             city.captured_from = conquest.then_some(old);
             city.held_before = conquest.then(|| city.occupied_from.unwrap_or(old));
             city.occupied_from = conquest.then_some(old);
@@ -252,7 +257,9 @@ impl Game {
                 city.hp = 100;
                 // `LOYALTY_AFTER_TRANSFERRED_BY_COMBAT` is 50 in Gathering
                 // Storm: a captured city starts at 50 Loyalty whatever it had.
-                city.loyalty = 50.0;
+                // One its last owner takes back has a rule of its own, 50 as
+                // well in the stock game.
+                city.loyalty = if taken_back { back_at } else { 50.0 };
             }
             for state in &mut city.defending_districts {
                 state.struck = false;

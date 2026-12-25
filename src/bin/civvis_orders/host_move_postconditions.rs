@@ -66,7 +66,13 @@ pub(super) struct ArrivalLog {
     generation: usize,
     line: usize,
     wakes: BTreeMap<(u32, u32), Wake>,
+    /// State-frame boundaries for frames whose reply arrived before an
+    /// `orders_peek_wake` poll (used only by [`Self::progressed`]).
+    state_frames: BTreeMap<(u32, u32), Wake>,
     arrivals: BTreeMap<Endpoint, Vec<Arrival>>,
+    /// Same locally-visible `host_move` steps indexed by `(turn, unit, from)`
+    /// so lateral progress still verifies when a later step crosses a callback gap.
+    departures: BTreeMap<Endpoint, Vec<Arrival>>,
     refusals: BTreeMap<Endpoint, Vec<(usize, usize)>>,
 }
 
@@ -79,7 +85,7 @@ impl ArrivalLog {
     pub(super) fn note(&mut self, event: &Value, kind: &str, seat: Option<&Seat>) {
         if !matches!(
             kind,
-            "orders_peek_wake" | "host_move" | "move_refused" | "order_refused"
+            "state" | "orders_peek_wake" | "host_move" | "move_refused" | "order_refused"
         ) {
             return;
         }
@@ -93,6 +99,17 @@ impl ArrivalLog {
             return;
         };
         self.line += 1;
+        if kind == "state" {
+            let frame = value_u32(event, "frame").unwrap_or(0);
+            self.state_frames
+                .entry((turn, frame))
+                .or_insert_with(|| Wake {
+                    seat: seat.clone(),
+                    generation: self.generation,
+                    line: self.line,
+                });
+            return;
+        }
         if kind == "orders_peek_wake" {
             if let Some(frame) = value_u32(event, "frame") {
                 self.wakes.entry((turn, frame)).or_insert_with(|| Wake {
@@ -103,12 +120,17 @@ impl ArrivalLog {
             }
             return;
         }
-        if self
+        let has_turn_boundary = self
             .wakes
             .range((turn, 0)..=(turn, u32::MAX))
             .next()
-            .is_none()
-        {
+            .is_some()
+            || self
+                .state_frames
+                .range((turn, 0)..=(turn, u32::MAX))
+                .next()
+                .is_some();
+        if !has_turn_boundary {
             return;
         }
         let (Some(unit), Some(dest)) = (
@@ -124,8 +146,10 @@ impl ArrivalLog {
             let Some(unit_kind) = event.get("unit_kind").and_then(Value::as_str) else {
                 return;
             };
+            let Some(from) = xy(event, "from_x", "from_y").filter(|&from| from != dest) else {
+                return;
+            };
             if event.get("locally_visible").and_then(Value::as_bool) != Some(true)
-                || !xy(event, "from_x", "from_y").is_some_and(|from| from != dest)
                 || !recordable_unit(unit_kind)
             {
                 return;
@@ -135,6 +159,14 @@ impl ArrivalLog {
                 generation: self.generation,
                 line: self.line,
             });
+            self.departures
+                .entry((turn, unit, from))
+                .or_default()
+                .push(Arrival {
+                    kind: unit_kind.to_owned(),
+                    generation: self.generation,
+                    line: self.line,
+                });
         } else if kind == "move_refused"
             || matches!(
                 event.get("verb").and_then(Value::as_str),
@@ -199,6 +231,70 @@ impl ArrivalLog {
                     })
                 })
         })
+    }
+
+    /// Whether locally-visible `host_move` callbacks after this frame's wake
+    /// moved the unit to a different tile `after_pos != before_pos` without an
+    /// explicit refusal on this leg. Distinguishes genuine lateral-detour
+    /// movement around obstacles/rivers/units (at equal hex distance to `want`)
+    /// from zero-movement standstills and bounce-backs (`after_pos == before_pos`).
+    pub(super) fn progressed(
+        &self,
+        pending: &PendingOrders,
+        order: &IssuedOrder,
+        after: &StateSnapshot,
+        same_turn_orders: &[IssuedOrder],
+    ) -> bool {
+        if order.kind != "unit" || order.verb.as_deref() != Some("MOVE_TO") {
+            return false;
+        }
+        let (Some(id), Some(want)) = (order.subject, order.pos) else {
+            return false;
+        };
+        let (Some(was), Some(now), Some(wake)) = (
+            own_unit(&pending.before, id),
+            own_unit(after, id),
+            self.wakes
+                .get(&(pending.turn, pending.frame))
+                .or_else(|| self.state_frames.get(&(pending.turn, pending.frame))),
+        ) else {
+            return false;
+        };
+        let origin = (was.x, was.y);
+        let dest = (now.x, now.y);
+        if !same_seat(&wake.seat, &pending.before.seat) || dest == origin {
+            return false;
+        }
+        // Do not credit a failed MOVE_TO if another same-turn combat/swap order
+        // targeted the final tile `dest` and could have moved the unit there.
+        if same_turn_orders.iter().any(|other| {
+            other.kind == "unit"
+                && other.subject == Some(id)
+                && other.pos == Some(dest)
+                && matches!(other.verb.as_deref(), Some("ATTACK" | "CAPTURE" | "SWAP"))
+        }) {
+            return false;
+        }
+        let refusal_key = (pending.turn, id, want);
+        let valid_step = |step: &Arrival| {
+            step.generation == wake.generation
+                && step.line > wake.line
+                && step.kind == was.kind
+                && !self.refusals.get(&refusal_key).is_some_and(|refusals| {
+                    refusals.iter().any(|&(generation, line)| {
+                        generation == wake.generation && wake.line < line && line < step.line
+                    })
+                })
+        };
+        let arrived_at_dest = self
+            .arrivals
+            .get(&(pending.turn, id, dest))
+            .is_some_and(|steps| steps.iter().any(valid_step));
+        let departed_origin = self
+            .departures
+            .get(&(pending.turn, id, origin))
+            .is_some_and(|steps| steps.iter().any(valid_step));
+        arrived_at_dest || departed_origin
     }
 }
 

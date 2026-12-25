@@ -30,7 +30,7 @@ end
 for _, name in ipairs({"RAJ", "COLLECTIVE_ACTIVISM", "INTERNATIONAL_SPACE_AGENCY", "WISSELBANKEN"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_DIPLOMATIC"}
 end
-for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE", "INTEGRATED_SPACE_CELL"}) do
+for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE", "INTEGRATED_SPACE_CELL", "BASTIONS"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_MILITARY"}
 end
 for _, name in ipairs({"HERITAGE_TOURISM", "SATELLITE_BROADCASTS"}) do
@@ -436,12 +436,43 @@ end
 -- A wildcard cutting upkeep cannot be spent a second time.
 local broke = deficit({known = {early, "NATURAL_PHILOSOPHY"}})
 broke.treasury.gold = 0
+-- A yield card placed in this pass can use a different seat. It must
+-- not consume the last vacancy needed to keep the army paid.
+same(choose({{WILD}}, campus, broke), {early})
+same(choose({{MIL, "AGOGE"}, {WILD}}, campus, broke), {"AGOGE", early})
+same(choose({{WILD}, {WILD}}, campus, broke), {"NATURAL_PHILOSOPHY", early})
+same(choose({{WILD}, {ECO}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
+same(choose({{WILD}}, campus, deficit({known = {early, "NATURAL_PHILOSOPHY"}, banned = early})), {"NATURAL_PHILOSOPHY"})
+same(choose({{WILD}}, campus, surplus), {"NATURAL_PHILOSOPHY"})
+assert(not choose({{WILD, "NATURAL_PHILOSOPHY"}}, campus, broke))
 same(choose({{MIL, "LIMES"}, {ECO}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
 same(choose({{MIL, "LIMES"}, {WILD}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
 same(choose({{MIL, "LIMES"}, {ECO}}, {{CAMPUS = 8, current = 350}}, broke), {"LIMES", "NATURAL_PHILOSOPHY"})
 assert(not choose({{WILD, early}}, campus, broke))
 assert(not choose({{WILD, lateUpkeep}}, campus, broke))
 assert(not choose({{WILD, "LIMES"}}, {{CAMPUS = 8, current = 350}}, broke))
+do
+    local attack = {quiet[1], {CAMPUS = 8, siege = true, current = -710}}
+    local defend = {known = {"BASTIONS", "NATURAL_PHILOSOPHY", early}, treasury = surplus.treasury}
+    local held = {{WILD, "BASTIONS"}}
+    assert(not choose(held, attack, defend))
+    same(choose(held, campus, defend), {"NATURAL_PHILOSOPHY"})
+    same(choose({{MIL}, {WILD}}, attack, defend), {"BASTIONS", "NATURAL_PHILOSOPHY"})
+    same(choose({{WILD}}, attack, defend), {"BASTIONS"})
+    same(choose({{WILD, "BASTIONS"}, {ECO}}, attack, defend), {"BASTIONS", "NATURAL_PHILOSOPHY"})
+    local urgent = deficit({known = defend.known})
+    same(choose({{WILD}}, attack, urgent), {early})
+    same(choose({{MIL}, {WILD}}, attack, urgent), {early, "BASTIONS"})
+    same(choose({{MIL, "LIMES"}, {WILD}}, attack, urgent), {"LIMES", early})
+    assert(not choose({{MIL, "AGOGE"}}, attack, defend))
+    assert(not choose({{MIL}}, {{missing = true}}, defend))
+    for _, why in ipairs({"banned", "obsolete", "unfit"}) do
+        assert(not choose({{MIL}}, attack, {known = defend.known, treasury = defend.treasury, [why] = "BASTIONS"}))
+    end
+    for _, blocked in ipairs({{eligible = false}, {government = true}, {permission = false}, {cost = 1}, {known = {}}}) do
+        assert(not choose({{MIL}}, attack, setmetatable(blocked, {__index = defend})))
+    end
+end
 broke.treasury.income = broke.treasury.cost
 -- Current income already includes the discount. Dropping the card would
 -- run this rival out of gold again. Ignore units with free upkeep.

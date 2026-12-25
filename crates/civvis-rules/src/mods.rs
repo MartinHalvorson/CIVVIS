@@ -340,11 +340,33 @@ mod tests {
         // A Commercial Hub is worth less by a river and more by the city.
         let hub = &rules.districts["commercial_hub"].adjacency;
         assert_eq!((hub["river"].gold, hub["city_center"].gold), (1.0, 2.0));
-        // The Palace keeps its Amenity until every city gets the free one.
+        // One Amenity is free in every city, and the Palace gives one less.
+        let free = |rules: &crate::rules::Rules| rules.parameters.city_amenities_for_free;
+        assert_eq!((free(&shipped), free(&rules)), (0.0, 1.0));
+        assert_eq!(shipped.buildings["palace"].amenity, 2.0);
+        assert_eq!(rules.buildings["palace"].amenity, 1.0);
+
+        // The lobby's ruleset embeds the same bytes, every file of them.
+        let embedded = crate::rules::Rules::better_balanced_game();
+        assert_eq!(embedded.source_fingerprint(), rules.source_fingerprint());
         assert_eq!(
-            rules.buildings["palace"].amenity,
-            shipped.buildings["palace"].amenity
+            crate::rules::BETTER_BALANCED_GAME_FILES.map(|(file, _)| file),
+            loaded[0].files[..]
         );
+        let errors: Vec<_> = crate::validate::validate(&embedded)
+            .into_iter()
+            .filter(|finding| finding.severity == crate::validate::Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        // With both lobby settings on, a game has both.
+        let both = crate::rules::Rules::for_game(
+            7,
+            None,
+            crate::setup::BaseRuleset::Bbg,
+            crate::setup::FutureEra::Modified,
+        );
+        assert_eq!(both.units["warrior"].strength, 24.0);
+        assert!(both.projects.contains_key("mass_driver"));
     }
 
     /// The Modified Future Era ships as a mod folder as well as a lobby

@@ -271,6 +271,15 @@ function placeSetupControls(tactics) {
     if (node) gameAdvanced.before(node.closest("label") || node);
   }
 }
+// The Better Balanced Game box shows what the ruleset select holds, however it
+// came to hold it.
+function syncModSummary() {
+  const balanced = document.getElementById("bbgmod");
+  balanced.checked = document.getElementById("baseruleset").value === "bbg";
+  const boxes = [balanced, ...document.querySelectorAll("[data-game-mod]")];
+  document.getElementById("game-mod-summary").textContent =
+    `${boxes.filter(box => box.checked).length} of ${boxes.length} selected`;
+}
 function initAdvancedSettings() {
   const moveByOrder = (source, selector, target) => {
     const nodes = [...source.querySelectorAll(selector)]
@@ -302,10 +311,16 @@ function initAdvancedSettings() {
     });
   }
 
-  // The repository's current mod loader is process-wide, so this first UI
-  // pass saves a future per-game pack without claiming it changed the running
-  // ruleset. Static checked attributes remain the tournament defaults when no
-  // preference has been saved yet.
+  // Better Balanced Game is a ruleset, so its box is another handle on that
+  // select: the change goes on up to the panel, which stages the next game.
+  document.getElementById("bbgmod").addEventListener("change", event => {
+    document.getElementById("baseruleset").value = event.target.checked ? "bbg" : "civ6";
+    syncModSummary();
+  });
+  document.getElementById("baseruleset").addEventListener("change", syncModSummary);
+  // The rest are saved for a loader that can play them, without claiming they
+  // changed the running rules. Static checked attributes remain the tournament
+  // defaults when no preference has been saved yet.
   const modBoxes = [...document.querySelectorAll("[data-game-mod]")];
   try {
     const saved = JSON.parse(localStorage.getItem(GAME_MOD_STATE_KEY) || "null");
@@ -314,18 +329,13 @@ function initAdvancedSettings() {
       for (const box of modBoxes) box.checked = selected.has(box.dataset.gameMod);
     }
   } catch (_) {}
-  const syncModSummary = () => {
-    const selected = modBoxes.filter(box => box.checked).map(box => box.dataset.gameMod);
-    document.getElementById("game-mod-summary").textContent =
-      `${selected.length} of ${modBoxes.length} selected`;
-    return selected;
-  };
   syncModSummary();
   for (const box of modBoxes) box.addEventListener("change", event => {
-    const selected = syncModSummary();
+    const selected = modBoxes.filter(box => box.checked).map(box => box.dataset.gameMod);
+    syncModSummary();
     try { localStorage.setItem(GAME_MOD_STATE_KEY, JSON.stringify(selected)); }
     catch (_) {}
-    // These are saved preferences until the per-game loader exists; do not
+    // These are saved preferences until something can play them; do not
     // stage an identical engine setup merely because this future pack changed.
     event.stopPropagation();
   });
@@ -2296,7 +2306,8 @@ const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan", "loyalty", "hous
 // only mark of a war, so it is always on screen (operator, 2026-12-03: "we
 // should always hvae the war col visible so we know if theres a war"). It
 // still moves with the viewer's order; it is never hidden, never shed for
-// room, and a layout saved with it hidden gets it back.
+// room, and a layout saved with it hidden gets it back. The nuclear stockpile
+// joins it while Last civ standing is chosen (holdNukesColumn, app_standings.js).
 const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
 let playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
 // Columns the viewer wants that the panel has no readable room for right now.
@@ -3473,7 +3484,8 @@ function renderHudColumnList() {
     const locked = PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key);
     const checked = locked || !playerHudHiddenColumns.has(key);
     const title = locked
-      ? `The ${column.label} column is always shown: its button turns red while that civilization is at war · drag to reorder`
+      ? `The ${column.label} column is always shown${key === "nukes" ? " while Last civ standing is chosen"
+        : ": its button turns red while that civilization is at war"} · drag to reorder`
       : `${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder`;
     return `<div class="hud-column-item${checked ? "" : " hidden-col"}" draggable="true" data-hud-column-item="${key}">` +
       `<span class="hud-column-grip" aria-hidden="true">⠿</span>` +
@@ -6187,6 +6199,25 @@ async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
     callerSignal?.removeEventListener("abort", abortForCaller);
   }
 }
+// The rules belong to a world: its ruleset is a setting of the game, and its
+// Future trees are dealt from its seed. A page that goes on to another world
+// reads that one's, or it would show the last one's costs and prerequisites.
+// The first world's came with the page.
+let rulesOfWorld = null;
+async function adoptWorldRules(st) {
+  const world = `${st.seed}|${st.base_ruleset || "civ6"}`;
+  if (rulesOfWorld === world) return;
+  const first = rulesOfWorld === null;
+  rulesOfWorld = world;
+  if (first) return;
+  try {
+    const rules = await fetchJSON("/rules");
+    if (rulesOfWorld === world) RULES = rules;
+  } catch (_) {
+    // Asked again at the next new world; the old rules are better than none.
+    if (rulesOfWorld === world) rulesOfWorld = "";
+  }
+}
 // Viewer-side performance is the useful cross-browser signal. Unlike host
 // CPU/RAM, animation timing and canvas paint timing describe the machine that
 // is actually showing this page and work in native, WASM, and ordinary web
@@ -6895,7 +6926,7 @@ function waitForSupervisedSuccessor(finishedInstance, finishedSeed) {
 }
 
 // Stop watching for a successor world. The watcher is armed the moment a
-// result appears, and "one more turn" is the one answer that means no
+// result appears, and "last civ standing" is the one answer that means no
 // successor is coming: this world is the successor. The finale that ends the
 // extension arms it again.
 function cancelSupervisedSuccessorWatch() {
@@ -7062,7 +7093,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const milliseconds = exhibitionCountdownDeadline - Date.now();
-  // One more turn left Always on ends the count in this same world (app_standings.js).
+  // Last civ standing left Always on ends the count in this same world (app_standings.js).
   const playsOn = playsOnByItself(state);
   if (milliseconds <= 0) {
     const now = playsOn ? "Playing on" : "Starting the next game";
@@ -7070,7 +7101,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const seconds = Math.ceil(milliseconds / 1000);
-  const text = `${seconds}s`, words = playsOn ? "One more turn in" : "Next game in";
+  const text = `${seconds}s`, words = playsOn ? "Last civ standing in" : "Next game in";
   if (respawn.firstChild?.textContent === words &&
       respawn.querySelector(".winner-countdown-time")?.textContent === text) return;
   respawn.replaceChildren();
@@ -7288,6 +7319,7 @@ async function boot() {
       document.getElementById("baseruleset").innerHTML = RULES.base_rulesets.map(ruleset =>
         `<option value="${ruleset.id}" title="${escapeAttr(ruleset.description)}">${ruleset.name}</option>`
       ).join("");
+      syncModSummary();
     }
     if (Array.isArray(RULES.start_eras)) {
       // Earliest first, exactly as the server lists them: the ladder is a
@@ -9086,6 +9118,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
+  if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
@@ -9234,6 +9267,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (!tactics) document.getElementById("barbarians").value = st.barbarians === false ? "off" : "on";
     syncEarthShape();
     document.getElementById("gamespeed").value = st.game_speed || "standard";
+    document.getElementById("baseruleset").value = st.base_ruleset || "civ6";
+    syncModSummary();
     // Every other control here adopts the world on screen; the seed must not.
     // It is the one setting that makes the next game this same game, and a
     // restart is a new game: the field goes back to blank and the world's own
@@ -9398,7 +9433,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // One more turn plays to the last civilization, so a result that
+      // Last civ standing plays to the last civilization, so a result that
       // already left only one has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
@@ -16957,6 +16992,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (declined) { PLANET_GPU_MAP_STATS.declined = declined; return false; }
   const gpu = createPlanetGpu();
   if (!gpu || gpu.lost) { PLANET_GPU_MAP_STATS.declined = "no GPU"; return false; }
+  if (gpu.soft && planetSoftWaits(gpu)) { PLANET_GPU_MAP_STATS.declined = "first picture"; return false; }
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) {
@@ -16971,7 +17007,6 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:"",
                  sheet:reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null};
   planetGpuMapGeometry(gl, map);
-  if (gpu.soft && planetSoftFewTiles(map, frame)) { PLANET_GPU_MAP_STATS.declined = "few tiles"; return false; }
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.
@@ -28714,6 +28749,7 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  holdNukesColumn();
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   if (!standingsExisted) openRatedPlayerFloors(hud);
@@ -39263,7 +39299,7 @@ function strategiesByElo(roster) {
 function fillRivalStrategies(rules, roster) {
   const select = document.getElementById("rivalstrategy");
   if (!select) return;
-  select.innerHTML = `<option value="">House mix</option>` + strategiesByElo(roster).map(entry => {
+  select.innerHTML = `<option value="">CIVVIS default</option>` + strategiesByElo(roster).map(entry => {
     // Level before tilt: the sidebar is narrow, and a closed select shows
     // only the start of its option.
     const level = entry.civ6_level && strategyElo(entry) ? ` ≈ ${entry.civ6_level}` : "";

@@ -652,9 +652,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // on what a Mapuche Governor teaches.
     // 2026-12-25: Rabblerousing pays back half of a vote that takes a player's
     // Diplomatic Victory Points.
+    // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
+    // `Happinesses` table move out of the engine's code, at the same values.
+    // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
+    // where it had none; the meteor showers' and the nuclear accidents' rows
+    // move out of the engine's code.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e43b6cb7afc536a7"
+        "fnv1a64:3f18d08d7507ecd5"
     );
 }
 
@@ -1313,7 +1318,12 @@ fn future_research_trees_link_the_occupied_columns_and_round_trip() {
 
     let mut layouts = BTreeSet::new();
     for seed in 0..64 {
-        let rules = Rules::for_game(seed, None, crate::setup::FutureEra::Classic);
+        let rules = Rules::for_game(
+            seed,
+            None,
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Classic,
+        );
         assert_randomized_tree_shape(
             &rules.techs,
             &rules.tech_ancestors,
@@ -1334,7 +1344,12 @@ fn future_research_trees_link_the_occupied_columns_and_round_trip() {
             "future_civic",
         );
         let layout = rules.future_tree_layout();
-        let restored = Rules::for_game(seed, Some(&layout), crate::setup::FutureEra::Classic);
+        let restored = Rules::for_game(
+            seed,
+            Some(&layout),
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Classic,
+        );
         assert_eq!(restored.future_tree_layout(), layout);
         layouts.insert(format!("{layout:?}"));
     }
@@ -1364,7 +1379,12 @@ fn future_technologies_hang_only_from_the_three_live_roots() {
     );
     assert!(base.civics.values().all(|spec| !spec.random_tree_root));
     for seed in 0..256 {
-        let rules = Rules::for_game(seed, None, crate::setup::FutureEra::Classic);
+        let rules = Rules::for_game(
+            seed,
+            None,
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Classic,
+        );
         for (name, spec) in rules.techs.iter().filter(|(_, spec)| spec.random_prereqs) {
             for parent in &spec.requires {
                 assert!(
@@ -1990,7 +2010,7 @@ fn gathering_storm_district_building_and_wonder_rosters_are_complete_and_linked(
             );
         }
         assert!(
-            !building.wonder,
+            !rules.wonders.contains_key(name),
             "{name} must be modeled as a map-placed wonder"
         );
     }
@@ -2699,7 +2719,12 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
 
 #[test]
 fn a_technology_path_is_the_technology_and_everything_before_it() {
-    let future = Rules::for_game(7, None, crate::setup::FutureEra::Classic);
+    let future = Rules::for_game(
+        7,
+        None,
+        crate::setup::BaseRuleset::Civ6,
+        crate::setup::FutureEra::Classic,
+    );
     for rules in [Rules::shared(), future] {
         assert_eq!(rules.tech_paths.len(), rules.techs.len());
         for (path, tech) in rules.tech_paths.iter().zip(rules.techs.keys()) {

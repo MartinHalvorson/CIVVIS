@@ -844,7 +844,7 @@ class EngineConstantsAreDiscovered(unittest.TestCase):
     def test_a_constant_under_a_shipped_name_is_found_in_the_engine(self):
         found = civ6_fidelity.ours_engine_constants()
         self.assertEqual(found["BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY"], {"value": 4})
-        self.assertIn("BARBARIAN_CAMP_COASTAL_SPAWN_ROLL", found)
+        self.assertIn("BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP", found)
 
     def test_only_shared_names_are_audited(self):
         database = database_with({"GlobalParameters": [
@@ -1017,7 +1017,9 @@ class RandomEventsAreAudited(unittest.TestCase):
         })
         for key, row in ours.items():
             self.assertIn("per_game_moderate", row, key)
-            if not key.startswith("drought:"):
+            self.assertIn("per_game_minimal", row, key)
+            kind = key.partition(":")[0]
+            if kind != "drought" and kind not in civ6_fidelity.RANDOM_EVENTS_BY_RATE:
                 self.assertIn("naval_units", row, key)
 
 

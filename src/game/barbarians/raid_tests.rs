@@ -1,12 +1,23 @@
-//! The course of a raid: gather, march, a while at the target, home.
+//! The course of a camp's operations: gather, march, a while at the target,
+//! home, and the assault that follows.
 
 use super::*;
 
-/// One camp, one city of player 0 for it to raid, and no Scout to report
-/// again.
+/// One camp, one city of player 0 on its list to raid, and no Scout to
+/// report again.
 fn raided_board() -> (Game, Pos, Pos) {
-    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true).with_opening_camps();
     let home = *game.barb_camps.keys().next().expect("opening camp");
+    // A camp raises its soldiers on the tiles beside it.
+    for place in game.nbrs(home) {
+        let tile = game.map.tiles.get_mut(&place).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    // No Horses and no harbor, whatever the map put there.
+    game.barb_naval_camps.remove(&home);
+    game.barb_foot_camps.insert(home);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -17,17 +28,46 @@ fn raided_board() -> (Game, Pos, Pos) {
     for scout in game.barb_scout_homes.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(scout);
     }
-    game.barb_camp_targets.insert(home, target);
+    game.barbarian_plans(home).to_raid.push((target, 0));
     game.barb_boldness.insert(home, RAIDING_BOLDNESS);
     (game, home, target)
 }
 
 /// A turn in which no Scout reports: a camp's new one is struck off its list
-/// before it can.
+/// and taken off the board before it can.
 fn a_turn(game: &mut Game) {
     game.turn += 1;
+    let scouts: Vec<u32> = game.barb_scout_homes.keys().copied().collect();
     game.barb_scout_homes.clear();
+    for scout in scouts {
+        game.remove_unit(scout);
+    }
     game.barbarian_phase();
+}
+
+/// Open ground beside `place`.
+fn beside(game: &Game, place: Pos) -> Pos {
+    let open = |at: &Pos| {
+        let dry = |tile| game.rules.is_passable(tile) && !game.rules.is_water(tile);
+        game.unit_ids_at(*at).is_empty() && game.map.get(*at).is_some_and(dry)
+    };
+    let around = game.nbrs(place);
+    around
+        .into_iter()
+        .find(open)
+        .expect("open ground beside it")
+}
+
+/// The board with the first of the party beside its target.
+fn arrived_board() -> (Game, Pos, Pos) {
+    let (mut game, home, target) = marching_board();
+    let raider = game.barbarian_party(home)[0];
+    let place = beside(&game, target);
+    game.relocate(raider, place);
+    a_turn(&mut game);
+    let stage = game.barb_raid_stages.get(&home);
+    assert_eq!(stage, Some(&BarbRaidStage::AtTarget));
+    (game, home, target)
 }
 
 /// The board once the party is complete and has its orders.
@@ -49,15 +89,16 @@ fn a_timid_camp_keeps_its_report_and_raids_when_it_is_bold() {
         .insert(home, RAIDING_BOLDNESS - 2 * BOLDNESS_PER_TURN);
     a_turn(&mut game);
     assert!(!game.barb_alerted_until.contains_key(&home));
-    assert!(game.barb_camp_targets.contains_key(&home));
+    assert_eq!(game.barb_plans[&home].to_raid.len(), 1);
     a_turn(&mut game);
     assert!(game.barbarian_raid_gathers(home));
+    assert!(game.barb_plans[&home].to_raid.is_empty());
 }
 
 #[test]
 fn a_bold_camp_without_a_report_raids_nobody() {
     let (mut game, home, _) = raided_board();
-    game.barb_camp_targets.clear();
+    game.barb_plans.clear();
     for _ in 0..12 {
         a_turn(&mut game);
     }
@@ -68,13 +109,15 @@ fn a_bold_camp_without_a_report_raids_nobody() {
 #[test]
 fn the_party_waits_until_it_is_whole_and_sets_out_together() {
     let (mut game, home, target) = raided_board();
-    let force = game.barbarian_raid_force_size();
-    while game.barbarian_party(home).len() < force {
+    let places = game.barbarian_party_wanted(home);
+    let force: usize = places.iter().map(|(_, count)| count).sum();
+    while game.barbarian_soldiers(home).len() < force {
         assert_eq!(game.barbarian_raid_objective(home), None);
         a_turn(&mut game);
     }
     a_turn(&mut game);
     assert_eq!(game.barbarian_raid_objective(home), Some(target));
+    assert_eq!(game.barbarian_party(home).len(), force);
 }
 
 #[test]
@@ -88,34 +131,182 @@ fn a_raider_lost_on_the_way_is_not_replaced() {
     assert_eq!(game.barbarian_party(home).len(), party.len() - 1);
 }
 
+/// `BarbarianAttackForces` says how many go; whoever else the camp has raised
+/// stays with it.
 #[test]
-fn ten_turns_at_the_target_and_the_raid_is_over() {
-    let (mut game, home, target) = marching_board();
+fn spare_soldiers_stay_with_the_camp() {
+    let (mut game, home, _) = raided_board();
+    let barbarian = game.barb_pid.unwrap();
+    for _ in 0..4 {
+        let warrior = game.spawn_unit("warrior", barbarian, home);
+        game.barb_raider_homes.insert(warrior, home);
+    }
+    while !game.barb_raid_stages.contains_key(&home) {
+        a_turn(&mut game);
+    }
+    let party = game.barbarian_party(home);
+    let warriors = |units: &[u32]| {
+        let kinds = units.iter().map(|unit| game.units[unit].kind);
+        kinds.filter(|kind| *kind == "warrior").count()
+    };
+    assert_eq!((party.len(), warriors(&party)), (3, 2));
+    let left = game.barbarian_soldiers(home);
+    assert!(left.iter().any(|unit| !party.contains(unit)));
+    for unit in left {
+        let goes = party.contains(&unit);
+        assert_eq!(game.is_on_a_barbarian_operation(unit, home), goes);
+    }
+}
+
+/// `Limit Is Min`: the raid stays until its tenth turn at the target is past,
+/// at any speed.
+#[test]
+fn the_raid_leaves_its_target_after_more_than_ten_turns() {
+    use crate::setup::GameSpeed;
+    for speed in [GameSpeed::Online, GameSpeed::Standard] {
+        let (mut game, home, target) = arrived_board();
+        game.game_speed = speed;
+        for _ in 0..RAID_TARGET_TURNS {
+            assert_eq!(game.barbarian_raid_objective(home), Some(target));
+            a_turn(&mut game);
+        }
+        assert_eq!(game.barbarian_raid_objective(home), Some(target));
+        a_turn(&mut game);
+        assert_eq!(game.barbarian_raid_objective(home), None);
+        let stage = game.barb_raid_stages.get(&home);
+        assert_eq!(stage, Some(&BarbRaidStage::GoingHome));
+    }
+}
+
+/// "Barbarian Raid Check" wants 10 and an act of pillage scores 5.
+#[test]
+fn a_raid_that_has_pillaged_twice_goes_home() {
+    let (mut game, home, _) = arrived_board();
     let raider = game.barbarian_party(home)[0];
-    let beside =
-        game.nbrs(target)
-            .into_iter()
-            .find(|tile| {
-                game.unit_ids_at(*tile).is_empty()
-                    && game.map.get(*tile).is_some_and(|tile| {
-                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
-                    })
-            })
-            .expect("open ground beside the city");
-    game.relocate(raider, beside);
+    game.note_barbarian_pillage(raider);
     a_turn(&mut game);
-    assert_eq!(
-        game.barb_raid_stages.get(&home),
-        Some(&BarbRaidStage::AtTarget)
-    );
-    for _ in 1..RAID_TARGET_TURNS {
+    let stage = |game: &Game| game.barb_raid_stages[&home];
+    assert_eq!(stage(&game), BarbRaidStage::AtTarget);
+    game.note_barbarian_pillage(raider);
+    a_turn(&mut game);
+    assert_eq!(stage(&game), BarbRaidStage::GoingHome);
+}
+
+/// The board with the raid back beside its camp.
+fn returned_board() -> (Game, Pos, Pos) {
+    let (mut game, home, target) = arrived_board();
+    for raider in game.barbarian_party(home) {
+        game.note_barbarian_pillage(raider);
+    }
+    a_turn(&mut game);
+    for raider in game.barbarian_party(home) {
+        if game.wdist(game.units[&raider].pos, home) > 1 {
+            let place = beside(&game, home);
+            game.relocate(raider, place);
+        }
+    }
+    (game, home, target)
+}
+
+#[test]
+fn a_raid_that_gets_home_calls_for_an_assault() {
+    let (mut game, home, target) = returned_board();
+    // One of them lags too far behind the others.
+    let laggard = game.barbarian_party(home)[1];
+    let place = beside(&game, target);
+    let was = game.units[&laggard].pos;
+    game.relocate(laggard, place);
+    a_turn(&mut game);
+    assert!(game.barb_plans[&home].to_assault.is_empty());
+    game.relocate(laggard, was);
+    game.barb_boldness.insert(home, 0);
+    a_turn(&mut game);
+    assert_eq!(game.barb_plans[&home].to_assault, [(target, 0)]);
+    assert!(!game.barb_alerted_until.contains_key(&home));
+
+    // While that city waits, no other is raided, however bold the camp.
+    game.barbarian_plans(home).to_raid.push((target, 0));
+    game.barb_boldness
+        .insert(home, CITY_ATTACK_BOLDNESS - 2 * BOLDNESS_PER_TURN);
+    a_turn(&mut game);
+    assert!(!game.barb_alerted_until.contains_key(&home));
+    a_turn(&mut game);
+    assert!(game.barbarian_raid_gathers(home));
+    assert_eq!(game.barb_camp_targets.get(&home), Some(&target));
+    assert!(game.barbarians_assault_cities(home));
+    assert_eq!(game.barb_plans[&home].to_raid.len(), 1);
+}
+
+/// The *Attack* bands of `BarbarianAttackForces`. Battering Rams are the Melee
+/// tribe's alone.
+#[test]
+fn an_assault_takes_a_larger_party_with_siege_units() {
+    let (mut game, home, _) = raided_board();
+    let ram = usize::from(game.barbarian_camp_tribe(home) == BarbarianTribe::Melee);
+    for (difficulty, raid, assault) in [
+        ("chieftain", [1, 0, 0, 0], [2, 1, 1, 0]),
+        ("warlord", [2, 1, 0, 0], [3, 2, 1, ram]),
+        ("emperor", [2, 1, 0, 0], [3, 2, 1, ram]),
+        ("immortal", [3, 2, 0, 0], [4, 3, 2, ram]),
+    ] {
+        game.set_barbarian_difficulty(difficulty).unwrap();
+        for (assaulting, wanted) in [(false, raid), (true, assault)] {
+            game.barbarian_plans(home).assaulting = assaulting;
+            let counts = game.barbarian_party_wanted(home).map(|(_, count)| count);
+            assert_eq!(counts, wanted, "{difficulty}");
+        }
+    }
+}
+
+/// Neither Catapult nor Battering Ram is known on the first turns, so the
+/// assault leaves without them.
+#[test]
+fn an_assault_leaves_out_what_the_barbarians_cannot_build() {
+    let (mut game, home, target) = raided_board();
+    game.barb_plans.clear();
+    game.barbarian_plans(home).to_assault.push((target, 0));
+    game.barb_boldness.insert(home, CITY_ATTACK_BOLDNESS);
+    let tribe = game.barbarian_camp_tribe(home);
+    while !game.barb_raid_stages.contains_key(&home) {
+        a_turn(&mut game);
+    }
+    let mut wanted = 0;
+    for (role, count) in game.barbarian_party_wanted(home) {
+        if !game.barbarian_tribe_pool(tribe, role).is_empty() {
+            wanted += count;
+        }
+    }
+    assert_eq!(game.barbarian_party(home).len(), wanted);
+}
+
+/// "Barbarian City Attack" has no time limit and no way home.
+#[test]
+fn an_assault_ends_with_its_party_or_its_city() {
+    let (mut game, home, target) = arrived_board();
+    game.barbarian_plans(home).assaulting = true;
+    for _ in 0..RAID_TARGET_TURNS * 3 {
         a_turn(&mut game);
         assert_eq!(game.barbarian_raid_objective(home), Some(target));
     }
+    for raider in game.barbarian_party(home) {
+        game.remove_unit(raider);
+    }
     a_turn(&mut game);
-    assert_eq!(game.barbarian_raid_objective(home), None);
     assert!(!game.barb_alerted_until.contains_key(&home));
-    assert!(game.barbarian_party(home).contains(&raider));
+    assert!(game.barb_plans[&home].to_assault.is_empty());
+}
+
+/// An entry names a city and its owner. One that has changed hands is struck
+/// off, and the camp looks at its list again next turn.
+#[test]
+fn a_city_that_changed_hands_is_struck_off_the_list() {
+    let (mut game, home, target) = raided_board();
+    game.barbarian_plans(home).to_raid.push((target, 1));
+    a_turn(&mut game);
+    assert!(!game.barb_alerted_until.contains_key(&home));
+    assert_eq!(game.barb_plans[&home].to_raid, [(target, 0)]);
+    a_turn(&mut game);
+    assert!(game.barbarian_raid_gathers(home));
 }
 
 #[test]
@@ -142,7 +333,8 @@ fn a_beaten_camp_lies_low() {
     assert!(!game.barb_alerted_until.contains_key(&home));
 
     // Its Scout reports the same city again at once.
-    game.barb_camp_targets.insert(home, target);
+    game.hear_the_scout(home, target);
+    assert!(!game.barb_alerted_until.contains_key(&home));
     let quiet =
         (RAIDING_BOLDNESS - game.barb_boldness[&home] + BOLDNESS_PER_TURN - 1) / BOLDNESS_PER_TURN;
     for _ in 1..quiet {
@@ -181,6 +373,8 @@ fn a_save_keeps_the_raid_and_the_boldness() {
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(restored.barb_raid_stages, game.barb_raid_stages);
     assert_eq!(restored.barb_boldness, game.barb_boldness);
+    assert_eq!(restored.barb_plans, game.barb_plans);
+    assert!(!restored.barb_plans[&home].party.is_empty());
     assert_eq!(
         restored.barbarian_raid_objective(home),
         game.barbarian_raid_objective(home)
@@ -188,21 +382,12 @@ fn a_save_keeps_the_raid_and_the_boldness() {
 }
 
 #[test]
-fn news_during_a_raid_waits_until_the_raid_is_over() {
-    let (mut game, home, target) = raided_board();
-    let barbarian = game.barb_pid.unwrap();
-    let kind = game.barbarian_recon_unit(game.barbarian_camp_tribe(home));
-    let scout = game
-        .spawn_barbarian_camp_recon(&kind, barbarian, home)
-        .expect("a Scout beside its camp");
-    game.barb_scout_homes.insert(scout, home);
-    let elsewhere = (target.0 + 1, target.1);
-    game.barb_scout_targets.insert(scout, elsewhere);
-    game.open_barbarian_raid(home);
-    game.barbarian_scout_phase(barbarian);
-    assert_eq!(game.barb_camp_targets.get(&home), Some(&target));
-    assert_eq!(game.barb_scout_targets.get(&scout), Some(&elsewhere));
+fn news_during_a_raid_goes_on_the_list() {
+    let (mut game, home, target) = marching_board();
+    game.hear_the_scout(home, target);
+    assert_eq!(game.barb_plans[&home].to_raid, [(target, 0)]);
     game.end_barbarian_raid(home);
-    game.barbarian_scout_phase(barbarian);
-    assert_eq!(game.barb_camp_targets.get(&home), Some(&elsewhere));
+    game.barb_boldness.insert(home, RAIDING_BOLDNESS);
+    a_turn(&mut game);
+    assert!(game.barbarian_raid_gathers(home));
 }

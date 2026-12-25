@@ -170,6 +170,7 @@ TABLE_KEYS = {
     "WMDs": "WeaponType",
     "Maps": "MapSizeType",
     "Happinesses": "HappinessType",
+    "Happinesses_XP1": "HappinessType",
     "Routes": "RouteType",
     "RandomEvents": "RandomEventType",
     "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
@@ -226,7 +227,7 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
+    r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -1805,6 +1806,8 @@ def project_great_works(database: Database) -> dict[str, dict]:
 
 # Global parameters the engine implements, next to the value its code uses.
 # Each mirrors a specific site in src/ — change one side, change the other.
+# The ones a rules mod may change are data, in data/parameters.json, and are
+# read from there.
 ENGINE_PARAMETERS = {
     "CITY_FOOD_CONSUMPTION_PER_POPULATION": 2,  # game.rs process_city
     "CITY_GROWTH_THRESHOLD": 15,  # game.rs growth_threshold
@@ -1817,16 +1820,13 @@ ENGINE_PARAMETERS = {
     "CITY_POPULATION_COAST": 3,
     "CITY_POPULATION_NO_WATER": 2,
     "CITY_POP_PER_AMENITY": 2,  # game.rs city_amenities_required
-    "CITY_AMENITIES_FOR_FREE": 0,  # ceil(pop/2), no free Amenity in GS
     "CITY_MIN_RANGE": 3,  # game.rs can_found_city (wdist < 4)
-    "COMBAT_BASE_DAMAGE": 24,  # game.rs BLOW_LOW
     "COMBAT_CORPS_STRENGTH_MODIFIER": 10,  # game.rs unit_formation_bonus
     "COMBAT_ARMY_STRENGTH_MODIFIER": 17,
     "COMBAT_AMPHIBIOUS_ATTACK_PENALTY": -10,  # attacks while embarked
     "COMBAT_RIVER_DEFENSE": 5,  # melee and encampment river crossings
     "EXPERIENCE_MAX_BARB_LEVEL": 2,  # award_unit_combat_xp
     "EXPERIENCE_BARB_SOFT_CAP": 1,
-    "EXPERIENCE_MAXIMUM_ONE_COMBAT": 8,
     "CULTURE_COST_FIRST_PLOT": 10,  # border growth: 10 + (6 * grown)^1.3
     "CULTURE_COST_LATER_PLOT_MULTIPLIER": 6,
     "CULTURE_COST_LATER_PLOT_EXPONENT": 1.3,
@@ -1834,7 +1834,6 @@ ENGINE_PARAMETERS = {
     "DIPLOMACY_ALLIANCE_TIME_LIMIT": 30,  # game.rs STANDARD_DEAL_TURNS
     "DIPLOMACY_DENOUNCE_TIME_LIMIT": 30,  # game.rs process_diplomacy
     "DIPLOMACY_DENOUNCE_WAR_DELAY": 5,
-    "DIPLOMACY_PEACE_MIN_TURNS": 10,  # game.rs PEACE_TREATY_TURNS
     "DIPLOMACY_WAR_MIN_TURNS": 10,  # game.rs WAR_MIN_TURNS
     "TRADE_ROUTE_BASE_RANGE": 15,  # game.rs can_establish_trade_route
     "TRADE_ROUTE_TURN_DURATION_BASE": 20,  # game.rs trade_route_duration
@@ -1859,12 +1858,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
-    # A Trade Route is directional: the city the Trader travels *to* takes
-    # twice the pressure it sends back.
-    "RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_DESTINATION": 1.0,
-    "RELIGION_SPREAD_TRADE_ROUTE_PRESSURE_FOR_ORIGIN": 0.5,
     "RELIGION_SPREAD_COMBAT_VICTORY": 250,  # religious_combat_pressure
-    "RELIGION_SPREAD_UNIT_CAPTURE": 125,
     "RELIGION_SPREAD_RANGE_COMBAT_VICTORY": 6,
     "RELIGION_SPREAD_RANGE_UNIT_CAPTURE": 6,
     "RELIGION_PANTHEON_MIN_FAITH": 25,
@@ -1915,9 +1909,6 @@ ENGINE_PARAMETERS = {
     "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
-    # game.rs `damage`: the base 24 and one of twelve whole extras, 0 to 11,
-    # times 1.04 for every point of strength difference, clamped.
-    "COMBAT_MAX_EXTRA_DAMAGE": 12,
     "COMBAT_MINIMUM_DAMAGE": 1,
     "COMBAT_MAX_HIT_POINTS": 100,
     "COMBAT_POWER_SCALING": 0.04,
@@ -1961,14 +1952,16 @@ ENGINE_PARAMETERS = {
 def project_parameters(database: Database) -> dict[str, dict]:
     rows = {row["Name"]: row.get("Value") for row in database.rows("GlobalParameters")}
     return {
-        name: {"value": number(rows[name])}
-        for name in ENGINE_PARAMETERS
-        if name in rows
+        name: {"value": number(rows[name])} for name in ours_parameters() if name in rows
     }
 
 
 def ours_parameters() -> dict[str, dict]:
-    return {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
+    ours = {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
+    for name, value in load_ours("parameters").items():
+        if name != "happiness" and name not in RANDOM_EVENT_PARAMETERS.values():
+            ours[name.upper()] = {"value": value}
+    return ours
 
 
 # The engine's six stock map profiles (src/setup.rs) next to the shipped
@@ -1982,19 +1975,6 @@ ENGINE_MAP_SIZES = {
     "large": {"width": 96, "height": 60, "players": 10, "natural_wonders": 6, "continents": 5},
     "huge": {"width": 106, "height": 66, "players": 12, "natural_wonders": 7, "continents": 6},
 }
-
-# The engine's amenity bands (game.rs amenity_yield_mult_for /
-# amenity_growth_mult), spelled the way the Happinesses table spells them.
-ENGINE_HAPPINESS = {
-    "ecstatic": {"growth": 20, "yields": 20},
-    "happy": {"growth": 10, "yields": 10},
-    "content": {"growth": 0, "yields": 0},
-    "displeased": {"growth": -15, "yields": -10},
-    "unhappy": {"growth": -30, "yields": -20},
-    "unrest": {"growth": -100, "yields": -30},
-    "revolt": {"growth": -100, "yields": -40},
-}
-
 
 def project_maps(database: Database) -> dict[str, dict]:
     projected = {}
@@ -2034,10 +2014,22 @@ def project_routes(database: Database) -> dict[str, dict]:
     return projected
 
 
+def ours_happiness() -> dict[str, dict]:
+    bands = load_ours("parameters")["happiness"]
+    return {name: {"from": None, **band} for name, band in bands.items()}
+
+
 def project_happiness(database: Database) -> dict[str, dict]:
+    loyalty = {
+        row["HappinessType"]: number(row.get("IdentityPerTurnChange"))
+        for row in database.rows("Happinesses_XP1")
+    }
     projected = {}
     for row in database.rows("Happinesses"):
+        floor = row.get("MinimumAmenityScore")
         projected[slug(row["HappinessType"], "HAPPINESS_")] = {
+            "from": None if floor in (None, "") else number(floor),
+            "loyalty": loyalty.get(row["HappinessType"], 0),
             "growth": number(row.get("GrowthModifier")),
             "yields": number(row.get("NonFoodYieldModifier")),
         }
@@ -2069,10 +2061,23 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_BLIZZARD_CRIPPLING": ("blizzard", 1),
     "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
     "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
+    "RANDOM_EVENT_FOREST_FIRE": ("forest_fire", 0),
+    "RANDOM_EVENT_JUNGLE_FIRE": ("jungle_fire", 0),
+    "RANDOM_EVENT_METEOR_SHOWER": ("meteor_shower", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MINOR": ("nuclear_accident", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MAJOR": ("nuclear_accident", 1),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_CATASTROPHIC": ("nuclear_accident", 2),
+}
+# What these do is written in the engine, so only how often they come is
+# compared. The rows of the last two are in data/parameters.json.
+RANDOM_EVENTS_BY_RATE = frozenset({"forest_fire", "jungle_fire", "meteor_shower", "nuclear_accident"})
+RANDOM_EVENT_PARAMETERS = {
+    "meteor_shower": "meteor_showers_per_game",
+    "nuclear_accident": "reactor_accidents_per_game",
 }
 RANDOM_EVENT_KEYS = {f"{name}:{severity + 1}" for name, severity in RANDOM_EVENT_CLASSES.values()}
-# `--disasters` settings 1..4 (0 is none) against the realism rows.
-RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+# `--disasters` settings 0..4 against the realism rows.
+RANDOM_EVENT_SETTINGS = ("MINIMAL", "LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
 ERUPTION_YIELDS = {
     "YIELD_FOOD": "fertility_chance",
     "YIELD_PRODUCTION": "fertility_production_chance",
@@ -2107,13 +2112,15 @@ def project_random_events(database: Database) -> dict[str, dict]:
         key = random_event_key(row.get("RandomEventType", ""))
         setting = row.get("RealismSettingType", "").removeprefix("REALISM_SETTING_")
         if key and setting in RANDOM_EVENT_SETTINGS:
-            projected.setdefault(key, {})[f"per_game_{setting.lower()}"] = number(
+            # An event without a row for a setting never comes at it.
+            rates = {f"per_game_{name.lower()}": 0.0 for name in RANDOM_EVENT_SETTINGS}
+            projected.setdefault(key, rates)[f"per_game_{setting.lower()}"] = number(
                 row.get("OccurrencesPerGame")
             )
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None:
+        if key is None or key.partition(":")[0] in RANDOM_EVENTS_BY_RATE:
             continue
         fields = damaged.setdefault(
             key,
@@ -2170,6 +2177,12 @@ def ours_random_events() -> dict[str, dict]:
             "severities": volcano["severities"],
             "per_intensity_tiers": volcano["natural_wonders"][wonder],
         }
+    for name, parameter in RANDOM_EVENT_PARAMETERS.items():
+        severities = sum(entry[0] == name for entry in RANDOM_EVENT_CLASSES.values())
+        entries[name] = {
+            "severities": severities,
+            "per_intensity_tiers": [[rate] * severities for rate in load_ours("parameters")[parameter]],
+        }
     at = lambda values, severity: values[min(severity, len(values) - 1)] if values else 0.0
     for name, entry in entries.items():
         if name not in classes:
@@ -2178,8 +2191,10 @@ def ours_random_events() -> dict[str, dict]:
         for severity in range(entry.get("severities", 1)):
             if f"{name}:{severity + 1}" not in RANDOM_EVENT_KEYS:
                 continue  # Vesuvius has no gentle eruption
-            row: dict = {"improvements": set(entry.get("improvements", []))}
-            for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
+            row: dict = {}
+            if name not in RANDOM_EVENTS_BY_RATE:
+                row["improvements"] = set(entry.get("improvements", []))
+            for index, setting in enumerate(RANDOM_EVENT_SETTINGS):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
             damage = entry.get("damage", [])
@@ -3041,7 +3056,8 @@ def ours_difficulties() -> dict[str, dict]:
 # `const NAME: T = n;` in the engine whose NAME is a shipped `GlobalParameters`
 # row is audited against that row without anyone copying it here, so a
 # constant added under the shipped name (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`,
-# `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`) cannot drift from it in silence.
+# `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`) cannot drift from it in
+# silence.
 ENGINE_SOURCES = ("src/game.rs",)
 ENGINE_CONSTANT = re.compile(
     r"^\s*(?:pub(?:\([a-z]+\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:\s*[a-z0-9]+\s*=\s*"
@@ -3594,7 +3610,7 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
         ("Difficulties", ours_difficulties(), project_difficulties(database)),
         ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
         ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
-        ("Happinesses", dict(ENGINE_HAPPINESS), project_happiness(database)),
+        ("Happinesses", ours_happiness(), project_happiness(database)),
         ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
         ("WMDs", ours_wmds(), project_wmds(database)),
         ("RandomEvents", ours_random_events(), project_random_events(database)),

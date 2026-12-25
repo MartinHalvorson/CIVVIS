@@ -66,6 +66,17 @@ impl Emergency {
         emergency_is_a_war(&self.kind)
     }
 
+    /// Whether its members see now what the others see (`ShareVis`).
+    #[inline]
+    pub(super) fn shares_sight(&self, turn: u32) -> bool {
+        self.ends > turn && self.is_a_war()
+    }
+
+    #[inline]
+    pub(super) fn shares_sight_with(&self, pid: usize, turn: u32) -> bool {
+        self.shares_sight(turn) && self.members.contains(&pid)
+    }
+
     /// Whether the crisis gives its members Movement in the target's land and
     /// takes Combat Strength off the target. `EmergencyBuffs` has the
     /// `*_MEMBER_MOVEMENT_BUFF` and `*_MEMBER_COMBAT_STRENGTH_*` rows for the
@@ -119,9 +130,16 @@ pub(super) fn emergency_title(kind: &str) -> &'static str {
 
 impl Game {
     /// Whether the world can be asked to answer `target`: no Congress sits on
-    /// a battlefield or before the Medieval Era.
+    /// a battlefield or before the Medieval Era. Nor does it answer anybody in
+    /// a world played to its last civilization: the members of an Emergency
+    /// make peace with one another and open their borders, and there every
+    /// civilization stays at war with every other. Each nuclear strike on a
+    /// city used to call one.
     pub(super) fn emergencies_are_heard_against(&self, target: usize) -> bool {
-        !self.is_arena() && self.world_era >= 2 && self.players[target].is_major()
+        !self.is_arena()
+            && !self.plays_to_the_last_civ()
+            && self.world_era >= 2
+            && self.players[target].is_major()
     }
 
     /// `REQUIRES_EMERGENCY_TARGET_IS_WINNING`, a Military Emergency's test of

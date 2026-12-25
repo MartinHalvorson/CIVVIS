@@ -183,7 +183,19 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // while the pointer rests there or the heading has focus (operator
 // 2026-11-26: "we might need to have expand on hover explanations. keep the
 // explanations short and simple though").
+//
+// The headings before the figures have one too: START 25, NOW 74 and score-82
+// say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
+  player:"The level whose AI bonuses it gets, who made it, its name and its version's date. A player given none is at Lv 4 (Prince).",
+  elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
+  elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
+  win_start:"Its chance of winning when the game began, in %.",
+  win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
+  win:"Its chance of winning now, in %, from its player's strength and how it stands on the board.",
+  closest_victory:"The victory it is nearest to and about how many turns away: score-82 is a Score victory in about 82 turns.",
+  plan:"The victory its AI is playing for now.",
+  age:"Its age this era, as in Civ 6: Dark, Normal, Golden or Heroic.",
   cities:"How many cities this civ holds. ✕ means it lost its capital.",
   loyalty:"Average change in its cities' loyalty per turn. Below 0, cities slide toward breaking away.",
   population:"Citizens across all its cities.",
@@ -223,7 +235,7 @@ function showHudExplain(head) {
   box.style.left = `${Math.max(6, Math.min(at.left, innerWidth - width - 6))}px`;
   box.style.top = `${at.bottom + 4}px`;
 }
-const hudExplainHead = event => event.target?.closest?.("#playerhud .hud-head-stat[data-hud-col]");
+const hudExplainHead = event => event.target?.closest?.("#playerhud .hud-head-cell[data-hud-col]");
 document.addEventListener("pointerover", event => {
   const head = hudExplainHead(event);
   if (!head || head.contains(event.relatedTarget)) return;
@@ -281,10 +293,10 @@ function watchedResultCount() {
 // Everything a watched result can be told, in one row under the table (operator,
 // 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
 // pause, between game countdown dropdown"). `answers` is what this result has
-// before New game: One more turn and Charts after a win, nothing after a draw.
+// before New game: Last civ standing and Charts after a win, nothing after a draw.
 //
 // Gold is what happens next if nobody chooses ("we should have the "next
-// action" be gold"): New game, or One more turn while it is left Always on.
+// action" be gold"): New game, or Last civ standing while it is left Always on.
 // Pause is gold beside it whichever that is ("pause can always be gold as that
 // is always an option for us"). It is the simulation's own pause: a paused
 // result stays up, and its count starts again on Unpause.
@@ -296,13 +308,16 @@ function watchedResultMenu(st, answers = "") {
       title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
     ${finaleCountdownChoiceMarkup()}</span>`;
 }
-// One more turn, with its Always on inside the same box. The box is drawn
-// round the two, for a checkbox cannot stand inside a button.
+// Last civ standing, with its Always on inside the same box. The box is drawn
+// round the two, for a checkbox cannot stand inside a button. It was "One more
+// turn" until the operator asked for the name of what it does (2026-12-25:
+// "change the one more turn wording to last civ standing"); the ids and the
+// saved choice keep the old name, so nobody loses their tick.
 function oneMoreTurnMarkup(st) {
-  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="One more turn">
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Last civ standing">
     <button class="winner-again winner-playon" id="play-on-one-more-turn"
       onclick="playOnPastVictory('last_civ_standing', false)"
-      title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+      title="Keep this world playing until only one civilization remains.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
 }
 // The gold moves with Always on, on a card already drawn.
 function markNextAction() {
@@ -311,10 +326,10 @@ function markNextAction() {
   document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
 }
 
-// Always on, inside One more turn's box (operator, 2026-12-24: "lets add a
+// Always on, inside Last civ standing's box (operator, 2026-12-24: "lets add a
 // "Always on" checkbox to the right of one more turn", "default off but can be
 // turned on", then "move always on cleanly inside the one more turn box").
-// With it on, the count under a result ends in One more turn
+// With it on, the count under a result ends in Last civ standing
 // instead of a new game: the result is still shown for as long as Between
 // games says, so the box can be reached to turn it off again, and then the
 // same world plays on until one civilization remains. That last result, and a
@@ -324,6 +339,24 @@ function markNextAction() {
 // or the server's own stepper. The page keeps the choice in this browser,
 // tells a server process that has not heard it, and after that shows what the
 // server says, so two people watching one server see one setting.
+// While it is chosen, by the button or by Always on, NUK is on the standings
+// (operator, 2026-12-25: "if last civ standing is selected (manually or by
+// default) we should have nukes showing as a col in the player hud"). It is
+// among the first columns a narrow table gives up, so it joins the ones no
+// layout takes out (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS, app.js) until the choice
+// ends. A viewer who has unticked it finds it unticked again after that.
+function lastCivStandingChosen() {
+  return state?.decided?.mode === "last_civ_standing" || Boolean(SPEC && alwaysPlayOn);
+}
+// True when the column's place changed, which needs a repaint.
+function holdNukesColumn() {
+  const hold = lastCivStandingChosen();
+  if (hold === PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has("nukes")) return false;
+  if (hold) PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.add("nukes");
+  else PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.delete("nukes");
+  renderHudColumnList();
+  return true;
+}
 const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
 let alwaysPlayOn = false;
 try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
@@ -344,6 +377,7 @@ function chooseAlwaysPlayOn(on) {
     else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
   } catch (e) {}
   markNextAction();
+  if (holdNukesColumn()) drawPlayerHud();
   paintExhibitionCountdown();
   return tellAlwaysPlayOn();
 }
@@ -366,6 +400,7 @@ function syncAlwaysPlayOn(st) {
   const box = document.getElementById("always-one-more-turn");
   if (box) box.checked = alwaysPlayOn;
   markNextAction();
+  if (holdNukesColumn()) drawPlayerHud();
 }
 
 // The figures of the standings the table carries, in its order, each under

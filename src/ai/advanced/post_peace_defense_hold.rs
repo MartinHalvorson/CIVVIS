@@ -339,12 +339,7 @@ impl AdvancedAi {
             .filter(|t| t.is_finite() && *t > 0.0)
             .unwrap_or(remaining / production);
         match head {
-            Item::Building { building } => {
-                matches!(
-                    building.as_str(),
-                    "walls" | "medieval_walls" | "renaissance_walls"
-                ) || g.rules.buildings.get(building).is_some_and(|s| s.wonder)
-            }
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::Unit { unit } if unit == "settler" => {
                 n_cities < POST_PEACE_SETTLER_MIN_CITIES && turns <= POST_PEACE_KEEP_TURNS
             }
@@ -368,11 +363,7 @@ impl AdvancedAi {
         }
         match head {
             Item::Building { building } => {
-                matches!(
-                    building.as_str(),
-                    "walls" | "medieval_walls" | "renaissance_walls"
-                ) || g.rules.buildings.get(building).is_some_and(|s| s.wonder)
-                    || (cost > 0.0 && invested >= 0.5 * cost)
+                g.rules.is_wall(*building) || (cost > 0.0 && invested >= 0.5 * cost)
             }
             Item::District { .. } => cost > 0.0 && invested >= 0.5 * cost,
             Item::Unit { unit } if unit == "settler" => n_cities < POST_PEACE_SETTLER_MIN_CITIES,
