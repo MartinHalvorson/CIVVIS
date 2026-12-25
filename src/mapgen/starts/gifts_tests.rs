@@ -226,7 +226,7 @@ fn world_age_raises_the_rolled_worlds_and_no_other() {
         };
         let players = if script.is_battlefield() { 2 } else { 6 };
         let (mut raised, mut volcanoes, mut tiles) = (0, 0, Vec::new());
-        for seed in 0..3 {
+        for seed in 0..8 {
             let (wm, _) = generate_with_script_and_leader_starts(
                 &rules,
                 width,
@@ -251,6 +251,7 @@ fn world_age_raises_the_rolled_worlds_and_no_other() {
                 volcanoes += usize::from(tile.feature.is_some_and(|kind| kind == "volcano"));
                 tiles.push((tile.terrain, tile.hills, tile.feature));
             }
+            println!("{script:?} {topology:?} {world_age:?} {seed}: {raised} so far");
         }
         (raised, volcanoes, tiles)
     };
