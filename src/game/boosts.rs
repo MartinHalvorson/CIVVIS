@@ -1125,36 +1125,15 @@ impl Game {
                 n,
             ),
             ParsedBoostTrigger::ThemedBuildings => {
-                if p.great_work_pieces.len() < 3 {
+                let own = self.themes_its_own_halls(pid);
+                if p.great_work_pieces.len() < if own { 2 } else { 3 } {
                     return (0, n);
                 }
                 cache.ensure_cities(self, pid);
-                if !cache.has_museum {
+                if !cache.has_museum && !own {
                     return (0, n);
                 }
-                let housed = self.housed_great_work_pieces(pid);
-                if housed.is_empty() {
-                    (0, n)
-                } else {
-                    (
-                        self.cities.with_ids_for_owner(pid, |cids| {
-                            cids.iter()
-                                .map(|&cid| {
-                                    housed
-                                        .get(&cid)
-                                        .filter(|pieces| pieces.len() >= 3)
-                                        .map(|pieces| {
-                                            self.great_work_extras(pid, cid, pieces.as_slice())
-                                                .themed
-                                                as i64
-                                        })
-                                        .unwrap_or(0)
-                                })
-                                .sum::<i64>()
-                        }),
-                        n,
-                    )
-                }
+                (self.themed_buildings(pid), n)
             }
             ParsedBoostTrigger::DistrictAppeal(fam) => (
                 self.cities.with_ids_for_owner(pid, |cids| {
@@ -1689,7 +1668,8 @@ impl Game {
                 n,
             ),
             ParsedBoostTrigger::ThemedBuildings => {
-                if p.great_work_pieces.len() < 3 {
+                let own = self.themes_its_own_halls(pid);
+                if p.great_work_pieces.len() < if own { 2 } else { 3 } {
                     return (0, n);
                 }
                 let art_museum = crate::name!("art_museum");
@@ -1700,32 +1680,10 @@ impl Game {
                         b.contains(&art_museum) || b.contains(&arch_museum)
                     })
                 });
-                if !has_museum {
+                if !has_museum && !own {
                     return (0, n);
                 }
-                let housed = self.housed_great_work_pieces(pid);
-                if housed.is_empty() {
-                    (0, n)
-                } else {
-                    (
-                        self.cities.with_ids_for_owner(pid, |cids| {
-                            cids.iter()
-                                .map(|&cid| {
-                                    housed
-                                        .get(&cid)
-                                        .filter(|pieces| pieces.len() >= 3)
-                                        .map(|pieces| {
-                                            self.great_work_extras(pid, cid, pieces.as_slice())
-                                                .themed
-                                                as i64
-                                        })
-                                        .unwrap_or(0)
-                                })
-                                .sum::<i64>()
-                        }),
-                        n,
-                    )
-                }
+                (self.themed_buildings(pid), n)
             }
             ParsedBoostTrigger::DistrictAppeal(fam) => (
                 self.cities.with_ids_for_owner(pid, |cids| {

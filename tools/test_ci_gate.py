@@ -1294,6 +1294,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         required check that was skipped counts as passed on `main`.
         """
         opened = "github.event.action != 'opened' || github.event.pull_request.changed_files > 0"
+        # ...and `speed.yml` lets drafts off besides (`tools/test_speed_ab.py`).
+        speed = (f"({opened}) && (!github.event.pull_request.draft "
+                 "|| startsWith(github.event.pull_request.title, 'Experiment'))")
         workflows = WORKFLOW.parent
         for name, jobs in (("speed", ["paired-cost", "paired-cost-baseline"]),
                            ("quality", ["rust-quality"]),
@@ -1302,7 +1305,8 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             self.assertEqual(sorted(found), jobs)
             for job_name in jobs:
                 with self.subTest(job=job_name):
-                    self.assertEqual(re.findall(r"(?m)^    if: (.*)$", found[job_name]), [opened])
+                    self.assertEqual(re.findall(r"(?m)^    if: (.*)$", found[job_name]),
+                                     [speed if name == "speed" else opened])
         # The ownership block is the whole point of a claim, so that is read.
         policy = workflow_jobs(workflows / "collaboration-policy.yml")["collaboration-policy"]
         self.assertNotRegex(policy, r"(?m)^    if:")

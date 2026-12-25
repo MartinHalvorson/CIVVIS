@@ -181,6 +181,39 @@ fn a_session_never_repeats_both_resolutions_of_the_last() {
     assert!((rate - 2.0 / (pool - 1.0)).abs() < 0.06, "{rate}");
 }
 
+/// When an era has taken one of the last two out of the pool, the other comes
+/// back one time in `pool`, and always in second place.
+#[test]
+fn a_resolution_of_the_last_session_only_ever_sits_second() {
+    let mut game = world(2, 5_014);
+    game.world_era = 4;
+    let pool: Vec<String> = game
+        .regular_congress_candidates()
+        .into_iter()
+        .map(|candidate| candidate.id)
+        .collect();
+    game.active_congress_effects = vec![CongressEffect {
+        resolution: pool[0].clone(),
+        outcome: "A".to_string(),
+        target: "0".to_string(),
+        expires: game.turn + 20,
+    }];
+    let effects = game.active_congress_effects.clone();
+    let sessions = 6_000;
+    let mut back = 0;
+    for _ in 0..sessions {
+        game.congress = None;
+        game.active_congress_effects = effects.clone();
+        game.convene_congress();
+        let sat = game.congress.take().unwrap().resolutions;
+        assert_eq!(sat.len(), 2);
+        assert_ne!(sat[0].id, pool[0]);
+        back += u32::from(sat[1].id == pool[0]);
+    }
+    let rate = f64::from(back) / f64::from(sessions);
+    assert!((rate - 1.0 / pool.len() as f64).abs() < 0.012, "{rate}");
+}
+
 /// `GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`: the city taken is enough.
 #[test]
 fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
