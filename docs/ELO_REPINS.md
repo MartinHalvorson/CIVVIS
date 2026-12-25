@@ -3636,7 +3636,9 @@ woods and along roads. Its turns, its road, the posts that pay it and the tile i
 plundered on follow that way, and the road is laid tile by tile as the Trader goes. The
 first technology or civic of an era with a better road betters every road at home.
 
-The engine before this change measures **BEFORE**. The corrected engine measures
-**MEASURED**. The legacy
+The engine before this change measures **16,853 decisions /
+`0x16fa_24dc_f5a9_62cf`**. The corrected engine measures
+**16,465 decisions /
+`0x5d54_f59d_6883_511b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
