@@ -156,11 +156,13 @@ fn audit_land(g: &Game, before: &Before, reported: &mut Reported, found: &mut Fi
         }) {
             "a District no city lists"
         } else if city.is_some_and(|city| {
-            // Without a city it is what razing one left behind.
-            tile.wonder
-                .is_some_and(|wonder| city.wonders.get(&wonder) != Some(pos))
+            // One no city lists is what razing a city left behind.
+            tile.wonder.is_some_and(|wonder| {
+                let mut others = g.cities.values().filter(|other| other.id != city.id);
+                others.any(|other| other.wonders.get(&wonder) == Some(pos))
+            })
         }) {
-            "a World Wonder no city lists"
+            "a World Wonder on another city's tile"
         } else {
             continue;
         };

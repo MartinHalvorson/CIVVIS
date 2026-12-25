@@ -71,7 +71,8 @@ impl Game {
 
     /// `TRAIT_TRADE_GAIN_TILES_EN_ROUTE`: every unclaimed tile the route
     /// crosses goes to the nearest Cree city within three tiles of it, the
-    /// older city of two as near.
+    /// older city of two as near. A village or an Outpost there goes as it does
+    /// under any other border.
     pub(super) fn claim_nihithaw_land(&mut self, pid: usize, from: Pos, to: Pos) {
         if !self.has_nihithaw(pid) || self.host_runs(pid) {
             return;
@@ -95,6 +96,7 @@ impl Game {
             };
             self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
             self.cities.get_mut(&cid).unwrap().owned_tiles.push(pos);
+            self.take_sites_inside(cid, &[pos]);
         }
     }
 }
