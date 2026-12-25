@@ -1273,6 +1273,10 @@ fn as_many_envoys_as_a_hostile_suzerain_topple_it() {
         .find(|player| player.is_city_state())
         .unwrap()
         .id;
+    // Everyone has met, as whoever sends an Envoy has: a first meeting brings one.
+    for (seat, others) in [(0, [1, minor]), (1, [0, minor]), (minor, [0, 1])] {
+        game.players[seat].met.extend(others);
+    }
     let toppled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_SUZERAIN_DURING_WAR";
     let canceled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_LEVY";
     game.land_envoys(1, minor, 4);

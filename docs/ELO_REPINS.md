@@ -3576,3 +3576,14 @@ The engine before this change measures **16,568 decisions /
 `0x5861_5217_1bfd_44ca`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v118 (2026-12-25) — a new Suzerain gets the city-state's map
+
+A rules correction (`src/game/visibility.rs`). A city-state shows its Suzerain all
+it has explored, and an Earth Satellite finds the Natural Wonders and meets the
+peoples of the ground it uncovers. The anchor knows more of its world, sooner.
+
+The engine before this change measures **16,538 decisions /
+`0x5861_5217_1bfd_44ca`**. The corrected engine measures **MEASURED**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

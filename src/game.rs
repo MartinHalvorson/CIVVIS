@@ -20438,6 +20438,8 @@ mod diplomatic_relations_tests;
 mod favor_income_tests;
 
 #[cfg(test)]
+mod shown_ground_tests;
+#[cfg(test)]
 mod world_lap_tests;
 
 #[cfg(test)]
