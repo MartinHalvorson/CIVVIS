@@ -918,14 +918,14 @@ fn host_peace_backoff_matches_the_mods_floor() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    state.turn = 59;
+    state.frame = 1;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert!(orders.is_empty(), "the same turn is inside the mod's floor");
     assert_eq!(deferred, vec![2]);
 
-    state.turn = 60;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the second turn is legal again");
+    assert_eq!(orders.len(), 1, "the next turn is legal again");
     assert!(deferred.is_empty());
 }
 
