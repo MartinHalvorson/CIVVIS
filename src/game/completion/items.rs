@@ -227,16 +227,11 @@ impl Game {
         }
         let spec = self.rules.districts[district].clone();
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
-        let keeps_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
-            || self.feature_stays_under_districts(pos);
+        let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !keeps_feature {
-            tile.feature = None;
-        }
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
         if self.district_is_family(district, crate::name!("dam")) {
@@ -324,14 +319,9 @@ impl Game {
         let spec = self.rules.wonders[wonder].clone();
         let news = format!("completed {}", pretty(&wonder));
         self.note(pid, "Cities", news, Some(pos));
-        let keeps_feature = self.feature_stays_under_districts(pos);
-        let tile = self.map.tiles.get_mut(&pos).unwrap();
-        tile.wonder = Some(wonder);
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !keeps_feature {
-            tile.feature = None;
-        }
+        // Chichen Itza stands in its Rainforest, the Mahabodhi Temple in its Woods.
+        self.clear_for_building(pos, !spec.feature.is_empty());
+        self.map.tiles.get_mut(&pos).unwrap().wonder = Some(wonder);
         let city = self.cities.get_mut(&cid).unwrap();
         city.wonders.insert(wonder, pos);
         self.add_historic_moment(pid, self.wonder_historic_moment(&wonder));

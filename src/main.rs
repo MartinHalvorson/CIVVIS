@@ -840,6 +840,16 @@ fn main() {
         }
     }
     refuse_unhonoured_entrant_flag(cmd, &args);
+    if let Some((word, near)) = unknown_option(&args) {
+        let hint = near.map_or(String::new(), |near| format!(" Did you mean {near}?"));
+        eprintln!("civvis has no option {word}.{hint} `civvis --help` lists them.");
+        // Whoever runs the viewer sees what they got, and a service with an
+        // option since retired has to stay up. Everywhere else the answer
+        // would be to another question than the one asked.
+        if cmd != "play" {
+            std::process::exit(2);
+        }
+    }
     match cmd {
         "simulate" => simulate_command(args),
         "soak" => soak_command(args),
@@ -2158,6 +2168,42 @@ fn question(args: &[String]) -> Option<Question> {
     }
 }
 
+/// The options `usage` lists.
+fn listed_options() -> impl Iterator<Item = &'static str> {
+    usage()
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|word| word.starts_with("--"))
+}
+
+/// The first option on the command line that no command reads, and the listed
+/// one it was probably meant to be.
+///
+/// Such a word used to be dropped in silence: `soak --map-script continents`
+/// played its games on the stock map and reported them (2026-12-25).
+fn unknown_option(args: &[String]) -> Option<(&str, Option<&'static str>)> {
+    let options = || args.iter().filter(|word| word.starts_with("--"));
+    let word = options().find(|word| listed_options().all(|option| option != *word))?;
+    let near = listed_options()
+        .map(|option| (edits(word, option), option))
+        .filter(|(edits, option)| *edits <= 2 || word.starts_with(option))
+        .min();
+    Some((word, near.map(|(_, option)| option)))
+}
+
+/// How many letters have to be added, dropped or changed to make `a` into `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.bytes().enumerate() {
+            let changed = diagonal + usize::from(x != y);
+            diagonal = row[j + 1];
+            row[j + 1] = changed.min(diagonal + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
 /// The answer to `--version`: the release this program was downloaded from
 /// (`release.yml` builds it with `CIVVIS_RELEASE`), or that it has none.
 fn version_line(release: Option<&str>) -> String {
@@ -2192,7 +2238,7 @@ Every command and flag:
 
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
-    "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
+    "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
@@ -2210,8 +2256,21 @@ fn usage() -> &'static str {
               [--leader-pool civ6|historical|today] \
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \
-              [--native-competitions] [--spectate] [--supervised] [--resume checkpoint.json] [--strict] \
-              [--generations N] [--pop N] \
+              [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
+              [--future-era classic|modified] [--ruleset civ6] \
+              [--civs Rome,Egypt (the seats in order; --civ is the same)] \
+              [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
+              [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
+              [--tactics-turn-limit N] [--tactics-best-of N] [--tactics-unique-units on|off] \
+              [--tactics-fog on|off] [--tactics-flag on|off] [--tactics-heal on|off] \
+              [--jobs N (games at once, or a single game's workers)] \
+              [--start-seed N (the first seed of soak, chaos-monkey and odds-audit)] \
+              [--spectate (play; --watch is the same)] [--paused (play)] [--supervised] \
+              [--resume checkpoint.json] [--strict] \
+              [--mirror DIR --state FILE --dump-state FILE --live-pause (play: show a running Civ VI game)] \
+              [--generations N --pop N --threads N --dir DIR (evolve)] \
+              [--adjudicate-start N --every N --thresholds 0.90,0.95 (odds-audit)] [--samples N (rollouts)] \
+              [--fog-honest on|off (autosearch)] \
               [--spec spec.json --cores N --offers plans.json --robust 101,102 (autosearch)] \
               [--no-documents (site-bench: play the frames, skip the page's state documents)] \
               [--no-kept-yields (site-bench: derive every city yield afresh)] \
@@ -2226,13 +2285,15 @@ fn usage() -> &'static str {
 mod tests {
 
     use super::{
-        game_options, jobs_arg, map_topology, question, simultaneous_soak_job_split,
-        single_simulation_jobs_arg, start_era, tactics_rules, turn_structure, version_line,
-        Question, ANCHOR_BEHAVIOUR_FNV, ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
+        game_options, jobs_arg, listed_options, map_topology, question,
+        simultaneous_soak_job_split, single_simulation_jobs_arg, start_era, tactics_rules,
+        turn_structure, unknown_option, version_line, Question, ANCHOR_BEHAVIOUR_FNV,
+        ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
     };
     use civvis::ai::AdvancedAi;
     use civvis::game::{Action, Game};
     use civvis::setup::{GameSpeed, MapScript, MapSize, MapTopology, TurnStructure};
+    use std::collections::BTreeSet;
 
     #[test]
     fn a_question_about_the_program_never_starts_a_command() {
@@ -2259,6 +2320,43 @@ mod tests {
             "pedia version",
             "pedia help",
         ] {
+            assert_eq!(ask(line), None, "civvis {line}");
+        }
+    }
+
+    /// The help is what `unknown_option` refuses by, so an option read and not
+    /// listed could not be used, and one listed and not read would do nothing.
+    #[test]
+    fn the_help_lists_exactly_the_options_the_program_reads() {
+        let source = include_str!("main.rs");
+        let (program, _) = source.split_once("\nmod tests {").unwrap();
+        let read: BTreeSet<&str> = program
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(|line| line.split('"').skip(1).step_by(2))
+            .filter(|word| word.len() > 2 && word.starts_with("--"))
+            .filter(|word| !word.contains(' '))
+            // Refused by name, and asked before any command runs.
+            .filter(|word| !["--ais", "--help", "--version"].contains(word))
+            .collect();
+        assert_eq!(listed_options().collect::<BTreeSet<_>>(), read);
+    }
+
+    #[test]
+    fn an_option_no_command_reads_is_named_with_the_one_meant() {
+        let ask = |line: &str| {
+            let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+            unknown_option(&args).map(|(word, near)| (word.to_owned(), near))
+        };
+        for (line, word, near) in [
+            ("soak --map-script earth", "--map-script", Some("--map")),
+            ("soak --map=earth", "--map=earth", Some("--map")),
+            ("simulate --plyers 8", "--plyers", Some("--players")),
+            ("simulate --players 8 --quietly", "--quietly", None),
+        ] {
+            assert_eq!(ask(line), Some((word.to_owned(), near)), "civvis {line}");
+        }
+        for line in ["play", "soak --games 8 --chaos -1", "pedia archer"] {
             assert_eq!(ask(line), None, "civvis {line}");
         }
     }
