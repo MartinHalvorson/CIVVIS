@@ -628,6 +628,89 @@ class Said(unittest.TestCase):
             self.assertEqual(now()["turn"], 12, "an earlier save was loaded")
 
 
+class Reload(unittest.TestCase):
+    """One companion stays open across changes of game and player count."""
+
+    def setUp(self):
+        import civ6_brain
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        db = self.root / "orders.sqlite"
+        self.conn = self.enterContext(closing(civ6_brain.connect(db)))
+        self.start = self.enterContext(mock.patch.object(solo.hotseat.Brains, "start_all"))
+        self.table = solo.Table(self.root, "t", db, self.root / "engine", [], {}, mock.Mock())
+        self.addCleanup(self.table.stop)
+        self.log = self.root / "Automation.log"
+        self.relay = solo.SoloRelay(self.table, solo.Status(self.root), log_path=self.log)
+        self.addCleanup(self.relay.close)
+
+    def send(self, *records):
+        with self.log.open("a", encoding="utf-8") as log:
+            for record in records:
+                log.write("CIVVISJSON " + json.dumps(record) + "\n")
+        self.relay.pump()
+
+    def game(self, *seats):
+        return dict(kind="solo_game", run="t", seats=list(seats), lineup="split" if seats else "firaxis")
+
+    def loaded(self, seat):
+        return dict(kind="loaded", ctx="agent", run=f"t-p{seat}")
+
+    def board(self, seat, turn):
+        return dict(kind="state", ctx="agent", run=f"t-p{seat}", turn=turn)
+
+    def journal(self, seat, name="events"):
+        lines = (self.root / f"t-p{seat}" / f"{name}.jsonl").read_text().splitlines()
+        return [(event["kind"], event.get("turn")) for event in map(json.loads, lines)]
+
+    def test_a_new_agent_keeps_its_first_board_even_in_the_same_log_read(self):
+        self.send(self.game())
+        self.send(self.loaded(1), self.game(1), self.board(1, 12))
+        self.assertEqual(self.journal(1), [("loaded", None), ("state", 12)])
+        self.start.assert_called_once()
+        self.send(self.loaded(3))
+        self.send(self.game(3), self.board(3, 2))
+        self.assertEqual(self.journal(3), [("loaded", None), ("state", 2)])
+        self.assertEqual(self.journal(1), [])
+        self.assertEqual(self.journal(1, "events.session-3"), [("loaded", None), ("state", 12)])
+
+    def test_reloading_the_same_seat_drops_both_old_orders_and_boards(self):
+        import civ6_brain
+        self.send(self.loaded(1), self.game(1), self.board(1, 31))
+        civ6_brain.write_turn(self.conn, "t-p1", 12, [("research", None, "TECH_WRITING", None, None)])
+        self.send(self.loaded(1), self.game(1), self.board(1, 12))
+        self.assertEqual(self.journal(1), [("loaded", None), ("state", 12)])
+        self.assertEqual(self.journal(1, "events.session-2"), [("loaded", None), ("state", 31)])
+        self.assertFalse(self.conn.execute("SELECT * FROM ready").fetchall())
+        self.assertFalse(self.conn.execute("SELECT * FROM orders").fetchall())
+
+    def test_a_backlog_starts_only_the_latest_game_and_wakes_its_worker(self):
+        self.send(self.loaded(1), self.game(1), self.board(1, 7), self.game(),
+                  self.loaded(2), self.game(2), self.board(2, 5))
+        self.start.assert_called_once()
+        self.assertEqual(self.table.brains.seats, [2])
+        self.assertEqual(self.journal(1), [])
+        self.assertEqual(self.journal(2), [("loaded", None), ("state", 5)])
+        with mock.patch.object(self.table.brains, "wake") as wake:
+            self.send(self.board(2, 6))
+            wake.assert_called_once_with(2)
+
+    def test_a_batch_ending_between_the_agent_and_game_preserves_the_marker(self):
+        self.send(self.game(), self.game(), self.loaded(1))
+        self.send(self.game(1), self.board(1, 12))
+        self.assertEqual(self.journal(1), [("loaded", None), ("state", 12)])
+
+    def test_a_failed_reset_cannot_start_workers_with_the_previous_games_answers(self):
+        self.send(self.loaded(1), self.game(1), self.board(1, 12))
+        self.conn.executescript("""
+            INSERT INTO ready VALUES ('t-p1',12,0,0);
+            CREATE TRIGGER refuse BEFORE DELETE ON ready BEGIN SELECT RAISE(ABORT,'busy'); END;
+        """)
+        with self.assertRaisesRegex(sqlite3.Error, "busy"):
+            self.send(self.loaded(1), self.game(1), self.board(1, 12))
+        self.start.assert_called_once()
+        self.assertIsNone(self.table.brains)
+
+
 class Sessions(unittest.TestCase):
     """What a player's sessions leave on their disk."""
 
@@ -700,6 +783,38 @@ class Sessions(unittest.TestCase):
             self.assertEqual(solo.main(["--person", "--with-game", "--from-game", "--tag", "mine"]), 6)
             self.assertEqual(solo.main(["--person", "--with-game"]), 6)
         self.assertEqual(len(list(self.root.glob("*/hotseat.log"))), 2, "asked for by a person: it says why")
+
+    def test_a_reset_failure_ends_the_session_and_closes_its_log(self) -> None:
+        # Keep the real heartbeat, status file and log in the scratch run.
+        def replace(owner, name, **kwargs):
+            return self.enterContext(mock.patch.object(owner, name, **kwargs))
+
+        replace(solo.hotseat, "RUN_ROOT", new=self.root)
+        replace(solo.hotseat, "freeze_binary", return_value=self.root / "engine")
+        replace(solo.hotseat, "write_current")
+        replace(solo.hotseat, "read_current", return_value=None)
+        replace(solo.signal, "signal")
+        replace(solo, "engine")
+        replace(solo, "seat_settings", return_value=({}, [], {}))
+        replace(solo, "mod_in_place", return_value=(self.root, False))
+        replace(solo.solo, "publish")
+        replace(solo.gamelock, "acquire", return_value=True)
+        release = replace(solo.gamelock, "release")
+        replace(solo, "SoloRelay")
+        replace(solo.watch, "relay_for", side_effect=sqlite3.OperationalError("database is locked"))
+        log = solo.hotseat.Log(self.root / "test.log")
+        self.addCleanup(log.handle.close)
+        replace(solo.hotseat, "Log", return_value=log)
+        with mock.patch("builtins.print"):
+            self.assertEqual(solo.main(["--person", "--tag", "mine"]), 1)
+        self.assertTrue(log.handle.closed)
+        release.assert_called_once()
+        run = self.root / "mine"
+        ended = json.loads((run / solo.STATUS).read_text())
+        self.assertEqual(ended["phase"], "ended")
+        self.assertIn("database is locked", ended["reason"])
+        with closing(sqlite3.connect(run / "orders.sqlite")) as conn:
+            self.assertEqual(conn.execute("SELECT * FROM harness").fetchall(), [])
 
 
 class Record(unittest.TestCase):

@@ -106,6 +106,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-statue", "PCT:FROM-TO", "In this share of games the chairs may build the Statue of Liberty, from a turn drawn between these."),
             flag("--rival-contests-diplomacy", "", "The chairs contest the leader of the Diplomatic race."),
             flag("--no-host-join", "", "The measured seats do not join the World Congress as the live game's seat does."),
+            flag("--assigned-lanes-stay", "", "A measured seat assigned Religion or Science never leaves it for another victory, as in the live game."),
             flag("--no-measured-pacts", "", "The measured seats sign no friendship or alliance with each other, as at a filmed Hot Seat table."),
         ],
     ),

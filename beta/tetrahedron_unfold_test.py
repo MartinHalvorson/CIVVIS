@@ -20,7 +20,7 @@ def function(name: str) -> str:
 PAGE_CODE = "\n".join(function(name) for name in (
     "pointInsidePlanetCell", "pixelToHex", "mapProjectionsCanSwap", "mapProjectionsSwapped",
     "planetMainUsesChart", "syncMapProjectionSwapControl", "eventViewPlayer", "statePlayerAnchor",
-    "playerAnchor", "observedPlayerIds", "drawPlanetUnitFlag",
+    "playerAnchor", "observedPlayerIds", "drawPlanetUnitFlag", "flightOrders", "reachTiles",
 ))
 CLICK = re.search(r'^document\.getElementById\("swapmaps"\)\?\.addEventListener\("click",.*?\);$',
                   APP, re.M | re.S).group()
@@ -37,7 +37,7 @@ const normals = corners.map(v => v.map(x => -x));
 const raw = {solid:'tetrahedron', vertices:corners, faces:normals, inradius:1/3};
 const solid = solidDecode(raw);
 const width = 700, height = 560;
-let MAPW = width, MAPH = height, DPR = 1, mapLens = '', sel = null;
+let MAPW = width, MAPH = height, DPR = 1, mapLens = '', sel = null, interfaceMode = null;
 let state, PLANET, globeSwapCount = 0, mobiusSwapCount = 0, miniDraws = 0, didDrawNet = false;
 let MAP_PROJECTIONS_SWAPPED = false;
 const button = {attrs:{}, addEventListener(_, fn) {this.click = fn},
