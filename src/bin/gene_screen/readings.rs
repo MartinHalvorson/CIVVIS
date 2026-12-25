@@ -108,6 +108,7 @@ struct SeatReadings {
     city_milestones: [Option<u32>; 2],
     statue: StatueRoad,
     aid_requests: Vec<AidRequest>,
+    race_log: Vec<String>,
 }
 
 pub(super) struct Readings<'a> {
@@ -217,6 +218,9 @@ impl<'a> Readings<'a> {
             note_city_milestones(&mut readings.city_milestones, cities(game, seat), game.turn);
             note_statue_marks(&mut readings.statue, game, seat);
             note_aid_request(&mut readings.aid_requests, game, seat);
+            if self.seating.measured.contains(&seat) {
+                note_race(&mut readings.race_log, game, seat);
+            }
         }
         while let Some(&(mark, turn)) = self.edge_due.first() {
             if game.turn < turn {
@@ -276,6 +280,7 @@ impl<'a> Readings<'a> {
         row.trace = readings.trace;
         row.edge_marks = readings.edge_marks;
         row.project_turns = readings.project_turns;
+        row.race_log = readings.race_log;
         (row.rival_moods, row.rival_openings, row.rival_contacts) = self.moods.take(seat);
         if counts_wars {
             row.war_starts = readings.war_starts;
@@ -418,4 +423,145 @@ pub(super) fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<Stri
         ));
     }
     delta.cursor
+}
+
+/// Scratch: what the next launch waits for, one line a turn from the first
+/// Rocketry on.
+fn note_race(log: &mut Vec<String>, game: &Game, seat: usize) {
+    let player = &game.players[seat];
+    // One line for each technology learned: its turn, its cost here, and the
+    // first launch goal that needs it.
+    if player.alive {
+        let road = |goal: &str| {
+            let mut need = std::collections::BTreeSet::new();
+            let mut open = vec![goal.to_string()];
+            while let Some(tech) = open.pop() {
+                if need.insert(tech.clone()) {
+                    let spec = game.rules.techs.iter().find(|(n, _)| n.as_str() == tech);
+                    if let Some((_, spec)) = spec {
+                        open.extend(spec.requires.iter().map(|n| n.to_string()));
+                    }
+                }
+            }
+            need
+        };
+        let known: std::collections::BTreeSet<String> = log
+            .iter()
+            .filter_map(|line| line.strip_prefix("L ")?.split(' ').nth(1).map(str::to_string))
+            .collect();
+        let new: Vec<String> = player
+            .techs
+            .iter()
+            .map(|tech| tech.to_string())
+            .filter(|tech| !known.contains(tech))
+            .collect();
+        for tech in new {
+            let cost = game
+                .rules
+                .techs
+                .iter()
+                .find(|(n, _)| n.as_str() == tech)
+                .map_or(0.0, |(_, spec)| spec.cost);
+            log.push(format!("L {} {tech} {cost:.0}", game.turn));
+        }
+        if game.turn % 10 == 0 || log.len() < 3 {
+            log.retain(|line| !line.starts_with("R "));
+            for goal in ["rocketry", "satellites", "nanotechnology", "smart_materials", "offworld_mission"] {
+                let need: Vec<String> = road(goal).into_iter().collect();
+                log.push(format!("R {goal} {}", need.join(",")));
+            }
+        }
+    }
+    if !player.alive || !player.techs.contains(&civvis::name!("rocketry")) {
+        return;
+    }
+    let next = [
+        "launch_earth_satellite",
+        "launch_moon_landing",
+        "launch_mars_colony",
+        "exoplanet_expedition",
+        "terrestrial_laser_station",
+    ]
+    .into_iter()
+    .find(|project| !player.science_projects.contains(*project))
+    .unwrap_or("none");
+    let known = game
+        .rules
+        .projects
+        .iter()
+        .find(|(name, _)| name.as_str() == next)
+        .and_then(|(_, spec)| spec.tech)
+        .is_none_or(|tech| player.techs.contains(&tech));
+    let rank = {
+        let mut all: Vec<(f64, u32)> = game
+            .player_city_ids(seat)
+            .into_iter()
+            .map(|cid| (game.city_yields(cid).production, cid))
+            .collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all
+    };
+    let mut pads = Vec::new();
+    for (index, (production, cid)) in rank.iter().enumerate() {
+        let city = &game.cities[cid];
+        let pad = game.city_has_district_family(city, civvis::name!("spaceport"));
+        let building_pad = city.queue.first().is_some_and(|item| format!("{item:?}").contains("spaceport"));
+        if !pad && !building_pad {
+            continue;
+        }
+        let item = city.queue.first();
+        let shown = item.map(|item| format!("{item:?}")).unwrap_or_default();
+        let cost = item.map_or(0.0, |item| game.item_cost_for_city(seat, *cid, item));
+        pads.push(format!(
+            "{{{}rank {} prod {:.0} stock {:.0} cost {:.0} doing {}}}",
+            if pad { "" } else { "BUILDING-PAD " },
+            index + 1,
+            production,
+            city.production,
+            cost,
+            shown
+        ));
+    }
+    let mut spent: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+    for (production, cid) in &rank {
+        let city = &game.cities[cid];
+        let campus = game.city_has_district_family(city, civvis::name!("campus"));
+        let kind = city.queue.first().map_or("nothing".to_string(), |item| {
+            let shown = format!("{item:?}");
+            let name = shown.split('"').nth(1).unwrap_or("").to_string();
+            let kind = shown.split(' ').next().unwrap_or("").to_string();
+            if kind == "Project" || matches!(name.as_str(), "spaceport" | "library" | "university" | "research_lab") {
+                name
+            } else {
+                kind
+            }
+        });
+        let entry = spent.entry(kind).or_default();
+        entry.0 += production;
+        if campus {
+            entry.1 += production;
+        }
+    }
+    log.push(format!(
+        "S t{} next={next} known={known} {}",
+        game.turn,
+        spent
+            .iter()
+            .map(|(kind, (all, campus))| format!("{kind}:{all:.0}:{campus:.0}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    ));
+    log.push(format!(
+        "t{} next={next} known={known} techs={} speed={:.0} dist={:.0} best={:.0} total={:.0} sci={:.0} treasury={:.0} research={:?} pads={}",
+        game.turn,
+        player.techs.len(),
+        game.exoplanet_speed(seat),
+        game.science_victory_points(seat),
+        rank.first().map_or(0.0, |x| x.0),
+        rank.iter().map(|x| x.0).sum::<f64>(),
+        rank.iter().map(|x| game.city_yields(x.1).science).sum::<f64>(),
+        player.gold,
+        player.research,
+        pads.join(" ")
+    ));
 }

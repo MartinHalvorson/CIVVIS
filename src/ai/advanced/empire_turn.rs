@@ -1308,6 +1308,7 @@ impl AdvancedAi {
         // same slot. Exact no-op while the gene is off. See
         // `advanced/every_pad_holds_its_queue.rs`.
         self.claim_every_pad_holds_its_queue(g, pid, plan);
+        self.scratch_grants(g, pid, plan);
         // `satellite-holds-the-pad`: the standing pad keeps the Earth
         // Satellite until it lands, bridging the pad hold and
         // `launch-commits-the-endgame`.

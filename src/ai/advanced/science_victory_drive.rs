@@ -1240,7 +1240,7 @@ impl AdvancedAi {
     }
 
     /// A unique building's base, else the building itself.
-    fn base_building<'a>(g: &'a Game, building: &'a Name) -> &'a str {
+    pub(super) fn base_building<'a>(g: &'a Game, building: &'a Name) -> &'a str {
         g.rules
             .buildings
             .get(building)

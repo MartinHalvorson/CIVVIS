@@ -1850,6 +1850,8 @@ struct Row {
     /// included. Empty — and so absent — without the flag, or with none landed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     project_turns: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    race_log: Vec<String>,
     /// ⭐ `--rival-war-pace`: the turns a rival chair declared war on this
     /// seat through the knob ([`rival_war_pace`]). Empty — and absent —
     /// without the flag.
@@ -3645,6 +3647,7 @@ fn row_for_seat(
         host_only_off: Vec::new(),
         trace: Vec::new(),
         project_turns: BTreeMap::new(),
+        race_log: Vec::new(),
         rival_war_turns: Vec::new(),
         rival_friend_census: Vec::new(),
         rival_moods: Vec::new(),
@@ -8908,6 +8911,7 @@ mod tests {
             host_only_off: Vec::new(),
             trace: Vec::new(),
             project_turns: BTreeMap::new(),
+            race_log: Vec::new(),
             rival_war_turns: Vec::new(),
             rival_friend_census: Vec::new(),
             rival_moods: Vec::new(),

@@ -629,6 +629,20 @@ impl AdvancedAi {
         // immediate host payoff must remain outside the normal "build the
         // Library first" cap: a competition that ends before the building is
         // complete cannot be resumed later.
+        if project == "campus_research_grants"
+            && !threatened
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && g.players[pid].techs.contains(&crate::name!("rocketry"))
+            && !g.players[pid].techs.contains(&crate::name!("offworld_mission"))
+        {
+            static BONUS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+            value += *BONUS.get_or_init(|| {
+                std::env::var("GRANT_BONUS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0.0)
+            });
+        }
         value
             + host_competition_gpp_scores
                 .into_iter()

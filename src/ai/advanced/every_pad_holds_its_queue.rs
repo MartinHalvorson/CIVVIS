@@ -152,6 +152,80 @@ impl AdvancedAi {
             .collect()
     }
 
+    /// Scratch: while a launch technology is missing, finished research cities
+    /// run Campus Research Grants. GRANT_MODE 1 leaves soldiers alone, 2 does
+    /// not, 0 is off.
+    pub(super) fn scratch_grants(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        static MODE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        let mode = *MODE.get_or_init(|| {
+            std::env::var("GRANT_MODE")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0)
+        });
+        let techs = &g.players[pid].techs;
+        // The rival chairs run this code too: only the measured seat changes.
+        if mode == 0
+            || !g.is_handicap_exempt(pid)
+            || self.base.minor
+            || self.base.barb
+            || !self.every_pad_hold_races(g, pid)
+            || !techs.contains(&crate::name!("rocketry"))
+            || techs.contains(&crate::name!("offworld_mission"))
+        {
+            return;
+        }
+        let grants = Item::Project {
+            project: crate::name!("campus_research_grants"),
+        };
+        let ours = g.player_city_ids(pid);
+        for cid in ours {
+            let city = &g.cities[&cid];
+            let attacked = city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= PAD_HOLD_ATTACK_MEMORY;
+            if plan.threatened_city == Some(cid) || attacked || !g.can_produce(pid, cid, &grants) {
+                continue;
+            }
+            let keep = match city.queue.first() {
+                None => false,
+                Some(Item::Project { project }) => {
+                    let name = project.as_str();
+                    name.starts_with("launch_")
+                        || name == "exoplanet_expedition"
+                        || name.contains("laser")
+                        || name.starts_with("repair")
+                        || name == "campus_research_grants"
+                        || name == "industrial_zone_logistics"
+                }
+                Some(Item::District { district, .. }) => {
+                    let family = g.district_family(*district);
+                    family == "spaceport" || family == "campus"
+                }
+                Some(Item::Building { building }) => {
+                    let base = Self::base_building(g, building);
+                    matches!(base, "library" | "university" | "research_lab" | "royal_society")
+                        || base.contains("power_plant")
+                }
+                Some(Item::Wonder { .. }) => false,
+                Some(Item::Unit { .. }) => mode < 2,
+                Some(_) => true,
+            };
+            let ends_now = city.queue.first().is_some_and(|head| {
+                g.item_remaining_cost_for_city(pid, cid, head) <= g.city_yields(cid).production
+            });
+            if keep || ends_now {
+                continue;
+            }
+            let _ = g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: grants.clone(),
+                },
+            );
+        }
+    }
+
     /// See the module: put every retained pad back at the head of its city's
     /// queue. Exact no-op while the gene is off.
     pub(super) fn claim_every_pad_holds_its_queue(
