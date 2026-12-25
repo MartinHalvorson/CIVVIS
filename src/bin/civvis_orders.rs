@@ -1741,6 +1741,15 @@ const LUXURY_BUY_CEILING_MIN: i32 = 50;
 const LUXURY_BUY_CEILING_MAX: i32 = 300;
 const LUXURY_BUY_CADENCE: u32 = 6;
 const LUXURY_BUY_PHASE: u32 = 4;
+// With no city short the round buys on, until every city has the three
+// Amenities to spare that pay 10% more yields and growth. 34 Deity games
+// against RHAI, 2026-12-16..24: from turn 80 a kind we lacked was for sale on
+// every turn and a purchase took a median of 12 Gold and one Gold a turn, yet
+// the round fell silent on the half of all turns when no city was short, and
+// 3% of our cities were Happy.
+const LUXURY_HAPPY: f64 = 3.0;
+/// The most a copy bought for that may cost: three in four closed at 60 or less.
+const LUXURY_HAPPY_ASK: i32 = 75;
 
 /// How many amenities the empire is short by the host's own ledger: the sum
 /// over cities of `needed − have` where positive. A city whose ledger the
@@ -2194,7 +2203,13 @@ fn append_luxury_buy_order(
     orders: &mut Vec<Order>,
 ) -> Option<&'static str> {
     let deficit = amenity_deficit(state);
-    if deficit < LUXURY_BUY_MIN_DEFICIT {
+    let content = deficit < LUXURY_BUY_MIN_DEFICIT;
+    let copies = if content {
+        luxury_copies_to_happy(state)
+    } else {
+        luxury_copies_wanted(state)
+    };
+    if content && copies == 0 {
         return Some("luxury_buy_hold:content");
     }
     if state.turn % LUXURY_BUY_CADENCE != LUXURY_BUY_PHASE {
@@ -2220,8 +2235,12 @@ fn append_luxury_buy_order(
     } else {
         income_carried
     };
-    let worth = LUXURY_BUY_CEILING_BASE
-        + LUXURY_BUY_CEILING_PER_CITY * state.cities.len().min(i32::MAX as usize) as i32;
+    let worth = if content {
+        LUXURY_HAPPY_ASK
+    } else {
+        LUXURY_BUY_CEILING_BASE
+            + LUXURY_BUY_CEILING_PER_CITY * state.cities.len().min(i32::MAX as usize) as i32
+    };
     let ceiling = worth.min(LUXURY_BUY_CEILING_MAX).min(carried);
     if ceiling < LUXURY_BUY_CEILING_MIN {
         return Some("luxury_buy_hold:income");
@@ -2301,7 +2320,7 @@ fn append_luxury_buy_order(
                     .is_some_and(|verb| verb.starts_with("LUXURY_ANY"))
         })
         .count();
-    let asks = (LUXURY_BUY_ASKS_PER_COPY * luxury_copies_wanted(state))
+    let asks = (LUXURY_BUY_ASKS_PER_COPY * copies)
         .saturating_sub(asked)
         .min(sellers.len())
         .min((carried / LUXURY_BUY_SPLIT).max(1) as usize)
@@ -2330,6 +2349,24 @@ fn luxury_copies_wanted(state: &civvis::mirror::StateSnapshot) -> usize {
         .map(|(amenities, needed)| needed - amenities)
         .fold(0.0, f64::max);
     (amenity_deficit(state) / LUXURY_CITIES_PER_COPY)
+        .max(worst)
+        .ceil() as usize
+}
+
+/// Luxury types that would give every city [`LUXURY_HAPPY`] Amenities to
+/// spare. None at a Hot Seat table: `luxury_second_round` buys them there.
+fn luxury_copies_to_happy(state: &civvis::mirror::StateSnapshot) -> usize {
+    if state.deals.is_some() {
+        return 0;
+    }
+    let missing: Vec<f64> = state
+        .cities
+        .iter()
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| (LUXURY_HAPPY + needed - amenities).max(0.0))
+        .collect();
+    let worst = missing.iter().copied().fold(0.0, f64::max);
+    (missing.iter().sum::<f64>() / LUXURY_CITIES_PER_COPY)
         .max(worst)
         .ceil() as usize
 }
