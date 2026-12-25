@@ -294,12 +294,12 @@ const CAMP_BOUNTY_PARTY: usize = 2;
 /// the Recon penalty (+14) that keeps scouts out of fights.
 pub(crate) const BARBARIAN_BARGAIN_DISCOUNT: f64 = 8.0;
 
-/// A raider may operate this far from the camp that raised it. The camp's
-/// scout supplies the target; this leash keeps a successful raid from turning
-/// into an all-map chase that abandons the outpost.
+/// A Barbarian soldier may operate this far from the camp that raised it, and
+/// one of a party this far from the party's target too. The leash keeps a raid
+/// from turning into an all-map chase that abandons the outpost.
 pub(crate) const BARBARIAN_RAID_RADIUS: i32 = 10;
-/// A unit that has been pushed farther than this returns to its camp before it
-/// chooses another target. The small hysteresis prevents it from oscillating
+/// A unit with no part in an operation returns to its camp from farther than
+/// this before it chooses another target. The small hysteresis prevents it from oscillating
 /// on the boundary of the raid ring.
 const BARBARIAN_RETURN_RADIUS: i32 = BARBARIAN_RAID_RADIUS + 2;
 /// Trade is held while a real raider or camp is this close to one of our
