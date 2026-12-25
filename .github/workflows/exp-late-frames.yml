@@ -26,7 +26,8 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          WITHOUT: 'its panel=>document.getElementById("fronts").style.display="none"'
+          PAGES: '?mode=fronts'
+          WITHOUT: 'its panel=>document.getElementById("fronts").style.display="none"||the map canvas shown=>document.getElementById("map").style.visibility="hidden"||the map drawn=>window.drawScene=()=>{}; drawScene=()=>{}'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """What two published pages do while their game plays: how far apart their frames are, what the page's thread runs, and what every other thread does. Files from this machine's own server, one browser at a time."""
@@ -108,7 +109,7 @@ jobs:
                       a = metrics(dev); got = dev.evaluate(FRAMES.replace("MS", "5000")); b = metrics(dev); print("  frames in 5 s:", json.dumps(got), "| a second:", ", ".join(f"{m} {(b[m] - a[m]) / 5 * (1 if m.endswith('Count') else 1000):.0f}" for m in METRICS), flush=True)
                   cpu(dev, 5); traced(dev, 3)
                   for what, js in [x.split("=>", 1) for x in os.environ.get("WITHOUT", "").split("||") if x]:
-                      print(f"  without {what}:", dev.evaluate(f"(() => {{ {js} }})(), true") and json.dumps(dev.evaluate("new Promise(r => setTimeout(r, 400)).then(() => " + FRAMES.replace("MS", "4000") + ")")), flush=True)
+                      print(f"  without {what}:", dev.evaluate(f"(() => {{ try {{ {js} }} catch (e) {{ return String(e); }} return 'done'; }})()"), json.dumps(dev.evaluate("new Promise(r => setTimeout(r, 400)).then(() => " + FRAMES.replace("MS", "4000") + ")")), flush=True)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
