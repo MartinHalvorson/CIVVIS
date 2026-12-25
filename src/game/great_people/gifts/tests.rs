@@ -670,7 +670,12 @@ fn ibn_khaldun_helps_one_city_and_every_happy_one() {
             .keepsakes
             .happiness_yield_pct = 0;
         let without = plain.city_yields(city);
-        let band = 100.0 * Game::amenity_yield_mult_for(surplus);
+        let band = 100.0
+            * game
+                .rules
+                .parameters
+                .happiness_at(surplus)
+                .yield_multiplier();
         for (paid, base) in [
             (with.production, without.production),
             (with.gold, without.gold),

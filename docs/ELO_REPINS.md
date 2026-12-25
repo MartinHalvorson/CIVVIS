@@ -3811,3 +3811,17 @@ The engine before this change measures **16,657 decisions /
 `0xdc27_a079_da6a_6e2c`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v134 (2026-12-25) — who presses on a city, and how hard
+
+Citizens of a civilization a city's owner has not met no longer press on its Loyalty,
+those of a culturally dominant one press a quarter harder, and the balance of the two
+sides loses the half that was added to the lesser. The numbers are in `FIDELITY.md`,
+"Who presses on a city, and how hard". The two reference players find other sites safe
+to settle, and play on from there.
+
+The engine before this change measures **16,707 decisions /
+`0xdc27_a079_da6a_6e2c`**. The corrected engine measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

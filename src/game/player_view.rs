@@ -3186,6 +3186,12 @@ impl Game {
                     p.grievances.get(&pid).copied().unwrap_or(0.0)
                 };
                 h.u64(griev.to_bits());
+                if p.is_major() {
+                    h.u64(
+                        self.who_presses(pid, p.id)
+                            .map_or(u64::MAX, |(_, weight)| weight.to_bits()),
+                    );
+                }
                 if !p.governor_roster.is_empty() {
                     let amani_city = self.established_governor_city(p.id, amani);
                     h.u64(amani_city.map_or(u64::MAX, u64::from));
@@ -3344,7 +3350,10 @@ impl Game {
             for &refuser in &city.refused_by {
                 ch.u64(refuser as u64);
             }
-            ch.u64(Self::happiness_loyalty_delta(self.city_amenity_surplus(city)).to_bits());
+            ch.u64(
+                self.happiness_loyalty_delta(self.city_amenity_surplus(city))
+                    .to_bits(),
+            );
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);

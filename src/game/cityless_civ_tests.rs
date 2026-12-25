@@ -159,7 +159,7 @@ fn a_turn_boundary_leaves_a_cityless_civ_alone_in_an_ordinary_game() {
     assert!(game.units.contains_key(&settler));
 }
 
-/// "One more turn" pressed on a world where somebody is already down to a
+/// "Last civ standing" pressed on a world where somebody is already down to a
 /// Settler: it is out at once, and if that leaves one side the world is over.
 #[test]
 fn one_more_turn_counts_out_whoever_has_no_city() {

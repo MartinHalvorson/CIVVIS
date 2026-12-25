@@ -151,6 +151,9 @@ fn each_great_work_of_eleanors_takes_a_loyalty_within_nine_tiles() {
 fn a_city_that_falls_to_eleanors_pressure_is_never_a_free_city() {
     let fall = |leader: Option<&str>| {
         let (mut g, [paris, egypt, _]) = board("France", leader);
+        // Only a civilization that has met a city's owner presses on it.
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
         g.cities.get_mut(&paris).unwrap().pop = 20;
         let city = g.cities.get_mut(&egypt).unwrap();
         city.pop = 1;

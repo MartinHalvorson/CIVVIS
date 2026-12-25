@@ -149,6 +149,41 @@ class WhoseRuleItIs(unittest.TestCase):
         database.close()
 
 
+class HappinessLevels(unittest.TestCase):
+    def levels(self, unhappy):
+        database = overlay.fidelity.Database()
+        rows = {"ECSTATIC": (5, 16), "REVOLT": (None, -40), "UNHAPPY": unhappy}
+        database.tables["Happinesses"] = {
+            (name,): {
+                "HappinessType": f"HAPPINESS_{name}", "MinimumAmenityScore": floor,
+                "GrowthModifier": rate, "NonFoodYieldModifier": rate,
+            }
+            for name, (floor, rate) in rows.items()
+        }
+        overlay.drop_level_above_ecstatic(database)
+        return sorted(name for name, in database.tables["Happinesses"])
+
+    def test_a_level_over_ecstatic_with_its_rates_goes(self):
+        self.assertEqual(self.levels((8, 16)), ["ECSTATIC", "REVOLT"])
+        self.assertEqual(self.levels((-4, -20)), ["ECSTATIC", "REVOLT", "UNHAPPY"])
+
+    def test_one_with_rates_of_its_own_does_not_go_quietly(self):
+        with self.assertRaisesRegex(SystemExit, "HAPPINESS_UNHAPPY has rates of its own"):
+            self.levels((8, 25))
+
+    def test_the_constants_and_the_levels_have_a_file(self):
+        ours = overlay.Ours()
+        self.assertTrue(ours.write("GlobalParameters", "COMBAT_BASE_DAMAGE", "value", 30))
+        self.assertFalse(ours.write("GlobalParameters", "CITY_GROWTH_THRESHOLD", "value", 9))
+        self.assertTrue(ours.write("Happinesses", "happy", "yields", 8))
+        self.assertTrue(ours.remove("Happinesses", "unhappy"))
+        self.assertFalse(ours.remove("Maps", "duel"))
+        self.assertEqual(
+            overlay.overlay_of(ours.shipped["parameters"], ours.files["parameters"]),
+            {"combat_base_damage": 30, "happiness": {"happy": {"yields": 8}, "unhappy": None}},
+        )
+
+
 class WrittenOurWay(unittest.TestCase):
     def overlay_after(self, *changes):
         ours = overlay.Ours()
@@ -200,8 +235,9 @@ class WrittenOurWay(unittest.TestCase):
         self.assertFalse(ours.write("Adjacency", "campus", "matterhorn_science", 1))
         self.assertFalse(ours.write("Boosts", "nationalism", "trigger", "?land_unit_level"))
         self.assertFalse(ours.models("Units", "phoenicia_bireme"))
-        self.assertIsNotNone(overlay.reason("Happinesses", "happy", "growth"))
+        self.assertIsNotNone(overlay.reason("Technologies", "seasteads", "cost"))
         self.assertIsNone(overlay.reason("Units", "warrior", "strength"))
+        self.assertIsNone(overlay.reason("Happinesses", "happy", "growth"))
 
     def test_an_overlay_is_what_the_engine_merges(self):
         shipped = {"a": {"x": 1, "y": {"p": 1, "q": 2}}, "b": 3, "same": [1]}

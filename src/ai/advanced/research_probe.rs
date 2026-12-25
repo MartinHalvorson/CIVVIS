@@ -308,6 +308,9 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
     }
     game.cities.get_mut(&theirs).unwrap().pop = 12;
     game.cities.get_mut(&ours).unwrap().pop = 6;
+    // Only a civilization that has met us presses on our cities.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
 
     let mut beside_rival: Vec<Pos> = game
         .map
@@ -544,6 +547,9 @@ fn a_live_settler_holds_when_every_new_target_is_loyalty_doomed() {
     }
     game.cities.get_mut(&theirs).unwrap().pop = 12;
     game.cities.get_mut(&ours).unwrap().pop = 6;
+    // Only a civilization that has met us presses on our cities.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
     let mut beside_rival: Vec<Pos> = game
         .map
         .tiles
