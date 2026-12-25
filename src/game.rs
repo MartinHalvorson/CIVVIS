@@ -30,8 +30,8 @@ use crate::rules::{
 use crate::specmap::SpecMap;
 
 use crate::setup::{
-    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, TacticsRules,
-    TurnStructure,
+    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
+    TacticsRules, TurnStructure,
 };
 use crate::world::{
     DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
@@ -467,6 +467,15 @@ pub(crate) fn install_test_district(game: &mut Game, city: u32, district: &str) 
         .districts
         .insert(Name::new(district), position);
     position
+}
+
+/// Take every unit out of the City Center, where one keeps the city from buying another
+/// of its kind.
+#[cfg(test)]
+pub(crate) fn empty_the_center(game: &mut Game, city: u32) {
+    for unit in game.units_at(game.cities[&city].pos) {
+        game.remove_unit(unit);
+    }
 }
 
 #[cfg(test)]
@@ -2817,11 +2826,10 @@ pub struct QueryCache {
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
     // same sweep, none of the asks sharing an answer. The price reads live
-    // unit occupancy (`land_combat_purchase_slot_open`) and the production
-    // queue head, both of which a caller can change without going through
-    // `Game::apply` — `relocate` and a direct queue edit are `pub(crate)`,
-    // and `land_combat_purchase_requires_an_unreserved_city_center_combat_layer`
-    // exercises exactly that from a test. So this is scoped like `appeal` and
+    // unit occupancy (`purchase_slot_open`), which a caller can change without
+    // going through `Game::apply` — `relocate` is `pub(crate)`, and
+    // `a_soldier_is_bought_into_a_city_with_room_for_one` exercises exactly
+    // that from a test. So this is scoped like `appeal` and
     // `movement`, not like `producible`: cached only for the life of one
     // `QueryMemo` guard, which is also the only span the codebase already
     // guarantees nothing mutates the world out from under a `&self` query.
@@ -10784,6 +10792,9 @@ pub struct GameOptions {
     /// and the extremes end in tundra, snow and sea ice; without them the
     /// world is warm from edge to edge.
     pub map_poles: MapPoles,
+    /// The lobby's Start Position: Balanced, Standard or Legendary. Read once,
+    /// while the world is made.
+    pub start_position: StartPosition,
     pub difficulty: String,
     /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
     /// cadence — independent of `difficulty`. See
@@ -11029,6 +11040,7 @@ impl GameOptions {
             map_script: MapScript::Pangaea,
             map_topology: MapTopology::default(),
             map_poles: MapPoles::default(),
+            start_position: StartPosition::default(),
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
             speed: default_speed(),
@@ -12386,6 +12398,8 @@ pub struct Game {
     /// baked into the terrain — this is kept so that a loaded game can still
     /// say what it was set up with, and offer the same world again.
     pub map_poles: MapPoles,
+    /// How this world's starts were chosen, kept for the same reason.
+    pub start_position: StartPosition,
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub turn: u32,
@@ -12807,6 +12821,10 @@ struct GameSer {
     /// all rolled with them.
     #[serde(default)]
     map_poles: MapPoles,
+    /// Written only where it is not Standard, which is what every save
+    /// without it was rolled on.
+    #[serde(default, skip_serializing_if = "StartPosition::is_standard")]
+    start_position: StartPosition,
     #[serde(default)]
     game_speed: GameSpeed,
     #[serde(default)]
@@ -13114,6 +13132,7 @@ impl From<GameSer> for Game {
             map_script: s.map_script,
             leader_pool: s.leader_pool.available_or_default(),
             map_poles: s.map_poles,
+            start_position: s.start_position,
             game_speed,
             max_turns: s.max_turns,
             turn: s.turn,
@@ -13391,6 +13410,7 @@ impl From<Game> for GameSer {
             map_script: g.map_script,
             leader_pool: g.leader_pool,
             map_poles: g.map_poles,
+            start_position: g.start_position,
             game_speed: g.game_speed,
             max_turns: g.max_turns,
             turn: g.turn,
@@ -17803,8 +17823,7 @@ impl Game {
             return Err("a linked unit cannot swap".into());
         }
         let (mover_kind, peer_kind) = (self.units[&uid].kind, self.units[&other].kind);
-        if !self.shares_stacking_layer(&self.rules.units[mover_kind], &self.rules.units[peer_kind])
-        {
+        if !self.shares_stacking_layer(mover_kind, peer_kind) {
             // Nothing to exchange: units on different layers already share a
             // tile, so the mover may simply move.
             return Err("those units do not share a stacking layer".into());

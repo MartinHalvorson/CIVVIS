@@ -21,18 +21,135 @@ local function mark(pid, human)
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
 end
+-- End Turn temporarily makes the rival local. A deal addressed to the
+-- person must still be left for that person to answer.
+local function person()
+	local open = X.CivvisSoloOpen;
+	return type(open) == "table" and open.person or Game.GetLocalPlayer();
+end
+-- The companion finds seats in the lobby. A controller trial lists them
+-- in its settings instead. Both can have a trade with nobody left to answer.
+local listed = {};
+for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
+-- A LocalPlayerTurnEnd for a rival can arrive AFTER the core has
+-- released it. It must not mark the next seat a second time, bypassing
+-- the pending deal check (parity-tradeset-20261225T122341Z t58).
+local function home()
+	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return nil; end
+	local me = Game.GetLocalPlayer();
+	if not (X.CivvisSoloSeats or listed)[me] then return me; end
+end
 -- Never a seat that still has something open with the person. While Civ VI plays one of
 -- its own rivals it lets the person answer a computer player, but puts their answer to a
 -- marked one in a queue behind that turn, and the turn waits for the answer: the game
 -- stands still for good (single-20261224T165033Z t100, and on purpose at t88 of a saved
 -- game). Unmarked, the seat is Civ VI's own for this one turn.
 X.CivvisSoloMark = function(pid, human)
-	local me = Game.GetLocalPlayer();
+	local me = person();
 	if human and (DiplomacyManager.FindOpenSessionID(pid, me) ~= nil
 			or DealManager.HasPendingDeal(pid, me) == true or DealManager.HasPendingDeal(me, pid) == true) then
 		return;
 	end
 	mark(pid, human);
+end
+-- The observer controls fog. The HUD, plot icons and camera instead follow
+-- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
+-- a person playing with the app, keep their camera and put those layers
+-- out of sight for the handoff. Alpha leaves Civ VI's own hide/show state
+-- alone, including a leader screen that opens while the round advances.
+local view = nil;
+-- The world's key bindings include Quick Save and the policy and
+-- technology screens. They are separate from the context's own input
+-- handler. Wait for a menu or leader above us to hand control back
+-- before removing our context (InGameTopOptionsMenu.lua:263).
+local heldKeys = false;
+local function keys(hold)
+	if InputContext == nil then include("InputSupport"); end
+	local current = Input.GetActiveContext();
+	if not heldKeys and hold and current == InputContext.World then
+		Input.PushActiveContext(InputContext.Loading);
+		heldKeys = true;
+	elseif heldKeys and not hold and current == InputContext.Loading then
+		Input.PopContext();
+		heldKeys = false;
+	end
+end
+-- The pause menu is above this context. It enables Save and Retire for
+-- whichever local player has an active turn and shows their leader even
+-- if the person has never met them. Leave Escape and Exit available.
+-- InGameTopOptionsMenu.lua:303-386 sets the buttons again on each turn.
+local function guardMenu()
+	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
+	if menu == nil or menu:IsHidden() then return; end
+	for _, name in ipairs({ "QuickSaveButton", "SaveGameButton", "LoadGameButton", "RetireButton" }) do
+		local button = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/" .. name);
+		if button ~= nil then button:SetDisabled(true); end
+	end
+	local details = ContextPtr:LookUpControl("/InGame/TopOptionsMenu/DetailsBox");
+	if details ~= nil and not details:IsHidden() then
+		details:SetHide(true);
+		view.details = details;
+	end
+end
+local function keepMap()
+	if view == nil or view.moving or view.x == nil then return; end
+	view.moving = true;
+	pcall(UI.LookAtPlot, view.x, view.y, view.zoom, 0.0, true);
+	view.moving = false;
+end
+local function beginView(open)
+	if cfg.RequireHarness ~= true or view ~= nil then return; end
+	view = { me = open.person, layers = {} };
+	pcall(keys, true);
+	pcall(function()
+		local wx, wy = UI.GetMapLookAtWorldTarget();
+		view.zoom = UI.GetMapZoom();
+		view.x, view.y = UI.GetPlotCoordFromWorld(wx, wy);
+	end);
+	-- InGame.lua:161, plus the new turn strip. Leave the menu, diplomacy
+	-- and end game accessible to the person.
+	for _, group in ipairs({ "WorldViewControls", "HUD", "PartialScreens", "Screens", "TopLevelHUD", "Network" }) do
+		pcall(function()
+			local layer = ContextPtr:LookUpControl("/InGame/" .. group);
+			if layer ~= nil then
+				view.layers[layer] = layer:GetAlpha();
+				layer:SetAlpha(0);
+			end
+		end);
+	end
+	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
+end
+local function endView()
+	if heldKeys then pcall(keys, false); end
+	if view == nil then return; end
+	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
+	if view.details then pcall(function() view.details:SetHide(false); end); end
+	view = nil;
+	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+end
+local function updateView(open)
+	if view == nil then
+		if heldKeys then pcall(keys, false); end
+		return;
+	end
+	-- The core can release one seat before the interface has even seen
+	-- it become local. Wait for our player and a quiet frame before showing
+	-- anything. Do not flash the HUD between consecutive CIVVIS seats.
+	if Game.GetLocalPlayer() ~= view.me then
+		if not heldKeys then pcall(keys, true); end
+		pcall(guardMenu);
+		keepMap();
+	elseif type(open) ~= "table" and not UI.IsProcessingMessages() then
+		endView();
+	end
+end
+if cfg.RequireHarness == true then
+	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	if ContextPtr.SetInputHandler then
+		ContextPtr:SetInputHandler(function(_, key)
+			return view ~= nil and Game.GetLocalPlayer() ~= view.me and key ~= Keys.VK_ESCAPE;
+		end);
+	end
 end
 -- ExposedMembers survives Load Game. Drop the old grant reports as we
 -- leave, even if the next game loads no bonus script. Clearing at startup
@@ -40,13 +157,11 @@ end
 local thisMark = X.CivvisSoloMark;
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
+		endView();
 		if X.CivvisSoloMark == thisMark then
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
 	end);
-end
-X.CivvisSoloEndTurn = function()
-	UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
 end
 -- An open session holds the end of a turn, and Civ VI opens some for a rival's seat by
 -- itself. They are closed here; the person's is theirs (`talking`).
@@ -56,7 +171,7 @@ end
 local function closeSessions(open)
 	local closed = false;
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if other ~= open.seat and other ~= Game.GetLocalPlayer() then
+		if other ~= open.seat and other ~= person() then
 			local session = DiplomacyManager.FindOpenSessionID(open.seat, other);
 			if session ~= nil then DiplomacyManager.CloseSession(session); closed = true; end
 		end
@@ -77,7 +192,7 @@ local stuck = nil;
 -- has been refused a good while longer.
 local function release(open)
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if other ~= open.seat and (other ~= Game.GetLocalPlayer() or (open.presses or 0) >= 8) and (DealManager.HasPendingDeal(open.seat, other) == true
+		if other ~= open.seat and (other ~= person() or (open.presses or 0) >= 8) and (DealManager.HasPendingDeal(open.seat, other) == true
 				or DealManager.HasPendingDeal(other, open.seat) == true) then
 			stuck = { seat = open.seat, other = other, wait = 0 };
 			DiplomacyManager.RequestSession(other, open.seat, "MAKE_DEAL");
@@ -101,19 +216,42 @@ local function released(dt)
 	return true;
 end
 
--- Have the open seat's End Turn pressed, on the game core's thread (CivvisSolo.lua,
--- `CivvisSoloPressed`). One at a time. The core takes no order for a seat whose turn is
--- over, so one it has not come to after `LATE` seconds with nothing else to do is done here.
+-- Ask the core to finish moves and make the seat local. In a saved game
+-- (parity-v8soloback-20261225T112414Z) all 339 requests made in that same
+-- call still went to player 0. Wait for the interface to catch up.
 local LATE = 5;
+-- Once the rival is local the interface knows whether End Turn was
+-- taken. Late operations can arrive in the next seat's turn (237 sent
+-- after completion in parity-back58b-20261225T123326Z).
+local function leaving(open)
+	return X.CivvisSoloOpen ~= open or (open.borrowed and (Game.GetLocalPlayer() ~= open.seat
+		or UI.HasSentTurnComplete() or not Players[open.seat]:IsTurnActive()
+		or UI.IsProcessingMessages() or UI.IsGameCoreBusy()));
+end
 local function press(open, waking)
-	if open.asked ~= nil then return; end
+	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
+	if not waking then beginView(open); end
 	open.asked, open.waking = 0, waking;
 	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });
 end
 local function pressing(open, dt)
-	if open.asked == nil then return false; end
-	open.asked = open.asked + dt;
-	if open.asked >= LATE and not UI.IsGameCoreBusy() then X.CivvisSoloPress(); end
+	local phase = open.prepared ~= nil and "prepared" or "asked";
+	if open[phase] == nil then return false; end
+	open[phase] = open[phase] + dt;
+	if UI.IsGameCoreBusy() or UI.IsProcessingMessages() or X.CivvisSoloOpen ~= open then return true; end
+	if phase == "prepared" and Game.GetLocalPlayer() == open.seat and Players[open.seat]:IsTurnActive() then
+		open.prepared = nil;
+		-- A turn the game auto-completed already has its message.
+		if not UI.HasSentTurnComplete() then
+			UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
+		end
+		open.ending = -0.35;
+	elseif open[phase] >= LATE then
+		-- The core took no operation. Retry through the core on a live
+		-- turn. Only a seat already gone can be let go here.
+		open[phase] = nil;
+		if not open.borrowed and not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(open); end
+	end
 	return true;
 end
 
@@ -122,7 +260,7 @@ end
 -- the rivals only) it is closed after a while.
 local talked = 0;
 local function talking()
-	local me = Game.GetLocalPlayer();
+	local me = person();
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
 		if other ~= me then
 			local session = DiplomacyManager.FindOpenSessionID(other, me);
@@ -145,8 +283,9 @@ end
 -- Civ VI's own remarks (thanks for a friendship, a warning about troops) can be left
 -- waiting too, for the core brings them up only when it next has something to do. With
 -- the turn played it has nothing, and everybody waited for an answer to a remark nobody
--- could see (single-20261224T123958Z t18, for good). An End Turn is enough to bring it
--- up, and the open session keeps that from ending the turn. Still not there after
+-- could see (single-20261224T123958Z t18, for good).
+-- Give it a script operation to process without making the rival local
+-- while the person is trying to answer. Still not there after
 -- `LATE` seconds, it is closed.
 --
 -- So is a leader's screen with nothing on it to press: Civ VI takes its trade screen away
@@ -191,7 +330,7 @@ local function nextAsk(open)
 		if list[i].turn ~= open.turn then table.remove(list, i); end
 	end
 	for i, ask in ipairs(list) do
-		if ask.to ~= Game.GetLocalPlayer() then return table.remove(list, i); end
+		if ask.to ~= person() then return table.remove(list, i); end
 	end
 	return nil;
 end
@@ -369,7 +508,7 @@ local function unseenOffer(dt)
 	local passed, me = looked, Game.GetLocalPlayer();
 	looked = 0;
 	if talking() == nil and not shows("DiplomacyActionView") and not shows("DiplomacyDealView") then
-		for seat in pairs(X.CivvisSoloSeats or {}) do
+		for seat in pairs(X.CivvisSoloSeats or listed) do
 			if DealManager.HasPendingDeal(seat, me) == true then
 				unshown = unshown + passed;
 				if unshown < LATE then return; end
@@ -442,6 +581,7 @@ end
 -- seat 4, single-dev1 t38); and a moment before End Turn, for a mark set in the same
 -- breath came too late (single-dev5 t1 and t2).
 local function finish(open, dt)
+	if leaving(open) then return; end
 	open.ending = (open.ending or 0.5) + dt;
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
@@ -453,8 +593,11 @@ local function finish(open, dt)
 	-- Closing a session Civ VI opened for this seat ends its turn at once, so it waits
 	-- until the next seat is marked: closed before that, the seats behind it opened as
 	-- computers' (solo-20261224T082256Z t25).
-	if not open.shut then
-		open.shut = true;
+	-- A warning between two rivals can arrive as the game processes
+	-- End Turn and reopen the turn (parity-late104-20261225T125013Z
+	-- t120). Check again on refusal, before asking the core a second time.
+	if open.checked ~= (open.presses or 0) then
+		open.checked = open.presses or 0;
 		if closeSessions(open) then open.ending = -0.35; return; end
 	end
 	if (open.presses or 0) >= 2 and (open.freed or 0) < 12 and release(open) then
@@ -463,7 +606,6 @@ local function finish(open, dt)
 	end
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
-	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
 	press(open);
 	open.ending = -0.35;
 	if open.presses == 120 then pcall(warn, open); end
@@ -474,7 +616,7 @@ end
 -- after it were not ready (solo-20261224T081825Z t35). A marked seat's turn goes on.
 local function hold(open, dt)
 	local talks = open.marked == nil
-		and DiplomacyManager.FindOpenSessionID(open.seat, Game.GetLocalPlayer()) ~= nil;
+		and DiplomacyManager.FindOpenSessionID(open.seat, person()) ~= nil;
 	if talks then
 		open.held, open.closings, open.gone = 0, open.closings or closings, nil;
 	elseif open.held ~= nil then
@@ -489,7 +631,7 @@ local function hold(open, dt)
 end
 
 -- The game loads a mod's contexts hidden (InGame.lua:347), and a hidden context
--- gets no frames. This one draws nothing, so showing it costs nothing, and its
+-- gets no frames. This one normally draws nothing. Its
 -- frames are the clock an open turn needs: the core publishes almost nothing
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
@@ -497,6 +639,7 @@ local since, seat, peeked, pulsed = nil, nil, 0, 0;
 ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
+	updateView(open);
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);
@@ -505,6 +648,7 @@ ContextPtr:SetUpdate(function(dt)
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
 		since, seat = nil, nil;
+		if home() == nil then return; end
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
 		if not busy then pcall(unseenOffer, dt); end
@@ -520,9 +664,9 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil then
+	if open.close ~= nil and not waitForPerson(open, dt) then
 		local asked = pressing(open, dt);
-		if not waitForPerson(open, dt) and not asked and not busy and not pcall(finish, open, dt) then press(open); end
+		if not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
 	if peeked >= 0.02 then
@@ -543,21 +687,22 @@ end);
 -- The person has ended their turn and the next player's has not begun: the last
 -- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
 Events.LocalPlayerTurnEnd.Add(function()
-	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return; end
+	local me = home();
+	if me == nil then return; end
 	-- This one's turn is the very next, with nobody's in between.
-	local nextSeat = X.CivvisSoloAfter(Game.GetLocalPlayer());
+	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil then mark(nextSeat, true); end
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
-	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return; end
-	local me = Game.GetLocalPlayer();
+	local me = home();
+	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
 		X.CivvisSoloMark(nextSeat, false);
 	end
-	for seat in pairs(X.CivvisSoloSeats or {}) do
+	for seat in pairs(X.CivvisSoloSeats or listed) do
 		if waiting == nil and DealManager.HasPendingDeal(me, seat) == true then
 			waiting = { seat = seat, wait = 0 };
 		end

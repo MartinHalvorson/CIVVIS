@@ -8484,10 +8484,10 @@ fn luxury_buys_fill_the_amenity_gap() {
     assert_eq!(wide_orders.len(), 2);
     assert_eq!(wide_orders[0].pos, Some((150, 0)));
 
-    // Content, or with only a ledger the host never sent: no ask.
+    // Every city Happy, or with only a ledger the host never sent: no ask.
     let mut held = Vec::new();
     let mut content = state.clone();
-    content.cities = vec![short(4.0, 4.0), short(3.0, 4.0)];
+    content.cities = vec![short(4.0, 7.0), short(3.0, 7.0)];
     assert_eq!(
         append_luxury_buy_order(&content, &mut held),
         Some("luxury_buy_hold:content")

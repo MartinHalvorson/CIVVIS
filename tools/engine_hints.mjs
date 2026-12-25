@@ -237,14 +237,24 @@ export function hinted(bytes, found) {
   return Buffer.concat(out);
 }
 
+/// Memory of the counters' own, past all the engine has, and the counters put
+/// there; gives back where. Before the engine is asked for anything: until they
+/// are placed they stand at address 0, on its variables and its rules, and its
+/// first call is counted like any other. Asking the engine for the room was that
+/// first call. Three of its counts landed in the text of the rules, or none did,
+/// by the order the compiler had put the functions in that day.
+export function placeCounters(wasm, branchCount) {
+  const first = wasm.memory.grow(Math.ceil(branchCount * 8 / 65536)) * 65536;
+  wasm[COUNTS].value = first;
+  return first;
+}
+
 /// Plays the world civvis.ai opens on, as tools/engine_profile_play.mjs does,
 /// and gives back what the counters held at the end.
 async function played(module, branchCount, {seed, turns}) {
   const {instance} = await WebAssembly.instantiate(module, {});
   const wasm = instance.exports, encoder = new TextEncoder(), decoder = new TextDecoder();
-  const room = branchCount * 8 + 8, held = wasm.civvis_alloc(room), first = Math.ceil(held / 8) * 8;
-  new Uint8Array(wasm.memory.buffer, held, room).fill(0);
-  wasm[COUNTS].value = first;
+  const first = placeCounters(wasm, branchCount);
   const ask = (method, path, body) => {
     const request = encoder.encode(JSON.stringify({method, path, body: body ? JSON.stringify(body) : '', seed}));
     const at = wasm.civvis_alloc(request.length);

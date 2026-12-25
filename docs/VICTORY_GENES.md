@@ -1664,3 +1664,45 @@ Science dealt at random (wins of seats; z compares the two inside each game):
 
 So it now opens on Science there, at any size and level. A game from a
 Renaissance start on, a team and a live Civilization VI board keep what they had.
+
+### A small table far above Prince leaves the World Congress alone (2026-12-25)
+
+With three or four civilizations one computer seat played for Diplomacy. The
+higher the difficulty the sooner Culture ends the game, and from Emperor up that
+seat seldom got there. What an opponent at the same difficulty, on a plan drawn at
+random, wins against a table of default seats, and against one with Culture in
+place of Diplomacy (the same maps; Continents, every victory open):
+
+| Players, difficulty | Games | Against the split | Against Culture instead | z |
+|---|---:|---:|---:|---:|
+| 3, Emperor | 300 | 20.0% | **16.3%** | -1.7 |
+| 3, Immortal | 300 | 25.0% | **19.7%** | -2.4 |
+| 3, Deity | 200 | 29.0% | **21.5%** | -2.4 |
+| 4, King | 300 | 15.0% | 17.7% | 1.3 |
+| 4, Emperor | 300 | 12.3% | 13.3% | 0.5 |
+| 4, Immortal | 900 | 14.2% | **11.9%** | -2.1 |
+| 4, Deity | 300 | 17.3% | **12.3%** | -2.5 |
+| 6, Immortal | 250 | 6.8% | 10.0% | 1.4 |
+
+What it takes away is the opponent on Culture: 35 of 81 of its games to 21 at
+four and Deity. So three civilizations from Emperor up and four from Immortal up
+now play Culture and one Religion. Where Culture is closed, in a game from a
+Medieval start on and on a live Civilization VI board nothing changes.
+
+### Conquest alone is played for from the first turn (2026-12-25)
+
+With conquest the only victory open, a default seat opened on nothing. Seats dealt
+at random, default or assigned Domination, on Pangaea (44x26 with three
+city-states, or 60x38 with six):
+
+| Table, only Domination open | Games | Won by Domination seats | Won by default seats |
+|---|---:|---:|---:|
+| 2 players, Prince, one of each | 104 | **21** | 6 |
+| 2 players, Prince, both the same | 45 and 51 | 13 of 45 | 3 of 51 |
+| 2 players, Immortal, one of each | 111 | 8 | 6 |
+| 2 players, Immortal, both the same | 47 and 42 | 10 of 47 | 0 of 42 |
+| 4 players, Prince | 100 | 2 | 0 |
+
+So it now opens on Domination there. At Immortal the two were level against each
+other. Most of these games still end with no winner: the seat seldom starts the
+war it needs.

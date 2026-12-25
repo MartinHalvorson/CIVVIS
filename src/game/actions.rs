@@ -166,7 +166,7 @@ struct UnitPurchaseFastCtx {
     has_city_religion: bool,
     religious_unit_faith_discount_pct: f64,
     guru_wonder_discount: f64,
-    land_combat_slot_open: bool,
+    slots: completion::training::PurchaseSlots,
     has_inquisition: bool,
     tech_civic_bits: Option<(u128, u128)>,
     host_purchasable_empty: bool,
@@ -425,9 +425,7 @@ impl Game {
             {
                 continue;
             }
-            if other_layer_occupied
-                || self.shares_stacking_layer(&self.rules.units[unit.kind], spec)
-            {
+            if other_layer_occupied || self.shares_stacking_layer(unit.kind, peer.kind) {
                 return true;
             }
             other_layer_occupied = true;
@@ -1443,17 +1441,21 @@ impl Game {
         } else {
             None
         };
-        // A city-local `Action::Produce` (non-wonder building, non-spy unit
-        // without strategic resource cost, project, or repair) cannot alter
+        // A city-local `Action::Produce` (non-wonder building, unit other than
+        // a Spy or a Trader and without strategic resource cost, project, or
+        // repair) cannot alter
         // any other city's producible catalog; record before `do_produce`
         // mutates the queue so we only evict that city's cached catalog.
         let produce_invalidation = match action {
             Action::Produce { city, item } => {
-                let spy = crate::name!("spy");
-                let old_is_spy = self.cities.get(city).is_some_and(|c| {
+                // The empire has only so many of these, the ones in its queues
+                // included.
+                let is_counted =
+                    |unit: Name| unit == crate::name!("spy") || unit == crate::name!("trader");
+                let old_is_counted = self.cities.get(city).is_some_and(|c| {
                     c.queue
                         .iter()
-                        .any(|q| matches!(q, Item::Unit { unit } if *unit == spy))
+                        .any(|q| matches!(q, Item::Unit { unit } if is_counted(*unit)))
                 });
                 let item_is_global = match item {
                     Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
@@ -1463,7 +1465,7 @@ impl Game {
                         .get_interned(*building)
                         .is_none_or(|spec| spec.wonder),
                     Item::Unit { unit } | Item::Formation { unit, .. } => {
-                        *unit == spy
+                        is_counted(*unit)
                             || self
                                 .rules
                                 .units
@@ -1472,7 +1474,7 @@ impl Game {
                     }
                     Item::Project { .. } | Item::Repair { .. } => false,
                 };
-                Some((*city, old_is_spy || item_is_global))
+                Some((*city, old_is_counted || item_is_global))
             }
             _ => None,
         };
@@ -2311,7 +2313,6 @@ impl Game {
     fn retreat_destination_for_captured_unit(&self, uid: u32, captor_pos: Pos) -> Option<Pos> {
         let unit = self.units.get(&uid)?;
         let owner = unit.owner;
-        let spec = &self.rules.units[unit.kind];
         let can_land = |pos: Pos| -> bool {
             if pos == captor_pos
                 || !self.map.tiles.contains_key(&pos)
@@ -2343,7 +2344,7 @@ impl Game {
                 if other.owner != owner {
                     return false;
                 }
-                !self.shares_stacking_layer(spec, other_spec)
+                !self.shares_stacking_layer(unit.kind, other.kind)
             })
         };
         let mut friendly_cities: Vec<(i32, u32, Pos)> = self
@@ -4940,31 +4941,6 @@ impl Game {
         Self::round_purchase_cost(base * 2.0)
     }
 
-    /// Firaxis buys ordinary land-combat units into the City Center's combat
-    /// layer. Unlike production completion, purchase does not search adjacent
-    /// tiles: an existing land-combat unit, or one completing from the active
-    /// queue, makes the purchase button refuse with "Too many units of the
-    /// same class in this location." Keep this deliberately scoped to the
-    /// live-proven layer; civilian, religious, naval, and air purchases use
-    /// different placement rules and districts.
-    pub(super) fn land_combat_purchase_slot_open(&self, pid: usize, city: &City) -> bool {
-        let is_land_combat = |unit: &Name| {
-            self.rules.units.get(unit).is_some_and(|spec| {
-                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            })
-        };
-        if self.unit_ids_at(city.pos).iter().any(|uid| {
-            let other = &self.units[uid];
-            other.owner != pid || is_land_combat(&other.kind)
-        }) {
-            return false;
-        }
-        !city.queue.first().is_some_and(|item| match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => is_land_combat(unit),
-            _ => false,
-        })
-    }
-
     /// Warrior Monks are a religious-unit unlock attached to the player's
     /// founded religion, not a generic faith discount for military units.
     /// Keeping this separate from the Theocracy/Masonry faith-purchase gate
@@ -5106,7 +5082,7 @@ impl Game {
         }
         let is_land_military =
             spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-        if !nihang && is_land_military && !ctx.land_combat_slot_open {
+        if !nihang && !self.slot_open(&ctx.slots, city, unit_name, spec) {
             return None;
         }
         if rock_band || naturalist {
@@ -5141,7 +5117,7 @@ impl Game {
             if !nihang {
                 if formation == 0 {
                     if !verified_unit_producible
-                        && !self.can_produce(pid, cid, &Item::Unit { unit: unit_name })
+                        && !self.can_supply(pid, cid, &Item::Unit { unit: unit_name })
                     {
                         return None;
                     }
@@ -5274,11 +5250,7 @@ impl Game {
         if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
             return None;
         }
-        if !nihang
-            && spec.class == "military"
-            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            && !self.land_combat_purchase_slot_open(pid, city)
-        {
+        if !nihang && !self.purchase_slot_open(city, *unit_name) {
             return None;
         }
         if rock_band || naturalist {
@@ -5317,7 +5289,7 @@ impl Game {
                     formation,
                 }
             };
-            if !nihang && !self.can_produce(pid, cid, &item) {
+            if !nihang && !self.can_supply(pid, cid, &item) {
                 return None;
             }
             if currency == "faith" && !nihang {
@@ -5606,7 +5578,7 @@ impl Game {
                     formation,
                 }
             };
-            if !nihang && !self.can_produce(pid, cid, &item) {
+            if !nihang && !self.can_supply(pid, cid, &item) {
                 return Err("cannot buy that".into());
             }
             if currency == "faith" && !nihang {
@@ -5660,7 +5632,6 @@ impl Game {
         {
             return Err("insufficient strategic resources".into());
         }
-        let pos = self.cities[&cid].pos;
         // Native purchases prefer the Holy Site itself; an occupied site
         // falls back to the city center, not to the site's neighboring tiles.
         let religious_site = if religious {
@@ -5682,7 +5653,7 @@ impl Game {
         };
         let placed = religious_site
             .map(|site| self.spawn_unit(unit, pid, site))
-            .or_else(|| self.place_new_unit(unit, pid, pos))
+            .or_else(|| self.place_city_unit(cid, Name::new(unit)))
             .ok_or_else(|| "no space to place unit".to_string())?;
         if religious && units::carries_spread_charges(&self.rules.units[unit], unit) {
             // spawn_unit applies a building bonus only at a city center.

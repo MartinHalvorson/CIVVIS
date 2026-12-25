@@ -933,3 +933,13 @@ fn dimensions_round_trip_for_every_stock_size() {
         );
     }
 }
+
+#[test]
+fn a_start_position_is_named_as_the_lobby_names_it() {
+    use super::StartPosition;
+    for position in StartPosition::ALL {
+        assert_eq!(StartPosition::from_id(position.id()), Some(position));
+    }
+    assert_eq!(StartPosition::default(), StartPosition::Standard);
+    assert_eq!(StartPosition::from_id("fair"), None);
+}

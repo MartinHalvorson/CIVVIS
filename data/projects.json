@@ -217,8 +217,7 @@
   },
   "manhattan_project": {
     "cost": 1000,
-    "tech": "nuclear_fission",
-    "district": "industrial_zone"
+    "tech": "nuclear_fission"
   },
   "build_nuclear_device": {
     "cost": 800,
@@ -279,7 +278,6 @@
   "operation_ivy": {
     "cost": 1000,
     "tech": "nuclear_fusion",
-    "district": "industrial_zone",
     "requires": [
       "manhattan_project"
     ]
