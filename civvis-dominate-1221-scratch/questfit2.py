@@ -19,27 +19,27 @@ for g,run in(('races1','single-20261224T214233Z'),('races2','single-20261224T225
                 if a in c[5]: rolls[k,int(c[0])].append((int(c[1]),int(c[2])))
     got=collections.defaultdict(list)
     for p in range(1,6):
-        old=None; prev=None
+        old=None; prevs=[]
         for l in open(glob.glob(H+f'{run}/{run}-p{p}/events.jsonl')[0],errors='ignore'):
             if '"kind":"state"' not in l: continue
             e=json.loads(l,strict=False); now={(m.get('player',m.get('id')),q.get('type'),q.get('target')) for m in e.get('minors') or [] for q in m.get('quests') or []}
             if old is not None:
-                for k in now-old: got[(k[1] or '')[6:].split('_')[0],e['turn']].append((p,re.sub('DISTRICT_|GREAT_PERSON_CLASS_','',str(k[2])),e))
-            old=now
+                for k in now-old: got[(k[1] or '')[6:].split('_')[0],e['turn']].append((p,re.sub('DISTRICT_|GREAT_PERSON_CLASS_','',str(k[2])),e,prevs))
+            old=now; prevs=[x for x in prevs if x['turn']>=e['turn']-2]+[e]
     for (k,t),L in sorted(got.items()):
         if k not in('RECRUIT','ZONE'): continue
         r=rolls.get((k,t),[])+rolls.get((k,t-1),[])
         if len(r)!=1 or len(L)!=1: continue
-        p,what,e=L[0]; pe=max([TE.get(x,0) for x in e['techs']]+[CE.get(x,0) for x in e['civics']]+[0])
-        if k=='ZONE':
-            built={d['type'][9:] for c in e['cities'] for d in c['districts']}
-            al=[d for d in ORD if era(DI[d])<=pe]; al1=[d for d in al if not(d in('government_plaza','diplomatic_quarter') and any(NAME.get(b)==d for b in built))]
-            w=NAME.get(what,what); print(g,k,'t%d p%d'%(t,p),'era',pe,'world',e['world_era'],'rolled',r[0],what,'| all',len(al),al.index(w) if w in al else None,'| less one-per-player',len(al1),al1.index(w) if w in al1 else None,'| built',sorted(built&{'GOVERNMENT','DIPLOMATIC_QUARTER','HARBOR','ACROPOLIS','OPPIDUM','MBANZA'}))
-            res['ZONE all',(len(al),al.index(w) if w in al else None)==r[0]]+=1; res['ZONE less',(len(al1),al1.index(w) if w in al1 else None)==r[0]]+=1
-        else:
-            of=e.get('great_person_offers',{}); ex=[x[19:] for x in e.get('great_person_exhausted',[])]
-            cur={c:GE.get(str(of.get('GREAT_PERSON_CLASS_'+c,{}).get('individual'))[24:]) for c in CL}
-            li=[c for c in CL if c not in ex and first[c]<=pe+1 and not(c=='PROPHET' and (e.get('founded_religions') or c in ex))]
-            print(g,k,'t%d p%d'%(t,p),'era',pe,'world',e['world_era'],'rolled',r[0],what,'| ours',len(li),li.index(what) if what in li else None,'religion',e.get('founded_religions'),'of',len(e.get('religions',[])),'offers era',cur)
-            res['GP',(len(li),li.index(what) if what in li else None)==r[0]]+=1
+        p,what,e,ps=L[0]; ok=False; tried=[]
+        kongo=run.endswith('T214233Z') and p==2; maori=run.endswith('T225040Z') and p==5
+        for st in ps+[e]:
+            pe=max([TE.get(x,0) for x in st['techs']]+[CE.get(x,0) for x in st['civics']]+[0])
+            if k=='ZONE':
+                built={d['type'][9:] for c in st['cities'] for d in c['districts']}
+                li=[d for d in ORD if era(DI[d])<=pe and not(d in('government_plaza','diplomatic_quarter') and any(NAME.get(b)==d for b in built)) and not(kongo and d=='holy_site')]; w=NAME.get(what,what)
+            else:
+                own=any(x.get('founder')==p for x in st.get('religions',[])); ex=[x[19:] for x in st.get('great_person_exhausted',[])]
+                li=[c for c in CL if first[c]<=pe+1 and c not in ex and not(c=='PROPHET' and (own or kongo)) and not(maori and c=='WRITER')]; w=what
+            tried.append((st['turn'],pe,len(li),li.index(w) if w in li else None)); ok|=tried[-1][2:]==r[0]
+        res[k,ok]+=1; print(g,k,'t%d p%d'%(t,p),'rolled',r[0],what,'OK' if ok else 'MISS '+str(tried))
 print(res)
