@@ -6083,3 +6083,24 @@ seat's costs once and grows by goal, where every stage had started afresh.
 | boards | change | pair by pair | same games and frames |
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 8 seeds | -0.94% | -0.83% to -1.02% | yes |
+
+## 2026-12-25 — a Trade Route's search ends where no city is left within range
+
+The search follows a Trader until its range is spent, 15 tiles by land and 30
+by water, and most of the last steps lead to no city at all. The fewest steps
+from each tile to a city are kept beside the ground now and change only with
+the cities. A Trader with less left than that is let go: it would find
+nothing, and nor would any it kept from the tile, which has less still.
+
+Stopping as soon as every city within the straight line was found as well
+saved nothing more: some city is nearly always near and out of reach.
+
+### Evidence
+
+Instructions retired, three rounds on globes and two on flat maps, against
+`main` at `79ed369e3e`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.37% | -0.13% to -0.59% | yes |
+| flat, 100 turns, 4 seeds | -0.31% | -0.27% to -0.33% | yes |

@@ -95,6 +95,8 @@ pub(in crate::game) struct TradeReaches {
     state: u64,
     /// By tile index, the bits above.
     ground: Vec<u8>,
+    /// By tile index, the fewest steps to a city; empty until asked for.
+    to_a_city: Vec<u8>,
     /// By player and origin: the range it was worked out for, and the cities.
     kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
 }
@@ -126,13 +128,22 @@ impl Game {
     fn trade_ways(&self, pid: usize, origin: Pos, range: TraderRange) -> TradeWays {
         let mut reaches = self.query_memo.trade_reaches.borrow_mut();
         self.read_trade_ground(&mut reaches);
-        let TradeReaches { ground, kept, .. } = &mut *reaches;
+        let TradeReaches {
+            ground,
+            to_a_city,
+            kept,
+            ..
+        } = &mut *reaches;
         if let Some((of, cities)) = kept.get(&(pid, origin)) {
             if *of == range {
                 return Arc::clone(cities);
             }
         }
-        let cities = Arc::new(self.cities_a_trader_reaches(ground, origin, &range));
+        if to_a_city.is_empty() {
+            *to_a_city = self.steps_to_a_city(ground);
+        }
+        let cities = self.cities_a_trader_reaches(ground, to_a_city, origin, &range);
+        let cities = Arc::new(cities);
         kept.insert((pid, origin), (range, Arc::clone(&cities)));
         cities
     }
@@ -260,11 +271,15 @@ impl Game {
         let TradeReaches {
             state,
             ground,
+            to_a_city,
             kept,
         } = reaches;
         let mut read = |index: usize, ground: &mut Vec<u8>| {
             let found = self.trade_ground(index);
             if ground[index] != found {
+                if (ground[index] ^ found) & CITY != 0 {
+                    to_a_city.clear();
+                }
                 ground[index] = found;
                 kept.clear();
             }
@@ -349,15 +364,40 @@ impl Game {
         }
     }
 
+    /// The fewest steps from each tile to a city, whatever lies between.
+    fn steps_to_a_city(&self, ground: &[u8]) -> Vec<u8> {
+        let mut steps = vec![u8::MAX; ground.len()];
+        let is_city = |at: &usize| ground[*at] & CITY != 0;
+        let mut queue: Vec<usize> = (0..ground.len()).filter(is_city).collect();
+        queue.iter().for_each(|&at| steps[at] = 0);
+        let mut asked = 0;
+        while let Some(&at) = queue.get(asked) {
+            asked += 1;
+            let away = steps[at].saturating_add(1);
+            for &near in self.map.neighbor_indices(at).as_slice() {
+                let near = near as usize;
+                if steps[near] > away {
+                    steps[near] = away;
+                    queue.push(near);
+                }
+            }
+        }
+        steps
+    }
+
     /// Every city within the range of a route from `origin`, with the way a
     /// Trader takes there, which is the one that costs least to walk. A tile
     /// costs what its ground does, or 1 under a road, on water and in a city;
     /// a river and going aboard cost nothing. Of two ways as cheap it takes the
     /// one with less land that has neither road nor city, then the one through
     /// more cities, then the shorter.
+    ///
+    /// A Trader is let go where `to_a_city` is more than it has left. It would
+    /// find nothing, and nor would any it kept from the tile, which has less.
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
+        to_a_city: &[u8],
         origin: Pos,
         range: &TraderRange,
     ) -> BTreeMap<Pos, Way> {
@@ -429,6 +469,9 @@ impl Game {
                     // with more tiles left.
                     let pile = &mut piles[(spent + step_cost(found)) % (DEAREST + 1)];
                     let mut go_on = |to: Trader| {
+                        if to.left < to_a_city[to.at] {
+                            return;
+                        }
                         let left = &mut most[to.at][to.by];
                         if to.left >= *left {
                             *left = to.left + 1;
