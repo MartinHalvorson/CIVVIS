@@ -65,6 +65,10 @@ pub struct Tile {
     pub district_foundation: Option<DistrictFoundation>,
     #[serde(default)]
     pub wonder: Option<Name>,
+    /// A wonder under way here, or a Canal the Panama Canal will bring. It
+    /// holds the tile, and gives nothing until it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wonder_foundation: Option<Name>,
     pub owner_city: Option<u32>,
     #[serde(default)]
     /// River segments on this hex's six edges, in `hex::DIRS` order.
@@ -106,6 +110,11 @@ pub struct Tile {
     pub disaster_food: f64,
     #[serde(default)]
     pub disaster_production: f64,
+    /// Permanent Science and Culture an eruption left in its Volcanic Soil.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disaster_science: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disaster_culture: u8,
     /// Whether this tile is currently suffering a drought's -1 Food effect.
     #[serde(default)]
     pub drought: bool,
@@ -133,7 +142,17 @@ fn no_route(level: &u8) -> bool {
     *level == 0
 }
 
+fn is_zero(count: &u8) -> bool {
+    *count == 0
+}
+
 impl Tile {
+    /// A district or a wonder is laid out here and not finished.
+    #[inline]
+    pub(crate) fn is_a_building_site(&self) -> bool {
+        self.district_foundation.is_some() || self.wonder_foundation.is_some()
+    }
+
     /// Its road is pillaged, if it has one.
     pub(crate) fn pillage_road(&mut self) {
         if self.road > 0 {
@@ -166,6 +185,7 @@ impl Tile {
             district,
             district_foundation,
             wonder,
+            wonder_foundation,
             owner_city,
             river_edges,
             riverside,
@@ -176,6 +196,8 @@ impl Tile {
             disaster_faith,
             disaster_food,
             disaster_production,
+            disaster_science,
+            disaster_culture,
             drought,
             coastal_lowland,
             flooded,
@@ -204,11 +226,14 @@ impl Tile {
             | (opt_name(*improvement) ^ opt_name(other.improvement))
             | (opt_name(*district) ^ opt_name(other.district))
             | (opt_name(*wonder) ^ opt_name(other.wonder))
+            | (opt_name(*wonder_foundation) ^ opt_name(other.wonder_foundation))
             | (opt_name(*storm) ^ opt_name(other.storm))
             | u64::from(*fallout_until ^ other.fallout_until)
             | u64::from(*road ^ other.road)
             | u64::from(*pillaged_road ^ other.pillaged_road)
             | u64::from(*coastal_lowland ^ other.coastal_lowland)
+            | u64::from(*disaster_science ^ other.disaster_science)
+            | u64::from(*disaster_culture ^ other.disaster_culture)
             | u64::from(*hills ^ other.hills)
             | u64::from(*pillaged ^ other.pillaged)
             | u64::from(*riverside ^ other.riverside)
@@ -1104,6 +1129,7 @@ impl Tile {
             district: None,
             district_foundation: None,
             wonder: None,
+            wonder_foundation: None,
             owner_city: None,
             river_edges: [false; 6],
             riverside: false,
@@ -1114,6 +1140,8 @@ impl Tile {
             disaster_faith: 0.0,
             disaster_food: 0.0,
             disaster_production: 0.0,
+            disaster_science: 0,
+            disaster_culture: 0,
             drought: false,
             coastal_lowland: 0,
             flooded: false,

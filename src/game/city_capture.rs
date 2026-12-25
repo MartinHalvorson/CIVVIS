@@ -250,7 +250,9 @@ impl Game {
                 .iter()
                 .filter(|building| {
                     let (_, was_pillaged, city_center) = converted_buildings[building];
-                    was_pillaged || (conquest && city_center)
+                    // A Flood Barrier "will not be pillaged if the city is captured".
+                    let stormed = conquest && city_center;
+                    was_pillaged || (stormed && !self.rules.buildings[*building].not_pillaged())
                 })
                 .cloned()
                 .collect();
@@ -272,6 +274,7 @@ impl Game {
                 .get_mut(&position)
                 .unwrap()
                 .district_foundation = None;
+            self.free_wonder_ground(position);
         }
         for (district, position, retained) in &converted_districts {
             let tile = self.map.tiles.get_mut(position).unwrap();
@@ -718,6 +721,7 @@ impl Game {
             if let Some(tile) = self.map.tiles.get_mut(position) {
                 tile.district_foundation = None;
             }
+            self.free_wonder_ground(*position);
         }
         // Wonder tiles remain as inert ruins. `wonder_built` includes them so
         // a unique World Wonder cannot be constructed for a second time.

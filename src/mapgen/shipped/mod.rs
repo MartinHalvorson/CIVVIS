@@ -1,8 +1,9 @@
 //! The stock map scripts' own land, relief and climate passes.
 //!
 //! `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
-//! `Island_Plates.lua`, `InlandSea.lua` and `Lakes.lua` (Gathering Storm),
-//! with the three utilities they share: `MapUtilities.lua`,
+//! `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
+//! `Continents_Islands.lua` and `Primordial.lua` (Gathering Storm), with the
+//! three utilities they share: `MapUtilities.lua`,
 //! `MountainsCliffs.lua` and `TerrainGenerator.lua`. Each function here is the
 //! Lua function of the same name, read top to bottom, on the engine's own
 //! fractal ([`fractal::CvFractal`]).
@@ -19,8 +20,8 @@
 //!   count looks a number up in a table keyed by name and always falls back
 //!   to four. Both are ported as they behave, not as they were meant.
 //!
-//! The map options are the setup screen's defaults throughout: Standard world
-//! age, Standard sea level and Standard temperature.
+//! World Age is the lobby's. The other map options are the setup screen's
+//! defaults throughout: Standard sea level and Standard temperature.
 //!
 //! The port is held to the scripts by running them. The files in `golden/`
 //! are worlds the shipped Lua drew, unmodified, under Lua 5.1 on this crate's
@@ -34,6 +35,7 @@
 pub mod fractal;
 
 use crate::rng::Rng;
+use crate::setup::WorldAge;
 use fractal::{CvFractal, FRAC_POLAR, FRAC_WRAP_X};
 
 /// `g_PLOT_TYPE_*` (`MapEnums.lua`). `PLOT_NONE` also stands for an entry a
@@ -65,6 +67,9 @@ pub enum StockScript {
     IslandPlates,
     InlandSea,
     Lakes,
+    SevenSeas,
+    ContinentsIslands,
+    Primordial,
 }
 
 /// `DirectionTypes`, in the engine's order.
@@ -184,12 +189,19 @@ impl StockWorld {
     }
 }
 
-/// `world_age_normal`, which the Standard world-age option selects. Every
-/// script names it 3 but Island Plates, which names it 2.
-fn world_age_normal(script: StockScript) -> i32 {
-    match script {
-        StockScript::IslandPlates => 2,
-        _ => 3,
+/// `world_age_new`, `world_age_normal` and `world_age_old`: the number a script
+/// gives the lobby's World Age. They are the same in every script drawn here
+/// but Island Plates, which is flatter, and Primordial, which is steeper.
+pub fn world_age(script: StockScript, setting: WorldAge) -> i32 {
+    let (new, standard, old) = match script {
+        StockScript::IslandPlates => (3, 2, 1),
+        StockScript::Primordial => (7, 5, 3),
+        _ => (5, 3, 2),
+    };
+    match setting {
+        WorldAge::New => new,
+        WorldAge::Standard => standard,
+        WorldAge::Old => old,
     }
 }
 
@@ -208,10 +220,11 @@ pub fn wraps_east_west(script: StockScript) -> bool {
 pub fn generate(
     script: StockScript,
     grid: Grid,
+    age: WorldAge,
     scattered_heat: bool,
     rng: &mut Rng,
 ) -> StockWorld {
-    let world_age = world_age_normal(script);
+    let world_age = world_age(script, age);
     let mut plot_table = match script {
         StockScript::Continents => continents_plot_types(grid, world_age, rng),
         StockScript::Pangaea => pangaea_plot_types(grid, world_age, rng),
@@ -219,12 +232,20 @@ pub fn generate(
         StockScript::IslandPlates => island_plates_plot_types(grid, world_age, rng),
         StockScript::InlandSea => inland_sea_plot_types(grid, world_age, rng),
         StockScript::Lakes => lakes_plot_types(grid, rng),
+        StockScript::SevenSeas => seven_seas_plot_types(grid, world_age, rng),
+        StockScript::ContinentsIslands => continents_islands_plot_types(grid, world_age, rng),
+        StockScript::Primordial => primordial_plot_types(grid, world_age, rng),
     };
     let no_coastal_mountains = script == StockScript::Pangaea;
+    let bands = match script {
+        StockScript::Primordial => ClimateBands::PRIMORDIAL,
+        _ => ClimateBands::STANDARD,
+    };
     let climate = generate_terrain_types(
         grid,
         &mut plot_table,
         no_coastal_mountains,
+        &bands,
         scattered_heat,
         rng,
     );
@@ -301,8 +322,9 @@ fn init_fractal(grid: Grid, continent_grain: i32, rift_grain: i32, rng: &mut Rng
     field
 }
 
-/// `GeneratePlotTypes` in `Continents.lua`.
-fn continents_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+/// The land `Continents.lua` and `Continents_Islands.lua` both begin with:
+/// two continents or more, clear of the poles and parted by a rift.
+fn continents_land(grid: Grid, rng: &mut Rng) -> PlotTable {
     let (w, h) = (grid.w, grid.h);
     // `sea_level_normal`.
     let water_percent = 62;
@@ -369,7 +391,12 @@ fn continents_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable
             break;
         }
     }
+    plot_types
+}
 
+/// `GeneratePlotTypes` in `Continents.lua`.
+fn continents_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+    let mut plot_types = continents_land(grid, rng);
     let tectonics = Tectonics {
         world_age: f64::from(world_age),
         extra_mountains: 5.0,
@@ -668,6 +695,204 @@ fn lakes_plot_types(grid: Grid, rng: &mut Rng) -> PlotTable {
     };
     apply_tectonics(grid, &tectonics, &mut plot_types, rng);
     add_lonely_mountains(grid, &mut plot_types, f64::from(8 + world_age * 3), rng);
+    plot_types
+}
+
+/// `GeneratePlotTypes` in `Seven_Seas.lua`: Small Continents' field cut the
+/// other way, so that what lies *under* the percentile is the land and the
+/// seas are the basins left between.
+///
+/// Its layer of tiny islands asks for `95 + water_percent`, where Small
+/// Continents adds a modifier of the same name. That is the 151st percentile,
+/// which no plot stands above, so the script throws the layer's dice and
+/// raises nothing.
+fn seven_seas_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+    let (w, h) = (grid.w, grid.h);
+    let water_percent = 56;
+    let mut plot_types = PlotTable::new();
+    let field = init_fractal(grid, 3, -1, rng);
+    let water_threshold = field.height_from_percent(water_percent);
+    for x in 0..w {
+        for y in 0..h {
+            let plot = if field.height(x, y) <= water_threshold {
+                PLOT_LAND
+            } else {
+                PLOT_OCEAN
+            };
+            plot_types.set(y * w + x, plot);
+        }
+    }
+    shift_plot_types(grid, &mut plot_types);
+
+    // "Generate Medium Islands", then "Generate Tiny Islands".
+    for (water_percent, grain) in [(85, 4), (95 + water_percent, 5)] {
+        fractal_layer_without_hills(
+            grid,
+            &mut plot_types,
+            FractalLayer {
+                water_percent,
+                grain,
+                frac_x_exp: 7,
+                frac_y_exp: 6,
+                land_above_the_cut: true,
+                clear_of_islands: true,
+            },
+            rng,
+        );
+    }
+
+    let tectonics = Tectonics {
+        world_age: f64::from(world_age),
+        extra_mountains: 10.0,
+        adjust_plates: 3.0,
+        blend_ridge: 10,
+        blend_fract: 1,
+    };
+    apply_tectonics(grid, &tectonics, &mut plot_types, rng);
+    add_lonely_mountains(grid, &mut plot_types, f64::from(8 + world_age * 3), rng);
+    plot_types
+}
+
+/// `GeneratePlotTypes` in `Continents_Islands.lua`: Continents' own land, with
+/// three layers of islands laid in the sea round it, and relief one step
+/// younger than the World Age asked for.
+fn continents_islands_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+    let mut plot_types = continents_land(grid, rng);
+    // "Generate Large Islands", then medium, then tiny.
+    for (water_percent, grain, frac_x_exp, frac_y_exp) in
+        [(82, 3, 6, 5), (87, 4, 7, 6), (95, 5, 7, 6)]
+    {
+        fractal_layer_without_hills(
+            grid,
+            &mut plot_types,
+            FractalLayer {
+                water_percent,
+                grain,
+                frac_x_exp,
+                frac_y_exp,
+                land_above_the_cut: true,
+                clear_of_islands: true,
+            },
+            rng,
+        );
+    }
+
+    let tectonics = Tectonics {
+        world_age: f64::from(world_age + 1),
+        extra_mountains: 5.0,
+        adjust_plates: 2.0,
+        blend_ridge: 10,
+        blend_fract: 5,
+    };
+    apply_tectonics(grid, &tectonics, &mut plot_types, rng);
+    add_lonely_mountains(grid, &mut plot_types, f64::from(8 + world_age * 3), rng);
+    plot_types
+}
+
+/// `GeneratePlotTypes` in `Primordial.lua`: a rifted field with peaks and
+/// hills standing alone in its sea, then four layers of islands.
+///
+/// The layers' percentages carry a modifier the other scripts add for a High
+/// sea level. This one adds it at Standard and leaves it out at High, so a
+/// Standard world gets the smaller islands; it is ported as it runs.
+///
+/// The hills and mountains the first field is given stand only until
+/// `ApplyTectonics` draws its own over every plot that is not sea.
+fn primordial_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+    let (w, h) = (grid.w, grid.h);
+    let water_percent = 72;
+    let water_percent_modifier = 4;
+    let extra_mountains = 0;
+    let continent_grain = 3;
+    let rift_grain = -1;
+    let num_plates = 4;
+    let flags = grid.fractal_flags();
+
+    let rifts = CvFractal::create(rng, w, h, rift_grain, 0, 6, 5);
+    let mut continents =
+        CvFractal::create_rifts(rng, w, h, continent_grain, FRAC_POLAR, &rifts, 6, 5);
+    continents.build_ridges(rng, num_plates, 0, 1, 2);
+    let mut hills_frac = CvFractal::create(rng, w, h, continent_grain, 0, 6, 5);
+    let mut mountains_frac = CvFractal::create(rng, w, h, continent_grain, 0, 6, 5);
+    hills_frac.build_ridges(rng, num_plates, flags, 1, 2);
+    mountains_frac.build_ridges(rng, num_plates * 2 / 3, flags, 6, 1);
+
+    let hills_near_mountains = 91 - world_age * 2 - extra_mountains;
+    let water_threshold = continents.height_from_percent(water_percent);
+    let hills_bottom1 = hills_frac.height_from_percent(28 - world_age);
+    let hills_top1 = hills_frac.height_from_percent(28 + world_age);
+    let hills_bottom2 = hills_frac.height_from_percent(72 - world_age);
+    let hills_top2 = hills_frac.height_from_percent(72 + world_age);
+    let foothills = mountains_frac.height_from_percent(hills_near_mountains);
+    let mountain_threshold = mountains_frac.height_from_percent(97 - world_age - extra_mountains);
+    let pass_threshold = hills_frac.height_from_percent(hills_near_mountains);
+    let [mountain100, mountain99, mountain97, mountain95] =
+        [100, 99, 97, 95].map(|percent| mountains_frac.height_from_percent(percent));
+
+    let mut plot_types = PlotTable::new();
+    for x in 0..w {
+        for y in 0..h {
+            let mountain_val = mountains_frac.height(x, y);
+            let hill_val = hills_frac.height(x, y);
+            let plot = if continents.height(x, y) <= water_threshold {
+                if mountain_val == mountain100 {
+                    // "Isolated peak in the ocean"
+                    PLOT_MOUNTAIN
+                } else if mountain_val == mountain99 {
+                    PLOT_HILLS
+                } else if mountain_val == mountain97 || mountain_val == mountain95 {
+                    PLOT_LAND
+                } else {
+                    PLOT_OCEAN
+                }
+            } else if mountain_val >= mountain_threshold {
+                if hill_val >= pass_threshold {
+                    PLOT_HILLS
+                } else {
+                    PLOT_MOUNTAIN
+                }
+            } else if mountain_val >= foothills
+                || (hills_bottom1..=hills_top1).contains(&hill_val)
+                || (hills_bottom2..=hills_top2).contains(&hill_val)
+            {
+                PLOT_HILLS
+            } else {
+                PLOT_LAND
+            };
+            plot_types.set(y * w + x + 1, plot);
+        }
+    }
+    shift_plot_types(grid, &mut plot_types);
+
+    // "Generate Large Islands", then medium, small and tiny.
+    for (water_percent, grain, frac_x_exp, frac_y_exp) in
+        [(68, 3, 6, 5), (77, 3, 6, 5), (86, 4, 7, 6), (95, 5, 7, 6)]
+    {
+        fractal_layer_without_hills(
+            grid,
+            &mut plot_types,
+            FractalLayer {
+                water_percent: water_percent + water_percent_modifier,
+                grain,
+                frac_x_exp,
+                frac_y_exp,
+                land_above_the_cut: true,
+                clear_of_islands: true,
+            },
+            rng,
+        );
+    }
+    shift_plot_types(grid, &mut plot_types);
+
+    let tectonics = Tectonics {
+        world_age: f64::from(world_age),
+        extra_mountains: 10.0,
+        adjust_plates: 2.0,
+        blend_ridge: 10,
+        blend_fract: 1,
+    };
+    apply_tectonics(grid, &tectonics, &mut plot_types, rng);
+    add_lonely_mountains(grid, &mut plot_types, f64::from(11 + world_age * 2), rng);
     plot_types
 }
 
@@ -1255,18 +1480,45 @@ fn is_adjacent_to_shallow_water(grid: Grid, climate: &[Climate], x: i32, y: i32)
     })
 }
 
+/// The bands `GenerateTerrainTypes` paints, which a script may move with the
+/// arguments after `notExpandCoasts`. The desert's are the same in all of them.
+struct ClimateBands {
+    plains_percent: i32,
+    snow_latitude: f64,
+    tundra_latitude: f64,
+    grass_latitude: f64,
+}
+
+impl ClimateBands {
+    const STANDARD: ClimateBands = ClimateBands {
+        plains_percent: 50,
+        snow_latitude: 0.8,
+        tundra_latitude: 0.65,
+        grass_latitude: 0.1,
+    };
+    /// `Primordial.lua` passes 6, 0.05, 0.1 and -0.05: more Plains, less of
+    /// the all-Grass belt at the equator, and the cold pushed toward the poles.
+    const PRIMORDIAL: ClimateBands = ClimateBands {
+        plains_percent: 50 + 6,
+        snow_latitude: 0.8 + 0.05,
+        tundra_latitude: 0.65 + 0.1,
+        grass_latitude: 0.1 - 0.05,
+    };
+}
+
 /// `GenerateTerrainTypes` (`TerrainGenerator.lua`) at Standard temperature.
 ///
 /// Water beside land is Coast and the rest Ocean. Land is banded by latitude,
 /// the bands roughened by a variation field: Snow from 0.8, Tundra from 0.65,
-/// Grass under 0.1, and between those Desert where the desert field's top
-/// quarter falls between 0.2 and 0.5, Plains on the plains field's top half,
-/// and Grass on what is left. Then three passes give each Ocean plot that
+/// Grass under 0.1 (or where [`ClimateBands`] puts them), and between those
+/// Desert where the desert field's top quarter falls between 0.2 and 0.5,
+/// Plains on the plains field's top half, and Grass on what is left. Then three passes give each Ocean plot that
 /// touches Coast one chance in four of becoming Coast itself.
 fn generate_terrain_types(
     grid: Grid,
     plot_types: &mut PlotTable,
     no_coastal_mountains: bool,
+    bands: &ClimateBands,
     scattered_heat: bool,
     rng: &mut Rng,
 ) -> Vec<Climate> {
@@ -1275,10 +1527,12 @@ fn generate_terrain_types(
     let mut climate = vec![Climate::Ocean; (w * h) as usize];
 
     let desert_percent = 25;
-    let plains_percent = 50;
-    let snow_latitude = 0.8;
-    let tundra_latitude = 0.65;
-    let grass_latitude = 0.1;
+    let ClimateBands {
+        plains_percent,
+        snow_latitude,
+        tundra_latitude,
+        grass_latitude,
+    } = *bands;
     let desert_bottom_latitude = 0.2;
     let desert_top_latitude = 0.5;
 

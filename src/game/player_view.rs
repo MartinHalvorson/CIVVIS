@@ -1339,6 +1339,7 @@ impl Game {
             leader_pool: self.leader_pool,
             map_poles: self.map_poles,
             start_position: self.start_position,
+            world_age: self.world_age,
             game_speed: self.game_speed,
             max_turns: self.max_turns,
             turn: self.turn,
@@ -2034,6 +2035,7 @@ impl Game {
                 (0x1006, "great_person:strategic_destination_trade_gold"),
                 (0x1007, "emergency_city_state_route_gold"),
                 (0x1008, "great_person:factory_production"),
+                (0x100b, "great_person:domestic_route_gold_per_specialty_pct"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);

@@ -204,6 +204,13 @@ fn a_rebuilt_board_does_not_pay_victoria_twice() {
     g.players[0].counters.remove(&format!("{PAX_BRITANNICA}2"));
     g.found_city_for(0, (50, 14), None);
     assert!(kinds(&g, 0).is_empty());
+
+    // Nor for the first there, which stands already: its route alone counts.
+    let (mut g, ..) = three_continents("England", None);
+    let before = g.trade_capacity(0);
+    g.place_city(0, (48, 12), None);
+    assert!(kinds(&g, 0).is_empty());
+    assert_eq!(g.trade_capacity(0), before + 1);
 }
 
 #[test]

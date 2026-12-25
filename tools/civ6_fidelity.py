@@ -107,6 +107,7 @@ CROSS_EXPANSION = re.compile(r"_Expansion[12]\.xml$", re.IGNORECASE)
 TABLE_KEYS = {
     "Units": "UnitType",
     "Units_XP2": "UnitType",
+    "Buildings_XP2": "BuildingType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
@@ -173,6 +174,8 @@ TABLE_KEYS = {
     "RandomEvents": "RandomEventType",
     "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
     "RandomEvent_Damages": ("RandomEventType", "DamageType"),
+    "RandomEvent_Yields": ("RandomEventType", "YieldType", "FeatureType"),
+    "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
@@ -401,6 +404,10 @@ class Database:
                         del rows[key]
 
     def rows(self, table: str) -> list[dict]:
+        # Unlisted, a table is never loaded, and every comparison against it
+        # would pass on nothing.
+        if table not in TABLE_KEYS:
+            raise KeyError(f"{table} is not in TABLE_KEYS")
         return list(self.tables.get(table, {}).values())
 
 
@@ -980,6 +987,7 @@ def project_units(database: Database) -> dict[str, dict]:
         resource = slug(row.get("StrategicResource") or "", "RESOURCE_")
         material = materials.get(row["UnitType"], {}) if resource else {}
         entry = {
+            "major_civ_only": truthy(materials.get(row["UnitType"], {}).get("MajorCivOnly")),
             "requires_resource": resource,
             "resource_cost": number(material.get("ResourceCost")),
             "cost": number(row.get("Cost")),
@@ -1106,6 +1114,7 @@ def project_techs(database: Database) -> dict[str, dict]:
             "requires": set() if name in randomized else prereqs.get(name, set()),
             "random_prereqs": name in randomized,
             "random_costs": sorted(random_costs.get(name, [])) if name in future else [],
+            "barbarian_free": truthy(row.get("BarbarianFree")),
         }
     return projected
 
@@ -1292,6 +1301,15 @@ def project_features(database: Database) -> dict[str, dict]:
         for row in database.rows("Features_XP2")
         if truthy(row.get("Volcano"))
     }
+    # A district or a wonder goes over a feature that is `Removable`, and over
+    # the few that `Features_XP2` lets stay underneath. Nothing else is built on.
+    stays_under = {
+        FEATURE_ALIASES.get(
+            slug(row["FeatureType"], "FEATURE_"), slug(row["FeatureType"], "FEATURE_")
+        )
+        for row in database.rows("Features_XP2")
+        if truthy(row.get("ValidDistrictPlacement"))
+    }
     chops: dict[str, dict] = {}
     for row in database.rows("Feature_Removes"):
         yield_type = slug(row["YieldType"], "YIELD_")
@@ -1308,6 +1326,12 @@ def project_features(database: Database) -> dict[str, dict]:
             "impassable": truthy(row.get("Impassable")),
             "natural_wonder": truthy(row.get("NaturalWonder")),
             "volcano": name in volcanoes,
+            "stays_under_districts": name in stays_under,
+            "blocks_district": name not in stays_under
+            and not any(
+                truthy(row.get(column))
+                for column in ("Removable", "Impassable", "NaturalWonder")
+            ),
             "defense": number(row.get("DefenseModifier")),
             "sight_through": number(row.get("SightThroughModifier")),
             "chop": chops.get(name, {}),
@@ -1462,11 +1486,14 @@ def project_improvements(database: Database) -> dict[str, dict]:
     for row in database.rows("Improvement_ValidBuildUnits"):
         if row.get("UnitType") == "UNIT_BUILDER":
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
-    built_from_beside = {
-        slug(row["ImprovementType"], "IMPROVEMENT_")
-        for row in database.rows("Improvements_XP2")
-        if truthy(row.get("BuildOnAdjacentPlot"))
-    }
+    built_from_beside, disaster_resistant = (
+        {
+            slug(row["ImprovementType"], "IMPROVEMENT_")
+            for row in database.rows("Improvements_XP2")
+            if truthy(row.get(column))
+        }
+        for column in ("BuildOnAdjacentPlot", "DisasterResistant")
+    )
     civvis_features = set(load_ours("features"))
     projected = {}
     # Culture is every other improvement's source, and CIVVIS pays it for any
@@ -1500,6 +1527,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "builder_buildable": name in builder_built,
             "can_build_outside_territory": truthy(row.get("CanBuildOutsideTerritory")),
             "build_on_adjacent_plot": name in built_from_beside,
+            "disaster_resistant": name in disaster_resistant,
             "requires_flat": flat_land and not hills and not mountain,
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
@@ -2021,6 +2049,11 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_VOLCANO_GENTLE": ("volcanic_eruption", 0),
     "RANDOM_EVENT_VOLCANO_CATASTROPHIC": ("volcanic_eruption", 1),
     "RANDOM_EVENT_VOLCANO_MEGACOLOSSAL": ("volcanic_eruption", 2),
+    "RANDOM_EVENT_KILIMANJARO_GENTLE": ("volcanic_eruption@kilimanjaro", 0),
+    "RANDOM_EVENT_KILIMANJARO_CATASTROPHIC": ("volcanic_eruption@kilimanjaro", 1),
+    "RANDOM_EVENT_VESUVIUS_MEGACOLOSSAL": ("volcanic_eruption@vesuvius", 2),
+    "RANDOM_EVENT_EYJAFJALLAJOKULL_CATASTROPHIC": ("volcanic_eruption@eyjafjallajokull", 1),
+    "RANDOM_EVENT_EYJAFJALLAJOKULL_MEGACOLOSSAL": ("volcanic_eruption@eyjafjallajokull", 2),
     "RANDOM_EVENT_FLOOD_MODERATE": ("river_flood", 0),
     "RANDOM_EVENT_FLOOD_MAJOR": ("river_flood", 1),
     "RANDOM_EVENT_FLOOD_1000_YEAR": ("river_flood", 2),
@@ -2035,8 +2068,15 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
     "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
 }
+RANDOM_EVENT_KEYS = {f"{name}:{severity + 1}" for name, severity in RANDOM_EVENT_CLASSES.values()}
 # `--disasters` settings 1..4 (0 is none) against the realism rows.
 RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+ERUPTION_YIELDS = {
+    "YIELD_FOOD": "fertility_chance",
+    "YIELD_PRODUCTION": "fertility_production_chance",
+    "YIELD_SCIENCE": "fertility_science_chance",
+    "YIELD_CULTURE": "fertility_culture_chance",
+}
 RANDOM_EVENT_DAMAGES = {
     "IMPROVEMENT_DESTROYED": "improvement_destroyed",
     "IMPROVEMENT_PILLAGED": "improvement_pillaged",
@@ -2071,17 +2111,22 @@ def project_random_events(database: Database) -> dict[str, dict]:
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None or key.startswith("drought:"):
+        if key is None:
             continue
         fields = damaged.setdefault(
             key,
             {
                 **{field: 0.0 for field in RANDOM_EVENT_DAMAGES.values()},
                 "coastal_lowland_pillaged": 0.0,
+                "outer_ring": 0.0,
                 **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
         )
-        kind = row.get("DamageType", "")
+        fields["outer_ring"] = max(
+            fields["outer_ring"], number(row.get("ExtraRangePercentage")) / 100
+        )
+        # A drought's rows name the improvements it harms one by one.
+        kind = row.get("DamageType", "").removeprefix("SPECIFIC_")
         chance = number(row.get("Percentage")) / 100
         if kind in RANDOM_EVENT_DAMAGES:
             fields[RANDOM_EVENT_DAMAGES[kind]] = chance
@@ -2095,19 +2140,43 @@ def project_random_events(database: Database) -> dict[str, dict]:
             lowland = number(row.get("CoastalLowlandPercentage")) / 100
             fields["coastal_lowland_pillaged"] = max(fields["coastal_lowland_pillaged"], lowland)
     for key, fields in damaged.items():
-        projected.setdefault(key, {}).update(fields)
+        projected.setdefault(key, {}).update(fields, improvements=set())
+    for row in database.rows("RandomEvent_PillagedImprovements"):
+        key = random_event_key(row.get("RandomEventType", ""))
+        if key in projected:
+            projected[key]["improvements"].add(slug(row["ImprovementType"], "IMPROVEMENT_"))
+    # Volcanoes alone: every plot of theirs has the same row. A flood's and a
+    # storm's differ by feature.
+    volcanic = {key: fields for key, fields in projected.items() if "volcanic" in key}
+    for fields in volcanic.values():
+        fields.update({field: 0.0 for field in ERUPTION_YIELDS.values()})
+    for row in database.rows("RandomEvent_Yields"):
+        fields = volcanic.get(random_event_key(row.get("RandomEventType", "")))
+        if fields is not None:
+            fields[ERUPTION_YIELDS[row["YieldType"]]] = number(row.get("Percentage")) / 100
     return projected
 
 
 def ours_random_events() -> dict[str, dict]:
     out: dict[str, dict] = {}
     classes = {entry[0] for entry in RANDOM_EVENT_CLASSES.values()}
-    for name, entry in load_ours("disasters").items():
+    entries = dict(load_ours("disasters"))
+    volcano = entries["volcanic_eruption"]
+    for wonder, rows in volcano["wonder_rows"].items():
+        entries[f"volcanic_eruption@{wonder}"] = {
+            **rows,
+            "severities": volcano["severities"],
+            "per_intensity_tiers": volcano["natural_wonders"][wonder],
+        }
+    at = lambda values, severity: values[min(severity, len(values) - 1)] if values else 0.0
+    for name, entry in entries.items():
         if name not in classes:
             continue
         tiers = entry.get("per_intensity_tiers", [])
         for severity in range(entry.get("severities", 1)):
-            row: dict = {}
+            if f"{name}:{severity + 1}" not in RANDOM_EVENT_KEYS:
+                continue  # Vesuvius has no gentle eruption
+            row: dict = {"improvements": set(entry.get("improvements", []))}
             for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
@@ -2117,8 +2186,13 @@ def ours_random_events() -> dict[str, dict]:
                     {field: damage[severity].get(field, 0.0) for field in RANDOM_EVENT_DAMAGES.values()}
                 )
                 row["coastal_lowland_pillaged"] = damage[severity].get("coastal_lowland_pillaged", 0.0)
+                row["outer_ring"] = at(entry.get("outer_ring"), severity)
                 for wounded in RANDOM_EVENT_WOUNDS.values():
                     row[wounded] = list(damage[severity].get(wounded, [0.0, 0.0, 0.0]))
+            if "volcanic" in name:
+                row.update(
+                    {field: at(entry.get(field), severity) for field in ERUPTION_YIELDS.values()}
+                )
             out[f"{name}:{severity + 1}"] = row
     return out
 
@@ -2317,6 +2391,11 @@ def project_buildings(database: Database) -> dict[str, dict]:
         slug(row["BuildingType"], "BUILDING_"): number(row.get("TourismBombValue"))
         for row in database.rows("Building_TourismBombs_XP2")
     }
+    spared = {
+        slug(row["BuildingType"], "BUILDING_")
+        for row in database.rows("Buildings_XP2")
+        if row.get("Pillage") is not None and not truthy(row["Pillage"])
+    }
     projected = {}
     for row in database.rows("Buildings"):
         if truthy(row.get("IsWonder")):
@@ -2333,6 +2412,7 @@ def project_buildings(database: Database) -> dict[str, dict]:
             "yields": yields.get(name, {}),
             "regional_range": number(row.get("RegionalRange")),
             "rock_concert_tourism": concerts.get(name, 0),
+            "not_pillaged": name in spared,
         }
         if row.get("PrereqTech"):
             entry["tech"] = slug(row["PrereqTech"], "TECH_")
@@ -2596,6 +2676,7 @@ def project_districts(database: Database) -> dict[str, dict]:
 
 
 UNIT_DEFAULTS = {
+    "major_civ_only": False,
     "cost": 0,
     "maintenance": 0,
     "moves": 0,
@@ -3014,6 +3095,8 @@ def ours_tree(name: str, key: str) -> dict[str, dict]:
             "random_prereqs": entry.get("random_prereqs", False),
             "random_costs": sorted(entry.get("random_costs", [])),
         }
+        if name == "techs":
+            out[entry_name]["barbarian_free"] = entry.get("barbarian_free", False)
     return out
 
 
@@ -3044,6 +3127,8 @@ def ours_features() -> dict[str, dict]:
             "impassable": entry.get("impassable", False),
             "natural_wonder": entry.get("natural_wonder", False),
             "volcano": entry.get("volcano", False),
+            "stays_under_districts": entry.get("stays_under_districts", False),
+            "blocks_district": entry.get("blocks_district", False),
             "defense": entry.get("defense", 0),
             "sight_through": entry.get("sight_through", 0),
             "chop": entry.get("chop", {}),
@@ -3101,6 +3186,7 @@ def ours_improvements() -> dict[str, dict]:
             and not entry.get("unbuildable", False),
             "can_build_outside_territory": entry.get("can_build_outside_territory", False),
             "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
+            "disaster_resistant": entry.get("disaster_resistant", False),
             "requires_flat": entry.get("requires_flat", False),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),
@@ -3128,6 +3214,7 @@ def ours_buildings() -> dict[str, dict]:
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
             "rock_concert_tourism": entry.get("effects", {}).get("rock_concert_tourism", 0),
+            "not_pillaged": bool(entry.get("effects", {}).get("not_pillaged", 0)),
         }
         for key in (
             "tech",

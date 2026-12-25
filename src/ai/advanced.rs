@@ -6512,6 +6512,12 @@ pub struct AdvancedAi {
     /// emergency home condemner recruitment. See
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
+    /// `frontier-walls-read-the-massing`: see
+    /// `advanced/frontier_walls_before_the_surprise.rs`. Off by default.
+    frontier_walls_read_the_massing: bool,
+    /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
+    /// showed a column beside one of our cities, by (city, rival).
+    frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
     /// This turn's reading of `advanced/table_guards_its_faith.rs`.
     guards_its_faith: bool,
@@ -10458,6 +10464,9 @@ mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
+/// One idle Spy goes to guard our own Spaceport. See
+/// `advanced/home_counterspy.rs`.
+mod home_counterspy;
 /// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
 /// See `advanced/hopeless_duel_plays_for_score.rs`.
 mod hopeless_duel_plays_for_score;
@@ -11308,6 +11317,9 @@ impl AdvancedAi {
         self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.founding_raider_holds.clear();
+        self.spy_orders_until.clear();
+        self.spy_order_turns.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -11517,6 +11529,17 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
+        self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
+            .into_iter()
+            .filter_map(|(uid, held)| map.get(&uid).map(|new| (*new, held)))
+            .collect();
+        // A Spy's standing order: another Spy at the old id would sit it out.
+        for turns in [&mut self.spy_orders_until, &mut self.spy_order_turns] {
+            *turns = std::mem::take(turns)
+                .into_iter()
+                .filter_map(|(uid, turn)| map.get(&uid).map(|new| (*new, turn)))
+                .collect();
+        }
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();
         self.force_groups_dirty = true;
@@ -11640,6 +11663,8 @@ impl AdvancedAi {
             faith_bank_raises_the_chapel: false,
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
+            frontier_walls_read_the_massing: false,
+            frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------

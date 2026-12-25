@@ -231,6 +231,25 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
 
 ## Usage
 
+**Build the program with `--profile ci`, not `--release`, for a test of under about 2,000 games:**
+
+```sh
+nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4
+```
+
+It plays the same games. On 2026-12-25 every row of 45 whole `rhai-5-live-whole` games was
+identical, apart from the times. Both builds were made at `c414e0298b` with 8 jobs on an
+18-core Mac under load:
+
+| | `--release` | `--profile ci` |
+| --- | ---: | ---: |
+| First build | 10 min 35 s | 2 min 54 s |
+| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s |
+| Processor time for a game | 10.3 s | 11.7 s |
+
+`--profile ci` also keeps the debug assertions on, so a rule that breaks one stops the test
+instead of playing on. Hosted games have a quick build of their own.
+
 ```sh
 # List profiles and exact gene_screen flags
 python3 tools/deity_gene_screen.py profiles

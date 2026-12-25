@@ -74,7 +74,7 @@ pub(super) fn better_site(
             pos != first
                 && tile.owner_city == Some(cid)
                 && tile.district.is_none()
-                && tile.district_foundation.is_none()
+                && !tile.is_a_building_site()
                 && tile.improvement.is_none()
                 && tile.resource.is_none()
                 && tile.feature.is_none()

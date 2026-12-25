@@ -9,7 +9,81 @@ fn world(script: StockScript, w: i32, h: i32, seed: u64) -> StockWorld {
         h,
         wrap_x: wraps_east_west(script),
     };
-    generate(script, grid, false, &mut Rng::new(seed))
+    generate(script, grid, WorldAge::Standard, false, &mut Rng::new(seed))
+}
+
+/// Every script the port draws.
+const SCRIPTS: [StockScript; 9] = [
+    StockScript::Continents,
+    StockScript::Pangaea,
+    StockScript::SmallContinents,
+    StockScript::IslandPlates,
+    StockScript::InlandSea,
+    StockScript::Lakes,
+    StockScript::SevenSeas,
+    StockScript::ContinentsIslands,
+    StockScript::Primordial,
+];
+
+/// The number each script gives New, Standard and Old, from the head of its
+/// file, and what comes of it: many more Hills on a new world. Mountains go
+/// either way, since its ranges are more and its lone peaks fewer
+/// (`8 + world_age * 3` land plots for each).
+#[test]
+fn a_new_world_has_more_hills_and_an_old_one_fewer() {
+    let numbers = |script| WorldAge::ALL.map(|age| world_age(script, age));
+    assert_eq!(numbers(StockScript::Continents), [5, 3, 2]);
+    assert_eq!(numbers(StockScript::IslandPlates), [3, 2, 1]);
+    assert_eq!(numbers(StockScript::Primordial), [7, 5, 3]);
+    for script in [
+        StockScript::Continents,
+        StockScript::Pangaea,
+        StockScript::SmallContinents,
+        StockScript::IslandPlates,
+        StockScript::InlandSea,
+        StockScript::SevenSeas,
+        StockScript::ContinentsIslands,
+        StockScript::Primordial,
+    ] {
+        let grid = Grid {
+            w: 74,
+            h: 46,
+            wrap_x: wraps_east_west(script),
+        };
+        let [new, standard, old] = WorldAge::ALL.map(|age| {
+            let drawn = |seed| generate(script, grid, age, false, &mut Rng::new(seed));
+            (500..508).map(drawn).fold((0, 0), |(land, hills), world| {
+                let count = |wanted: &dyn Fn(i8) -> bool| {
+                    world
+                        .plot_types
+                        .iter()
+                        .filter(|plot| wanted(**plot))
+                        .count()
+                };
+                let hill = count(&|plot| plot == PLOT_HILLS);
+                (land + count(&|plot| plot != PLOT_OCEAN), hills + hill)
+            })
+        });
+        // The land is the same, but for Primordial's: its island layers keep
+        // clear of flat land alone, so where its hills fall moves them.
+        let slack = if script == StockScript::Primordial {
+            standard.0 / 50
+        } else {
+            0
+        };
+        assert!(
+            new.0.abs_diff(standard.0) <= slack && old.0.abs_diff(standard.0) <= slack,
+            "{script:?}: {new:?} {standard:?} {old:?}"
+        );
+        assert!(
+            new.1 * 10 > standard.1 * 12,
+            "{script:?}: {new:?} {standard:?}"
+        );
+        assert!(
+            old.1 * 10 < standard.1 * 9,
+            "{script:?}: {old:?} {standard:?}"
+        );
+    }
 }
 
 fn land_flags(world: &StockWorld) -> Vec<bool> {
@@ -416,14 +490,7 @@ fn mountains_keep_to_the_scripts_ratio_and_off_the_coast() {
 /// ways, a hash order or the clock.
 #[test]
 fn the_same_seed_draws_the_same_world() {
-    for script in [
-        StockScript::Continents,
-        StockScript::Pangaea,
-        StockScript::SmallContinents,
-        StockScript::IslandPlates,
-        StockScript::InlandSea,
-        StockScript::Lakes,
-    ] {
+    for script in SCRIPTS {
         let first = world(script, 74, 46, 77);
         let second = world(script, 74, 46, 77);
         assert_eq!(first.plot_types, second.plot_types, "{script:?}");
@@ -437,14 +504,7 @@ fn the_same_seed_draws_the_same_world() {
 /// still has to come back with a world rather than a panic or a hang.
 #[test]
 fn a_board_under_the_stock_sizes_still_gets_a_world() {
-    for script in [
-        StockScript::Continents,
-        StockScript::Pangaea,
-        StockScript::SmallContinents,
-        StockScript::IslandPlates,
-        StockScript::InlandSea,
-        StockScript::Lakes,
-    ] {
+    for script in SCRIPTS {
         for (w, h) in [
             (8, 6),
             (10, 10),
@@ -509,13 +569,20 @@ fn render(world: &StockWorld) -> String {
 ///
 /// That holds the port to every loop bound, every table index and every
 /// order of dice in `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
-/// `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `MapUtilities.lua`,
+/// `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
+/// `Continents_Islands.lua`, `Primordial.lua`, `MapUtilities.lua`,
 /// `MountainsCliffs.lua` and `TerrainGenerator.lua`. It does not reach the
 /// fractal, which both sides take from the same reading of the engine's
 /// source; see `fractal.rs`.
+///
+/// `CIVVIS_MAP_SWEEP` names another folder to read instead, such as the one
+/// `civ6_map_script_golden.py sweep` fills with many more worlds.
 #[test]
 fn the_port_draws_the_world_the_shipped_script_draws() {
-    let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mapgen/shipped/golden");
+    let committed =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mapgen/shipped/golden");
+    let sweep = std::env::var_os("CIVVIS_MAP_SWEEP").map(std::path::PathBuf::from);
+    let golden = sweep.clone().unwrap_or(committed);
     let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(&golden)
         .expect("the fixtures are part of the crate")
         .map(|entry| entry.expect("a readable fixture directory").path())
@@ -523,12 +590,19 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
         .collect();
     paths.sort();
 
-    let mut scripts_seen = std::collections::BTreeSet::new();
+    let mut fixtures = std::collections::BTreeMap::new();
     for path in &paths {
         let stem = path.file_stem().unwrap().to_str().unwrap();
-        // `<script>_<width>x<height>_<seed>`, and a script name has
-        // underscores of its own.
-        let (rest, seed) = stem.rsplit_once('_').expect("a seed");
+        // `<script>_<width>x<height>_<seed>`, then the World Age if it is not
+        // Standard; and a script name has underscores of its own.
+        let (rest, age) = if let Some(rest) = stem.strip_suffix("_new") {
+            (rest, WorldAge::New)
+        } else if let Some(rest) = stem.strip_suffix("_old") {
+            (rest, WorldAge::Old)
+        } else {
+            (stem, WorldAge::Standard)
+        };
+        let (rest, seed) = rest.rsplit_once('_').expect("a seed");
         let (name, size) = rest.rsplit_once('_').expect("a size");
         let (w, h) = size.split_once('x').expect("width x height");
         let script = match name {
@@ -538,15 +612,19 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
             "island_plates" => StockScript::IslandPlates,
             "inland_sea" => StockScript::InlandSea,
             "lakes" => StockScript::Lakes,
+            "seven_seas" => StockScript::SevenSeas,
+            "continents_islands" => StockScript::ContinentsIslands,
+            "primordial" => StockScript::Primordial,
             other => panic!("{stem}: no stock script is called {other}"),
         };
-        scripts_seen.insert(name.to_string());
-        let drawn = render(&world(
-            script,
-            w.parse().unwrap(),
-            h.parse().unwrap(),
-            seed.parse().unwrap(),
-        ));
+        *fixtures.entry((name.to_string(), age.id())).or_insert(0) += 1;
+        let grid = Grid {
+            w: w.parse().unwrap(),
+            h: h.parse().unwrap(),
+            wrap_x: wraps_east_west(script),
+        };
+        let mut rng = Rng::new(seed.parse().unwrap());
+        let drawn = render(&generate(script, grid, age, false, &mut rng));
         let wanted = std::fs::read_to_string(path).unwrap();
         if drawn != wanted {
             let row = drawn
@@ -562,15 +640,18 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
             );
         }
     }
+    if sweep.is_some() {
+        println!("{} worlds match", paths.len());
+        assert!(!paths.is_empty(), "no worlds in {}", golden.display());
+        return;
+    }
     // A check that quietly ran over nothing is no check: every script has
-    // its fixtures, three apiece.
-    assert_eq!(scripts_seen.len(), 6, "fixtures cover {scripts_seen:?}");
-    assert!(
-        paths.len() >= 18,
-        "only {} fixtures in {}",
-        paths.len(),
-        golden.display()
-    );
+    // its fixtures, three at Standard World Age and one at each other.
+    assert_eq!(fixtures.len(), SCRIPTS.len() * 3, "{fixtures:?}");
+    for ((name, age), count) in &fixtures {
+        let wanted = if *age == "standard" { 3 } else { 1 };
+        assert!(*count >= wanted, "{name} has {count} at {age}");
+    }
 }
 
 /// The fixtures are only worth anything if the tool that writes them throws

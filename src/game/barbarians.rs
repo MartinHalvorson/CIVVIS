@@ -673,6 +673,9 @@ impl Game {
     /// know what half of five Deity AIs know by that turn, whoever sits at
     /// this board. The clock is in Online turns; a slower speed reaches each
     /// entry proportionally later (`GameSpeed::cost_percent`).
+    ///
+    /// Sailing, Bronze Working and Shipbuilding are theirs from the start
+    /// (`TechSpec::barbarian_free`): live camps sail Quadriremes from turn 15.
     pub(crate) fn barbarian_known_techs(&self) -> BTreeSet<&'static str> {
         let majors: Vec<&Player> = self
             .players
@@ -684,9 +687,10 @@ impl Game {
         self.rules
             .techs
             .iter()
-            .filter(|(name, _)| {
+            .filter(|(name, spec)| {
                 let knowers = majors.iter().filter(|p| p.techs.contains(*name)).count();
-                (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
+                spec.barbarian_free
+                    || (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
                     || field
                         .get(name.as_str())
                         .is_some_and(|turn| *turn <= online_turn)

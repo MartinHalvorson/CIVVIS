@@ -29,8 +29,12 @@ fn put(wm: &mut WorldMap, plot: Pos, resource: &str) {
 fn give(wm: &mut WorldMap, position: StartPosition, era: usize, starts: &[Pos]) {
     let rules = Rules::embedded();
     let occupied = starts.iter().copied().collect();
-    let rule = StartRule { position, era };
-    add_resources(wm, &rules, rule, starts, &occupied, &mut Rng::new(7));
+    let options = MapOptions {
+        start_position: position,
+        start_era: era,
+        ..MapOptions::default()
+    };
+    add_resources(wm, &rules, options, starts, &occupied, &mut Rng::new(7));
 }
 
 /// Everything within three plots of `centre`, by name.
@@ -178,7 +182,10 @@ fn balanced_worlds_put_horses_and_iron_near_every_start() {
                 MapPoles::Poles,
                 &[],
                 &[],
-                StartRule { position, era: 0 },
+                MapOptions {
+                    start_position: position,
+                    ..MapOptions::default()
+                },
                 &mut Rng::new(9_100 + seed),
             );
             for start in &spawns[..6] {
@@ -204,4 +211,66 @@ fn balanced_worlds_put_horses_and_iron_near_every_start() {
     assert!(balanced * 10 >= starts * 8, "{balanced} of {starts}");
     assert!(balanced > standard + starts / 4, "{standard} -> {balanced}");
     assert!(balanced_blocked < standard_blocked);
+}
+
+/// World Age reaches every rolled world, whichever way its land is drawn, and
+/// neither Earth's ranges nor an arena's.
+#[test]
+fn world_age_raises_the_rolled_worlds_and_no_other() {
+    let rules = Rules::embedded();
+    let size = crate::setup::MapSize::for_players(6);
+    let built = |script: MapScript, topology: MapTopology, world_age: WorldAge| {
+        let (width, height) = match script.is_battlefield() {
+            true => (20, 20),
+            false => size.dimensions(topology),
+        };
+        let players = if script.is_battlefield() { 2 } else { 6 };
+        let (mut raised, mut volcanoes, mut tiles) = (0, 0, Vec::new());
+        for seed in 0..3 {
+            let (wm, _) = generate_with_script_and_leader_starts(
+                &rules,
+                width,
+                height,
+                players,
+                0,
+                0,
+                size.continents,
+                script,
+                topology,
+                MapPoles::Poles,
+                &[],
+                &[],
+                MapOptions {
+                    world_age,
+                    ..MapOptions::default()
+                },
+                &mut Rng::new(7_300 + seed),
+            );
+            for tile in wm.tiles.values() {
+                raised += usize::from(tile.hills || tile.terrain == "mountain");
+                volcanoes += usize::from(tile.feature.is_some_and(|kind| kind == "volcano"));
+                tiles.push((tile.terrain, tile.hills, tile.feature));
+            }
+        }
+        (raised, volcanoes, tiles)
+    };
+    for (script, topology) in [
+        (MapScript::Continents, MapTopology::Flat),
+        (MapScript::Pangaea, MapTopology::Planet),
+        (MapScript::Fjords, MapTopology::Flat),
+        (MapScript::LandOnly, MapTopology::Planet),
+        (MapScript::Continents, MapTopology::Portals),
+    ] {
+        let [new, standard, old] = WorldAge::ALL.map(|age| built(script, topology, age));
+        println!(
+            "{script:?} {topology:?}: raised {} {} {}, volcanoes {} {} {}",
+            new.0, standard.0, old.0, new.1, standard.1, old.1
+        );
+        assert!(new.0 > standard.0 && standard.0 > old.0, "{script:?}");
+        assert!(new.1 >= standard.1, "{script:?}");
+    }
+    for script in [MapScript::Earth, MapScript::Battlefield] {
+        let [new, standard, old] = WorldAge::ALL.map(|age| built(script, MapTopology::Flat, age).2);
+        assert!(new == standard && old == standard, "{script:?}");
+    }
 }

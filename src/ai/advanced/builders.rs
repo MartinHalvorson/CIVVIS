@@ -668,7 +668,7 @@ impl AdvancedAi {
         if tile.improvement.is_none()
             && (tile.flooded
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some())
         {
             return ControlFlow::Continue(());

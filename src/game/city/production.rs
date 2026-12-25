@@ -45,6 +45,7 @@ const U_SEA: u8 = 1 << 3;
 const U_AIR: u8 = 1 << 4;
 const U_MILITARY: u8 = 1 << 5;
 const U_CAN_FORMATIONS: u8 = 1 << 6;
+const U_MAJOR_CIV_ONLY: u8 = 1 << 7;
 
 const P_IS_REPAIR: u8 = 1 << 0;
 const P_REPEATABLE: u8 = 1 << 1;
@@ -271,8 +272,6 @@ pub(crate) struct ProductionRuleTables {
     building_replaced_by_meta: Vec<Box<[BuildingReplacementMeta]>>,
     /// Precomputed `spec.replaces` indexed by building `Name::id()`.
     building_replaces: Vec<Option<Name>>,
-    /// Precomputed district family (or `city_center`) indexed by building `Name::id()`.
-    building_district_family: Vec<Name>,
     /// For each base district `id`, pre-resolved `unique_to_civ` of replacers.
     district_replaced_by_civ: Vec<Box<[Name]>>,
     /// Precomputed district family indexed by district `Name::id()`.
@@ -445,6 +444,9 @@ impl ProductionRuleTables {
             if spec.can_formations {
                 flags |= U_CAN_FORMATIONS;
             }
+            if spec.major_civ_only {
+                flags |= U_MAJOR_CIV_ONLY;
+            }
             let meta = UnitFastMeta {
                 name: uname,
                 tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
@@ -485,13 +487,11 @@ impl ProductionRuleTables {
         let mut building_replaced_meta_lists: Vec<Vec<(Option<Name>, Option<&'static str>)>> =
             Vec::new();
         let mut building_replaces: Vec<Option<Name>> = Vec::new();
-        let mut building_district_family: Vec<Name> = Vec::new();
 
         for (&bname, spec) in &rules.buildings {
             let id = bname.id() as usize;
             if id >= building_replaces.len() {
                 building_replaces.resize(id + 1, None);
-                building_district_family.resize(id + 1, names.city_center);
                 building_slot_by_id.resize(id + 1, u16::MAX);
             }
             building_replaces[id] = spec.replaces;
@@ -542,7 +542,6 @@ impl ProductionRuleTables {
                 .district
                 .map(district_family_of)
                 .unwrap_or(names.city_center);
-            building_district_family[id] = dfam;
             let tb = check_bit(tech_bit_of(rules, spec.tech));
             let cb = check_bit(civic_bit_of(rules, spec.civic));
             let unique_to = spec.unique_to.as_deref().map(Name::new);
@@ -976,7 +975,6 @@ impl ProductionRuleTables {
                 .map(Vec::into_boxed_slice)
                 .collect(),
             building_replaces,
-            building_district_family,
             district_replaced_by_civ: district_replaced_civ_lists
                 .into_iter()
                 .map(Vec::into_boxed_slice)
@@ -1038,13 +1036,6 @@ impl ProductionRuleTables {
     }
 
     #[inline]
-    pub(in crate::game) fn building_district_family_of(&self, building: Name) -> Option<Name> {
-        self.building_district_family
-            .get(building.id() as usize)
-            .copied()
-    }
-
-    #[inline]
     pub(in crate::game) fn resource_slot_of(&self, resource: Name) -> Option<usize> {
         self.resource_slot
             .get(resource.id() as usize)
@@ -1072,7 +1063,7 @@ impl ProductionRuleTables {
 
 /// Whether the Traders that other cities are training use up Trade Routes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::game) enum TradersInTraining {
+enum TradersInTraining {
     Count,
     Ignore,
 }
@@ -1157,7 +1148,7 @@ impl ProductionNames {
 }
 
 mod menu;
-use menu::Menu;
+pub(in crate::game) use menu::Menu;
 mod standing_wonders;
 
 #[cfg(test)]
@@ -2018,12 +2009,7 @@ impl Game {
     /// capacity. To train one, those its other cities are training count too. A
     /// live board keeps a routed Trader on the map as well, so there the game's
     /// own menu answers.
-    pub(in crate::game) fn has_trader_slot(
-        &self,
-        pid: usize,
-        cid: u32,
-        queued: TradersInTraining,
-    ) -> bool {
+    fn has_trader_slot(&self, pid: usize, cid: u32, queued: TradersInTraining) -> bool {
         if self.host_buildable.contains_key(&cid) {
             return true;
         }
@@ -2273,10 +2259,10 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
-    /// [`Self::can_produce`] for something bought rather than built.
+    /// [`Self::can_produce`] for something bought rather than built. An arena that grants
+    /// Gold and no Production still sells.
     pub(in crate::game) fn can_supply(&self, pid: usize, cid: u32, item: &Item) -> bool {
-        !(self.is_arena() && self.tactics.production == 0)
-            && Menu::of(self, pid, cid).for_sale().offers(item)
+        Menu::of(self, pid, cid).for_sale().offers(item)
     }
 
     /// Whether an order for `unit` may take over the city's order for the older unit it

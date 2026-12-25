@@ -59,7 +59,9 @@ fn a_wonder_placed_on_another_plot_keeps_its_work() {
     game.cities.get_mut(&city).unwrap().production = 300.0;
     assert_eq!(game.item_invested_production(city, &on(second)), 300.0);
 
-    // The head moves to the other plot: the work moves with it.
+    // A live board may place the head on another plot than it first thought.
+    // The work moves with it.
+    game.free_wonder_ground(first);
     produce(&mut game, on(second));
     assert_eq!(game.cities[&city].production, 300.0);
     assert_eq!(
@@ -80,6 +82,7 @@ fn a_wonder_placed_on_another_plot_keeps_its_work() {
     assert_eq!(game.item_invested_production(city, &on(first)), 300.0);
     assert_eq!(game.item_invested_production(city, &on(second)), 300.0);
     assert_eq!(game.item_invested_production(city, &building), 0.0);
+    game.free_wonder_ground(second);
     produce(&mut game, on(first));
     assert_eq!(game.cities[&city].production, 300.0);
     assert_eq!(saved_for(&game, city, wonder), 0.0);

@@ -369,9 +369,8 @@ pub struct FeatureSpec {
     #[serde(default)]
     pub volcano: bool,
     /// Civilization VI refuses a district and a Wonder on this feature, and a
-    /// Builder cannot remove it: the Oasis, the Geothermal Fissure, and Woods
-    /// and Rainforest that burn or have burnt. (A Reef bars Wonders too; its
-    /// tile is left to the rules of the water districts.) The rule was half-modelled —
+    /// Builder cannot remove it: the Oasis, the Reef, the Geothermal Fissure,
+    /// and Woods and Rainforest that burn or have burnt. The rule was half-modelled —
     /// city founding knew it, district siting did not — so run
     /// civvis-20260811T230324Z asked the host for a Campus on one oasis tile
     /// 40 times and was refused every time.
@@ -648,10 +647,14 @@ pub struct ImprovementSpec {
     pub unbuildable: bool,
     #[serde(default = "default_true")]
     pub builder_buildable: bool,
-    /// Some improvements (Great Walls, Corporations, and National Parks) may
-    /// be damaged by disasters but cannot be pillaged by units.
+    /// False for what "cannot be pillaged": a Ski Resort and the mountain
+    /// portals. A Fort can be, though it pays no plunder.
     #[serde(default = "default_true")]
     pub unit_pillageable: bool,
+    /// Shipped `Improvements_XP2.DisasterResistant`: a disaster may pillage
+    /// it and never destroys it.
+    #[serde(default)]
+    pub disaster_resistant: bool,
     /// Ability-keyed extra spoils, currently Harald's improvement bonuses.
     #[serde(default)]
     pub bonus_pillage: BTreeMap<String, PillageReward>,
@@ -674,6 +677,9 @@ pub struct UnitSpec {
     /// Army/Armada, including the Giant Death Robot.
     #[serde(default = "default_true")]
     pub can_formations: bool,
+    /// Shipped `Units_XP2.MajorCivOnly`: no city-state builds or buys it.
+    #[serde(default)]
+    pub major_civ_only: bool,
     /// Whether two copies may be combined in the field. Aircraft Carriers are
     /// the Civ VI exception: formations can be trained or purchased directly,
     /// but existing carriers cannot merge.
@@ -1000,6 +1006,14 @@ pub struct BuildingSpec {
     pub purchase_only: bool,
 }
 
+impl BuildingSpec {
+    /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
+    /// capture of its city pillages this building.
+    pub fn not_pillaged(&self) -> bool {
+        self.effects.get("not_pillaged").is_some_and(|on| *on > 0.0)
+    }
+}
+
 /// A world wonder occupies a map tile, unlike an ordinary district building.
 /// Placement fields deliberately mirror the predicates used by stock Civ VI
 /// so requirements remain data-driven and testable.
@@ -1165,6 +1179,12 @@ pub struct CityKeepsakes {
     pub perfume: i16,
     pub cosmetics: i16,
     pub toys: i16,
+    /// Great Works of any kind its Bank also holds.
+    pub bank_works: i16,
+    /// What Colaeus and Magellan sent to this Capital: a copy of the luxury
+    /// they retired on.
+    #[serde(skip_serializing_if = "no_luxuries")]
+    pub sent_home: [Option<Name>; 2],
     /// Its Holy Site's Faith adjacency is paid in Science too.
     pub holy_site_science: i16,
     /// Aircraft its Aerodrome bases beyond the usual.
@@ -1177,8 +1197,12 @@ pub struct CityKeepsakes {
     pub military_unit_production_pct: i16,
 }
 
+fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
+    sent_home.iter().all(Option::is_none)
+}
+
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 18] {
+    fn fields(&self) -> [i16; 19] {
         [
             self.housing,
             self.amenities,
@@ -1198,6 +1222,7 @@ impl CityKeepsakes {
             self.adjacency_tourism,
             self.happiness_yield_pct,
             self.military_unit_production_pct,
+            self.bank_works,
         ]
     }
 
@@ -1212,6 +1237,12 @@ impl CityKeepsakes {
         .into_iter()
         .filter(|(_, copies)| *copies > 0)
         .map(|(luxury, copies)| (luxury, i32::from(copies)))
+        .chain(
+            self.sent_home
+                .into_iter()
+                .flatten()
+                .map(|luxury| (luxury, 1)),
+        )
     }
 
     #[inline]
@@ -1234,11 +1265,22 @@ impl CityKeepsakes {
         self.perfume += other.perfume;
         self.cosmetics += other.cosmetics;
         self.toys += other.toys;
+        for luxury in other.sent_home.into_iter().flatten() {
+            self.send_home(luxury);
+        }
         self.holy_site_science += other.holy_site_science;
         self.air_slots += other.air_slots;
         self.adjacency_tourism += other.adjacency_tourism;
         self.happiness_yield_pct += other.happiness_yield_pct;
         self.military_unit_production_pct += other.military_unit_production_pct;
+        self.bank_works += other.bank_works;
+    }
+
+    /// One more luxury somebody retired on. There are two such people.
+    pub fn send_home(&mut self, luxury: Name) {
+        if let Some(free) = self.sent_home.iter_mut().find(|kept| kept.is_none()) {
+            *free = Some(luxury);
+        }
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.
@@ -1247,12 +1289,19 @@ impl CityKeepsakes {
         if self.is_empty() {
             return 0;
         }
-        self.fields().iter().fold(1, |stamp: u64, &field| {
-            stamp
-                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                .rotate_left(17)
-                .wrapping_add(u64::from(field as u16))
-        })
+        let sent_home = self
+            .sent_home
+            .iter()
+            .map(|kept| kept.map_or(0, |luxury| 1 + u64::from(luxury.id())));
+        (self.fields().iter())
+            .map(|&field| u64::from(field as u16))
+            .chain(sent_home)
+            .fold(1, |stamp: u64, field| {
+                stamp
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .rotate_left(17)
+                    .wrapping_add(field)
+            })
     }
 }
 
@@ -1402,6 +1451,9 @@ pub struct TechSpec {
     /// no civic tree, so their first column keeps every leaf.
     #[serde(default)]
     pub random_tree_root: bool,
+    /// Shipped `Technologies.BarbarianFree`: the Barbarians know it from the start.
+    #[serde(default)]
+    pub barbarian_free: bool,
     #[serde(default)]
     pub boost: Option<BoostSpec>,
     /// Indexed from the reverse gates in the rules catalog at load time.
@@ -3261,6 +3313,40 @@ impl DisasterDamage {
         let [chance, least, most] = self.land_units;
         chance * (least + most) / 2.0
     }
+
+    /// The same rows on the outer ring of the worst eruptions, each with
+    /// `ExtraRangePercentage` in place of its own chance.
+    pub fn on_the_outer_ring(self, chance: f64) -> DisasterDamage {
+        let one = |own: f64| if own > 0.0 { chance } else { 0.0 };
+        let wound = |[own, least, most]: [f64; 3]| [one(own), least, most];
+        DisasterDamage {
+            improvement_destroyed: one(self.improvement_destroyed),
+            improvement_pillaged: one(self.improvement_pillaged),
+            district_pillaged: one(self.district_pillaged),
+            building_pillaged: one(self.building_pillaged),
+            coastal_lowland_pillaged: one(self.coastal_lowland_pillaged),
+            civilian_killed: one(self.civilian_killed),
+            citizen_killed: one(self.citizen_killed),
+            city_garrison: wound(self.city_garrison),
+            city_walls: wound(self.city_walls),
+            land_units: wound(self.land_units),
+            naval_units: wound(self.naval_units),
+        }
+    }
+}
+
+/// What an eruption does at a volcano that is a Natural Wonder, by severity from
+/// the mildest. The game gives Vesuvius, Kilimanjaro and Eyjafjallajokull rows of
+/// their own. The fields are those of [`DisasterSpec`], which they replace.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, default)]
+pub struct EruptionRows {
+    pub damage: Vec<DisasterDamage>,
+    pub fertility_chance: Vec<f64>,
+    pub fertility_production_chance: Vec<f64>,
+    pub fertility_science_chance: Vec<f64>,
+    pub fertility_culture_chance: Vec<f64>,
+    pub outer_ring: Vec<f64>,
 }
 
 /// One Gathering Storm random-disaster class.
@@ -3305,6 +3391,10 @@ pub struct DisasterSpec {
     /// shipped `RandomEvent_Damages` rows. See [`DisasterDamage`].
     #[serde(default)]
     pub damage: Vec<DisasterDamage>,
+    /// The only improvements it harms (`RandomEvent_PillagedImprovements`),
+    /// which is a drought's list. Empty for the classes that harm any.
+    #[serde(default)]
+    pub improvements: Vec<Name>,
     /// Chance an affected tile gains a permanent point of FOOD fertility.
     ///
     /// Taken from `RandomEvent_Yields` in `Expansion2_RandomEvents.xml`, whose
@@ -3324,6 +3414,20 @@ pub struct DisasterSpec {
     /// reads as zero, which is what every ruleset older than this field meant.
     #[serde(default)]
     pub fertility_production_chance: Vec<f64>,
+    /// `YIELD_SCIENCE` and `YIELD_CULTURE` of the same table: only the worse
+    /// eruptions leave Science, and only Vesuvius leaves Culture.
+    #[serde(default)]
+    pub fertility_science_chance: Vec<f64>,
+    #[serde(default)]
+    pub fertility_culture_chance: Vec<f64>,
+    /// The chance of each kind of damage one ring further out
+    /// (`RandomEvent_Damages.ExtraRangePercentage`), on the two settings that
+    /// have such a ring (`RealismSettings.ExtraRange`).
+    #[serde(default)]
+    pub outer_ring: Vec<f64>,
+    /// The rows of a volcano that is a Natural Wonder, by its feature.
+    #[serde(default)]
+    pub wonder_rows: BTreeMap<Name, EruptionRows>,
     /// The same two chances where `RandomEvent_Yields` rates the ground's
     /// features apart: a flood leaves Food most readily on Plains Floodplains
     /// and Production on Grassland ones. Ground without a row gains nothing.
@@ -3385,6 +3489,34 @@ impl DisasterSpec {
 
     pub fn fertility_production_chance(&self, severity: u8) -> f64 {
         Self::tier(&self.fertility_production_chance, severity)
+    }
+
+    pub fn fertility_science_chance(&self, severity: u8) -> f64 {
+        Self::tier(&self.fertility_science_chance, severity)
+    }
+
+    pub fn fertility_culture_chance(&self, severity: u8) -> f64 {
+        Self::tier(&self.fertility_culture_chance, severity)
+    }
+
+    /// See the field of this name.
+    pub fn outer_ring(&self, severity: u8) -> f64 {
+        Self::tier(&self.outer_ring, severity)
+    }
+
+    /// An eruption's rows at the volcano `feature`: its own where it has them.
+    pub fn erupting_from(&self, feature: Option<Name>) -> DisasterSpec {
+        let mut spec = self.clone();
+        if let Some(own) = feature.and_then(|feature| self.wonder_rows.get(&feature)) {
+            let own = own.clone();
+            spec.damage = own.damage;
+            spec.fertility_chance = own.fertility_chance;
+            spec.fertility_production_chance = own.fertility_production_chance;
+            spec.fertility_science_chance = own.fertility_science_chance;
+            spec.fertility_culture_chance = own.fertility_culture_chance;
+            spec.outer_ring = own.outer_ring;
+        }
+        spec
     }
 
     /// Food and Production chances on ground carrying `feature`; zero where the
