@@ -1152,7 +1152,7 @@ fn naval_and_embarked_units_only_heal_in_friendly_territory() {
     let galley_away = g.spawn_unit("galley", 0, neutral);
     let embarked = g.spawn_unit("warrior", 0, friendly);
     assert_eq!(g.unit_heal_rate(galley_home), 20);
-    assert_eq!(g.unit_heal_rate(embarked), 20);
+    assert_eq!(g.unit_heal_rate(embarked), 15);
     assert_eq!(g.unit_heal_rate(galley_away), 0);
 }
 

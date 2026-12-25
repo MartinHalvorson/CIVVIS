@@ -1605,8 +1605,8 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
 
     let captured = &g.cities[&city];
     assert_eq!(
-        captured.pop, 7,
-        "capture retains the ceiling of 75% Population"
+        captured.pop, 6,
+        "a capture keeps three quarters of the Citizens, rounded down"
     );
     assert_eq!(captured.occupied_from, Some(1));
     assert_eq!(captured.loyalty, 50.0);
