@@ -315,6 +315,33 @@ assert(a.Game.GetLocalPlayer() == 0, "and the agent stands down")
 assert(a.CivvisControlConfig.OrphanSessionSeconds == math.huge, "a person may read an offer for as long as they like")
 assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
 
+-- A local human can have the same number as an installed agent. Only a turn
+-- opened for that agent should reach its LocalPlayerTurnEnd handler.
+do
+	local h = game(0, { age = 1, lineup = "mixed" })
+	h.slot[0], h.slot[1], h.localPlayer = 1, 3, 1
+	fire(h.hooks.loaded)
+	local ended = 0
+	h.agent.Events.LocalPlayerTurnEnd.Add(function() ended = ended + 1 end)
+	h.open(1)
+	assert(h.human[1] and h.shared.Game.GetLocalPlayer() == 1 and h.agent.Game.GetLocalPlayer() ~= 1, "leave the person in control")
+	h.close(1)
+	assert(ended == 0, "no turn of ours ended")
+
+	h = game()
+	local other = h.other(2)
+	other.Events.LocalPlayerTurnEnd.Add(function() ended = ended + 1 end)
+	h.agent.Events.LocalPlayerTurnEnd.Add(function() ended = ended + 1 end)
+	h.toFirst()
+	h.open(2) -- the core has moved on before the interface hears that seat 1 finished
+	fire(h.hooks.deactivated, 1)
+	assert(ended == 1, "the agent still hears its own turn end")
+	fire(h.hooks.deactivated, 1)
+	assert(ended == 1, "only once")
+	h.close(2)
+	assert(ended == 1, "the other copy never played the Firaxis turn")
+end
+
 -- What changes the game is only done by the core, once it is through with the seat's orders:
 -- from the interface's thread it wrote the same lists as a core still at work, and Civ VI
 -- stopped (single-20261225T001615Z t124). One End Turn at a time, however long that takes.
@@ -839,10 +866,13 @@ g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
 
--- An agent copy is loaded for a full player's seat only, and for any seat of a game
--- that cannot say.
+-- In Single Player, load the agent for a full seat or a seat whose roster
+-- details have yet to arrive. The game mode is already known.
 local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }
+local multi, lineup = false, "mixed"
 local asked = setmetatable({ CivilizationLevelTypes = { CIVILIZATION_LEVEL_FULL_CIV = 1 },
+	GameConfiguration = { IsAnyMultiplayer = function() return multi end,
+		GetValue = function(key) assert(key == "CIVVIS_LINEUP"); return lineup end },
 	PlayerConfigurations = setmetatable({}, { __index = function(_, seat)
 		return seats[seat] and { IsParticipant = function() return seats[seat][1] end,
 			GetCivilizationLevelTypeID = function() return seats[seat][2] end } or nil end }) },
@@ -853,4 +883,12 @@ for seat, there in pairs({ [1] = true, [6] = false, [7] = false, [8] = false }) 
 end
 asked.PlayerConfigurations = nil
 assert(asked.CivvisSoloSeated(6) == true)
+multi = true
+assert(not asked.CivvisSoloSeated(1), "no Single Player agent in multiplayer, even before the roster is known")
+multi, lineup = false, "firaxis"
+assert(not asked.CivvisSoloSeated(1), "original AI")
+lineup = "split"
+assert(asked.CivvisSoloSeated(1), "CIVVIS + Firaxis still needs agents")
+lineup = nil
+assert(asked.CivvisSoloSeated(1), "the default without a picker")
 print("solo_seat_test: ok")

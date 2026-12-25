@@ -3525,7 +3525,7 @@ impl Game {
             let settleable = !deal.peace
                 || (self.is_at_war(deal.from, deal.to)
                     && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable {
+            if settleable && self.alliance_still_open(deal) {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });
