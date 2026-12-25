@@ -85,7 +85,7 @@ impl AdvancedAi {
                     .then_some((unit.hp, uid, spec.resource_maintenance))
             })
             .collect();
-        robots.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+        robots.sort_by_shared(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
         let mut burned: f64 = robots.iter().map(|(_, _, burn)| burn).sum();
         for (_, uid, burn) in robots {
             if income - burned >= URANIUM_FOR_DEVICES {
@@ -167,7 +167,7 @@ impl AdvancedAi {
         }
         let here = g.units[&uid].pos;
         let mut jobs = Self::final_war_uranium_jobs(g, pid);
-        jobs.sort_by_key(|(pos, _)| (g.wdist(here, *pos), *pos));
+        jobs.sort_by_key_shared(|(pos, _)| (g.wdist(here, *pos), *pos));
         for (pos, repair) in jobs {
             if pos == here {
                 let order = if repair {
