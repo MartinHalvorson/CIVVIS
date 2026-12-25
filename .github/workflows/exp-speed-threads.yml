@@ -1,0 +1,44 @@
+name: exp-speed-threads
+# An experiment, not for merge. `paired-cost` and its baseline each build one
+# program at opt-level 3 with the compiler's front end on one core. What does
+# `tools/rustc_threads.sh` change in the build, and is the program as fast?
+# One runner, both ways twice in turn, then the programs race each other.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-speed-threads.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build both ways, then race the programs
+        env:
+          RUSTFLAGS: --cap-lints allow
+          CARGO_PROFILE_CI_LTO: "off"
+        run: |
+          rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"
+          python3 tools/speed_program.py; cargo fetch --locked
+          build() {
+            CARGO_TARGET_DIR="$T/build-$1" cargo build --profile ci --bin civvis --locked > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+            echo "ARM $1 | $(sed "s/$(printf '\033')\[[0-9;]*m//g" "$T/log" | grep -m1 Finished | sed 's/.* in /built in /') | $(stat -c %s "$T/build-$1/ci/civvis") bytes, $(sha256sum "$T/build-$1/ci/civvis" | cut -c1-12)"
+          }
+          threads() { RUSTC_WORKSPACE_WRAPPER="$GITHUB_WORKSPACE/tools/rustc_threads.sh" build "$1"; }
+          build now; threads threads; build now-again; threads threads-again
+          race() {
+            echo "ARM race: $1 as the baseline, $2 as the candidate"
+            python3 tools/speed_ab.py --baseline "$T/build-$1/ci/civvis" --candidate "$T/build-$2/ci/civvis" \
+              --seeds 900001 --games 5 --interleaves 1 --players 6 --width 74 --height 46 --city-states 9 \
+              --turns 120 --speed online --map continents --shape flat --noise-floor 1.0 2>&1 | sed 's/^/ARM    /' || true
+          }
+          race now now-again; race now threads; race threads now; race threads threads-again
