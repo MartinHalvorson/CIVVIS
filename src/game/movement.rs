@@ -4381,10 +4381,11 @@ impl Game {
         let pos = to_tile.pos;
         let uflags = tables.unit_flags(u.kind);
         let u_religious = (uflags & MOV_U_RELIGIOUS) != 0;
+        // As `resolve_entered_units` asks it: an embarked unit takes nobody.
         let can_capture_here = (uflags & MOV_U_MILITARY) != 0
             && ((uflags & MOV_U_SEA) != 0
                 || !tables.is_water(to_tile)
-                || to_tile.wonder == Some(tables.golden_gate_bridge));
+                || !self.unit_is_embarked_at(u, pos));
         // One of our own on the layer we would finish on: the step is legal
         // and the arrival is not.
         let mut stacked = false;
