@@ -51,6 +51,16 @@ pub(super) fn apply_great_person_points(
         }
         game.players[0].gpp = gpp;
     }
+    game.players[0].live_great_person_rival_points =
+        state.great_person_rival_points.as_ref().map(|rivals| {
+            rivals
+                .iter()
+                .filter_map(|(class, banks)| {
+                    let kind = class.strip_prefix("GREAT_PERSON_CLASS_")?;
+                    Some((kind.to_ascii_lowercase(), banks.clone()))
+                })
+                .collect()
+        });
     // The live game says who is on offer and what they cost, and both go on
     // the board, so the AI values and prices the person it would recruit. An
     // older export without the names leaves the engine's own person at the live
@@ -460,6 +470,30 @@ mod missing_building_tests {
                 .is_some_and(|reason| reason.contains("BUILDING_CASTLE")),
             "when every city already has BUILDING_CASTLE, James of St. George is blocked"
         );
+    }
+
+    /// The rivals' points reach the board under CIVVIS's class names, and an
+    /// export without them clears what an earlier frame said.
+    #[test]
+    fn the_rivals_points_are_carried_and_an_older_export_clears_them() {
+        let mut game = Game::new_full(2, 20, 12, 7, 200, 0, false);
+        let mut unmapped = Vec::new();
+        let banks = vec![[210.0, 8.0], [0.0, 2.5]];
+        let state = StateSnapshot {
+            great_person_rival_points: Some(BTreeMap::from([(
+                "GREAT_PERSON_CLASS_SCIENTIST".to_string(),
+                banks.clone(),
+            )])),
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &state, &mut unmapped);
+        let carried = game.players[0].live_great_person_rival_points.clone();
+        assert_eq!(
+            carried,
+            Some(BTreeMap::from([("scientist".to_string(), banks)]))
+        );
+        apply_great_person_points(&mut game, &StateSnapshot::default(), &mut unmapped);
+        assert_eq!(game.players[0].live_great_person_rival_points, None);
     }
 
     #[test]

@@ -126,6 +126,7 @@ TABLE_KEYS = {
     # `Features`. `Volcano` is the one the audit reads: it names the four
     # features that can go active and erupt.
     "Features_XP2": "FeatureType",
+    "Improvements_XP2": "ImprovementType",
     "Feature_YieldChanges": ("FeatureType", "YieldType"),
     "Feature_AdjacentYields": ("FeatureType", "YieldType"),
     "Resources": "ResourceType",
@@ -1291,6 +1292,15 @@ def project_features(database: Database) -> dict[str, dict]:
         for row in database.rows("Features_XP2")
         if truthy(row.get("Volcano"))
     }
+    # A district or a wonder goes over a feature that is `Removable`, and over
+    # the few that `Features_XP2` lets stay underneath. Nothing else is built on.
+    stays_under = {
+        FEATURE_ALIASES.get(
+            slug(row["FeatureType"], "FEATURE_"), slug(row["FeatureType"], "FEATURE_")
+        )
+        for row in database.rows("Features_XP2")
+        if truthy(row.get("ValidDistrictPlacement"))
+    }
     chops: dict[str, dict] = {}
     for row in database.rows("Feature_Removes"):
         yield_type = slug(row["YieldType"], "YIELD_")
@@ -1307,6 +1317,12 @@ def project_features(database: Database) -> dict[str, dict]:
             "impassable": truthy(row.get("Impassable")),
             "natural_wonder": truthy(row.get("NaturalWonder")),
             "volcano": name in volcanoes,
+            "stays_under_districts": name in stays_under,
+            "blocks_district": name not in stays_under
+            and not any(
+                truthy(row.get(column))
+                for column in ("Removable", "Impassable", "NaturalWonder")
+            ),
             "defense": number(row.get("DefenseModifier")),
             "sight_through": number(row.get("SightThroughModifier")),
             "chop": chops.get(name, {}),
@@ -1461,6 +1477,11 @@ def project_improvements(database: Database) -> dict[str, dict]:
     for row in database.rows("Improvement_ValidBuildUnits"):
         if row.get("UnitType") == "UNIT_BUILDER":
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
+    built_from_beside = {
+        slug(row["ImprovementType"], "IMPROVEMENT_")
+        for row in database.rows("Improvements_XP2")
+        if truthy(row.get("BuildOnAdjacentPlot"))
+    }
     civvis_features = set(load_ours("features"))
     projected = {}
     # Culture is every other improvement's source, and CIVVIS pays it for any
@@ -1493,6 +1514,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "resources": resources.get(name, set()),
             "builder_buildable": name in builder_built,
             "can_build_outside_territory": truthy(row.get("CanBuildOutsideTerritory")),
+            "build_on_adjacent_plot": name in built_from_beside,
             "requires_flat": flat_land and not hills and not mountain,
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
@@ -1808,7 +1830,7 @@ ENGINE_PARAMETERS = {
     # BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING (2) is shipped and not here: the
     # game added a camp on every one of the 466 logged turns that was short of
     # one, so the engine does not roll for it.
-    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
+    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game/new_game.rs
     "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
@@ -1820,6 +1842,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE": 1,
     "RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER": 2,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
+    "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
     # A Trade Route is directional: the city the Trader travels *to* takes
     # twice the pressure it sends back.
@@ -3036,6 +3059,8 @@ def ours_features() -> dict[str, dict]:
             "impassable": entry.get("impassable", False),
             "natural_wonder": entry.get("natural_wonder", False),
             "volcano": entry.get("volcano", False),
+            "stays_under_districts": entry.get("stays_under_districts", False),
+            "blocks_district": entry.get("blocks_district", False),
             "defense": entry.get("defense", 0),
             "sight_through": entry.get("sight_through", 0),
             "chop": entry.get("chop", {}),
@@ -3092,6 +3117,7 @@ def ours_improvements() -> dict[str, dict]:
             "builder_buildable": entry.get("builder_buildable", True)
             and not entry.get("unbuildable", False),
             "can_build_outside_territory": entry.get("can_build_outside_territory", False),
+            "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
             "requires_flat": entry.get("requires_flat", False),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),

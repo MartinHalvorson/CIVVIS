@@ -893,11 +893,7 @@ impl BasicAi {
             Some(mask) => city.owner < 64 && (mask & (1u64 << city.owner)) != 0,
             None => city.owner == pid || g.suzerain_of(city.owner) == Some(pid),
         });
-        if !any_friendly_city
-            && !self.envelope_cache_across_own_moves
-            && g.map.sphere().is_none()
-            && g.map.topology == crate::world::Topology::Cylinder
-        {
+        if !any_friendly_city && !self.envelope_cache_across_own_moves && Self::measures_reach(g) {
             let first_depth = max_r.clamp(4, 12);
             let depths: &[i32] = if first_depth < 12 {
                 &[first_depth, 12]
@@ -1617,7 +1613,7 @@ impl BasicAi {
             }
             if tile.flooded
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some()
                 || tile.improvement == Some(park)
             {
@@ -1690,15 +1686,28 @@ impl BasicAi {
         }
 
         let mut targets = HashSet::new();
+        // A peak is worked from a tile beside it, so that tile is the target.
+        let mut beside: Option<(Pos, Vec<Name>)> = None;
         Self::for_each_special_improver_candidate(
             g,
             pid,
             &g.rules.units[kind].builds,
             current,
-            |position, _| {
-                targets.insert(position);
+            |position, valid| {
+                if !g.worked_from_beside(position) {
+                    targets.insert(position);
+                } else if g.wdist(current, position) == 1 {
+                    beside.get_or_insert((position, valid));
+                } else {
+                    targets.extend(g.nbrs(position));
+                }
             },
         );
+        if let Some((site, valid)) = beside {
+            let improvement = Self::best_improvement(g, site, &valid)?;
+            let order = g.improve_order(uid, improvement, site);
+            return g.apply(pid, &order).ok().map(|_| true);
+        }
         if targets.is_empty() {
             return None;
         }

@@ -448,26 +448,54 @@ fn dark_age_policy_cards_are_offered_only_inside_a_dark_age() {
 }
 
 #[test]
-fn dark_age_cards_the_engine_lacks_are_never_offered() {
+fn the_two_dark_age_war_cards_are_offered_in_their_own_eras() {
     let mut game = two_player_game();
-    game.world_era = 2;
     game.players[0].age = "dark".to_string();
+    // `Policies_XP1`: Classical to Renaissance, and Renaissance to Modern.
+    for (card, eras) in [("twilight_valor", 1..=3), ("letters_of_marque", 3..=5)] {
+        for era in 0..8 {
+            game.world_era = era;
+            assert_eq!(
+                game.available_policies(0).contains(&Name::new(card)),
+                eras.contains(&era),
+                "{card} in era {era}"
+            );
+        }
+    }
+    game.world_era = 3;
+    game.players[0].age = "normal".to_string();
+    let marque = crate::name!("letters_of_marque");
+    assert!(!game.available_policies(0).contains(&marque));
+}
 
-    let available = game.available_policies(0);
-    let card = "letters_of_marque";
-    assert!(
-        !game.rules.policies.contains_key(card),
-        "{card} has no rule behind it yet"
-    );
-    assert!(
-        !available.contains(&Name::new(card)),
-        "{card} must not be offered without one"
-    );
-    // Twilight Valor has had its rules since 2026-12-24: Classical to Renaissance.
-    let valor = crate::name!("twilight_valor");
-    assert!(available.contains(&valor));
-    game.world_era = 4;
-    assert!(!game.available_policies(0).contains(&valor));
+/// `LETTEROFMARQUE_*`: raiders are built at twice the pace and go two tiles
+/// further, and no other ship does.
+#[test]
+fn letters_of_marque_builds_raiders_faster_and_sends_them_further() {
+    let mut game = two_player_game();
+    let city = found_capital(&mut game, 0);
+    let reads = |game: &mut Game| {
+        ["privateer", "submarine", "caravel", "frigate"].map(|kind| {
+            let item = Item::Unit {
+                unit: Name::new(kind),
+            };
+            let coast = game.cities[&city].pos;
+            let ship = game.spawn_test_unit(kind, 0, coast);
+            let moves = game.unit_base_max_moves(ship);
+            game.remove_unit(ship);
+            (game.item_prod_mult(0, city, Some(&item)), moves)
+        })
+    };
+    let before = reads(&mut game);
+    game.players[0].age = "dark".to_string();
+    game.players[0]
+        .policies
+        .insert(crate::name!("letters_of_marque"));
+    let after = reads(&mut game);
+    let gained: Vec<(f64, f64)> = (0..4)
+        .map(|i| (after[i].0 - before[i].0, after[i].1 - before[i].1))
+        .collect();
+    assert_eq!(gained, [(1.0, 2.0), (1.0, 2.0), (0.0, 0.0), (0.0, 0.0)]);
 }
 
 #[test]
@@ -478,9 +506,8 @@ fn every_dark_age_card_is_a_wildcard_with_a_cost() {
         .iter()
         .filter(|(_, spec)| spec.dark_age)
         .collect();
-    // Thirteen ship. Letters of Marque is not modelled; only the Dramatic Ages
-    // mode deletes it.
-    assert_eq!(dark.len(), 12);
+    // All thirteen that ship: only the Dramatic Ages mode deletes two of them.
+    assert_eq!(dark.len(), 13);
     for (name, spec) in dark {
         assert_eq!(spec.slot, "wildcard", "{name} must take a Wildcard slot");
         assert!(
@@ -547,13 +574,16 @@ fn isolationism_closes_the_frontier_and_pays_at_home() {
     game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = game.player_city_ids(0)[0];
     game.cities.get_mut(&city).unwrap().pop = 4;
-    assert!(game.can_produce_unit(0, city, crate::name!("settler"), true, 0.0));
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    assert!(game.can_produce(0, city, &settler));
 
     game.players[0]
         .policies
         .insert(crate::name!("isolationism"));
     assert!(
-        !game.can_produce_unit(0, city, crate::name!("settler"), true, 0.0),
+        !game.can_produce(0, city, &settler),
         "Isolationism forbids training Settlers"
     );
     // The shipped rows (ISOLATIONISM_DOMESTIC_TRADE_ROUTE_FODD/_PRODUCTION):

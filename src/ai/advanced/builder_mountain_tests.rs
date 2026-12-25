@@ -2,7 +2,7 @@
 //! for its Artillery while its one owned oil stood unimproved: from
 //! Professional Sports the board routed each Builder sent to it across a
 //! mountain the host would not let it enter, and the job was retired as
-//! forgotten three times.
+//! forgotten three times. The board now keeps every unit off a bare mountain.
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
@@ -93,11 +93,10 @@ fn walk(g: &mut Game, ai: &mut AdvancedAi, builder: u32, turns: usize) -> Vec<Po
 }
 
 #[test]
-fn a_builder_walks_round_the_ridge_to_its_deposit_under_the_gene() {
+fn a_builder_walks_round_the_ridge_to_its_deposit() {
     let (mut g, builder, deposit, ridge) = fixture();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_builders_route_around_mountains();
-    g.observed_builders_avoid_mountains = true;
+    assert!(ridge.iter().all(|pos| !g.can_move(builder, *pos)));
     let stood = walk(&mut g, &mut ai, builder, 6);
     assert!(
         stood.iter().all(|pos| !ridge.contains(pos)),
@@ -110,25 +109,34 @@ fn a_builder_walks_round_the_ridge_to_its_deposit_under_the_gene() {
     );
 }
 
+/// A Ski Resort is built from the tile beside its mountain: the Builder walks
+/// there, never onto the peak.
 #[test]
-fn without_the_rule_the_board_lets_a_builder_onto_the_ridge() {
-    let (g, builder, _, ridge) = fixture();
-    assert!(!g.observed_builders_avoid_mountains);
-    assert!(ridge.iter().all(|pos| g.can_move(builder, *pos)));
-}
-
-#[test]
-fn the_seat_sets_the_rule_from_the_gene_each_turn() {
-    for gene in [false, true] {
-        let (mut g, _, _, _) = fixture();
-        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-        if gene {
-            ai.enable_builders_route_around_mountains();
-        }
-        g.observed_builders_avoid_mountains = !gene;
-        ai.take_turn_inner(&mut g, 0);
-        assert_eq!(g.observed_builders_avoid_mountains, gene);
+fn a_culture_seats_builder_walks_beside_the_mountain_and_builds_the_resort() {
+    let (mut g, _, deposit, ridge) = fixture();
+    for pos in &ridge {
+        g.map.tiles.get_mut(pos).unwrap().terrain = crate::name!("grassland");
     }
+    let site = deposit;
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("mountain");
+    tile.resource = None;
+    std::sync::Arc::make_mut(&mut g.observed_appeal).insert(site, 4);
+    let home = g.cities.values().next().unwrap().pos;
+    let builder = g.spawn_test_unit("builder", 0, home);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    for _ in 0..6 {
+        g.units.get_mut(&builder).unwrap().moves_left = 2.0;
+        ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Culture);
+        if g.map.tiles[&site].improvement.is_some() {
+            break;
+        }
+    }
+    assert_eq!(
+        g.map.tiles[&site].improvement,
+        Some(crate::name!("ski_resort"))
+    );
+    assert_eq!(g.wdist(g.units[&builder].pos, site), 1);
 }
 
 /// The gene is a native opt-in, off in both controllers.

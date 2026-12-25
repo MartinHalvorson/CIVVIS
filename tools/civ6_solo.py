@@ -13,6 +13,11 @@ Seats left out stay Firaxis' own AI, so one map holds both sides of a
 comparison with the same difficulty bonuses. Seat 0 plays the mod's built-in
 ladder unless `--seat0-engine` gives it an engine of its own.
 
+Use the same 1 to 8 scale as the Workshop picker to change just the
+engine rivals. The controller in seat 0 has its own choice after `--`.
+
+    python3 tools/civ6_solo.py --seats 1,3,5 --seat0-engine --ai-fix-difficulty 5 -- --civvis-difficulty 5
+
     python3 tools/civ6_solo.py --person
 
 is the other way round: a person sets up and plays an ordinary Single Player
@@ -50,7 +55,7 @@ import civ6_hotseat as hotseat  # noqa: E402
 import hotseat_options  # noqa: E402
 import civ6_play as play  # noqa: E402
 import civ6_env as env  # noqa: E402
-from civ6_control import gamelock, install, solo, watch  # noqa: E402
+from civ6_control import gamelock, install, player_mods, rivals, solo, watch  # noqa: E402
 
 READ_S = 0.02
 #: `Status`, in the run's folder.
@@ -109,6 +114,9 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seats", default="1,2,3,4,5", help="the rivals' seats CIVVIS plays")
+    ap.add_argument("--ai-fix-difficulty", type=int, choices=range(1, 9), metavar="1-8",
+                    help="AI bonuses for just those engine rivals, 1 Settler through 8 Deity. "
+                         "With --person use CIVVIS bonuses in Advanced Setup")
     ap.add_argument("--difficulty", default="DIFFICULTY_DEITY")
     ap.add_argument("--max-turns", type=int, default=250)
     ap.add_argument("--victory", default="civvis", help="the lane every engine seat plays; civvis shares the races out")
@@ -177,6 +185,8 @@ def play_command(args: argparse.Namespace, tag: str, orders_db: Path, genes: lis
                "--solo-settings", str(orders_db.with_name("solo-settings.json")),
                "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
                "--orders-db", str(orders_db)]
+    if args.ai_fix_difficulty is not None:
+        command += ["--ai-fix-difficulty", str(args.ai_fix_difficulty)]
     if args.seat0_engine:
         # The rivals' own rules, or the seat without a bonus is also the weaker player
         # (12 forced genes against 453, solo-20261224T083032Z).
@@ -186,15 +196,9 @@ def play_command(args: argparse.Namespace, tag: str, orders_db: Path, genes: lis
     return command + list(args.play)
 
 
-def subscriptions() -> Path | None:
-    """Where Steam keeps the Workshop items of this game: beside `common`, in the
-    library the game itself is in."""
-    if not env.on_windows():
-        return env.macos_workshop_dir()
-    try:
-        return env.install_dir().parent.parent / "workshop" / "content" / env.STEAM_APP_ID
-    except SystemExit:
-        return None
+def subscriptions() -> list[Path]:
+    """Look in secondary Steam libraries too. A self-check has its own isolated tree."""
+    return [] if os.environ.get(solo.SETTINGS_ENV) else player_mods.workshop_content_dirs()
 
 
 def _contents(folder: Path) -> dict[str, bytes]:
@@ -207,17 +211,26 @@ def mod_in_place(log) -> tuple[Path, bool]:
     folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
     both: two copies would each open every rival's turn."""
     own = solo.own_folder()
-    for root in (subscriptions(), own.parent):
-        for found in sorted(root.glob(f"*/{solo.BODY}.lua")) if root is not None and root.is_dir() else ():
-            if found.parent == own:
-                continue
-            spare = own.is_dir()
-            if spare:
-                install._remove(own)
-            log(f"CIVVIS AI fix plays: {found.parent}")
-            return found.parent, spare
+    copies = {path.parent for root in (*subscriptions(), own.parent) if root.is_dir()
+              for name in (rivals.MANIFEST, f"{solo.BODY}.lua")
+              for path in root.glob(f"*/{name}") if path.parent != own}
+    if len(copies) > 1:
+        raise SystemExit("Multiple CIVVIS AI fix copies found. Keep just one in Steam or Mods. "
+                         + ", ".join(str(path) for path in sorted(copies)))
+    supplement = False
+    if copies:
+        item, = copies
+        supplement = install._needs_bonus_files(item, "ai8")
+        if not supplement:
+            missing = [name for name in solo.payload() if not (item / name).is_file()
+                       or not (item / name).stat().st_size]
+            if missing:
+                raise SystemExit(f"Missing {missing[0]} in {item}. Finish updating CIVVIS AI fix.")
+            log(f"CIVVIS AI fix plays: {item}")
+            return item, solo.remove()
+        log(f"Adding the CIVVIS bonuses menu alongside {item}")
     before = _contents(own)
-    solo.build(own)
+    solo.build(own, supplement=supplement)
     log(f"the CIVVIS Single Player mod is at {own}")
     return own, _contents(own) != before
 
@@ -242,10 +255,43 @@ class Status:
         draft.write_text(json.dumps(now), encoding="utf-8")
         draft.replace(self.path)
 
-    def hear(self, event: dict) -> None:
+    def load(self, event: dict) -> None:
+        """Drop the last game's levels immediately, including on an in-process reload."""
+        self.say(phase="playing", seats=event.get("seats") or [], lineup=event.get("lineup"),
+                 turn=event.get("turn"), requested=event.get("requested_difficulty"),
+                 levels={}, pending_units=[], bonus_error=False)
+
+    def hear(self, event: dict, seat: int | None = None) -> None:
         turn = event.get("turn")
+        changes = {}
         if self.now.get("seats") and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
-            self.say(turn=turn)
+            changes["turn"] = turn
+        # The log demultiplexer skips the large board and map records here.
+        # The gameplay script reports the level it applied or found in a save
+        # before the first turn record for this seat.
+        if seat in (self.now.get("seats") or []):
+            requested = self.now.get("requested")
+            levels = self.now.get("levels", {})
+            if event.get("kind") == "turn" and requested and str(seat) not in levels:
+                changes["bonus_error"] = True
+            if event.get("kind") == "seat_bonus" and event.get("seat") == seat:
+                status, step = event.get("status"), event.get("level")
+                if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
+                    changes["levels"] = {**levels, str(seat): step + 4}
+                    if requested and step + 4 != requested:
+                        changes["bonus_error"] = True
+                elif status in ("refused", "failed", "kept"):
+                    changes["bonus_error"] = True
+                elif status in ("warriors", "city_pending", "city_units"):
+                    pending = set(self.now.get("pending_units", []))
+                    key = f"{seat}/{event.get('city', 0)}"
+                    if status == "city_pending" or (status == "warriors" and event.get("pending", 0)):
+                        pending.add(key)
+                    else:
+                        pending.discard(key)
+                    changes["pending_units"] = sorted(pending)
+        if changes:
+            self.say(**changes)
 
 
 class Table:
@@ -412,8 +458,9 @@ def person(args: argparse.Namespace) -> int:
         def heard(run: str, event: dict) -> None:
             if run == tag and event.get("kind") == "solo_game":
                 games.append(event)
+                status.load(event)
             elif run in seat_of:
-                status.hear(event)
+                status.hear(event, seat_of[run])
 
         def wake(run: str) -> None:
             if run in seat_of and table.brains is not None:
@@ -435,8 +482,7 @@ def person(args: argparse.Namespace) -> int:
             watch.relay_for([relay], 0.5, READ_S)
             while games:
                 event = games.pop(0)
-                seats = table.seat(event, relay)
-                status.say(phase="playing", seats=seats, lineup=event.get("lineup"), turn=event.get("turn"))
+                table.seat(event, relay)
             if table.brains is not None:
                 table.brains.keep_alive()
             if time.monotonic() - looked >= GAME_LOOK_S:
@@ -465,11 +511,62 @@ def person(args: argparse.Namespace) -> int:
     return 0
 
 
+def engine_readback(run_dir: Path, offsets: dict[int, int], difficulty: int) -> dict:
+    """Prove the requested engine really moved. The game can give a seat the
+    right bonuses while its own AI quietly takes every turn instead.
+    """
+    checked = {}
+    for seat, offset in offsets.items():
+        name = install.hotseat_seat_tag(run_dir.name, seat)
+        path = run_dir / name / "events.jsonl"
+        receipt = checked[str(seat)] = {}
+        if not path.exists():
+            continue
+        with path.open("rb") as events:
+            events.seek(offset)
+            for line in events:
+                try:
+                    event = json.loads(line)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+                if not isinstance(event, dict) or event.get("run") != name:
+                    continue
+                if event.get("kind") == "state":
+                    receipt["difficulty"] = event.get("bonus_difficulty")
+                    if receipt["difficulty"] != difficulty:
+                        break
+                if (event.get("kind") == "orders" and event.get("source") == "civvis"
+                        and event.get("applied", 0) > 0 and receipt.get("difficulty") == difficulty):
+                    receipt["first_order_turn"] = event["turn"]
+                    break
+    missing = [seat for seat, row in checked.items() if "first_order_turn" not in row]
+    return {"difficulty": difficulty, "seats": checked, "unverified": missing}
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    ap = parser()
+    args = ap.parse_args(argv)
     if args.person:
+        if args.ai_fix_difficulty is not None or any(
+                flag.partition("=")[0] == "--ai-fix-difficulty" for flag in args.play):
+            ap.error("with --person choose CIVVIS bonuses in Advanced Setup")
         return person(args)
-    seats = sorted({int(seat) for seat in args.seats.split(",")})
+    # Reject a missing or out-of-range seat before creating the run or
+    # starting any decision workers. --players and --map-size are forwarded.
+    setup = play.build_parser().parse_args(["--difficulty", args.difficulty, *args.play])
+    if setup.solo_seats is not None:
+        ap.error("use --seats once before -- to choose the engine seats")
+    if setup.ai_fix_difficulty is not None and args.ai_fix_difficulty is not None:
+        ap.error("give --ai-fix-difficulty only once")
+    setup.ai_fix_difficulty = args.ai_fix_difficulty or setup.ai_fix_difficulty
+    setup.solo_seats = args.seats
+    try:
+        majors = play.requested_players(setup) or 0
+        seats = play.ai_bonuses.engine_seats(args.seats, majors)
+        setup.rival_mods = play.rival_mods.parse_opponents(setup.rival_mods)
+        play.ai_bonuses.config(setup, majors)
+    except ValueError as error:
+        ap.error(str(error))
     tag = args.tag or f"solo-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     run_dir = play.RUN_ROOT / tag
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -483,6 +580,12 @@ def main(argv: list[str] | None = None) -> int:
     brains = hotseat.Brains(run_dir, tag, seats, orders_db, binary, goals, log,
                             genes, 0.01, prewarm=True, explain=False)
     brains.lane_treatments = lanes
+    # The journals append. A continuation can reuse a tag, but its readback
+    # must never accept a previous session's level or order.
+    offsets = {}
+    for seat in seats:
+        path = run_dir / install.hotseat_seat_tag(tag, seat) / "events.jsonl"
+        offsets[seat] = path.stat().st_size if path.exists() else 0
     child = subprocess.Popen(play_command(args, tag, orders_db, genes), cwd=HERE.parent)
 
     def stop(_signum, _frame):
@@ -504,6 +607,15 @@ def main(argv: list[str] | None = None) -> int:
         for bridge in bridges:
             bridge.pump()
         brains.stop()
+    if setup.ai_fix_difficulty is not None and child.returncode in (0, 1) and (run_dir / "summary.json").is_file():
+        summary = json.loads((run_dir / "summary.json").read_text())
+        if summary.get("outcome"):
+            check = engine_readback(run_dir, offsets, setup.ai_fix_difficulty)
+            check["bonuses_verified"] = bool((summary.get("ai_bonuses") or {}).get("took"))
+            (run_dir / "solo-readback.json").write_text(json.dumps(check, indent=2) + "\n")
+            if check["unverified"] or not check["bonuses_verified"]:
+                log(f"Could not verify the engine seats or bonuses. See {run_dir / 'solo-readback.json'}")
+                return 2
     return child.returncode
 
 

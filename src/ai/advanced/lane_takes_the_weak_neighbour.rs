@@ -10,23 +10,27 @@
 //!
 //! ## The evidence
 //!
-//! 360 paired Prince games, three of our seats against three RHAI v5
-//! stand-ins, the same maps with the gene off and on:
+//! 120 Prince maps, three of our seats against three RHAI v5 stand-ins at
+//! `--rival-war-pace 560`, each played with the gene off and on in four
+//! settings: with and without `landing_siege_keeps_the_war`, against the field
+//! as it stands and against chairs that also fight the wars they declare and
+//! hold armies as uneven as on film.
 //!
 //! | | off | on |
 //! |---|---|---|
-//! | games one of our seats won | 350 | 348 (3 lost, 1 gained) |
-//! | cities taken, a Science seat | 0.12 | 0.48 |
-//! | cities taken, a Culture seat | 0.04 | 0.25 |
-//! | cities lost, a seat | 0.21 | 0.32 |
+//! | games one of our seats won, of 480 | 470 | 465 (6 lost, 1 gained) |
+//! | cities taken, a Science seat | 0.25 | 0.52 |
+//! | cities taken, a Culture seat | 0.05 | 0.36 |
+//! | cities lost, a seat | 0.13 | 0.16 |
 //!
-//! It is a rule for pressure, not for wins: our wins came 1.9 turns later
-//! (± 1.0). Part of the cities change hands between our own seats, which play
-//! for themselves. At 1.5 times the army from turn 80, on 120 of the maps, it
-//! took 0.70 cities a seat and won 108 games against 117: hence
-//! [`WEAK_NEIGHBOUR_EDGE`]. Also keeping a war beside a second, weaker enemy
-//! and turning at once on whoever attacks us won 346 of the 360 and took 0.38
-//! cities a seat against 0.33, so neither is in the rule.
+//! It is a rule for pressure, not for wins: our wins came 2 to 3 turns later.
+//! Part of the cities change hands between our own seats, which play for
+//! themselves. Two variants were measured only at the default war rate of 100,
+//! where rivals hardly attack: at 1.5 times the army from turn 80, on 120
+//! maps, it took 0.70 cities a seat and won 108 games against 117, hence
+//! [`WEAK_NEIGHBOUR_EDGE`]; also keeping a war beside a second, weaker enemy
+//! and turning at once on whoever attacks us won 346 of 360 games against 348,
+//! so neither is in the rule.
 //!
 //! A Religion seat keeps its lane: the war stops its spreaders. On the board
 //! `rhai5-match-20261218T075324Z` seat 0 at turn 120, twelve seeds, it won by
@@ -39,9 +43,32 @@
 //! The shipped war machinery does the rest: the staging march, the capture
 //! forecast before a declaration, the siege. It goes back to its lane when the
 //! war ends, when another major is at war with it, when the neighbour's army
-//! has caught up, or after [`WEAK_NEIGHBOUR_PATIENCE`] without a war or
-//! another city, and then rests for [`WEAK_NEIGHBOUR_REST`]. Off, nothing
-//! changes.
+//! has caught up, when its own space race can start, or after
+//! [`WEAK_NEIGHBOUR_PATIENCE`] without a war or another city, and then rests
+//! for [`WEAK_NEIGHBOUR_REST`]. Off, nothing changes.
+//!
+//! ## A Science seat with Rocketry stays
+//!
+//! Once its space race can start, a Science seat neither leaves nor arms, and
+//! one that is away goes back. In the filmed game `rhai5-ffa-20261225T120025Z`
+//! seat 2 (Maya) made 379 Science at turn 130 and its first pad was launching
+//! the Earth Satellite when Inca's army fell under half of its own. The seat
+//! left Science: an Aerodrome displaced its second Spaceport, and when the
+//! satellite was up on turn 133 the pad began a Bombard, not the Moon Landing.
+//!
+//! ## Arming for it
+//!
+//! In [`ARMING_TURNS`], at peace with every major, a seat that outweighs such
+//! a neighbour by [`ARMING_EDGE`] but not yet by [`WEAK_NEIGHBOUR_EDGE`] wants
+//! [`ARMING_SOLDIERS`] soldiers a city, over the maxims that spare the army.
+//!
+//! On 360 Prince maps in the last of the four settings above it won 353 games
+//! against 348 (none lost, 5 gained) and took 0.65 cities a seat against 0.58,
+//! a gain within chance. From 1.4 times the army it took more, 0.79 against
+//! 0.54 on 120 of the maps, and won 115 games against 119. Two soldiers a city
+//! for every seat all game took 1.25 and won 112. In the field as it stands a
+//! seat rarely comes that close: on 120 other maps it changed 14 games, won
+//! 115 against 115 and took 0.31 cities a seat against 0.28.
 
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
@@ -57,6 +84,13 @@ pub(crate) const WEAK_NEIGHBOUR_REACH: i32 = 12;
 pub(crate) const WEAK_NEIGHBOUR_PATIENCE: u32 = 30;
 /// Standard turns before the next one.
 pub(crate) const WEAK_NEIGHBOUR_REST: u32 = 30;
+
+/// Our army over a neighbour's from which the seat arms for the campaign.
+pub(crate) const ARMING_EDGE: f64 = 1.7;
+/// Standard turns between which it arms: 90 and 150 Online.
+pub(crate) const ARMING_TURNS: (u32, u32) = (135, 225);
+/// Soldiers a city it wants meanwhile.
+pub(crate) const ARMING_SOLDIERS: f64 = 2.0;
 
 /// The campaign the seat has left its own victory for.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,6 +133,38 @@ impl AdvancedAi {
     /// most half our army, the nearest first and then the weakest. A seat
     /// already at war looks only at its one enemy.
     fn weak_neighbour(&self, g: &Game, pid: usize) -> Option<usize> {
+        self.nearest_neighbour(g, pid, |edge| edge >= WEAK_NEIGHBOUR_EDGE)
+    }
+
+    /// The neighbour to arm for: one we outweigh, but not yet by enough to
+    /// attack. None while any major is at war with us.
+    fn neighbour_worth_arming_for(&self, g: &Game, pid: usize) -> Option<usize> {
+        let (from, until) = ARMING_TURNS;
+        if !(g.standard_duration(from)..=g.standard_duration(until)).contains(&g.turn)
+            || Self::majors_at_war_with(g, pid).next().is_some()
+        {
+            return None;
+        }
+        self.nearest_neighbour(g, pid, |edge| {
+            (ARMING_EDGE..WEAK_NEIGHBOUR_EDGE).contains(&edge)
+        })
+    }
+
+    /// Soldiers a city the seat wants while it arms for a neighbour.
+    pub(super) fn soldiers_for_the_neighbour(&self) -> Option<f64> {
+        self.neighbour_to_arm_for
+            .is_some()
+            .then_some(ARMING_SOLDIERS)
+    }
+
+    /// The nearest legal target in reach whose army ours outweighs by an edge
+    /// `wanted` takes.
+    fn nearest_neighbour(
+        &self,
+        g: &Game,
+        pid: usize,
+        wanted: impl Fn(f64) -> bool,
+    ) -> Option<usize> {
         let power = g.military_power(pid);
         let enemies: Vec<usize> = Self::majors_at_war_with(g, pid).collect();
         g.players
@@ -108,11 +174,17 @@ impl AdvancedAi {
             .filter_map(|p| {
                 let theirs = self.steady_rival_power(g, p.id).max(1.0);
                 let distance = Self::neighbour_distance(g, pid, p.id)?;
-                (distance <= WEAK_NEIGHBOUR_REACH && power >= WEAK_NEIGHBOUR_EDGE * theirs)
+                (distance <= WEAK_NEIGHBOUR_REACH && wanted(power / theirs))
                     .then_some((distance, theirs, p.id))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
             .map(|(_, _, rival)| rival)
+    }
+
+    /// Whether the seat's own victory is under way, so that no neighbour is
+    /// worth leaving it for: a Science seat that can build its Spaceport.
+    fn own_race_is_on(g: &Game, pid: usize, lane: VictoryTarget) -> bool {
+        lane == VictoryTarget::Science && g.players[pid].techs.contains(&crate::name!("rocketry"))
     }
 
     /// Why the campaign is over, if it is.
@@ -132,6 +204,9 @@ impl AdvancedAi {
         }
         if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
             return Some("another civilization is at war with us");
+        }
+        if Self::own_race_is_on(g, pid, campaign.lane) {
+            return Some("our own space race can start");
         }
         if g.military_power(pid) < self.steady_rival_power(g, rival) {
             return Some("its army has caught up with ours");
@@ -154,6 +229,7 @@ impl AdvancedAi {
         if !self.lane_takes_the_weak_neighbour {
             return;
         }
+        let arming = self.neighbour_to_arm_for.take();
         if let Some(mut campaign) = self.neighbour_campaign.take() {
             let rival = g
                 .players
@@ -189,9 +265,20 @@ impl AdvancedAi {
         let Some(lane) = self
             .active_victory_target(g)
             .filter(|lane| matches!(lane, VictoryTarget::Culture | VictoryTarget::Science))
+            .filter(|lane| !Self::own_race_is_on(g, pid, *lane))
         else {
             return;
         };
+        if let Some(rival) = self.neighbour_worth_arming_for(g, pid) {
+            let civ = g.players[rival].civ.to_string();
+            if arming.as_ref() != Some(&civ) {
+                think!(self.journal(), Strategy, Strategy,
+                       "Arming for the cities of {civ}";
+                       "lane-takes-the-weak-neighbour: {:.0} power against their steady {:.0}; {ARMING_SOLDIERS:.0} soldiers a city until it is {WEAK_NEIGHBOUR_EDGE:.0} to one",
+                       g.military_power(pid), self.steady_rival_power(g, rival));
+            }
+            self.neighbour_to_arm_for = Some(civ);
+        }
         if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
             || g.turn < self.neighbour_campaign_rests_until
         {
@@ -201,6 +288,7 @@ impl AdvancedAi {
             return;
         };
         let civ = g.players[rival].civ.to_string();
+        self.neighbour_to_arm_for = None;
         think!(self.journal(), Strategy, Strategy,
                "Leaving {} for the cities of {civ}", lane.as_str();
                "lane-takes-the-weak-neighbour: {:.0} power against their steady {:.0}, {} tiles away",

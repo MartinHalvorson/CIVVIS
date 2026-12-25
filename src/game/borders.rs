@@ -65,6 +65,7 @@ impl Game {
             .and_then(|tile| tile.district_foundation.take())
             .map(|foundation| foundation.district);
         self.drop_drowned_work(cid, position, foundation);
+        self.free_wonder_ground(position);
         let owner = self.cities[&cid].owner;
         if let Some(city) = self.cities.get_mut(&cid) {
             city.owned_tiles.retain(|tile| *tile != position);

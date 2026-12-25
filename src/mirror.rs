@@ -44,6 +44,8 @@ mod band_closed_hosts;
 mod band_concert_history;
 mod board;
 pub(crate) use board::*;
+mod board_menu;
+pub use board_menu::{board_menu, board_shop, MenuEntry};
 mod board_numbers;
 pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;
@@ -3343,6 +3345,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "great_person_exhausted",
         "great_person_costs",
         "great_person_offers",
+        "great_person_rival_points",
         "governor_points",
         "governor_points_spent",
         // The age. `the_schema_allowlists_cover_every_declared_field` fails if a

@@ -1172,6 +1172,36 @@ def state_export_enabled(args: argparse.Namespace) -> bool:
                 or getattr(args, "isolated_action_probes", False))
 
 
+def apply_opening_voyage(args, config: dict, binary: Path, *, deploy: Path | None = None, run=None) -> None:
+    """A direct bonus game has no supervisor to give Kupe the live ocean opening.
+
+    The gene acts only before the first city, when an embarked Settler cannot
+    find a site. A random leader or a loaded save can also be Kupe. Use the
+    installed game settings on attach. Leave every experimental arm intact.
+    """
+    if not args.civvis_decides or not ai_bonuses.asked(config):
+        return
+    own, off = args.civvis_with, args.civvis_without
+    explicit = [*own, *off, *live_screen.split(args.screen_gene)]
+    if any(lane_force.family(tag) == "founding-voyage" for tag in explicit):
+        return
+    path = (deploy or REPO_ROOT / "deploy") / "live-force-on.txt"
+    try:
+        live = lane_force.parse(path.read_text(encoding="utf-8"))
+    except OSError:
+        return
+    voyage = [tag for tag in live if lane_force.family(tag) == "founding-voyage"]
+    if len(voyage) != 1:
+        return
+    # A pinned binary can predate the voyage or already include it.
+    added, notes = lane_force.armed(binary, own, off, voyage, run)
+    for note in notes:
+        print(f"[bonuses] ocean start: {note}", flush=True)
+    if added:
+        args.civvis_with = [*own, *added]
+        print(f"[bonuses] ocean start: {added[0]} from {path.name}", flush=True)
+
+
 def supervised_brain_command(args: argparse.Namespace, run_dir: Path,
                              orders_db: Path, binary: Path) -> list[str]:
     """The decision worker's full command line — one builder, echoed whole by
@@ -1434,7 +1464,7 @@ def build_config(args: argparse.Namespace) -> dict:
         # ALL the known ones are active (`RivalModIds`), so a stock-AI game
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
-        **({"SoloSeats": sorted({int(seat) for seat in args.solo_seats.split(",")}),
+        **({"SoloSeats": ai_bonuses.engine_seats(args.solo_seats, requested_players(args) or 0),
             "SoloSettings": (json.loads(args.solo_settings.read_text())
                              if getattr(args, "solo_settings", None) else {})}
            if getattr(args, "solo_seats", None) else {}),
@@ -6333,7 +6363,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
     # The running mod owns the levels even when the attaching command omits them.
-    for key in ("HandicapSinglePlayer", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
+    for key in ("HandicapSinglePlayer", "HandicapExact", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
                 "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup", "AiFixStockBonuses",
                 "HandicapHumanDifficulty"):
         if key in installed:
@@ -6479,6 +6509,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
               f"{state['outcome'].get('kind')} at turn {state['turn']}", flush=True)
         return 0
 
+    apply_opening_voyage(args, config, binary)
     brain_log = (run_dir / "brain.log").open("a", buffering=1)
     brain = None
     first_brain = True
@@ -7532,6 +7563,7 @@ def _play(args: argparse.Namespace,
         if not binary.is_file():
             print(f"CIVVIS decision binary does not exist: {binary}", file=sys.stderr)
             return 4
+        apply_opening_voyage(args, config, binary)
         brain_log = (run_dir / "brain.log").open("a", buffering=1)
         command = supervised_brain_command(args, run_dir, orders_db, binary)
         brain = subprocess.Popen(
@@ -8649,8 +8681,8 @@ def build_parser() -> argparse.ArgumentParser:
     #
     # Civilization VI derives majors and city-states from the size — Duel 2, Tiny 4,
     # Small 6, Standard 8 — and the competitive lobby CIVVIS aims at pins "Firaxis
-    # default map size and city-states for the player count" (docs/COMPETITIVE.md,
-    # from cpl.gg/rules/in-game-rules). So a size IS a player count, and Duel was
+    # default map size and city-states for the player count" (docs/COMPETITIVE.md).
+    # So a size IS a player count, and Duel was
     # measuring a two-player game against rules written for six.
     #
     # Small is the six-player default. The `seat` event reads the size and the
@@ -8691,7 +8723,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "for all or one each in seat order, 0 to leave one. Off the record too")
     item = ap.add_mutually_exclusive_group()
     item.add_argument("--ai-fix-difficulty", type=int, choices=range(1, 9), metavar="1-8",
-                      help=f"select CIVVIS bonuses with --rival-mods {ai_bonuses.OWN_MOD} using "
+                      help=f"select CIVVIS bonuses with --rival-mods {ai_bonuses.OWN_MOD} or --solo-seats using "
                            "the game's numbers, 1 Settler through 8 Deity. Off the record")
     item.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1),
                       help=f"raise --rival-mods {ai_bonuses.OWN_MOD} opponents using the original "

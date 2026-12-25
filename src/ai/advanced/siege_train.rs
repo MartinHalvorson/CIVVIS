@@ -3141,6 +3141,10 @@ impl AdvancedAi {
             .map(|reading| reading.within(assault_forecast::GO_HORIZON));
         let forecast_go = go_reading.is_some_and(|p| p >= assault_forecast::GO_P);
         let forecast_holds = go_reading.is_some_and(|p| p >= assault_forecast::HOLD_P);
+        if forecast_go && !arena {
+            // See `advanced/landing_siege_keeps_the_war.rs`.
+            self.note_landing_siege(g.turn, city.pos);
+        }
         let forecast_stands_down = !arena
             && self.siege_goes_on_the_forecast
             && forecast

@@ -42,7 +42,8 @@ class Scratch(unittest.TestCase):
         (app / "Assets/DLC").mkdir(parents=True)
         self.options = self.user / lab.OPTIONS
         self.options.mkdir(parents=True)
-        (self.options / "AppOptions.txt").write_text("[Video]\nRenderWidth 2560\nEnableAudio 1\n")
+        (self.options / "AppOptions.txt").write_text(
+            "[Video]\nRenderWidth 2560\nEnableAudio 1\n[Performance]\nMaxJobThreads -1\nTickIntervalInMS 0\n")
         (self.options / "GraphicsOptions.txt").write_text("VSync 1\nUIOnlyRendering 0\n")
         (self.options / "UserOptions.txt").write_text(
             "CopyrightAccept 1.0.12.54 (951533)\nAutoSaveFrequency 1\nAI_MasterLogging 1\n")
@@ -63,6 +64,7 @@ class Home(Scratch):
         root = lab.make_home(3)
         options = root / lab.OPTIONS
         self.assertIn("RenderWidth 1280\nEnableAudio 0", (options / "AppOptions.txt").read_text())
+        self.assertIn("MaxJobThreads 1\nTickIntervalInMS 5\n", (options / "AppOptions.txt").read_text())
         self.assertIn("UIOnlyRendering 1", (options / "GraphicsOptions.txt").read_text())
         user = (options / "UserOptions.txt").read_text()
         self.assertIn("AutoSaveFrequency 100\nAI_MasterLogging 0", user)

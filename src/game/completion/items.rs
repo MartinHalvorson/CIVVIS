@@ -42,14 +42,14 @@ impl Game {
         if !self.commit_unit_resource(pid, cid, item) {
             return false;
         }
-        let Some(placed) = self.place_trained_unit(pid, cid, unit, Some(formation)) else {
+        let Some(placed) = self.place_trained_unit(cid, unit, Some(formation)) else {
             return false;
         };
         self.settle_resource_commitment(cid, item);
         self.janissary_takes_a_citizen(pid, cid, &unit);
         self.pay_for_a_trained_unit(pid, cid, item);
         if self.arsenal_copies(pid, unit) {
-            self.place_trained_unit(pid, cid, unit, Some(formation));
+            self.place_trained_unit(cid, unit, Some(formation));
         }
         if formation == 1 {
             bump(&mut self.players[pid], "corps");
@@ -66,7 +66,7 @@ impl Game {
             self.grant_spy(pid, cid);
             return true;
         }
-        let Some(placed) = self.place_trained_unit(pid, cid, unit, None) else {
+        let Some(placed) = self.place_trained_unit(cid, unit, None) else {
             return false;
         };
         self.settle_resource_commitment(cid, item);
@@ -84,21 +84,14 @@ impl Game {
             self.pay_for_a_trained_unit(pid, cid, item);
         }
         if self.has_scythian_training_copy(pid, unit) || self.arsenal_copies(pid, unit) {
-            self.place_trained_unit(pid, cid, unit, None);
+            self.place_trained_unit(cid, unit, None);
         }
         true
     }
 
     /// Place a unit at the city that trained it, with what the city's buildings teach.
-    fn place_trained_unit(
-        &mut self,
-        pid: usize,
-        cid: u32,
-        unit: Name,
-        formation: Option<u8>,
-    ) -> Option<u32> {
-        let home = self.cities[&cid].pos;
-        let placed = self.place_new_unit(&unit, pid, home)?;
+    fn place_trained_unit(&mut self, cid: u32, unit: Name, formation: Option<u8>) -> Option<u32> {
+        let placed = self.place_city_unit(cid, unit)?;
         if let Some(formation) = formation {
             self.set_unit_formation(placed, formation);
         }
@@ -234,18 +227,16 @@ impl Game {
         }
         let spec = self.rules.districts[district].clone();
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
-        let keeps_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
-            || self.feature_stays_under_districts(pos);
+        let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !keeps_feature {
-            tile.feature = None;
-        }
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
+        if self.district_is_family(district, crate::name!("dam")) {
+            self.clear_dams_that_lost_the_river(pos);
+        }
         // `PER_DISTRICT_CONSTRUCTED` counts every district, not the specialty ones alone. The
         // City Center comes with the founding and never passes here.
         self.dedication_trigger(pid, "district", 1);
@@ -322,20 +313,16 @@ impl Game {
             self.give_up_a_lost_wonder(cid);
             return false;
         }
-        if !self.wonder_sites(cid, &wonder).contains(&pos) {
+        if !self.begin_wonder(cid, wonder, pos) || !self.wonder_sites(cid, &wonder).contains(&pos) {
             return false;
         }
         let spec = self.rules.wonders[wonder].clone();
         let news = format!("completed {}", pretty(&wonder));
         self.note(pid, "Cities", news, Some(pos));
-        let keeps_feature = self.feature_stays_under_districts(pos);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.wonder_foundation = None;
         tile.wonder = Some(wonder);
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !keeps_feature {
-            tile.feature = None;
-        }
+        self.free_ground_of_the_beaten(wonder);
         let city = self.cities.get_mut(&cid).unwrap();
         city.wonders.insert(wonder, pos);
         self.add_historic_moment(pid, self.wonder_historic_moment(&wonder));

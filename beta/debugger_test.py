@@ -209,6 +209,7 @@ function patchHudMarkup(root, markup) {
   root.scrollTop = at;
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+function boostArticle(word) { return /^[aeiou]/i.test(word) ? "an" : "a"; }
 // ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
 // and colours, the map's tiles by place, whether a view is being changed,
 // and the camera, which the stand-in has no use for.
@@ -1414,6 +1415,37 @@ def check_the_bar(bar: Bar) -> None:
                   " >= document.getElementById('debugbar').getBoundingClientRect().bottom"), "a stacked box's note is not under it"
     bar.ev("debugSay(''), true")
     assert bar.ev("getComputedStyle(document.getElementById('dbg-note')).display") == "none"
+    # A phone held sideways has the width and not the height: three rows, the
+    # Civ AI and the tools, the timeline, the turn buttons. Until 2026-12-25
+    # its box took 295 of 390 pixels. (The left panel floats over a phone's
+    # map; this stand-in's stands beside it.)
+    bar.ev("window.CIVVIS_PHONE_BOX = true, document.getElementById('side').style.display = 'none', true")
+    for width, height, tallest in ((844, 390, 175), (740, 360, 175), (667, 375, 210)):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width} && {under} && document.getElementById('debugbar').classList.contains('dbg-low')", f"a phone {width} wide on its side")
+        low = bar.ev("""(() => {
+          const box = one => one.getBoundingClientRect(), bar = box(document.getElementById('debugbar'));
+          const seen = [...document.querySelectorAll('#debugbar :is(.dbg-who select, .dbg-cluster button, .dbg-cluster select, .dbg-nav button, #dbg-turn)')].map(one => [one, box(one)]).filter(([, r]) => r.width);
+          const row = pick => seen.filter(([one]) => one.closest(pick)).map(([, r]) => r), rail = box(document.querySelector('#debugbar .dbg-rail'));
+          return {height: bar.height, shown: seen.length,
+            out: seen.filter(([, r]) => r.left < bar.left || r.right > bar.right || r.bottom > bar.bottom).map(([one]) => one.outerHTML.slice(0, 60)),
+            over: seen.flatMap(([a, r], i) => seen.slice(i + 1).filter(([, q]) => r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1).map(([b]) => a.outerHTML.slice(0, 60) + ' on ' + b.outerHTML.slice(0, 60))),
+            rows: [...row('.dbg-who'), ...row('.dbg-cluster')].every(r => r.bottom <= rail.top + 1) && row('.dbg-nav').every(r => r.top >= rail.bottom)};
+        })()""")
+        assert low["height"] <= tallest and low["shown"] == 21 and low["out"] == [] and low["over"] == [] and low["rows"] is True, (width, low)
+        # The window a tool opens ends inside the screen.
+        for tool in ("layers", "breaks", "saves"):
+            bar.click(f'[data-dbg-pop="{tool}"]')
+            assert bar.ev(f"!document.getElementById('dbg-pop-{tool}').hidden"), (width, tool)
+            assert bar.ev(f"document.getElementById('dbg-pop-{tool}').getBoundingClientRect().bottom <= innerHeight"), (width, tool)
+            bar.click(f'[data-dbg-pop="{tool}"]')
+    # Held upright it is stacked as a narrow window's is, also while its
+    # keyboard takes half the height.
+    for height in (844, 440):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === 390 && {under} && document.getElementById('debugbar').className.includes('dbg-stacked')", "a phone held upright")
+        assert not bar.ev("document.getElementById('debugbar').classList.contains('dbg-low')"), height
+    bar.ev("delete window.CIVVIS_PHONE_BOX, document.getElementById('side').style.display = '', true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until(f"document.documentElement.clientWidth === {window} && {under}", "the window is its own size again")
 
@@ -5254,7 +5286,16 @@ def check_doctor_strange_world_ends(bar: Bar, address: str) -> None:
     bar.ev("strange.follow = 'b', strangeDraw(), true")
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("debugSplit.panes.a.turn >= 8 && strange.run !== null", "time runs on for A after B's game is over", seconds=30)
-    assert bar.ev("[debugSplit.panes.b.turn, debugSplit.panes.b.over]") == [4, {"turn": 4, "how": "won"}]
+    # The Outcome Tracker says so too, at once: its game is over, not still to
+    # be decided, whether no future of it was played or one is on its way.
+    tracker = lambda letter: bar.ev(f"[...document.querySelectorAll('#strange-hud [data-current-world=\"{letter}\"], #strange-hud [data-end-world=\"{letter}\"]')]"
+                                    ".map(held => [held.textContent, held.dataset.outcome])")
+    assert tracker("b") == [["Game over, 1st of 2", "won"], ["rome wins, turn 4", "won"]], tracker("b")
+    halfway = bar.ev("(() => { const pane = debugSplit.panes.b, kept = pane.sight;"
+                     " pane.sight = {from: 1, turn: 3, done: false, limit: 250, pace: 20, seen: [], prints: new Map()};"
+                     " const said = strangeEndOutcome('b'); pane.sight = kept; return [said.text, said.outcome]; })()")
+    assert halfway == ["rome wins, turn 4", "won"], halfway
+    assert bar.ev("[debugSplit.panes.b.turn, debugSplit.panes.b.over]") == [4, {"turn": 4, "how": "won", "who": "rome"}]
     bar.until("+document.querySelector('#strange-hud [data-strange=\"turn\"]').textContent >= 8", "the line says time's turn")
     won = card("b")
     assert won == {"shown": True, "chip": None, "kicker": "Victory", "title": "rome won", "verdict": "Science victory",
@@ -5283,6 +5324,8 @@ def check_doctor_strange_world_ends(bar: Bar, address: str) -> None:
     lost = card("a")
     assert [lost["shown"], lost["kicker"], lost["title"], lost["buttons"]] == \
         [True, "Defeat", "greece won", [["View map", False], ["Close", True]]], lost
+    bar.until(f"document.querySelector('#strange-hud [data-end-world=\"a\"]').textContent === 'greece wins, turn {end}'", "the Outcome Tracker names the winner")
+    assert tracker("a") == [["Game over, 1st of 2", "lost"], [f"greece wins, turn {end}", "lost"]], tracker("a")
     assert not bar.dev.console, f"the page complained: {bar.dev.console}"
 
 
@@ -5483,7 +5526,8 @@ def check_doctor_strange_turn_box_and_games_over(bar: Bar, address: str) -> None
         how = lambda winner: "over" if winner is None else "won" if winner == 0 else "lost"
         mark = lambda letter: f"{ {'won': 'W', 'lost': 'L', 'over': 'D'}[how(ends[letter][1])] }{now + ends[letter][0]}"
         assert bar.ev("Object.fromEntries(strangeOpen().filter(letter => debugSplit.panes[letter].over).map(letter => [letter, debugSplit.panes[letter].over]))") == \
-            {letter: {"turn": now + after, "how": how(winner)} for letter, (after, winner) in ends.items()}
+            {letter: {"turn": now + after, "how": how(winner), **({} if winner is None else {"who": ["rome", "greece"][winner]})}
+             for letter, (after, winner) in ends.items()}
         # The box says the one game still being played, and has not moved.
         # Beside it the games that are over, in the order they ended: W and
         # the turn for one won, L for one lost, D for one nobody won.
@@ -5584,6 +5628,14 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     # The view the AI Debugger was left in is its own, and this page, which
     # is always the Civilization VI screen, does not write over it.
     view = bar.ev("localStorage.getItem('civvis-debugger-view-v1')")
+    # On a phone the standings and the tracker cover the map, sideways all of
+    # it, so there it opens without them and Rankings brings them up.
+    bar.dev.call("Page.enable")
+    phone = bar.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": "window.CIVVIS_PHONE = true;"})
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=tomorrow&on=phone"})
+    bar.until(f"{ready} && location.search === '?mode=tomorrow&on=phone' && state === null", "Edge of Tomorrow on a phone")
+    assert bar.ev("(render(engineState()), [rankingsReportOpen, soloRankingsSettled])") == [False, True]
+    bar.dev.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": phone["identifier"]})
     bar.dev.call("Page.navigate", {"url": f"{address}?mode=tomorrow"})
     bar.until(f"{ready} && location.search === '?mode=tomorrow' && state === null", "the page, asked for as Edge of Tomorrow")
     assert bar.ev("[TOMORROW, STRANGE, SOLO_UI, document.documentElement.classList.contains('tomorrow')]") == \
@@ -5965,19 +6017,22 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
 
     # With little room the line goes under the name and the buttons, nothing
     # is cut off, and the map area still ends above the whole bar.
-    bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": 760, "height": 800, "deviceScaleFactor": 1, "mobile": False})
-    bar.until("innerWidth === 760", "the window is narrow")
-    bar.ev("window.dispatchEvent(new Event('resize')), true")
-    narrow = bar.ev("""(() => { const top = pick => Math.round(document.querySelector(pick).getBoundingClientRect().top);
-      const box = document.getElementById('tomorrowbar'), rect = box.getBoundingClientRect();
-      return {name: top('#tomorrowbar .tmr-name'), acts: top('#tomorrowbar .tmr-acts'), track: top('#tomorrowbar .tmr-track'),
-        fits: box.scrollWidth <= box.clientWidth, right: Math.round(rect.right), wide: innerWidth,
-        jump: Math.round(document.getElementById('tmr-wake').getBoundingClientRect().right),
-        area: Math.round(document.getElementById('maparea').getBoundingClientRect().bottom), top: Math.round(rect.top),
-        bottom: Math.round(rect.bottom), tall: innerHeight}; })()""")
-    assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"], narrow
-    assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
-    assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
+    # (At 1,000 wide the line was 14 pixels long until 2026-12-25.)
+    for width in (1000, 760):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the window is narrow")
+        bar.ev("window.dispatchEvent(new Event('resize')), true")
+        narrow = bar.ev("""(() => { const top = pick => Math.round(document.querySelector(pick).getBoundingClientRect().top);
+          const box = document.getElementById('tomorrowbar'), rect = box.getBoundingClientRect();
+          return {name: top('#tomorrowbar .tmr-name'), acts: top('#tomorrowbar .tmr-acts'), track: top('#tomorrowbar .tmr-track'),
+            line: document.getElementById('tmr-rail').offsetWidth,
+            fits: box.scrollWidth <= box.clientWidth, right: Math.round(rect.right), wide: innerWidth,
+            jump: Math.round(document.getElementById('tmr-wake').getBoundingClientRect().right),
+            area: Math.round(document.getElementById('maparea').getBoundingClientRect().bottom), top: Math.round(rect.top),
+            bottom: Math.round(rect.bottom), tall: innerHeight}; })()""")
+        assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"] and narrow["line"] > 300, narrow
+        assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
+        assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
     # On a phone they stand one under the other. Until 2026-12-23 the buttons
     # took more than the window: the name lay over Jump back, and the CIVVIS
     # AI picker, Checkpoint here and the sentence ran off the edge. (The left
@@ -5999,6 +6054,22 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
         })()""")
         assert phone["apart"] and phone["inside"] and phone["cut"] == [], (width, phone)
         assert phone["foot"] == phone["tall"] and phone["map"] == 0 and phone["height"] < 220, (width, phone)
+    # Held sideways it is one row over a lower line, with the sentence under
+    # it: the bar took 161 of 390 pixels until 2026-12-25.
+    bar.ev("document.documentElement.classList.add('phone'), true")
+    for width, height in ((844, 390), (667, 375)):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the phone is on its side")
+        bar.ev("window.dispatchEvent(new Event('resize')), true")
+        side = bar.ev("""(() => {
+          const box = pick => { const r = document.querySelector(pick).getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, wide: r.width}; };
+          const row = ['#tmr-loop', '#autoplayturns', '#autoplaystrategy', '#tmr-jump', '#autoplaybtn', '#tmr-wake'].map(box), line = box('#tmr-rail'), said = box('#tmr-said'), bar = box('#tomorrowbar');
+          return {row: row.every((one, i) => one.wide > 0 && (!i || one.left >= row[i - 1].right) && one.right <= innerWidth && one.bottom <= line.top + 5),
+            line: line.wide > innerWidth - 40, said: said.top >= line.bottom && said.bottom <= innerHeight && said.wide > 300,
+            foot: Math.round(bar.bottom) === innerHeight, height: bar.bottom - bar.top, map: Math.round(box('#maparea').bottom - bar.top)};
+        })()""")
+        assert side.pop("height") <= 110 and side == {"row": True, "line": True, "said": True, "foot": True, "map": 0}, (width, side)
+    bar.ev("document.documentElement.classList.remove('phone'), true")
     bar.ev("document.getElementById('side').style.display = '', tomorrowSay(''), tomorrowDraw(false), true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until("innerWidth > 760", "the window is wide again")
@@ -6131,10 +6202,14 @@ def check_three_fronts(bar: Bar, address: str) -> None:
     # Peace with Greece, with the tally.
     assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
     assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Rome and Greece then sign an alliance, and the line reads as one says it.
+    allied = bar.ev(f"""{read}((last => ({{...last, turn: 15, world_politics: {{...last.world_politics,
+      bonds: [{{first: 0, second: 1, kind: "alliance", alliance: "economic"}}]}}}}))(window.__frontsFrames[4]))""")
+    assert "Rome and Greece sign an economic alliance." in allied["cards"][0][3], allied["cards"]
     # Egypt takes Rome's last city. Its seat is still told it is at war, and
     # China once was with it: the board says who is out, and shows no war of
     # Rome's under a shape that counts the two left fighting.
-    fallen = bar.ev(f"""{read}((last => ({{...last, turn: 15,
+    fallen = bar.ev(f"""{read}((last => ({{...last, turn: 16,
       players: last.players.map(player => ({{...player, alive: player.id !== 0, at_war_with_me: player.id > 1}})),
       wars: last.wars.map(war => war.defender === 0 ? {{...war, ended: 15, fronts: war.fronts.map(front => ({{...front, ended: 15}}))}} : war)
     }}))(window.__frontsFrames[4]))""")

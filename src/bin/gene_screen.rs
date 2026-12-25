@@ -59,31 +59,7 @@
 //! actual against intended so a run that stopped early cannot read as a
 //! finished screen.
 //!
-//! Usage:
-//!   gene_screen [--games N] [--start-seed N] [--jobs N] [--out PATH]
-//!               [--genes tag,tag,...] [--target-games N] [--append] [--quiet]
-//!               [--p-on 0.25] [--p-default-on 0.75]
-//!               PROBE ONLY, and a batch using any of them is not a ledger
-//!               source: [--contested] [--contested-field lane,lane]
-//!               [--contested-field-genes lanes|tag,tag]
-//!               [--native-competitions] [--no-native-competitions]
-//!               [--players N] [--turns N] [--width N] [--height N]
-//!               [--city-states N] [--speed ID] [--map ID] [--victories a,b]
-//!               [--victory-mask rotate:N] [--difficulty RUNG]
-//!               [--difficulty-rotate king:1,emperor:2,immortal:1]
-//!               [--rivals firaxis-mix|firaxis-faithful|oldguard]
-//!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
-//!               [--seat-cheat-level 1-6]
-//!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
-//!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
-//!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
-//!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
-//!               [--rival-apostle-attacks HEALTHY:HURT] [--rival-luxury-sales PCT]
-//!               [--rival-war-pace PCT] [--rival-peace-rate PERMILLE] [--rival-walls PCT]
-//!               [--seat-civ CIV]
-//!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
-//!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
-//!   gene_screen --list
+//! `gene_screen --help` lists the flags (`gene_screen/flags.rs`).
 //!
 //! ⭐ THE CONTESTED FIELD (`--contested`, 2026-08-24) is an ADDED MODE, never a
 //! redefinition. The standard screen above is untouched and every recorded
@@ -152,6 +128,8 @@ mod fair_deal;
 #[cfg(test)]
 #[path = "gene_screen/fair_deal_tests.rs"]
 mod fair_deal_tests;
+#[path = "gene_screen/flags.rs"]
+mod flags;
 #[path = "gene_screen/gene_draw.rs"]
 mod gene_draw;
 #[cfg(test)]
@@ -3021,19 +2999,35 @@ impl Header {
     }
 }
 
-fn number(args: &[String], flag: &str, default: i64) -> i64 {
+/// ⚠ A VALUE THAT IS NO NUMBER IS REFUSED, NOT READ AS THE DEFAULT. On 12-25 a
+/// day of Prince screens passed `--rival-war-pace live`. The word was read as
+/// the default 100 where the field asks 560, so the rivals opened a fifth of
+/// the wars and four war rules were priced in a nearly peaceful world.
+///
+/// `None` when the flag is absent, or stands with no value of its own (the
+/// last argument, or another flag after it).
+fn numeric<T: std::str::FromStr>(args: &[String], flag: &str) -> Result<Option<T>, String> {
     args.iter()
         .position(|arg| arg == flag)
         .and_then(|index| args.get(index + 1))
-        .and_then(|value| value.parse().ok())
+        .filter(|value| !value.starts_with("--"))
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|_| format!("{flag} takes a number; {value:?} is not one"))
+        })
+        .transpose()
+}
+
+fn number(args: &[String], flag: &str, default: i64) -> i64 {
+    numeric(args, flag)
+        .unwrap_or_else(|why| refuse(why))
         .unwrap_or(default)
 }
 
 fn real(args: &[String], flag: &str, default: f64) -> f64 {
-    args.iter()
-        .position(|arg| arg == flag)
-        .and_then(|index| args.get(index + 1))
-        .and_then(|value| value.parse().ok())
+    numeric(args, flag)
+        .unwrap_or_else(|why| refuse(why))
         .unwrap_or(default)
 }
 
@@ -3046,51 +3040,6 @@ fn text(args: &[String], flag: &str) -> Option<String> {
 
 fn present(args: &[String], flag: &str) -> bool {
     args.iter().any(|arg| arg == flag)
-}
-
-/// ⚠ AN UNKNOWN FLAG IS REFUSED, NOT IGNORED. Every flag this screen reads
-/// goes through `number`, `real`, `text` or `present` (or a direct match) by
-/// its literal name, so a flag this build does not know used to be skipped
-/// in silence and the run went ahead as a different screen. On 11-05 three
-/// reads of `capital-keeps-its-defender-2` passed `--rival-war-pace 200
-/// --rival-walls 55 --seat-civ Korea` to builds without #4429's harness:
-/// two ran the uncalibrated field and every seat was a shuffled civ, and
-/// their opposite-signed results were taken for noise.
-///
-/// The known set is every `"--…"` literal in the source that reads the command
-/// line, so it cannot drift from what the screen reads.
-fn unknown_flags(args: &[String]) -> Vec<String> {
-    const SOURCES: [&str; 5] = [
-        include_str!("gene_screen.rs"),
-        include_str!("gene_screen/gene_draw.rs"),
-        include_str!("gene_screen/options.rs"),
-        include_str!("gene_screen/play.rs"),
-        include_str!("gene_screen/replay.rs"),
-    ];
-    // The tests name flags this screen does not read; only the screen's own
-    // code counts.
-    let own_code = |file: &'static str| {
-        file.split("\n#[cfg(test)]\nmod tests")
-            .next()
-            .unwrap_or(file)
-    };
-    let known: BTreeSet<&str> = SOURCES
-        .into_iter()
-        .map(own_code)
-        .flat_map(|source| {
-            source.match_indices("\"--").filter_map(move |(at, _)| {
-                let rest = &source[at + 1..];
-                let end = rest[2..]
-                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-                    .map_or(rest.len(), |end| end + 2);
-                (end > 2).then(|| &rest[..end])
-            })
-        })
-        .collect();
-    args.iter()
-        .filter(|arg| arg.starts_with("--") && !known.contains(arg.as_str()))
-        .cloned()
-        .collect()
 }
 
 /// ⭐ THE VERSION PICK (operator, 2026-08-24). A gene that is on plays its
@@ -8357,81 +8306,6 @@ fn completeness_line(header: &Header, seats: usize) -> String {
     }
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "the screen: gene_screen [--games N] [--start-seed N] [--jobs N] [--genes tag,tag,...] \
-         [--target-games N] [--out PATH] [--append] [--quiet] [--p-on 0.25] [--p-default-on 0.75]\n       \
-         a standard self-play screen draws five costly, losing default-off genes at 0.05 (see docs/GENE_SCREEN.md); \
-         pass --p-on 0.25 for the uniform default-off rate\n       \
-         [--target-mix civvis,science,culture,religion,diplomatic,domination,score,production] (independent per seat; repetitions weight a target)\n       \
-         (6 majors, 74x46 continents, 9 city-states, online/250, all six lanes, every seat its own \
-         random genome, shuffled civs — the one shape the ledger accepts)\n       \
-         probe only, NOT a ledger source: [--turn-structure simultaneous [--planners N]] (every seat plans against the board at the top of the turn, the seats in parallel across N threads, default one per major; a different, faster game) [--contested] [--contested-field lane,lane] \
-         [--contested-field-genes lanes|tag,tag] [--native-competitions] [--no-native-competitions] \
-         [--players N] [--turns N] [--width N] \
-         [--height N] [--city-states N] [--speed ID] [--map ID] [--victories a,b,...] [--stock-civs]\n       \
-         still the screen (all lanes live across the batch): [--victory-mask rotate:N] closes N of the \
-         five real conditions per game from its seed, score always on, C(5,N) masks at equal shares; \
-         [--victory-mask cycle:none,diplomatic,diplomatic+religious] plays the named masks in turn by \
-         seed (lanes joined with +, none closes nothing, a repeat weights its mask)\n       \
-         the majors' rung: [--difficulty RUNG] (default {}) or [--difficulty-rotate king:1,emperor:2,immortal:1] \
-         drawn per game from the seed in those shares; barbarians stay at {}\n       \
-         the rival mix: [--rivals firaxis-mix] seats one fixed opponent per game — legacy anchor / \
-         STOCK agent (AdvancedAi::new, not the deployment genome) retargeted at an August-census lane / \
-         random genome, in turn — that is not measured\n       \
-         the faithful field: [--rivals firaxis-faithful] seats the deployment genome in EVERY rival chair \
-         (no rotation), built from the ledger alone so no arm's draw or --live-genome reaches it, each chair \
-         on a lane hashed from (seed, chair) over science 390 : culture 59 : religious 6 : own choice 50; the live \
-         shape since 2026-10-31 is the screen's own default board (6p 74x46 continents, 9 city-states = Small), \
-         so add only --difficulty immortal|deity --handicap rivals --rival-chairs 5 \
-         (the Lv 7 corpus of 2026-10-30 was 4p Tiny: --players 4 --width 60 --height 38 --city-states 6 --map pangaea)\n       \
-         the calibrated faithful field: [--rival-rung RUNG|-N] the rival chairs play a lower rung's \
-         YIELD bonus (bonus start units, era boosts, combat strength and XP stay on the game's rung), \
-         named or N rungs below each game's, needs --handicap rivals; [--rival-pace] every faithful chair's \
-         city horizon follows the live Immortal field's curve (4/5/6/7/9/10/11 at t40/60/80/100/150/175/225, \
-         the King field's 2/4/4/5/7/8/10 at --difficulty king, one chair per game +2); both need --rivals \
-         firaxis-faithful; [--seat-pace] every measured seat's city horizon follows the live seat's own \
-         curve (3/4/5/6/8/9/10 at t40/60/80/100/150/175/225), for absolute-rate reads of genes that do not \
-         change expansion (it masks any that do)\n       \
-         the rival trajectories: [--trace] writes every major's economy (cities, population, yields, tourism, \
-         tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
-         row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
-         measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
-         <out>.journal.<seed>.txt\n       \
-         [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
-         flags (each its own --out) play the batch between them, game for game what one process plays\n       \
-         [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
-         Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
-         [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
-         after the original draw. Requires --replay-game. Seats start at zero.\n       \
-         [--replay-target SEAT:LANE] replaces one measured seat's request with an enabled victory \
-         or civvis after the draw. Requires --replay-game.\n       \
-         [--replay-family SEAT:TAG=on|off] selects exactly this version (on) or clears its whole \
-         family (off) on one measured seat after the draw. Requires --replay-game. Choose at most \
-         one of --replay-flip, --replay-target and --replay-family.\n       \
-         the same games the slow way: [--no-kept-yields] derives every city yield a planning view is asked \
-         for instead of keeping it between the plan's passes; [--audit-kept-yields] keeps them, derives every \
-         reused one again and panics on a difference; neither changes a row\n       \
-         the handicapped rivals: [--handicap all|rivals] (default all; rivals exempts every measured seat from \
-         the rung's bonuses so only the rival chairs play with them, as the live seat meets Emperor) \
-         [--rival-chairs N] (default 1, at most players-1); both need --rivals\n       \
-         [--seat-cheat-level 1-6] gives the exempt measured seats that level of bonuses for themselves \
-         (4 is Deity's own); needs --handicap rivals\n       \
-         (--contested pins one rival seat per lane to actually pursue it — {} by default — and turns \
-         on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
-         Diplomatic Victory Points that lane needs)\n       \
-         the fidelity run, NOT a screen: [--deployment-genome] every measured seat plays the genome the ledger ships, no gene is screened, and the file prices nothing — the shape `civ6_trajectory_fidelity.py` compares against the live seat\n       \
-         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults. [--host-only-p P] every measured seat keeps each host-only gene (on in every seat, never screened) with probability P and switches the rest off, writing them on the row as `host_only_off`, to price them.
-       gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG] [--mask KEY]\n       \
-         --mask KEY reads only the games that closed exactly those lanes: none, diplomatic, diplomatic+religious, ...\n       \
-         gene_screen --list",
-        civvis::game::default_difficulty(),
-        SCREEN_BARBARIAN_DIFFICULTY,
-        CONTESTED_FIELD.join("+")
-    );
-    std::process::exit(2)
-}
-
 /// `--list`: every gene of the build, the versions that exclude each other,
 /// and how often a standard screen turns each one on.
 fn print_genes(genes: &[Gene]) {
@@ -8505,16 +8379,9 @@ fn analyze(args: &[String], paths: &[String]) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if present(&args, "--help") || present(&args, "-h") {
-        usage();
+        flags::usage();
     }
-    let unknown = unknown_flags(&args);
-    if !unknown.is_empty() {
-        refuse(format!(
-            "gene_screen: unknown flag(s) {}: this build does not read them, and \
-             ignoring them would run a different screen (see --help)",
-            unknown.join(" ")
-        ));
-    }
+    flags::check(&args).unwrap_or_else(|why| refuse(why));
     let run = Run::from_args(&args);
     let replay_game = replay::asked(&args).then(|| {
         replay::index(&args, run.games)
@@ -8531,13 +8398,11 @@ fn main() {
             .cloned()
             .collect();
         if paths.is_empty() {
-            eprintln!("--analyze needs at least one JSONL path");
-            usage();
+            refuse("--analyze needs at least one JSONL path");
         }
         return analyze(&args, &paths);
     }
 
-    options::refuse_retired(&args);
     let mut profile = Profile::from_args(&args, &genes);
     let draw = GeneDraw::from_args(&args, &genes);
     options::set_process_switches(&args);
@@ -8575,85 +8440,27 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_flag_is_refused_and_every_read_flag_is_known() {
-        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        // The flags the live screens pass, and values that only look like
-        // flags (a negative rung), are known or not flags at all.
-        assert!(unknown_flags(&args(&[
-            "--rivals",
-            "firaxis-faithful",
-            "--handicap",
-            "rivals",
-            "--rival-chairs",
-            "5",
-            "--rival-rung",
-            "-2",
-            "--rival-pace",
-            "--difficulty",
-            "deity",
-            "--live-genome",
-            "g.json",
-            "--speed",
-            "online",
-            "--games",
-            "12",
-            "--out",
-            "o.jsonl",
-        ]))
-        .is_empty());
-        // The live-seat field's flags are known here.
-        assert!(unknown_flags(&args(&[
-            "--rival-war-pace",
-            "200",
-            "--rival-peace-rate",
-            "65",
-            "--rival-walls",
-            "55",
-            "--seat-civ",
-            "Indonesia",
-        ]))
-        .is_empty());
-        // 11-05: a harness flag this build does not carry, and a misspelling.
-        assert_eq!(
-            unknown_flags(&args(&[
-                "--games",
-                "12",
-                "--rival-moods",
-                "3",
-                "--gams",
-                "3"
-            ])),
-            vec!["--rival-moods".to_string(), "--gams".to_string()]
-        );
-    }
-
-    /// A module left out of the search would have its own flags refused.
-    #[test]
-    fn a_flag_read_in_any_module_is_known() {
-        let modules = concat!(env!("CARGO_MANIFEST_DIR"), "/src/bin/gene_screen");
-        let mut read = 0;
-        for module in std::fs::read_dir(modules).expect("the screen's modules") {
-            let path = module.expect("a module").path();
-            if !path.is_file() || path.to_string_lossy().ends_with("_tests.rs") {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).expect("a module is text");
-            let call = "(args, \"";
-            for (at, _) in source.match_indices("(args, \"--") {
-                let flag: String = source[at + call.len()..]
-                    .chars()
-                    .take_while(|c| *c != '"')
-                    .collect();
-                let unknown = unknown_flags(std::slice::from_ref(&flag));
-                assert!(unknown.is_empty(), "{flag} in {}", path.display());
-                read += 1;
-            }
+    fn a_word_where_a_number_belongs_is_refused() {
+        let read = |list: &[&str]| {
+            let args: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+            numeric::<i64>(&args, "--rival-war-pace")
+        };
+        assert_eq!(read(&["--rival-war-pace", "560"]), Ok(Some(560)));
+        assert_eq!(read(&["--rival-war-pace", "-2"]), Ok(Some(-2)));
+        // Absent, last, or followed by another flag: the default stands.
+        assert_eq!(read(&["--games", "12"]), Ok(None));
+        assert_eq!(read(&["--rival-war-pace"]), Ok(None));
+        assert_eq!(read(&["--rival-war-pace", "--rival-pace"]), Ok(None));
+        for bad in ["live", "560%", "1e3", "5_60", ""] {
+            let why = read(&["--rival-war-pace", bad]).unwrap_err();
+            assert!(why.contains("--rival-war-pace"), "{why}");
         }
-        assert!(read > 40, "only {read} flags found in {modules}");
+        let share = ["--p-on".to_string(), "0.5".to_string()];
+        assert_eq!(numeric::<f64>(&share, "--p-on"), Ok(Some(0.5)));
     }
 
     #[test]
-    fn journal_keeps_research_decisions_and_advances_past_filtered_detail() {
+    fn journal_keeps_the_decisions_of_every_topic_and_advances_past_detail() {
         let journal = Journal::recording();
         journal.begin_turn(123, 4);
         journal.note(
@@ -8670,17 +8477,27 @@ mod tests {
             String::new(),
             None,
         );
+        journal.note(
+            Topic::Policies,
+            Level::Decision,
+            "Slotted bastions".into(),
+            String::new(),
+            None,
+        );
         let mut lines = Vec::new();
         let cursor = drain_journal(&journal, 0, &mut lines);
         assert_eq!(
             lines,
-            ["t123 p4 Research Researching satellites | the next launch technology"]
+            [
+                "t123 p4 Research Researching satellites | the next launch technology",
+                "t123 p4 Policies Slotted bastions",
+            ]
         );
-        assert_eq!(cursor, 2, "the cursor also passes filtered detail");
+        assert_eq!(cursor, 3, "the cursor also passes filtered detail");
         assert_eq!(drain_journal(&journal, cursor, &mut lines), cursor);
         assert_eq!(
             lines.len(),
-            1,
+            2,
             "the next drain must not duplicate a decision"
         );
     }

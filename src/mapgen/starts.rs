@@ -20,6 +20,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 mod bias;
+mod gifts;
 mod sites;
 #[cfg(test)]
 pub(crate) use bias::start_answers_bias;
@@ -27,6 +28,8 @@ pub use bias::{assign_city_states_by_bias, assign_starts_by_bias};
 use sites::{SiteTests, MAJOR_TESTS, MINOR_TESTS};
 #[cfg(test)]
 mod bias_tests;
+#[cfg(test)]
+mod gifts_tests;
 #[cfg(test)]
 mod site_tests;
 
@@ -1339,10 +1342,11 @@ pub(super) struct SeatRequest<'a> {
     pub(super) num_minor_spawns: usize,
     pub(super) leader_starts: &'a [TrueStartPoint],
     pub(super) minor_starts: &'a [Option<TrueStartPoint>],
+    pub(super) options: MapOptions,
 }
 
 /// The end of map generation, once the terrain is final: choose every start,
-/// top up the strategic resources and artifacts around them, and retire any
+/// top up the strategic resources around them, and retire any
 /// feature a later pass left invalid.
 pub(super) fn place_starts_and_finish(
     mut wm: WorldMap,
@@ -1358,6 +1362,7 @@ pub(super) fn place_starts_and_finish(
         num_minor_spawns,
         leader_starts,
         minor_starts,
+        options,
     } = seats;
     // --- spawns. Civilization VI does not search for good plots and hope they
     // come out spread: `AssignStartingPlots` calls
@@ -1479,7 +1484,15 @@ pub(super) fn place_starts_and_finish(
     // the pool is every site that passes them all. An arena and a board under
     // Duel keep the open-ground pool, which their fixtures are built on.
     let by_the_script = board_the_game_makes && !script.is_battlefield();
-    let tests = SiteTests::new(rules, &wm, rows, script, num_major_spawns, num_minor_spawns);
+    let tests = SiteTests::new(
+        rules,
+        &wm,
+        rows,
+        script,
+        options.start_position,
+        num_major_spawns,
+        num_minor_spawns,
+    );
     let judged = |test: &dyn Fn(Pos) -> u8| -> BTreeMap<Pos, u8> {
         passable.iter().map(|site| (*site, test(*site))).collect()
     };
@@ -1613,6 +1626,8 @@ pub(super) fn place_starts_and_finish(
     } else {
         None
     };
+    // `majorStartPlots`: the starts in the order their regions were cut.
+    let mut region_order: Vec<Pos> = Vec::new();
     let mut spawns = if let Some(starts) = scenario_seats {
         starts
     } else if let Some(mut starts) = lobe_ends.or(planet_ends).or(arena_ends) {
@@ -1679,6 +1694,7 @@ pub(super) fn place_starts_and_finish(
             );
         }
         let mut starts: Vec<Pos> = seated.into_iter().map(|(_, start)| start).collect();
+        region_order.clone_from(&starts);
         // Seat order should not correlate with the order the regions were cut.
         for index in (1..starts.len()).rev() {
             let other = rng.below(index + 1);
@@ -1903,6 +1919,15 @@ pub(super) fn place_starts_and_finish(
                     resources::top_up_production(&mut wm, rules, *site, rng);
                 }
             }
+            region_order.extend(
+                spawns
+                    .iter()
+                    .take(num_major_spawns)
+                    .filter(|start| !region_order.contains(start))
+                    .copied()
+                    .collect::<Vec<_>>(),
+            );
+            gifts::add_resources(&mut wm, rules, options, &region_order, &occupied, rng);
         }
     } else {
         for site in &occupied {
@@ -1910,11 +1935,6 @@ pub(super) fn place_starts_and_finish(
             tile.feature = None;
             tile.resource = None;
         }
-    }
-    // Antiquity Sites and Shipwrecks are counted out per civilization once
-    // the seats are known. Nothing after this draws from the stream.
-    if !script.is_battlefield() {
-        place_artifact_quotas(rules, &mut wm, num_major_spawns, &occupied, rng);
     }
 
     // An Oasis is rolled where nothing stands beside it

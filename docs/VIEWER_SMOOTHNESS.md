@@ -1831,6 +1831,16 @@ and nothing may rewrite the module behind it. When the tool meets an
 instruction it does not know, or Node is missing, the engine is published
 without hints and the run carries a warning.
 
+**That warning stood on 21 publishes of 22 up to 2026-12-25,** and the engines
+went out without hints. The copy that counts kept its counters at address 0
+until the engine had answered a first call, the one that asked it for their
+room. That call is counted too: three of its counts landed in the text of the
+rules, which then would not parse. Where they land follows the order the
+compiler puts the functions in, so one build in some was whole. The counters
+now get memory of their own before the engine runs at all. On the engine `/test`
+served that morning the hints are worth -4.7% in Node (the middle of twelve
+pairs, six worlds to turn 130, the same games).
+
 ## A patched engine keeps its compiled code (2026-12-24)
 
 Chrome keeps the code it compiled for the engine and the next visit takes it up: a
@@ -3654,6 +3664,19 @@ to 30.
   editor; each full screen; a player's own frame): none differs.
 - What is left of hiding the deck is fitting its type to the new width, 40 ms, and
   laying the standings out. A dragged deck does that for every picture.
+
+⚠ **Safari has none of this since 2026-12-25: it inherits the properties as before.**
+WebKit hands an element that asks the new value, and `getComputedStyle` shows it,
+but the element keeps the layout made of the old one. The standings' headings kept
+the 24 columns of an empty table over rows of 20, and the minimap stood 29 px too
+low. Nobody saw it for two days: the 66 arrangements were compared in Chrome only.
+Compare in WebKit too when a style rule changes. On a Mac a `WKWebView` in a small
+Swift program is enough: set `scroll-margin-top: inherit` on an element, which
+makes WebKit work its style out again, and see whether its box moves. For the
+whole page at once: note every element's box, take `body` out of the layout and
+put it back (`display: none`, read `offsetWidth`, `display: ""`), and compare.
+Chrome moves none of 2,348. That found the turn number too: a grid with `auto`
+columns kept the width of the number before, in Safari only, so it is a flex row.
 
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.

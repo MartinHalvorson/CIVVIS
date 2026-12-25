@@ -1,0 +1,201 @@
+{
+ "source": "data/strategy_elo_*.json at 827b2f761, the run 2026-12-22-67b309b",
+ "ratings": {
+  "continents6": {
+   "holy": 1981,
+   "tourist": 1832,
+   "moonshot": 1782,
+   "siege": 1631,
+   "swing": 1753
+  },
+  "continents6_no_diplo": {
+   "holy": 1844,
+   "tourist": 1776,
+   "moonshot": 1703,
+   "siege": 1639,
+   "swing": 1647
+  },
+  "continents6_no_diplo_religion": {
+   "holy": 1674,
+   "tourist": 1841,
+   "moonshot": 1720,
+   "siege": 1591,
+   "swing": 1671
+  },
+  "pangaea2": {
+   "holy": 1382,
+   "tourist": 1296,
+   "moonshot": 1291,
+   "siege": 1169,
+   "swing": 1457
+  },
+  "pangaea2_no_religion": {
+   "holy": 1372,
+   "tourist": 1759,
+   "moonshot": 1443,
+   "siege": 1180,
+   "swing": 1820
+  },
+  "continents6_culture": {
+   "holy": 1655,
+   "tourist": 2013,
+   "moonshot": 1632,
+   "siege": 1615,
+   "swing": 1617
+  },
+  "continents6_science": {
+   "holy": 1724,
+   "tourist": 1687,
+   "moonshot": 1764,
+   "siege": 1674,
+   "swing": 1651
+  },
+  "continents6_religion": {
+   "holy": 1762,
+   "tourist": 1691,
+   "moonshot": 1690,
+   "siege": 1688,
+   "swing": 1698
+  },
+  "continents6_domination": {
+   "holy": 1711,
+   "tourist": 1720,
+   "moonshot": 1710,
+   "siege": 1716,
+   "swing": 1652
+  },
+  "continents6_diplomacy": {
+   "holy": 1482,
+   "tourist": 1468,
+   "moonshot": 1503,
+   "siege": 1535,
+   "swing": 1517
+  }
+ },
+ "windows": {
+  "continents6": {
+   "holy": {
+    "early": 154,
+    "late": 182,
+    "games": 200
+   },
+   "moonshot": {
+    "early": 188,
+    "late": 204,
+    "games": 164
+   },
+   "swing": {
+    "early": 181,
+    "late": 201,
+    "games": 181
+   },
+   "tourist": {
+    "early": 161,
+    "late": 187,
+    "games": 105
+   }
+  },
+  "continents6_no_diplo": {
+   "holy": {
+    "early": 158,
+    "late": 182,
+    "games": 96
+   },
+   "moonshot": {
+    "early": 189,
+    "late": 203,
+    "games": 192
+   },
+   "tourist": {
+    "early": 164,
+    "late": 187,
+    "games": 72
+   }
+  },
+  "continents6_no_diplo_religion": {
+   "moonshot": {
+    "early": 187,
+    "late": 201,
+    "games": 266
+   },
+   "tourist": {
+    "early": 168,
+    "late": 192,
+    "games": 94
+   }
+  },
+  "pangaea2": {
+   "holy": {
+    "early": 102,
+    "late": 163,
+    "games": 680
+   },
+   "moonshot": {
+    "early": 196,
+    "late": 218,
+    "games": 374
+   },
+   "siege": {
+    "early": 145,
+    "late": 178,
+    "games": 56
+   },
+   "swing": {
+    "early": 162,
+    "late": 182,
+    "games": 333
+   },
+   "tourist": {
+    "early": 147,
+    "late": 180,
+    "games": 341
+   }
+  },
+  "pangaea2_no_religion": {
+   "moonshot": {
+    "early": 184,
+    "late": 204,
+    "games": 663
+   },
+   "swing": {
+    "early": 162,
+    "late": 182,
+    "games": 526
+   },
+   "tourist": {
+    "early": 146,
+    "late": 172,
+    "games": 569
+   }
+  },
+  "continents6_culture": {
+   "tourist": {
+    "early": 178,
+    "late": 202,
+    "games": 357
+   }
+  },
+  "continents6_science": {
+   "moonshot": {
+    "early": 190,
+    "late": 205,
+    "games": 360
+   }
+  },
+  "continents6_religion": {
+   "holy": {
+    "early": 158,
+    "late": 216,
+    "games": 60
+   }
+  },
+  "continents6_domination": {},
+  "continents6_diplomacy": {
+   "swing": {
+    "early": 202,
+    "late": 242,
+    "games": 320
+   }
+  }
+ }
+}

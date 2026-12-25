@@ -92,7 +92,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- person answers theirs on the leader's screen.
 	CivvisSolo.ASK, CivvisSolo.asking = "CIVVIS_SOLO_ASK", {};
 	ExposedMembers.CivvisSoloMail = ExposedMembers.CivvisSoloMail or {};
-	function CivvisSolo.person() return CivvisSolo.shipped.Game.GetLocalPlayer(); end
+	function CivvisSolo.person()
+		local open = ExposedMembers.CivvisSoloOpen;
+		return type(open) == "table" and open.person or CivvisSolo.shipped.Game.GetLocalPlayer();
+	end
 	function CivvisSolo.fellow(other)
 		for _, seat in ipairs(CivvisControlConfig.HotseatSeats or {}) do
 			if tonumber(seat) == other then return other ~= CivvisSolo.seat; end
@@ -160,7 +163,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- Civ VI carries it out only when the local player is one of the two: none of 24
 		-- denouncements between rivals took effect (single-20261224T140811Z). To be that
 		-- player for a moment in its turn ends the turn there and then, so it goes out
-		-- with End Turn, when the seat is the local player anyway (`CivvisSoloPress`).
+		-- with End Turn, when the seat is the local player anyway (`CivvisSoloPressed`).
 		local open = ExposedMembers.CivvisSoloOpen;
 		if to == CivvisSolo.person() or type(open) ~= "table" then
 			send();

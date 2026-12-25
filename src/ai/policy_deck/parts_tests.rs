@@ -140,7 +140,6 @@ fn a_card_scored_by_parts_reads_exactly_as_a_whole_sweep_does() {
                 &parts,
                 current,
                 net_maintenance,
-                player_income,
             );
             assert_eq!(whole.0.to_bits(), by_parts.0.to_bits(), "{}", card.as_str());
             assert_eq!(
@@ -151,4 +150,60 @@ fn a_card_scored_by_parts_reads_exactly_as_a_whole_sweep_does() {
         }
     }
     assert!(checked > 40);
+}
+
+/// A percentage on the whole empire moves with every card that moves a city,
+/// so a card priced city by city must still match the whole sweep.
+#[test]
+fn a_card_scored_by_parts_carries_the_empires_percentage() {
+    let mut game = empire();
+    for state in ["Muscat", "Fez", "Hunza"] {
+        let id = game.players.len();
+        let mut minor = game.players[1].clone();
+        (minor.id, minor.civ, minor.is_minor) = (id, state.to_string(), true);
+        game.players.push(minor);
+        game.players[0].envoys.push((id, 3));
+        assert_eq!(game.suzerain_of(id), Some(0));
+    }
+    let weights = Weights {
+        policy_deck: PolicyDeck::Live,
+        ..Weights::default()
+    };
+    let agency = crate::name!("international_space_agency");
+    let cards = ["international_space_agency", "raj", "rationalism"]
+        .into_iter()
+        .chain(["urban_planning", "natural_philosophy", "conscription"])
+        .map(Name::new)
+        .collect::<Vec<_>>();
+    for (held, player_income) in [(false, false), (true, false), (false, true), (true, true)] {
+        game.players[0].policies.clear();
+        if held {
+            game.players[0].policies.insert(agency);
+        }
+        game.board_written();
+        let (current, reads) = reading_with_policy_trace(&game, 0, &weights, false, player_income);
+        let parts = ReadingParts::new(&game, 0, &weights, false, player_income);
+        assert_eq!(parts.reading(&weights).to_bits(), current.to_bits());
+        for card in &cards {
+            let slot = game.rules.policies[card].slot.clone();
+            let candidate = (0usize, slot, *card);
+            let whole = policy_card_score(
+                &mut game,
+                0,
+                &weights,
+                &candidate,
+                current,
+                &reads,
+                false,
+                player_income,
+            );
+            let by_parts = policy_card_score_by_parts(
+                &mut game, 0, &weights, &candidate, &parts, current, false,
+            );
+            assert_eq!(whole.0.to_bits(), by_parts.0.to_bits(), "{}", card.as_str());
+            if *card == agency {
+                assert!(whole.0 > 0.0, "held {held}: the card is worth its Science");
+            }
+        }
+    }
 }

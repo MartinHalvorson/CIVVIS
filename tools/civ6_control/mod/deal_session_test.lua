@@ -1438,6 +1438,7 @@ local realDeals = DealManager
 DealManager = setmetatable({
 	SendWorkingDeal = function(action, pid, other) rejected[#rejected + 1] = action .. ":" .. other end,
 }, { __index = realDeals })
+local orphanDeals = DealManager
 CivvisControlConfig.OrphanSessionSeconds = 10
 local function orphan() return lastEvent("orphan_session_answered") end
 
@@ -1499,6 +1500,7 @@ local slow, slowPlayer = fixture()
 applyOrder(slowPlayer, 7, { kind = "sell", subject = "3", verb = "RESOURCE_DYES=1", x = 60 }, TURN)
 onStatement(7, 3, { StatementType = "MAKE_DEAL", SessionID = 966 })
 onClosed(966)
+DealManager = orphanDeals
 local endsBefore = endTurns
 clock = clock + 50
 queue.requestEndTurn(TURN)
@@ -1545,6 +1547,43 @@ clock = clock + 12
 CivvisTrade.answerOrphanSessions(TURN)
 check("inside a deal hold the session is left alone", #answers, answersBefore)
 trade.turnHold, open = nil, {}
+
+-- Three luxury offers at t106. The first was dismissed. Of the remaining
+-- two, both were "open" but Civ delivered the higher player ID first.
+do
+	TURN = 271
+	local queued = true
+	DiplomacyManager.HasQueuedSession = function(pid) return pid == 7 and queued end
+	local before, refused = #answers, #rejected
+	open[975], open[976] = { with = 2, from = 2 }, { with = 3, from = 3 }
+	queue.requestEndTurn(TURN)
+	clock = clock + 10.5
+	trade.answerOrphanSessions(TURN)
+	check("a queued session is not ours to answer until its statement", #answers, before)
+	onStatement(3, 7, { StatementType = "MAKE_DEAL", SessionID = 976 })
+	onStatement(2, 1, { StatementType = "MAKE_DEAL", SessionID = 975 })
+	onClosed(974)
+	clock = clock + 1.1
+	trade.answerOrphanSessions(TURN)
+	check("only the delivered offer is refused", #rejected, refused + 1)
+	check("its rival spoke ahead of the lower player ID", rejected[refused + 1], "rejected:3")
+	check("the delivered session closes", answers[before + 1], "close:976")
+	check("the queued offer is intact", open[975] ~= nil, true)
+	onClosed(976)
+	open[976] = { with = 3, from = 3 }
+	clock = clock + 1.1
+	trade.answerOrphanSessions(TURN)
+	check("a reused ID is not proof of delivery", #answers, before + 1)
+	open[976] = nil
+	onStatement(2, 7, { StatementType = "MAKE_DEAL", SessionID = 975 })
+	queued = false
+	clock = clock + 1.1
+	trade.answerOrphanSessions(TURN)
+	check("the other offer gets its own refusal", rejected[refused + 2], "rejected:2")
+	check("waiting did not spend a retry", eventField(orphan(), "try"), "1")
+	check("both sessions closed in order", answers[before + 2], "close:975")
+	onClosed(975)
+end
 
 DiplomacyManager, DealManager, PlayerManager = realDiplomacy, realDeals, nil
 UI = nil  -- back to the stub for the sections below

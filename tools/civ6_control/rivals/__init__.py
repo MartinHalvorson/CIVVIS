@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
 import os
 import re
 import tempfile
@@ -47,44 +46,24 @@ After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection i
 Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. By default each opponent receives the normal bonuses for that difficulty. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 
 
-def ratings(data: Path = DATA) -> dict:
-    """Ship only the specialist estimates needed to rank openings, never a run log."""
-    answer = {}
-    for name in TABLES:
-        table = json.loads((data / f"strategy_elo_{name}.json").read_text(encoding="utf-8"))
-        if table["setup"].replace("-", "_") != name or table["tables"] < 30:
-            raise ValueError(f"missing or provisional rating table for {name}")
-        answer[name] = {key: round(table["ratings"][key]["elo"]) for key in SPECIALISTS}
-    return answer
+def measured() -> dict:
+    """How strong each opening was in a lobby (`ratings`), and the middle half
+    of the turns its victories came at, in Online turns (`windows`).
+
+    A file of its own since 2026-12-25. Both were read from the published
+    `data/strategy_elo_*` tables, where an agent stood for the one victory it
+    plays for. By then SiegeTheDay, HolyRoller and MoonshotMaven left theirs
+    for Culture partway through many games, so the next rating of those agents
+    was no longer the rating of an opening."""
+    return json.loads((SOURCE / "measured.json").read_text(encoding="utf-8"))
 
 
-def windows(data: Path = DATA) -> dict:
-    """Middle half of actual victory turns. Do not count a time cap as a win.
+def ratings() -> dict:
+    return measured()["ratings"]
 
-    All pool games here ran at Online speed. Keep times in those units in
-    the build. The game and the report scale them with the chosen speed.
-    """
-    result = {}
-    for name in TABLES:
-        observations = defaultdict(list)
-        meta = json.loads((data / f"strategy_elo_{name}.json").read_text(encoding="utf-8"))
-        if meta["speed"] != "online":
-            raise ValueError(f"{name} has changed game speeds")
-        with (data / f"strategy_elo_{name}_games.jsonl").open(encoding="utf-8") as lines:
-            for line in lines:
-                row = json.loads(line)
-                lane = OUTCOMES.get(row.get("victory"))
-                if (lane and row["kind"] == "pool" and row["setup"] == meta["setup"]
-                        and row.get("winner") is not None and 0 <= row["winner"] < row["players"]):
-                    observations[lane].append(row["end_turn"])
-        result[name] = {}
-        for lane, turns in sorted(observations.items()):
-            count = len(turns)
-            if count >= 30:
-                turns.sort()
-                result[name][lane] = {"early": turns[count // 4], "late": turns[3 * count // 4],
-                                      "games": count}
-    return result
+
+def windows() -> dict:
+    return measured()["windows"]
 
 
 def build_id(payload: dict[str, str]) -> str:
@@ -113,7 +92,7 @@ def own_ai() -> dict[str, str]:
     ])
     payload = {
         MANIFEST: source(MANIFEST),
-        "CivvisSetup.sql": source("CivvisSetup.sql"),
+        "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,

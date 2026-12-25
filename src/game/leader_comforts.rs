@@ -124,15 +124,7 @@ impl Game {
             return 0.0;
         };
         match row {
-            LeaderComfort::Maya => {
-                let luxuries = self.nbrs(city.pos).into_iter().filter(|&beside| {
-                    self.map
-                        .get(beside)
-                        .and_then(|tile| tile.resource)
-                        .is_some_and(|resource| self.rules.resources[resource].class == "luxury")
-                });
-                luxuries.count() as f64
-            }
+            LeaderComfort::Maya => self.luxuries_beside(city.pos) as f64,
             LeaderComfort::Kupe => f64::from(u8::from(self.city_has_palace(city))),
             LeaderComfort::Khmer => self
                 .active_districts_of(city, crate::name!("aqueduct"))
@@ -159,6 +151,33 @@ impl Game {
             }
             LeaderComfort::Australia => 0.0,
         }
+    }
+
+    /// [`Game::leader_amenities`] of a city `pid` founds at `site`, or `None`
+    /// where only the founded city can tell.
+    pub(super) fn leader_amenities_once_founded(
+        &self,
+        pid: usize,
+        site: Pos,
+        is_palace: bool,
+    ) -> Option<f64> {
+        match self.leader_comfort(pid) {
+            Some(LeaderComfort::Maya) => Some(self.luxuries_beside(site) as f64),
+            Some(LeaderComfort::Kupe) => Some(f64::from(u8::from(is_palace))),
+            // It may begin with followers of the founder's religion.
+            Some(LeaderComfort::India) if self.players[pid].religion.is_some() => None,
+            _ => Some(0.0),
+        }
+    }
+
+    fn luxuries_beside(&self, at: Pos) -> usize {
+        let luxuries = self.nbrs(at).into_iter().filter(|&beside| {
+            self.map
+                .get(beside)
+                .and_then(|tile| tile.resource)
+                .is_some_and(|resource| self.rules.resources[resource].class == "luxury")
+        });
+        luxuries.count()
     }
 
     /// Where `city` has a working district of `family`.
