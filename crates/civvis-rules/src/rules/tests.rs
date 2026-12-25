@@ -1624,9 +1624,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, thirteen Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 139);
+    assert_eq!(rules.policies.len(), 140);
     assert_eq!(
         rules
             .policies
