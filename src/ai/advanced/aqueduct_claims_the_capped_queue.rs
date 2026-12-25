@@ -209,10 +209,8 @@ impl AdvancedAi {
             },
             Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
                 spec.district.as_deref() != Some("government_plaza")
+                    && !spec.is_wall()
                     && ![
-                        "walls",
-                        "medieval_walls",
-                        "renaissance_walls",
                         "shrine",
                         "temple",
                         "granary",
