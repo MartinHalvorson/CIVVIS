@@ -3047,12 +3047,7 @@ impl WorldMap {
     /// tiles are asked in, or on asking one twice. Walk the flat cells where
     /// they lie or the globe's rings as they are discovered.
     #[inline]
-    pub fn disk_any(
-        &self,
-        center: Pos,
-        radius: i32,
-        wanted: impl FnMut(Pos) -> bool,
-    ) -> bool {
+    pub fn disk_any(&self, center: Pos, radius: i32, wanted: impl FnMut(Pos) -> bool) -> bool {
         if let Some(sphere) = self.sphere() {
             return sphere.disk_any(center, radius, wanted);
         }

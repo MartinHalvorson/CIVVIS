@@ -82,7 +82,7 @@ fn a_ships_rate_grants_promotions_that_do_something_here() {
         for name in granted {
             let spec = rules
                 .promotions
-                .get(&crate::name::Name::new(name))
+                .get(crate::name::Name::new(name))
                 .unwrap_or_else(|| panic!("{name} is not a promotion in the ruleset"));
             // The Frigate's own tree, so these are promotions this ship
             // could be offered rather than borrowed from another class.

@@ -531,12 +531,7 @@ struct RefusingGate {
 }
 
 impl civvis::game::ActionGate for RefusingGate {
-    fn refuses(
-        &mut self,
-        _game: &mut Game,
-        pid: usize,
-        action: &Action,
-    ) -> Option<&'static str> {
+    fn refuses(&mut self, _game: &mut Game, pid: usize, action: &Action) -> Option<&'static str> {
         if pid == self.target_pid && matches!(action, Action::EndTurn) {
             self.refusals += 1;
             Some("custom action gate refused EndTurn")

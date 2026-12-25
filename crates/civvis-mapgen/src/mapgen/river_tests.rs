@@ -3183,8 +3183,9 @@ fn ranked_today_nations_keep_a_physical_earth_anchor_at_every_stock_size() {
         longitude: f64,
     }
 
-    let ranking: Ranking = serde_json::from_str(include_str!("../../../../data/nations_today.json"))
-        .expect("nations_today.json is a valid modern-nation ranking");
+    let ranking: Ranking =
+        serde_json::from_str(include_str!("../../../../data/nations_today.json"))
+            .expect("nations_today.json is a valid modern-nation ranking");
     let mut missing = Vec::new();
     for size in CIV6_MAP_SIZES {
         let seats = (size.default_players + size.default_city_states).min(ranking.roster.len());
