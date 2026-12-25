@@ -161,6 +161,8 @@ impl Game {
     fn detonate_tile(&mut self, position: Pos, fallout_until: u32, culprit: Option<usize>) {
         if let Some(tile) = self.map.tiles.get_mut(&position) {
             tile.fallout_until = tile.fallout_until.max(fallout_until);
+            // `WMDs.AffectRoutes`, a City Center's and Railroads included.
+            tile.pillage_road();
         }
         self.damage_tile_area_by(position, culprit, |game, unit| game.blast_damage(unit));
         self.ruin_wonder_at(position);

@@ -2203,16 +2203,15 @@ fn rival_identity_follows_the_compacted_mirror_seat() {
 
 #[test]
 fn host_routes_land_on_the_engines_ladder() {
-    assert_eq!(route_level(None, false), 0);
-    assert_eq!(route_level(Some(""), false), 0);
-    assert_eq!(route_level(Some("ROUTE_ANCIENT_ROAD"), false), 1);
-    assert_eq!(route_level(Some("ROUTE_MEDIEVAL_ROAD"), false), 2);
-    assert_eq!(route_level(Some("ROUTE_INDUSTRIAL_ROAD"), false), 3);
-    assert_eq!(route_level(Some("ROUTE_MODERN_ROAD"), false), 4);
-    assert_eq!(route_level(Some("ROUTE_RAILROAD"), false), 5);
-    // A route the ladder does not name is still a road; a pillaged one pays nothing.
-    assert_eq!(route_level(Some("ROUTE_SOMETHING_NEW"), false), 1);
-    assert_eq!(route_level(Some("ROUTE_MEDIEVAL_ROAD"), true), 0);
+    assert_eq!(route_level(None), 0);
+    assert_eq!(route_level(Some("")), 0);
+    assert_eq!(route_level(Some("ROUTE_ANCIENT_ROAD")), 1);
+    assert_eq!(route_level(Some("ROUTE_MEDIEVAL_ROAD")), 2);
+    assert_eq!(route_level(Some("ROUTE_INDUSTRIAL_ROAD")), 3);
+    assert_eq!(route_level(Some("ROUTE_MODERN_ROAD")), 4);
+    assert_eq!(route_level(Some("ROUTE_RAILROAD")), 5);
+    // A route the ladder does not name is still a road.
+    assert_eq!(route_level(Some("ROUTE_SOMETHING_NEW")), 1);
 }
 
 /// Roads were never exported and the board wrote `road = 0` everywhere;

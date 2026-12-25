@@ -2481,6 +2481,9 @@ impl AdvancedAi {
         /// Opt-in gene `satellite-holds-the-pad`; see
         /// [`Self::satellite_holds_the_pad`].
         satellite_holds_the_pad => enable_satellite_holds_the_pad, disable_satellite_holds_the_pad;
+        /// Opt-in gene `lane-takes-the-weak-neighbour`; see
+        /// [`Self::lane_takes_the_weak_neighbour`].
+        lane_takes_the_weak_neighbour => enable_lane_takes_the_weak_neighbour, disable_lane_takes_the_weak_neighbour;
         /// Opt-in gene `stalled-conquest-takes-science`; see
         /// [`Self::stalled_conquest_takes_science`].
         stalled_conquest_takes_science => enable_stalled_conquest_takes_science, disable_stalled_conquest_takes_science;
