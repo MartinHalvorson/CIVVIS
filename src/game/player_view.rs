@@ -3309,14 +3309,12 @@ impl Game {
         let bldg_loyalty = &tf_table.building_loyalty_per_turn;
         let dist_loyalty = &tf_table.district_loyalty;
         let has_founded_religion = player.religion.is_some();
-        let cannot_starve_base = !self.is_arena()
-            && self.observed_city_yield_adjustments.is_empty()
-            && player.attached_modifiers.is_empty()
-            && (self.game_modes.is_empty() || !self.game_mode("monopolies"));
         let barracks = view_names.barracks;
         let stable = view_names.stable;
         let armory = view_names.armory;
         let military_academy = view_names.military_academy;
+        let toqui = self.toqui_reaches(pid);
+        let courts = self.courts_against(pid);
         let cache = self.query_memo.public_city_rates.borrow();
         out_city_sigs.clear();
         out_city_sigs.reserve(own_cities.len());
@@ -3326,11 +3324,19 @@ impl Game {
             ch.u64(u64::from(cid));
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
             ch.u64(city.keepsakes.stamp());
-            if has_any_wonder {
+            // A city that cannot revolt gains what it lacks of 100.
+            let may_be_locked = has_any_wonder
+                || player.is_city_state()
+                || self.is_loyal_colony(pid, city.original_owner, city.pos);
+            if may_be_locked {
                 ch.u64(city.loyalty.to_bits());
             }
+            // What one leader's own rules put on it.
+            ch.u64(self.toqui_loyalty(&toqui, city.pos).to_bits());
+            ch.u64(self.court_loyalty(&courts, city.pos).to_bits());
+            ch.u64(city.freed_by.map_or(u64::MAX, |by| by as u64));
             ch.u64(Self::happiness_loyalty_delta(self.city_amenity_surplus(city)).to_bits());
-            let starving = !(city.pop <= 1 && cannot_starve_base)
+            let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);
             let tile_units = self.unit_ids_at(city.pos);
