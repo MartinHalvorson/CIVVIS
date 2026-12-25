@@ -1305,6 +1305,9 @@ class SessionTest(unittest.TestCase):
         self.assertNotIn("confirmed", self.session.view().body)
         self.session.take(self.reading(**up, single={"phase": "playing", "seats": [], "turn": 1}))
         self.assertEqual(self.session.view().phase, "single_none")
+        self.session.take(self.reading(**up, single=dict(current, seats=[], all_defeated=True)))
+        self.assertIn("defeated", self.session.view().title)
+        self.assertNotIn("Choose AI", self.session.view().body)
         self.child.exit = 0
         self.session.take(self.reading(harness_installed=True, ended_reason="Civ VI closed"))
         said = self.session.view()

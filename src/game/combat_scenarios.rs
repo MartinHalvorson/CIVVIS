@@ -646,18 +646,26 @@ fn gathering_storm_pillage_rewards_are_data_driven_and_complete() {
         assert_eq!(spec.plunder_amount, amount, "{improvement}");
     }
     for improvement in [
-        "great_wall",
-        "corporation",
         "national_park",
         "ski_resort",
         "mountain_tunnel",
+        "qhapaq_nan",
     ] {
         assert!(
             !game.rules.improvements[improvement].unit_pillageable,
-            "{improvement} is disaster-only or otherwise not unit-pillageable"
+            "{improvement} cannot be pillaged"
         );
     }
-    for improvement in ["fort", "airstrip", "missile_silo"] {
+    // "Can only be pillaged (never destroyed) by natural disasters" is about
+    // the disaster: a unit takes the 50 Gold the Great Wall's row pays.
+    for improvement in ["great_wall", "corporation", "rock_hewn_church"] {
+        let spec = &game.rules.improvements[improvement];
+        assert!(
+            spec.unit_pillageable && spec.disaster_resistant,
+            "{improvement}"
+        );
+    }
+    for improvement in ["fort", "roman_fort", "maori_pa", "airstrip", "missile_silo"] {
         let spec = &game.rules.improvements[improvement];
         assert!(spec.unit_pillageable, "{improvement}");
         assert_eq!(spec.plunder_type, None, "{improvement}");
