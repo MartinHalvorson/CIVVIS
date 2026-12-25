@@ -134,7 +134,7 @@ fn repeats_go_to_the_citys_other_slots_and_the_host_overrides_that() {
 
     // The host keeps all three in the museum.
     for piece in &mut game.players[0].great_work_pieces {
-        piece.in_art_museum = Some(true);
+        piece.kept_in = Some(crate::name!("art_museum"));
     }
     let pieces = game.players[0].great_work_pieces.clone();
     assert_eq!(
@@ -202,4 +202,210 @@ fn the_heritage_organization_names_one_type_of_art() {
     let pieces = game.players[0].great_work_pieces.clone();
     game.active_congress_effects = vec![law(&game, "B", "sculpture")];
     assert_eq!(game.heritage_art_tourism(0, city, &pieces, 0.0), -12.0);
+}
+
+fn hall(works: usize, museum: bool) -> Hall {
+    Hall { works, museum }
+}
+
+/// The creators of each hall's works, once player 0's hang on turn `turn`.
+fn hung(works: &[(&str, usize, &str, u32)], halls: &[Hall], turn: u32) -> Vec<Vec<String>> {
+    let mut game = Game::new_full(2, 24, 16, 91_804, 200, 0, false);
+    for (kind, era, creator, made) in works {
+        game.turn = *made;
+        game.grant_great_work(0, kind, *era, creator);
+    }
+    game.turn = turn;
+    let pieces: Vec<&GreatWorkPiece> = game.players[0].great_work_pieces.iter().collect();
+    let order = game.great_works_as_hung(&pieces, halls);
+    assert_eq!(order.len(), pieces.len());
+    for piece in &pieces {
+        let count = |list: &[&GreatWorkPiece]| list.iter().filter(|other| *other == piece).count();
+        assert_eq!(count(&order), count(&pieces), "{piece:?}");
+    }
+    let mut order = order.into_iter().map(|piece| piece.creator.clone());
+    halls
+        .iter()
+        .map(|hall| order.by_ref().take(hall.works).collect())
+        .collect()
+}
+
+#[test]
+fn works_of_three_artists_theme_as_many_museums() {
+    let three = |artist: &'static str| [("art", 3, artist, 1); 3];
+    let works = [
+        three("Donatello"),
+        three("Edmonia Lewis"),
+        three("Boris Orlovsky"),
+    ]
+    .concat();
+    let halls = [hall(3, true), hall(3, true), hall(3, true)];
+    let sculptors = ["Donatello", "Edmonia Lewis", "Boris Orlovsky"];
+    assert_eq!(hung(&works, &halls, 30), [sculptors; 3]);
+
+    // No theme among a sculptor, a painter of portraits and one of landscapes:
+    // still one by each, and the repeats go where they pay in full.
+    let works = [
+        three("Donatello"),
+        three("Mary Cassatt"),
+        [("art", 3, "Claude Monet", 1); 3],
+    ]
+    .concat();
+    let halls = [hall(4, false), hall(3, true), hall(2, false)];
+    let shown = hung(&works, &halls, 30);
+    assert_eq!(shown[1], ["Donatello", "Mary Cassatt", "Claude Monet"]);
+}
+
+#[test]
+fn new_art_stays_where_it_was_made_for_ten_turns() {
+    let three = |artist: &'static str, made: u32| [("art", 3, artist, made); 3];
+    let works = [
+        three("Donatello", 1),
+        three("Edmonia Lewis", 5),
+        three("Boris Orlovsky", 20),
+    ]
+    .concat();
+    let halls = [hall(3, true), hall(3, true), hall(3, true)];
+    let shown = hung(&works, &halls, 29);
+    let two = ["Donatello", "Edmonia Lewis"];
+    for museum in &shown[..2] {
+        assert!(two
+            .iter()
+            .all(|artist| museum.iter().any(|by| by == artist)));
+    }
+    assert_eq!(shown[2], ["Boris Orlovsky"; 3]);
+    let sculptors = ["Donatello", "Edmonia Lewis", "Boris Orlovsky"];
+    assert_eq!(hung(&works, &halls, 30), [sculptors; 3]);
+
+    // A third sculptor whose new work comes to a museum with room for it
+    // completes the theme there.
+    let works = [
+        ("art", 3, "Donatello", 1),
+        ("art", 3, "Donatello", 1),
+        ("art", 3, "Edmonia Lewis", 5),
+        ("art", 3, "Boris Orlovsky", 28),
+    ];
+    let shown = hung(&works, &[hall(1, false), hall(3, true)], 29);
+    assert_eq!(shown[1], sculptors);
+}
+
+#[test]
+fn artifacts_are_only_swapped_between_full_museums() {
+    let dig = |era: usize, origin: &'static str| ("artifact", era, origin, 1);
+    let works = [
+        dig(1, "rome"),
+        dig(1, "greece"),
+        dig(2, "rome"),
+        dig(1, "egypt"),
+        dig(2, "greece"),
+        dig(2, "egypt"),
+    ];
+    let full = hung(&works, &[hall(3, true), hall(3, true)], 1);
+    assert_eq!(full, [["rome", "greece", "egypt"]; 2]);
+    // The second museum has room left: nothing leaves it, nothing comes in.
+    let open = hung(&works[..5], &[hall(3, true), hall(2, true)], 1);
+    assert_eq!(open[1], ["egypt", "greece"]);
+}
+
+#[test]
+fn the_empires_museums_pay_for_the_theme_and_the_hosts_housing_stands() {
+    let (mut game, first) = museum_city();
+    let far = game
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, tile)| {
+            game.wdist(**pos, game.cities[&first].pos) >= 5
+                && game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.city_at(**pos).is_none()
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    let second = game.found_city_for(0, far, None);
+    let square = game.cities[&second].owned_tiles[1];
+    let built = game.cities.get_mut(&second).unwrap();
+    built
+        .districts
+        .insert(crate::name!("theater_square"), square);
+    built
+        .buildings
+        .extend([crate::name!("amphitheater"), crate::name!("art_museum")]);
+    // The Palace has a slot for any work: seven works, one of them there.
+    for artist in ["Donatello", "Edmonia Lewis"] {
+        for _ in 0..3 {
+            game.grant_great_work(0, "art", 3, artist);
+        }
+    }
+    game.grant_great_work(0, "art", 3, "Boris Orlovsky");
+    game.turn += ART_LOCK_TURNS;
+    let themed = |game: &Game| -> usize {
+        game.housed_great_work_pieces_uncached(0)
+            .iter()
+            .map(|(city, pieces)| game.great_work_extras(0, *city, pieces).themed)
+            .sum()
+    };
+    assert_eq!(themed(&game), 1);
+
+    let housing = game.housed_great_works(0).as_ref().clone();
+    game.observed_great_work_housing = Some(Arc::new(housing));
+    assert_eq!(themed(&game), 0);
+}
+
+/// The host's own line for each hall, a second work by one artist: 1 in the
+/// Palace, 0 in a Bank; and in full for a writer or a musician anywhere.
+#[test]
+fn a_repeated_artist_pays_what_the_hall_says() {
+    let (mut game, city) = museum_city();
+    let mut kept = |kind: &str, creator: &str, hall: &str| {
+        game.players[0].great_work_pieces.clear();
+        for _ in 0..2 {
+            game.grant_great_work(0, kind, 3, creator);
+        }
+        for piece in &mut game.players[0].great_work_pieces {
+            piece.kept_in = Some(Name::new(hall));
+        }
+        let pieces = game.players[0].great_work_pieces.clone();
+        game.great_work_extras(0, city, &pieces)
+    };
+    for (hall, culture, tourism) in [
+        ("art_museum", -2.0, -1.0),
+        ("palace", -2.0, -1.0),
+        ("apadana", -2.0, -1.0),
+        ("bank", -3.0, -2.0),
+        ("national_history_museum", -3.0, -2.0),
+        ("hermitage", 0.0, 0.0),
+        ("queens_bibliotheque", 0.0, 0.0),
+    ] {
+        let paid = paid(0, culture, tourism);
+        assert_eq!(kept("art", "Donatello", hall), paid, "{hall}");
+        assert_eq!(kept("music", "Bach", hall), GreatWorkExtras::default());
+        assert_eq!(kept("writing", "Homer", hall), GreatWorkExtras::default());
+    }
+}
+
+/// Three works by one artist and no museum: a new artist hangs in the National
+/// History Museum, which pays a repeat nothing, and the repeat in the Palace.
+#[test]
+fn slots_for_any_work_take_a_new_artist_before_a_repeat() {
+    let (mut game, city) = museum_city();
+    let built = game.cities.get_mut(&city).unwrap();
+    built
+        .buildings
+        .retain(|building| *building != crate::name!("art_museum"));
+    built
+        .buildings
+        .push(crate::name!("national_history_museum"));
+    for _ in 0..2 {
+        game.grant_great_work(0, "art", 3, "Donatello");
+    }
+    let pay = |game: &Game| {
+        let pieces = game.players[0].great_work_pieces.clone();
+        game.great_work_extras(0, city, &pieces)
+    };
+    assert_eq!(pay(&game), paid(0, 0.0, 0.0));
+    game.grant_great_work(0, "art", 3, "Donatello");
+    assert_eq!(pay(&game), paid(0, -3.0, -2.0));
+    game.grant_great_work(0, "art", 3, "Claude Monet");
+    assert_eq!(pay(&game), paid(0, -3.0, -2.0));
 }

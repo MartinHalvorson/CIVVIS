@@ -7,7 +7,7 @@ const GLOBE: MapTopology = MapTopology::Planet;
 const POLED: MapPoles = MapPoles::Poles;
 
 /// The world types the game ships, each with the script that draws it.
-const STOCK: [(MapScript, StockScript); 10] = [
+const STOCK: [(MapScript, StockScript); 11] = [
     (MapScript::Continents, StockScript::Continents),
     (MapScript::Pangaea, StockScript::Pangaea),
     (MapScript::SmallContinents, StockScript::SmallContinents),
@@ -18,6 +18,7 @@ const STOCK: [(MapScript, StockScript); 10] = [
     (MapScript::ContinentsIslands, StockScript::ContinentsIslands),
     (MapScript::Primordial, StockScript::Primordial),
     (MapScript::TiltedAxis, StockScript::TiltedAxis),
+    (MapScript::Highlands, StockScript::Highlands),
 ];
 
 fn is_sea(tile: &crate::world::Tile) -> bool {
