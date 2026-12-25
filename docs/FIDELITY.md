@@ -3254,6 +3254,19 @@ Six is `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`. The Proselytizer's row is 50 and
 adds to the Apostle's own 25, as its text ("75%") says. Followers of no religion
 are not reduced by any of them.
 
+The winner of a theological fight moves onto the loser's tile, as a soldier does
+after a melee kill, unless a soldier stands there. CIVVIS left it where it struck
+from until 2026-12-25. In 600 live games, 1,324 of 1,437 winners moved in. For our
+own 1,146 winners the export also shows who else was on the tile, in the last
+frame before the fight:
+
+| Also on the loser's tile | Moved in | Stayed |
+|---|---|---|
+| nobody | 934 | 3 |
+| civilians or Traders only | 105 | 1 |
+| a soldier at peace with us | 0 | 81 |
+| a soldier of ours | 7 | 15 |
+
 ## Resolved: resource placement follows the shipped weights
 
 `Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement.
