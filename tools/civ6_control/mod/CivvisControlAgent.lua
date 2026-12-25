@@ -20669,6 +20669,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		return ok, ok and "peace_submitted" or reason;
 	end
 
+	-- Between two CIVVIS rivals of a Single Player game no session asks for a friendship
+	-- or an alliance: see `CivvisSolo.pact` (CivvisSoloSeat.lua).
+	if kind == "pact_welcome" then
+		if cfg.SoloSeat ~= true then return false, "pact_welcome_unused"; end
+		CivvisSolo.welcome(verb);
+		return true, "pact_welcome_noted";
+	end
+	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then
+		return CivvisSolo.pact(subject, kind == "alliance" and verb or nil);
+	end
+
 	-- Delegations and embassies: diplomatic visibility and a relationship
 	-- modifier for pocket change. `verb` is the session name
 	-- (DIPLOMATIC_DELEGATION or RESIDENT_EMBASSY) handed to DiplomacyManager
