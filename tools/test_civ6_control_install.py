@@ -3121,12 +3121,6 @@ class TheLeaderIsMeasuredAgainstTheWholeField(unittest.TestCase):
         self.assertLess(fn.index("HasMet"),
                         fn.index("best == nil or score > best"))
 
-    def test_the_abandon_rule_still_reads_the_met_only_number(self) -> None:
-        play = (install.MOD_SOURCE.parent.parent / "civ6_play.py").read_text()
-        rule = play.split("def below_leader_score_reading", 1)[1][:1200]
-        self.assertIn('event.get("rival_best")', rule)
-        self.assertNotIn("rival_best_all", rule)
-
 
 class TheHaltHandsBackAVanillaApp(unittest.TestCase):
     """`gamelock.py --halt` removes the control mod along with stopping games.

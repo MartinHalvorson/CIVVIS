@@ -6745,6 +6745,32 @@ charged 10.
 price. The live board cannot tell a bought tile from a grown one, so there every
 tile past the founding seven counts, and its prices can be too high.
 
+## Which tile a city's borders take next (2026-12-24)
+
+Two recorded games name every tile a city owns at the start of each turn, for
+ten players. 1,350 tiles came alone between two turns, so Culture took them, and
+the board of the turn before gives every tile the city could have had instead.
+How often the tile it took is the cheapest, or tied for it:
+
+| Price | Cheapest | Tied tiles, by chance |
+|---|---:|---:|
+| The engine had: 100 a ring, resources worth 105 | 62.3% | 24.5% |
+| 200 a ring | 93.5% | 28.1% |
+| + water with a Resource is not charged for being water | 94.5% | 28.1% |
+| + a free tile beside any Resource counts, bonus ones too | 96.4% | 27.5% |
+| + no price for the kind of ground | 97.0% | 24.0% |
+| + such neighbours count to the fifth ring | 97.9% | 23.4% |
+| + what lies under Ice yields nothing | **98.6%** | 23.4% |
+
+- **A ring is 200:** `PLOT_INFLUENCE_DISTANCE_MULTIPLIER` 100 and
+  `PLOT_INFLUENCE_RING_COST` 100 both count, and the engine read one of them. So
+  a Resource (105) never outbids a free tile one ring nearer: 453 of 454 cities
+  with such a choice finished the ring.
+- **A Resource nobody can see yet does not count.** In 96 choices a strategic
+  Resource its owner had not revealed lay in the nearest ring; 22 were taken,
+  25.6 expected if they are plain ground.
+- The `Terrains.InfluenceCost` column makes the fit worse and is left out.
+
 ## What an unpaid fuel bill costs (2026-12-24)
 
 A unit that burns Coal, Oil, Aluminum or Uranium fights weaker when its owner
