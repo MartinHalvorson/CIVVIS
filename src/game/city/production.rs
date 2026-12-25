@@ -3754,7 +3754,7 @@ impl Game {
     /// The `Item::Repair`s of [`Game::producible_items`], in its order,
     /// without deciding the rest of the menu.
     ///
-    /// ★ Every production pick (`pick_item_unprotected`) opened by building
+    /// ★ Every production pick (`BasicAi::pick_item`) opened by building
     /// the whole menu (every unit and formation, every wonder's sites, every
     /// district's ranked sites) only to look for a repair in it. The repairs
     /// are the menu's one part read from the city's own districts, and this
