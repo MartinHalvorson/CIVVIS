@@ -111,6 +111,10 @@ python3 tools/civ6_hotseat.py --players 6 --civvis-seats 2 \
     --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5
 ```
 
+A Single Player game takes the same levels: `civ6_play.py --cheat-level` for our own
+seat (`match` for as much as the computer players get) and `--rival-cheat-level` for
+theirs ([In a Single Player game](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)).
+
 The real-game side is covered by offline tests of the modifier amounts and
 the script's logic. Neither flag's effect has yet been measured in a live
 game, so check the harness's read-back line and an early yield or combat

@@ -98,6 +98,7 @@ from civ6_play import LADDER as DIFFICULTIES, RANDOM_LEADER  # noqa: E402
 from civ6_play import LEADER_PICKER_LABELS  # noqa: E402
 from civ6_play import OPTIONS as SETUP_OPTIONS  # noqa: E402
 from civ6_play import read_policy_value  # noqa: E402
+import ai_bonuses  # noqa: E402
 from civ6_play import FIRAXIS_SELF_PLAY_PREFIX, FIRAXIS_SELF_PLAY_ROOT  # noqa: E402
 from civ6_play import VICTORY_TYPES, victories_off_policy  # noqa: E402
 from civ6_difficulty_schedule import DifficultyBlocks, block_weights  # noqa: E402
@@ -2424,6 +2425,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         # Read once per attempt (main); a reload must not read the NEXT game's.
         + ([f"--victories-off={','.join(args.victories_off)}"]
            if getattr(args, "victories_off", None) is not None else [])
+        + (["--cheat-level", str(args.cheat_level)] if getattr(args, "cheat_level", None) else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -3620,6 +3622,10 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--rival-mods", type=rival_mods.parse_opponents, default=[],
                     help="comma-separated AI mods the rivals play with (default none: "
                          "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
+    ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+                    help="the AI bonuses our seat plays with (civ6_play.py --cheat-level); default: "
+                         f"the policy file's {ai_bonuses.POLICY_KEY}, none when it names none. Such "
+                         "games are off the record")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which
@@ -3894,6 +3900,11 @@ def _main(resources: ExitStack) -> int:
     # Diplomatic off in four of them. Every `-contN` reload is handed the same
     # list (`play_command`; see `civ6_play.requested_victories_off`).
     args.victories_off = victories_off_policy()
+    # Read once a game for the same reason. A saved game keeps the bonuses it has.
+    if args.load_save:
+        args.cheat_level = None
+    elif args.cheat_level is None:
+        args.cheat_level = ai_bonuses.policy_level(read_policy_value(ai_bonuses.POLICY_KEY))
     # A lane whose victory is off is not played. A saved game's switches are its
     # own and not the policy's, so a diagnostic replay keeps the lane it names.
     lane_dealt = args.victory
@@ -4382,6 +4393,9 @@ def _main(resources: ExitStack) -> int:
         if lane_dealt != args.victory:
             record["victory_dealt"] = lane_dealt
         record["difficulty_asked"] = args.difficulty
+        # `civ6_play` keeps a game with AI bonuses out of the record; this keeps its
+        # row out of the attempts ledger, and its difficulty slot open for a real one.
+        off_record = ai_bonuses.marker(ai_bonuses.config(args, 0))
         if difficulty_slot is not None:
             record["difficulty_block"] = difficulty_slot
         record["leader_asked"] = args.leader or None
@@ -4441,7 +4455,7 @@ def _main(resources: ExitStack) -> int:
         if record.get("last_turn") is None:
             record["blocked"] = tail_of(logs / f"{tag}-play.log") or "no turn observed"
             record["attempt"] = None
-            write_attempt_record(record, diagnostic, tag)
+            write_attempt_record(record, diagnostic or off_record, tag)
             blocked_streak += 1
             print(f"  NO GAME — {record['blocked']}", flush=True)
             if diagnostic is not None:
@@ -4458,9 +4472,9 @@ def _main(resources: ExitStack) -> int:
         blocked_streak = 0
         outcomes[str(record.get("reason") or "unknown")] += 1
         record["attempt"] = played
-        write_attempt_record(record, diagnostic, tag)
+        write_attempt_record(record, diagnostic or off_record, tag)
 
-        if difficulty_blocks is not None:
+        if difficulty_blocks is not None and off_record is None:
             try:
                 settled = difficulty_blocks.settle(tag, run_tag, record)
             except OSError as exc:

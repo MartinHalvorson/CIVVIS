@@ -9,6 +9,12 @@ local levels = cfg.HotseatAgentCheatLevels or {};
 -- Deity AI with one or two more steps). Only the steps over its own are
 -- attached: the `RAISE_<its level>_TO_<level>` clones of CivvisHotseatHandicap.sql.
 local raised = cfg.HotseatFiraxisCheatLevels or {};
+-- `HandicapSinglePlayer`: a Single Player game (`civ6_play.py --cheat-level`,
+-- `--rival-cheat-level`). Our seat is the game's one human, and the rivals are
+-- computer players the game already pays, so the same two lists say it all. A
+-- rival the CIVVIS engine plays counts as a person's while its turn is open
+-- (CivvisSolo.lua), so there `IsHuman` does not say whose row it is.
+local single = cfg.HandicapSinglePlayer == true;
 -- The top of the scale of cheating: 4 is Deity, 5 and 6 are Lv 9 and Lv 10.
 local TOP_LEVEL = 6;
 local levelKey = "CivvisHandicapLevel";
@@ -201,7 +207,8 @@ local function stockLevel(pid)
 	return nil, "the game did not say the row's Difficulty";
 end
 
-local function turnStarted(pid)
+-- `newGame`: called as the game is made, before any turn (Single Player).
+local function turnStarted(pid, newGame)
 	local wanted = levels[tostring(pid)];
 	local firaxis = false;
 	if wanted == nil then
@@ -233,10 +240,13 @@ local function turnStarted(pid)
 			return;
 		end
 	end
-	if level == nil or level < 1 or level > TOP_LEVEL or level % 1 ~= 0 then return; end
+	-- Level 0 is nothing to a Hot Seat seat. A Single Player seat asked to match
+	-- the AI of a Prince game gets what that AI gets, its one step of yields.
+	local lowest = (single and not firaxis) and 0 or 1;
+	if level == nil or level < lowest or level > TOP_LEVEL or level % 1 ~= 0 then return; end
 	local base = nil;
 	if firaxis then
-		if player:IsHuman() then
+		if player:IsHuman() and not single then
 			reportOnce(pid, "refused", { { "level", level },
 				{ "why", "the row is a Hot Seat human, not Civ VI's own AI" } });
 			return;
@@ -246,7 +256,7 @@ local function turnStarted(pid)
 			{ "why", "the row is not a Hot Seat human, so Civ VI's own AI plays it" } });
 		return;
 	end
-	local opening = Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
+	local opening = newGame == true or Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
 	local saved = player:GetProperty(levelKey);
 	if saved == nil then
 		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
@@ -303,7 +313,7 @@ pcall(function()
 		hotseat = GameConfiguration.IsHotseat();
 	end
 end);
-if hotseat == false then return; end
+if hotseat == false and not single then return; end
 -- GameEvents belongs to the gameplay context, unlike the UI's Events.
 -- Report an unavailable hook rather than letting the script die at load.
 if GameEvents == nil or GameEvents.PlayerTurnStarted == nil then
@@ -319,5 +329,21 @@ end);
 if not hooked then
 	report(-1, "refused", { { "why", "the gameplay turn hook refused: " .. tostring(problem) } });
 	return;
+end
+-- A new Single Player game: every seat at once, before the first turn, as the shipped
+-- scenarios set their players up (AlexanderScenario.lua:250). The turn hook stays for
+-- what could not be placed, and for a loaded save.
+if single then
+	pcall(function()
+		LuaEvents.NewGameInitialized.Add(function()
+			for _, list in ipairs({ levels, raised }) do
+				for seat in pairs(list) do
+					local pid = tonumber(seat);
+					local ok, why = pcall(turnStarted, pid, true);
+					if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
+				end
+			end
+		end);
+	end);
 end
 report(-1, "loaded", {});

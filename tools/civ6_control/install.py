@@ -502,6 +502,13 @@ HOTSEAT_HANDICAP_ACTIONS = """		<UpdateDatabase id="CivvisHotseatHandicapModifie
 """
 
 
+def handicap_modinfo(text: str) -> str:
+    """A Single Player game's modinfo with the bonus script and its database rows."""
+    listed = "".join(f"\t\t<File>{HOTSEAT_HANDICAP}.{ext}</File>\n" for ext in ("lua", "sql"))
+    return (text.replace("\t</Files>", listed + "\t</Files>", 1)
+            .replace("\t</InGameActions>", HOTSEAT_HANDICAP_ACTIONS + "\t</InGameActions>", 1))
+
+
 def hotseat_see_through_wanted(config: dict) -> bool:
     """Whether this install carries the see-through wait: a person's hotseat
     game with the cover, unless `--no-see-through` turned it off."""
@@ -1153,8 +1160,12 @@ def _write_mod(target: Path, config: dict) -> None:
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
-    handicap = bool(config.get("Hotseat") and (config.get("HotseatAgentCheatLevels")
-                                               or config.get("HotseatFiraxisCheatLevels")))
+    # Hot Seat's `--agent-cheat-level` and `--firaxis-cheat-level`, or a Single Player
+    # game's `--cheat-level` and `--rival-cheat-level` (ai_bonuses.py).
+    single_bonuses = bool(config.get("HandicapSinglePlayer") and not config.get("Hotseat"))
+    handicap = bool((config.get("Hotseat") or single_bonuses)
+                    and (config.get("HotseatAgentCheatLevels")
+                         or config.get("HotseatFiraxisCheatLevels")))
     for src in sorted(MOD_SOURCE.iterdir()):
         if src.stem == HOTSEAT_HANDICAP:
             if handicap:
@@ -1167,6 +1178,7 @@ def _write_mod(target: Path, config: dict) -> None:
                     _write_script(target / src.name, prelude({
                         "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                        **({"HandicapSinglePlayer": True} if single_bonuses else {}),
                         **raised,
                     }) + installed_lua(src.read_text()))
                 else:
@@ -1233,6 +1245,9 @@ def _write_mod(target: Path, config: dict) -> None:
         else:
             shutil.copy2(src, target / src.name)
     _write_solo(target, config, agent_config, agent, solo_settings)
+    if single_bonuses and handicap:
+        modinfo = target / "CivvisControl.modinfo"
+        modinfo.write_text(handicap_modinfo(modinfo.read_text()))
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.

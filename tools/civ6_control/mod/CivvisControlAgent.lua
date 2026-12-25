@@ -11132,6 +11132,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- threat readers pass a fellow seat over
 				-- (`Game::shares_the_win`). nil on every other install.
 				fellow_seat = CivvisFellowSeat(otherId),
+				-- The level of the AI's bonuses this mod raised the rival to
+				-- (CivvisHotseatHandicap.lua). nil in every game without them.
+				cheat_level = try(function() return other:GetProperty("CivvisHandicapLevel"); end, nil),
 				-- Whether this rival currently grants OUR seat Open Borders —
 				-- the shipped overview's "received" direction
 				-- (DiplomacyActionView.lua:1429, HasOpenBordersFrom). The
@@ -12326,6 +12329,21 @@ local function exportState(player, pid, turn, frame, eventKind)
         holyCityObservation.religion_created = religionCreated;
     end
 	CivvisExportClock.mark("government_religion_policies");
+	-- What the bonus script did for each seat, once each (CivvisHotseatHandicap.lua;
+	-- in a Hot Seat game the hand-over screen says it). The cursor is shared, so of
+	-- several seats' agents one says it.
+	if cfg.Hotseat ~= true or cfg.SoloSeat == true then
+		pcall(function()
+			local reports = ExposedMembers.CivvisHandicapReports;
+			if type(reports) ~= "table" then return; end
+			for i = (tonumber(ExposedMembers.CivvisHandicapRelayed) or 0) + 1, #reports do
+				ExposedMembers.CivvisHandicapRelayed = i;
+				local entry = {};
+				for key, value in pairs(reports[i]) do entry[key] = value; end
+				emit("seat_bonus", entry);
+			end
+		end);
+	end
 	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
@@ -12337,6 +12355,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- 0 for the turn's opening board; N for the Nth mid-turn combat frame
 		-- (see CivvisFrames). The brain re-plans the same turn on a frame.
 		frame = frame or 0,
+		-- The level of the AI's bonuses this seat was given, read back from the game
+		-- (CivvisHotseatHandicap.lua). nil for a seat given none: every ranked game.
+		cheat_level = try(function() return player:GetProperty("CivvisHandicapLevel"); end, nil),
 		techs = techs,
 		-- Completed one-time nuclear and space milestones. This stays separate
 		-- from the city's current production because completion is player-wide.

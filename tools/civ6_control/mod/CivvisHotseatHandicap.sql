@@ -26,9 +26,11 @@ INSERT INTO CivvisHandicapLadder VALUES
 -- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
     (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
+-- `0` is what the game pays its AI at Prince, one step of yields and nothing
+-- else: only a Single Player seat that is to match such an AI takes it.
 INSERT INTO CivvisHandicapFamilies
 SELECT '' || Level, Level + 1, Level, Combat, Builders, Settlers
-FROM CivvisHandicapLadder WHERE Level > 0;
+FROM CivvisHandicapLadder;
 INSERT INTO CivvisHandicapFamilies
 SELECT 'RAISE_' || Base.Level || '_TO_' || Top.Level,
     Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat,

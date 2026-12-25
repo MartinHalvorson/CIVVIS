@@ -12596,6 +12596,65 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
     );
 }
 
+/// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat
+/// itself are on the board, for the yields and for the fights, on both passes.
+#[test]
+fn a_seat_given_the_ai_bonuses_plans_with_them() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let board = |difficulty: &str, ours: Option<usize>, theirs: Option<usize>| {
+        let mut state = StateSnapshot {
+            turn: 10,
+            cheat_level: ours,
+            ..StateSnapshot::default()
+        };
+        state.seat.difficulty = difficulty.to_string();
+        state.cities.push(StateCity {
+            id: 1,
+            name: "Roma".to_string(),
+            x: 5,
+            y: 5,
+            pop: 2,
+            ..StateCity::default()
+        });
+        for (player, cheat_level) in [(3, theirs), (4, None)] {
+            state.rivals.push(StateRival {
+                player,
+                cheat_level,
+                ..StateRival::default()
+            });
+        }
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
+    };
+    let paid = |game: &crate::game::Game| {
+        [0, 1, 2].map(|seat| {
+            let pct = game.handicap_yield_pct(seat);
+            (
+                pct.production,
+                pct.science,
+                game.handicap_combat_strength(seat),
+            )
+        })
+    };
+    let deity = (100.0, 40.0, 4.0);
+    // A ranked game: the rivals have Deity's bonuses and we have none.
+    let ranked = board("DIFFICULTY_DEITY", None, None);
+    assert_eq!(paid(&ranked), [(0.0, 0.0, 0.0), deity, deity]);
+    assert!(ranked.seat_cheat_levels.is_empty());
+    // Ours too, and one rival a step past Deity.
+    let even = board("DIFFICULTY_DEITY", Some(4), Some(5));
+    assert_eq!(paid(&even), [deity, (120.0, 48.0, 5.0), deity]);
+    assert_eq!(crate::strategies::seat_level(&even, 0), Some(8));
+    // As much as Prince's AI gets, which is one step of yields.
+    let prince = board("DIFFICULTY_PRINCE", Some(0), None);
+    assert_eq!(paid(&prince), [(20.0, 8.0, 0.0); 3]);
+}
+
 /// `live_divergence::combat_pairs` resolves BOTH sides of a `combat` event
 /// through the mirror's id maps; foreign units never had one, so every
 /// unit-vs-unit fight read "no pairs".

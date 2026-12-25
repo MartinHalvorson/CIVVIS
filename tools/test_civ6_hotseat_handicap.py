@@ -199,6 +199,12 @@ class HandicapSQLTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT OwnerRequirementSetId, SubjectRequirementSetId "
                                         "FROM Modifiers WHERE ModifierId = ?", (prefix + builder,)
                                         ).fetchone(), (None, "CITY"))
+        # Prince's own step of yields, for a Single Player seat that matches Prince's AI.
+        self.assertEqual({id_[len("CIVVIS_HANDICAP_0_"):]: int(value) for id_, value in db.execute(
+            "SELECT ModifierId, Value FROM ModifierArguments WHERE Name = 'Amount' "
+            "AND ModifierId LIKE 'CIVVIS_HANDICAP_0_%'")},
+            {**{id_: ladders["prince"]["ai_yield_pct"][kind] for id_, kind in zip(traits, yields)},
+             traits[5]: 0, traits[6]: 0})
         # A raise is the difference of two levels, to the digit: what makes a
         # row Civ VI's own AI plays at `base` a level-`level` AI. A raise that
         # adds no Builder or Settler has no clone for one.
@@ -242,7 +248,7 @@ class HandicapSQLTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT count(*) FROM TraitModifiers").fetchone(), (len(traits),))
         # The stock row, and one clone of it per whole level and per raise.
         self.assertEqual(db.execute("SELECT count(*) FROM ModifierStrings").fetchone(),
-                         (1 + 6 + raises,))
+                         (1 + 7 + raises,))
         self.assertEqual(db.execute("SELECT name FROM sqlite_temp_master").fetchall(), [])
         self.assertEqual(db.execute("SELECT OwnerRequirementSetId FROM Modifiers "
                                     "WHERE ModifierId = ?", (traits[0],)).fetchone(), ("AI",))

@@ -39,6 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
+import ai_bonuses  # noqa: E402
 import civ6_env as env  # noqa: E402
 import civ6_switches  # noqa: E402
 import window_layout  # noqa: E402
@@ -2559,6 +2560,8 @@ def build_config(args: argparse.Namespace) -> dict:
         # `--rival-mods civvis-ai-fix-trial` puts this checkout's build there.
         "AiFixId": rival_mods.OWN_MOD_ID,
         **own_mod_config(args),
+        # `--cheat-level`, `--rival-cheat-level`: no key at all in any other game.
+        **ai_bonuses.config(args, requested_players(args) or 0),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -7566,6 +7569,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
         "outcome": None,
         "seat": None,
         "configured": False,
+        # What the bonus script said it did (`seat_bonus`, ai_bonuses.py).
+        "bonuses": [],
         "modes": None,
         "mode_mismatch": False,
         "ruleset": None,
@@ -8432,6 +8437,8 @@ def _play(args: argparse.Namespace) -> int:
     orders_db = orders_db_path(run_dir, args.orders_db)
     args.orders_db = str(orders_db)
     config = build_config(args)
+    if marked := ai_bonuses.mark(run_dir, config):
+        print(f"[bonuses] {marked['label']}; this game is off the record", flush=True)
     events_path = run_dir / "events.jsonl"
     events = events_path.open("a")
     # A GUI launch agent can drive an already installed game but lacks the
@@ -8624,6 +8631,8 @@ def _play(args: argparse.Namespace) -> int:
         "hosted": False, "seat": None, "turn": -1, "score": -1,
         "outcome": None, "last_progress": time.monotonic(), "configured": False,
         "modes": None, "mode_mismatch": False,
+        # What the bonus script said it did (`seat_bonus`, ai_bonuses.py).
+        "bonuses": [],
         # Three-way: True agreed, False disagreed, None never read back.
         "ruleset": None, "ruleset_match": None,
         # The host-side `civvis-games retire` request and the control mod's
@@ -8891,6 +8900,9 @@ def _play(args: argparse.Namespace) -> int:
                   f"size={event.get('size')} speed={event.get('speed')} "
                   f"max_turns={event.get('max_turns')} humans={event.get('humans')} "
                   f"configured={event.get('configured')} {event.get('error') or ''}")
+        elif kind == "seat_bonus":
+            state["bonuses"].append(event)
+            print(f"[bonuses] {ai_bonuses.said(event)}", flush=True)
         elif kind == "turn_limit":
             print(f"[agent] turn limit asked={event.get('asked')} "
                   f"config={event.get('config')} game={event.get('game')}")
@@ -10017,6 +10029,12 @@ def _play(args: argparse.Namespace) -> int:
         summary["firaxis_self_play"] = firaxis_self_play_summary(
             self_play, load_start=self_play["load_start"], load_end=host_load(),
             run_seconds=(summary.get("timing") or {}).get("seconds"))
+    if bonuses := ai_bonuses.readback(state["bonuses"], config):
+        summary["ai_bonuses"] = bonuses
+        if not bonuses["took"]:
+            print(f"⚠ [bonuses] asked for {bonuses['asked']} by seat, the game gave "
+                  f"{bonuses['given']}: {bonuses.get('problems') or 'the script said nothing'}",
+                  file=sys.stderr, flush=True)
     summary = with_diagnostic(summary, run_dir / "summary.json")
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
     end_mark("summary_written")
@@ -10399,6 +10417,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
         ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
                  f"for {args.map_size} (MapSizes.xml MaxPlayers)")
+    try:
+        bonuses = ai_bonuses.config(args, requested_players(args) or 0)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if bonuses and firaxis_self_play(args):
+        ap.error("--cheat-level and --rival-cheat-level are for a game of ours, not a "
+                 "--firaxis-self-play one")
     global GAME_SIDE, GAME_FRACTION, GAME_VFRACTION
     GAME_SIDE, GAME_FRACTION = args.window_side, args.window_frac
     GAME_VFRACTION = args.window_vfrac
@@ -10462,6 +10487,16 @@ def build_parser() -> argparse.ArgumentParser:
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
                          f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
                          f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
+    ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+                    help="the AI bonuses our own seat plays with: 1 King ... 4 Deity, 5 and 6 the "
+                         "two steps past it, or `match` for as much as this game's computer players "
+                         "get, a mod's own step included (docs/CHEAT_SCALE.md). Such a game is off "
+                         "the record")
+    ap.add_argument("--rival-cheat-level", type=ai_bonuses.read_levels, default=None,
+                    metavar="0-6[,0-6...]",
+                    help="raise the computer players past the bonuses their difficulty gives them, "
+                         "whoever plays them (Civ VI, a mod, or CIVVIS with --solo-seats): one level "
+                         "for all or one each in seat order, 0 to leave one. Off the record too")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "

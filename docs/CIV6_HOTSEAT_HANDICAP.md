@@ -22,6 +22,35 @@ lobby's `--difficulty` stays independent, including for Firaxis AI. Levels
 are fixed at game creation. A CIVVIS-recorded save restores them and doesn't
 reattach the opening grants. Off is the default.
 
+## In a Single Player game
+
+A game played through our own seat (`civ6_play.py`, the ranked-game harness) and a
+game whose computer players are ours (`civ6_solo.py`) take the same levels:
+
+```sh
+# Our seat with Deity's bonuses, at a Deity table.
+python3 tools/civ6_play.py --difficulty DIFFICULTY_DEITY --cheat-level 4
+# As much as this game's computer players get: a level more than Deity against RHAI.
+python3 tools/civ6_play.py --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --cheat-level match
+# Every computer player a step past Deity, two of them played by CIVVIS.
+python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
+```
+
+- `--cheat-level 0-6|match` is our own seat. `match` reads the difficulty and adds the
+  step of its own an AI mod brings ([CHEAT_SCALE.md](CHEAT_SCALE.md)). At Prince, Civ VI
+  pays its AI one step of yields and nothing else, and `match` gives us that.
+- `--rival-cheat-level N[,N...]` raises the computer players, whoever plays them. They
+  have their difficulty's bonuses from the game, a CIVVIS one too, so only the steps
+  past them are given, and a level at or below them is refused.
+- The ranked-game loop reads `CIVVIS_CHEAT_LEVEL` from the policy file at each game.
+
+Such a game is off the record: its folder is marked before it starts, and neither the
+ladder nor a page read from it counts it. The bonuses are given as the new game is made,
+before anybody moves. The state export carries each seat's `cheat_level`, read back from
+the game, and the engine's board plays by it. The run says what each seat was given
+(`[bonuses]` lines), and its summary keeps what was asked for beside what the game took
+(`ai_bonuses`).
+
 ## What the engine gets
 
 AI bonus level is the usual one-based Civ difficulty number minus four,
@@ -42,8 +71,8 @@ simulator for their amounts, but apply the effects in the real game.
 The yields are what the game pays its own AI at that level, read from real games
 ([the readings](fidelity/native-difficulty-yields-2026-12-24.json)). Until
 2026-12-24 each was one step (8% and 20%) lower, so a CIVVIS seat given "Deity"
-made less than Civ VI's own Deity AI. Prince's AI gets +8% and +20% too; there
-is no level for that alone.
+made less than Civ VI's own Deity AI. Prince's AI gets +8% and +20% too; only a
+Single Player seat that matches Prince's AI is given that alone.
 
 The four combat values come from the game's own previews, preserved in the
 native readbacks for [Deity](fidelity/native-deity-combat-2026-11-05.json) and
