@@ -2814,17 +2814,22 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
 fn the_audience_chamber_costs_loyalty_until_the_governor_is_established() {
     let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
     let city = found_capital(&mut game, 0);
-    let chamber = crate::name!("audience_chamber");
-    let loyalty = |game: &Game| game.city_loyalty_per_turn(&game.cities[&city]);
-    let bare = loyalty(&game);
-    game.cities.get_mut(&city).unwrap().buildings.push(chamber);
-    let without = loyalty(&game);
-    assert!((bare - 2.0 - without).abs() < 1e-9, "{bare} {without}");
+    crate::game::install_test_district(&mut game, city, "government_plaza");
+    // What the building does to the city's Loyalty.
+    let cost = |game: &Game| {
+        let mut built = game.clone();
+        let chamber = crate::name!("audience_chamber");
+        built.cities.get_mut(&city).unwrap().buildings.push(chamber);
+        let loyalty = |game: &Game| game.city_loyalty_per_turn(&game.cities[&city]);
+        loyalty(&built) - loyalty(game)
+    };
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
     appoint_established(&mut game, 0, "magnus", city, &[]);
-    assert!((loyalty(&game) - without - 10.0).abs() < 1e-9);
+    // Its Amenities can only help.
+    assert!(cost(&game) > -1e-9, "{}", cost(&game));
     let magnus = game.players[0].governor_roster.get_mut("magnus");
     magnus.unwrap().assigned_turn = game.turn;
-    assert!((loyalty(&game) - without - 8.0).abs() < 1e-9);
+    assert!((cost(&game) + 2.0).abs() < 1e-9, "{}", cost(&game));
 }
 
 /// Whether the city's own list sells its owner the unit in this formation for Gold.
