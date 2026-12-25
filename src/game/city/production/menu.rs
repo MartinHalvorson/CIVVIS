@@ -118,7 +118,7 @@ struct WorkingDistricts {
 
 /// One city being asked what it may build. What several items ask of the city is
 /// worked out when the first of them asks.
-pub(super) struct Menu<'a> {
+pub(in crate::game) struct Menu<'a> {
     game: &'a Game,
     pid: usize,
     cid: u32,
@@ -186,7 +186,7 @@ impl Game {
 }
 
 impl<'a> Menu<'a> {
-    pub(super) fn of(game: &'a Game, pid: usize, cid: u32) -> Self {
+    pub(in crate::game) fn of(game: &'a Game, pid: usize, cid: u32) -> Self {
         let tables = ProductionRuleTables::get(&game.rules);
         let names = ProductionNames::get();
         let (city, player) = (&game.cities[&cid], &game.players[pid]);
@@ -235,13 +235,13 @@ impl<'a> Menu<'a> {
 
     /// The same city asked what it could sell. A Trader that another city is
     /// still training does not stand in the way of a bought one.
-    pub(super) fn for_sale(mut self) -> Self {
+    pub(in crate::game) fn for_sale(mut self) -> Self {
         self.traders_in_training = TradersInTraining::Ignore;
         self
     }
 
     /// Whether the city may build `item` now, in the place it names.
-    pub(super) fn offers(&self, item: &Item) -> bool {
+    pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, tables) = (self.game, self.tables);
         if !self.allows(item)
             || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
@@ -475,6 +475,23 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// A quick first question that settles most units: the largest formation of this one
+    /// that the city may offer (0 for the unit alone), `None` where it offers it in no form.
+    /// A unit that no city trains, such as a Missionary, passes too once it is unlocked.
+    pub(in crate::game) fn largest_formation(&self, unit: Name) -> Option<u8> {
+        let unit = self.tables.unit_meta(unit)?;
+        // Only a paused order may be for a unit that is out of date or someone else's.
+        let may_begin = || self.is_ours(unit.unique_to) && !self.is_obsolete(unit);
+        if !(self.has_commitments || may_begin()) || !self.is_open(unit) {
+            return None;
+        }
+        Some(match self.formations_of(unit) {
+            [_, true] => 2,
+            [true, false] => 1,
+            [false, false] => 0,
+        })
+    }
+
     /// Whether the player can train the unit anywhere, and the city has a place for it.
     /// Without both it is offered in no form, whatever has been paid.
     #[inline]
@@ -544,6 +561,7 @@ impl<'a> Menu<'a> {
             // A city-state is one city for good, whoever hands it a Settler.
             && !(name == self.names.settler
                 && (self.player.is_minor || self.settling_is_forbidden()))
+            && !(self.player.is_minor && unit.flags & U_MAJOR_CIV_ONLY != 0)
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
             && unit
                 .requires_building

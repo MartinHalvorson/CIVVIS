@@ -46,11 +46,12 @@ mod passages;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+pub(in crate::game) use production::Menu;
 pub(crate) use production::ProductionRuleTables;
-pub(in crate::game) use production::TradersInTraining;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
+mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
@@ -2576,10 +2577,10 @@ impl Game {
 
     /// Ground that pays nothing at all whoever holds it: a flooded lowland
     /// waiting on a Flood Barrier, a plot inside a nuclear accident's fallout,
-    /// and a district that is placed but not yet built.
+    /// and a district or wonder that is placed but not yet built.
     #[inline]
     pub(super) fn tile_pays_nothing(&self, tile: &crate::world::Tile) -> bool {
-        tile.flooded || tile.fallout_until > self.turn || tile.district_foundation.is_some()
+        tile.flooded || tile.fallout_until > self.turn || tile.is_a_building_site()
     }
 
     /// ★★★★★ WHAT THE GROUND ITSELF PAYS, before any owner's techs and civics.
@@ -6148,7 +6149,7 @@ impl Game {
         } else if memo.keeps_own_yields.get() {
             // The two settings an agent writes on its own seat most, read
             // back rather than trusted to be reported.
-            let stamp = self.own_settings_stamp();
+            let stamp = self.own_settings_stamp(self.current);
             if memo.own_yields_stamp.get() != stamp {
                 memo.own_yields.borrow_mut().clear();
                 memo.own_yields_stamp.set(stamp);
@@ -6157,30 +6158,6 @@ impl Game {
         } else {
             None
         }
-    }
-
-    /// The acting seat's policy deck and food bias, folded to one number.
-    ///
-    /// These are what an agent rearranges in place to ask what-if: the policy
-    /// scorer seats a card, reads the empire and unseats it. Both writers
-    /// call `board_written`; this is the second lock, so a what-if written
-    /// tomorrow against the deck cannot read today's kept yields because
-    /// somebody forgot to. FNV-1a over the interned card ids and the bias.
-    fn own_settings_stamp(&self) -> u64 {
-        let Some(seat) = self.players.get(self.current) else {
-            return 0;
-        };
-        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
-        let mut fold = |value: u64| {
-            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        for card in &seat.policies {
-            fold(u64::from(card.id()));
-        }
-        fold(seat.policies.len() as u64);
-        fold(seat.citizen_food_bias.to_bits());
-        fold(seat.city_directives.len() as u64);
-        stamp
     }
 
     fn kept_city_yields(
@@ -6218,7 +6195,7 @@ impl Game {
         {
             return;
         }
-        let own = memo.own_yields_stamp.get() == self.own_settings_stamp();
+        let own = memo.own_yields_stamp.get() == self.own_settings_stamp(self.current);
         for held in [Some(&memo.rival_yields), own.then_some(&memo.own_yields)]
             .into_iter()
             .flatten()
@@ -8404,7 +8381,7 @@ impl Game {
             || tile.flooded
             || tile.submerged
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             || self.city_economic_improvement(city).is_some()
@@ -8799,7 +8776,7 @@ impl Game {
         let park = names.national_park;
         if t.flooded
             || t.district.is_some()
-            || t.district_foundation.is_some()
+            || t.is_a_building_site()
             || t.wonder.is_some()
             || t.improvement == Some(park)
             || self.city_id_at_index(pos_index).is_some()
@@ -9253,7 +9230,7 @@ impl Game {
             || tile.submerged
             || tile.improvement.as_deref() == Some("national_park")
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
         {

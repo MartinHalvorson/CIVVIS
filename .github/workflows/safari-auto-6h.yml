@@ -1,0 +1,66 @@
+name: safari-auto-6h
+
+# Every six hours, half an hour before to-prod-auto-6h makes /test the front
+# page, opens /test in Safari's engine on one of GitHub's Macs and looks for
+# what stands in the wrong place (`tools/safari_check.py` says how).
+#
+# Every other check of the pages runs in Chrome. From 2026-12-23 to 25 two
+# faults that only Safari has were on the site: the standings' headings over
+# other columns than their own, and the turn number over the "/ 250".
+#
+# A run that finds something is red, names the elements in its summary and
+# keeps its pictures. It holds nothing up: the promotion goes on, for a fault
+# of this kind is worth a repair and not a stopped site.
+#
+# Run workflow looks at any lane now: `https://civvis.ai/` for the front page.
+#
+# To switch it off: `gh workflow disable safari-auto-6h.yml`.
+
+on:
+  schedule:
+    - cron: "41 5,11,17,23 * * *"
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "The lane to open"
+        default: "https://civvis.ai/test/"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-auto-6h-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/safari_check.py
+            tools/safari_page.swift
+            tools/test_safari_check.py
+            .github/workflows/safari-auto-6h.yml
+          sparse-checkout-cone-mode: false
+      - name: The check finds an element that is out of place, and only that
+        run: python3 tools/test_safari_check.py -v
+      - name: Look at the site
+        env:
+          SITE: ${{ inputs.site || 'https://civvis.ai/test/' }}
+        run: |
+          status=0
+          python3 tools/safari_check.py --site "$SITE" --out pictures > report.md || status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < report.md
+          exit "$status"
+      - name: Keep the pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: safari-pictures
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 7

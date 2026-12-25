@@ -783,9 +783,7 @@ Depth is worth more than per-individual completeness *because* of the Faith
 conversion above: an individual who delivers half their kit still keeps the
 class earning Great People, while a missing one turns the whole class's output
 into Faith. Where only part of a kit is modelled, the missing part is a row in
-the triage table below — Ferdinand Magellan pays his 300 Gold but not the
-luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
-his 100 Great Person points.
+the triage table below.
 
 ### Four Merchants with a luxury of their own
 
@@ -974,8 +972,7 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
-Tourism and the Medici Bank's Great Work slots.
+are not modelled.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1046,6 +1043,21 @@ here they are recruited and **wait**: each of the owner's turns asks again
 what the other conditions do, would hold up a whole class: no second Classical
 General for anybody while Boudica had no Barbarian. Since a person here has no
 unit, the two who go with the army act beside any of its land troops.
+
+Six more had only part of their action until 2026-12-25. The logs are 330 games:
+
+| individual | the missing part | in the logs |
+|---|---|---|
+| Abu al-Qasim al-Zahrawi (sci) | 5 more HP a turn for every wounded land unit | units that stood still healed 20, 15 or 10 before, and 20, 25, 15 or 10 after |
+| Colaeus (mer), Ferdinand Magellan (adm) | one copy of the luxury they retire on, for the Capital | the turn after, that luxury's count is one higher in 16 games of 18, two higher in one and the same in one, for a reason not found |
+| Raja Todar Mal (mer) | half a Gold on a domestic route for each specialty district at its destination | 66 of 70 routes gained exactly that, no route abroad gained any |
+| Giovanni de' Medici (mer) | two Great Works of any kind in the Bank he builds | 29 of the 37 games that used him kept works in a Bank, never more than two: Writing, Religious, Portrait and Landscape |
+| Mary Leakey (sci) | Artifacts at 300% Tourism | 8 Artifacts, Heritage Tourism in a slot and 25% on all Tourism: 60 more, so 6 each. The two add up to 400% |
+
+Colaeus and Magellan retire here on the nearest luxury their owner has seen and
+lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
+beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a
+Medic does. A person here has no unit, so ours does not.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
@@ -2609,7 +2621,9 @@ only disaster was one storm the rolls come to exactly that. Of 74 hurricane turn
 41 covered eight tiles; a storm on land mostly covers four. The way is
 the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
 between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
-pole (to the equator past the sixtieth), and the third. All 930 logged steps away
+pole (to the equator past the sixtieth), and the third. Within five degrees of the
+equator there is no third and the two are even, by the `PrevailingWinds` rows. All
+930 logged steps away
 from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
 turn on a heading drawn at random.
 
@@ -2781,6 +2795,53 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## Seven Seas, Continents & Islands and Primordial (2026-12-25)
+
+Three more of the game's map types, each of them in the league's pool
+([COMPETITIVE.md](COMPETITIVE.md#the-leagues-maps)), drawn by their own scripts
+from `DLC/Expansion2/Maps` on the same port (`src/mapgen/shipped`).
+
+| Script | Land | After it |
+|---|---|---|
+| `Seven_Seas.lua` | a grain-3 fractal at 56%, land where the field lies *under* the cut, then an island layer at 85% | as Small Continents |
+| `Continents_Islands.lua` | Continents' own land, rift and all, then island layers at 82%, 87% and 95% | relief one step younger than the World Age asked for |
+| `Primordial.lua` | a rifted fractal at 72% with lone peaks and hills in its sea, then island layers at 72%, 81%, 90% and 99% | its own World Age numbers, climate, volcanoes, lowlands and features |
+
+Primordial changes what the shared passes do, and those changes are ported too:
+
+| | Shared | Primordial |
+|---|---|---|
+| Land plots for each volcano, at New, Standard, Old | 150, 250, 300 | 25, 37.5, 50 |
+| Marsh, of land; Rainforest, of the tropics; ice, of the map | 3%, 40%, 15% | 9%, 60%, 10% |
+| Snow, Tundra and all-Grass latitudes; Plains | 0.8, 0.65, 0.1; 50% | 0.85, 0.75, 0.05; 56% |
+| Coastal lowlands | 45% of the flat coast; none beside a lake | 68%, and a lake's shore counts and is preferred |
+
+What they come to at Small and Standard World Age, over 20 worlds each, flat then
+globe. Continents is there to compare with:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes a world |
+|---|---:|---:|---:|---:|
+| Seven Seas | 60%, 58% | 30%, 30% | 11%, 12% | 10, 9 |
+| Continents & Islands | 45%, 46% | 31%, 30% | 8%, 9% | 8, 8 |
+| Primordial | 47%, 46% | 39%, 39% | 8%, 9% | 28, 25 |
+| Continents | 34%, 39% | 26%, 27% | 8%, 9% | 6, 7 |
+
+A flat Seven Seas world has 5 to 13 separate seas.
+
+Two things the scripts do not say. Seven Seas asks for its layer of tiny islands
+at `95 + water_percent`, where Small Continents adds a modifier of the same name;
+that is the 151st percentile, so the layer never lays an island. Primordial adds
+its High sea level modifier at Standard and leaves it out at High. Both are ported
+as they run.
+
+The shipped Lua drew 324 further worlds of all nine scripts, over four sizes and
+the three World Ages, and the port drew each of them plot for plot
+(`tools/civ6_map_script_golden.py sweep`). The committed fixtures now hold every
+script at New and Old as well.
+
+On a globe the polar caps of all three are open sea. Seven Seas is the one where
+that is a choice: two plots in five of its first and last rows are land.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2789,7 +2850,8 @@ new|standard|old` now gives each script the number its own file gives it:
 | | New | Standard | Old |
 |---|---:|---:|---:|
 | Island Plates | 3 | 2 | 1 |
-| Continents, Pangaea, Small Continents, Inland Sea, Lakes | 5 | 3 | 2 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands | 5 | 3 | 2 |
+| Primordial | 7 | 5 | 3 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
 middle column. It widens the two bands of the hills field and lowers the cuts for
@@ -3122,8 +3184,9 @@ our seat had met all five rivals, so every major's technologies are on the row
 
 The step between three and four majors is the rule; five sightings in 392 fall
 under it, and a unit first *seen* on a turn can have been raised earlier, which
-only ever moves a sighting up this table. `Game::barbarian_known_techs` now
-counts the living majors who know each technology and hands it to the camps at
+only ever moves a sighting up this table. (Sailing, Bronze Working and
+Shipbuilding are theirs from the start: `BarbarianFree`.)
+`Game::barbarian_known_techs` now counts the living majors who know each technology and hands it to the camps at
 `BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
 the Free Cities, the Barbarians and dead majors are not counted.
 
@@ -8349,14 +8412,50 @@ upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
 
 🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
 under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
-for shots. 🟡 `MajorCivOnly` keeps the Robot from city-states. Ours may train one if it
-has the Uranium.
+for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
+read", below).
 
 **Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
 promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
 level 6: four reached it, and one of them went on earning experience there, 225 to 247.
 🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
 the row and on a player's guide that says the same.
+
+## Shipped columns nobody read (2026-12-25)
+
+Columns and tables of the shipped rules that `tools/civ6_fidelity.py` did not
+compare, checked one by one against the engine. It compares all but the winds now.
+
+| shipped | what it says | the engine had |
+|---|---|---|
+| `Improvements_XP2.DisasterResistant` | a disaster never destroys the Great Wall, the Rock-Hewn Church or a Corporation, only pillages them; the Ski Resort, Mountain Tunnel and Qhapaq Ñan not even that | all six destroyed like a Farm |
+| `RandomEvent_PillagedImprovements` | nine improvements a drought pillages, among them the Mound, Terrace Farm, Mekewap, Hacienda and Outback Station | Farm, Camp, Plantation and Pasture |
+| `RandomEvent_Damages` of a drought | an extreme one destroys three in ten of those | none destroyed |
+| `Technologies.BarbarianFree` | Sailing, Bronze Working and Shipbuilding are the Barbarians' from the start | theirs once half the majors knew them |
+| `Units_XP2.MajorCivOnly` | no city-state builds a Giant Death Robot | any with the Uranium |
+| `PrevailingWinds` within 5° of the equator | a storm goes west or leans to the pole, evenly | also towards the equator, one step in five |
+
+**Whom the texts keep from pillaging.** "Can only be pillaged (never destroyed)
+by natural disasters" had been read as "only a disaster may pillage it", so no
+unit could pillage the Great Wall, a Corporation, the Roman Fort, the Pā or the
+Feitoria. The sentence says a disaster cannot destroy them. The Great Wall's row
+has a `PlunderType` and 50 Gold, which its Civilopedia page prints as what a
+pillage pays; no pillage pays anything for a Fort, and our own units pillaged
+three in the logs. 🟡 No log shows a unit pillaging a Great Wall: every one of
+ours that was hit had no enemy soldier within three hexes.
+
+In 330 logged games, improvements ever seen pillaged: Ski Resorts 0 of 1,216,
+Mountain Tunnels 0 of 1,100, Qhapaq Ñan 0 of 90; Great Walls 32 of 151,
+Rock-Hewn Churches 8 of 50, Forts 148 of 1,550.
+
+A Barbarian Quadrireme, the ship of Shipbuilding, is first seen on turn 15, and
+by turn 70 in 77 of the 330; a Galley on turn 11, and in 131.
+
+🟡 What a drought does is read off its rows. No log names a drought's plots.
+
+Read and right already: `Unit_RebellionTags` (two anti-cavalry units rise for a
+Spy's partisans: 291 of the 333 bands in the logs are those two alone),
+`Improvement_InvalidAdjacentFeatures`, `Resource_Consumption`.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -9466,8 +9565,9 @@ three. CIVVIS used to cut Canals on up to two neighbours that could take one *wi
 the wonder, wherever they lay. These Canals leave the Woods or
 Rainforest they cross (12 of 12), which an ordinary Canal clears (0 of 44 kept).
 
-🟡 The game lays them out, unfinished, on the turn the wonder is begun, and takes them
-back if a rival finishes it first. CIVVIS adds them with the finished wonder.
+The game lays them out, unfinished, on the turn the wonder is begun, on the land of
+whichever city of the empire holds the tile. No city can work on them: they stand when
+the wonder does, and go when a rival finishes it first.
 
 **What a building clears.** The improvement goes, Woods, Rainforest and Marsh go
 (except under Vietnam's districts, the Mbanza and a Wonder that asks for them), and so
@@ -9526,15 +9626,36 @@ fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali
 entered a Golden Age: the engine has both rules, but one logged turn does not say
 that it happened.
 
-**Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
-nothing else may be zoned there. The engine keeps the tile open until the Wonder
-stands, which is most of the plots that are still ours alone. The game's table
-names no district for the Nuclear and Thermonuclear Device either; no logged
-menu holds one, so they keep the Industrial Zone here.
+**Open.** The game's table names no district for the Nuclear and Thermonuclear Device
+either; no logged menu holds one, so they keep the Industrial Zone here.
 
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
+
+## A wonder takes its tile the day it is begun (2026-12-25)
+
+A wonder of ours was under way on 13,771 turns of 330 logged games, 3,674 of them with
+the city busy on something else. CIVVIS left the ground open until the wonder stood: its
+Farm still fed the city, a district could take the tile, and the next city could begin
+the same wonder.
+
+| | The game | CIVVIS before |
+|---|---|---|
+| The improvement on the tile | gone on the day the wonder is begun, 1,805 of 1,805 | gone with the finished wonder |
+| Woods, Rainforest, Marsh, a Bonus resource | the same day ("What a building clears", above) | with the finished wonder |
+| A citizen works the tile meanwhile | 0 of 6,384 turns (half of the games) | could |
+| The tile while the city builds something else | still the wonder's | open to anything |
+| Another city of ours may build it too | 5 of 13,771 | could begin it |
+| A rival finishes it first | the tile comes back bare | it had never been taken |
+| Appeal for the tiles around it | from the finished wonder on | the same |
+
+So a wonder begun holds its tile (`Tile::wonder_foundation`) until it stands, somebody
+else finishes it, the city changes hands, a rival's border claim takes the tile, or the
+sea does. A district's foundation already worked that way. Half of the work of a lost
+wonder is still left over for the next build ("What a finished build leaves over").
+
+The code is in `src/game/city/wonder_ground.rs`, with its tests beside it.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 

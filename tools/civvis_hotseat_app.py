@@ -573,6 +573,7 @@ def selfcheck(argv: list[str]) -> int:
         "CIVVIS_SCREEN_FREE": "1",
     })
     os.environ.pop("CIV6_DIR", None)
+    os.environ.pop("CIV6_USER_MODS", None)
     results: list[tuple[bool, str, str]] = []
     state: dict = {}
 
@@ -998,8 +999,11 @@ def _check_single_player(state: dict, root: Path, orders_bin: str | None, timeou
         folder = env.mods_dir() / solo.MOD_NAME
         _need(folder.is_relative_to(root) and (folder / f"{solo.MOD_NAME}.modinfo").is_file(),
               f"no mod at {folder}")
-        missing = [name for name in solo.payload() if not (folder / name).is_file()]
-        _need(not missing, f"the mod lacks {missing[:4]}")
+        expected = solo.helper_payload()
+        changed = [name for name, text in expected.items()
+                   if not (folder / name).is_file() or (folder / name).read_text(encoding="utf-8") != text]
+        _need(not changed, f"missing or changed mod files: {changed[:4]}")
+        _need({p.name for p in folder.iterdir()} == set(expected), f"unexpected files at {folder}")
         _need(solo.settings_db().is_relative_to(root) and solo.settings_db().is_file(),
               f"no settings at {solo.settings_db()}")
         # The game's side, from its log: a game was loaded, then a rival's board.
@@ -1027,7 +1031,7 @@ def _check_single_player(state: dict, root: Path, orders_bin: str | None, timeou
             beats = db.execute("SELECT count(*) FROM harness").fetchone()[0]
         _need(beats == 0, "its beat is still there, so the game would wait for it")
         _need(solo.remove() and not folder.exists() and not solo.remove(), f"could not remove {folder}")
-        return (f"{' -> '.join(seen)}; {len(solo.payload())} mod files in {folder.name}, "
+        return (f"{' -> '.join(seen)}; {len(expected)} mod files in {folder.name}, "
                 f"{len(seats)} rivals' engines, {count} orders for a recorded board, "
                 "nothing left running, and the mod removed again")
     finally:

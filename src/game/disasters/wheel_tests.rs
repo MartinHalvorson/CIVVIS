@@ -376,7 +376,7 @@ fn a_storm_runs_with_the_wind() {
 
     // Westward in the tropics and past the sixtieth parallels, eastward
     // between, and never straight against the belt.
-    let mut belts = BTreeSet::new();
+    let (mut belts, mut equator) = (BTreeSet::new(), 0);
     for position in game.map.tiles.keys() {
         let (_, latitude) = game.map.lon_lat(*position);
         let east = (30.0..60.0).contains(&latitude.abs());
@@ -385,8 +385,17 @@ fn a_storm_runs_with_the_wind() {
             let heading = game.map.direction_to(*position, next).unwrap();
             assert_eq!([0, 1, 5].contains(&heading), east, "{latitude}: {heading}");
         }
+        if latitude.abs() < 5.0 {
+            let poleward = if latitude >= 0.0 { 2 } else { 4 };
+            let headings: BTreeSet<_> = (game.winds(*position).iter())
+                .map(|next| game.map.direction_to(*position, *next).unwrap())
+                .collect();
+            assert_eq!(headings, BTreeSet::from([3, poleward]), "{latitude}");
+            equator += 1;
+        }
     }
     assert_eq!(belts.len(), 2);
+    assert!(equator > 0);
 }
 
 /// Two thousand turns of wind from one place take the storm over each tile as

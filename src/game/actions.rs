@@ -25,6 +25,11 @@ mod diplomacy;
 /// Legal actions: every action a seat may take, and the deal and payment
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
+/// Buying units: which ones a city sells, and at what price. See
+/// `game/actions/unit_shop.rs`.
+mod unit_shop;
+pub(in crate::game) use unit_shop::Currency;
+use unit_shop::{Buyer, UnitShop};
 
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
@@ -145,33 +150,6 @@ const ROCK_BAND_STAGE_FUTURE: [[(f64, f64); 4]; 4] = [
 /// What a concert in the band's remaining career pays per multiple. A typical
 /// venue is a mix of a thousand-Tourism wonder and 250-750 Tourism buildings.
 const ROCK_BAND_STAGE_FUTURE_BASE: f64 = 700.0;
-
-/// Precomputed per-city / per-empire terms shared across every unit, formation,
-/// and currency quote in `legal_purchase_actions_for_city_with_price_memo`.
-struct UnitPurchaseFastCtx {
-    district_discount: f64,
-    gold_gov_discount: f64,
-    faith_gov_discount: f64,
-    /// `None` when policy read tracing is active so `policy_effect` still runs
-    /// on the exact unit quotes that read it.
-    unit_purchase_cost_pct: Option<f64>,
-    monumentality: bool,
-    ngazargamu_discount: f64,
-    merc_gold_mult: f64,
-    merc_faith_mult: f64,
-    has_faith_land_combat: bool,
-    has_lahore: bool,
-    has_warrior_monks: bool,
-    has_holy_site: bool,
-    has_city_religion: bool,
-    religious_unit_faith_discount_pct: f64,
-    guru_wonder_discount: f64,
-    slots: completion::training::PurchaseSlots,
-    has_inquisition: bool,
-    tech_civic_bits: Option<(u128, u128)>,
-    host_purchasable_empty: bool,
-    has_no_attachments: bool,
-}
 
 impl Game {
     // ------------------------------------------------------- action layer
@@ -735,7 +713,7 @@ impl Game {
                 if let Some(nxt) = nxt.filter(|&nxt| nxt > self.current) {
                     let ending = self.current;
                     let turn_before = self.turn;
-                    let ending_own_stamp = self.own_settings_stamp_for(ending);
+                    let ending_own_stamp = self.own_settings_stamp(ending);
                     let epoch_before = self.map.tiles.epoch();
                     let chain_before = self.map.tiles.write_chain();
                     let before_watch = self.end_turn_rival_watch(nxt, Some(ending));
@@ -1035,26 +1013,6 @@ impl Game {
             }
         }
         (rh, oh)
-    }
-
-    /// Mirrors `Game::own_settings_stamp` for an explicit player id so
-    /// `EndTurn` can check whether `ending`'s `own_yields` are still valid
-    /// before promoting them into `rival_yields`.
-    fn own_settings_stamp_for(&self, pid: usize) -> u64 {
-        let Some(seat) = self.players.get(pid) else {
-            return 0;
-        };
-        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
-        let mut fold = |value: u64| {
-            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        for card in &seat.policies {
-            fold(u64::from(card.id()));
-        }
-        fold(seat.policies.len() as u64);
-        fold(seat.citizen_food_bias.to_bits());
-        fold(seat.city_directives.len() as u64);
-        stamp
     }
 
     /// Snapshot of every board and diplomatic field read by `city_yields`,
@@ -2846,7 +2804,7 @@ impl Game {
             .and_then(|cid| self.cities.get(&cid))
             .is_none_or(|city| city.owner != pid)
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             // The host will not clear or harvest under an improvement. Across
@@ -4910,6 +4868,11 @@ impl Game {
                 return Err("district placement failed".into());
             }
         }
+        if let Item::Wonder { wonder, pos } = item {
+            if !self.begin_wonder(cid, *wonder, *pos) {
+                return Err("wonder placement failed".into());
+            }
+        }
         let old = self.cities[&cid].queue.first().cloned();
         if old.as_ref() == Some(item) {
             return Ok(());
@@ -4984,21 +4947,9 @@ impl Game {
             })
     }
 
-    /// Memoized front door for [`Game::unit_purchase_cost_for_formation_uncached`],
-    /// scoped like [`Game::tile_appeal`] rather than like `producible_items`:
-    /// cached only for the life of one [`QueryMemo`] guard (see
-    /// `QueryCache::purchase_price`), because the price reads live unit
-    /// occupancy and the production queue head, and a `QueryMemo` guard is
-    /// the one span the codebase already guarantees nothing mutates those
-    /// out from under a `&self` query. Outside any guard every call still
-    /// derives fresh, exactly as before this cache existed.
-    ///
-    /// `legal_purchase_actions_for_city` calls the uncached derivation six
-    /// times per unit kind per city (three formations, two currencies), and
-    /// `legal_actions_within`'s purchase family repeats the identical sweep
-    /// under its own guard — sharing one answer per
-    /// `(pid, cid, unit, formation, currency)` removes the duplication
-    /// between call sites that both run inside the same decision's guard.
+    /// What the city asks its owner for the unit, or `None` where it does not sell it so.
+    /// Kept for the life of one [`QueryMemo`] guard, the span in which nothing the price
+    /// reads (units on their tiles, the head of the queue) can change.
     pub(super) fn unit_purchase_cost_for_formation(
         &self,
         pid: usize,
@@ -5007,33 +4958,13 @@ impl Game {
         formation: u8,
         currency: &str,
     ) -> Option<f64> {
-        let currency_is_gold = match currency {
-            "gold" => true,
-            "faith" => false,
-            // The uncached path also refuses any other currency; skip the
-            // lookups and the memo entirely rather than cache a key no real
-            // caller asks for.
-            _ => return None,
-        };
-        // Rules already own the canonical name. Avoid the global interner lock
-        // on every quote, retaining the existing key behavior for unknown units.
-        let unit_name = self
-            .rules
-            .units
-            .get_key_value(unit)
-            .map_or_else(|| Name::new(unit), |(name, _)| *name);
-        let key = (pid, cid, unit_name, formation, currency_is_gold);
-        if let Some(memo) = self.query_memo.purchase_price.borrow().as_ref() {
-            if let Some(cached) = memo.get(&key) {
-                return *cached;
-            }
-        }
-        let cost =
-            self.unit_purchase_cost_for_formation_uncached(pid, cid, unit, formation, currency);
-        if let Some(memo) = self.query_memo.purchase_price.borrow_mut().as_mut() {
-            memo.insert(key, cost);
-        }
-        cost
+        let currency = Currency::named(currency)?;
+        let (&unit, _) = self.rules.units.get_key_value(unit)?;
+        let key = (pid, cid, unit, formation, currency);
+        remembered(&self.query_memo.purchase_price, key, || {
+            self.players.get(pid)?;
+            UnitShop::of(&Buyer::of(self, pid), cid)?.price(unit, formation, currency)
+        })
     }
 
     /// Gitarja (Indonesia's only leader): every naval military unit may be
@@ -5059,174 +4990,6 @@ impl Game {
         player.civ == "Ethiopia"
     }
 
-    // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
-    // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
-    // receive the additional 30% discount.
-    fn monumentality_purchase(&self, pid: usize, unit: &str) -> bool {
-        matches!(unit, "builder" | "settler" | "trader" | "archaeologist")
-            && self.dedication_active(pid, "monumentality")
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn unit_purchase_cost_for_formation_with_ctx(
-        &self,
-        pid: usize,
-        cid: u32,
-        city: &City,
-        unit_name: Name,
-        spec: &crate::rules::UnitSpec,
-        formation: u8,
-        currency: &str,
-        verified_unit_producible: bool,
-        has_mod_discount: bool,
-        ctx: &UnitPurchaseFastCtx,
-    ) -> Option<f64> {
-        let player = self.players.get(pid)?;
-        if city.owner != pid {
-            return None;
-        }
-        let unit = unit_name.as_str();
-        if unit == "spy" || formation > 2 || !matches!(currency, "gold" | "faith") {
-            return None;
-        }
-        if formation == 0 && !ctx.host_purchasable_empty {
-            let plain = Item::Unit { unit: unit_name };
-            if let Some(host) = self.host_purchase_price(cid, &plain, currency) {
-                return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
-            }
-        }
-        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
-            || (city.pop < 2 && self.unit_needs_two_citizens(unit_name))
-        {
-            return None;
-        }
-
-        let religious = spec.class == "religious";
-        let warrior_monk = unit == "warrior_monk";
-        let rock_band = unit == "rock_band";
-        let naturalist = unit == "naturalist";
-        let nihang = unit == "nihang" && formation == 0 && currency == "faith" && ctx.has_lahore;
-        if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
-            return None;
-        }
-        let is_land_military =
-            spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-        if !nihang && !self.slot_open(&ctx.slots, city, unit_name, spec) {
-            return None;
-        }
-        if rock_band || naturalist {
-            if currency != "faith"
-                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-            {
-                return None;
-            }
-        } else if warrior_monk {
-            if currency != "faith"
-                || !ctx.has_warrior_monks
-                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-            {
-                return None;
-            }
-        } else if religious {
-            if currency != "faith"
-                || !ctx.has_holy_site
-                || !ctx.has_city_religion
-                || !self.unlocked_with_bits(pid, ctx.tech_civic_bits, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-                || (unit == "inquisitor" && !ctx.has_inquisition)
-            {
-                return None;
-            }
-        } else {
-            if !nihang {
-                if formation == 0 {
-                    if !verified_unit_producible
-                        && !self.can_supply(pid, cid, &Item::Unit { unit: unit_name })
-                    {
-                        return None;
-                    }
-                } else {
-                    let item = Item::Formation {
-                        unit: unit_name,
-                        formation,
-                    };
-                    if !self.can_produce(pid, cid, &item) {
-                        return None;
-                    }
-                }
-            }
-            if currency == "faith" && !nihang {
-                let monumentality = ctx.monumentality
-                    && matches!(unit, "builder" | "settler" | "trader" | "archaeologist");
-                let faith_land_combat =
-                    is_land_military && spec.faith_purchasable && ctx.has_faith_land_combat;
-                let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                let aksumite = Self::aksumite_archaeologist(player, unit);
-                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
-                    return None;
-                }
-            }
-        }
-
-        let mod_discount = if !has_mod_discount && ctx.has_no_attachments {
-            0.0
-        } else {
-            self.unit_purchase_modifier_discount(city, unit)
-        };
-        let mut purchase_discount = ctx.district_discount + mod_discount;
-        if currency == "gold" {
-            purchase_discount += ctx.gold_gov_discount;
-        } else {
-            purchase_discount += ctx.faith_gov_discount;
-        }
-        if unit != "rock_band" {
-            purchase_discount -= ctx
-                .unit_purchase_cost_pct
-                .unwrap_or_else(|| self.policy_effect(pid, crate::name!("unit_purchase_cost_pct")));
-        }
-        if religious && currency == "faith" {
-            if matches!(unit, "missionary" | "apostle") {
-                purchase_discount += ctx.religious_unit_faith_discount_pct;
-            }
-            if unit == "guru" {
-                purchase_discount += ctx.guru_wonder_discount;
-            }
-        }
-        if matches!(unit, "builder" | "settler") && ctx.monumentality {
-            purchase_discount += 30.0;
-        }
-        if ctx.ngazargamu_discount > 0.0 && (spec.class == "support" || is_land_military) {
-            purchase_discount += ctx.ngazargamu_discount;
-        }
-
-        let item = Item::Unit { unit: unit_name };
-        let base_cost = self.item_cost_for(pid, &item);
-        let multiplier = if currency == "gold" { 4.0 } else { 2.0 };
-        let formation_multiplier = match formation {
-            1 => 2.0,
-            2.. => 3.0,
-            _ => 1.0,
-        };
-        let mut cost = base_cost
-            * multiplier
-            * formation_multiplier
-            * (1.0 - purchase_discount / 100.0).max(0.0);
-        if Self::mercenary_companies_price(spec) {
-            cost *= if currency == "gold" {
-                ctx.merc_gold_mult
-            } else {
-                ctx.merc_faith_mult
-            };
-        }
-        cost = Self::round_purchase_cost(cost);
-        Some(cost)
-    }
-
     /// Whether `pid` may buy land soldiers with Faith. In Gathering Storm that
     /// is the Grand Master's Chapel's alone: `GOV_FAITH_PURCHASE_*` hang on
     /// `BUILDING_GOV_FAITH`, and `Expansion2_RemoveData.xml` deletes the
@@ -5237,195 +5000,6 @@ impl Game {
         self.cities
             .values()
             .any(|city| city.owner == pid && self.city_building_effect(city, source) > 0.0)
-    }
-
-    pub(super) fn unit_purchase_cost_for_formation_uncached(
-        &self,
-        pid: usize,
-        cid: u32,
-        unit: &str,
-        formation: u8,
-        currency: &str,
-    ) -> Option<f64> {
-        let player = self.players.get(pid)?;
-        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
-        let (unit_name, spec) = self.rules.units.get_key_value(unit)?;
-        if unit == "spy" || formation > 2 || !matches!(currency, "gold" | "faith") {
-            return None;
-        }
-        // ★ The host's own answer first, for the standard formation the menu
-        // prices (`StateCity::purchasable`). Corps and Army purchases are not
-        // exported and keep the model's arithmetic below.
-        if formation == 0 {
-            let plain = Item::Unit { unit: *unit_name };
-            if let Some(host) = self.host_purchase_price(cid, &plain, currency) {
-                return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
-            }
-        }
-        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
-            || (city.pop < 2 && self.unit_needs_two_citizens(*unit_name))
-        {
-            return None;
-        }
-
-        let religious = spec.class == "religious";
-        let warrior_monk = unit == "warrior_monk";
-        let rock_band = unit == "rock_band";
-        let naturalist = unit == "naturalist";
-        let nihang = unit == "nihang"
-            && formation == 0
-            && currency == "faith"
-            && self.grants_city_state_unique_bonus(pid, "Lahore");
-        if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
-            return None;
-        }
-        if !nihang && !self.purchase_slot_open(city, *unit_name) {
-            return None;
-        }
-        if rock_band || naturalist {
-            if currency != "faith" || !self.unlocked(pid, &spec.tech, &spec.civic) {
-                return None;
-            }
-        } else if warrior_monk {
-            if currency != "faith"
-                || !self.player_has_warrior_monks_belief(pid)
-                || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-            {
-                return None;
-            }
-        } else if religious {
-            if currency != "faith"
-                || !self.city_has_district_family(city, crate::name!("holy_site"))
-                || self.city_religion(city).is_none()
-                || !self.unlocked(pid, &spec.tech, &spec.civic)
-                || spec
-                    .requires_building
-                    .is_some_and(|building| !self.city_has_building_family(city, building))
-                || (unit == "inquisitor"
-                    && player.counters.get("inquisition").copied().unwrap_or(0) == 0)
-            {
-                return None;
-            }
-        } else {
-            let item = if formation == 0 {
-                Item::Unit { unit: *unit_name }
-            } else {
-                Item::Formation {
-                    unit: *unit_name,
-                    formation,
-                }
-            };
-            if !nihang && !self.can_supply(pid, cid, &item) {
-                return None;
-            }
-            if currency == "faith" && !nihang {
-                let monumentality = self.monumentality_purchase(pid, unit);
-                let faith_land_combat = spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && spec.faith_purchasable
-                    && self.faith_buys_land_soldiers(pid);
-                // Gitarja's Exalted Goddess of the Three Worlds: naval units
-                // can be purchased with Faith (`Indonesia_Khmer_GameplayData.xml`,
-                // `TRAIT_LEADER_EXALTED_GODDESS`; the live host quotes them).
-                let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                let aksumite = Self::aksumite_archaeologist(player, unit);
-                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
-                    return None;
-                }
-            }
-        }
-
-        let mut purchase_discount = self
-            .city_district_effect(city, "gold_faith_purchase_discount_pct")
-            + self.unit_purchase_modifier_discount(city, unit);
-        if currency == "gold" {
-            purchase_discount += self.gov_effects(pid).gold_purchase_discount_pct;
-        } else {
-            purchase_discount += self.gov_effects(pid).faith_purchase_discount_pct;
-        }
-        // Flower Power: every unit costs +100% to buy (ADJUST_UNITS_PURCHASE_COST
-        // -100 with IncludeCivilian) except a Rock Band, which keeps its
-        // normal price: live civvis-20261110T192354Z held the card t171-185
-        // and the band's Faith quote kept its +50 step (450 to 650).
-        if unit != "rock_band" {
-            purchase_discount -= self.policy_effect(pid, crate::name!("unit_purchase_cost_pct"));
-        }
-        if religious && currency == "faith" {
-            // `HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER` and
-            // `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
-            // and Apostles, not Inquisitors or Gurus.
-            if matches!(unit, "missionary" | "apostle") {
-                purchase_discount += self
-                    .own_religion_effect(pid, crate::name!("religious_unit_faith_discount_pct"));
-            }
-            if unit == "guru" && self.cities.player_has_any_wonder(pid) {
-                purchase_discount +=
-                    self.empire_wonder_effect(pid, crate::name!("guru_purchase_discount_pct"));
-            }
-        }
-        // `COMMEMORATION_INFRASTRUCTURE_BUILDER_DISCOUNT_MODIFIER` and
-        // `COMMEMORATION_INFRASTRUCTURE_SETTLER_DISCOUNT_MODIFIER` use
-        // `MODIFIER_PLAYER_CITIES_ADJUST_UNIT_PURCHASE_COST` (Amount = 30),
-        // discounting both Gold and Faith purchases.
-        if matches!(unit, "builder" | "settler") && self.dedication_active(pid, "monumentality") {
-            purchase_discount += 30.0;
-        }
-        if self.grants_city_state_unique_bonus(pid, "Ngazargamu")
-            && (spec.class == "support"
-                || (spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))))
-        {
-            let encampment_buildings = city
-                .buildings
-                .iter()
-                .filter(|building| {
-                    !city.pillaged_buildings.contains(*building)
-                        && self.building_district_is_active(city, building)
-                        && self
-                            .rules
-                            .buildings
-                            .get(building)
-                            .is_some_and(|building_spec| {
-                                building_spec.district.is_some_and(|district| {
-                                    self.district_is_family(district, crate::name!("encampment"))
-                                })
-                            })
-                })
-                .count() as f64;
-            purchase_discount += 20.0 * encampment_buildings;
-        }
-
-        let item = Item::Unit { unit: *unit_name };
-        let base_cost = self.item_cost_for(pid, &item);
-        let multiplier = if currency == "gold" { 4.0 } else { 2.0 };
-        // Buying a formation pays for every constituent. Direct Production
-        // instead uses the separate 150%/200% formation cost.
-        let formation_multiplier = match formation {
-            1 => 2.0,
-            2.. => 3.0,
-            _ => 1.0,
-        };
-        let mut cost = base_cost
-            * multiplier
-            * formation_multiplier
-            * (1.0 - purchase_discount / 100.0).max(0.0);
-        if Self::mercenary_companies_price(spec) && !self.active_congress_effects.is_empty() {
-            if self.congress_effect_active("mercenary_companies", "A", currency) {
-                cost *= 2.0;
-            } else if self.congress_effect_active("mercenary_companies", "B", currency) {
-                cost *= 0.5;
-            }
-        }
-        // `GlobalParameters.PURCHASE_DIVISOR = 5`: the purchase menu rounds
-        // every converted and discounted unit price down to a multiple of
-        // five (e.g. Online Builders 100/105/115/120/130, Online Missionaries
-        // 70/80/85, Online Slinger 65, Online Trader 47 Prod -> 185 Gold). A
-        // native purchase quote has already returned above.
-        cost = Self::round_purchase_cost(cost);
-        Some(cost)
     }
 
     /// What a purchase would be charged this moment, for a client to print
@@ -5611,15 +5185,10 @@ impl Game {
                 return Err("cannot buy that".into());
             }
             if currency == "faith" && !nihang {
-                let monumentality = self.monumentality_purchase(pid, unit);
-                let faith_land_combat = spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && spec.faith_purchasable
-                    && self.faith_buys_land_soldiers(pid);
-                // See `unit_purchase_cost_for_formation_uncached`.
-                let exalted_goddess = Self::exalted_goddess_naval(&self.players[pid], spec);
-                let aksumite = Self::aksumite_archaeologist(&self.players[pid], unit);
-                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
+                let buyer = Buyer::of(self, pid);
+                let takes_faith = UnitShop::of(&buyer, cid)
+                    .is_some_and(|shop| shop.takes_faith_for(Name::new(unit), spec));
+                if !takes_faith {
                     return Err("faith cannot purchase that unit".into());
                 }
             }

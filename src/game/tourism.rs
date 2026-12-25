@@ -907,6 +907,11 @@ impl Game {
                         | (u64::from(city.encampment_pillaged) << 1)
                         | ((city.original_owner as u64) << 8);
                     sig = (sig ^ (u64::from(cid) << 32) ^ flags).key_mix();
+                    if city.keepsakes.bank_works > 0 {
+                        let works = city.keepsakes.bank_works as u64;
+                        let open = u64::from(self.bank_holds_works(city));
+                        sig = (sig ^ (3u64 << 48) ^ (works << 1) ^ open).key_mix();
+                    }
                     if !city.buildings.is_empty() {
                         let mut has_gw_building = false;
                         let mut has_non_cc_gw_building = false;
@@ -1398,6 +1403,15 @@ impl Game {
         }
     }
 
+    /// Whether the Bank Giovanni de' Medici gave a city is open for his works.
+    fn bank_holds_works(&self, city: &City) -> bool {
+        city.buildings.iter().any(|bank| {
+            self.building_is_family(*bank, crate::name!("bank"))
+                && !city.pillaged_buildings.contains(bank)
+                && self.building_district_is_active(city, bank)
+        })
+    }
+
     fn great_work_slots_uncached(&self, pid: usize) -> Vec<(u32, String)> {
         let names = TourismNames::get();
         let mut slots = Vec::new();
@@ -1460,6 +1474,12 @@ impl Game {
                                 market_writing as usize,
                             ));
                         }
+                    }
+                    if city.keepsakes.bank_works > 0 && self.bank_holds_works(city) {
+                        slots.extend(std::iter::repeat_n(
+                            (city.id, "any".to_owned()),
+                            city.keepsakes.bank_works as usize,
+                        ));
                     }
                     if !city.wonders.is_empty() {
                         for wonder in city.wonders.keys() {
@@ -2606,9 +2626,11 @@ impl Game {
                 2.0 * (1.0
                     + self.policy_effect(pid, crate::name!("art_artifact_tourism_pct")) / 100.0)
             }
+            // Mary Leakey and Heritage Tourism add up: 3, 9 or 12.
             "artifact" => {
-                3.0 * (1.0
-                    + self.policy_effect(pid, crate::name!("art_artifact_tourism_pct")) / 100.0)
+                let pct = self.policy_effect(pid, crate::name!("art_artifact_tourism_pct"))
+                    + self.great_person_bonus(pid, "great_person:artifact_tourism_pct");
+                3.0 * (1.0 + pct / 100.0)
             }
             "music" => {
                 4.0 * (1.0 + self.policy_effect(pid, crate::name!("music_tourism_pct")) / 100.0)
