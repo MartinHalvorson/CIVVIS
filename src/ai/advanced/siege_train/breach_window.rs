@@ -140,7 +140,7 @@ impl AdvancedAi {
         if bodies.is_empty() {
             return None;
         }
-        bodies.sort_by_key(|&uid| {
+        bodies.sort_by_key_shared(|&uid| {
             let u = &g.units[&uid];
             let reach = g.wdist(u.pos, target);
             (
