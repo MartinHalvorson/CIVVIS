@@ -400,3 +400,373 @@ fn idle_unit_interposes_in_front_of_frontier_rival_settler() {
     assert_eq!(ai.recon_disruption_step(&mut game, 0, scout), Some(true));
     assert_eq!(game.units[&scout].pos, block);
 }
+
+/// A straight, flat neck. The Settler sees our first two landing tiles
+/// as forward progress. The rest of its movement fan is mountain.
+fn flat_pass() -> (Game, u32, [Pos; 4]) {
+    let (mut g, _) = peace_field(41);
+    g.map.clear_rivers();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let rival = g.cities[&g.player_city_ids(1)[0]].pos;
+    let from = g
+        .wring(home, 6)
+        .into_iter()
+        .find(|&at| {
+            g.wdist(rival, at) >= 8
+                && g.wdisk(at, 2).len() == 19
+                && AdvancedAi::post_stands(&g, 0, at)
+        })
+        .unwrap();
+    let walk = AdvancedAi::land_walk(&g, from, home, &|_| true, None).unwrap();
+    let [first, second, back, spare] = [walk[0], walk[1], walk[2], walk[3]];
+    for at in g.wdisk(from, 2) {
+        if ![from, first, second].contains(&at) {
+            mountain(&mut g, at);
+        }
+    }
+    let settler = g.spawn_test_unit("settler", 1, from);
+    fresh(&mut g, settler);
+    assert!(g.path_to(settler, second).is_some());
+    (g, settler, [first, second, back, spare])
+}
+
+#[test]
+fn a_flat_pass_needs_both_landings_held_even_on_the_next_turn() {
+    use super::super::{GrandStrategy, StrategicPlan};
+    let (mut g, settler, [first, second, back, spare]) = flat_pass();
+    let scout = g.spawn_test_unit("scout", 0, first);
+    let warrior = g.spawn_test_unit("warrior", 0, back);
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let guard = g.spawn_test_unit("warrior", 0, home);
+    fresh(&mut g, scout);
+    fresh(&mut g, warrior);
+    // Prove both sides of the crossing rule with a real movement flood.
+    assert!(!g.reachable(settler).contains(&first));
+    assert_eq!(g.path_to(settler, second), Some(vec![first, second]));
+    g.units.get_mut(&settler).unwrap().moves_left = 0.0;
+    g.players[0].explored.remove(&spare);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(scout), Some(first));
+    assert_eq!(ai.recon_disruption.block(warrior), Some(second));
+    assert_eq!(ai.recon_disruption.block(guard), None);
+    assert!(ai.scout_intercepts(&g, scout));
+    for uid in [scout, warrior] {
+        ai.advance_unit_serial(&mut g, 0, uid, &plan, false, false);
+    }
+    assert_eq!(g.units[&scout].pos, first);
+    assert_eq!(g.units[&warrior].pos, second);
+    fresh(&mut g, settler);
+    assert!(!g
+        .reachable(settler)
+        .iter()
+        .any(|at| [first, second].contains(at)));
+    assert!(!g.is_at_war(0, 1));
+    g.turn += 1;
+    assert!(!ai.scout_intercepts(&g, scout), "orders expire every turn");
+    fresh(&mut g, scout);
+    fresh(&mut g, warrior);
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(scout), Some(first));
+    assert_eq!(ai.recon_disruption.block(warrior), Some(second));
+    g.remove_unit(settler);
+    g.turn += 1;
+    ai.recon_disruption_plan(&g, 0);
+    assert!(ai.recon_disruption.blocks.is_empty());
+    assert!(!ai.scout_intercepts(&g, scout));
+}
+
+#[test]
+fn a_hill_pass_costs_the_settler_its_whole_move() {
+    let (mut g, settler, [first, second, ..]) = flat_pass();
+    g.map.tiles.get_mut(&first).unwrap().hills = true;
+    // The hill hides the rival from the far side. A lookout behind it
+    // can see the approach without occupying either landing.
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let lookout = g
+        .nbrs(g.units[&settler].pos)
+        .into_iter()
+        .find(|&at| g.wdist(home, at) == 7)
+        .unwrap();
+    g.map.tiles.get_mut(&lookout).unwrap().terrain = name!("grassland");
+    g.spawn_test_unit("builder", 0, lookout);
+    let scout = g.spawn_test_unit("scout", 0, second);
+    fresh(&mut g, scout);
+    assert!(g.reachable(settler).contains(&first));
+    assert!(!g.reachable(settler).contains(&second));
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(scout), Some(first));
+    assert!(ai.scout_intercepts(&g, scout));
+    assert_eq!(ai.recon_disruption_step(&mut g, 0, scout), Some(true));
+    assert!(!g.reachable(settler).contains(&first));
+    assert!(!g.reachable(settler).contains(&second));
+}
+
+#[test]
+fn pickets_spare_guards_wounded_units_and_unreachable_orders() {
+    let (mut g, settler, [first, second, _, spare]) = flat_pass();
+    let scout = g.spawn_test_unit("scout", 0, first);
+    let warrior = g.spawn_test_unit("warrior", 0, spare);
+    fresh(&mut g, scout);
+    fresh(&mut g, warrior);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.settler_guards.insert(999, scout);
+    g.units.get_mut(&warrior).unwrap().hp = 30;
+    ai.recon_disruption_plan(&g, 0);
+    assert!(ai.recon_disruption.blocks.is_empty());
+    ai.settler_guards.clear();
+    g.units.get_mut(&warrior).unwrap().hp = 100;
+    g.units.get_mut(&warrior).unwrap().moves_left = 1.0;
+    assert!(g.path_to(settler, second).is_some());
+    assert!(g.path_to(warrior, second).is_none());
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(warrior), None);
+    assert!(
+        !ai.scout_intercepts(&g, scout),
+        "a partial screen cannot commandeer exploration"
+    );
+    g.at_war.insert((0, 1));
+    fresh(&mut g, warrior);
+    ai.recon_disruption_plan(&g, 0);
+    assert!(ai.recon_disruption.blocks.is_empty());
+    assert_eq!(g.units[&settler].owner, 1);
+}
+
+#[test]
+fn an_exploring_scout_surveys_a_reachable_pass_then_resumes_the_sweep() {
+    let (mut g, walk, home, away) = corridor_board();
+    g.map.clear_rivers();
+    let post = AdvancedAi::read_picket_post(&g, 0, 1, home, away).unwrap();
+    assert!(post.pass);
+    let i = walk.iter().position(|&p| p == post.at).unwrap();
+    let scout = g.spawn_test_unit("scout", 0, walk[i + 2]);
+    fresh(&mut g, scout);
+    let new = g
+        .wdisk(post.at, 2)
+        .into_iter()
+        .find(|&tile| {
+            !walk.contains(&tile)
+                && tile != away
+                && !g.unit_would_see_from(scout, g.units[&scout].pos, tile)
+                && g.unit_would_see_from(scout, post.at, tile)
+        })
+        .unwrap();
+    g.players[0].explored.remove(&new);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.picket(scout), Some(post.at));
+    assert_eq!(ai.scout_pass_step(&mut g, 0, scout), Some(true));
+    assert_eq!(g.units[&scout].pos, post.at);
+    assert!(g.unit_visible_tiles(scout).contains(&new));
+    g.players[0].explored.insert(new);
+    g.turn += 1;
+    fresh(&mut g, scout);
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.scout_pass_step(&mut g, 0, scout), None);
+}
+
+#[test]
+fn a_pass_out_of_sight_never_reveals_a_rivals_settler() {
+    let (mut g, settler, [first, _, _, spare]) = flat_pass();
+    let only = g.spawn_test_unit("horseman", 0, spare);
+    fresh(&mut g, only);
+    assert!(g.path_to(only, first).is_some());
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    let visible = ai.battlefront_visibility(&g, 0);
+    assert!(!g.sees(&visible, g.units[&settler].pos));
+    ai.recon_disruption_plan(&g, 0);
+    assert!(ai.recon_disruption.blocks.is_empty());
+}
+
+#[test]
+fn three_free_units_can_cover_a_fork_beyond_a_pass() {
+    let (mut g, settler, [first, second, ..]) = flat_pass();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let from = g.units[&settler].pos;
+    let fork = g
+        .nbrs(first)
+        .into_iter()
+        .find(|&at| {
+            at != second && g.wdist(at, from) == 2 && g.wdist(at, home) < g.wdist(from, home)
+        })
+        .unwrap();
+    g.map.tiles.get_mut(&fork).unwrap().terrain = name!("grassland");
+    assert!(g.threat_reach(settler).contains(&fork));
+    let scout = g.spawn_test_unit("scout", 0, first);
+    let soldier = g.spawn_test_unit("warrior", 0, second);
+    let archer = g.spawn_test_unit("archer", 0, fork);
+    for uid in [scout, soldier, archer] {
+        fresh(&mut g, uid);
+    }
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&g, 0);
+    for (uid, at) in [(scout, first), (soldier, second), (archer, fork)] {
+        assert_eq!(ai.recon_disruption.block(uid), Some(at));
+        assert_eq!(ai.recon_disruption_step(&mut g, 0, uid), Some(false));
+        assert!(!g.reachable(settler).contains(&at));
+    }
+    // The Settler can use the fork again as soon as the Archer leaves.
+    g.remove_unit(archer);
+    g.turn += 1;
+    assert!(g.path_to(settler, fork).is_some());
+    ai.recon_disruption_plan(&g, 0);
+    assert!(ai.recon_disruption.urgent.is_empty());
+}
+
+#[test]
+fn a_flexible_scout_does_not_displace_the_only_possible_partner() {
+    assert_eq!(
+        super::intercept::cover_landings(&[vec![(1, 10), (2, 20)], vec![(2, 10)]]),
+        Some(vec![20, 10])
+    );
+    assert!(super::intercept::cover_landings(&[vec![(1, 10)], vec![(2, 10)]]).is_none());
+}
+
+#[test]
+fn two_soldiers_deny_the_only_foundable_landings_on_a_wide_frontier() {
+    let (mut g, _) = peace_field(41);
+    g.map.clear_rivers();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let rival = g.cities[&g.player_city_ids(1)[0]].pos;
+    // Both adjacent forward tiles are four from our city. Other
+    // approaches lead into the three-tile city exclusion zone.
+    let from = g
+        .wring(home, 5)
+        .into_iter()
+        .find(|&at| {
+            g.wdist(at, rival) >= 8
+                && g.wdisk(at, 2).len() == 19
+                && g.nbrs(at)
+                    .into_iter()
+                    .filter(|&p| g.wdist(home, p) == 4)
+                    .count()
+                    == 2
+        })
+        .unwrap();
+    let settler = g.spawn_test_unit("settler", 1, from);
+    fresh(&mut g, settler);
+    let sites: Vec<_> = g
+        .nbrs(from)
+        .into_iter()
+        .filter(|&at| g.wdist(home, at) == 4)
+        .collect();
+    for at in g.wring(from, 2) {
+        if g.wdist(home, at) == 4 {
+            mountain(&mut g, at);
+        }
+    }
+    let advance = |g: &Game| {
+        g.reachable(settler)
+            .into_iter()
+            .filter(|&at| g.wdist(at, home) < 5)
+            .collect::<Vec<_>>()
+    };
+    assert!(advance(&g).len() > 3);
+    assert_eq!(
+        advance(&g)
+            .iter()
+            .filter(|&&at| !g.within_city_range(at))
+            .count(),
+        2
+    );
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    for &at in &sites {
+        let uid = g.spawn_test_unit("warrior", 0, at);
+        fresh(&mut g, uid);
+    }
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.urgent.len(), 2);
+    for (&unit, &at) in &ai.recon_disruption.blocks {
+        assert!(sites.contains(&at));
+        assert_eq!(g.units[&unit].pos, at);
+    }
+    assert!(!advance(&g).is_empty());
+    assert!(advance(&g).iter().all(|&at| g.within_city_range(at)));
+}
+
+#[test]
+fn a_soldier_does_not_step_off_a_founding_tile_to_cover_another() {
+    let (mut g, _) = peace_field(41);
+    g.map.clear_rivers();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let away = g.cities[&g.player_city_ids(1)[0]].pos;
+    let from = g
+        .wring(home, 6)
+        .into_iter()
+        .find(|&at| g.wdist(away, at) > 8 && g.wdisk(at, 2).len() == 19)
+        .unwrap();
+    let path = AdvancedAi::land_walk(&g, from, home, &|_| true, None).unwrap();
+    let site = path[0];
+    let settler = g.spawn_test_unit("settler", 1, from);
+    let guard = g.spawn_test_unit("warrior", 0, site);
+    fresh(&mut g, settler);
+    fresh(&mut g, guard);
+    assert!(!g.within_city_range(site));
+    assert!(g.path_to(settler, path[1]).is_some());
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(guard), Some(site));
+    assert_eq!(ai.recon_disruption_step(&mut g, 0, guard), Some(false));
+    assert!(g.path_to(settler, site).is_none());
+    g.remove_unit(guard);
+    g.current = 1;
+    g.apply(
+        1,
+        &Action::MoveTo {
+            unit: settler,
+            to: site,
+        },
+    )
+    .unwrap();
+    assert!(g.can_found_city(settler));
+}
+
+#[test]
+fn a_nearby_soldier_can_watch_a_pass_while_the_scout_explores() {
+    let (mut g, walk, home, away) = corridor_board();
+    // Extend the narrow corridor to the edge of the rival capital.
+    for exit in g.wdisk(away, 3) {
+        if g.wdist(exit, away) >= 2 && !walk.contains(&exit) {
+            mountain(&mut g, exit);
+        }
+    }
+    let post = AdvancedAi::read_picket_post(&g, 0, 1, home, away)
+        .unwrap()
+        .at;
+    assert!(AdvancedAi::pass_width(&g, 0, post) <= 3);
+    let scout = g.spawn_test_unit("scout", 0, home);
+    let index = walk.iter().position(|&p| p == post).unwrap();
+    let soldier = g.spawn_test_unit("warrior", 0, walk[index + 1]);
+    fresh(&mut g, soldier);
+    fresh(&mut g, scout);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    assert!(g.wdist(home, post) > SETTLER_BLOCK_REACH);
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.picket(soldier), Some(post));
+    assert_eq!(ai.recon_disruption.picket(scout), None);
+    assert_eq!(ai.recon_disruption_step(&mut g, 0, soldier), Some(true));
+    assert_eq!(g.units[&soldier].pos, post);
+    ai.settler_guards.insert(1000, soldier);
+    g.turn += 1;
+    fresh(&mut g, soldier);
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.picket(soldier), None);
+}
