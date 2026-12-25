@@ -1486,6 +1486,7 @@ impl Game {
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: self.disaster_frequency,
             game_modes: self.game_modes.clone(),
+            disaster_sites: DisasterSites::default(),
             storms: Vec::new(),
             droughts: Vec::new(),
             fires: Vec::new(),
