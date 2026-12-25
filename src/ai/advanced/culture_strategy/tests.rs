@@ -588,6 +588,7 @@ fn a_ready_culture_museum_unlocks_archaeology_before_another_government() {
     g.players[0].government = Some("monarchy".to_string());
     g.players[0].civic = None;
     let cid = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, cid, "theater_square");
     g.cities
         .get_mut(&cid)
         .unwrap()

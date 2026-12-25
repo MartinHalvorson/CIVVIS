@@ -319,6 +319,34 @@ mod tests {
         );
     }
 
+    /// The league's rules mod, written by `tools/civ6_bbg_overlay.py`: one
+    /// number of each kind it changes, and the base game left alone.
+    #[test]
+    fn the_leagues_rules_mod_loads_with_its_own_numbers() {
+        let folder =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mods/better-balanced-game");
+        let (rules, loaded) = load(std::slice::from_ref(&folder)).expect("the mod loads");
+        assert_eq!(loaded[0].name, "Better Balanced Game 7.5.1 (numbers)");
+        let shipped = crate::rules::Rules::shipped();
+
+        assert_eq!(shipped.units["warrior"].strength, 20.0);
+        assert_eq!(rules.units["warrior"].strength, 24.0);
+        // Raised, removed and moved from a technology to a civic.
+        assert_eq!(rules.techs["wheel"].cost, 120.0);
+        assert!(shipped.wonders["oxford_university"].tech.is_some());
+        assert_eq!(rules.wonders["oxford_university"].tech, None);
+        assert!(rules.wonders["oxford_university"].terrain.is_empty());
+        assert!(!rules.policies.contains_key("finest_hour"));
+        // A Commercial Hub is worth less by a river and more by the city.
+        let hub = &rules.districts["commercial_hub"].adjacency;
+        assert_eq!((hub["river"].gold, hub["city_center"].gold), (1.0, 2.0));
+        // The Palace keeps its Amenity until every city gets the free one.
+        assert_eq!(
+            rules.buildings["palace"].amenity,
+            shipped.buildings["palace"].amenity
+        );
+    }
+
     /// The Modified Future Era ships as a mod folder as well as a lobby
     /// setting, and the folder on disk is the same bytes the setting embeds.
     /// If the two ever part company, one of the two doors leads somewhere

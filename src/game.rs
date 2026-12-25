@@ -506,6 +506,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+mod airborne;
 use actions::Currency;
 mod built_from_beside;
 mod city;
@@ -563,6 +564,8 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// Bolívar's Comandante Generals. See `game/comandantes.rs`.
+mod comandantes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
 mod combat;
@@ -708,6 +711,7 @@ mod antiquities;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
+mod automatic_themes;
 pub use antiquities::Antiquity;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
@@ -1464,13 +1468,16 @@ pub struct GreatWorkPiece {
     /// piece. An Art Museum is themed by three of one type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<Name>,
-    /// Whether the host keeps this work in an Art Museum. `None` where the
-    /// model decides which slot it takes.
+    /// The building or Wonder in which the host keeps this work of art. `None`
+    /// where the model decides which slot it takes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub in_art_museum: Option<bool>,
+    pub kept_in: Option<Name>,
     /// Works by a few people carry twice the Tourism of their kind.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub doubles_tourism: bool,
+    /// The turn it was made. A new work of art stays where it is for a while.
+    #[serde(default, skip_serializing_if = "is_unset_turn")]
+    pub made: u32,
 }
 
 /// The Great Person a kill by this unit feeds under Wolin, by the class lists
@@ -5570,7 +5577,8 @@ pub struct Unit {
     /// the Royal Navy Dockyard).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub bonus_moves: f64,
-    /// What Natural Wonders taught the unit: bits of `game/wonder_visits.rs`.
+    /// What Natural Wonders and Comandante Generals taught the unit: bits of
+    /// `game/wonder_visits.rs` and `game/comandantes.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub wonder_lore: u8,
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
@@ -10281,6 +10289,11 @@ pub enum Action {
         target: Pos,
     },
     AirRebase {
+        unit: u32,
+        to: Pos,
+    },
+    /// Spec Ops jump out of a plane over `to`.
+    Paradrop {
         unit: u32,
         to: Pos,
     },
@@ -15104,6 +15117,16 @@ impl Game {
         rounded * (1.0 - discount / 100.0)
     }
 
+    /// What the cheapest plot can cost `pid`: none is sold for less. Zero
+    /// where a host quotes its own prices.
+    pub(crate) fn least_plot_price(&self, pid: usize) -> f64 {
+        if self.host_plot_purchases.is_empty() {
+            self.tile_purchase_cost(pid, 50.0)
+        } else {
+            0.0
+        }
+    }
+
     /// The observed native price for annexing `pos` to `cid`, or the ordinary
     /// connected, three-ring model price when no native menu was supplied.
     /// A present native menu authorizes only its quoted plots. Ownership and
@@ -15140,7 +15163,12 @@ impl Game {
             3 => 75.0,
             _ => return None,
         };
-        Some(self.tile_purchase_cost(pid, base))
+        let price = self.tile_purchase_cost(pid, base);
+        Some(if self.has_last_best_west(pid) {
+            Self::last_best_west_plot_price(price, tile.terrain)
+        } else {
+            price
+        })
     }
 
     /// Sum global abilities from every researched technology and civic.
@@ -16534,6 +16562,9 @@ impl Game {
             yields.culture += raj;
             yields.faith += raj;
         }
+        let voyage = self.kupes_voyage_yield(pid);
+        yields.science += voyage;
+        yields.culture += voyage;
         yields
     }
 
@@ -18866,6 +18897,7 @@ impl Game {
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");
         for pid in majors.clone() {
             self.note(pid, "General", format!("entered the {era_name} era"), None);
+            self.a_comandante_joins(pid);
         }
         // Above Prince every AI civilization enters the new era holding a
         // handful of free Eurekas and Inspirations: its own rung's count, the

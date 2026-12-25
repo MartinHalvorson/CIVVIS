@@ -1761,6 +1761,7 @@ impl Game {
             return;
         }
         self.send_waiting_great_people(pid);
+        self.comandantes_retire(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the

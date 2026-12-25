@@ -1,0 +1,589 @@
+{
+  "blizzard": {
+    "damage": [
+      {
+        "building_pillaged": 0.2,
+        "district_pillaged": 0.05,
+        "improvement_destroyed": 0.1,
+        "improvement_pillaged": 0.5
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.15,
+        "district_pillaged": 0.1,
+        "improvement_destroyed": 0.25,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          40.0,
+          60.0
+        ],
+        "naval_units": [
+          0.6,
+          40.0,
+          60.0
+        ]
+      }
+    ],
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        2.0,
+        0.0
+      ],
+      [
+        8.0,
+        2.0
+      ],
+      [
+        10.0,
+        5.0
+      ],
+      [
+        5.0,
+        10.0
+      ]
+    ]
+  },
+  "drought": {
+    "damage": [
+      {
+        "improvement_pillaged": 1.0
+      },
+      {
+        "improvement_destroyed": 0.1,
+        "improvement_pillaged": 1.0
+      }
+    ],
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "dust_storm": {
+    "damage": [
+      {
+        "building_pillaged": 0.3,
+        "district_pillaged": 0.05,
+        "improvement_destroyed": 0.1,
+        "improvement_pillaged": 0.75
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.2,
+        "district_pillaged": 0.15,
+        "improvement_destroyed": 0.3,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          40.0,
+          60.0
+        ],
+        "naval_units": [
+          0.6,
+          40.0,
+          60.0
+        ]
+      }
+    ],
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        2.0,
+        0.0
+      ],
+      [
+        8.0,
+        2.0
+      ],
+      [
+        10.0,
+        5.0
+      ],
+      [
+        5.0,
+        10.0
+      ]
+    ]
+  },
+  "hurricane": {
+    "damage": [
+      {
+        "building_pillaged": 0.2,
+        "coastal_lowland_pillaged": 1.0,
+        "district_pillaged": 0.05,
+        "improvement_destroyed": 0.1,
+        "improvement_pillaged": 0.5,
+        "naval_units": [
+          0.6,
+          40.0,
+          60.0
+        ]
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.15,
+        "coastal_lowland_pillaged": 1.0,
+        "district_pillaged": 0.15,
+        "improvement_destroyed": 0.3,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          40.0,
+          60.0
+        ],
+        "naval_units": [
+          1.0,
+          60.0,
+          80.0
+        ]
+      }
+    ],
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        4.0,
+        0.0
+      ],
+      [
+        15.0,
+        3.0
+      ],
+      [
+        20.0,
+        10.0
+      ],
+      [
+        10.0,
+        20.0
+      ]
+    ]
+  },
+  "river_flood": {
+    "damage": [
+      {
+        "building_pillaged": 0.5,
+        "improvement_pillaged": 1.0
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.15,
+        "city_garrison": [
+          1.0,
+          30.0,
+          50.0
+        ],
+        "city_walls": [
+          1.0,
+          30.0,
+          50.0
+        ],
+        "district_pillaged": 0.1,
+        "improvement_destroyed": 0.25,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          30.0,
+          50.0
+        ]
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.25,
+        "city_garrison": [
+          1.0,
+          50.0,
+          70.0
+        ],
+        "city_walls": [
+          1.0,
+          50.0,
+          70.0
+        ],
+        "district_pillaged": 0.2,
+        "improvement_destroyed": 0.4,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          50.0,
+          70.0
+        ]
+      }
+    ],
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.6,
+        0.0
+      ],
+      [
+        2.0,
+        1.5,
+        1.0
+      ],
+      [
+        3.0,
+        2.0,
+        1.5
+      ],
+      [
+        1.5,
+        2.0,
+        3.0
+      ]
+    ]
+  },
+  "tornado": {
+    "damage": [
+      {
+        "building_pillaged": 0.3,
+        "district_pillaged": 0.05,
+        "improvement_destroyed": 0.1,
+        "improvement_pillaged": 0.75
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.2,
+        "district_pillaged": 0.15,
+        "improvement_destroyed": 0.3,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          40.0,
+          60.0
+        ],
+        "naval_units": [
+          1.0,
+          40.0,
+          60.0
+        ]
+      }
+    ],
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "volcanic_eruption": {
+    "damage": [
+      {
+        "building_pillaged": 0.5,
+        "improvement_pillaged": 1.0
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.2,
+        "city_garrison": [
+          1.0,
+          40.0,
+          60.0
+        ],
+        "city_walls": [
+          1.0,
+          40.0,
+          60.0
+        ],
+        "district_pillaged": 0.15,
+        "improvement_destroyed": 0.3,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          40.0,
+          60.0
+        ]
+      },
+      {
+        "building_pillaged": 0.5,
+        "citizen_killed": 0.35,
+        "city_garrison": [
+          1.0,
+          60.0,
+          80.0
+        ],
+        "city_walls": [
+          1.0,
+          60.0,
+          80.0
+        ],
+        "district_pillaged": 0.25,
+        "improvement_destroyed": 0.5,
+        "improvement_pillaged": 1.0,
+        "land_units": [
+          1.0,
+          60.0,
+          80.0
+        ]
+      }
+    ],
+    "natural_wonders": {
+      "eyjafjallajokull": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          2.0,
+          1.0
+        ],
+        [
+          0.0,
+          4.0,
+          2.5
+        ],
+        [
+          0.0,
+          6.0,
+          4.0
+        ],
+        [
+          0.0,
+          6.0,
+          4.0
+        ]
+      ],
+      "kilimanjaro": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.0,
+          1.0,
+          0.0
+        ],
+        [
+          4.0,
+          2.5,
+          0.0
+        ],
+        [
+          6.0,
+          4.0,
+          0.0
+        ],
+        [
+          4.0,
+          6.0,
+          0.0
+        ]
+      ],
+      "vesuvius": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          3.0
+        ],
+        [
+          0.0,
+          0.0,
+          7.0
+        ],
+        [
+          0.0,
+          0.0,
+          9.0
+        ],
+        [
+          0.0,
+          0.0,
+          9.0
+        ]
+      ]
+    },
+    "per_intensity_tiers": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        2.0,
+        1.0,
+        0.5
+      ],
+      [
+        4.0,
+        2.5,
+        1.5
+      ],
+      [
+        6.0,
+        4.0,
+        2.0
+      ],
+      [
+        2.0,
+        4.0,
+        6.0
+      ]
+    ],
+    "wonder_rows": {
+      "eyjafjallajokull": {
+        "damage": [
+          {},
+          {
+            "building_pillaged": 0.5,
+            "citizen_killed": 0.3,
+            "city_garrison": [
+              1.0,
+              40.0,
+              60.0
+            ],
+            "city_walls": [
+              1.0,
+              40.0,
+              60.0
+            ],
+            "district_pillaged": 0.25,
+            "improvement_destroyed": 0.5,
+            "improvement_pillaged": 1.0,
+            "land_units": [
+              1.0,
+              40.0,
+              60.0
+            ]
+          },
+          {
+            "building_pillaged": 0.5,
+            "citizen_killed": 0.4,
+            "city_garrison": [
+              1.0,
+              60.0,
+              80.0
+            ],
+            "city_walls": [
+              1.0,
+              60.0,
+              80.0
+            ],
+            "district_pillaged": 0.35,
+            "improvement_destroyed": 0.75,
+            "improvement_pillaged": 1.0,
+            "land_units": [
+              1.0,
+              60.0,
+              80.0
+            ]
+          }
+        ]
+      },
+      "kilimanjaro": {
+        "damage": [
+          {
+            "building_pillaged": 0.5,
+            "improvement_pillaged": 1.0
+          },
+          {
+            "building_pillaged": 0.5,
+            "citizen_killed": 0.2,
+            "city_garrison": [
+              1.0,
+              40.0,
+              60.0
+            ],
+            "city_walls": [
+              1.0,
+              40.0,
+              60.0
+            ],
+            "district_pillaged": 0.2,
+            "improvement_destroyed": 0.4,
+            "improvement_pillaged": 1.0,
+            "land_units": [
+              1.0,
+              40.0,
+              60.0
+            ]
+          },
+          {}
+        ]
+      },
+      "vesuvius": {
+        "damage": [
+          {},
+          {},
+          {
+            "building_pillaged": 0.5,
+            "citizen_killed": 1.0,
+            "city_garrison": [
+              1.0,
+              70.0,
+              90.0
+            ],
+            "city_walls": [
+              1.0,
+              70.0,
+              90.0
+            ],
+            "district_pillaged": 0.2,
+            "improvement_destroyed": 0.4,
+            "improvement_pillaged": 1.0,
+            "land_units": [
+              1.0,
+              70.0,
+              90.0
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "amundsen_scott_research_station": {
+    "terrain": [
+      "snow",
+      "tundra"
+    ]
+  },
+  "big_ben": {
+    "cost": 1620
+  },
+  "biosphere": {
+    "cost": 1620
+  },
+  "bolshoi_theatre": {
+    "cost": 1360
+  },
+  "broadway": {
+    "cost": 1450
+  },
+  "colosseum": {
+    "yields": {
+      "culture": 1
+    }
+  },
+  "cristo_redentor": {
+    "cost": 1240
+  },
+  "forbidden_city": {
+    "cost": 1060
+  },
+  "great_library": {
+    "civic": "drama_poetry",
+    "cost": 500
+  },
+  "hanging_gardens": {
+    "cost": 220,
+    "housing": 1
+  },
+  "hermitage": {
+    "cost": 1360
+  },
+  "huey_teocalli": {
+    "cost": 500
+  },
+  "jebel_barkal": {
+    "adjacent_improvement": "mine",
+    "adjacent_resource": "iron",
+    "cost": 290,
+    "effects": {
+      "regional_faith": null,
+      "regional_faith_range": null
+    },
+    "terrain": null
+  },
+  "kilwa_kisiwani": {
+    "cost": 800
+  },
+  "mausoleum_at_halicarnassus": {
+    "cost": 500
+  },
+  "oxford_university": {
+    "civic": "urbanization",
+    "cost": 1450,
+    "hills": null,
+    "tech": null,
+    "terrain": null
+  },
+  "panama_canal": {
+    "tech": "industrialization"
+  },
+  "sydney_opera_house": {
+    "cost": 1620
+  },
+  "temple_artemis": {
+    "cost": 220,
+    "housing": 2,
+    "yields": {
+      "food": 3
+    }
+  },
+  "terracotta_army": {
+    "hills": null,
+    "terrain": null
+  },
+  "torre_de_belem": {
+    "cost": 800
+  }
+}
