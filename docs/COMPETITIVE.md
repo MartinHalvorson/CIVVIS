@@ -70,8 +70,8 @@ the reason a CIVVIS map is not a CPL map unless it is asked to be:
   `soak`) deals the starts by the Balanced rules of the game's own map script
   ([FIDELITY.md](FIDELITY.md#balanced-and-legendary-starts-2026-12-25)). The
   default stays Standard, which is what a single-player lobby opens on and what
-  the live ladder plays. `civvis play` and the site's setup page do not offer it
-  yet.
+  the live ladder plays. `civvis play` takes the same flag, and the setup page
+  has it as "Start position" under Advanced Settings.
 
   What it changes, over 120 starts for each setting on six-player Continents
   (three map types, flat and globe, read alike):
