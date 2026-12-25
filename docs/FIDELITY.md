@@ -2403,6 +2403,70 @@ only one that may change the climate of the ground or shrink a wonder.
 Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
 and nothing in the logs shows the ground before the wonder was laid.
 
+## Closed: one disaster roll a turn, by river and by volcano
+
+Civ VI logs its disasters (`Game_RandomEvents.csv`) and every random roll
+(`RandCalls.csv`). Six games of 2026-12-24, all on Small maps at Moderate, give
+the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
+
+- **One "Random Event Roll" a turn**, so at most one new disaster a turn. It is
+  drawn from ten times the game's turns: 2,500 at Online, 5,000 at Standard.
+- Each disaster has a slice, ten to an occurrence of its
+  `RandomEvent_Frequencies` row, and the slices lie in the table's order.
+- **A flood's row counts for every known river and an eruption's for every
+  active volcano**, not for the map. Both are 30% wider at a place until that
+  severity first strikes there (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`).
+- Storms, droughts, meteors and fires go by the map's tiles: 0.75 of the row on
+  these 3,404, which is their share of a Standard map's 4,536.
+- `ChanceIncreasePerDegree` widens a slice by that percentage for each degree,
+  and a degree is two climate points of CO2. When the slices outgrow the wheel,
+  the wheel grows with them.
+- On a turn that gains a climate point the roll is out of 1 and nothing strikes.
+- The mild tornado has a slice and never happens: none in eleven games.
+
+With no number fitted, the roll alone names 242 of the 265 disasters before the
+first climate point, and the other 23 all fell in the slice next to the right
+one. It gives none, or one the game can fail to place, on 206 of the 207 turns
+without a disaster. The 74 turns with only a forest fire are left out: the log
+does not tell a new fire from one that spread.
+
+CIVVIS read the rows as budgets for the whole map and rolled each class apart.
+Real games had 183 floods in 522 logged disasters, 24 simulated ones 60 in
+2,250.
+
+**Volcanoes** all start asleep. A roll of 0 in `turns / 2 / volcanoes` wakes one
+that a civilization has seen, or puts one to sleep when more than
+`PercentVolcanoesActive` of them are awake. The game sometimes halves that
+range, for a reason these logs do not show; CIVVIS never does. The three
+volcanic Natural Wonders have rows of their own and are always awake.
+
+**Storms** last three turns. On the second and third each spends its `Movement`
+of 8, one at sea and two on land, with its `Hexes` of ground under it at each
+step. It strikes a tile once, however often it passes, over the two turns it
+moves; the ground it formed on it can strike again. The game rolls every damage
+row of the event once a tile struck, and in 102 of the 104 logged turns whose
+only disaster was one storm the rolls come to exactly that. Of 74 hurricane turns
+41 covered eight tiles; a storm on land mostly covers four. The way is
+the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
+between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
+pole (to the equator past the sixtieth), and the third. All 930 logged steps away
+from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
+turn on a heading drawn at random.
+
+A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
+Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
+1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. (A
+Category 5 has 129 and 145 plots fewer there, for a reason not found.) A
+drought's rows are Grassland and Plains; ours could start on any open land.
+
+**A flood covers its river's whole floodplain**, so the map now keeps which
+floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
+rivers made eight patches of touching floodplain.
+
+Not modelled: `Spacing` 15, which open Grassland and Plains a drought may start on
+(1 to 18 plots on a whole map, so half of the droughts rolled never come), and meteors, which still have a
+roll of their own.
+
 ## Closed: one floodplain to a river
 
 `FeatureGenerator.lua:96` calls `TerrainBuilder.GenerateFloodplains` with a
@@ -4299,18 +4363,9 @@ droughts hold their tiles for a span set by severity and game speed.
 
 Two honest boundaries around it:
 
-- **The rates are calibrated, not shipped — except the fertility table,
-  which is now read.** Occurrences per game, severity weights and
-  per-severity damage are not published outside an installation, and the
-  only figures that are public are the band a volcano's activity sits in
-  (45%–95% across the five intensities) and the fact that intensities 3
-  and 4 widen an eruption to two rings. Both of those are exact here. The
-  rest lives in `data/disasters.json` precisely so it is visible, tunable
-  and moddable rather than buried in Rust: the per-class `per_game`
-  budgets, the intensity ladder, and the climate scaling are CIVVIS
-  numbers chosen to land in the documented range, and a pinned tournament
-  ruleset can replace the file wholesale. `validate` checks the file's
-  shape, and a test asserts a full game lands near the rates it asks for.
+- **The rates are the shipped ones since 2026-12-24.** See "Closed: one
+  disaster roll a turn". `per_game` and the intensity ladder remain for a
+  ruleset without the shipped rows.
 - **Fertilisation is the shipped `RandomEvent_Yields` table.** This bullet
   used to read "flood fertilisation stays off … until the shipped table
   can be read", and the table was on disk the whole time
@@ -7278,6 +7333,9 @@ whose Science the tenth is taken from is read off the modifier's name
 The controllers do not yet count the allies who would answer when they choose a war.
 
 
+
+
+
 ## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7318,6 +7376,8 @@ own now (`mission_gold`).
 
 
 
+
+
 ## Giving a captured city back (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7348,6 +7408,26 @@ Great Works still count.
 The AI does not use the second choice. The control mod can order it
 (`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
 log does not say who held a city before.
+
+
+
+## Joining a war that is already running (2026-12-24)
+
+`DiplomaticActions` has two agreements to fight a third civilization together:
+`DIPLOACTION_JOINT_WAR` and `DIPLOACTION_THIRD_PARTY_WAR`, "Join another player's war
+against a target civilization". Both have Foreign Trade, 30 turns and the same
+Grievances (100, 100 and 300 percent). CIVVIS had the first only, so whoever was
+attacked could not ask for help and nobody could offer it.
+
+`DiplomaticStateActions` lists both for every state but Denounced and War. A
+civilization could propose a Joint War to one it had denounced. The coalition
+planner leaves such partners out too, so it is not refused.
+
+The one already fighting declares nothing new and owes no more Grievances. It
+signs for the same 30 turns, so it cannot make peace before they are up either;
+that follows from the row's `Duration` and no log shows it. The scripted
+controllers answer such an offer as they answer any Joint War, and do not make
+one.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -8288,3 +8368,12 @@ in the Free Cities' hands, 23 unknown. `IDENTITY_PER_TURN_FROM_CITY_STATES` 20
 cancels the most the neighbours can press (-20), but not hunger or unrest on top
 of it, and the rows do not say what does. So its Loyalty is held at 100
 (`Game::loyalty_change_for_city_with_ctx`).
+
+## One alliance of each kind (2026-12-24)
+
+A player has one Alliance of a kind at a time, whoever it is with: the game
+refuses a second with "You already have an Alliance of this type with another
+civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
+engine asked that when an alliance was offered and not when it was signed, so two
+offers of one kind that crossed were both signed. It asks both times now
+(`Game::alliance_still_open`).

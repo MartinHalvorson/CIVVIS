@@ -29,6 +29,14 @@ const ROLLED_TYPES: [MapScript; 12] = [
 
 const FIXED_GEOGRAPHY_TYPES: [MapScript; 2] = [MapScript::Earth, MapScript::TrueStartEarth];
 
+/// FNV-1a over anything's save serialization.
+fn digest_of(value: &impl serde::Serialize) -> u64 {
+    let text = serde_json::to_string(value).unwrap();
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
 /// Eight bytes that stand for everything a seed generated, so two builds
 /// — or two platforms — can be compared without shipping worlds around.
 /// FNV-1a over the world's save serialization and the spawn list.
@@ -181,13 +189,18 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     // native build and the wasm bundle were generating different worlds
     // from the same seed, on the default script.
     let cases = PLATFORM_WORLD_CASES;
+    // Which floodplain is which river's has a digest of its own, so the ground
+    // keeps the ones it had before a map remembered that.
+    let mut floodplains: Vec<Vec<Vec<Pos>>> = Vec::new();
     let actual: Vec<String> = cases
         .iter()
         .map(|(seed, topology, script, _)| {
             let mut rng = Rng::new(*seed);
-            let (world, spawns) = generate_with_script(
+            let (mut world, spawns) = generate_with_script(
                 &rules, 74, 46, 6, 9, 4, 3, *script, *topology, POLED, &mut rng,
             );
+            floodplains.push(world.floodplains().into_owned());
+            world.set_floodplains(Vec::new());
             format!("{:016x}", world_digest(&world, &spawns))
         })
         .collect();
@@ -202,6 +215,12 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
              (seeds {:?}); if mapgen changed deliberately, pin the left column \
              — computed on one platform, verified by the rest",
         cases.map(|(seed, _, script, _)| (seed, script))
+    );
+    assert!(floodplains.iter().flatten().count() > 100);
+    assert_eq!(
+        format!("{:016x}", digest_of(&floodplains)),
+        "2e965e108ef9cb8c",
+        "a river floods other ground than every platform agreed on"
     );
 }
 
