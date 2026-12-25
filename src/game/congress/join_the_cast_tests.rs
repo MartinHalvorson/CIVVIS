@@ -282,3 +282,153 @@ fn a_seat_outbid_by_a_later_claim_joins_it_with_its_favor_back() {
     );
     assert!((g.players[loser].diplomatic_favor - 500.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_vote_the_result_does_not_need_comes_back() {
+    // Player 1 and player 2 carry the ban already; four of ours sit with them.
+    let (mut g, mut session) = hand_session(
+        "luxury_policy",
+        &["citrus", "amber"],
+        &[(1, "B:amber", 1), (2, "B:amber", 1), (0, "B:amber", 4)],
+    );
+    g.join_the_cast(&mut session);
+    assert_eq!(ballot(&session, 0), ("B:amber".to_string(), 1));
+    assert!((g.players[0].diplomatic_favor - 500.0).abs() < 1e-9);
+    assert_eq!(g.players[0].counters.get("congress:host_trimmed"), Some(&1));
+
+    // Three of them are what carries it here, so three stay.
+    let (mut g, mut session) = hand_session(
+        "luxury_policy",
+        &["citrus", "amber"],
+        &[(1, "A:citrus", 1), (2, "A:citrus", 1), (0, "B:amber", 5)],
+    );
+    g.join_the_cast(&mut session);
+    assert_eq!(ballot(&session, 0), ("B:amber".to_string(), 3));
+}
+
+#[test]
+fn the_claim_comes_before_the_other_resolutions_are_paid() {
+    // 60 Favor buys the claim's six votes only while the luxury vote's 24
+    // are back in the bank.
+    let (mut g, mut session) = hand_session(
+        "world_leader",
+        &["0", "1", "2"],
+        &[(1, "A:1", 3), (2, "A:1", 2), (0, "B:1", 1)],
+    );
+    let mut luxury = Game::congress_resolution(
+        "luxury_policy",
+        "luxury_policy",
+        ["citrus", "amber"].iter().map(|t| t.to_string()),
+    )
+    .unwrap();
+    for (pid, choice, votes) in [(1, "A:citrus", 1), (2, "A:citrus", 1), (0, "B:amber", 4)] {
+        luxury.ballots.insert(pid, (choice.to_string(), votes));
+    }
+    session.resolutions.insert(0, luxury);
+    g.players[0].diplomatic_favor = 60.0 - g.congress_vote_cost(4);
+    g.join_the_cast(&mut session);
+    assert_eq!(
+        session.resolutions[1].ballots[&0],
+        ("A:0".to_string(), 6),
+        "the claim has the whole bank"
+    );
+    assert_eq!(
+        session.resolutions[0].ballots[&0],
+        ("A:citrus".to_string(), 1),
+        "with nothing left the other vote joins what carries"
+    );
+    assert!(g.players[0].diplomatic_favor.abs() < 1e-9);
+}
+
+#[test]
+fn votes_the_claim_leaves_the_bank_for_are_bought_again() {
+    let (mut g, mut session) = hand_session(
+        "world_leader",
+        &["0", "1", "2"],
+        &[(1, "A:1", 1), (2, "A:1", 1), (0, "A:0", 1)],
+    );
+    let mut luxury = Game::congress_resolution(
+        "luxury_policy",
+        "luxury_policy",
+        ["citrus", "amber"].iter().map(|t| t.to_string()),
+    )
+    .unwrap();
+    for (pid, choice, votes) in [(1, "A:citrus", 1), (2, "A:citrus", 1), (0, "B:amber", 3)] {
+        luxury.ballots.insert(pid, (choice.to_string(), votes));
+    }
+    session.resolutions.insert(0, luxury);
+    g.players[0].diplomatic_favor = 500.0 - g.congress_vote_cost(3);
+    g.join_the_cast(&mut session);
+    assert_eq!(session.resolutions[1].ballots[&0], ("A:0".to_string(), 3));
+    assert_eq!(
+        session.resolutions[0].ballots[&0],
+        ("B:amber".to_string(), 3)
+    );
+    let paid = 2.0 * g.congress_vote_cost(3);
+    assert!((g.players[0].diplomatic_favor - (500.0 - paid)).abs() < 1e-9);
+}
+
+/// Live `civvis-t12-20261222T105623Z`, t152: a rival on 15 points, A 14
+/// against B 11, 172 Favor in the bank. Four votes on B deny it.
+#[test]
+fn a_claim_out_of_reach_becomes_a_denial_of_the_rival_it_would_feed() {
+    for (points, favor, expected) in [
+        (15, 172.0, ("B:1", 4)),
+        // Below eight points the seat joins for its own point.
+        (7, 172.0, ("A:1", 1)),
+        // From eight to eleven it pays no more than 40 Favor.
+        (8, 172.0, ("B:1", 4)),
+        // Not enough in the bank for four votes.
+        (15, 20.0, ("A:1", 1)),
+    ] {
+        let (mut g, mut session) = hand_session(
+            "world_leader",
+            &["0", "1", "2"],
+            &[(1, "A:1", 14), (2, "B:1", 11), (0, "A:0", 1)],
+        );
+        g.players[1].dvp = points;
+        g.players[0].diplomatic_favor = favor;
+        g.join_the_cast(&mut session);
+        let (choice, votes) = ballot(&session, 0);
+        assert_eq!(
+            (choice.as_str(), votes),
+            expected,
+            "{points} points, {favor} Favor"
+        );
+    }
+}
+
+#[test]
+fn a_tie_between_the_options_is_bought_with_the_fewest_votes() {
+    // One vote each way and ours on a third target: A and B tie at two.
+    let ballots = [(1, "A:citrus", 2), (2, "B:amber", 1), (0, "B:citrus", 1)];
+    let targets = ["citrus", "amber"];
+    let (mut g, mut session) = hand_session("luxury_policy", &targets, &ballots);
+    g.join_the_cast(&mut session);
+    assert_eq!(
+        ballot(&session, 0),
+        ("A:citrus".to_string(), 1),
+        "the free vote carries the side with more"
+    );
+    assert_eq!(g.players[0].counters.get("congress:host_offered"), Some(&1));
+
+    // A rival of eighteen points voted for it: its point is not bought. Two
+    // votes carry either ban, and citrus is first on the ballot.
+    let (mut g, mut session) = hand_session("luxury_policy", &targets, &ballots);
+    g.players[1].dvp = 18;
+    g.join_the_cast(&mut session);
+    assert_eq!(ballot(&session, 0), ("B:citrus".to_string(), 2));
+}
+
+#[test]
+fn without_a_diplomatic_victory_the_vote_stays_and_its_spare_favor_returns() {
+    let (mut g, mut session) = hand_session(
+        "luxury_policy",
+        &["citrus", "amber"],
+        &[(1, "A:citrus", 6), (2, "A:citrus", 1), (0, "B:amber", 3)],
+    );
+    g.victory_conditions.diplomatic = false;
+    g.join_the_cast(&mut session);
+    assert_eq!(ballot(&session, 0), ("B:amber".to_string(), 1));
+    assert!((g.players[0].diplomatic_favor - 500.0).abs() < 1e-9);
+}
