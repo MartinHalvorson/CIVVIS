@@ -571,6 +571,8 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE RequirementSetRequirements(RequirementSetId, RequirementId, PRIMARY KEY(RequirementSetId, RequirementId));
         CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, SubjectRequirementSetId);
         CREATE TABLE ModifierArguments(ModifierId, Name, Value, PRIMARY KEY(ModifierId, Name));
+        CREATE TABLE BehaviorTreeNodes(TreeName, NodeId, NodeType);
+        CREATE TABLE TreeData(DefnId, NodeId, TreeName, DefaultData);
         INSERT INTO Leaders VALUES ('LEADER_DEFAULT',NULL,NULL), ('LEADER_GANDHI',NULL,'LEADER_DEFAULT'),
             ('LEADER_PETER_GREAT',NULL,'LEADER_DEFAULT'), ('LEADER_MINOR_CIV_KABUL',NULL,'LEADER_MINOR_CIV_MILITARISTIC');
         INSERT INTO TriggeredBehaviorTrees VALUES ('TRIGGER_RELIGION_FOUNDED');
@@ -598,6 +600,22 @@ class NativeLists(unittest.TestCase):
                     SELECT LeaderType, System, Item, Favored FROM AiLists JOIN AiListTypes USING(ListType)
                     JOIN AiFavoredItems USING(ListType) WHERE ListType = ? ORDER BY Item""", (name + "_LEADER_VOTES",)).fetchall(),
                     [("TRAIT_LEADER_MAJOR_CIV", "Resolutions", "WC_RES_" + item, 0) for item in ("DIPLOVICTORY", "WORLD_RELIGION")])
+
+    def test_a_settling_party_goes_on_as_boldly_as_it_left(self):
+        """The rows of Civ VI's own tree: node 4 chooses the site at home, node 22 asks again on the road."""
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            for tree in ("Settle City Op", "City Attack Op"):
+                db.executemany("INSERT INTO BehaviorTreeNodes VALUES (?, ?, ?)",
+                               [(tree, node, "Operation Change Target") for node in (4, 22)] + [(tree, 23, "Recruit Units")])
+                db.executemany("INSERT INTO TreeData VALUES (?, ?, ?, ?)", [
+                    (0, 4, tree, "-1.5"), (1, 4, tree, "-3"), (0, 22, tree, "0.5"), (1, 22, tree, "-2"),
+                    (2, 22, tree, "False"), (3, 22, tree, "UNITAI_SETTLE"), (0, 23, tree, "7")])
+            before = db.execute("SELECT rowid, * FROM TreeData").fetchall()
+            db.executescript(rivals.files()["CivvisVotes.sql"])
+            after = db.execute("SELECT rowid, * FROM TreeData").fetchall()
+            self.assertEqual([row[1:] for old, row in zip(before, after) if old != row],
+                             [(0, 22, "Settle City Op", "-1.5"), (1, 22, "Settle City Op", "-3")])
 
     def test_a_ruleset_gets_no_list_without_an_item(self):
         with closing(sqlite3.connect(":memory:")) as db:
@@ -658,7 +676,7 @@ class NativeLists(unittest.TestCase):
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)
             self.assertIn("CITY_ASSAULT", items)
-            self.assertEqual((items["OP_SETTLE"], items["SETTLEMENT_MIN_VALUE_NEEDED"]), (1, -20))
+            self.assertEqual((items["OP_SETTLE"], items["SETTLEMENT_MIN_VALUE_NEEDED"]), (2, -20))
             self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
             against = db.execute("SELECT Item, Value FROM AiFavoredItems WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'").fetchall()
             self.assertEqual(len(against), 8, "what a rival does not offer a leader about to win")
