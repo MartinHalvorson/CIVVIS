@@ -9692,6 +9692,20 @@ The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.r
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
 
+## What Secret access shows (2026-12-25)
+
+`Visibilities_XP2` gives Secret access `EspionageViewCapital` and Top Secret
+`EspionageViewAll`. The city banner (`HasEspionageView` in
+`CityBannerManager.lua`) then shows what the rival city is making, and a click opens
+its panel, in sight or not. Below that level the banner says "Increase Access Level
+to view this city's details". Here a rival's city showed nothing at any level.
+
+The observation now carries such a city's yields, buildings, districts, Housing,
+Amenities, Loyalty, Power and current order (`Game::sees_inside_city`), and the page
+opens the same panel without its buttons. Which tiles the owner has told Citizens to
+work stays private. City-states and Free Cities are left out: only a civilization's
+banner has the line. The AIs read the game itself, so nothing changes for them.
+
 ## A wonder takes its tile the day it is begun (2026-12-25)
 
 A wonder of ours was under way on 13,771 turns of 330 logged games, 3,674 of them with
