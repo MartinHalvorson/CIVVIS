@@ -33,6 +33,9 @@
 //!   [`CORPS_WITH_SPARE_CHARGES`] spreaders or more;
 //! - an Apostle that may still evangelize a missing belief does that first.
 //!
+//! Under `spare-charges-hold-the-majority` a corps with charges to spare spends
+//! one at the city of a rival already won as well, at peace.
+//!
 //! What still comes first: leaving a raider's reach, an Apostle's winning
 //! fight, and the retreat of a wounded unit a rival Apostle reaches.
 //!
@@ -77,7 +80,8 @@ impl AdvancedAi {
             || !owner.is_major()
             || g.same_team(pid, city.owner)
             || g.city_religion(city) == Some(faith)
-            || self.religion_campaign_releases_civ(g, city.owner, faith)
+            || (self.religion_campaign_releases_civ(g, city.owner, faith)
+                && (g.is_at_war(pid, city.owner) || !self.corps_has_spare_charges(g, pid, faith)))
         {
             return None;
         }
