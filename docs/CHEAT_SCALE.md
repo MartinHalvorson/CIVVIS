@@ -151,13 +151,19 @@ versions. The rule for how many stars they add:
 
 | Rivals, turns 75 to 150 | Army | Upkeep saved, Gold a turn | Steps, low to high | Middle |
 | --- | ---: | ---: | ---: | ---: |
-| RHAI v3.2.8, Prince | 9–12 | 8–23 | 0.2–0.8 | 0.4–0.5 |
-| RHAI v3.2.8, Deity | 24–26 | 32–90 | 0.3–1.4 | 0.7–1.0 |
-| RHAI v5.222, Prince | 16–18 | 14–37 | 0.3–1.1 | 0.6–0.7 |
-| RHAI v5.222, Deity | 26–28 | 34–86 | 0.3–2.0 | 0.8–1.3 |
+| RHAI v3.2.8, Prince | 9–12 | 8–23 | 0.2–0.9 | 0.5–0.6 |
+| RHAI v3.2.8, Deity | 24–26 | 32–90 | 0.3–1.6 | 0.7–1.1 |
+| RHAI v5.222, Prince | 16–18 | 14–37 | 0.3–1.2 | 0.7–0.8 |
+| RHAI v5.222, Deity | 26–28 | 34–86 | 0.4–2.2 | 0.9–1.4 |
 
 So both are one step. v5 stood at two until this count; two is only the high end
 of its last row, at turn 150.
+
+A step's worth is taken off the rivals' yields before their difficulty bonus, so
+these figures rest on that bonus. They were first worked out with none at Prince
+and +80% Gold at Deity, and are redone here with the +20% and +100% real games
+pay (see the level table). Each rose by 9% to 17%, and both versions
+stay at one step.
 
 This is an estimate, from real games of 2026-12, up to 22 a version at Prince and
 12 at Deity. Our logs show only the rival units our seat could see (a twentieth
