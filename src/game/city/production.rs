@@ -334,6 +334,7 @@ struct ProducibleFastKey {
     enemy_district_mask: u64,
     spy_existing: usize,
     trader_slot: bool,
+    museum_is_ready: bool,
     unavailable_wonders_sig: u64,
     worship_houses_sig: u64,
 }
@@ -2068,7 +2069,7 @@ impl Game {
         self.housed_great_works(pid).get(&cid).map_or(0, held) < slots
             && self.player_unit_ids(pid).into_iter().all(|unit| {
                 let unit = &self.units[&unit];
-                unit.kind != names.archaeologist || unit.museum != Some(cid)
+                unit.kind != names.archaeologist || unit.home_museum != Some(cid)
             })
     }
 
@@ -3216,6 +3217,7 @@ impl Game {
             enemy_district_mask,
             spy_existing,
             trader_slot: self.kept_trader_slot(pid, cid),
+            museum_is_ready: self.museum_wants_an_archaeologist(pid, cid),
             unavailable_wonders_sig,
             worship_houses_sig: self.worship_houses_sig(city),
         };

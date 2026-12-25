@@ -116,7 +116,7 @@ impl Game {
         }
         let unit = self.start_near(kind, owner, &places)?;
         if kind == crate::name!("archaeologist") {
-            self.units.get_mut(&unit)?.museum = Some(cid);
+            self.units.get_mut(&unit)?.home_museum = Some(cid);
         }
         Some(unit)
     }

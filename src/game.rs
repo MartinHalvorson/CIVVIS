@@ -5573,7 +5573,7 @@ pub struct Unit {
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
     /// no second one while this one lives (`Game::museum_wants_an_archaeologist`).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
-    pub museum: Option<u32>,
+    pub home_museum: Option<u32>,
     /// Permanent combat-experience modifier inherited from the training
     /// city's military infrastructure.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]

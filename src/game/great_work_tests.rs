@@ -155,13 +155,13 @@ fn a_museum_supports_one_archaeologist_while_it_has_room() {
     assert!(offered(&game));
 
     let digger = game.place_city_unit(city, archaeologist).unwrap();
-    assert_eq!(game.units[&digger].museum, Some(city));
+    assert_eq!(game.units[&digger].home_museum, Some(city));
     assert!(!offered(&game), "its Archaeologist lives");
     let saved: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert!(!offered(&saved));
-    game.units.get_mut(&digger).unwrap().museum = Some(city + 1);
+    game.units.get_mut(&digger).unwrap().home_museum = Some(city + 1);
     assert!(offered(&game), "another city's Archaeologist");
-    game.units.get_mut(&digger).unwrap().museum = Some(city);
+    game.units.get_mut(&digger).unwrap().home_museum = Some(city);
     game.remove_unit(digger);
     assert!(offered(&game));
 
