@@ -61,8 +61,7 @@ const FAST_TILE: u32 = 2;
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_PORTAL_USE`, for those two and
 /// for each trip through a mountain range.
 const PORTAL_USE: u32 = 15;
-/// The bonus is kept in 256ths, as the host cuts it, and
-/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO` 1 is the most it can be.
+/// The bonus is kept in 256ths, as the host cuts it.
 const WHOLE: u32 = 256;
 
 /// The way of a route on the road, fixed when its Trader leaves.
@@ -111,6 +110,16 @@ pub(in crate::game) struct TradeReaches {
 }
 
 impl Game {
+    /// The most a way can add to a route's Gold, in 256ths
+    /// (`TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO`).
+    fn most_of_a_way(&self) -> u32 {
+        let ratio = self
+            .rules
+            .parameters
+            .trade_route_transportation_efficiency_max_ratio;
+        (ratio * f64::from(WHOLE)) as u32
+    }
+
     /// Whether a Trade Route of `pid`'s from `origin` gets as far as `dest`.
     pub(super) fn trade_route_reaches(&self, pid: usize, origin: Pos, dest: Pos) -> bool {
         self.trade_route_way(pid, origin, dest).is_some()
@@ -260,6 +269,7 @@ impl Game {
                 .index_of(pos)
                 .map_or(0, |index| tile_score(reaches.ground[index]))
         };
+        let most = self.most_of_a_way();
         let shares: Vec<(usize, u16)> = self
             .route_ways
             .iter()
@@ -276,7 +286,7 @@ impl Game {
                     score += worth(pos);
                     stood = pos;
                 }
-                (index, share_of(score, way.tiles.len() as u32))
+                (index, share_of(score, way.tiles.len() as u32, most))
             })
             .collect();
         drop(reaches);
@@ -477,6 +487,7 @@ impl Game {
             spots[origin].most[by] = left + 1;
             piles[0].push(Trader::sets_out(origin, ground[origin], by, left));
         }
+        let most = self.most_of_a_way();
         let mut here = Vec::new();
         let mut spent = 0;
         while piles.iter().any(|pile| !pile.is_empty()) {
@@ -494,7 +505,7 @@ impl Game {
                             let steps = way_back(&trail, stood);
                             let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
                             Way {
-                                share: share_of(trader.score, trader.steps.into()),
+                                share: share_of(trader.score, trader.steps.into(), most),
                                 tiles: steps.iter().rev().map(pos).collect(),
                             }
                         });
@@ -604,9 +615,9 @@ fn tile_score(ground: u8) -> u32 {
 }
 
 /// The part that `score` is of a way `steps` tiles long, the city it leaves
-/// from counted as well.
-fn share_of(score: u32, steps: u32) -> u16 {
-    (score * WHOLE / (steps + 1)).min(WHOLE) as u16
+/// from counted as well, and `most` at the most.
+fn share_of(score: u32, steps: u32, most: u32) -> u16 {
+    (score * WHOLE / (steps + 1)).min(most) as u16
 }
 
 /// The tiles from `stood` back to the first step, the last one first.

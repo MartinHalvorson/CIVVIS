@@ -8,7 +8,9 @@ fn a_decision_view_lands_every_blow_at_its_mean_and_the_world_still_rolls() {
     let mut game = Game::new_full(2, 20, 14, 5, 250, 0, false);
     let blows = |rng: &mut Rng| -> BTreeSet<i32> {
         (0..200)
-            .map(|_| crate::game::damage(40.0, 40.0, rng))
+            .map(|_| {
+                crate::game::damage(40.0, 40.0, &crate::rules::Rules::shared().parameters, rng)
+            })
             .collect()
     };
     for turn in [1, 30] {

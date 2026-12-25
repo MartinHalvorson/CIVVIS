@@ -145,7 +145,7 @@ impl Game {
     /// stutter of one-turn wars nobody fought.
     pub fn peace_available_at(&self, a: usize, b: usize) -> Option<u32> {
         // Nothing settles the war a world plays out to its last civilization.
-        if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+        if self.fight_to_the_last(a, b) {
             return Some(u32::MAX);
         }
         let (first, second) = self.war_sides(a, b)?;
@@ -1282,7 +1282,8 @@ impl Game {
             .filter(|observer| observer.id != pid)
             .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
             .sum::<f64>();
-        ((held - 200.0) / 50.0).floor().clamp(0.0, 10.0)
+        let most = -self.rules.parameters.favor_grievances_minimum;
+        ((held - 200.0) / 50.0).floor().clamp(0.0, most.max(0.0))
     }
 
     /// Favor a turn `pid`'s Diplomatic Quarter earns: 1 for each foreign
@@ -1514,7 +1515,7 @@ impl Game {
             .filter(|city| !self.players[city.original_owner].is_minor)
             .count() as f64;
         let diplomatic_penalty = self.grievance_favor_penalty(pid)
-            + 5.0 * occupied_original_capitals
+            - self.rules.parameters.favor_per_owned_original_capital * occupied_original_capitals
             + self.carbon_favor_penalty(pid);
         // MONARCHY_STARFORT_FAVOR is a PLAYER_CITIES modifier gated on
         // REQUIREMENT_CITY_HAS_BUILDING BUILDING_STAR_FORT, so it pays per
@@ -1624,7 +1625,8 @@ impl Game {
         // pair the treaty covers. Without it the two sides can re-declare the
         // turn after signing, which is not a war — it is the same war, and it
         // reads in the log as a dozen of them.
-        let holds_until = self.turn + self.standard_duration(PEACE_TREATY_TURNS);
+        let holds_until =
+            self.turn + self.standard_duration(self.rules.parameters.diplomacy_peace_min_turns);
         // WAR_WEARINESS_DECAY_PEACE_DECLARED: signing forgives a large block
         // of weariness outright, for both sides of the treaty.
         for &one in &first_side {

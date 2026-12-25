@@ -34,7 +34,7 @@ def between(file, start, end):
     return source[begin:source.index(end, begin)]
 
 
-SOFT = between("app_setup.js", "const PLANET_SOFT_TILES =", "// ---- Zoomed in, only the squares on the stage are kept")
+SOFT = between("app_setup.js", "const PLANET_SOFT_FACE_MAX =", "// ---- Zoomed in, only the squares on the stage are kept")
 
 SOURCE = "\n".join([
     "const assert = require('node:assert/strict'); const key = pos => pos.join(',');",
@@ -345,14 +345,21 @@ for (const chart of [false, true]) for (const radius of [61, 83, 200]) {
 assert.ok(checked > 600);
 """)
 
-    def test_a_view_of_few_tiles_is_the_canvass(self):
+    def test_the_first_pictures_are_the_canvass(self):
         self.check_js(r"""
-const {map} = world(256, () => 0), out = [0, 0, 1], frame = {basis:{out}, sheet:null};
-map.cells = Array.from({length:4 * 864}, (_, index) => map.cells[index % 864]); map.cellKeys = map.cells.map((_, index) => `${index}`);
-const facing = map.cells.map((_, index) => index).filter(index => map.cells[index].center[2] > -.03), know = count => { TMAP.clear(); map.cells.forEach((_, index) => { if (map.cells[index].center[2] <= -.03) TMAP.set(`${index}`, {}); }); facing.slice(0, count).forEach(index => TMAP.set(`${index}`, {})); };
-assert.ok(facing.length > PLANET_SOFT_TILES * 1.1);
-const few = count => { know(count); return planetSoftFewTiles(map, frame); };
-assert.deepEqual([900, 1050, 1099, 1100, 1050, 1000, 999, 1050].map(few), [true, true, true, false, false, false, true, true]);
+const classes = new Set(['exhibition-boot']), frames = [], later = []; let drawn = 0;
+document.documentElement = {classList:{contains:name => classes.has(name)}};
+const requestAnimationFrame = todo => frames.push(todo), setTimeout = todo => later.push(todo), draw = () => { drawn++; };
+const frame = () => { for (const todo of frames.splice(0)) todo(); for (const todo of later.splice(0)) todo(); };
+let loading = true; const engineLoading = () => loading;
+const gpu = {soft:true}; assert.equal(planetSoftWaits(gpu), true);
+for (let i = 0; i < 5; i++) { frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(frames.length, 1); }  // for as long as the stage is unseen
+classes.add('stage-settled'); for (let i = 0; i < 5; i++) { frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(frames.length, 1); }  // and the engine on its way
+loading = false; frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(drawn, 0);  // and one frame more
+frame(); assert.equal(planetSoftWaits(gpu), false); assert.equal(drawn, 1); assert.equal(frames.length, 0);
+// A page that holds no stage; and one that knows many tiles, which the canvas would be slow with.
+classes.clear(); const other = {soft:true}; assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), false);
+state = {map:{tiles:Array(PLANET_SOFT_FEW)}}; assert.equal(planetSoftWaits({soft:true}), false); assert.equal(frames.length, 0);
 """)
 
     def test_a_turning_globe_leaves_nothing_behind(self):
@@ -395,7 +402,8 @@ for (let radius = 60; radius < 1400; radius += 7) {
 
     def test_the_page_draws_it_and_stands_aside_for_what_it_cannot(self):
         drawn = function("app.js", "drawPlanetGpuMap")
-        self.assertLess(drawn.index("planetSoftFewTiles(map, frame)"), drawn.index("planetGpuMapBakeLines("))
+        self.assertNotIn("few tiles", drawn)  # however little of the globe is known
+        self.assertLess(drawn.index("if (gpu.soft && planetSoftWaits(gpu))"), drawn.index("planetGpuMapResources(gpu)"))
         self.assertLess(drawn.index("if (near && gpu.soft)"), drawn.index("planetSoftDraw(gpu, frame)"))
         self.assertLess(drawn.index("planetSoftDraw(gpu, frame)"), drawn.index("gl.viewport("))
         self.assertIn("if (gpuMap && PLANET_GPU.soft) cx.putImageData(PLANET_GPU.map.soft.image, 0, 0);", function("app.js", "drawPlanetMap"))

@@ -3344,7 +3344,10 @@ impl Game {
             for &refuser in &city.refused_by {
                 ch.u64(refuser as u64);
             }
-            ch.u64(Self::happiness_loyalty_delta(self.city_amenity_surplus(city)).to_bits());
+            ch.u64(
+                self.happiness_loyalty_delta(self.city_amenity_surplus(city))
+                    .to_bits(),
+            );
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);

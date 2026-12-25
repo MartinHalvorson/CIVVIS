@@ -648,7 +648,13 @@ impl Game {
         } else {
             None
         };
-        let cost = quoted.unwrap_or_else(|| self.tree_cost(spec.cost, spec.era));
+        let cost = quoted.unwrap_or_else(|| {
+            if techs {
+                self.tech_cost(&node)
+            } else {
+                self.civic_cost(&node)
+            }
+        });
         if cost <= 0.0 {
             return 0.0;
         }

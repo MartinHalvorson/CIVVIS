@@ -6199,7 +6199,7 @@ fn host_envoy_report(state: &StateSnapshot) -> String {
 /// ★★★★★ This line has compared science, culture and production for the whole
 /// project and never once carried the term that multiplies all three. CIVVIS bands
 /// its own derived amenity surplus into a factor on every non-food yield
-/// ([`Game::amenity_yield_mult_for`]: `-4` → 0.80, `-6` → 0.70) and its model puts
+/// (`Parameters::happiness_at`: `-4` → 0.80, `-6` → 0.70) and its model puts
 /// the live empires at `-4/-5`. If that is real it is the largest single multiplier
 /// on the board — a **25-30% standing tax on culture and science alike**. If it is
 /// not, CIVVIS has been planning against an invented penalty.
