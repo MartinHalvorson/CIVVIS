@@ -226,16 +226,20 @@ window.addEventListener("pagehide", () => {
 // nothing in the document; with two new digits in it the browser styles, lays
 // out and paints the page once more, 3.5 ms of its thread each time on a 4 GB
 // laptop. Every third frame of sixty reads as a running stopwatch, and so does
-// ten a second on a lean page. A new second is posted with its own frame.
-const LIVE_CLOCK_POST_MS = 45, LIVE_CLOCK_LEAN_POST_MS = 100;
-let liveClockFramePaintedAt = -Infinity, liveClockFrameSecond = -1;
+// ten a second on a lean page. A new second is posted with its own frame. And
+// every third where there are fewer: at twenty pictures a second every one of them
+// was 45 ms after the last, and paid for the page as well as for the map.
+const LIVE_CLOCK_POST_MS = 45, LIVE_CLOCK_LEAN_POST_MS = 100, LIVE_CLOCK_POST_FRAMES = 3;
+let liveClockFramePaintedAt = -Infinity, liveClockFrameSecond = -1, liveClockFramesSince = 0;
 function paintLiveClockWithFrame() {
   if (liveClock.runningSince === null) return;
+  liveClockFramesSince++;
   const ms = liveClockMs(), sec = Math.floor(ms / 1000);
   const apart = typeof leanEffects === "function" && leanEffects() ? LIVE_CLOCK_LEAN_POST_MS : LIVE_CLOCK_POST_MS;
-  // Either way round: a restarted world's clock has gone back.
-  if (liveClockValue?.isConnected && sec === liveClockFrameSecond &&
-      Math.abs(ms - liveClockFramePaintedAt) < apart) return;
-  liveClockFramePaintedAt = ms; liveClockFrameSecond = sec;
+  // A restarted world's clock has gone back, and says so at once.
+  const since = ms - liveClockFramePaintedAt;
+  if (liveClockValue?.isConnected && sec === liveClockFrameSecond && since >= 0 &&
+      (liveClockFramesSince < LIVE_CLOCK_POST_FRAMES || since < apart)) return;
+  liveClockFramePaintedAt = ms; liveClockFrameSecond = sec; liveClockFramesSince = 0;
   paintLiveClock();
 }
