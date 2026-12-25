@@ -13,7 +13,7 @@ const SCATTERED: MapPoles = MapPoles::Randomized;
 /// gives each type a world of its own, so a new type goes at the end. The
 /// Battlefield arena is deliberately absent: it is not a world, and its
 /// own tests below pin what it promises instead.
-const ROLLED_TYPES: [MapScript; 15] = [
+const ROLLED_TYPES: [MapScript; 16] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -29,6 +29,7 @@ const ROLLED_TYPES: [MapScript; 15] = [
     MapScript::SevenSeas,
     MapScript::ContinentsIslands,
     MapScript::Primordial,
+    MapScript::TiltedAxis,
 ];
 
 const FIXED_GEOGRAPHY_TYPES: [MapScript; 2] = [MapScript::Earth, MapScript::TrueStartEarth];
@@ -64,7 +65,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 51] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 52] = [
     (1013, GLOBE, MapScript::Continents, 0xeaa5_d44e_88ed_1859),
     (1037, GLOBE, MapScript::Continents, 0xf9fc_431c_5556_7fc7),
     (4242, GLOBE, MapScript::Continents, 0x019c_239e_82a7_e118),
@@ -123,6 +124,7 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 51] = [
     ),
     (1013, GLOBE, MapScript::Primordial, 0x1035_42fb_aa92_298b),
     (777, FLAT, MapScript::Primordial, 0xa711_9525_2022_6f99),
+    (777, FLAT, MapScript::TiltedAxis, 0x6acc_3868_c3be_c50e),
     (1013, GLOBE, MapScript::Fjords, 0x2ed1_faa8_a017_f0fc),
     (777, FLAT, MapScript::Fjords, 0x9f28_b2c8_3cdc_36d4),
     (1013, GLOBE, MapScript::Islands, 0x2920_57b0_4d64_6a67),
@@ -268,6 +270,7 @@ fn rolls_a_world(script: MapScript) -> bool {
         | MapScript::ContinentsIslands
         | MapScript::SmallContinents
         | MapScript::Primordial
+        | MapScript::TiltedAxis
         | MapScript::Fjords
         | MapScript::Islands
         | MapScript::WaterWorld
@@ -313,7 +316,7 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 50] = [
+const EVERY_MAP_SCRIPT: [MapScript; 51] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -328,6 +331,7 @@ const EVERY_MAP_SCRIPT: [MapScript; 50] = [
     MapScript::ContinentsIslands,
     MapScript::SmallContinents,
     MapScript::Primordial,
+    MapScript::TiltedAxis,
     MapScript::Fjords,
     MapScript::Islands,
     MapScript::WaterWorld,
@@ -1596,7 +1600,7 @@ fn every_world_type_lays_out_on_either_shape() {
             }
             assert_eq!(
                 world.sphere().is_some(),
-                topology.is_globe(),
+                script.shape_built(topology).is_globe(),
                 "{where_}: shape"
             );
             if topology.is_globe() {
@@ -1944,6 +1948,12 @@ fn stock_map_scripts_create_distinct_playable_topologies() {
                 MapScript::Primordial => assert!(
                     components.len() >= 12 && share(1) >= 25,
                     "Primordial needs broken land and many islands, got {:?}",
+                    components.iter().map(|c| c.len()).collect::<Vec<_>>()
+                ),
+                // Continents' field round a polar sea, with the same islands.
+                MapScript::TiltedAxis => assert!(
+                    components.len() >= 12 && share(1) <= 80,
+                    "Tilted Axis needs land on more than one side of its pole, got {:?}",
                     components.iter().map(|c| c.len()).collect::<Vec<_>>()
                 ),
                 MapScript::SmallContinents => assert!(
@@ -5576,6 +5586,7 @@ fn large_lake_budgets_follow_each_stock_script() {
         (MapScript::SevenSeas, 4, 5),
         (MapScript::ContinentsIslands, 4, 5),
         (MapScript::Primordial, 4, 5),
+        (MapScript::TiltedAxis, 4, 5),
         (MapScript::InlandSea, 2, 3),
         (MapScript::Islands, 2, 3),
     ] {
@@ -5599,6 +5610,7 @@ fn every_stamped_script_seats_every_player_at_every_stock_size() {
         MapScript::SevenSeas,
         MapScript::ContinentsIslands,
         MapScript::Primordial,
+        MapScript::TiltedAxis,
     ] {
         for size in CIV6_MAP_SIZES.iter().take(6) {
             for seed in 0..3 {

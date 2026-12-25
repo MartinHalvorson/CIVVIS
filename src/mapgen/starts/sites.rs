@@ -19,7 +19,8 @@ pub(super) const MAJOR_TESTS: u8 = 6;
 pub(super) const MINOR_TESTS: u8 = 4;
 
 /// `START_MIN_Y` and `START_MAX_Y`, the percent of the rows at each pole no
-/// major starts in. Every map script CIVVIS draws passes 15 for both.
+/// major starts in. Every map script CIVVIS draws passes 15 for both, but for
+/// Tilted Axis, whose poles are not at its edges and which passes neither.
 const POLAR_ROWS_PERCENT: i32 = 15;
 
 /// How often the game takes a site over a bare one, in tenths, for each thing
@@ -180,7 +181,11 @@ impl<'a> SiteTests<'a> {
     /// zero and refuses `y <= min` and `y > height - max`.
     pub(super) fn clear_of_the_poles(&self, pos: Pos) -> bool {
         let rows = self.rows.count(self.wm);
-        let polar = (rows * POLAR_ROWS_PERCENT + 99) / 100;
+        let polar = if self.rows.from_the_pole(pos).is_some() {
+            0
+        } else {
+            (rows * POLAR_ROWS_PERCENT + 99) / 100
+        };
         let row = self.rows.row(self.wm, pos);
         row > polar && row <= rows - polar
     }

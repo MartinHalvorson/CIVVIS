@@ -76,7 +76,10 @@ fn compact_land_percent(script: MapScript) -> u32 {
         MapScript::Lakes => 81,
         MapScript::InlandSea => 68,
         MapScript::SevenSeas => 56,
-        MapScript::Pangaea | MapScript::Continents | MapScript::ContinentsIslands => 42,
+        MapScript::Pangaea
+        | MapScript::Continents
+        | MapScript::ContinentsIslands
+        | MapScript::TiltedAxis => 42,
         MapScript::SmallContinents | MapScript::Primordial => 36,
         MapScript::Islands => 22,
         other => other.land_percent(),
@@ -542,7 +545,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::Continents | MapScript::ContinentsIslands => {
+        MapScript::Continents | MapScript::ContinentsIslands | MapScript::TiltedAxis => {
             let gap = (width / 18).max(2);
             let midpoint = width / 2;
             let regions = [
@@ -1193,7 +1196,7 @@ fn globe_land(
         _ => {
             let continents = match script {
                 MapScript::Pangaea | MapScript::TacticsPlanet => 1,
-                MapScript::Continents | MapScript::ContinentsIslands => 2,
+                MapScript::Continents | MapScript::ContinentsIslands | MapScript::TiltedAxis => 2,
                 _ => num_major_spawns.div_ceil(2).clamp(3, 7),
             };
             let mut land = scatter_bodies(wm, &mut field, continents, target, rng);
@@ -2179,7 +2182,10 @@ pub fn generate_with_script_and_leader_starts(
     }
     // The rows the passes below band the world by: a stock globe's are its
     // chart's. See `mapgen/rows.rs`.
-    let rows = Rows::of(stock_ground.as_ref().and_then(|ground| ground.chart));
+    let rows = match &stock_ground {
+        Some(_) if script == MapScript::TiltedAxis => Rows::round_a_pole(&wm),
+        ground => Rows::of(ground.as_ref().and_then(|ground| ground.chart)),
+    };
 
     let land_list: Vec<Pos> = land.iter().cloned().collect();
 
@@ -2404,7 +2410,11 @@ pub fn generate_with_script_and_leader_starts(
     // a poleless world are as open as its middle, which is most of what the
     // setting is for.
     if poles.has_poles() && !script.is_battlefield() {
-        ice::add_ice(&mut wm, rows, FeatureShares::of(script).ice, rng);
+        if rows.has_a_pole_inside() {
+            ice::add_ice_round_the_pole(&mut wm, rows, rng);
+        } else {
+            ice::add_ice(&mut wm, rows, FeatureShares::of(script).ice, rng);
+        }
     }
 
     // --- vegetative, wetland and river-basin features, and the reefs that
@@ -2436,7 +2446,7 @@ pub fn generate_with_script_and_leader_starts(
     // (`AddFeaturesFromContinents`): after the wonders, so a wonder never has
     // to give way to one, and an oasis is rolled only where nothing now
     // stands beside it.
-    if !script.is_battlefield() {
+    if !script.is_battlefield() && FeatureShares::of(script).springs {
         add_oases(&mut wm, rows, open_land, rng);
         let desired_fissures = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_FISSURE
@@ -3187,35 +3197,56 @@ fn assign_biomes(
     mountain_terrain
 }
 
-/// Feature shares from the Gathering Storm `FeatureGenerator.lua` at Normal
-/// rainfall: Rainforest fills 40% of the tropical band it is allowed in,
-/// Woods 18% of land, Marsh 3%, Oasis 1%, and Reef 9% of eligible water.
-const FOREST_PERCENT: usize = 18;
+/// `iOasisPercent`, of the open land.
 const OASIS_PERCENT: usize = 1;
-const REEF_PERCENT: usize = 9;
 
-/// The shares a map script may ask `FeatureGenerator.Create` to change.
+/// Feature shares from the Gathering Storm `FeatureGenerator.lua` at Normal
+/// rainfall: Rainforest fills 40% of the tropical band it is allowed in, Woods
+/// 18% of land, Marsh 3%, and Reef 9% of eligible water. A map script may ask
+/// `FeatureGenerator.Create` for others, or carry a copy of its own.
 struct FeatureShares {
     jungle: usize,
+    forest: usize,
     marsh: usize,
+    reef: usize,
     /// `iIcePercent`, in points added to the share of the map under ice.
     ice: f64,
+    /// Whether the world gets its Oases and Geothermal Fissures.
+    springs: bool,
 }
 
 impl FeatureShares {
     fn of(script: MapScript) -> FeatureShares {
+        let shared = FeatureShares {
+            jungle: 40,
+            forest: 18,
+            marsh: 3,
+            reef: 9,
+            ice: 0.0,
+            springs: true,
+        };
         match script {
             // `{iMarshPercent = 9, iJunglePercent = 60, iIcePercent = -5}`
             MapScript::Primordial => FeatureShares {
                 jungle: 60,
                 marsh: 9,
                 ice: -5.0,
+                ..shared
             },
-            _ => FeatureShares {
-                jungle: 40,
-                marsh: 3,
-                ice: 0.0,
+            // The script walks the map with functions of its own and takes the
+            // lobby's Rainfall for its number, 2 where Normal means no change:
+            // `40 + rainfall`, `18 + rainfall`, `1 + rainfall / 2` and 8. It
+            // counts the land in a variable of its own too, so the shared pass
+            // that lays Oases and Fissures by that count finds none.
+            MapScript::TiltedAxis => FeatureShares {
+                jungle: 42,
+                forest: 20,
+                marsh: 2,
+                reef: 8,
+                springs: false,
+                ..shared
             },
+            _ => shared,
         }
     }
 }
@@ -3322,17 +3353,28 @@ fn add_features(
         if terrain == "mountain" || has_feature {
             continue;
         }
-        let from_equator = (rows.row(wm, pos) - equator).abs();
+        // A world with its pole in the middle of the map has its equator on a
+        // ring round it.
+        let from_pole = rows.from_the_pole(pos);
+        let from_equator = (from_pole.unwrap_or_else(|| rows.row(wm, pos)) - equator).abs();
 
         if !land.contains(&pos) {
             // Reefs favour warm water and thin out where they are already
             // dense, so they form scattered banks rather than a border round
             // every continent.
-            if terrain != "coast" || rows.latitude(wm, pos) >= 0.78 * 0.9 {
+            // Round a pole in the middle of the map (`Tilted_Axis.lua`) every
+            // plot past a tenth of the map's height may hold one, and they
+            // thin out with the distance from there.
+            let pole_reach = (height + 9) / 10;
+            let (warm, spread) = match from_pole {
+                Some(plots) => (plots > pole_reach, (plots - pole_reach + 1) / 2),
+                None => (rows.latitude(wm, pos) < 0.78 * 0.9, from_equator),
+            };
+            if terrain != "coast" || !warm {
                 continue;
             }
             reefable += 1;
-            if !within_share(reefs, reefable, REEF_PERCENT) {
+            if !within_share(reefs, reefable, shares.reef) {
                 continue;
             }
             let crowding = match adjacent_feature_count(wm, pos, "reef") {
@@ -3342,7 +3384,7 @@ fn add_features(
                 3 | 4 => 175,
                 _ => 10_000,
             };
-            if (rng.below(200) as i32) >= 3 * from_equator + crowding {
+            if (rng.below(200) as i32) >= 3 * spread + crowding {
                 wm.tiles.get_mut(&pos).unwrap().feature = Some("reef".into());
                 reefs += 1;
             }
@@ -3378,7 +3420,7 @@ fn add_features(
         }
 
         if matches!(terrain.as_str(), "grassland" | "plains" | "tundra")
-            && within_share(forests, land_plots, FOREST_PERCENT)
+            && within_share(forests, land_plots, shares.forest)
             && (rng.below(450) as i32) <= cluster_score(adjacent_feature_count(wm, pos, "forest"))
         {
             wm.tiles.get_mut(&pos).unwrap().feature = Some("forest".into());
