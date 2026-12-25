@@ -148,3 +148,34 @@ fn portugal_trades_abroad_from_shore_to_shore() {
     assert!(!reaches(&game, home, inland));
     assert!(reaches(&game, home, ours), "at home it goes where it likes");
 }
+
+/// What is kept between two questions is what a board that kept nothing finds,
+/// through a game's cities, borders, Harbors and floods.
+#[test]
+fn a_kept_reach_is_the_one_a_fresh_board_finds() {
+    use crate::ai::Ai;
+    let mut game = Game::new_full(4, 44, 26, 95_565, 250, 3, false);
+    let mut ais: Vec<_> = (0..game.players.len())
+        .map(|_| crate::ai::BasicAi::new())
+        .collect();
+    let mut asked = 0;
+    while game.turn < 90 && !game.is_finished() {
+        let pid = game.current;
+        ais[pid].take_turn(&mut game, pid);
+        let _ = game.apply(pid, &Action::EndTurn);
+        let fresh = game.clone();
+        let cities: Vec<(usize, Pos)> = game.cities.values().map(|c| (c.owner, c.pos)).collect();
+        for &(owner, from) in cities.iter().filter(|city| city.0 == pid) {
+            for &(_, to) in &cities {
+                assert_eq!(
+                    game.trade_route_reaches(owner, from, to),
+                    fresh.trade_route_reaches(owner, from, to),
+                    "turn {}, {from:?} to {to:?}",
+                    game.turn
+                );
+                asked += 1;
+            }
+        }
+    }
+    assert!(asked > 1_000, "{asked}");
+}
