@@ -1503,6 +1503,7 @@ impl Game {
             next_regular_congress: self.next_regular_congress,
             active_congress_effects: self.active_congress_effects.clone(),
             competition: self.competition.clone(),
+            aid_requests: self.aid_requests.clone(),
             competition_lockout_until: self.competition_lockout_until.clone(),
             native_competitions: self.native_competitions,
             last_special_session: self.last_special_session,

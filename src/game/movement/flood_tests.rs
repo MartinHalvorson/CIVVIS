@@ -202,6 +202,8 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 1,
+        religion: None,
+        turns_held: 0,
     });
     check_allowances(&game, uid, &[outside, inside]);
     let ordinary = game.unit_max_moves_at(uid, outside);

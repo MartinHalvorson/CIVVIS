@@ -12,6 +12,7 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::game::EmergencyProposal;
 
 mod closing_ballot;
 mod home_front_truce;
@@ -693,6 +694,69 @@ impl AdvancedAi {
             .map(|(_, object)| object)
     }
 
+    /// How to vote on a request put to a Special Session.
+    fn request_choice(
+        &self,
+        g: &Game,
+        pid: usize,
+        proposal: &EmergencyProposal,
+        strategy: GrandStrategy,
+    ) -> Option<String> {
+        let is_aid = crate::game::emergency_is_aid(&proposal.kind);
+        if proposal.target == pid {
+            return Some(if is_aid { "A:support" } else { "B:oppose" }.to_string());
+        }
+        if !proposal.eligible.contains(&pid) {
+            return None;
+        }
+        // Those who vote for a request compete for its points. War with
+        // the one that asks costs a member its score every turn.
+        if is_aid && g.is_at_war(pid, proposal.target) {
+            return Some("B:oppose".to_string());
+        }
+        // A Religious Emergency is no war and can only gain a member
+        // something. A Betrayal Emergency also asks the target's friends.
+        if !crate::game::emergency_is_a_war(&proposal.kind) {
+            return Some("A:support".to_string());
+        }
+        if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {
+            return Some("B:oppose".to_string());
+        }
+        let grievance = g.players[pid]
+            .grievances
+            .get(&proposal.target)
+            .copied()
+            .unwrap_or(0.0);
+        let threat = self.rival_victory_pressure(g, proposal.target).progress;
+        let affordable_war =
+            g.military_power(pid) * 1.75 + 20.0 >= g.military_power(proposal.target);
+        let support = proposal.kind == "city_state"
+            || strategy == GrandStrategy::Diplomacy
+            || grievance >= 25.0
+            || threat >= 55
+            || affordable_war;
+        Some(if support { "A:support" } else { "B:oppose" }.to_string())
+    }
+
+    /// Call a Special Session on every request this seat would vote for and
+    /// can pay.
+    pub(super) fn call_special_session(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        while let Some(request) = g
+            .requests_open_to(pid)
+            .into_iter()
+            .find(|request| {
+                self.request_choice(g, pid, request, strategy).as_deref() == Some("A:support")
+            })
+            .map(|request| request.id)
+        {
+            if g.apply(pid, &Action::CallSpecialSession { request })
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+
     pub(super) fn congress_choice(
         &self,
         g: &Game,
@@ -700,27 +764,12 @@ impl AdvancedAi {
         resolution: &CongressResolution,
         strategy: GrandStrategy,
     ) -> Option<String> {
+        // Those who vote for a competition take part in it.
+        if Game::competition_voted_on(&resolution.id).is_some() {
+            return Some("A:support".to_string());
+        }
         if let Some(proposal) = g.emergency_proposal_for_resolution(&resolution.id) {
-            if proposal.target == pid {
-                return Some("B:oppose".to_string());
-            }
-            if !proposal.eligible.contains(&pid) {
-                return None;
-            }
-            let grievance = g.players[pid]
-                .grievances
-                .get(&proposal.target)
-                .copied()
-                .unwrap_or(0.0);
-            let threat = self.rival_victory_pressure(g, proposal.target).progress;
-            let affordable_war =
-                g.military_power(pid) * 1.75 + 20.0 >= g.military_power(proposal.target);
-            let support = proposal.kind == "city_state"
-                || strategy == GrandStrategy::Diplomacy
-                || grievance >= 25.0
-                || threat >= 55
-                || affordable_war;
-            return Some(if support { "A:support" } else { "B:oppose" }.to_string());
+            return self.request_choice(g, pid, proposal, strategy);
         }
         // Legacy saves encoded only a target. Preserve their old strategic
         // behavior while new sessions use explicit `A:target`/`B:target`
@@ -1471,6 +1520,7 @@ impl AdvancedAi {
                 // predict a result, even when pursuing another victory.
                 let free_vote = self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Diplomacy)
+                    && Game::competition_voted_on(&resolution.id).is_none()
                     && g.emergency_proposal_for_resolution(&resolution.id)
                         .is_none();
                 let wr_v2_native = resolution.id == "world_religion"
@@ -1620,6 +1670,7 @@ impl AdvancedAi {
             }
         }
         self.vote_in_congress(g, pid, plan.strategy);
+        self.call_special_session(g, pid, plan.strategy);
         let denied_partner = plan.target_player.filter(|target| {
             plan.strategy == GrandStrategy::Conquest
                 || g.is_at_war(pid, *target)

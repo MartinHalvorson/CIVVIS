@@ -31,8 +31,8 @@ impl Game {
         }
     }
 
-    /// A Military Emergency asks its members to capture the city, whatever they
-    /// do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
+    /// A Military, Nuclear or Betrayal Emergency asks its members to capture
+    /// the city, whatever they do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
     /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency
     /// asks for its freedom, so that one waits for `do_liberate_city`.
     fn win_emergency_by_capture(&mut self, cid: u32, target: usize, captor: usize) {
@@ -40,7 +40,7 @@ impl Game {
             .active_emergencies
             .iter_mut()
             .filter(|emergency| {
-                emergency.kind == "military"
+                emergency.arms_its_members()
                     && emergency.city == cid
                     && emergency.target == target
                     && emergency.members.contains(&captor)
@@ -706,7 +706,9 @@ impl Game {
         let emergency_ids: Vec<u32> = self
             .active_emergencies
             .iter_mut()
-            .filter(|emergency| emergency.city == cid && emergency.target == defeated)
+            .filter(|emergency| {
+                emergency.is_a_war() && emergency.city == cid && emergency.target == defeated
+            })
             .map(|emergency| {
                 if emergency.members.contains(&pid) {
                     *emergency.contributions.entry(pid).or_insert(0) += 1;
