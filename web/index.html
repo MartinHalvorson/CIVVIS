@@ -110,6 +110,9 @@
     // is the simulator's own page on it, which opens on the map with its
     // panels put away ("a phone opens on the map", app_standings.js): not a
     // debugger's page, and not a frame of one, which arrange themselves.
+    // `html.phone-box` is a page with the debugger's box over its map
+    // (`phoneBox`, app_standings.js): its panels are put away too, and the
+    // bar under the map opens them.
     {
       let phone = false;
       try {
@@ -118,6 +121,8 @@
       } catch (_) {}
       const mode = window.CIVVIS_PAGE_MODE;
       window.CIVVIS_PHONE = phone;
+      window.CIVVIS_PHONE_BOX = phone && window.parent === window && ["play", "strange", "worldsend"].includes(mode);
+      document.documentElement.classList.toggle("phone-box", window.CIVVIS_PHONE_BOX);
       window.CIVVIS_PHONE_STAGE = phone && window.parent === window &&
         (!mode || mode === "watch") && query.get("display") !== "dedicated";
       document.documentElement.classList.toggle("phone", phone);
@@ -7120,7 +7125,16 @@
   html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
   html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
   html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  /* Under the debugger's box the bar opens the same three panels, one at a
+     time and over the map, so the tracker stands at the top without the
+     standings above it. The research card gives way to the open deck, which
+     lies where it does. */
+  html.phone-box body.debugger-view.overlay-players-hidden #maparea #victoryhud { top: var(--panel-edge); }
+  html.phone-box body.debugger-view #zoomctl-main > .phone-button { display: block; }
+  html.phone-box body.debugger-view #zoomctl #mapareaset { display: none; }
+  html.phone-box body.debugger-view:not(.sidebar-hidden) #livetracker { visibility: hidden; }
   /* The button whose panel is up is the one that puts it away again. */
+  html.phone-box #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
 
