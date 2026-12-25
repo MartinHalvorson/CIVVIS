@@ -1,0 +1,264 @@
+//! Culture and religion rules that follow one shipped row or text each
+//! (docs/FIDELITY.md, "Culture and religion rules taken from their own rows").
+
+use super::*;
+
+/// Two seats with a city each, nothing else on the map.
+fn two_cities(seed: u64) -> (Game, u32, u32) {
+    let mut game = Game::new_full(2, 32, 20, seed, 250, 0, false);
+    for pid in 0..2 {
+        game.current = pid;
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.current = 0;
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let (home, away) = (game.player_city_ids(0)[0], game.player_city_ids(1)[0]);
+    (game, home, away)
+}
+
+fn found_faith(game: &mut Game, city: u32, beliefs: &[&str]) {
+    let player = &mut game.players[0];
+    player.pantheon = Some("divine_spark".to_string());
+    player.religion = Some("Taoism".to_string());
+    player.religion_beliefs = beliefs.iter().map(|belief| Name::new(belief)).collect();
+    player.holy_city = Some(city);
+    let pressure = &mut game.cities.get_mut(&city).unwrap().pressure;
+    pressure.insert("Taoism".to_string(), 10_000.0);
+}
+
+fn faithful(game: &mut Game, kind: &str, owner: usize, pos: Pos) -> u32 {
+    let uid = game.spawn_test_unit(kind, owner, pos);
+    game.units.get_mut(&uid).unwrap().religion = Some("Taoism".to_string());
+    uid
+}
+
+#[test]
+fn contact_is_what_writing_and_political_philosophy_wait_for() {
+    let (mut game, _, away) = two_cities(88_101);
+    let writing = crate::name!("writing");
+    game.players[0].met.clear();
+    let seen = game.cities[&away].pos;
+    game.players[0].explored.insert(seen);
+    game.check_boosts(0);
+    assert!(!game.players[0].boosted_techs.contains(&writing));
+    game.players[0].met.insert(1);
+    game.check_boosts(0);
+    assert!(game.players[0].boosted_techs.contains(&writing));
+
+    for _ in 0..3 {
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, "City-State", true));
+        assert!(!game.has_met_city_state(0, minor));
+        game.players[0].met.insert(minor);
+        assert!(game.has_met_city_state(0, minor));
+    }
+    game.check_boosts(0);
+    assert!(game.players[0]
+        .boosted_civics
+        .contains(&crate::name!("political_philosophy")));
+}
+
+#[test]
+fn cross_cultural_dialogue_counts_followers_at_home() {
+    let (mut game, home, _) = two_cities(88_102);
+    found_faith(&mut game, home, &["cross_cultural_dialogue"]);
+    game.cities.get_mut(&home).unwrap().pop = 8;
+    let followers = game.religious_followers_in_city(&game.cities[&home], "Taoism");
+    assert!(followers >= 4.0);
+    assert_eq!(
+        game.founder_belief_yields(0).science,
+        (followers / 4.0).floor()
+    );
+}
+
+#[test]
+fn a_religion_needs_a_pantheon_first() {
+    let (mut game, home, _) = two_cities(88_103);
+    install_test_district(&mut game, home, "holy_site");
+    game.players[0].prophet_pending = true;
+    let found = Action::FoundReligion {
+        follower: crate::name!("work_ethic"),
+        founder: crate::name!("tithe"),
+    };
+    assert!(!game.legal_actions(0).contains(&found));
+    assert!(game.apply(0, &found).is_err());
+    game.players[0].pantheon = Some("divine_spark".to_string());
+    assert!(game.legal_actions(0).contains(&found));
+    game.apply(0, &found).unwrap();
+}
+
+#[test]
+fn a_spent_apostle_neither_evangelizes_nor_launches_the_inquisition() {
+    let (mut game, home, _) = two_cities(88_104);
+    found_faith(&mut game, home, &["work_ethic", "tithe"]);
+    let pos = game.cities[&home].pos;
+    let apostle = faithful(&mut game, "apostle", 0, pos);
+    let launch = Action::LaunchInquisition { unit: apostle };
+    let evangelize = Action::EvangelizeBelief {
+        unit: apostle,
+        belief: crate::name!("mosque"),
+    };
+    game.units.get_mut(&apostle).unwrap().charges = 2;
+    let legal = game.legal_actions(0);
+    assert!(!legal.contains(&launch) && !legal.contains(&evangelize));
+    assert!(game.apply(0, &launch).is_err());
+    assert!(game.apply(0, &evangelize).is_err());
+
+    game.units.get_mut(&apostle).unwrap().charges = 3;
+    let legal = game.legal_actions(0);
+    assert!(legal.contains(&launch) && legal.contains(&evangelize));
+    game.apply(0, &launch).unwrap();
+    assert!(!game.units.contains_key(&apostle));
+}
+
+#[test]
+fn the_inquisition_card_launches_for_one_charge_and_keeps_the_apostle() {
+    let (mut game, home, _) = two_cities(88_105);
+    found_faith(&mut game, home, &["work_ethic", "tithe"]);
+    game.players[0].policies.insert(crate::name!("inquisition"));
+    let pos = game.cities[&home].pos;
+    let apostle = faithful(&mut game, "apostle", 0, pos);
+    game.units.get_mut(&apostle).unwrap().charges = 2;
+    let launch = Action::LaunchInquisition { unit: apostle };
+    assert!(game.legal_actions(0).contains(&launch));
+    game.apply(0, &launch).unwrap();
+    assert_eq!(game.players[0].counters["inquisition"], 1);
+    assert_eq!(game.units[&apostle].charges, 1);
+    assert_eq!(game.units[&apostle].moves_left, 0.0);
+}
+
+#[test]
+fn nobody_condemns_the_faith_they_founded() {
+    let (mut game, home, _) = two_cities(88_106);
+    found_faith(&mut game, home, &["work_ethic", "tithe"]);
+    game.at_war.insert(pair(0, 1));
+    let pos = game.cities[&home].pos;
+    let soldier = game.spawn_test_unit("warrior", 0, pos);
+    let target = faithful(&mut game, "missionary", 1, pos);
+    let condemn = |game: &Game| {
+        game.legal_actions(0)
+            .iter()
+            .any(|action| matches!(action, Action::CondemnHeretic { .. }))
+    };
+    assert!(!condemn(&game));
+    assert!(game.do_condemn_heretic(0, soldier, target).is_err());
+    game.units.get_mut(&target).unwrap().religion = Some("Islam".to_string());
+    assert!(condemn(&game));
+    game.do_condemn_heretic(0, soldier, target).unwrap();
+}
+
+#[test]
+fn holy_order_and_missionary_zeal_serve_the_founder_alone() {
+    let (mut game, home, away) = two_cities(88_107);
+    found_faith(&mut game, home, &["holy_order", "missionary_zeal"]);
+    let discount = crate::name!("religious_unit_faith_discount_pct");
+    let zeal = crate::name!("religious_flat_movement");
+    let pressure = &mut game.cities.get_mut(&away).unwrap().pressure;
+    pressure.insert("Taoism".to_string(), 10_000.0);
+    assert_eq!(game.own_religion_effect(0, discount), 30.0);
+    assert_eq!(game.own_religion_effect(0, zeal), 1.0);
+    assert_eq!(game.own_religion_effect(1, discount), 0.0);
+    assert_eq!(game.own_religion_effect(1, zeal), 0.0);
+}
+
+#[test]
+fn each_belief_scores_five_and_future_nodes_score_again() {
+    let (mut game, home, _) = two_cities(88_108);
+    found_faith(&mut game, home, &["work_ethic", "tithe"]);
+    let religion = |game: &Game| game.score_parts(0)[5];
+    assert_eq!(religion(&game), 10);
+    game.players[0].religion_beliefs.push("mosque".into());
+    game.players[0].religion_beliefs.push("holy_order".into());
+    assert_eq!(religion(&game), 20);
+
+    let before = game.score_parts(0);
+    let counters = &mut game.players[0].counters;
+    counters.insert("tree_completions:future_tech".into(), 3);
+    counters.insert("tree_completions:future_civic".into(), 2);
+    let after = game.score_parts(0);
+    assert_eq!(after[6] - before[6], 4, "two repeats at 2 each");
+    assert_eq!(after[0] - before[0], 3, "one repeat at 3");
+}
+
+#[test]
+fn pilgrim_pays_beside_its_first_natural_wonder() {
+    let (mut game, home, _) = two_cities(88_109);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.cliff_edges = [false; 6];
+    }
+    game.map.clear_rivers();
+    let start = game.cities[&home].pos;
+    let step = game.nbrs(start).into_iter().next().unwrap();
+    let wonder = game
+        .nbrs(step)
+        .into_iter()
+        .find(|pos| game.wdist(*pos, start) == 2)
+        .unwrap();
+    let apostle = faithful(&mut game, "apostle", 0, start);
+    let unit = game.units.get_mut(&apostle).unwrap();
+    unit.promotions.insert(crate::name!("pilgrim"));
+    unit.moves_left = 4.0;
+    let charges = unit.charges;
+    let walk = |game: &mut Game, to: Pos| {
+        game.apply(0, &Action::Move { unit: apostle, to }).unwrap();
+    };
+    walk(&mut game, step);
+    assert_eq!(game.units[&apostle].charges, charges);
+    walk(&mut game, start);
+    game.map.tiles.get_mut(&wonder).unwrap().feature = Some(crate::name!("uluru"));
+    walk(&mut game, step);
+    assert_eq!(game.units[&apostle].charges, charges + 3);
+    walk(&mut game, start);
+    game.units.get_mut(&apostle).unwrap().moves_left = 4.0;
+    walk(&mut game, step);
+    assert_eq!(game.units[&apostle].charges, charges + 3, "only once");
+}
+
+#[test]
+fn a_cathedral_takes_religious_art_alone() {
+    let (mut game, home, _) = two_cities(88_110);
+    install_test_district(&mut game, home, "holy_site");
+    // The Palace's own slot takes anything; fill it.
+    game.grant_great_work(0, "writing", 0, "test");
+    let city = game.cities.get_mut(&home).unwrap();
+    city.buildings.push(crate::name!("shrine"));
+    city.buildings.push(crate::name!("temple"));
+    city.buildings.push(crate::name!("cathedral"));
+    // The Temple's slot is for a Relic.
+    assert!(!game.can_house_additional_great_work(0, "art"));
+    assert!(game.can_house_additional_great_work(0, "religious_art"));
+    game.grant_great_work(0, "religious_art", 0, "test");
+    assert_eq!(game.housed_great_works(0)[&home]["religious_art"], 1);
+    assert!(!game.can_house_additional_great_work(0, "religious_art"));
+}
+
+#[test]
+fn an_aerodrome_building_earns_the_sky_and_stars_point() {
+    let (mut game, _, _) = two_cities(88_111);
+    let rules = crate::rules::Rules::embedded();
+    let dedication = rules
+        .dedications
+        .iter()
+        .find(|(_, spec)| spec.triggers.contains_key("aerodrome_building"))
+        .map(|(name, _)| name.to_string())
+        .unwrap();
+    game.players[0].dedications.insert(dedication);
+    let before = game.players[0].era_score;
+    let monument = rules.buildings["monument"].clone();
+    game.note_dedicated_building(0, "monument", &monument);
+    assert_eq!(game.players[0].era_score, before);
+    let hangar = rules.buildings["hangar"].clone();
+    game.note_dedicated_building(0, "hangar", &hangar);
+    assert_eq!(game.players[0].era_score, before + 1);
+}

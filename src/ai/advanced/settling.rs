@@ -20,7 +20,9 @@ use super::settlement_value::SiteThreats;
 use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::game::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
 #[cfg(test)]
 mod scan_tests;
@@ -138,15 +140,13 @@ impl WalkCosts {
 
 /// Precomputed integer step-cost table for Dial's 16-ring walk flood.
 struct WalkMoveTable {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     all_int: bool,
     terrain_step: Vec<u16>,
     feature_step: Vec<u16>,
 }
 
 impl WalkMoveTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut all_int = true;
         let mut max_t_id = 0usize;
         let mut max_t_step = 0u16;
@@ -185,8 +185,6 @@ impl WalkMoveTable {
             }
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             all_int,
             terrain_step,
             feature_step,
@@ -194,26 +192,10 @@ impl WalkMoveTable {
     }
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        WALK_MOVE_TABLE.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0].as_ref().expect("walk move table initialized"))
-        })
+        thread_local! {
+            static TABLES: PerRules<Rc<WalkMoveTable>> = const { PerRules::new() };
+        }
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 }
 
@@ -258,8 +240,6 @@ fn settling_board_cache_audit() -> bool {
 }
 
 struct SettlingRuleTables {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_passable_known: Vec<bool>,
     feature_impassable: Vec<bool>,
     feature_blocks_settle: Vec<bool>,
@@ -267,7 +247,7 @@ struct SettlingRuleTables {
 }
 
 impl SettlingRuleTables {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_t = 0usize;
         for (&name, _) in &rules.terrains {
             max_t = max_t.max(name.id() as usize);
@@ -297,8 +277,6 @@ impl SettlingRuleTables {
             feature_is_wonder_or_adj[id] = spec.natural_wonder || has_adj;
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             terrain_passable_known,
             feature_impassable,
             feature_blocks_settle,
@@ -328,31 +306,10 @@ impl SettlingRuleTables {
 
     #[inline]
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
-        let ptr = Arc::as_ptr(rules) as usize;
-        SETTLING_RULE_TABLES.with(|cell| {
-            {
-                let slots = cell.borrow();
-                if let Some(tbl) = slots[0].as_ref() {
-                    if tbl.rules_ptr == ptr && tbl.rules_weak.strong_count() > 0 {
-                        return f(tbl);
-                    }
-                }
-            }
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|t| t.rules_ptr == ptr && t.rules_weak.strong_count() > 0)
-            }) {
-                if pos != 0 {
-                    slots.swap(0, pos);
-                }
-                return f(slots[0].as_ref().expect("settling rule tables hit"));
-            }
-            let built = Self::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("settling rule tables initialized"))
-        })
+        thread_local! {
+            static TABLES: PerRules<Rc<SettlingRuleTables>> = const { PerRules::new() };
+        }
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -1006,10 +963,6 @@ impl BoardSettlingCache {
 }
 
 thread_local! {
-    static SETTLING_RULE_TABLES: std::cell::RefCell<[Option<SettlingRuleTables>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
-    static WALK_MOVE_TABLE: std::cell::RefCell<[Option<WalkMoveTable>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
     static BOARD_SETTLING_COORDS_CACHE: std::cell::RefCell<[Option<BoardSettlingCoordsEntry>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
     static BOARD_SETTLING_CACHE: std::cell::RefCell<Vec<BoardSettlingCache>> =
@@ -5114,6 +5067,9 @@ impl AdvancedAi {
             }
             if !g.rules.is_passable(tile) {
                 return Some("impassable");
+            }
+            if self.exhaustion_prefers_seen_ground(g, pid) && Self::fog_is_sea(g, target) {
+                return Some("fog with nothing but sea seen around it");
             }
             if g.within_city_range(target) {
                 return Some("a city within three tiles");

@@ -32,7 +32,9 @@
 //! [`ARCHERS_UNTIL_STANDARD`], at the end of our turn, while we own fewer than
 //! four land shooters of an Archer's strength, the city that finishes one
 //! soonest builds it, whatever it was making except a Settler. The item it
-//! puts aside keeps its progress.
+//! puts aside keeps its progress. On the live board the first Walls or a
+//! waiting Prophet's only Holy Site repair can finish first if the host
+//! quotes at most two turns and the Archer would take at least as long.
 //!
 //! Nothing here runs at lower difficulties: it was not measured there, and the
 //! Republic's Housing and Amenities earned their place at Emperor.
@@ -103,6 +105,91 @@ impl AdvancedAi {
         Some("oligarchy".to_string())
     }
 
+    /// The board may already have applied our founding order. The host
+    /// still needs to move and activate the Prophet, then confirm beliefs.
+    /// In Paris on turn 30 the only site was pillaged, and the order
+    /// consumed the board's Prophet just before we chose its repair.
+    fn host_prophet_waiting(g: &Game, pid: usize) -> bool {
+        if g.players[pid].religion.is_none() {
+            return g.players[pid].prophet_pending;
+        }
+        g.log
+            .iter()
+            .rev()
+            .take_while(|(_, action)| !matches!(action, Action::EndTurn))
+            .any(|(seat, action)| *seat == pid && matches!(action, Action::FoundReligion { .. }))
+    }
+
+    /// A late opening claim must not put a slower Archer ahead of a city's
+    /// first usable defences. In native Deity games a city one turn from
+    /// Walls could start a six-turn Archer instead. Keep the queue we
+    /// already chose, then reconsider the army on the next turn. Moving
+    /// this claim to a slower city can delay two queues for the same unit.
+    fn finish_before_opening_archer(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        archer: &Item,
+        shooters: usize,
+    ) -> bool {
+        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+            return false;
+        }
+        let city = &g.cities[&cid];
+        let Some(head) = city.queue.first() else {
+            return false;
+        };
+        let work = match head {
+            Item::Building { building }
+                if *building == "walls" && g.city_max_wall_hp(city) == 0 =>
+            {
+                head.clone()
+            }
+            // A Prophet in hand cannot found on a ruined Holy Site. At
+            // peace, with a shooter already in the field, let the last
+            // site's repair finish. The host quotes repairs under the
+            // district itself (including a unique replacement).
+            Item::Repair { repair, pos }
+                if *repair == "district"
+                    && shooters > 0
+                    && Self::host_prophet_waiting(g, pid)
+                    && !g.at_war_with_a_major(pid) =>
+            {
+                let Some(tile) = g.map.get(*pos) else {
+                    return false;
+                };
+                let Some(district) = tile.district else {
+                    return false;
+                };
+                if !tile.pillaged
+                    || g.district_family(district) != "holy_site"
+                    || g.city_district_family_position(city, district) != Some(*pos)
+                    || Self::repair_site_threatened(g, pid, *pos)
+                    || g.player_city_ids(pid).iter().any(|other| {
+                        g.city_district_family_position(&g.cities[other], crate::name!("holy_site"))
+                            .and_then(|site| g.map.get(site))
+                            .is_some_and(|t| !t.pillaged)
+                    })
+                {
+                    return false;
+                }
+                Item::District {
+                    district,
+                    pos: *pos,
+                }
+            }
+            _ => return false,
+        };
+        // Use the same city's live menu for both prices. Include accrued
+        // progress, policy bonuses and game speed. No guessed finish dates.
+        let Some(turns) = g.host_production_turns(cid, &work) else {
+            return false;
+        };
+        (1.0..=2.0).contains(&turns)
+            && g.host_production_turns(cid, archer)
+                .is_some_and(|time| time.is_finite() && turns <= time)
+    }
+
     /// Put an Archer at the head of the queue that finishes it soonest while
     /// the opening holds fewer than [`OPENING_ARCHERS`] shooters. One claim a
     /// turn, made after every other writer of the queues.
@@ -156,6 +243,12 @@ impl AdvancedAi {
         let Some((turns, city)) = pick else {
             return;
         };
+        if Self::finish_before_opening_archer(g, pid, city, &item, held) {
+            think!(self.journal(), Military, Decision,
+                "{} finishes its current work before the next Archer", g.cities[&city].name;
+                "outgunned-seat-opens-armed: the first Walls or the waiting Prophet's only Holy Site will be ready within two turns, no later than the Archer");
+            return;
+        }
         if g.apply(pid, &Action::Produce { city, item }).is_ok() {
             think!(self.journal(), Military, Decision,
                    "An Archer for the opening in {}", g.cities[&city].name;

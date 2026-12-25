@@ -71,9 +71,14 @@ local function game(refuse, set, X0)
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
+		GameInfo = set and set.info,
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
+				GetLeaderTypeName = function()
+					if id == 2 then return set and set.leader end
+					return "LEADER_TRAJAN"
+				end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
 		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
@@ -655,6 +660,40 @@ assert(g.X.CivvisSoloSeats[1] and g.X.CivvisSoloSeats[5] and not g.X.CivvisSoloS
 assert(g.X.CivvisAiFixRest == ",")
 assert(table.concat(g.log):find('"seats":[1,2,3,4,5],"lineup":"mixed","person":0', 1, true))
 assert(table.concat(g.log):find('"max_turns":250,"seed":"shipped","open":["technology","religious","diplomatic"],"no_religion":[2]}', 1, true))
+do
+	local function one(row)
+		return function()
+			local left = true
+			return function() if left then left = false; return row end end
+		end
+	end
+	local function check(leader, info, expected)
+		local tableGame = game(0, { age = 1, lineup = "mixed", leader = leader, info = info })
+		fire(tableGame.hooks.loaded)
+		local log = table.concat(tableGame.log)
+		assert(log:find('"seed":"shipped"', 1, true))
+		assert(log:find('"no_religion":[' .. expected .. ']', 1, true), leader)
+	end
+	local rules = {
+		LeaderTraits = one({ LeaderType = "LEADER_MVEMBA", TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" }),
+		CivilizationTraits = one({ CivilizationType = "CIVILIZATION_KONGO", TraitType = "TRAIT_CIVILIZATION_NKISI" }),
+		ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_PROPHET",
+			TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" }),
+	}
+	check("LEADER_NZINGA_MBANDE", rules, "")
+	check("LEADER_MVEMBA", rules, "2")
+	check("", rules, "2")
+	check("LEADER_MVEMBA", nil, "2")
+	check("LEADER_NZINGA_MBANDE", nil, "")
+	rules.LeaderTraits = one({ LeaderType = "LEADER_TRAJAN", TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" })
+	check("LEADER_NZINGA_MBANDE", rules, "1,3,4,5")
+	rules.ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_ENGINEER",
+		TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" })
+	check("LEADER_NZINGA_MBANDE", rules, "")
+	rules.ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_PROPHET",
+		TraitType = "TRAIT_CIVILIZATION_NKISI" })
+	check("LEADER_NZINGA_MBANDE", rules, "2")
+end
 g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
