@@ -81,7 +81,7 @@ fn bands<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<HappinessBand>
         .into_iter()
         .map(|(name, band)| HappinessBand { name, ..band })
         .collect();
-    bands.sort_by_key(|band| std::cmp::Reverse(band.from));
+    bands.sort_by_key_shared(|band| std::cmp::Reverse(band.from));
     match bands.last() {
         Some(worst) if worst.from.is_none() => {}
         _ => return Err(D::Error::custom("happiness needs a band without a floor")),
