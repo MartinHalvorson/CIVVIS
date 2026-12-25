@@ -623,7 +623,7 @@ local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloFriends = nil;
+	X.CivvisSoloWelcome = nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It
