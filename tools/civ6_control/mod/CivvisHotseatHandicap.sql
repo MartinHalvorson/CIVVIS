@@ -9,9 +9,9 @@
 -- and Lv 10, the two steps past Deity the game has no difficulty for: each
 -- shipped per-step amount carried on (data/cheat_scale.json holds the same
 -- numbers for the simulator; HandicapSQLTest holds this file to both).
--- Yields alone count one step more: the game pays its AI +8% and +20% at
--- Prince already, and +40% and +100% at Deity
--- (docs/fidelity/native-difficulty-yields-2026-12-24.json).
+-- Yields and combat XP count one step more. The game pays its AI +8%,
+-- +20% and +10% at Prince, +40%, +100% and +50% at Deity. See
+-- docs/fidelity/native-difficulty-xp-2026-12-25.json for the combat test.
 CREATE TEMP TABLE CivvisHandicapLadder
     (Level INTEGER, Combat INTEGER);
 INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6);
@@ -24,8 +24,7 @@ INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), 
 -- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
     (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER);
--- `0` is what the game pays its AI at Prince, one step of yields and nothing
--- else: only a Single Player seat that is to match such an AI takes it.
+-- Family 0 is the single step of yields and combat XP given to a Prince AI.
 INSERT INTO CivvisHandicapFamilies
 SELECT '' || Level, Level + 1, Level, Combat
 FROM CivvisHandicapLadder;
@@ -38,7 +37,7 @@ FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
 CREATE TEMP TABLE CivvisHandicapEffects (Family TEXT, StockId TEXT, Amount INTEGER);
 WITH Effects(Suffix, PerYieldStep, PerStep) AS (VALUES
     ('SCIENCE_SCALING', 8, 0), ('CULTURE_SCALING', 8, 0), ('FAITH_SCALING', 8, 0),
-    ('PRODUCTION_SCALING', 20, 0), ('GOLD_SCALING', 20, 0), ('UNIT_XP_SCALING', 0, 10),
+    ('PRODUCTION_SCALING', 20, 0), ('GOLD_SCALING', 20, 0), ('UNIT_XP_SCALING', 10, 0),
     ('FREE_TECH_BOOSTS', 0, 1), ('FREE_CIVIC_BOOSTS', 0, 1), ('COMBAT_SCALING', 0, 0))
 INSERT INTO CivvisHandicapEffects
 SELECT Family, ModifierId, CASE WHEN PerYieldStep = 0 AND PerStep = 0 THEN Combat

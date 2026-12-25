@@ -302,19 +302,43 @@ impl BasicAi {
             .map(|(_, _, name)| name)
     }
 
-    /// A nearby owned district can turn an Aztec charge into a genuine turn
-    /// of progress. Compare the full contribution with the cost of replacing
-    /// the charge, and don't take a Builder off an unimproved key resource.
-    pub(super) fn aztec_district_job(g: &Game, pid: usize, uid: u32) -> Option<(u32, Pos)> {
-        // This priority was measured against native Aztec play. Keep the
-        // standalone and frozen controllers' existing job order. The shared
-        // game action still supports builders in every rules-engine game.
-        if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || !g.owns_civ_unique(pid, "Aztec")
-        {
-            return None;
+    /// The district (Aztec) or early Wonder (Qin) beside or under a Builder
+    /// that its next charge should pay for.
+    pub(super) fn charge_job(g: &Game, pid: usize, uid: u32) -> Option<(u32, Pos)> {
+        let live = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        if g.owns_civ_unique(pid, "Aztec") {
+            // This priority was measured against native Aztec play. Keep the
+            // standalone and frozen controllers' existing job order. The shared
+            // game action still supports builders in every rules-engine game.
+            return live
+                .then(|| {
+                    Self::charge_pays_for(
+                        g,
+                        pid,
+                        uid,
+                        0.2,
+                        Game::aztec_district_contribution_target,
+                    )
+                })
+                .flatten();
         }
+        // The live bridge has no order for a Wonder yet.
+        (!live && g.owns_civ_unique(pid, "China"))
+            .then(|| Self::charge_pays_for(g, pid, uid, 0.15, Game::first_emperor_site))
+            .flatten()
+    }
+
+    /// A site within a step can turn a charge into a genuine turn of progress.
+    /// Compare the full contribution, `share` of the cost, with the cost of
+    /// replacing the charge, and don't take a Builder off an unimproved key
+    /// resource.
+    fn charge_pays_for(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        share: f64,
+        site: fn(&Game, usize, u32) -> Option<Pos>,
+    ) -> Option<(u32, Pos)> {
         let builder = g.units.get(&uid)?;
         if builder.charges <= 0 || builder.moves_left <= 0.0 || builder.linked_to.is_some() {
             return None;
@@ -339,14 +363,14 @@ impl BasicAi {
         g.player_city_ids(pid)
             .into_iter()
             .filter_map(|cid| {
-                let pos = g.aztec_district_contribution_target(pid, cid)?;
+                let pos = site(g, pid, cid)?;
                 let distance = g.wdist(builder.pos, pos);
                 if distance > 1 || (distance != 0 && builder.moves_left < 2.0) {
                     return None;
                 }
                 let city = &g.cities[&cid];
                 let item = city.queue.first()?;
-                let gain = g.item_cost_for_city(pid, cid, item) * 0.2;
+                let gain = g.item_cost_for_city(pid, cid, item) * share;
                 let remaining = g.item_remaining_cost_for_city(pid, cid, item);
                 let income = (g.city_yields(cid).production
                     * g.item_prod_mult(pid, cid, Some(item)))
@@ -387,7 +411,7 @@ impl BasicAi {
                 return true;
             }
         }
-        if let Some((city, pos)) = Self::aztec_district_job(g, pid, uid) {
+        if let Some((city, pos)) = Self::charge_job(g, pid, uid) {
             if pos == upos
                 && g.can_contribute_district(pid, uid, city)
                 && g.apply(pid, &Action::ContributeDistrict { unit: uid, city })
