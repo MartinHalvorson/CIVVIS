@@ -26,13 +26,8 @@ fn diagnostic_cannot_prepend_output_to_the_server_protocol() {
 #[test]
 fn missing_board_fails_without_a_planned_order() {
     let ai = AdvancedAi::targeting(civvis::ai::VictoryTarget::Science);
-    let report = explain(
-        &args(&["--builder-strategy", "science"]),
-        &ai,
-        4,
-        250,
-        6,
-        &|_| None,
-    );
+    let words = ["--mirror", "/no/such/run", "--builder-strategy", "science"];
+    let options = Options::read(args(&words)).unwrap();
+    let report = explain(&options, &ai);
     assert_eq!(report.unwrap_err(), "no revealed terrain or no state yet");
 }

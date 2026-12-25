@@ -4352,9 +4352,9 @@ class VictoryLaneListTests(unittest.TestCase):
         return (self.REPO / relative).read_text(encoding="utf-8")
 
     def test_the_launcher_list_matches_the_orders_binary(self):
-        source = self._rust_source("src/bin/civvis_orders.rs")
-        match = re.search(r'const VICTORY_LANES: &str = "([^"]+)";', source)
-        self.assertIsNotNone(match, "civvis_orders.rs no longer names its lanes")
+        source = self._rust_source("src/bin/civvis_orders/agent.rs")
+        match = re.search(r'const VICTORY_LANES: &str =\s+"([^"]+)";', source)
+        self.assertIsNotNone(match, "agent.rs no longer names its lanes")
         self.assertEqual(match.group(1).split("|"), civ6_play.VICTORY_LANES)
 
     def test_every_direct_or_high_level_default_uses_one_launcher_value(self):
@@ -4362,14 +4362,14 @@ class VictoryLaneListTests(unittest.TestCase):
         central default. The direct fallback is reachable from manual and
         recovery paths, so it is part of the live controller contract rather
         than merely a CLI convenience."""
-        binary = self._rust_source("src/bin/civvis_orders.rs")
-        match = re.search(r'const DEFAULT_VICTORY: &str = "([^"]+)";', binary)
-        self.assertIsNotNone(match, "civvis_orders.rs has no named default")
+        agent = self._rust_source("src/bin/civvis_orders/agent.rs")
+        match = re.search(r'const DEFAULT_VICTORY: &str =\s+"([^"]+)";', agent)
+        self.assertIsNotNone(match, "agent.rs has no named default")
         self.assertEqual(match.group(1), civ6_play.DEFAULT_CIVVIS_VICTORY)
         self.assertEqual(match.group(1), "science")
         self.assertIn(
             "unwrap_or_else(|| DEFAULT_VICTORY.to_string())",
-            binary,
+            self._rust_source("src/bin/civvis_orders/options.rs"),
             "the direct invocation must use its named default rather than a detached literal",
         )
 

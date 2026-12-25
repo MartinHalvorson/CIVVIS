@@ -39,6 +39,7 @@
 
 use std::path::Path;
 
+use agent::*;
 use board_note::Note;
 use civvis::ai::Ai;
 use civvis::game::Action;
@@ -47,6 +48,9 @@ use decision::*;
 use host_ledgers::*;
 use host_move_audit::*;
 use host_refusals::*;
+use options::*;
+use recording::*;
+use session::*;
 use translation::*;
 use verification::*;
 
@@ -86,6 +90,9 @@ mod walk_steps;
 #[path = "civvis_orders/wonder_ground.rs"]
 mod wonder_ground;
 
+/// Which agent plays the seat, and how the run is told.
+#[path = "civvis_orders/agent.rs"]
+mod agent;
 #[path = "civvis_orders/air_assault.rs"]
 mod air_assault;
 #[path = "civvis_orders/air_assault_continuation.rs"]
@@ -161,6 +168,8 @@ mod native_plot_swap;
 mod native_settler_detour;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
+#[path = "civvis_orders/options.rs"]
+mod options;
 #[path = "civvis_orders/paid_diplomacy.rs"]
 mod paid_diplomacy;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -183,6 +192,8 @@ mod preview_audit;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+#[path = "civvis_orders/recording.rs"]
+mod recording;
 #[path = "civvis_orders/renewable_surplus.rs"]
 mod renewable_surplus;
 /// What a later frame of one host turn does not send again.
@@ -191,6 +202,8 @@ mod repeated_orders;
 /// What the seat asks its rivals for: a resource, fuel, a luxury, material.
 #[path = "civvis_orders/resource_asks.rs"]
 mod resource_asks;
+#[path = "civvis_orders/session.rs"]
+mod session;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -219,71 +232,6 @@ mod worked_improvement;
 #[cfg(test)]
 #[path = "civvis_orders/great_person_reservation_tests.rs"]
 mod great_person_reservation_tests;
-
-fn arg_text(args: &[String], flag: &str) -> Option<String> {
-    args.iter()
-        .position(|value| value == flag)
-        .and_then(|index| args.get(index + 1))
-        .cloned()
-}
-
-/// Every value `--victory` accepts, for the usage line and for the launchers
-/// that mirror this list in Python.
-const VICTORY_LANES: &str = "civvis|science|culture|religious|diplomatic|domination|score";
-
-/// Direct invocations without `--victory` must agree with the high-level
-/// launchers' one central default. The launch chain aims at Science on the
-/// operator's 2026-08-30 instruction (see `civ6_play.DEFAULT_CIVVIS_VICTORY`
-/// for the evidence trail); keeping a named mirror here prevents a bare
-/// recovery or manual invocation from silently reviving an old lane.
-const DEFAULT_VICTORY: &str = "science";
-
-/// Build the agent for a `--victory` lane, or `None` if the name is not one.
-///
-/// ⚠ THE SIX NAMES ARE NOT A SEPARATE LIST. They come from
-/// [`civvis::ai::VictoryTarget`]'s own `FromStr`, so a target added to the enum
-/// reaches the live seat without a second edit here, and the aliases the enum
-/// already accepts (`religion`/`religious`, `diplomacy`/`diplomatic`,
-/// `conquest`/`domination`) work on the command line for free. The previous
-/// hand-written match listed four of the six, which is why Culture, Religion
-/// and Diplomacy — all three implemented in `advanced.rs` — could not be played
-/// in the live seat at all.
-///
-/// ★ NAMING THE OBJECTIVE IS NOT MAKING THE DECISIONS. `targeting` pins which
-/// victory CIVVIS plays for and leaves every choice about how to reach it —
-/// war target, army size, what each city builds, where each unit goes — to
-/// CIVVIS. Left to itself on a reconstruction carrying no wonders or tech
-/// history it picked `religion` with `victory=None`, unreachable in 250 turns.
-/// `--victory civvis` restores letting it choose, so the two are comparable.
-fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
-    if victory == "civvis" {
-        return Some(civvis::ai::AdvancedAi::new());
-    }
-    victory
-        .parse::<civvis::ai::VictoryTarget>()
-        .ok()
-        .map(civvis::ai::AdvancedAi::targeting)
-}
-
-fn mirror_setup(
-    state: &civvis::mirror::StateSnapshot,
-    fallback_players: usize,
-    fallback_turns: u32,
-) -> (usize, u32) {
-    (
-        if state.seat.players > 0 {
-            state.seat.players
-        } else {
-            fallback_players
-        },
-        // The engine's readback, else the speed's own limit, else the CLI's. The
-        // CLI fallback is a fixed 250 (`civ6_brain` passes no `--max-turns`), so
-        // a Standard seat whose readback failed used to plan to a 250-turn game:
-        // every clock keyed on min(max_turns, turn_limit) -- the halfway
-        // specialization clock, Culture's third -- fired at half its turn.
-        civvis::mirror::host_turn_limit(state).unwrap_or(fallback_turns),
-    )
-}
 
 /// JSON-escape the little that needs it. Order verbs are type names from the two
 /// rulesets, so this is a guard rather than a general encoder.
@@ -1241,46 +1189,6 @@ fn stamp_found_sites(orders: &mut [Order], state: &civvis::mirror::StateSnapshot
         }
     }
     stamped
-}
-
-/// Replay only: decide a recorded journal as a NEWER mod would present it.
-/// `--assume-seat order_queue,moves_at_turn_start,replan_frames,tile_delta`
-/// sets the named capabilities on every board read from the journal, so the
-/// orders a turn would get from today's bridge can be censused on a run that
-/// was played before those capabilities existed. Never used by the live
-/// brain, which reads the seat the mod actually advertised.
-fn assume_seat_capabilities(
-    seat: &mut civvis::mirror::Seat,
-    names: &[String],
-) -> Result<(), String> {
-    for name in names {
-        let (key, value) = match name.split_once('=') {
-            Some((key, value)) => (key.trim(), Some(value.trim())),
-            None => (name.trim(), None),
-        };
-        match key {
-            "order_queue" => seat.order_queue = true,
-            "moves_at_turn_start" => seat.moves_at_turn_start = true,
-            "tile_delta" => seat.tile_delta = true,
-            "plot_swap" if value.is_none() => seat.plot_swap = true,
-            "replan_frames" if value.is_none() => seat.replan_frames = true,
-            "replan_frame_limit" => {
-                seat.replan_frame_limit = Some(
-                    value
-                        .and_then(|text| text.parse().ok())
-                        .ok_or("--assume-seat replan_frame_limit needs a nonnegative integer")?,
-                );
-            }
-            "" => {}
-            other => {
-                return Err(format!(
-                    "--assume-seat {other}: unknown capability (order_queue, \
-                     moves_at_turn_start, replan_frames, replan_frame_limit=N, tile_delta, plot_swap)"
-                ))
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Unit orders that follow an earlier order for the same unit in this turn's
@@ -4724,224 +4632,6 @@ use civvis::ai::finishing::finish_live_war_units_excluding;
 #[cfg(test)]
 use civvis::ai::finishing::{finish_live_war_units, live_finishing_candidates};
 
-/// Turn one live-bridge treatment back off, by the same kebab name the Elo
-/// registry uses for its `live_without_*` arms.
-///
-/// ★★★★★ THE LIVE BRIDGE HAS NEVER BEEN MEASURED, AND THIS IS WHY. Every repair
-/// in `AdvancedAi::enable_live_bridge` is registered in `src/elo.rs` with a
-/// matching `live_without_<flag>` arm, so `ai_eval` can isolate it — but
-/// `ai_eval` plays headless CIVVIS, where several of those mechanisms cannot act
-/// at all. `closed_borders` and `host_observed` are populated only by
-/// `mirror.rs` and are empty by construction in self-play; the whole 20-axis
-/// composite scores **+9 Elo (CI −53..+71)** against plain `advanced`, and
-/// individual arms come back at ±0 with 40 of 40 paired maps neutral because the
-/// branch under test fires roughly **18 times per 10,000** tactical steps there.
-///
-/// Meanwhile the LIVE harness had no way to hold a treatment off at all:
-/// `civ6_play.py` starts `civvis_orders --serve` and takes whatever the binary
-/// does. So the one regime where these mechanisms actually fire was also the one
-/// regime in which no control arm could be run. Every live claim in this lane is
-/// therefore an instrumented mechanism check — foreign-tile move orders
-/// 115/432 → 0/349, embarkation leaving the refusal census — and never a paired
-/// outcome.
-///
-/// `--without <treatment>` closes that. `--with <treatment>` is its deliberate
-/// complement for a treatment the new genome's ledger holds off: it restores
-/// one live-universe row for a named experiment without changing deployment.
-/// Repeat either flag to select several rows. An unknown name is a hard error
-/// rather than a warning: a typo that silently produced an identical arm would
-/// report a null and look exactly like a real one.
-fn withhold_live_treatment(ai: &mut civvis::ai::AdvancedAi, treatment: &str) -> Result<(), String> {
-    // ⚠⚠ THIS WAS A SECOND LIST, AND IT WAS SHORTER THAN THE FIRST.
-    //
-    // The gene registry (`src/ai/advanced/genes.rs`) carries the disabler for
-    // every `live()` gene. This binary once wrote the names out again: 57
-    // hand-written arms against 68 rows, so ELEVEN SHIPPED LIVE TREATMENTS HAD
-    // NO CONTROL on the only harness where they fire. The usage string was a
-    // THIRD copy and shorter still. A lookup cannot drift from the registry by
-    // construction: a live gene added there reaches this binary and its usage
-    // line at the same moment.
-    match civvis::ai::GENES
-        .iter()
-        .find(|gene| withholdable(gene) && gene.tag == treatment)
-    {
-        Some(gene) => {
-            (gene.disable)(ai);
-            Ok(())
-        }
-        // An unknown name stays a hard error rather than a warning: a typo that
-        // silently produced a control identical to the treatment would report a
-        // null that looks exactly like a real one.
-        None => Err(format!(
-            "unknown --without treatment {treatment:?}; this binary can withhold: {}",
-            withholdable_treatments()
-        )),
-    }
-}
-
-/// Whether `--without` can form an off arm for this gene: every live gene
-/// (the repairs and the host-only adapters, which ship on), and every opt-in
-/// the ledger turns on. An opt-in the ledger leaves off is already off and a
-/// production gene has no live control at all, so neither is an arm; naming
-/// one stays the hard error above rather than a silent no-op control.
-/// `tools/genes.py arm` mirrors this rule in Python so the ladder can assign a
-/// screen's arm before a build (`docs/LIVE_SCREEN.md`).
-fn withholdable(gene: &civvis::ai::Gene) -> bool {
-    gene.live()
-        || (gene.opt_in() && civvis::ai::gene_ledger::ledger_default_on(gene.tag) == Some(true))
-}
-
-/// Every treatment `--without` accepts, in table order, for the usage line.
-fn withholdable_treatments() -> String {
-    civvis::ai::GENES
-        .iter()
-        .filter(|gene| withholdable(gene))
-        .map(|gene| gene.tag)
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// Resolve the genes an explicit `--with` arm may seat: a ledger-held live
-/// treatment to restore, or a held-off production opt-in to add.
-///
-/// The live universe already set the live flags before the ledger withheld
-/// them, so skipping just that withholding restores the exact named gene
-/// without a second hand-written enable table. An opt-in was never in that
-/// universe — seating one is an addition, and it is the only route a gene
-/// priced on the arena has to the live board before the whole-game screen
-/// answers (`docs/DOCTRINE_ARENA.md`, "The gate for a tactical gene").
-///
-/// A caller can also name a treatment that already ships in deployment. That
-/// is an idempotent part of a wider profile, not a reason to kill the live
-/// decider: retain only the rows that actually change the genome. A list made
-/// entirely of deployed rows remains an error, since it is a mislabeled
-/// no-op arm rather than a force-on experiment.
-fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String> {
-    // A live bundle repeats hundreds of names that already ship. Resolve
-    // their common background once, only if it is needed. Selection and
-    // duplicate handling still follow the explicit caller order.
-    let mut deployment = None;
-    let mut selected = Vec::new();
-    let mut already_deployed = Vec::new();
-    for treatment in forced {
-        let tag = match civvis::ai::gene(treatment).map(|gene| gene.tag) {
-            Some(tag)
-                if civvis::ai::gene_ledger::ledger_held_live_treatment(tag)
-                    || civvis::ai::gene_ledger::ledger_held_opt_in(tag) =>
-            {
-                tag
-            }
-            Some(tag) => {
-                // A version the ledger turns on already ships, even when the
-                // version collapse runs another member of its family in its
-                // place: #8409 turned `settler-shelters-from-the-war-2` on
-                // beside `-3`, the collapse kept `-3`, and the compiled force
-                // bundle (which names `-2`) refused to start.
-                if civvis::ai::gene_ledger::ledger_default_on(tag) == Some(true)
-                    || deployment
-                        .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
-                        .contains(&tag)
-                {
-                    if !already_deployed.contains(&tag) {
-                        already_deployed.push(tag);
-                    }
-                    continue;
-                }
-                return Err(format!(
-                    "--with treatment {treatment:?} is not a ledger-held live treatment or \
-                     held-off opt-in (tag {tag:?}); this binary can force: {}",
-                    forceable_live_treatments()
-                ));
-            }
-            None => {
-                return Err(format!(
-                    "unknown --with treatment {treatment:?}; this binary can force: {}",
-                    forceable_live_treatments()
-                ));
-            }
-        };
-        if !selected.contains(&tag) {
-            selected.push(tag);
-        }
-    }
-    if selected.is_empty() && !already_deployed.is_empty() {
-        return Err(format!(
-            "--with treatment(s) {} already ship in the deployment genome; name at least one \
-             ledger-held live treatment or held-off opt-in to form a distinct arm{}",
-            already_deployed
-                .iter()
-                .map(|tag| format!("{tag:?}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-            host_only_already_on(&already_deployed)
-        ));
-    }
-    Ok(selected)
-}
-
-/// The clause a refused `--with` carries when a named row is host-only.
-///
-/// A `Kind::HostOnly` gene is on in every live seat: `enable_live_bridge_universe`
-/// turns on every `live()` gene, and `apply_gene_ledger` withholds only a tag
-/// the ledger reads as off, which an unscreened row never is. `genes.py list`
-/// printed such rows as `off` (the deployment genome holds only screenable
-/// tags), and that reading put host-only tags into `~/.civvis-live-force-on`
-/// twice (2026-08-30, 09-01). Say what the seat already plays and which flag
-/// moves it. Empty when no named row is host-only.
-fn host_only_already_on(tags: &[&str]) -> String {
-    let host_only: Vec<String> = tags
-        .iter()
-        .filter(|tag| civvis::ai::gene(tag).is_some_and(|gene| gene.host_only()))
-        .map(|tag| format!("{tag:?}"))
-        .collect();
-    if host_only.is_empty() {
-        return String::new();
-    }
-    format!(
-        "; {} {} host-only and already on in every live seat (the live bridge turns on \
-         every host-only gene and no screen row can hold one off) — `--without <tag>` \
-         is what withholds one",
-        host_only.join(", "),
-        if host_only.len() == 1 { "is" } else { "are" }
-    )
-}
-
-/// Every name a live `--with` arm can seat, in canonical registry order.
-fn forceable_live_treatments() -> String {
-    civvis::ai::gene_ledger::forceable_treatments().join(", ")
-}
-
-/// Reconstruct the exact live genome for each decision. The default retains
-/// `enable_live_bridge` verbatim; an explicit arm begins from the same
-/// universe and asks the ledger to leave only validated named rows on.
-fn configure_live_bridge(
-    ai: &mut civvis::ai::AdvancedAi,
-    forced_on: &[&str],
-    withheld: &[String],
-) -> Result<(), String> {
-    if forced_on.is_empty() {
-        ai.enable_live_bridge();
-    } else {
-        ai.enable_live_bridge_universe();
-        ai.apply_gene_ledger_with_forced_live(forced_on);
-    }
-    for treatment in withheld {
-        withhold_live_treatment(ai, treatment)?;
-    }
-    Ok(())
-}
-
-/// The configured arm, after validated explicit withholds, recorded at startup.
-fn configured_live_genome(
-    forced_on: &[&str],
-    withheld: &[String],
-) -> (Vec<&'static str>, Vec<&'static str>) {
-    let (mut treatments, production) =
-        civvis::ai::gene_ledger::deployment_genes_with_forced_live(forced_on);
-    treatments.retain(|tag| !withheld.iter().any(|treatment| treatment.as_str() == *tag));
-    (treatments, production)
-}
-
 /// Drop live `FORTIFY` orders that cannot stick on Civilization VI because
 /// another same-frame order swaps the unit's tile, replaces/consumes the unit
 /// (`UPGRADE`, `DELETE`, `FORM_CORPS`, `FORM_ARMY`), or exhausts its movement
@@ -7261,793 +6951,55 @@ fn great_person_arrived(
     })
 }
 
-/// `--strategy` named a league genome for this seat to play. The league is
-/// retired (#2357): the live seat plays the deployment genome — `AdvancedAi`
-/// with the gene ledger applied — and the gene screen prices everything else.
-/// A launcher that still passes the flag is told so rather than silently
-/// played stock, which is what the old resolver did when its roster was
-/// missing.
-fn refuse_retired_strategy_flag(args: &[String]) {
-    if let Some(want) = arg_text(args, "--strategy") {
-        eprintln!(
-            "civvis-orders: --strategy {want} names a league genome, and the league is \
-             retired (#2357); the live seat plays the deployment genome. Drop the flag."
-        );
-        std::process::exit(2);
-    }
-}
-
-fn attach_input_capture(
-    reply: String,
-    capture: Option<mirror::input_capture::RequestCapture>,
-) -> String {
-    let Some(capture) = capture else {
-        return reply;
-    };
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&reply).expect("decision reply is JSON");
-    payload["input_capture"] = capture.finish();
-    payload.to_string()
-}
-
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(dir) = arg_text(&args, "--mirror") else {
-        eprintln!(
-            "usage: civvis-orders --mirror <run-dir> [--turn N] [--serve] \\
-             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] [--audit-builds] \\
-             [--capture-inputs <new-directory>]"
-        );
-        std::process::exit(2);
-    };
-    let players: usize = arg_text(&args, "--players")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(4);
-    let max_turns: u32 = arg_text(&args, "--max-turns")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(250);
-    let frontier: u32 = arg_text(&args, "--frontier")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(6);
-    let victory = arg_text(&args, "--victory").unwrap_or_else(|| DEFAULT_VICTORY.to_string());
-    refuse_retired_strategy_flag(&args);
-    let mut ai = match victory_lane(&victory) {
-        Some(lane) => lane,
-        None => {
-            eprintln!("unknown --victory {victory}; use {VICTORY_LANES}");
-            std::process::exit(2);
-        }
-    };
-    // Repeatable: `--with stacked-escort --with settler-stack-discipline`.
-    // A `--with` arm restores only a ledger-held live treatment; it never
-    // changes the deployment genome when the flag is absent.
-    let forced: Vec<String> = args
-        .windows(2)
-        .filter(|pair| pair[0] == "--with")
-        .map(|pair| pair[1].clone())
-        .collect();
-    // Repeatable: `--without come-ashore --without camp-party`.
-    let withheld: Vec<String> = args
-        .windows(2)
-        .filter(|pair| pair[0] == "--without")
-        .map(|pair| pair[1].clone())
-        .collect();
-    let forced_on = match forced_live_treatments(&forced) {
-        Ok(selected) => selected,
-        Err(why) => {
-            eprintln!("civvis-orders: {why}");
-            std::process::exit(2);
-        }
-    };
-    if let Some(tag) = forced_on
-        .iter()
-        .find(|tag| withheld.iter().any(|treatment| treatment.as_str() == **tag))
-    {
-        eprintln!("civvis-orders: {tag:?} cannot be both --with and --without in one live arm");
-        std::process::exit(2);
-    }
-    // Validate every requested row before a single turn is driven. Discovering
-    // a typo on turn 1 of a four-hour live run is discovering it too late.
-    {
-        let mut probe = civvis::ai::AdvancedAi::new();
-        if let Err(why) = configure_live_bridge(&mut probe, &forced_on, &withheld) {
-            eprintln!("civvis-orders: {why}");
-            std::process::exit(2);
-        }
-    }
-    // Configure before recording the startup identity, so the metadata names
-    // the same controller that will answer the first turn. `decide` repeats
-    // this idempotently for fresh agents and both kinds of live arm.
-    if let Err(why) = configure_live_bridge(&mut ai, &forced_on, &withheld) {
+    if let Err(why) = run(std::env::args().skip(1).collect()) {
         eprintln!("civvis-orders: {why}");
         std::process::exit(2);
     }
-    // ★★★ SAY WHICH GENOME IS PLAYING, ALWAYS — INCLUDING "the stock one".
-    //
-    // An axis nothing reports does not exist, and this project has already shipped a
-    // learned evaluator that never once loaded while its documentation called it
-    // good and inert. A run that does not name its genome cannot be told apart from
-    // a run whose league file failed to resolve.
-    //
-    // ⚠⚠ STDERR, NOT STDOUT — AND THAT IS PROTOCOL, NOT STYLE.
-    //
-    // `--serve` speaks a strict one-line-per-request protocol: `civ6_brain.py` writes
-    // a turn number and does exactly ONE `readline()`, then reads `payload["orders"]`.
-    // Printing this to stdout put a line in front of the first response, and it is
-    // valid JSON with no `orders` key — so it parsed cleanly, yielded an empty list,
-    // and shifted every later turn by one. No error was raised anywhere.
-    //
-    // Measured after this line shipped: `turn 1: 0 orders in 0.33s` on a fresh run,
-    // and a live run that had been 236 turns of `orders_source: civvis` flipped to
-    // `fallback` the moment a binary carrying it was swapped in — the hand-written
-    // ladder playing while CIVVIS decided correctly into a pipe nobody read. The
-    // decider was never wrong; `why.log` showed it founding the capital on the very
-    // turn the brain recorded zero orders.
-    //
-    // Anything this binary emits that is not a response belongs on stderr.
-    let (treatments, production_on) = configured_live_genome(&forced_on, &withheld);
-    eprintln!(
-        "{}",
-        serde_json::json!({
-            "kind": "genome",
-            // The deployment genome, always: the league's named genomes are
-            // retired (#2357). The keys stay so the ladder ledger's reader
-            // (`civ6_ladder.decider_genome`) keeps its shape.
-            "strategy": "stock",
-            "source": "AdvancedAi::new",
-            "civ": serde_json::Value::Null,
-            "strength_bound": serde_json::Value::Null,
-            "per_civ": serde_json::Value::Null,
-            "lane": serde_json::Value::Null,
-            "victory": victory.clone(),
-            "parallel_settlers": ai.parallel_settlers,
-            // ⚠⚠ SAY WHAT THIS BINARY ACTUALLY CARRIES, EVERY RUN.
-            //
-            // A stale binary is invisible: `summary.json` records no revision, and
-            // three of thirty-two recent live runs were executing a pre-fix build,
-            // each losing most of a city's production to a defect already fixed on
-            // `main`. They were identifiable only because they emitted a build name
-            // a later commit had corrected — an accident that will not repeat for
-            // the next stale build.
-            //
-            // The registry's `live()` genes are what `enable_live_bridge`
-            // turns on. So a binary that predates a repair emits a SHORTER list,
-            // and the difference names exactly which repairs were missing. That
-            // also gives any A/B the one thing it needs and has never had: which
-            // genes were actually live in the arm it measured.
-            //
-            // `revision` beside it is the supervisor's label when there is one —
-            // `CIVVIS_COMMIT`, or a promoted `civvis-<sha>` executable name. It is
-            // `null` for an ordinary development build, which is honest: the
-            // treatment list is the identity that always reports.
-            "revision": civvis::server::runtime_commit_or_none(),
-            // ★★★★ THE LIST IS WHAT THE LEDGER LEFT ON, NOT THE UNIVERSE. Since
-            // the gene ledger (`docs/gene_ledger.json`) decides the deployment
-            // genome, the registry's live genes name what COULD be on; this
-            // names what IS — the helpers the screens proved, the opt-ins they
-            // proved, and the host-only flags no screen can price.
-            "treatments": treatments,
-            // These stock rows are variable in self-play but have never
-            // belonged to the live treatment list.
-            "production_on": production_on,
-            "ledger_withheld": civvis::ai::GENES
-                .iter()
-                .filter(|gene| gene.live())
-                .map(|gene| gene.tag)
-                .filter(|tag| {
-                    civvis::ai::ledger_default_on(tag) == Some(false)
-                        && !forced_on.contains(tag)
-                })
-                .collect::<Vec<_>>(),
-            "forced": &forced_on,
-        })
-    );
+}
 
-    // ★★★★ HOLD THE SITE ACROSS A TURN THE SETTLER COULD NOT MOVE.
-    //
-    // Off by default in CIVVIS's own games; on here, and the reason is specific to
-    // this bridge rather than a preference. Without it `advanced_settler_step` drops
-    // the target on ANY turn the unit fails to move — a friendly unit in the way, a
-    // zone of control, a barbarian standing on the route — and this bridge fails to
-    // move settlers far more often than an ordinary game does, because it is also
-    // refusing steps that would end inside a captor's reach. Dropping the target on
-    // each of those turns would undo the unit memory that is now carried across the
-    // rebuild, which is the whole point of carrying it.
-    //
-    // ⚠ Bounded, and the bound is what makes it safe: `SETTLER_STALL_LIMIT`
-    // consecutive turns without getting closer releases the site, so an unreachable
-    // target cannot hold a settler hostage — which is the livelock #492 was merged
-    // to fix. This must include a linked escort: the completed Rome comparator's
-    // escort moved legally while oscillating for 101 turns, and motion alone reset
-    // the old counter forever.
-    ai.settler_commit = true;
-    ai.linked_settler_progress = true;
-    // A Firaxis appointment is asynchronous: if its same-callback assignment
-    // did not persist, the next mirrored turn must retry the posting without
-    // waiting for another Governor Title that may be dozens of turns away.
-    ai.live_governor_assignment_adapter = true;
-
-    let events = Path::new(&dir).join("events.jsonl");
-    // Offline: replay a recorded run's orders through the postcondition checks.
-    if let Some(orders_path) = arg_text(&args, "--audit-orders") {
-        audit_orders(&events, Path::new(&orders_path));
-        return;
+fn run(args: Vec<String>) -> Result<(), String> {
+    let options = Options::read(args)?;
+    let ai = live_agent(&options)?;
+    // On stderr, like everything here that is no reply: the bridge reads one line of
+    // stdout for each turn it asks, and an extra line shifts every reply after it.
+    eprintln!("{}", genome_line(&options, &ai));
+    if inspect(&options, &ai)? {
+        return Ok(());
     }
-    // Offline behavioural conformance: every host-observed unit step is checked
-    // against the preceding reconstructed board, including moves not proposed by
-    // CIVVIS.  This is the reverse direction the outbound order verifier cannot
-    // see on its own.
-    if args.iter().any(|arg| arg == "--audit-host-moves") {
-        audit_host_moves(&events, players, max_turns, frontier);
-        return;
-    }
-    // The same for a blow: the host's strengths for both sides beside ours.
-    if args.iter().any(|arg| arg == "--audit-previews") {
-        preview_audit::audit_previews(&events, players, max_turns, frontier);
-        return;
-    }
-    // And for a build: the turns the host's menu names beside ours.
-    if args.iter().any(|arg| arg == "--audit-builds") {
-        build_audit::audit_builds(&events, players, max_turns, frontier);
-        return;
-    }
-    let serve = args.iter().any(|a| a == "--serve");
-    // ★ CIVVIS's own account of WHY. `--explain` attaches a recording journal — the
-    // same one the spectator HUD reads — and dumps it to stderr. When the agent
-    // returns no orders, "it chose nothing" and "it never reached the question" are
-    // indistinguishable from the outside, and this is the difference.
-    let explain = args.iter().any(|a| a == "--explain");
-    let journal = if explain {
-        let j = civvis::reasoning::Journal::recording();
-        ai.attach_journal(j.handle());
-        Some(j)
+    let capture = input_capture(&options)?;
+    let mut session = Session::new(&options, ai, capture);
+    if options.serve {
+        session.serve();
     } else {
-        None
-    };
-    let fresh_ai = args.iter().any(|a| a == "--fresh-ai");
-    let war_from_plan = args.iter().any(|a| a == "--war-from-plan");
-    let fresh_board = args.iter().any(|a| a == "--fresh-board");
-    // `CityFireMemory`'s kill switch: the flag or `CIVVIS_NO_CITY_FIRE_MEMORY=1`.
-    let city_fire_memory = !args.iter().any(|a| a == "--no-city-fire-memory")
-        && !civvis::mirror::CityFireMemory::disabled_by_env();
-    let arm = DecisionArm {
-        war_from_plan,
-        forced_on: &forced_on,
-        withheld: &withheld,
-    };
+        println!("{}", session.answer_once());
+    }
+    Ok(())
+}
 
-    // Read the board fresh each time: the mod appends to this file every turn.
-    // Replay only — see `assume_seat_capabilities`. Validated here so a typo
-    // fails before any board is read.
-    let assumed_seat: Vec<String> = arg_text(&args, "--assume-seat")
-        .map(|list| list.split(',').map(str::to_string).collect())
-        .unwrap_or_default();
-    if let Err(why) = assume_seat_capabilities(&mut civvis::mirror::Seat::default(), &assumed_seat)
-    {
-        eprintln!("civvis-orders: {why}");
-        std::process::exit(2);
+/// Answer a question about the recording, if the command line has one, instead of a turn.
+fn inspect(options: &Options, ai: &civvis::ai::AdvancedAi) -> Result<bool, String> {
+    let recording = &options.recording;
+    if let Some(orders) = arg_text(&options.args, "--audit-orders") {
+        audit_orders(&recording.events, Path::new(&orders));
+    } else if options.has("--audit-host-moves") {
+        audit_host_moves(recording);
+    } else if options.has("--audit-previews") {
+        preview_audit::audit_previews(recording);
+    } else if options.has("--audit-builds") {
+        build_audit::audit_builds(recording);
+    } else if options.has("--explain-builders") {
+        println!("{}", builder_diagnostics::explain(options, ai)?);
+    } else if options.has("--explain-settler") {
+        diagnostics::explain_settler(options);
+    } else if options.has("--explain-assault") {
+        diagnostics::explain_assault(options);
+    } else if options.has("--dump-mirror") {
+        diagnostics::dump_mirror(options);
+    } else {
+        return Ok(false);
     }
-    let load =
-        |want: Option<u32>| -> Option<(civvis::mirror::Snapshot, civvis::mirror::StateSnapshot)> {
-            let snapshot = mirror::snapshot_from_events_at(&events, want).ok()?;
-            let mut state = mirror::state_from_events(&events, want)?;
-            if snapshot.revealed_count() == 0 {
-                return None;
-            }
-            let _ = assume_seat_capabilities(&mut state.seat, &assumed_seat);
-            Some((snapshot, state))
-        };
-
-    if args.iter().any(|a| a == "--explain-builders") {
-        match builder_diagnostics::explain(&args, &ai, players, max_turns, frontier, &load) {
-            Ok(report) => println!("{report}"),
-            Err(why) => {
-                eprintln!("civvis-orders: {why}");
-                std::process::exit(2);
-            }
-        }
-        return;
-    }
-    if args.iter().any(|a| a == "--explain-settler") {
-        diagnostics::explain_settler(args, players, max_turns, frontier, &load);
-        return;
-    }
-    if args.iter().any(|a| a == "--explain-assault") {
-        diagnostics::explain_assault(args, players, max_turns, frontier, &load);
-        return;
-    }
-    if args.iter().any(|a| a == "--dump-mirror") {
-        diagnostics::dump_mirror(args, players, max_turns, frontier, &load);
-        return;
-    }
-
-    // Opt-in only: record the bytes each reader actually receives, rather than
-    // guessing one input frontier for a decision against a growing host log.
-    let input_capture = arg_text(&args, "--capture-inputs").map(|directory| {
-        mirror::input_capture::InputCapture::create(Path::new(&directory), &events).unwrap_or_else(
-            |error| {
-                eprintln!("civvis-orders: cannot create input capture: {error}");
-                std::process::exit(2);
-            },
-        )
-    });
-    if args.iter().any(|arg| arg == "--capture-inputs") && input_capture.is_none() {
-        eprintln!("civvis-orders: --capture-inputs requires a new directory");
-        std::process::exit(2);
-    }
-    let begin_capture = || {
-        input_capture
-            .as_ref()
-            .map(|capture| capture.begin().expect("one decision at a time"))
-    };
-
-    if !serve {
-        let capture = begin_capture();
-        let want_turn: Option<u32> = arg_text(&args, "--turn").and_then(|v| v.parse().ok());
-        let Some((snapshot, state)) = load(want_turn) else {
-            let reply = attach_input_capture(
-                r#"{"turn":0,"orders":[],"note":"no revealed terrain or no state yet"}"#
-                    .to_string(),
-                capture,
-            );
-            println!("{reply}");
-            return;
-        };
-        let (mirror_players, mirror_turns) = mirror_setup(&state, players, max_turns);
-        let mut live = civvis::mirror::LiveMirror::new(
-            &snapshot,
-            &state,
-            mirror_players,
-            1,
-            mirror_turns,
-            frontier,
-        );
-        // One frame has no earlier reading of a fogged city's fire; its
-        // seat's research still floors it. See `CityFireMemory`.
-        if city_fire_memory {
-            civvis::mirror::CityFireMemory::default().apply(&mut live.game);
-        }
-        // One-shot: there is no next turn to be self-limiting against, so this starts
-        // empty and every foreign choice is released once.
-        let mut ours = std::collections::BTreeMap::new();
-        // `--resumed`: replay the turn the way the live bridge's agent plays
-        // a board it first sees past turn one (the `--serve` fresh-board
-        // branch): the opening book is already played and the host's current
-        // items are our plan. Without it a fresh one-shot agent has
-        // `book_pos = 0`, so every mid-game replay plays the opening book and
-        // never reaches the strategic production claims at all (no
-        // `early-settler-floor` Settler on a turn the live seat queued one).
-        if args.iter().any(|a| a == "--resumed") && state.turn > 1 {
-            ai.skip_opening_book();
-            adopt_host_production(&mut ours, &state);
-        }
-        let mut host_peace_retries = HostPeaceRetries::default();
-        let mut host_move_refusals = HostMoveRefusals::default();
-        let mut host_order_refusals = HostOrderRefusals::default();
-        let mut air_assault_continuation = air_assault_continuation::Continuation::default();
-        let mut governor_exchange = governor_exchange::Continuation::default();
-        // `denial-spies-count-their-losses`: the one frame reads every loss the
-        // log holds up to its turn. See `SpyLossLedger`.
-        if ai.denial_spies_count_their_losses_enabled() {
-            let mut spy_losses = SpyLossLedger::default();
-            spy_losses.refresh(&events);
-            ai.observe_spy_losses(spy_losses.through(state.turn));
-        }
-        // `luxury-asks-pay-in-strategics-2`: the one frame reads every short
-        // the log holds up to its turn. See `BarterShortLedger`.
-        if ai.luxury_asks_pay_in_strategics_2_enabled() {
-            let mut barter_shorts = BarterShortLedger::default();
-            barter_shorts.refresh(&events);
-            ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
-        }
-        if native_aluminum_barter::native_duel(&state) {
-            host_order_refusals.aluminum_barter.refresh(&events);
-        }
-        // `mobilization-hears-the-declaration`: the one frame reads every
-        // surprise declaration on us the log holds up to its turn. See
-        // `DeclarationLedger`.
-        if ai.mobilization_hears_the_declaration_enabled() {
-            let mut declarations = DeclarationLedger::default();
-            declarations.refresh(&events);
-            let seats = civvis::mirror::modeled_major_player_count(&live.game);
-            ai.observe_surprise_declarations(declarations.heard(&state, seats));
-        }
-        let reply = decide(
-            &mut live,
-            &mut ai,
-            &snapshot,
-            &state,
-            arm,
-            DecisionMemory {
-                ours: &mut ours,
-                host_peace_retries: &mut host_peace_retries,
-                host_move_refusals: &mut host_move_refusals,
-                host_order_refusals: &mut host_order_refusals,
-                air_assault_continuation: &mut air_assault_continuation,
-                governor_exchange: &mut governor_exchange,
-            },
-        );
-        // ⚠ `--explain` USED TO WORK ONLY UNDER `--serve`, which is the mode you cannot
-        // debug in. Replaying one recorded turn is the fast loop — seconds, no game,
-        // no lock — and it was the one path that could not say why it chose anything.
-        if let Some(j) = &journal {
-            for thought in &j.since(0).thoughts {
-                eprintln!("{}", explain_line(thought));
-            }
-        }
-        let reply = attach_input_capture(reply, capture);
-        println!("{reply}");
-        return;
-    }
-
-    // ---- persistent mode -------------------------------------------------------
-    //
-    // One line of input per turn (the turn number, or blank for "newest"), one line of
-    // orders JSON out. The mirror and the agent live for the whole game, which is what
-    // gives CIVVIS a plan that spans turns.
-    //
-    // ⚠ Errors answer with an EMPTY order list rather than dying, so a bad turn costs
-    // one turn's decisions. The mod then records `fallback` and the game keeps moving —
-    // a brain that takes the run down with it is worse than one that misses a turn.
-    use std::io::{BufRead, Write};
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout();
-    let mut live: Option<civvis::mirror::LiveMirror> = None;
-    // What CIVVIS itself last asked each city to build, by Civilization VI city id.
-    // Lives out here rather than on the mirror because `--fresh-board` rebuilds the
-    // mirror every turn and this must survive that, exactly like the unit memory
-    // carried through `remap_unit_memory` below. See `release_foreign_production`.
-    let mut ours: std::collections::BTreeMap<i64, String> = std::collections::BTreeMap::new();
-    // This records an operation Firaxis already accepted, rather than a simulated
-    // choice. Keep it through all bridge reconstruction modes so a fresh board or
-    // diagnostic fresh AI cannot repeat a host-cooldown peace request.
-    let mut host_peace_retries = HostPeaceRetries::default();
-    let mut host_move_refusals = HostMoveRefusals::default();
-    let mut host_order_refusals = HostOrderRefusals::default();
-    let mut air_assault_continuation = air_assault_continuation::Continuation::default();
-    let mut governor_exchange = governor_exchange::Continuation::default();
-    // The Firaxis repair cooldown belongs to the host, not the reconstructed
-    // board. It must therefore survive `--fresh-board` just like the peace and
-    // treasury handoffs above.
-    let mut host_city_attack_cooldowns = HostCityAttackCooldowns::default();
-    // Replan frames can export an empty `buildable: []` menu while Civ VI's
-    // queue transitions; keep the same turn's last non-empty host menu so the
-    // positive production gate does not drop mid-turn.
-    let mut host_city_buildable_menus = HostCityBuildableMenus::default();
-    // The export reads a rival city's fire only while it is in sight; the
-    // board rebuilt each turn keeps the last reading. See `CityFireMemory`.
-    let mut host_city_fire = civvis::mirror::CityFireMemory::default();
-    // A city's strike is once per host turn and the export never says it was
-    // spent; the decider's own earlier frames do. See `HostCityStrikes`.
-    let mut host_city_strikes = HostCityStrikes::default();
-    let mut host_air_strikes = HostAirStrikes::default();
-    let mut host_ranged_history = host_ranged_history::History::default();
-    // `denial-spies-count-their-losses`: our Spies the host reported lost,
-    // read from the run's own log as it grows. See `SpyLossLedger`.
-    let mut spy_losses = SpyLossLedger::default();
-    let mut spy_travel_posts = spy_travel_posts::Posts::default();
-    // `luxury-asks-pay-in-strategics-2`: partners our barter could not reach.
-    let mut barter_shorts = BarterShortLedger::default();
-    // `mobilization-hears-the-declaration`: surprise declarations on us.
-    let mut declarations = DeclarationLedger::default();
-    // Fog the host refused a move onto as a war starter. See `closed_ground`.
-    let mut closed_ground = closed_ground::Ledger::default();
-    let mut explain_cursor: u64 = 0;
-    // What left for the host on each frame, until the next turn's frame answers
-    // for it. See "order postconditions" above.
-    let mut pending_orders: Vec<PendingOrders> = Vec::new();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        let capture = begin_capture();
-        let want: Option<u32> = line.trim().parse().ok();
-        let reply = match load(want) {
-            None => format!(
-                "{{\"turn\":{},\"orders\":[],\"note\":\"no revealed terrain or no state yet\"}}",
-                want.unwrap_or(0)
-            ),
-            Some((snapshot, mut state)) => {
-                host_city_buildable_menus.carry_or_record(&mut state);
-                let (mirror_players, mirror_turns) = mirror_setup(&state, players, max_turns);
-                host_city_attack_cooldowns.observe(&state);
-                // Read replacements before settlement consumes the prior turn's
-                // orders. Native upgrades can replace an ID, without replacing
-                // the soldier whose siege/escort memory the AI must carry.
-                let upgraded_units = unit_identity::replacement_ids(&pending_orders, &state);
-                // The verdicts on the previous turn's orders ride at the end of
-                // this turn's reply; the checks read the frame the decision is
-                // about to read, before anything is decided on it.
-                let (verdicts, move_readbacks) = settle_pending_orders_with_moves(
-                    &mut pending_orders,
-                    &events,
-                    &state,
-                    &snapshot,
-                    &mut host_order_refusals,
-                );
-                host_peace_retries.forget_unasked(&verdicts);
-                // The verdicts include Firaxis's named answer for an exact
-                // frontier probe. Read it before rebuilding the mirror so a
-                // transient failure cannot be mistaken for dead terrain.
-                host_move_refusals.observe(&state, &move_readbacks);
-                closed_ground.refresh(&events);
-                host_move_refusals.closed_fog_plots = closed_ground.closed_on(state.turn);
-                // ★★★★★ FRESH BOARD, PERSISTENT AGENT — the one combination that works.
-                //
-                // Three of the four quadrants were measured: fresh board + fresh agent
-                // gives 17-30 real orders; persistent board + persistent agent gives 0;
-                // persistent board + fresh agent gives 0. The board is what cannot be
-                // reused, because `Ai::take_turn` needs a turn that has advanced through
-                // the engine's own `begin_turn`, which is private and would simulate a
-                // second game.
-                //
-                // The AGENT can be reused, and it is the half that carries the plan:
-                // `StrategicPlan` holds the grand strategy, the war target and the city
-                // target, and none of those are keyed to a unit id, so rebuilding the
-                // board does not invalidate them. That is the continuity a domination
-                // win needs — a target chosen once and built toward, instead of
-                // re-derived every turn by an agent that has never seen this world
-                // before.
-                //
-                // ⚠ Unit-keyed memory (`settler_targets`) CAN attach to the wrong unit,
-                // because ids are reassigned when the board is rebuilt. Bounded: it
-                // misdirects one settler, and CIVVIS re-targets next turn. Worth
-                // watching if settlers start wandering.
-                if ai.denial_spies_count_their_losses_enabled() || spy_travel_posts.needs_readback()
-                {
-                    spy_losses.refresh(&events);
-                }
-                if ai.denial_spies_count_their_losses_enabled() {
-                    ai.observe_spy_losses(spy_losses.through(state.turn));
-                }
-                spy_travel_posts.observe(&state, &spy_losses);
-                if ai.luxury_asks_pay_in_strategics_2_enabled() {
-                    barter_shorts.refresh(&events);
-                    ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
-                }
-                if native_aluminum_barter::native_duel(&state) {
-                    host_order_refusals.aluminum_barter.refresh(&events);
-                }
-                if ai.mobilization_hears_the_declaration_enabled() {
-                    declarations.refresh(&events);
-                    let seats = live.as_ref().map_or(0, |live| {
-                        civvis::mirror::modeled_major_player_count(&live.game)
-                    });
-                    ai.observe_surprise_declarations(declarations.heard(&state, seats));
-                }
-                let reply = if fresh_board {
-                    // ★★★★ A DECIDER THAT FIRST SEES THE GAME PAST TURN ONE HAS
-                    // NO OPENING TO PLAY. The bridge restarts this process whenever
-                    // `origin/main` advances, and a fresh agent's opening book
-                    // handed every city to the baseline governor for ten turns
-                    // per restart (Skirmishers, then Rangers, in all seven cities
-                    // of run civvis-20260816T213447Z at t139; Artillery at
-                    // t157). See `BasicAi::skip_opening_book`.
-                    if live.is_none() && state.turn > 1 {
-                        ai.skip_opening_book();
-                        // ★★★★ AND WHAT THE HOST IS BUILDING RIGHT NOW IS OURS. `ours`
-                        // is what tells `release_foreign_production` a queue is
-                        // CIVVIS's own plan rather than the ladder's; a fresh process
-                        // holds none, so on its first turn every city's work in
-                        // progress read as foreign, was released, and was re-decided
-                        // — the Taj Mahal at 188/460 in Ravenna dropped for a
-                        // University, the wonder re-ordered from Rome. On a seat that
-                        // has been CIVVIS's for a hundred turns, the host's current
-                        // item is the plan; adopt it and let the ordinary rule take
-                        // over from the next order on.
-                        adopt_host_production(&mut ours, &state);
-                    }
-                    // ★★★★★ CARRY THE UNIT MEMORY ACROSS THE REBUILD INSTEAD OF
-                    // DROPPING IT. This used to call `forget_unit_memory`, on the
-                    // sound reasoning that rebuilding the board reassigns unit ids so
-                    // every unit-keyed map describes the wrong unit. The reasoning was
-                    // right and the conclusion was too strong: the mirror knows each
-                    // board's Civ 6 id for every unit, so old id -> Civ 6 id -> new id
-                    // recovers the mapping exactly, and units that died just drop out.
-                    //
-                    // What forgetting cost, measured on run civvis-20260731T055749Z:
-                    // the settler's DESTINATION was re-derived from scratch every turn
-                    // and flipped — a site 23 tiles away on t14, t18 and t20, a
-                    // different one 7 tiles away on t16 — so it never committed to
-                    // anything and never arrived. The livelock detector is unit-keyed
-                    // too, so the one mechanism that exists to catch a unit going in
-                    // circles could never fire in this bridge at all.
-                    let previous: Option<std::collections::BTreeMap<u32, i64>> =
-                        live.as_ref().map(|board| board.civ6_of.clone());
-                    // The treasury baseline dies with the old board unless it is
-                    // handed over: see `LiveMirror::carry_treasury_baseline`. Without
-                    // this, `gold_per_turn` is 0 for the whole game and every
-                    // bankruptcy response that reads it is dead.
-                    let carried_treasury =
-                        live.as_ref().and_then(|board| board.treasury_baseline());
-                    let mut board = civvis::mirror::LiveMirror::new(
-                        &snapshot,
-                        &state,
-                        mirror_players,
-                        1,
-                        mirror_turns,
-                        frontier,
-                    );
-                    match previous {
-                        Some(old) => {
-                            let carried =
-                                unit_identity::carried_units(&old, &board.uid_of, &upgraded_units);
-                            ai.reconcile_native_last_orders(&old, &carried, &state);
-                            if let Some(previous_board) = live.as_ref() {
-                                ai.remap_campaign_city_memory(&previous_board.game, &board.game);
-                                ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
-                                ai.remap_objective_board_memory(
-                                    &previous_board.game,
-                                    &board.game,
-                                    &carried,
-                                );
-                                ai.remap_city_memory(&previous_board.game, &board.game, &carried);
-                            }
-                            ai.remap_unit_memory(&carried);
-                        }
-                        None => {
-                            ai.forget_unit_memory();
-                            ai.reconcile_native_last_orders(
-                                &Default::default(),
-                                &Default::default(),
-                                &state,
-                            );
-                        }
-                    }
-                    board.carry_treasury_baseline(carried_treasury);
-                    host_ranged_history.observe_and_apply(&mut board, &state);
-                    host_city_attack_cooldowns.apply(&mut board);
-                    if city_fire_memory {
-                        host_city_fire.apply(&mut board.game);
-                    }
-                    host_city_strikes.apply(&mut board, state.turn);
-                    host_air_strikes.apply(&mut board, state.turn);
-                    host_move_refusals.apply(&mut board);
-                    closed_ground.apply(&mut board, state.turn);
-                    spy_travel_posts.apply(&mut board.game);
-                    let reply = decide(
-                        &mut board,
-                        &mut ai,
-                        &snapshot,
-                        &state,
-                        arm,
-                        DecisionMemory {
-                            ours: &mut ours,
-                            host_peace_retries: &mut host_peace_retries,
-                            host_move_refusals: &mut host_move_refusals,
-                            host_order_refusals: &mut host_order_refusals,
-                            air_assault_continuation: &mut air_assault_continuation,
-                            governor_exchange: &mut governor_exchange,
-                        },
-                    );
-                    live = Some(board);
-                    reply
-                } else {
-                    match live.as_mut() {
-                        None => {
-                            let mut fresh = civvis::mirror::LiveMirror::new(
-                                &snapshot,
-                                &state,
-                                mirror_players,
-                                1,
-                                mirror_turns,
-                                frontier,
-                            );
-                            host_ranged_history.observe_and_apply(&mut fresh, &state);
-                            host_city_attack_cooldowns.apply(&mut fresh);
-                            if city_fire_memory {
-                                host_city_fire.apply(&mut fresh.game);
-                            }
-                            host_city_strikes.apply(&mut fresh, state.turn);
-                            host_air_strikes.apply(&mut fresh, state.turn);
-                            host_move_refusals.apply(&mut fresh);
-                            spy_travel_posts.apply(&mut fresh.game);
-                            closed_ground.apply(&mut fresh, state.turn);
-                            let reply = decide(
-                                &mut fresh,
-                                &mut ai,
-                                &snapshot,
-                                &state,
-                                arm,
-                                DecisionMemory {
-                                    ours: &mut ours,
-                                    host_peace_retries: &mut host_peace_retries,
-                                    host_move_refusals: &mut host_move_refusals,
-                                    host_order_refusals: &mut host_order_refusals,
-                                    air_assault_continuation: &mut air_assault_continuation,
-                                    governor_exchange: &mut governor_exchange,
-                                },
-                            );
-                            live = Some(fresh);
-                            reply
-                        }
-                        Some(existing) => {
-                            existing.sync(&snapshot, &state, frontier);
-                            host_ranged_history.observe_and_apply(existing, &state);
-                            host_city_attack_cooldowns.apply(existing);
-                            if city_fire_memory {
-                                host_city_fire.apply(&mut existing.game);
-                            }
-                            host_city_strikes.apply(existing, state.turn);
-                            host_air_strikes.apply(existing, state.turn);
-                            host_move_refusals.apply(existing);
-                            closed_ground.apply(existing, state.turn);
-                            spy_travel_posts.apply(&mut existing.game);
-                            // `--fresh-ai` isolates the two halves of persistence: keep the
-                            // mirror, throw away the agent. If orders come back, the empty
-                            // turns are the AGENT's carried state; if they stay empty, they
-                            // are the MIRROR's. Guessing between the two cost several
-                            // rebuilds, so it is worth a flag.
-                            if fresh_ai {
-                                // ⚠ This was a SECOND hand-written match, and it did not
-                                // agree with the one that built `ai`: it listed three
-                                // lanes and sent everything else to Domination, so a
-                                // `--fresh-ai` run silently swapped the objective it was
-                                // asked for. `victory` was already validated at startup,
-                                // so the lane always resolves here.
-                                let mut throwaway = victory_lane(&victory)
-                                    .expect("--victory was validated at startup");
-                                decide(
-                                    existing,
-                                    &mut throwaway,
-                                    &snapshot,
-                                    &state,
-                                    arm,
-                                    DecisionMemory {
-                                        ours: &mut ours,
-                                        host_peace_retries: &mut host_peace_retries,
-                                        host_move_refusals: &mut host_move_refusals,
-                                        host_order_refusals: &mut host_order_refusals,
-                                        air_assault_continuation: &mut air_assault_continuation,
-                                        governor_exchange: &mut governor_exchange,
-                                    },
-                                )
-                            } else {
-                                decide(
-                                    existing,
-                                    &mut ai,
-                                    &snapshot,
-                                    &state,
-                                    arm,
-                                    DecisionMemory {
-                                        ours: &mut ours,
-                                        host_peace_retries: &mut host_peace_retries,
-                                        host_move_refusals: &mut host_move_refusals,
-                                        host_order_refusals: &mut host_order_refusals,
-                                        air_assault_continuation: &mut air_assault_continuation,
-                                        governor_exchange: &mut governor_exchange,
-                                    },
-                                )
-                            }
-                        }
-                    }
-                };
-                let orders = IssuedOrder::from_reply(&reply);
-                spy_travel_posts.note_orders(&state, &orders);
-                host_city_strikes.observe(state.turn, &orders);
-                host_air_strikes.observe(state.turn, &orders);
-                pending_orders.push(PendingOrders {
-                    turn: state.turn,
-                    frame: state.frame,
-                    orders,
-                    before: state.clone(),
-                });
-                append_rows_to_reply(&reply, &verdicts)
-            }
-        };
-        if let Some(j) = &journal {
-            let delta = j.since(explain_cursor);
-            explain_cursor = delta.cursor;
-            for thought in &delta.thoughts {
-                eprintln!("{}", explain_line(thought));
-            }
-        }
-        let reply = attach_input_capture(reply, capture);
-        if writeln!(out, "{reply}").is_err() {
-            break;
-        }
-        if out.flush().is_err() {
-            break;
-        }
-    }
+    Ok(true)
 }
 
 /// One line of CIVVIS's reasoning, with the coordinates the OPERATOR can check.
