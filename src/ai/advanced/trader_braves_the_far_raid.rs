@@ -78,11 +78,7 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
             return false;
         };
-        if !g
-            .cities
-            .keys()
-            .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
-        {
+        if g.trade_route_destinations(pid, cid).next().is_none() {
             return false;
         }
         if g.barb_pid.is_none() {

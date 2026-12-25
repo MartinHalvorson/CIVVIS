@@ -3400,7 +3400,7 @@ impl Game {
             }
         }
         let pos = self.units[&uid].pos;
-        self.map.tiles.get_mut(&pos).unwrap().road = 5;
+        self.map.tiles.get_mut(&pos).unwrap().build_road(5);
         self.units.get_mut(&uid).unwrap().moves_left = 0.0;
         if self.has_railroad_city_connection(pid) {
             self.first_historic_moment(
@@ -3426,13 +3426,16 @@ impl Game {
         }
         let target = match unit.kind.as_str() {
             "military_engineer" => self.district_contribution_target(pid, cid),
-            "builder" => self.aztec_district_contribution_target(pid, cid),
+            "builder" => self
+                .aztec_district_contribution_target(pid, cid)
+                .or_else(|| self.first_emperor_site(pid, cid)),
             _ => None,
         };
         target == Some(unit.pos)
     }
 
-    /// One Builder charge adds 20% to an active Aztec district. The existing
+    /// One Builder charge adds 20% to an active Aztec district, or 15% to an
+    /// early Wonder of Qin's (`first_emperor_site`). The existing
     /// Military Engineer contribution remains limited to engineering districts
     /// and supplies 40% for England. An eligible contribution can complete
     /// the district immediately.
@@ -3447,8 +3450,11 @@ impl Game {
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        // District_BuildChargeProductions: 20 for every district and builder.
-        let percent = 20.0;
+        let percent = match item {
+            Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
+            // District_BuildChargeProductions: 20 for every district and builder.
+            _ => 20.0,
+        };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();

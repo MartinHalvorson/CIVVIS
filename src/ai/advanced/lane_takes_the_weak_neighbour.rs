@@ -1,0 +1,221 @@
+//! `lane-takes-the-weak-neighbour`: a Culture or Science seat takes cities from
+//! a neighbour with half its army, then goes back to its own victory.
+//!
+//! A planned war needs a Conquest plan, and an assigned lane never makes one
+//! (`assessment/posture.rs`, `lane_strategy`), so these seats fought only the
+//! wars others brought them. In the Hot Seat games against RHAI v5 of
+//! 2026-12-17 to 25, 16 of the 62 Culture and Science seats that reached turn
+//! 120, in 11 of 31 games, had twice the army of a civilization within
+//! [`WEAK_NEIGHBOUR_REACH`] tiles and no other war.
+//!
+//! ## The evidence
+//!
+//! 360 paired Prince games, three of our seats against three RHAI v5
+//! stand-ins, the same maps with the gene off and on:
+//!
+//! | | off | on |
+//! |---|---|---|
+//! | games one of our seats won | 350 | 348 (3 lost, 1 gained) |
+//! | cities taken, a Science seat | 0.12 | 0.48 |
+//! | cities taken, a Culture seat | 0.04 | 0.25 |
+//! | cities lost, a seat | 0.21 | 0.32 |
+//!
+//! It is a rule for pressure, not for wins: our wins came 1.9 turns later
+//! (± 1.0). Part of the cities change hands between our own seats, which play
+//! for themselves. At 1.5 times the army from turn 80, on 120 of the maps, it
+//! took 0.70 cities a seat and won 108 games against 117: hence
+//! [`WEAK_NEIGHBOUR_EDGE`]. Also keeping a war beside a second, weaker enemy
+//! and turning at once on whoever attacks us won 346 of the 360 and took 0.38
+//! cities a seat against 0.33, so neither is in the rule.
+//!
+//! A Religion seat keeps its lane: the war stops its spreaders. On the board
+//! `rhai5-match-20261218T075324Z` seat 0 at turn 120, twelve seeds, it won by
+//! Religion every time, 8 turns later with the campaign.
+//!
+//! ## The rule
+//!
+//! From [`WEAK_NEIGHBOUR_MIN_TURN`], at peace with every major or at war with
+//! that neighbour alone, the seat turns to Domination against the nearest one.
+//! The shipped war machinery does the rest: the staging march, the capture
+//! forecast before a declaration, the siege. It goes back to its lane when the
+//! war ends, when another major is at war with it, when the neighbour's army
+//! has caught up, or after [`WEAK_NEIGHBOUR_PATIENCE`] without a war or
+//! another city, and then rests for [`WEAK_NEIGHBOUR_REST`]. Off, nothing
+//! changes.
+
+use super::{AdvancedAi, VictoryTarget};
+use crate::game::Game;
+use crate::think;
+
+/// Standard turn from which the seat looks for such a neighbour: 100 Online.
+pub(crate) const WEAK_NEIGHBOUR_MIN_TURN: u32 = 150;
+/// Our army over the neighbour's steady power.
+pub(crate) const WEAK_NEIGHBOUR_EDGE: f64 = 2.0;
+/// Tiles from a city of ours to one of the neighbour's.
+pub(crate) const WEAK_NEIGHBOUR_REACH: i32 = 12;
+/// Standard turns without a war, or without another city, that end it.
+pub(crate) const WEAK_NEIGHBOUR_PATIENCE: u32 = 30;
+/// Standard turns before the next one.
+pub(crate) const WEAK_NEIGHBOUR_REST: u32 = 30;
+
+/// The campaign the seat has left its own victory for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NeighbourCampaign {
+    /// The neighbour, by name: a live board may renumber its players.
+    pub(crate) civ: String,
+    /// The turn it began, its war opened or it last took a city.
+    pub(crate) since: u32,
+    /// The neighbour's cities when last counted.
+    pub(crate) cities: usize,
+    /// Whether the war has begun.
+    pub(crate) at_war: bool,
+    /// The victory it returns to.
+    pub(crate) lane: VictoryTarget,
+}
+
+impl AdvancedAi {
+    /// Every living major at war with us, whether or not we have seen a city
+    /// of theirs.
+    fn majors_at_war_with(g: &Game, pid: usize) -> impl Iterator<Item = usize> + '_ {
+        g.players
+            .iter()
+            .filter(move |p| p.id != pid && p.alive && p.is_major() && g.is_at_war(pid, p.id))
+            .map(|p| p.id)
+    }
+
+    /// The nearest city of `rival` to one of ours, in tiles.
+    fn neighbour_distance(g: &Game, pid: usize, rival: usize) -> Option<i32> {
+        let ours = g.player_city_ids(pid);
+        g.player_city_ids(rival)
+            .iter()
+            .flat_map(|theirs| {
+                ours.iter()
+                    .map(|own| g.wdist(g.cities[own].pos, g.cities[theirs].pos))
+            })
+            .min()
+    }
+
+    /// The neighbour to take cities from: a legal target in reach with at
+    /// most half our army, the nearest first and then the weakest. A seat
+    /// already at war looks only at its one enemy.
+    fn weak_neighbour(&self, g: &Game, pid: usize) -> Option<usize> {
+        let power = g.military_power(pid);
+        let enemies: Vec<usize> = Self::majors_at_war_with(g, pid).collect();
+        g.players
+            .iter()
+            .filter(|p| p.is_major() && enemies.iter().all(|&enemy| enemy == p.id))
+            .filter(|p| self.campaign_target_legal(g, pid, p.id))
+            .filter_map(|p| {
+                let theirs = self.steady_rival_power(g, p.id).max(1.0);
+                let distance = Self::neighbour_distance(g, pid, p.id)?;
+                (distance <= WEAK_NEIGHBOUR_REACH && power >= WEAK_NEIGHBOUR_EDGE * theirs)
+                    .then_some((distance, theirs, p.id))
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)))
+            .map(|(_, _, rival)| rival)
+    }
+
+    /// Why the campaign is over, if it is.
+    fn neighbour_campaign_over(
+        &self,
+        g: &Game,
+        pid: usize,
+        campaign: &NeighbourCampaign,
+        rival: Option<usize>,
+    ) -> Option<&'static str> {
+        let Some(rival) = rival else {
+            return Some("the neighbour is gone");
+        };
+        let at_war = g.is_at_war(pid, rival);
+        if campaign.at_war && !at_war {
+            return Some("the war is over");
+        }
+        if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
+            return Some("another civilization is at war with us");
+        }
+        if g.military_power(pid) < self.steady_rival_power(g, rival) {
+            return Some("its army has caught up with ours");
+        }
+        (g.turn.saturating_sub(campaign.since) >= g.standard_duration(WEAK_NEIGHBOUR_PATIENCE))
+            .then_some(if at_war {
+                "no other city has fallen"
+            } else {
+                "no war could be opened"
+            })
+    }
+
+    /// Whether the seat is away from its own victory for a neighbour's cities.
+    pub(super) fn on_a_neighbour_campaign(&self) -> bool {
+        self.neighbour_campaign.is_some()
+    }
+
+    /// See the module. Runs once a turn, before the turn reads its target.
+    pub(super) fn take_the_weak_neighbour(&mut self, g: &Game, pid: usize) {
+        if !self.lane_takes_the_weak_neighbour {
+            return;
+        }
+        if let Some(mut campaign) = self.neighbour_campaign.take() {
+            let rival = g
+                .players
+                .iter()
+                .find(|p| p.is_major() && p.alive && p.id != pid && p.civ.as_str() == campaign.civ)
+                .map(|p| p.id);
+            if let Some(rival) = rival {
+                let cities = g.player_city_ids(rival).len();
+                if cities < campaign.cities {
+                    campaign.since = g.turn;
+                }
+                campaign.cities = cities;
+                // The march to the first city is not time spent at war.
+                if !campaign.at_war && g.is_at_war(pid, rival) {
+                    campaign.at_war = true;
+                    campaign.since = g.turn;
+                }
+            }
+            if let Some(because) = self.neighbour_campaign_over(g, pid, &campaign, rival) {
+                think!(self.journal(), Strategy, Strategy,
+                       "Back to {} from the campaign on {}", campaign.lane.as_str(), campaign.civ;
+                       "lane-takes-the-weak-neighbour: {because}");
+                self.retarget(campaign.lane);
+                self.neighbour_campaign_rests_until =
+                    g.turn + g.standard_duration(WEAK_NEIGHBOUR_REST);
+                return;
+            }
+            let rival = rival.expect("a campaign without a rival is over");
+            self.forced_target_player = Some(rival);
+            self.neighbour_campaign = Some(campaign);
+            return;
+        }
+        let Some(lane) = self
+            .active_victory_target(g)
+            .filter(|lane| matches!(lane, VictoryTarget::Culture | VictoryTarget::Science))
+        else {
+            return;
+        };
+        if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
+            || g.turn < self.neighbour_campaign_rests_until
+        {
+            return;
+        }
+        let Some(rival) = self.weak_neighbour(g, pid) else {
+            return;
+        };
+        let civ = g.players[rival].civ.to_string();
+        think!(self.journal(), Strategy, Strategy,
+               "Leaving {} for the cities of {civ}", lane.as_str();
+               "lane-takes-the-weak-neighbour: {:.0} power against their steady {:.0}, {} tiles away",
+               g.military_power(pid), self.steady_rival_power(g, rival),
+               Self::neighbour_distance(g, pid, rival).unwrap_or_default());
+        self.neighbour_campaign = Some(NeighbourCampaign {
+            civ,
+            since: g.turn,
+            cities: g.player_city_ids(rival).len(),
+            at_war: g.is_at_war(pid, rival),
+            lane,
+        });
+        self.retarget_against(VictoryTarget::Domination, rival);
+    }
+}
+
+#[cfg(test)]
+mod tests;

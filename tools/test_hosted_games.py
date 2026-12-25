@@ -81,6 +81,11 @@ class ThePlan(Folder):
         self.assertEqual(plan["runs"][2], ["--trace", "--live-genome", {"file": 1},
                                            "--games", "6", "--start-seed", "700"])
 
+    def test_a_list_too_long_for_a_file_name_is_sent_as_it_is(self):
+        genes = ",".join(f"some-rule-of-the-seat-{index}" for index in range(82))
+        plan = hosted.plan_of([[*self.arm("a", 6), "--genes", genes]])
+        self.assertEqual(plan["runs"][0][-2:], ["--genes", genes])
+
     def test_what_is_not_a_batch_of_games_is_refused(self):
         for flag in hosted.NOT_A_BATCH:
             with self.subTest(flag=flag), self.assertRaisesRegex(hosted.Refused, flag):

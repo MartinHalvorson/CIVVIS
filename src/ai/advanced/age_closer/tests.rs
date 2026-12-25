@@ -33,6 +33,8 @@ fn board() -> (Game, u32) {
     Arc::make_mut(&mut g.rules)
         .great_people
         .retain(|id, _| id == "hypatia");
+    let cost = g.gp_cost(0, "scientist");
+    g.name_great_person_offer("scientist", Some("hypatia"), cost);
     g.players[0].civ = "Rome".to_string();
     g.players[0].gold = 5_000.0;
     g.players[0].faith = 0.0;

@@ -232,6 +232,9 @@ impl AdvancedAi {
         // `domination-charts-every-capital`: the same read for a lane charting
         // gene's own gap.
         self.base.lane_charting_gap = self.lane_charts_the_water(g, pid);
+        // `lane-takes-the-weak-neighbour`: see
+        // `advanced/lane_takes_the_weak_neighbour.rs`.
+        self.take_the_weak_neighbour(g, pid);
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);

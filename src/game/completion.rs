@@ -199,7 +199,7 @@ impl Game {
         }
 
         if effect("bridge_passage") > 0.0 {
-            self.map.tiles.get_mut(&position).unwrap().road = 4;
+            self.map.tiles.get_mut(&position).unwrap().build_road(4);
             let neighbors = self.nbrs(position);
             let land_sides: Vec<usize> = neighbors
                 .iter()
@@ -217,8 +217,16 @@ impl Game {
                     .find(|right| (*left as i32 - **right as i32).abs() == 3)
                     .map(|right| (*left, *right))
             }) {
-                self.map.tiles.get_mut(&neighbors[left]).unwrap().road = 4;
-                self.map.tiles.get_mut(&neighbors[right]).unwrap().road = 4;
+                self.map
+                    .tiles
+                    .get_mut(&neighbors[left])
+                    .unwrap()
+                    .build_road(4);
+                self.map
+                    .tiles
+                    .get_mut(&neighbors[right])
+                    .unwrap()
+                    .build_road(4);
             }
         }
 

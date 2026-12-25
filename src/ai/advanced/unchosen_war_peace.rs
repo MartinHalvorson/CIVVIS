@@ -255,6 +255,11 @@ impl AdvancedAi {
         // feasibility test; it cannot establish why this offer was withheld.
         let blocked = match since {
             None => Some("no observed unchosen declaration"),
+            // `lane-takes-the-weak-neighbour`: the seat has left its own
+            // victory for this rival's cities.
+            _ if self.on_a_neighbour_campaign() && plan.target_player == Some(rival) => {
+                Some("the war is our campaign")
+            }
             Some(since) if g.turn.saturating_sub(since) < UNCHOSEN_WAR_PEACE_AGE => {
                 Some("observed war is younger than eight turns")
             }
