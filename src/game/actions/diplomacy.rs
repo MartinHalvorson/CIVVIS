@@ -420,6 +420,32 @@ impl Game {
             && !self.are_allied(attacker, ally)
     }
 
+    /// Whether a friendship or an alliance keeps `pid` from declaring war on
+    /// `other`. A team goes to war as one, so a pact between any two of the two
+    /// sides does: "Some member of your team is a friend or ally of a member of
+    /// this player's team"
+    /// (`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`).
+    pub(crate) fn pact_bars_war(&self, pid: usize, other: usize) -> bool {
+        let bound = |first: usize, second: usize| {
+            self.are_friends(first, second) || self.are_allied(first, second)
+        };
+        if bound(pid, other) {
+            return true;
+        }
+        if self.players[pid].team.is_none() && self.players[other].team.is_none() {
+            return false;
+        }
+        let side = |of: usize| {
+            self.players
+                .iter()
+                .filter(move |member| {
+                    member.id == of || (member.alive && self.same_team(of, member.id))
+                })
+                .map(|member| member.id)
+        };
+        side(pid).any(|first| side(other).any(|second| bound(first, second)))
+    }
+
     pub(in crate::game) fn start_war(
         &mut self,
         pid: usize,
@@ -442,7 +468,7 @@ impl Game {
         if self.is_at_war(pid, other) {
             return Err("already at war".into());
         }
-        if self.are_allied(pid, other) || self.are_friends(pid, other) {
+        if self.pact_bars_war(pid, other) {
             return Err("friendship and alliance declarations must expire before war".into());
         }
         if self.emergency_coalition_pair(pid, other) {
@@ -463,8 +489,7 @@ impl Game {
                 || !self.players[partner].is_major()
                 || !self.has_met(partner, other)
                 || self.is_at_war(partner, other)
-                || self.are_friends(partner, other)
-                || self.are_allied(partner, other)
+                || self.pact_bars_war(partner, other)
                 || self.emergency_coalition_pair(partner, other)
                 || self.peace_treaty_until(partner, other).is_some()
             {
@@ -821,6 +846,9 @@ impl Game {
             || ((friendship || open_borders || alliance.is_some() || (give_gpt > 0.0 && !peace))
                 && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
+            || ((friendship || alliance.is_some())
+                && self.seats_without_pacts.contains(&pid)
+                && self.seats_without_pacts.contains(&other))
             || (friendship
                 && (self.players[pid]
                     .denounced_until
@@ -839,6 +867,7 @@ impl Game {
                 "research" | "cultural" | "economic" | "military" | "religious"
             ) || !(friendship || self.are_friends(pid, other))
                 || !self.can_ally(pid, other)
+                || self.alliance_with(pid, other).is_some()
                 || self.alliance_kind_taken(pid, pid, kind)
                 || self.alliance_kind_taken(pid, other, kind)
             {
@@ -875,12 +904,14 @@ impl Game {
     }
 
     /// Whether the alliance `deal` offers, if any, can still be signed: a player
-    /// has one of each kind at a time.
+    /// has one of each kind at a time, and two players one between them
+    /// (`GetAllianceType` answers with a single kind).
     pub(in crate::game) fn alliance_still_open(&self, deal: &DiplomaticDeal) -> bool {
         deal.alliance.as_deref().is_none_or(|kind| {
-            [deal.from, deal.to]
-                .into_iter()
-                .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
+            self.alliance_with(deal.from, deal.to).is_none()
+                && [deal.from, deal.to]
+                    .into_iter()
+                    .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
         })
     }
 
@@ -955,7 +986,7 @@ impl Game {
         // closes the other: "You already have an Alliance of this type with
         // another civilization."
         if !self.alliance_still_open(&deal) {
-            return Err("an alliance of this kind is already in force".into());
+            return Err("an alliance already in force leaves no room for this one".into());
         }
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();

@@ -126,7 +126,7 @@ class ScreensTest(unittest.TestCase):
         """Windows, 2026-12-25: "CIVVIS mod not added yet" stood there through ten turns
         that CIVVIS played, because it asked for the Hot Seat mod."""
         found = dict(install=Path("Civ VI"), steam=True, mod_installed=False)
-        playing = window.Snapshot(**found, single={"phase": "playing", "turn": 10})
+        playing = window.Snapshot(**found, child_running=True, single={"phase": "playing", "turn": 10})
         self.assertIn("added for Single Player", window.checks_text(playing, True))
         for snapshot in (playing, window.Snapshot(**found)):
             self.assertNotIn("not added", window.checks_text(snapshot, True))
@@ -962,6 +962,30 @@ class ReaderTest(unittest.TestCase):
         with (run_dir / "hotseat.log").open("a") as handle:
             handle.writelines(line + "\n" for line in log)
 
+    def test_single_player_history_cannot_say_added_after_removal(self):
+        """On Windows the previous session still said 'added' after Remove succeeded."""
+        reader = window.Reader()
+        reader.game_running = lambda: False
+        child = FakeChild()
+        reader.set_child(child, self.root)
+        (self.root / "config.json").write_text("{}")
+        status = self.root / window.SINGLE_STATUS
+        for phase in ("restart", "ready", "playing", "ended"):
+            status.write_text(json.dumps({"phase": phase}))
+            self.assertEqual("added for Single Player" in window.checks_text(reader.read(), True),
+                             phase != "ended", phase)
+        # An interrupted session can also leave its last playing record on disk.
+        status.write_text(json.dumps({"phase": "playing"}))
+        child.exit = 1
+        self.assertNotIn("added", window.checks_text(reader.read(), True))
+        reader.clear_child()
+        with mock.patch.object(hotseat, "read_current", return_value=None):
+            for phase in ("playing", "ended"):
+                status.write_text(json.dumps({"phase": phase}))
+                snapshot = reader.read()
+                self.assertEqual(snapshot.single["phase"], phase)
+                self.assertNotIn("added", window.checks_text(snapshot, True))
+
     def test_a_run_folder_is_read_as_the_game_and_whose_turn_it_is(self):
         run_dir = self.root / "runs" / "hotseat-1"
         run_dir.mkdir(parents=True)
@@ -1428,6 +1452,31 @@ class SessionTest(unittest.TestCase):
                               window.remove_mod(closing=True) if closing else window.remove_mod())
                 self.assertEqual((switch.called, single.called), (goes, goes))
                 hot_seat.assert_called_once()
+
+    def test_closing_keeps_the_version_8_bonus_files_for_loading_saves(self):
+        from civ6_control import solo
+        env, hotseat, _, modinstall = window.backend()
+        folder = self.runs / solo.MOD_NAME
+        with mock.patch.object(env, "game_pids", return_value=[]), \
+                mock.patch.object(hotseat, "read_current", return_value=None), \
+                mock.patch.object(window.start_with_civ, "agent", return_value=self.runs / "off"), \
+                mock.patch.object(window.start_with_civ, "turn_off"), \
+                mock.patch.object(solo, "own_folder", return_value=folder), \
+                mock.patch.object(modinstall, "uninstall", return_value=False) as hot_seat:
+            solo.build(folder, supplement=True)
+            files = {p.name: p.read_bytes() for p in folder.iterdir()}
+            self.assertIn(solo.OPTIONS, files)
+            window.remove_mod(closing=True)
+            hot_seat.assert_called_once()
+            self.assertTrue(folder.is_dir())
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, files)
+            self.assertIn("is removed", window.remove_mod())
+            self.assertFalse(folder.exists())
+
+            # The ordinary engine helper has no bonus rules of its own.
+            solo.build(folder)
+            window.remove_mod(closing=True)
+            self.assertFalse(folder.exists())
 
     def test_the_window_that_closes_asks_and_tidies_so(self):
         """`App.close` on a stand-in for the window, with no display."""

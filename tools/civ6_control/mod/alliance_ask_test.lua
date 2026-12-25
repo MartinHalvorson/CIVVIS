@@ -364,26 +364,21 @@ TURN = 152
 trade.askOwedAlliances(stalePlayer, 7, TURN, {}, applyOrder)
 check("an ask that left is not repeated", #events, owedEvents)
 
--- An AI's silence to a deal of ours: taken back, then asked on a later turn.
+-- A deal of ours the host still holds: owed until it is gone.
 TURN = 160
 local held, heldPlayer = fixture({ stateIndex = 1 })
 local ours = true
 DealManager.HasPendingDeal = function() return ours end
-DealProposalAction.CLOSED = "closed"
-trade.seatKind = function() return "ai" end
-trade.seat.mine[6] = { id = 1, first = 159 }
 check("the host's pending deal holds the ask", select(2, alliance(heldPlayer, 6)), "alliance_session_busy")
-check("a fresh one is left alone", #held.sends, 0)
 TURN = 161
 trade.askOwedAlliances(heldPlayer, 7, TURN, {}, applyOrder)
-check("an old one is taken back", held.sends[1] and held.sends[1][1], "closed")
-check("and the ask is still owed", eventField(lastEvent("alliance_owed"), "submitted"), "false")
+check("the ask is still owed", eventField(lastEvent("alliance_owed"), "submitted"), "false")
+check("nothing is sent into it", #held.sends, 0)
 ours = false
 TURN = 162
 trade.askOwedAlliances(heldPlayer, 7, TURN, {}, applyOrder)
 check("then it goes out", eventField(lastEvent("alliance_owed"), "reason"), "alliance_asked")
 trade.sessions[6] = nil
-trade.seat.mine[6] = nil
 
 -- What ends an owed ask: a newer word from the planner, and time.
 for _, case in ipairs({ { "war", 1 }, { "alliance", 1 }, { nil, 6 } }) do

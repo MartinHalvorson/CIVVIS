@@ -216,6 +216,11 @@ impl AdvancedAi {
             return -1_000.0;
         }
         if deal.open_borders {
+            let seeking_culture = plan.strategy == GrandStrategy::Culture
+                || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+            if !seeking_culture && self.is_culture_open_borders_threat(g, pid, partner) {
+                return -1_000.0;
+            }
             value += match plan.strategy {
                 GrandStrategy::Culture => 70.0,
                 GrandStrategy::Conquest => 45.0,
@@ -332,6 +337,7 @@ impl AdvancedAi {
             return;
         }
         let culture_threats = self.culture_trade_threats(g, pid);
+        let culture_ob_threats = self.culture_open_borders_threats(g, pid);
         // `science-threat-denial`: passage and Great Works are the two
         // sales that pay a rival's space race. Empty when the gene is off.
         // See `advanced/science_threat_denial.rs`.
@@ -382,6 +388,9 @@ impl AdvancedAi {
                 .filter(|deal| Some(deal.partner) != excluded_partner)
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
+                        && !(deal.direction == "sell"
+                            && deal.item == "open_borders"
+                            && culture_ob_threats.contains(&deal.partner))
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
@@ -460,6 +469,9 @@ impl AdvancedAi {
                 })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
+                        && !(deal.direction == "sell"
+                            && deal.item == "open_borders"
+                            && culture_ob_threats.contains(&deal.partner))
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
@@ -872,6 +884,50 @@ impl AdvancedAi {
             GrandStrategy::Religion => "relic",
             _ => "writing",
         };
+        // When Culture victory is open and we are not chasing Culture, vote
+        // Outcome B (`0` Tourism, `Expansion2_CongressText.xml:34`) on a
+        // threatening rival's most-held Great Work type instead of Outcome A
+        // (`+100%` Tourism).
+        let heritage_ban_work = if self.victory_planning
+            && g.victory_conditions.culture
+            && g.world_era >= 4
+            && strategy != GrandStrategy::Culture
+            && self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        {
+            let top_culture_rival = self
+                .rival_culture_pressures(g)
+                .into_iter()
+                .filter(|(rival, pressure)| {
+                    *rival != pid
+                        && !g.same_team(pid, *rival)
+                        && g.has_met(pid, *rival)
+                        && g.foreign_tourists(*rival)
+                            >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
+                        && *pressure >= super::culture_strategy::CULTURE_OPEN_BORDERS_PRESSURE
+                })
+                .max_by_key(|(rival, pressure)| (*pressure, std::cmp::Reverse(*rival)))
+                .map(|(rival, _)| rival);
+            top_culture_rival.map(|rival| {
+                let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+                for piece in &g.players[rival].great_work_pieces {
+                    let key = match piece.kind.as_str() {
+                        "writing" => "writing",
+                        "art" | "religious_art" => "art",
+                        "artifact" => "artifact",
+                        "music" => "music",
+                        "relic" => "relic",
+                        _ => continue,
+                    };
+                    *counts.entry(key).or_default() += 1;
+                }
+                counts
+                    .into_iter()
+                    .max_by_key(|&(kind, count)| (count, std::cmp::Reverse(kind)))
+                    .map_or("writing", |(kind, _)| kind)
+            })
+        } else {
+            None
+        };
         let observed = |choice: &str| {
             resolution
                 .ballots
@@ -1017,7 +1073,15 @@ impl AdvancedAi {
                         _ => 0.0,
                     },
                     "heritage_organization" => {
-                        if outcome == "A" && target == preferred_work {
+                        if let Some(ban_kind) = heritage_ban_work {
+                            if outcome == "B" && target == ban_kind {
+                                300.0
+                            } else if outcome == "B" {
+                                120.0
+                            } else {
+                                -120.0
+                            }
+                        } else if outcome == "A" && target == preferred_work {
                             300.0
                         } else if outcome == "A" {
                             90.0
@@ -2951,6 +3015,28 @@ impl AdvancedAi {
         // gene is off. See `advanced/science_threat_denial.rs`.
         let denial_pads = self.science_denial_pad_cities(g, pid);
         let denial_seats = self.science_threat_seats(g, pid);
+        let culture_spy_threats = self.culture_trade_threats(g, pid);
+        let culture_heist_cities: BTreeSet<u32> =
+            if culture_spy_threats.is_empty() {
+                BTreeSet::new()
+            } else {
+                let mut cities = BTreeSet::new();
+                for &rival in &culture_spy_threats {
+                    if g.players[rival].great_work_pieces.is_empty() {
+                        continue;
+                    }
+                    for (&cid, works) in g.housed_great_works(rival).iter() {
+                        if g.cities.get(&cid).is_some_and(|c| {
+                            c.districts.contains_key(crate::name!("theater_square"))
+                        }) && works.iter().any(|(kind, &count)| {
+                            count > 0 && g.can_house_additional_great_work(pid, kind)
+                        }) {
+                            cities.insert(cid);
+                        }
+                    }
+                }
+                cities
+            };
         // `science-denial-spy-reads-the-leader`: the leading threat's launch
         // city, which outranks every other posting. `None` when the gene is
         // off.
@@ -3683,7 +3769,18 @@ impl AdvancedAi {
                         // city, at our threshold rather than at Mars. Zero
                         // when the gene is off. See
                         // `advanced/science_threat_denial.rs`.
-                        + Self::science_denial_spy_mission_bonus(&denial_seats, defender, mission);
+                        + Self::science_denial_spy_mission_bonus(&denial_seats, defender, mission)
+                        // Against a Culture threat (>= 50% pressure), stealing
+                        // a Great Work cuts their Tourism AND raises our
+                        // Culture/Tourism, outranking routine siphon/unrest
+                        // while staying below launch sabotage.
+                        + if mission == "great_work_heist"
+                            && culture_spy_threats.contains(&defender)
+                        {
+                            220.0
+                        } else {
+                            0.0
+                        };
                         Some((
                             strategic * g.spy_success_chance(*spy, &active),
                             mission,
@@ -3782,7 +3879,15 @@ impl AdvancedAi {
                                     spy_id,
                                     &every_pads,
                                     *city,
-                                ),
+                                )
+                                // Against a Culture threat, post spare spies
+                                // to Theater Square cities holding Great Works
+                                // we have an open slot to house.
+                                + if culture_heist_cities.contains(city) {
+                                    160
+                                } else {
+                                    0
+                                },
                             std::cmp::Reverse(*city),
                             action,
                         ))

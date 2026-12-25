@@ -597,6 +597,42 @@ check("its deals are the lane's again", order("deal", 4, "ACCEPT", aiId), "deal_
 opts.sticky = nil
 trade.aiDealMissed = nil
 
+-- A haggle nobody takes: Pearls at 24 Gold, answered with 7
+-- (rhai5-ffa-20261224T034131Z, turns 114 to 131).
+turn = turn + 1
+local function haggle()
+	aiDeal({ { kind = DealItemTypes.GOLD, from = 4, amount = 7, duration = 0, id = 1 } }, true)
+	trade.seat.mine[4] = { id = 1, first = turn }
+end
+haggle()
+turn = turn + 1
+trade.clearOldHaggles(player, 2, turn)
+check("a day-old haggle stands", logged("send:"), 0)
+turn = turn + 1
+trade.clearOldHaggles(player, 2, turn)
+check("ours is taken back", logged("send:CLOSED:2>4"), 1)
+check("theirs is refused", logged("send:REJECTED:2>4"), 1)
+check("written down with the turn it was asked", field(last("deal_cleared"), "asked_turn"), tostring(turn - 2))
+haggle()
+trade.seat.mine[4].first = turn - 5
+trade.clearOldHaggles(player, 2, turn)
+check("once a turn", logged("send:"), 0)
+turn = turn + 1
+diplomacy.IsAtWarWith = function(_, other) return other == 4 end
+trade.clearOldHaggles(player, 2, turn)
+check("a war's deals are the peace arm's", logged("send:"), 0)
+diplomacy.IsAtWarWith = function() return false end
+trade.sessions[4] = { kind = "buy", turn = turn }
+trade.clearOldHaggles(player, 2, turn)
+check("not inside an open session", logged("send:"), 0)
+trade.sessions[4] = nil
+trade.seat.mine[4] = nil
+trade.seat.mine[1] = { id = 1, first = turn - 9 }
+pending = { [2] = { [1] = true } }
+trade.clearOldHaggles(player, 2, turn)
+check("a proposal to a CIVVIS seat is its own to answer", logged("send:"), 0)
+trade.seat.mine[1] = nil
+
 -- What is never accepted from an AI.
 turn = turn + 1
 aiDeal({ { kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.JOINT_WAR, id = 1 } })

@@ -23,6 +23,7 @@ local EXPORTS = {
 }
 -- Real tables the agent indexes with real keys.
 local LOG = {}
+CivvisControlConfig = { CivvisDecides = true, RunTag = "local-control" }
 Automation = { Log = function(line) LOG[#LOG + 1] = line end }
 UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y" }
 ActivityTypes = { ACTIVITY_OPERATION = "operation" }
@@ -195,7 +196,7 @@ Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = functi
 
 local handlers = {}
 Events = setmetatable({}, { __index = function(_, name)
-	return { Add = function(handler) handlers[name] = handler end }
+	return { Add = function(handler) handlers[name] = handlers[name] or handler end }
 end })
 local chunk, err = loadfile(here .. "/CivvisControlAgent.lua")
 assert(chunk, "could not load agent: " .. tostring(err))
@@ -322,12 +323,97 @@ check("…and the core's own busy flag", has(stall, '"core_busy":false'), true)
 check("…and every UI event lock still held, by context", has(stall, '"ctx":"WonderBuiltPopup","id":7'), true)
 check("…with a record behind it, or the game never writes it to the log", #events("ai_phase_stall_flush"), 1)
 now = 70.0
-check("once per turn", queue.checkAiPhaseStall(), false)
+check("once per stall", queue.checkAiPhaseStall(), false)
 check("…one event", #events("ai_phase_stall"), 1)
 check("…one record behind it", #events("ai_phase_stall_flush"), 1)
 turnNow = 9
 now = 90.0
 check("a turn that advanced is never a stall", queue.checkAiPhaseStall(), false)
+
+-- parity-wcclean-20261225T171602Z, net_message_debug.log:6469–6556.
+-- Seat 3 was still visible to the UI 30.3 s in. The last seat finished
+-- 90 s after End Turn and turn 104 opened at 94 s.
+do
+	local oldPlayers, oldManager, oldSegment, oldDB = Players, PlayerManager, Game.GetCurrentTurnSegment, rawget(_G, "DB")
+	local active, scans = {}, 0
+	PlayerManager = {GetAliveIDs = function()
+		scans = scans + 1
+		return {0,1,2,3,4,5,7,8,9,10,12,13,14,62,63}
+	end, GetAliveMajorIDs = function() return {0} end}
+	Players = setmetatable({}, {__index = function(_, pid)
+		return {IsTurnActive = function() return active[pid] end}
+	end})
+	local function start(turn)
+		turnNow, now = turn, 100
+		queue.endTurnWait = {turn=turn, emitted=true, ended_at=now}
+		queue.parkingClosedTurn, queue.congressHandoffTurn = turn, nil
+	end
+	local function pulse(sec, ...)
+		active, now = {}, 100 + sec
+		for _, p in ipairs({...}) do active[p] = true end
+		return queue.checkAiPhaseStall()
+	end
+	start(103)
+	for i = 1,4 do assert(not pulse(i, 1)) end
+	check("short rival turns never scan the roster", scans, 0)
+	for _, row in ipairs({{5,2},{10,3},{15,3},{20,3},{25,3},{30.3,3},{35,4},{40,4},{45,5},
+	                     {50,7},{55,8},{58,9},{62,10},{65,12},{70,13},{76,14},{81,62},{87,63},{90}}) do
+		assert(not pulse(unpack(row)), "healthy t103 was stopped at +" .. row[1])
+	end
+	check("at most one scan per five seconds on a slow phase", scans <= 18, true)
+	turnNow = 104
+	check("the next game turn discards the sequence", pulse(94, 0), false)
+
+	-- parity-wcrecord-20261225T162147Z:677–684. The first two seats
+	-- finished in the same second. Seat 3 remained active through shutdown.
+	start(82)
+	assert(not pulse(5,3) and not pulse(15) and not pulse(25,3,4))
+	check("one stuck rival is still reported after 30 s", pulse(30,3), true)
+	local report = events("ai_phase_stall")[2]
+	check("the stuck rival is named", has(report, '"active_players":[3]'), true)
+	assert(not pulse(31,3) and not pulse(32,2) and not pulse(33,0) and not pulse(34,3,5))
+	check("same, earlier, local and ambiguous seats cannot clear a report", #events("ai_phase_advanced"), 0)
+	assert(not pulse(34.5,4))
+	check("a later rival resolves the earlier report", #events("ai_phase_advanced"), 1)
+	local signal = events("ai_phase_advanced")[1]
+	check("the resolution names that report", has(signal, '"stall_id":1'), true)
+	check("a second rival can hang on the same turn", pulse(64.5,4), true)
+	check("the second report has its own identity", has(events("ai_phase_stall")[3], '"stall_id":2'), true)
+	assert(not pulse(90,3) and not pulse(95,4))
+	check("no new activity from an old seat", #events("ai_phase_advanced"), 1)
+
+	-- T81 reopened seat zero in TURNSEG_WORLDCONGRESS_2. The next
+	-- end on the same numbered turn starts an independent rival phase.
+	Game.GetCurrentTurnSegment, DB = function() return 22 end, {MakeHash = function() return 22 end}
+	queue.closedNativeSegment = 11
+	active = {[0]=true}
+	queue.observeCongressHandback(82, Players[0])
+	check("a proved Congress handback resolves the old phase", #events("ai_phase_advanced"), 2)
+	check("our own voting segment cannot be a rival stall", pulse(140,0), false)
+	handlers.LocalPlayerTurnEnd()
+	assert(not pulse(145,1) and not pulse(150,2))
+	check("the next phase can advance from seat one", pulse(171,2), false)
+	check("the new rival can still stall", pulse(180,2), true)
+	pcall(handlers.LocalPlayerTurnBegin) -- the rest of the turn needs a full host
+	check("a genuine turn begin also ends the outstanding wait", pulse(215,0), false)
+	check("the handback names its warning", has(events("ai_phase_advanced")[3], '"stall_id":3'), true)
+	handlers.LocalPlayerTurnEnd()
+	assert(not pulse(220,1))
+	now = 340
+	handlers.LocalPlayerTurnEnd()
+	check("a duplicate end cannot delay another hang", pulse(245,1), true)
+	check("one timing receipt per game turn", #events("end_turn_wait"), 2)
+	CivvisControlConfig.Hotseat = true -- the companion seats also set this
+	start(83)
+	local beforeScans = scans
+	assert(not pulse(10,1) and not pulse(20,2))
+	check("no extra roster scan in Hot Seat or companion seats", scans, beforeScans)
+	check("the original timeout remains in those seats", pulse(30,3), true)
+	assert(not pulse(35,4))
+	check("their warnings never follow the next rival", scans, beforeScans+1)
+	CivvisControlConfig.Hotseat = nil
+	Players, PlayerManager, Game.GetCurrentTurnSegment, DB = oldPlayers, oldManager, oldSegment, oldDB
+end
 ContextPtr = liveContext
 
 -- 6. The debug timescale arm (default off) and the real-seconds clock under
