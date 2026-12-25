@@ -3480,6 +3480,7 @@ The engine before this change measures **16,235 decisions /
 legacy planning configuration and the five anchor profiles are unchanged. This
 re-pin records a rules boundary and does not establish stronger play.
 
+
 ## v111 (2026-12-24) — religious units fight with the terms the game counts
 
 A rules correction (`src/game/religion.rs`, `src/game/leader_combat.rs`). In a
