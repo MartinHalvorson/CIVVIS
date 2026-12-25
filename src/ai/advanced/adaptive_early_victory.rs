@@ -38,9 +38,10 @@
 //! did until both sides defended against it (`table_guards_its_faith`): from
 //! then on it won 91 of 201 duels and Diplomacy 137 of 189. A live seat, whose
 //! rival is the host's, still opens on Religion before an Industrial start, and
-//! so does any seat with Diplomacy closed. With Religion closed it is Culture on
-//! level terms, and Diplomacy against a difficulty bonus, which piles up the
-//! Culture that keeps a rival's people at home.
+//! so does any seat with Diplomacy closed. With Religion closed it is Culture. A
+//! live seat plays for that on level terms only, and for Diplomacy against a
+//! difficulty bonus, which piles up the Culture that keeps a rival's people at
+//! home.
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
@@ -114,6 +115,12 @@ impl AdvancedAi {
             Some(majors) if majors > 2 => Self::split_opening(g, pid, majors),
             Some(2) if Self::congress_decides_a_duel(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2) if Self::may_found(g, pid, 2) => Some(VictoryTarget::Religion),
+            Some(2)
+                if g.victory_conditions.culture
+                    && !super::battle_planner::mirrored_board(g, pid) =>
+            {
+                Some(VictoryTarget::Culture)
+            }
             Some(majors) => Self::opening_beside_religion(g, majors),
         };
         let Some(target) = target else {
