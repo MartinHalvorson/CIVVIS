@@ -401,6 +401,52 @@ The three draws are done 226 to 410 ms after the programs have linked. The
 rectangles have no size, but the viewport they are divided by has to be set:
 0 / 0 is a place of the driver's choosing.
 
+## The first standings were built twice (2026-12-25)
+
+The longest a slow page stands still in a whole visit is when it draws its first
+world: the map, the minimap and every panel, one after the other, before the
+page shows any of it. Two things in and after it were done as they never are
+again later.
+
+**The first table was seated without its widths.** What a table of rated players
+needs for its names and its ratings is measured on the table itself
+(`syncRatedPlayerFloors`). The first one was therefore built with two columns
+too many, measured, and built again, on every visit and at each window size
+tried (1280 to 1920 pixels wide). The two widths came out the same in each,
+137 and 48 pixels, so the first table opens on them (`openRatedPlayerFloors`).
+The first is 143 since a version reads `20261224` and not `26-12-24`, in digits
+of one width: in the typeface's own the same name took 136 to 144 by its date.
+They are still measured, and a table whose names are wider, in another system's
+typeface for one, is built again as before.
+
+**The second turn was drawn in one piece.** A slow page draws a turn in two or
+three pictures, by what the turn before it cost, and after the first world no
+turn had been timed. The first world is now timed like any other new world.
+
+Loaded at the same moment in two browsers, slowed from the start:
+
+| speed | the first world is shown, before / after | sooner in |
+|---|---|---|
+| 1/4 | 1,674 / 1,619 ms | 12 of 16 |
+| 1/8, lean page | 2,593 / 2,439 ms | 8 of 8 |
+
+| speed | longest pause in the two seconds after it | shorter in |
+|---|---|---|
+| full | 44 / 41 ms | 5 of 6 |
+| 1/2 | 77 / 52 ms | 5 of 6 |
+| 1/4, eight players | 184 / 115 ms | 6 of 6 |
+| 1/8, lean page | 284 / 200 ms | 4 of 4 |
+
+Turns and pictures in those two seconds are as many as before.
+
+*Tried and left out:* the first world without its panels, and those in the next
+two pictures. The world came no sooner and the whole page 0.2 s later (1/4
+speed), since the browser lays the page out for whichever panel asks first.
+
+*A trap in measuring:* a trace that notes who asked for each layout showed 65 ms
+for a style pass over 16 elements. The time was the browser counting the lines
+of `app.js` to name the first caller; without the call stacks it is not there.
+
 ## Every page stamps its flags (2026-12-22)
 
 A lean page has stamped its unit flags from one sheet of pictures since
@@ -3101,6 +3147,40 @@ before / after:
   in five differed, by up to 560 pixels, and nothing was missing from any: the outlines of numbers took their
   corners, sharp or round, from whichever city or unit had been drawn before them. Each sets its own now, and
   no pixel differs by more than 8 of 255.
+
+## Between two turns a flat map drew all that stood still (2026-12-25)
+
+A watched flat world is never at rest: it drifts by a pixel or so from picture to picture, and some units
+walk. The ground is a picture that moves along, but every city, nameplate and unit was drawn again on top,
+in two or three pictures a turn: 14 ms each at an eighth of full speed, though no city and only three units
+in five had moved. A lean page now keeps the turn's own picture as it is when all that rests is drawn and nothing that
+moves is (`flatStand` in `app_setup.js`). The pictures up to the next turn show that, moved by the pixels the
+ground has moved, and the units that walk, strike or flash on top: 7 ms.
+
+Before and after, lean page at 1366 by 768, slowed from the load on, both at the same moment. The processor's
+time is of all the browser's processes, so work that only moved to another of them would show:
+
+| | pictures a second | turns a second | processor, ms a turn |
+| --- | --- | --- | --- |
+| 1/8 speed, 74 by 46 tiles | 17.0 / 19.0 | 5.7 / 6.3 | 267 / 251 (less in 5 of 5) |
+| 1/8 speed, another world | 21.0 / 23.1 | 7.6 / 8.2 | 199 / 194 (4 of 5) |
+| 1/4 speed | 32.6 / 37.4 | 11.0 / 11.8 | 193 / 186 (5 of 5) |
+| 1/2 speed | 59.3 / 59.5 | 18.5 / 18.6 | 154 / 145 (4 of 4) |
+
+- **What it costs to look at.** The rings of land that changes hands and of camps on the alert lie under the
+  cities. There are 35 to 50 of them open at most times, and they go on in steps now: with every turn, or
+  after 150 ms (`FLAT_STAND_MS`). A walking unit is drawn over one that stands. Pages with every effect are
+  as they were.
+- **Only the animation loop is shown it**, as with the ground's own pictures: a click, a lens, a switch or a
+  new turn is painted from the state. A picked unit or city, sites to pick and a dragged order do without.
+- **At most 12 pixels** (`FLAT_STAND_FAR`): the strip that drifts into view has its ground at once and its
+  marks with the next turn. A hand moves the map further than that in a picture, and then none is kept.
+- **The same picture**: with the clock held still, 9 pictures in 9 moved by whole pixels had at most 2 of a half
+  million or so pixels that differed by more than 32 of 255. Moved by a part of a pixel, marks lie up to half of
+  one beside where they would.
+
+`beta/flat_stand_test.py` holds that every unit is in a picture once, where the picture lies, and every reason
+not to show it.
 
 ## The flat map's ground was painted again on every frame (2026-12-22)
 

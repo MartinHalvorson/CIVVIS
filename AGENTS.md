@@ -221,6 +221,9 @@ green; something simply asserts a fact that nothing verifies.
   and reason must be the same byte for byte. It takes about a minute on a fleet
   Mac. Name what the changed code writes in the note with `--reach`, or a turn
   that never got there passes for proof.
+  After the merge `live-decisions` replays fourteen recorded Deity games on
+  `main` and puts the count of changed orders on the commit. A note from it on
+  your pull request means live play moved: check that you meant it to.
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s

@@ -35,7 +35,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	Game = CivvisSolo.over(Game, {
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
-			return CivvisSolo.shipped.Game.GetLocalPlayer();
+			-- CivvisSeat.mine admits the matching local player. The person's
+			-- slot can have an agent copy too, but never a turn for that copy.
+			local pid = CivvisSolo.shipped.Game.GetLocalPlayer();
+			if pid == CivvisSolo.seat then return -1; end
+			return pid;
 		end,
 		GetLocalObserver = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
@@ -362,12 +366,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.open() then return; end
+		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end
 	end);
 	CivvisSolo.shipped.Events.PlayerTurnDeactivated.Add(function(pid)
-		if pid ~= CivvisSolo.seat then return; end
-		CivvisSolo.ending = true;
+		-- The game reports every seat, including Firaxis rivals in a split game.
+		if pid ~= CivvisSolo.seat or not CivvisSolo.played then return; end
+		CivvisSolo.played, CivvisSolo.ending = false, true;
 		for _, f in ipairs(CivvisSolo.done) do pcall(f); end
 		CivvisSolo.ending = false;
 	end);

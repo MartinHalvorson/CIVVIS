@@ -186,6 +186,7 @@ pub(crate) fn translate_with_pos(
         Action::KeepCity { city } => bridge.dispose(*city, "KEEP"),
         Action::RazeCity { city } => bridge.dispose(*city, "RAZE"),
         Action::LiberateCity { city } => bridge.dispose(*city, "LIBERATE"),
+        Action::RestoreCity { city } => bridge.dispose(*city, "RESTORE"),
 
         // ---- the empire
         Action::Research { tech, .. } => seat("research", civ6_tech_name(tech.as_str())),

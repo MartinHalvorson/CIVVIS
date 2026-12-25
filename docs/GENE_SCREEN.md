@@ -540,7 +540,7 @@ build: 4391f51c835f (build-tree) · 100 genes sha e6015634ff76 · binary sha b59
 |---|---|
 | `commit` | the revision the binary was built from |
 | `commit_source` | `env` (`CIVVIS_COMMIT`, which every supervisor already sets), `binary-name` (a promoted `civvis-<40-hex>` executable), `build-tree` (Git where the crate was compiled), or `unstamped` |
-| `dirty` | tracked changes under `src`, `Cargo.toml`, `Cargo.lock`, `build.rs` or `data` — everything a played game comes out of |
+| `dirty` | tracked changes under `src`, `crates`, `Cargo.toml`, `Cargo.lock`, `build.rs` or `data` — everything a played game comes out of |
 | `genes_sha256` | ⭐ sha256 over the gene tags **compiled into this binary**, in header order |
 | `binary_sha256` | sha256 of the executable's own bytes — the field #2307 wrote by hand |
 
@@ -551,6 +551,14 @@ the gene set of the running code cannot. Everything else is defended by
 refusing to guess: `CIVVIS_COMMIT` first, then the promoted executable's own
 name, then the build tree — and the build tree is dropped entirely when the
 tree took a commit touching a build input **after** this executable was linked.
+
+⚠ **Give each worktree a `--target-dir` of its own.** Cargo names a workspace's
+artifacts alike in every worktree and tells a stale one by its files' times
+alone. Build worktree A and then an older worktree B into one directory, and B's
+program can link A's engine, so an A/B plays one engine twice. Such a build has
+no commit since 2026-12-24: it prints
+`⚠ UNSTAMPED (unstamped-engine-of-another-checkout)`.
+
 The revision is deliberately *not* baked in at compile time: #892 removed that
 because it forced a full optimized rebuild for every promoted HEAD, and
 `build.rs` is empty for exactly this reason.
