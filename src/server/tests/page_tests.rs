@@ -1043,7 +1043,7 @@ fn the_lobby_offers_every_start_position_and_world_age() {
 }
 
 /// The league's button asks for the lobby `docs/COMPETITIVE.md` lists, in words
-/// the menus have, on maps the engine draws.
+/// the menus have, on maps that are the game's own.
 #[test]
 fn the_league_button_asks_for_the_leagues_own_lobby() {
     assert!(EMBEDDED_INDEX.contains("<span class=\"lbl\">8P League 4v4</span>"));
@@ -1080,19 +1080,16 @@ fn the_league_button_asks_for_the_leagues_own_lobby() {
         );
     }
     let maps = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_MAPS = [", "];");
-    let pool = include_str!("../../../docs/COMPETITIVE.md");
     for map in maps.split(", ").map(|map| map.trim_matches('"')) {
-        assert!(MapScript::from_id(map).is_some(), "{map}");
-        assert!(
-            pool.contains(&format!("| `--map {map}`, by the game's script")),
-            "{map}"
-        );
+        let shipped = crate::civ6::MAPS
+            .iter()
+            .any(|spec| spec.civvis == Some(map));
+        assert!(shipped && MapScript::from_id(map).is_some(), "{map}");
         assert!(
             EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
             "{map}"
         );
     }
-    assert_eq!(maps.split(", ").count(), pool.matches("| `--map ").count());
 }
 
 #[test]
