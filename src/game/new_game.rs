@@ -1,0 +1,884 @@
+//! Setting up a new game: who plays, on which world, and what stands there on
+//! turn 1.
+//!
+//! [`Game::new_with`] is the one real constructor, a list of steps. Their order is
+//! part of every seed: each draws from the game's one stream of numbers or from a
+//! stream of its own, so a step moved or a draw added deals every seed another
+//! world.
+//!
+//! **A new field of [`Game`]** gets its starting value in
+//! [`GameOptions::empty_board`], for a new game and a loaded one alike. A saved one
+//! also goes into `GameSer` and its two conversions in `game.rs`; a new field of
+//! `HostMirror` that is not saved needs neither.
+
+use super::*;
+
+impl Game {
+    /// The one real constructor. Everything the setup screen can choose lives
+    /// in [`GameOptions`]; the older positional constructors delegate here.
+    pub fn new_with(options: GameOptions) -> Game {
+        let mut rules = Rules::for_game(options.seed, None, options.future_era);
+        let options = options.settled(&rules);
+        let majors = options.draw_the_majors(&rules);
+        if majors
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        {
+            leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &majors);
+        }
+        let city_states = options.draw_the_city_states(&rules);
+        let mut rng = Rng::new(options.seed);
+        let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
+        // After the world, deliberately: a ruleset with nothing on the Moon
+        // draws no numbers here, so a classic game rolls exactly the map it
+        // always did from a given seed.
+        let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
+
+        let mut g = options.empty_board(rules, map, rng);
+        g.moon_deposits = moon_deposits.into();
+        g.forest_at_start = g.forest_tiles();
+        g.seat_the_majors(&options, &majors, &mut starts);
+        g.seat_the_city_states(&options, &city_states, &mut starts);
+        // Rise & Fall always reserves a non-playable Free Cities seat. It is
+        // dormant until the first Loyalty revolt, so it neither receives a
+        // start nor consumes a turn in games where every city stays loyal.
+        g.ensure_free_city_player();
+        // No third force on a battlefield: barbarian camps on an arena a
+        // dozen tiles across would decide more battles than the two sides do.
+        if options.barbarians && !options.map_script.is_battlefield() {
+            g.loose_the_barbarians();
+        }
+        g.open_in_start_era();
+        g.maori_know_the_sea();
+        g.open_age_thresholds();
+        g.pay_start_era();
+        // Each side of an arena is studying something from its first turn:
+        // the arena chooses its own research, identically for both — after
+        // the start era has dealt the techs the choice is made from.
+        if g.is_arena() {
+            for seat in 0..options.players {
+                g.arena_auto_research(seat);
+            }
+        }
+        g.refresh_great_person_offers();
+        g.refresh_all_visibility();
+        g
+    }
+}
+
+impl GameOptions {
+    /// These options with every value brought into the range the rules have.
+    fn settled(mut self, rules: &Rules) -> Self {
+        let script = self.map_script;
+        // Only an arena is handed an economy, and only a sane one. A scenario
+        // is handed the one its battle was fought under, whatever was asked
+        // for — see `TacticsRules::for_script`.
+        self.tactics = self.tactics.for_script(script);
+        // A rung past the end of the ladder is clamped rather than fatal: a
+        // client from a later build must not be able to construct a world that
+        // reads as a later era than the rules have a tree for.
+        self.start_era = self.start_era.min(crate::setup::last_start_era());
+        // A custom arena's era is the arena's own setting: one rung, a fresh
+        // roll per battle, or a pool's latest — see `TacticsEra`. A named
+        // scenario keeps the era its battle was fought in, and every other
+        // world keeps the start era it was asked for.
+        if script.is_battlefield() && !script.is_scenario() {
+            self.start_era = self.tactics.era.start_era(self.start_era, self.seed);
+        }
+        assert!(
+            self.teams.is_empty() || self.teams.len() == self.players,
+            "team assignments must be empty or contain one entry per major player"
+        );
+        self.leader_pool = self.leader_pool.available_or_default();
+        assert!(
+            rules.difficulties.contains_key(&self.difficulty),
+            "unknown difficulty {}",
+            self.difficulty
+        );
+        assert!(
+            rules.difficulties.contains_key(&self.barbarian_difficulty),
+            "unknown barbarian difficulty {}",
+            self.barbarian_difficulty
+        );
+        assert!(
+            rules.speeds.contains_key(&self.speed),
+            "unknown game speed {}",
+            self.speed
+        );
+        // A level past the top of the scale plays the top, and a seat that is
+        // no major of this game is dropped, rather than either being fatal:
+        // the map arrives from command lines and lobby requests alike.
+        let (seats, top) = (self.players, rules.top_cheat_level());
+        self.seat_cheat_levels.retain(|seat, _| *seat < seats);
+        for level in self.seat_cheat_levels.values_mut() {
+            *level = (*level).min(top);
+        }
+        self
+    }
+
+    /// The civilizations of the majors, in seat order.
+    fn draw_the_majors(&self, rules: &Rules) -> Vec<String> {
+        let mut known_civs = rules.civs.keys().cloned().collect::<BTreeSet<_>>();
+        known_civs.extend(
+            leader_roster::all()
+                .iter()
+                .filter(|record| record.available)
+                .map(|record| Name::new(&record.civ)),
+        );
+        // A scenario names both sides. Its seats are the two fleets rather
+        // than two civilizations picked from a pool, and seat 0 is the side
+        // that historically moved first, so neither the lobby's roster nor a
+        // randomizer gets a say — a Trafalgar fought by Nubia and Scythia
+        // would be a map with a misleading name on it.
+        if let Some(sides) = self
+            .map_script
+            .scenario_civs()
+            .filter(|_| self.players == 2)
+        {
+            return sides.iter().map(|civ| (*civ).to_string()).collect();
+        }
+        if self.randomize_civs {
+            let mut rng = Rng::new(self.seed ^ 0x4349_5656_4953_4349);
+            seat_civs_randomized(
+                self.players,
+                &self.civs,
+                &known_civs,
+                self.leader_pool,
+                &mut rng,
+            )
+        } else {
+            seat_civs(self.players, &self.civs, &known_civs, self.leader_pool)
+        }
+    }
+
+    /// The city-states this world seats, by their places in the ruleset's roster.
+    fn draw_the_city_states(&self, rules: &Rules) -> Vec<usize> {
+        // Decided before the map so their own sites can steer where they land
+        // on a true-start Earth. Its own stream, like the civilization draw
+        // above: a world's city-states changing must not shift a single number
+        // the generator rolls, or every existing seed would generate a
+        // different map.
+        let mut rng = Rng::new(self.seed ^ 0x4d49_4e4f_5253_4954);
+        crate::city_states::seat_selection(&rules.city_states.roster, self.city_states, &mut rng)
+    }
+
+    /// The map, and where each major and then each city-state starts on it.
+    fn generate_the_world(
+        &self,
+        rules: &Rules,
+        majors: &[String],
+        city_states: &[usize],
+        rng: &mut Rng,
+    ) -> (WorldMap, Vec<Pos>) {
+        let leader_starts: Vec<_> = majors
+            .iter()
+            .map(|civ| {
+                leader_roster::true_start(civ)
+                    .unwrap_or_else(|| panic!("selected leader {civ:?} has no true-start point"))
+            })
+            .collect();
+        let minor_starts: Vec<_> = city_states
+            .iter()
+            .map(|index| rules.city_states.roster[*index].site())
+            .collect();
+        let map_size = MapSize::from_dimensions(self.width, self.height)
+            .unwrap_or_else(|| MapSize::for_players(self.players));
+        mapgen::generate_with_script_and_leader_starts(
+            rules,
+            self.width,
+            self.height,
+            self.players,
+            self.city_states,
+            map_size.natural_wonders,
+            map_size.continents,
+            self.map_script,
+            self.map_topology,
+            self.map_poles,
+            &leader_starts,
+            &minor_starts,
+            rng,
+        )
+    }
+
+    /// A game by these options on `map` before anyone is on it.
+    pub(super) fn empty_board(&self, rules: Arc<Rules>, map: WorldMap, rng: Rng) -> Game {
+        Game {
+            rules,
+            vision: std::cell::RefCell::new(VisionCache::default()),
+            vision_frames: VisionFrameCache::default(),
+            routing: std::cell::RefCell::new(RoutingCache::default()),
+            route_scratch: std::cell::RefCell::new(RouteScratch::default()),
+            query_memo: QueryCache::default(),
+            view_rules: Default::default(),
+            attack_reach_cache: Arc::new(std::sync::Mutex::new(AttackReachCache::default())),
+            remembered_under: SharedVec::default(),
+            track_fog_memory: true,
+            track_war_ledger: true,
+            planning_role: PlanningRole::Off,
+            observed_by: None,
+            concert_halls: BTreeMap::new(),
+            client_luxuries: None,
+            deal_quotes: None,
+            treaty_terms: None,
+            visibility_batch: VisibilityBatch::default(),
+            visibility_suppressed: false,
+            rng,
+            seed: self.seed,
+            difficulty: self.difficulty.clone(),
+            barbarian_difficulty: self.barbarian_difficulty.clone(),
+            speed: self.speed.clone(),
+            human_seats: self.human_seats.clone(),
+            handicap_exempt: self.handicap_exempt.clone(),
+            seat_cheat_levels: self.seat_cheat_levels.clone(),
+            ai_yield_rung: self.ai_yield_rung.clone(),
+            ai_space_project_cost_pct: self.ai_space_project_cost_pct,
+            ai_late_science_pct: self.ai_late_science_pct,
+            ai_yield_curve: self.ai_yield_curve,
+            ai_space_tech_floor: self.ai_space_tech_floor,
+            ai_luxury_sale_pct: self.ai_luxury_sale_pct,
+            ai_leaves_the_statue: self.ai_leaves_the_statue,
+            ai_statue_opens: self.ai_statue_opens,
+            ai_contests_diplomacy: self.ai_contests_diplomacy,
+            ai_theological_attack_pct: self.ai_theological_attack_pct,
+            base_ruleset: self.base_ruleset,
+            start_era: self.start_era,
+            future_era: self.future_era,
+            turn_structure: self.turn_structure,
+            moon_deposits: CowMap::new(),
+            map_script: self.map_script,
+            leader_pool: self.leader_pool,
+            map_poles: self.map_poles,
+            game_speed: GameSpeed::from_id(&self.speed).unwrap_or(GameSpeed::Standard),
+            mods: crate::mods::active_names(),
+            max_turns: self.max_turns,
+            turn: 1,
+            current: 0,
+            winner: None,
+            victory_type: None,
+            decided: None,
+            victory_conditions: self.victory_conditions,
+            mercy_rule: self.mercy_rule,
+            mercy_lanes: Vec::new(),
+            required_victory_types: self.required_victory_types,
+            tactics: self.tactics,
+            arena_flags: CowMap::new(),
+            victories_won: CowMap::new(),
+            next_id: 1,
+            map,
+            players: Players::default(),
+            units: Units::default(),
+            spies: CowMap::new(),
+            cities: Cities::default(),
+            at_war: BTreeSet::new(),
+            peace_treaties: CowMap::new(),
+            wars: CowMap::new(),
+            chronicle: Chronicle::default(),
+            barb_pid: None,
+            barb_camps: CowMap::new(),
+            barb_naval_camps: CowSet::new(),
+            barb_camp_guards: CowMap::new(),
+            barb_scout_homes: CowMap::new(),
+            barb_raider_homes: CowMap::new(),
+            barb_scout_targets: CowMap::new(),
+            barb_camp_targets: CowMap::new(),
+            barb_alerted_until: CowMap::new(),
+            barb_raid_stages: CowMap::new(),
+            barb_boldness: CowMap::new(),
+            barb_next_recruit: CowMap::new(),
+            barb_camp_sites: CowMap::new(),
+            routes: Vec::new(),
+            route_ways: Vec::new(),
+            world_era: self.start_era,
+            world_era_since: 0,
+            world_era_countdown_end: None,
+            climate_phase: 0,
+            forest_at_start: 0,
+            deforestation_points: 0,
+            deforestation_turns: 0,
+            meteor_strikes: 0,
+            disaster_intensity: self.disaster_intensity,
+            disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
+            game_modes: self.game_modes.clone().into(),
+            disaster_sites: DisasterSites::default(),
+            storms: Vec::new(),
+            droughts: Vec::new(),
+            fires: Vec::new(),
+            black_swans: Vec::new(),
+            retired_great_people: CowSet::new(),
+            great_person_offer_costs: CowMap::new(),
+            pending_deals: Vec::new(),
+            active_trade_deals: Vec::new(),
+            next_deal_id: 1,
+            congress: None,
+            next_regular_congress: None,
+            active_congress_effects: Vec::new(),
+            competition: None,
+            aid_requests: Vec::new(),
+            competition_lockout_until: CowMap::new(),
+            native_competitions: true,
+            last_special_session: 0,
+            pending_emergencies: Vec::new(),
+            active_emergencies: Vec::new(),
+            occ: pos_map::UnitIndex::default(),
+            city_by_pos: pos_map::CityIndex::default(),
+            log: crate::actionlog::ActionLog::new(),
+            host: Arc::default(),
+        }
+    }
+}
+
+impl Game {
+    /// Gives every major its seat and its start: a Settler and soldiers, or on an
+    /// arena its side of the battle.
+    fn seat_the_majors(&mut self, options: &GameOptions, majors: &[String], starts: &mut [Pos]) {
+        let (starts, _) = starts.split_at_mut(options.players.min(starts.len()));
+        let script = options.map_script;
+        // Civilization VI decides *which* start a civilization is given from
+        // its shipped StartBias rows. Reorder the major sites to honour them
+        // before any seat is handed one; True Start Earth is already ordered
+        // by the selected roster’s exact coordinates and must not be moved by
+        // a generic bias afterward. Neither is a scenario, for the same
+        // reason twice over: its seats are the two commanders' own, and a
+        // fleet has no terrain preference to bias toward anyway.
+        if script != MapScript::TrueStartEarth && !script.is_scenario() {
+            // On a copy of the stream, so the game that follows draws what it
+            // would have drawn whoever asked for a start.
+            let mut rng = self.rng.clone();
+            mapgen::assign_starts_by_bias(&self.rules, &self.map, starts, majors, &mut rng);
+        }
+        for (seat, civ) in majors.iter().take(options.players).enumerate() {
+            let mut player = Player::new(seat, civ, false);
+            player.team = options.teams.get(seat).copied().flatten();
+            self.players.push(player);
+        }
+        for (seat, &pos) in starts.iter().enumerate() {
+            if script.is_battlefield() {
+                self.deploy_an_arena_side(options, seat, pos);
+            } else {
+                self.spawn_unit("settler", seat, pos);
+                self.place_start_soldier("warrior", seat, pos);
+                // Above Prince the AI seats open with extra soldiers, and their
+                // first cities bring extra Settlers and Builders, as the shipped
+                // `Eras.xml` bonus start table describes. An exempt seat opens
+                // like a human one: Settler and Warrior only. A seat dealt its own
+                // cheat level gets that level's units instead.
+                self.deal_start_units(seat, pos);
+            }
+            self.reveal(seat, pos, 3);
+        }
+        if script.is_battlefield() {
+            // The two sides of an arena know perfectly well who they are
+            // facing: they were set down at opposite ends of the same field
+            // to fight each other. Making the introduction explicit keeps the
+            // battle from waiting on somebody's line of sight to reach the
+            // far wall before either army will act on the other.
+            for first in 0..options.players {
+                for second in (first + 1)..options.players {
+                    self.record_contact(first, second);
+                }
+            }
+        }
+    }
+
+    /// Sets one side of a battle down at its end of the field.
+    fn deploy_an_arena_side(&mut self, options: &GameOptions, seat: usize, pos: Pos) {
+        let script = options.map_script;
+        // A Tactics seat is dropped in as an army, plus at most the
+        // one city its economy is granted through. Never a Settler:
+        // the arena's single city is placed here at setup or the side
+        // has none for the whole battle, so there is no decision
+        // about where or whether to found and no early game spent
+        // walking to a better spot. No handicap units either, because
+        // the whole claim of the arena is that the two sides are even
+        // and a difficulty bonus would decide the battle at setup.
+        // Both seats receive the identical roster, laid out over
+        // their own end of the field.
+        if options.tactics.cities > 0 {
+            self.found_city_for(seat, pos, None);
+        }
+        // A flag stands exactly where this side's city would have:
+        // the two are alternative answers to the same question, what
+        // this side holds and the other side is coming for. Planted
+        // before the army is laid out so the deployment can gather
+        // around it.
+        //
+        // At sea it stands off the shore instead. A seat on the naval
+        // globe is an island, and no fleet can sail onto one, so a
+        // flag planted on the seat itself would be a flag the enemy
+        // could never take — a capture-the-flag battle that can only
+        // end on the clock. The anchorage is the honest equivalent:
+        // the nearest open water to the seat, which is exactly the
+        // tile an attacking fleet has to fight its way onto and the
+        // defending one has to hold.
+        if options.tactics.flag {
+            let site = if script.is_naval_battlefield() {
+                self.nearest_open_water(pos)
+            } else {
+                Some(pos)
+            };
+            if let Some(site) = site {
+                self.arena_flags.insert(seat, site);
+            }
+        }
+        // A scenario deals each side its own historical order of
+        // battle instead, on the ground that side actually held.
+        if script.is_scenario() {
+            if script == MapScript::Trafalgar {
+                self.deploy_trafalgar_fleet(seat);
+            } else {
+                self.deploy_historical_scenario(seat, pos);
+            }
+        } else {
+            self.deploy_battlefield_army(seat, pos, script);
+        }
+    }
+
+    /// Founds the city-states on the starts after the majors'.
+    fn seat_the_city_states(
+        &mut self,
+        options: &GameOptions,
+        city_states: &[usize],
+        starts: &mut [Pos],
+    ) {
+        let (majors, minors) = starts.split_at_mut(options.players.min(starts.len()));
+        // Seating order is the draw made above, not `CITY_STATE_NAMES`' and no
+        // longer the roster's own order either. `city_states::seat_selection`
+        // deals the six Suzerain types round-robin and, within a type, takes
+        // the identity whose real site is farthest from the ones already
+        // taken — so a world's city-states come from six types and six
+        // continents rather than from the top of a list that runs through
+        // Magna Graecia and the Levant in blocks. It still empties the shipped
+        // forty-eight before reaching any other identity, so an ordinary game
+        // seats only city-states the real game could have seated.
+        //
+        // `seats[i]` matches `minor_starts[i]`, which is what let the map
+        // generator put each of them on its own ground.
+        let seating: Vec<String> = city_states
+            .iter()
+            .map(|index| self.rules.city_states.roster[*index].name.clone())
+            .collect();
+        // Only as many city-states as the ruleset has distinct identities for:
+        // every modeled city-state carries its own Suzerain bonus, and two
+        // seats sharing a name would share that bonus.
+        let wanted = options.city_states.min(seating.len());
+        let script = options.map_script;
+        if script != MapScript::TrueStartEarth && !script.is_scenario() {
+            let mut rng = self.rng.clone();
+            mapgen::assign_city_states_by_bias(&self.rules, &self.map, minors, &seating, &mut rng);
+        }
+        for &pos in minors.iter() {
+            if self.players.len() - options.players >= wanted {
+                break;
+            }
+            // A spawn the generator had to pack in beside a neighbour is
+            // relocated rather than abandoned; dropping it silently produced
+            // games with a third of the city-states that were asked for.
+            let Some(pos) = self.city_state_site(pos, majors) else {
+                continue;
+            };
+            let pid = self.players.len();
+            let name = seating[pid - options.players].clone();
+            self.players.push(Player::new(pid, &name, true));
+            let city = self.found_city_for(pid, pos, Some(name));
+            // Gathering Storm's Ancient-era minor start is two Warriors, with
+            // one more per difficulty step from Emperor onward. City-states do
+            // not receive the major AI's Builders or Settlers from the general
+            // handicap table.
+            let warriors = 2 + self.difficulty_spec().order.saturating_sub(4);
+            for _ in 0..warriors {
+                self.place_city_state_starting_unit("warrior", pid, pos);
+            }
+            // The shipped `StartingBuildings` table grants completed Ancient
+            // Walls to every city-state from Immortal upward. Which rungs and
+            // which building is `difficulties.json`'s to say now, rather than
+            // a rung number and a wall pool written into the setup code.
+            self.grant_starting_buildings(city);
+        }
+    }
+
+    /// Seats the barbarians, with a third of the camps they will want.
+    fn loose_the_barbarians(&mut self) {
+        let pid = self.players.len();
+        let mut barbarians = Player::new(pid, "Barbarians", true);
+        barbarians.is_barbarian = true;
+        self.players.push(barbarians);
+        self.barb_pid = Some(pid);
+        // BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD: a third of
+        // the world's camp target is already on the map when the game
+        // opens, rather than a flat pair regardless of player count. Every
+        // one of them lands in the dark beyond the starting positions —
+        // nothing has moved yet, so the world's sight is worked out once
+        // and the whole opening is placed against it.
+        let watched = self.watched_by_the_majors();
+        let opening = self.barbarian_camps_wanted(&watched) * 33 / 100;
+        for _ in 0..opening.max(1) {
+            self.spawn_camp_unwatched(&watched);
+        }
+    }
+
+    /// Give a city the completed buildings the shipped `StartingBuildings`
+    /// table grants a city of its owner's kind at this difficulty.
+    ///
+    /// *Completed* is the whole of it. These are not a production head start
+    /// and not a discount: they are standing when the game opens, with no
+    /// technology behind them and nothing left to build. So the building goes
+    /// into `buildings`, which is the list every yield, adjacency, tourism
+    /// and defence rule in the engine reads, rather than into a counter of
+    /// its own — a city-state at Deity is one the challenger has to breach,
+    /// not one carrying a note that says it has walls.
+    ///
+    /// Anything with an outer defence tops the wall pool up exactly the way
+    /// finishing it in a city does, through `city_max_wall_hp`, so a second
+    /// tier or a mod's own walls need no arithmetic here.
+    ///
+    /// ⚠ `MinorOnly` is a partition, not a permission: a row is granted to
+    /// city-states or to majors, never to both, which is why one flag decides
+    /// each side. Every major-side row of the shipped table is keyed on the
+    /// start era and carries no `MinDifficulty` at all, so with the shipped
+    /// ladder this reaches only city-states.
+    fn grant_starting_buildings(&mut self, cid: u32) {
+        let minor = self.players[self.cities[&cid].owner].is_minor;
+        let granted: Vec<Name> = self
+            .difficulty_spec()
+            .starting_buildings
+            .iter()
+            .filter(|row| row.minor_only == minor)
+            .map(|row| Name::new(&row.building))
+            .collect();
+        for building in granted {
+            if self.cities[&cid].buildings.contains(&building) {
+                continue;
+            }
+            let outer_defense = self.rules.buildings[&building].outer_defense;
+            // Setup runs before `open_in_start_era` moves the world era, so a
+            // start-era grant is stamped with the Ancient era the shipped row
+            // itself names.
+            let era = self.world_era;
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.buildings.push(building);
+            city.building_eras.insert(building, era);
+            if outer_defense > 0 {
+                let pool = self.city_max_wall_hp(&self.cities[&cid]);
+                let city = self.cities.get_mut(&cid).unwrap();
+                city.wall_hp = (city.wall_hp + outer_defense).min(pool);
+            }
+        }
+    }
+
+    /// Where a city-state assigned to `preferred` should actually settle.
+    /// That tile is used when it clears every major start and existing city by
+    /// the stock four-tile minimum; otherwise the roomiest legal tile on the
+    /// map stands in, and `None` means the map has no room left at all.
+    fn city_state_site(&self, preferred: Pos, major_spawns: &[Pos]) -> Option<Pos> {
+        let clear = |pos: Pos| {
+            major_spawns
+                .iter()
+                .all(|start| self.wdist(pos, *start) >= 4)
+                && self.cities.values().all(|c| self.wdist(pos, c.pos) >= 4)
+        };
+        if clear(preferred) {
+            return Some(preferred);
+        }
+        self.map
+            .tiles
+            .values()
+            .filter(|tile| {
+                !self.rules.is_water(tile)
+                    && self.rules.is_passable(tile)
+                    && tile.improvement.is_none()
+                    && tile.owner_city.is_none()
+                    && clear(tile.pos)
+            })
+            .max_by_key(|tile| {
+                let room = major_spawns
+                    .iter()
+                    .map(|start| self.wdist(tile.pos, *start))
+                    .chain(self.cities.values().map(|c| self.wdist(tile.pos, c.pos)))
+                    .min()
+                    .unwrap_or(i32::MAX);
+                (room, tile.pos)
+            })
+            .map(|tile| tile.pos)
+    }
+
+    /// Setup can grant more same-class units than fit on a coastal city's
+    /// center and first ring. Ordinary production rightly fails when that local
+    /// placement area is full; starting forces instead spill into the nearest
+    /// legal empty tile inside the city-state's local defense area.
+    /// The army one side of a Tactics battlefield is dropped in with, on an
+    /// arena of `tiles` hexes of ground.
+    ///
+    /// A company is the Ancient counter cycle entire, so that no unit on the
+    /// field is without something that beats it and something it beats:
+    /// melee, anti-cavalry that punishes a charge, ranged that punishes
+    /// standing still, and the light and heavy horse that punish an
+    /// unsupported flank. Both sides receive the same list, so what separates
+    /// them is where they put it.
+    ///
+    /// Bigger fields take more companies, at a constant density of roughly
+    /// one unit per twelve hexes of ground — the same battle on more room
+    /// rather than the same army wandering a larger map looking for it.
+    pub fn battlefield_army(tiles: usize, script: MapScript) -> Vec<&'static str> {
+        const COMPANY: [&str; 8] = [
+            "warrior",
+            "warrior",
+            "spearman",
+            "spearman",
+            "archer",
+            "archer",
+            "horseman",
+            "heavy_chariot",
+        ];
+        // A squadron is the Ancient naval cycle entire, which is a shorter
+        // cycle than the land one: the ruleset gives the age exactly two
+        // warships, and they answer each other. The galley closes and boards,
+        // which is what punishes a quadrireme for keeping its distance; the
+        // quadrireme shoots, which is what punishes a galley for crossing the
+        // open water between them. There is no third arm at sea in this era —
+        // no anti-cavalry to hold a line and no horse to turn a flank — so
+        // the squadron is an even split rather than the land company's spread
+        // across five roles.
+        const SQUADRON: [&str; 8] = [
+            "galley",
+            "quadrireme",
+            "galley",
+            "quadrireme",
+            "galley",
+            "quadrireme",
+            "galley",
+            "quadrireme",
+        ];
+        // Bigger fields take more companies, but only up to two. Density is
+        // not the point past that: a Tactics battle is decided by what a
+        // manageable force does with the room it has, and a diameter-20 globe
+        // filled to a constant one-unit-per-twelve-hexes would be a different
+        // mode — hundreds of units a side, and a turn spent issuing orders
+        // rather than a battle. The larger globes are deliberately the same
+        // battle given more room to be fought over.
+        let companies = tiles.div_ceil(100).clamp(1, 2);
+        let order = if script.is_naval_battlefield() {
+            &SQUADRON
+        } else {
+            &COMPANY
+        };
+        order
+            .iter()
+            .cycle()
+            .take(order.len() * companies)
+            .copied()
+            .collect()
+    }
+
+    /// The closest water a ship could be on to `anchor`, or `None` if there is
+    /// none within reach of it.
+    ///
+    /// Ties break on position so the same world always answers the same tile:
+    /// a naval arena plants its flag with this, and a flag that moved between
+    /// two runs of the same seed would make the battle unreproducible.
+    fn nearest_open_water(&self, anchor: Pos) -> Option<Pos> {
+        // Four rings out. A seat on the naval globe is an islet a handful of
+        // tiles across with open sea around it, so the answer is normally one
+        // or two steps away; the radius is a bound on the search rather than a
+        // distance the water is expected to be at.
+        let mut candidates = self.wdisk(anchor, 4);
+        candidates.sort_by_key_shared(|pos| (self.wdist(anchor, *pos), *pos));
+        candidates.into_iter().find(|pos| {
+            self.map
+                .get(*pos)
+                .is_some_and(|tile| self.rules.is_passable(tile) && self.rules.is_water(tile))
+        })
+    }
+
+    /// Set out one side's opening army on a Tactics battlefield.
+    ///
+    /// The army is laid out over the side's own end of the field, working
+    /// outward from its start, rather than stacked on the start itself: a
+    /// column of units on one hex is not a formation, it is a queue, and the
+    /// first turns of the battle would be spent unstacking it. Only one
+    /// military unit stands on a hex, so "the next free ground outward" is
+    /// the whole rule.
+    ///
+    /// Which tiles count as "outward" is the one thing the element changes. A
+    /// column forms on dry ground and a squadron forms on open water, so the
+    /// search is filtered to the element the roster can actually stand on —
+    /// `is_passable` alone would seat a galley on a hill, since a land tile is
+    /// passable to something. On the naval globe the anchor is the seat's
+    /// island, so the squadron rings the shore it sails from.
+    pub(super) fn deploy_battlefield_army(&mut self, pid: usize, anchor: Pos, script: MapScript) {
+        let afloat = script.is_naval_battlefield();
+        let mut ground: Vec<Pos> = self
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| {
+                let tile = &self.map.tiles[pos];
+                self.rules.is_passable(tile) && self.rules.is_water(tile) == afloat
+            })
+            .collect();
+        ground.sort_by_key_shared(|pos| (self.wdist(anchor, *pos), *pos));
+        let mut cursor = 0;
+        for kind in Self::battlefield_army(self.map.tiles.len(), script) {
+            while ground
+                .get(cursor)
+                .is_some_and(|pos| !self.unit_ids_at(*pos).is_empty())
+            {
+                cursor += 1;
+            }
+            let Some(pos) = ground.get(cursor).copied() else {
+                // The arena ran out of ground. Every offered size has room for
+                // its own roster several times over, so this is a floor under
+                // a hand-built field rather than a case the mode reaches.
+                break;
+            };
+            cursor += 1;
+            // Whatever this civilization fields in that unit's place, which
+            // with unique units switched off is the stock unit itself. Only
+            // the replacements reach the opening roster: a unique that
+            // replaces nothing — Sumeria's War Cart, Egypt's Maryannu Chariot
+            // Archer — is an addition to a build menu in the shipped rules
+            // rather than a substitution, and stays one here.
+            let kind = self.player_unit_replacement(pid, Name::new(kind));
+            self.spawn_unit(kind.as_str(), pid, pos);
+        }
+    }
+
+    /// Set out one side's fleet for the Trafalgar scenario.
+    ///
+    /// Nothing is searched for and nothing is scaled: every ship goes on the
+    /// tile [`crate::trafalgar`] records her on, because the position is the
+    /// thing the scenario is claiming and a deployment that drifted to the
+    /// nearest free water would quietly stop being Trafalgar. The tables are
+    /// held to that promise by their own tests — sixty distinct tiles, all of
+    /// them open water on the chart — so a tile that is somehow occupied here
+    /// is a bug in the caller rather than a case to place around, and the ship
+    /// is left off rather than moved somewhere she was not.
+    ///
+    /// No unique-unit substitution: `TacticsRules::for_script` switches uniques
+    /// off for every scenario, and a Sea Dog in Nelson's line would be a claim
+    /// about England that this battle is not making.
+    ///
+    /// Each ship is granted the promotions her rate is worth — see
+    /// `trafalgar::rate_promotions`, which is where that ladder is argued.
+    /// Granted at setup rather than earned, which is the only difference
+    /// between this and a veteran unit; the engine reads a promotion off the
+    /// unit and never asks how it got there.
+    fn deploy_trafalgar_fleet(&mut self, pid: usize) {
+        for ship in crate::trafalgar::fleet(pid) {
+            let pos = crate::hex::offset_to_axial(ship.at.0, ship.at.1);
+            debug_assert!(
+                self.map
+                    .get(pos)
+                    .is_some_and(|tile| self.rules.is_water(tile)),
+                "{} was ordered onto ({}, {}), which is not water",
+                ship.name,
+                ship.at.0,
+                ship.at.1
+            );
+            if self.map.get(pos).is_none() || !self.unit_ids_at(pos).is_empty() {
+                continue;
+            }
+            let uid = self.spawn_unit(crate::trafalgar::SHIP_OF_THE_LINE, pid, pos);
+            let promotions = crate::trafalgar::rate_promotions(ship.guns);
+            let unit = self.units.get_mut(&uid).unwrap();
+            unit.promotions
+                .extend(promotions.iter().map(|name| Name::new(name)));
+            // A unit's level is what its promotion count has bought, so the
+            // two are set together rather than left to disagree on the HUD.
+            unit.level = 1 + promotions.len() as i32;
+            // The flag officer aboard, if any: every flagship is better
+            // handled, and a good enough admiral is worth a fighting tier as
+            // well. `trafalgar::admiral_formation` argues where that line sits.
+            if ship.stars > 0 {
+                unit.bonus_moves += crate::trafalgar::ADMIRAL_MOVEMENT_BONUS;
+                unit.formation = crate::trafalgar::admiral_formation(ship.stars);
+            }
+        }
+    }
+
+    /// Deploy a catalogue scenario's compact order of battle around its fixed
+    /// chart anchor.  The scenario data names real ruleset units, so the
+    /// briefing and the opening board agree even though the engine compresses
+    /// a regiment, squadron, or carrier group into one Civ-style unit.
+    fn deploy_historical_scenario(&mut self, pid: usize, anchor: Pos) {
+        let Some(units) = crate::historical_scenarios::force_units(self.map_script, pid) else {
+            return;
+        };
+        // Along the line this side actually formed on, where the battle's own
+        // chart draws one: an army that stood in a line should open in a line,
+        // not in a clump around one tile. `front_tiles` orders the ground
+        // along the front first and away from it second, and the plan names
+        // the historically decisive wing first, so the order of battle fills
+        // from that wing outward. A force with both feet and keels — an
+        // amphibious landing — needs both elements ordered, so each is asked
+        // for separately and the unit's own domain picks between them.
+        let plan = crate::historical_scenarios::by_script(self.map_script)
+            .and_then(|scenario| crate::historical_terrain::by_id(scenario.id));
+        let line = |water: bool| {
+            plan.map(|plan| crate::historical_terrain::front_tiles(&self.map, plan, pid, water))
+        };
+        let (ashore, afloat) = (line(false), line(true));
+        let mut ground: Vec<Pos> = self.map.tiles.keys().copied().collect();
+        ground.sort_by_key_shared(|position| (self.wdist(anchor, *position), *position));
+        for kind in units {
+            let Some(spec) = self.rules.units.get(kind) else {
+                continue;
+            };
+            let wants_water = spec.domain.as_deref() == Some("sea");
+            let standing = if wants_water { &afloat } else { &ashore };
+            let open = |position: &Pos| {
+                self.map.get(*position).is_some_and(|tile| {
+                    self.rules.is_passable(tile)
+                        && self.rules.is_water(tile) == wants_water
+                        && self.unit_ids_at(*position).is_empty()
+                })
+            };
+            // The front first; the anchor's own neighbourhood is the fallback
+            // for a piece the drawn line has no room for, and for the charts
+            // that carry their own deployment (Trafalgar).
+            let position = standing
+                .as_ref()
+                .and_then(|line| line.iter().copied().find(open))
+                .or_else(|| ground.iter().copied().find(open));
+            if let Some(position) = position {
+                self.spawn_unit(kind, pid, position);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A loaded game starts from [`super::GameOptions::empty_board`], so a saved
+    /// field that the conversion forgets would silently load as a new game's.
+    #[test]
+    fn every_saved_field_is_loaded() {
+        let source = include_str!("../game.rs");
+        let between = |from: &str, to: &str| {
+            let rest = &source[source.find(from).expect(from)..];
+            &rest[..rest.find(to).expect(to)]
+        };
+        let loads = between("impl From<GameSer> for Game {", "\n}\n");
+        let saved: Vec<&str> = between("struct GameSer {", "\n}\n")
+            .lines()
+            .filter_map(|line| line.strip_prefix("    ")?.split_once(": "))
+            .map(|(name, _)| name)
+            .filter(|name| name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric()))
+            .collect();
+        assert!(saved.len() > 150, "only {} saved fields found", saved.len());
+        let forgotten: Vec<&str> = saved
+            .into_iter()
+            .filter(|name| {
+                !loads.split("s.").skip(1).any(|read| {
+                    read.starts_with(name)
+                        && !read[name.len()..]
+                            .starts_with(|c: char| c == '_' || c.is_ascii_alphanumeric())
+                })
+            })
+            .collect();
+        assert!(
+            forgotten.is_empty(),
+            "saved and never loaded: {forgotten:?}"
+        );
+    }
+}
