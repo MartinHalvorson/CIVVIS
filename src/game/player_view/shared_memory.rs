@@ -186,12 +186,27 @@ mod tests {
                 };
                 game.players[one].alliances.insert(other, alliance);
             }
+            // The ally recalls one more fogged tile otherwise, sometimes as the
+            // newest to have seen it.
+            let own = &game.players[0].remembered_tiles;
+            let fogged = |pos: &&Pos| !game.player_can_see(0, **pos);
+            let known: Vec<Pos> = own.keys().filter(fogged).copied().collect();
+            let pos = known[game.turn as usize * 7 % known.len()];
+            let mut memory = *own.get(&pos).unwrap();
+            memory.tile.hills = !memory.tile.hills;
+            let seen = own.seen_turn(&pos) + game.turn % 2;
+            let ally = &mut game.players[1];
+            ally.remembered_tiles.remember(pos, memory, seen);
+            ally.explored.insert(pos);
             let kept = all_but_the_stamps(game.player_decision_view(0), 0);
             let fresh = all_but_the_stamps(game.clone().player_decision_view(0), 0);
             assert!(kept == fresh, "turn {}", game.turn);
             views += usize::from(game.visibility_viewers(0).len() > 1);
             disputes += disputed(&game, 0);
         }
-        assert!(views > 40 && disputes > 40, "{disputes} in {views} views");
+        assert!(
+            views > 40 && disputes > views,
+            "{disputes} in {views} views"
+        );
     }
 }
