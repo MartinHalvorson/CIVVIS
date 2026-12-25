@@ -257,6 +257,37 @@ class OnAPhone(first_frame.Drawn):
         # The last one goes by the button that brought it.
         self.assertEqual(self.tap(button), self.before)
 
+    def test_a_civ_s_window_takes_the_standings_place_and_can_be_closed(self):
+        # Until 2026-12-25 it opened behind the standings, and its own button
+        # did not take it away.
+        window = """(() => {
+          const one = document.querySelector('.dossier-window');
+          if (!one) return null;
+          const at = one.getBoundingClientRect(), close = one.querySelector('.overlay-close').getBoundingClientRect();
+          return {box: [at.left, at.top, at.right, at.bottom].map(Math.round), close: Math.min(close.width, close.height),
+            seen: one.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)),
+            says: one.querySelector('.dossier-ability')?.innerText.length || 0};
+        })()"""
+        dev = self.visits.dev
+        self.tap('.phone-button[data-phone-sheet="players"]')
+        up = self.tap('#playerhud [data-hud-action="dossier"][data-hud-col="win"]')
+        one = dev.evaluate(window)
+        self.assertEqual((up["players"], up["map"]), (None, self.before["map"]))
+        left, top, right, bottom = one["box"]
+        self.assertTrue(0 <= left < right <= self.wide and up["strip"][3] <= top < bottom, one)
+        self.assertTrue(bottom <= up["bar"][1] or left >= up["bar"][2], f"clear of the bar: {one} {up}")
+        self.assertTrue(one["seen"], one)
+        self.assertGreaterEqual(one["close"], FINGER)
+        self.assertGreater(one["says"], 20, "what the civilization can do")
+        self.assertEqual(self.tap(".dossier-window .overlay-close"), self.before)
+        self.assertIsNone(dev.evaluate(window), "its own button takes it away")
+        # And the bar's buttons do too.
+        self.tap('.phone-button[data-phone-sheet="players"]')
+        self.tap('#playerhud [data-hud-action="dossier"][data-hud-col="win"]')
+        self.assertEqual(self.tap('.phone-button[data-phone-sheet="minimap"]')["pressed"], ["minimap"])
+        self.assertIsNone(dev.evaluate(window))
+        self.assertEqual(self.tap('.phone-button[data-phone-sheet="minimap"]'), self.before)
+
     def test_the_standings_name_their_civs(self):
         button = '.phone-button[data-phone-sheet="players"]'
         self.assertEqual(self.tap(button)["pressed"], ["players"])

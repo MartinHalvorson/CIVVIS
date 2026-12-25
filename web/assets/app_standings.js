@@ -535,6 +535,10 @@ function phonePanelsAway() {
 // `name`'s panel up and the others away, or all of them away.
 function showPhonePanel(name) {
   const shown = PHONE_PANELS.find(panel => OVERLAY_VISIBILITY[panel]) || null;
+  if (hudOpenDossiers.length) { // a civ's window takes the same ground
+    hudOpenDossiers = [];
+    if (state) drawPlayerHud();
+  }
   if (shown && shown !== name) setOverlayVisibility(shown, false);
   if (!name || shown === name) return;
   if (!document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);

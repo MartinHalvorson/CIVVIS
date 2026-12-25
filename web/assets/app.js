@@ -28669,7 +28669,11 @@ function playerHudStandings() {
 function drawPlayerHud() {
   if (window.CIVVIS_PHONE_STAGE) {
     drawPhoneBar();
-    if (phonePanelsAway()) return;
+    if (phonePanelsAway()) {
+      // The last window closed is taken away here: the table that does it is not drawn.
+      if (dossierWindows.firstElementChild) drawDossierWindows([]);
+      return;
+    }
   }
   const hud = document.getElementById("playerhud");
   const fitted = Boolean(mapPaintHold?.fits);
@@ -29330,7 +29334,10 @@ victoryHudSizeObserver?.observe(document.getElementById("victoryhud"));
 function toggleCivDossier(id) {
   const index = hudOpenDossiers.indexOf(id);
   if (index >= 0) hudOpenDossiers.splice(index, 1);
-  else hudOpenDossiers.push(id);
+  else {
+    if (phoneStage()) showPhonePanel(null); // it stands where they do
+    hudOpenDossiers.push(id);
+  }
   drawPlayerHud();
 }
 
@@ -29563,6 +29570,16 @@ function drawDossierWindows(majors, rankById, relationById) {
   }
 }
 
+// What this civilization and its leader can do that others cannot, as the
+// Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
+// setting up a game was shown it: a visitor who watched asked on 2026-11-13
+// that "leaders and civs should have abilities", which they had.
+function civAbilityLine(civ) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+  if (!ability?.text) return "";
+  return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
+}
+
 // A dossier answers "what is this civilization actually trying to do", which
 // no single standings row can carry. It is rendered into an independent live
 // window so another player's answer can remain beside it for comparison.
@@ -29731,7 +29748,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}">◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +

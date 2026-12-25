@@ -1985,6 +1985,8 @@
     background: #0d1a16; color: #d8e2dd; font-size: var(--type-secondary); font-weight: 800; cursor: pointer;
   }
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
+  .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
+  .dossier-ability b { color: var(--gold-bright); }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -7154,9 +7156,21 @@
     grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
   }
   html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  /* A civ's window, opened from its row, takes the standings' place. */
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
+    inset: auto var(--phone-right) calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left) !important;
+    width: auto !important; min-width: 0; height: auto !important;
+    max-height: min(60%, calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px)) !important;
+    animation: phone-sheet .18s ease-out;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .widget-resize-handle { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-head { min-height: 48px; padding-right: 50px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .overlay-close { top: 2px; right: 2px; width: 44px; height: 44px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-btn { min-height: 40px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-tag:not(.civ, .war) { display: none; } /* its rows say them */
   @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame, .dossier-window) { animation: none; }
   }
 
   /* The deck lies over the map between the strip and the bar, either way up. */
