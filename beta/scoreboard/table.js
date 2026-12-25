@@ -302,6 +302,8 @@
         name.title = fullName(r) + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
           + (r.cheat_note ? ": " + r.cheat_note
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
+            // The game pays any AI of its own a little at Prince (`PRINCE_AI`).
+            : r.kind === "level" || r.kind === "mod" ? ": plays with only the small bonus Civilization VI gives an AI at Prince"
             : ": plays with no bonus") + handed(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,
