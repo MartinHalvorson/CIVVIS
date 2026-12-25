@@ -149,7 +149,9 @@ fn audit_citizens(g: &Game, before: &Before, reported: &mut Reported, found: &mu
     let turn = before.turn;
     for id in g.player_unit_ids(before.pid) {
         let unit = &g.units[&id];
-        if unit.promotions.len() as i32 > unit.level {
+        // A Corps keeps the promotions of both its units and the higher level, as
+        // four of four did in live games where the two differed.
+        if unit.formation == 0 && unit.promotions.len() as i32 > unit.level {
             reported.violation(
                 found,
                 "more promotions than levels",
