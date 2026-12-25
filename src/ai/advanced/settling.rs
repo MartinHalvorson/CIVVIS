@@ -3206,7 +3206,7 @@ impl AdvancedAi {
                                             }
                                             None => tiles[next_idx_u].pos,
                                         };
-                                        if !ruler.reaches(next_pos, radius) {
+                                        if ruler.to(next_pos) > radius {
                                             scratch.rejected[next_idx_u] = gen;
                                             continue;
                                         }
@@ -3321,7 +3321,7 @@ impl AdvancedAi {
                             if scratch.rejected[next_idx_u] == gen {
                                 continue;
                             }
-                            if (!unbounded_radius && !ruler.reaches(next, radius))
+                            if (!unbounded_radius && ruler.to(next) > radius)
                                 || !g.class_can_enter_index(tables, class, next_idx_u, next_tile)
                             {
                                 scratch.rejected[next_idx_u] = gen;

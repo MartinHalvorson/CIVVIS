@@ -50,9 +50,9 @@ impl Ruler<'_> {
             Shape::Flat => hex::distance(self.from, pos),
             Shape::Globe(row) => match row.distance_from(pos) {
                 Some(steps) => steps,
-                None => self.without_a_row(pos),
+                None => without_a_row(self.map, self.from, pos),
             },
-            Shape::Other => self.without_a_row(pos),
+            Shape::Other => without_a_row(self.map, self.from, pos),
         }
     }
 
@@ -72,10 +72,12 @@ impl Ruler<'_> {
     pub(crate) fn reaches(&self, pos: Pos, limit: i32) -> bool {
         self.within(pos, limit).is_some()
     }
+}
 
-    #[cold]
-    #[inline(never)]
-    fn without_a_row(&self, pos: Pos) -> i32 {
-        self.map.distance(self.from, pos)
-    }
+/// Takes values, not the ruler: a ruler whose address goes nowhere stays in
+/// registers through a loop.
+#[cold]
+#[inline(never)]
+fn without_a_row(map: &WorldMap, from: Pos, pos: Pos) -> i32 {
+    map.distance(from, pos)
 }

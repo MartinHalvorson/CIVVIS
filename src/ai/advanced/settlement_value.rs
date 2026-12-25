@@ -24,6 +24,7 @@ use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use crate::small_list::SmallList;
 use crate::world::Tile;
+use std::cell::LazyCell;
 use std::rc::Rc;
 
 /// Lady Six Sky's nearby noncapital cities gain 10% yields and a free
@@ -715,6 +716,7 @@ impl AdvancedAi {
         center.add(self.mother_russia_tile_yields(g, pid, tile));
         center.add(g.desert_center_yields(pid, pos));
 
+        let ruler = LazyCell::new(|| g.map.ruler(pos));
         let candidates = &mut scratch.candidates;
         let beam = &mut scratch.beam;
         let prev_beam = &mut scratch.prev_beam;
@@ -769,7 +771,7 @@ impl AdvancedAi {
                 }
                 let ring = match precomputed_rings {
                     Some(rings) => rings[slot_i],
-                    None => g.wdist(pos, work),
+                    None => ruler.to(work),
                 };
                 candidates.push(SettlementWorkTile {
                     pos: work,
@@ -801,7 +803,7 @@ impl AdvancedAi {
             paid.add(self.mother_russia_tile_yields(g, pid, tile));
             let ring = match precomputed_rings {
                 Some(rings) => rings[slot_i],
-                None => g.wdist(pos, work),
+                None => ruler.to(work),
             };
             candidates.push(SettlementWorkTile {
                 pos: work,
