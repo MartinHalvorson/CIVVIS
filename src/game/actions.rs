@@ -4774,11 +4774,54 @@ impl Game {
         true
     }
 
+    /// Experiment: what the capital of a seat dealt a level must build next.
+    fn opening_item(&mut self, pid: usize, cid: u32) -> Option<Item> {
+        const OPENINGS: [&[&str]; 7] = [
+            &[],
+            &["slinger", "settler", "settler", "settler"],
+            &["builder", "settler", "settler", "settler"],
+            &["settler", "settler", "settler"],
+            &["slinger", "builder", "settler", "settler", "settler"],
+            &["monument", "settler", "settler", "settler"],
+            &["slinger", "settler", "settler", "archer", "archer"],
+        ];
+        let script = OPENINGS[self.seat_cheat_level(pid)?];
+        if script.is_empty() || self.player_city_ids(pid).first() != Some(&cid) {
+            return None;
+        }
+        let read = |game: &Game, key: &str| game.players[pid].counters.get(key).copied();
+        let mut step = read(self, "opening_step").unwrap_or(0);
+        if read(self, "opening_busy") == Some(1) && self.cities[&cid].queue.is_empty() {
+            step += 1;
+            let counters = &mut self.players[pid].counters;
+            counters.insert("opening_step".to_string(), step);
+            counters.insert("opening_busy".to_string(), 0);
+        }
+        let name = script.get(step as usize)?;
+        let item = if *name == "monument" {
+            Item::Building {
+                building: Name::new(name),
+            }
+        } else {
+            Item::Unit {
+                unit: Name::new(name),
+            }
+        };
+        if !self.can_produce(pid, cid, &item) {
+            return None;
+        }
+        let counters = &mut self.players[pid].counters;
+        counters.insert("opening_busy".to_string(), 1);
+        Some(item)
+    }
+
     pub(super) fn do_produce(&mut self, pid: usize, cid: u32, item: &Item) -> Result<(), String> {
         match self.cities.get(&cid) {
             Some(c) if c.owner == pid => {}
             _ => return Err("not your city".into()),
         }
+        let forced = self.opening_item(pid, cid);
+        let item = forced.as_ref().unwrap_or(item);
         if !self.can_produce(pid, cid, item) {
             return Err("cannot produce that".into());
         }

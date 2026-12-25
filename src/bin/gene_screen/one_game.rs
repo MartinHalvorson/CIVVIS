@@ -632,6 +632,52 @@ mod tests {
             .expect("the game");
     }
 
+    /// The experiment's levels: what the capital builds under each opening.
+    #[test]
+    fn each_level_is_an_opening() {
+        use civvis::ai::Ai;
+        for (level, seed) in (0..=6).flat_map(|level| [(level, 7), (level, 11)]) {
+            let profile = Profile {
+                seat_cheat_level: Some(level),
+                ..Profile::deity_field()
+            };
+            let table = Table::new(&profile, &[], 0, seed, &[], None);
+            let mut world = table.world();
+            let seat = table.seating(&world).measured[0];
+            assert_eq!(world.handicap_yield_pct(seat).production, 0.0);
+            let mut ais: Vec<_> = (0..world.players.len())
+                .map(|pid| {
+                    let _ = pid;
+                    AdvancedAi::new()
+                })
+                .collect();
+            let mut built: Vec<String> = Vec::new();
+            while world.turn < 40 && !world.is_finished() {
+                let pid = world.current;
+                ais[pid].take_turn(&mut world, pid);
+                if pid == seat {
+                    let capital = world.player_city_ids(seat).first().copied();
+                    let now = capital.and_then(|cid| world.cities[&cid].queue.first().cloned());
+                    let now = now.map_or(String::new(), |item| format!("{item:?}"));
+                    let word = now.split('"').nth(1).unwrap_or("").to_string();
+                    if !word.is_empty() && built.last().is_none_or(|last| !last.starts_with(&word))
+                    {
+                        built.push(format!("{word}@{}", world.turn));
+                    }
+                }
+                if world.current == pid && !world.is_finished() {
+                    let _ = world.apply(pid, &civvis::game::Action::EndTurn);
+                }
+            }
+            println!(
+                "level {level} map {seed}: step {:?} cities {} {}",
+                world.players[seat].counters.get("opening_step"),
+                world.player_city_ids(seat).len(),
+                built.join(" > ")
+            );
+        }
+    }
+
     /// `--seat-cheat-level` pays the measured seat what a Deity rival is paid
     /// and leaves it exempt, so the calibrated chairs still meet a human side.
     #[test]
