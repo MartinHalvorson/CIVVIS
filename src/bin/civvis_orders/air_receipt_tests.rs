@@ -23,14 +23,14 @@ fn anonymous_combat() -> serde_json::Value {
 
 fn verdict(order: &IssuedOrder, evidence: &[serde_json::Value]) -> Verdict {
     let (tiles, state) = tests::local_barbarian_defense_board();
-    verify_unit_order(
+    verify_order_later(
         order,
         30,
         &state,
         &state,
         &tiles,
         evidence,
-        LaterFrames::default(),
+        Later::default(),
     )
 }
 
