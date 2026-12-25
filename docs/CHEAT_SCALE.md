@@ -640,12 +640,13 @@ on Science nine times in ten, for two reasons:
   fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
   firaxis-faithful` and refuses a victory the lobby has closed.
 - **The bar was too high.** The free boosts fell on techs and civics of any era,
-  and an Inspiration credits 40% of its civic's cost to lifetime Culture. The
-  chairs held two to three times the live rivals' home tourists for the Culture
-  they earned, and a Culture victory has to pass the largest of those. They are
-  the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
-  delete both attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`).
-  RHAI does not restore them.
+  and an Inspiration credits 40% of its civic's cost to the Culture that home
+  tourists are counted from. The chairs held two to three times the live rivals'
+  home tourists for the Culture they earned, and a Culture victory has to pass the
+  largest of those. They are the base game's
+  `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions delete both
+  attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not
+  restore them.
 
 **Check the first turn.** The row's `rival_target` records the draw. Compare
 it with `victory_portfolio.trace[0].primary` to see what the chair actually
