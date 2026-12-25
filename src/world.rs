@@ -1632,10 +1632,12 @@ impl TileGrid {
         if state_id == self.state_id {
             return Some(&[]);
         }
-        let slice = if let Some(at) = self
+        // Every write draws the next number of one counter, so the log's
+        // states ascend. A cache tries every player's map it holds something
+        // of, and most of them are not in this log.
+        let slice = if let Ok(at) = self
             .writes
-            .iter()
-            .rposition(|&(_, seen, _)| seen == state_id)
+            .binary_search_by_key(&state_id, |&(_, seen, _)| seen)
         {
             &self.writes[at + 1..]
         } else if self.base_state_id == state_id {
