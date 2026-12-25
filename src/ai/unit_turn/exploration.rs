@@ -342,7 +342,7 @@ impl FailedBearings {
         let x = delta.0 as f64 + delta.1 as f64 / 2.0;
         let y = delta.1 as f64 * 0.866;
         let length = (x * x + y * y).sqrt();
-        (length > 0.0).then(|| (x / length, y / length))
+        (length > 0.0).then_some((x / length, y / length))
     }
 
     fn penalty(&self, fog: &Fog, target: Pos) -> i32 {
