@@ -1073,10 +1073,11 @@ fn science_requires_the_space_race_and_exoplanet_arrival() {
         .into_iter()
         .map(|city_id| g.city_yields(city_id).science)
         .sum::<f64>();
-    let culture_before = g.players[0].culture_lifetime;
+    let culture = |g: &Game| g.players[0].civic_progress + g.players[0].civic_overflow;
+    let culture_before = culture(&g);
     assert!(g.complete_item(0, cid, &moon));
     assert!(
-        (g.players[0].culture_lifetime - culture_before - 10.0 * science).abs() < 1e-9,
+        (culture(&g) - culture_before - 10.0 * science).abs() < 1e-9,
         "Moon Landing grants Culture equal to ten turns of Science"
     );
     assert!(!g.can_produce(0, cid, &exoplanet));

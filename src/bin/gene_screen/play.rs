@@ -332,6 +332,7 @@ impl Header {
             rival_contests_diplomacy: profile.rival_contests_diplomacy,
             rival_apostle_attacks: profile.rival_apostle_attacks,
             rival_no_era_boosts: profile.rival_no_era_boosts,
+            seat_cheat_level: profile.seat_cheat_level,
             seat_civ: profile.seat_civ.clone().unwrap_or_default(),
             deployment_genome: draw.deployment_genome,
             design: "independent".to_string(),
