@@ -50,6 +50,14 @@ fn a_science_seat_leaves_when_it_does_not_lead() {
 }
 
 #[test]
+fn a_seat_told_to_keep_its_assignment_does() {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.set_keeps_its_assignment();
+    let g = trailing(6, "prince");
+    assert_eq!(plays_after(&g, &mut ai), VictoryTarget::Science);
+}
+
+#[test]
 fn it_may_leave_from_turn_75_to_turn_125() {
     let mut g = trailing(6, "prince");
     for (turn, lane) in [

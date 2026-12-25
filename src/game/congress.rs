@@ -656,9 +656,18 @@ impl Game {
                     self.players[*voter].diplomatic_favor += cost;
                 } else if target != winning_target {
                     self.players[*voter].diplomatic_favor += cost * 0.5;
-                } else if self.victory_eligible(*voter) {
-                    self.players[*voter].dvp += 1;
-                    self.tally_dvp(*voter, "congress_prediction", 1);
+                } else {
+                    // `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half
+                    // back for a vote that took a player's Victory Points.
+                    if resolution.id == "world_leader" && outcome == "B" {
+                        let back = crate::name!("victory_point_loss_refund_pct");
+                        let share = self.policy_effect(*voter, back) / 100.0;
+                        self.players[*voter].diplomatic_favor += cost * share;
+                    }
+                    if self.victory_eligible(*voter) {
+                        self.players[*voter].dvp += 1;
+                        self.tally_dvp(*voter, "congress_prediction", 1);
+                    }
                 }
             }
 

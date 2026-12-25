@@ -786,7 +786,7 @@ impl Game {
         };
         delta += self.captured_city_loyalty(pid, city);
         delta += self.radio_oranje_loyalty(pid, cid);
-        delta += self.industrial_zone_loyalty(pid, city);
+        delta += self.lincolns_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts

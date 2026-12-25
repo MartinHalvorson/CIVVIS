@@ -30,29 +30,29 @@ on:
   # a task pull request: no head with an empty diff is ever shipped, and the
   # next push starts its own run.
   #
-  # ⚠ THE DEFAULT TYPES, AND NOT `ready_for_review`. Every task pull request
-  # opens as a draft and is marked ready by `civvis_collab.py ship`, and for a
-  # while that transition started this workflow too. It was added so that a
-  # pull request already open with a settled head on the day this workflow
-  # became required would get a run at all; that day is long past, and every
-  # push since has started one.
+  # ⚠ A DRAFT IS NOT MEASURED; MARKING IT READY MEASURES IT. In the busy
+  # hours of 2026-12-24 and 25 this workflow took 16 to 23% of the runners,
+  # and 8 to 17% went to drafts that a later push replaced. Three bursts of
+  # pushes played again with drafts let off: the gate's jobs waited a median
+  # 5 s for a runner and not 125, 30 and not 85, 174 and not 413. The price is
+  # that a head the gate had passed as a draft waits for this once it is
+  # ready: 0.6 minutes on average over 64 merged heads, nothing for 85%.
   #
-  # What it did afterwards was start the same head's measurement twice. `ship`
-  # pushes and marks ready seconds apart, so the push's run was cancelled by
-  # the transition's and begun again: of the 60 pull requests merged before
-  # this note was written (2026-12-13), 39 read `paired-cost` cancelled, then
-  # success, the second starting a median 41 seconds after the first. And a
-  # head whose measurement had already finished would be measured a second
-  # time when it was marked ready, about nine minutes when the change reaches
-  # the simulator, which `ship` would wait for: the newest run of a required
-  # check is the one that counts. That is the wait `ship` no longer has to
-  # make when it keeps the gate run a head already has.
+  # `ready_for_review` was here before, and `ship`, which pushes and marks
+  # ready seconds apart, had the same head measured twice: of 60 pull requests
+  # merged before 2026-12-13, 39 read `paired-cost` cancelled, then success.
+  # Now the push finds a draft and measures nothing, so there is one reading.
+  # (A head that is made a draft and ready again finds the reading it left:
+  # `tools/engine_change.py`.)
+  #
+  # A pull request whose title begins with `Experiment` is measured as a
+  # draft, for one that asks what a change costs and is never made ready.
   #
   # `edited` is not here either: it would re-run a ten-minute job on every
   # body edit, which is how `overwrite-guard` ends up cancelled on 15 of its
   # 50 most recent runs.
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -83,9 +83,15 @@ jobs:
   # reads the other job (`tools/ci_gate.py`) and fails unless that passed,
   # then downloads the baseline.
   paired-cost:
+    # ⚠ THE NAME IS WHAT KEEPS A DRAFT'S SKIPPED JOB FROM PASSING FOR A VERDICT.
+    # A skipped check counts as satisfied for GitHub and as failed for `ship`.
+    # GitHub evaluates a name only for a job that runs, and shows a skipped
+    # one by the expression itself (#10001), so a draft has no check
+    # called `paired-cost`, and `ship` waits for one.
+    name: ${{ github.event.pull_request.draft && !startsWith(github.event.pull_request.title, 'Experiment') && 'paired-cost waits until the pull request is ready' || 'paired-cost' }}
     # Not on the empty claim commit that opens every task pull request: see
     # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
-    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
+    if: (github.event.action != 'opened' || github.event.pull_request.changed_files > 0) && (!github.event.pull_request.draft || startsWith(github.event.pull_request.title, 'Experiment'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -269,9 +275,10 @@ jobs:
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
   # unless this passed (`FOLDED_CHECKS` in `tools/civvis_collab.py`).
   paired-cost-baseline:
+    name: ${{ github.event.pull_request.draft && !startsWith(github.event.pull_request.title, 'Experiment') && 'paired-cost-baseline waits until the pull request is ready' || 'paired-cost-baseline' }}
     # Not on the empty claim commit that opens every task pull request: see
     # `test_an_empty_claim_takes_no_runner` in `tools/test_ci_gate.py`.
-    if: github.event.action != 'opened' || github.event.pull_request.changed_files > 0
+    if: (github.event.action != 'opened' || github.event.pull_request.changed_files > 0) && (!github.event.pull_request.draft || startsWith(github.event.pull_request.title, 'Experiment'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

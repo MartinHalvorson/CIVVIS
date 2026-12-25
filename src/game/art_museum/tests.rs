@@ -34,6 +34,7 @@ fn paid(themed: usize, culture: f64, tourism: f64) -> GreatWorkExtras {
     GreatWorkExtras {
         themed,
         culture,
+        faith: 0.0,
         tourism,
     }
 }

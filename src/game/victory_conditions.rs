@@ -2857,6 +2857,42 @@ fn congress_tallies_outcome_before_target_and_refunds_partial_misses() {
 }
 
 #[test]
+fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
+    let left = |card: bool, outcome: &str| {
+        let mut g = game_with_capitals(3, 413, 300);
+        g.turn = 30;
+        g.players[0].met.insert(1);
+        g.players[1].dvp = 5;
+        g.players[0].diplomatic_favor = 30.0;
+        if card {
+            g.players[0]
+                .policies
+                .insert(crate::name!("future_counter_diplomatic"));
+        }
+        let choice = format!("{outcome}:1");
+        g.congress = Some(CongressSession {
+            convened: 30,
+            closes: 35,
+            resolutions: vec![CongressResolution {
+                id: "world_leader".to_string(),
+                title: "World Leader".to_string(),
+                choices: vec!["A:1".to_string(), "B:1".to_string(), "B:2".to_string()],
+                ballots: BTreeMap::new(),
+            }],
+        });
+        g.do_congress_vote(0, "world_leader", &choice, 2).unwrap();
+        g.turn = 35;
+        g.process_congress();
+        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 7 });
+        g.players[0].diplomatic_favor
+    };
+    // The second vote cost 10. Only the card and only the loss pay any back.
+    assert_eq!(left(false, "B"), 20.0);
+    assert_eq!(left(true, "B"), 25.0);
+    assert_eq!(left(true, "A"), 20.0);
+}
+
+#[test]
 fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
     use crate::setup::GameSpeed;
 
