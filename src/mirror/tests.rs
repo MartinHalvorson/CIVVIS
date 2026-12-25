@@ -12578,13 +12578,18 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
     );
 
     // The engine in a computer player's seat of a person's game is paid that bonus too.
+    // The person it plays against is not.
     state.seat.computer = true;
+    state.rivals.push(StateRival {
+        player: 0,
+        person: Some(true),
+        ..StateRival::default()
+    });
     let rival = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game;
-    assert!(!rival.is_human_seat(0));
     assert_eq!(
-        rival.handicap_yield_pct(0).production,
-        theirs.production,
-        "a computer player's seat has what the other computer players have"
+        [0, 1, 2].map(|seat| rival.handicap_yield_pct(seat).production),
+        [theirs.production, theirs.production, 0.0],
+        "our computer seat, another one, the person"
     );
 }
 
