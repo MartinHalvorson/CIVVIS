@@ -25,8 +25,8 @@ No app or configuration files are needed. Keep CIVVIS AI fix enabled when contin
 [h2]What changed in version 9[/h2]
 [list]
 [*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
-[*]With the engine, each opponent chases a victory of its own: with five of them, one Culture, one Religion, one Diplomacy and two Science. Who plays for what changes from game to game.
-[*]With the engine, opponents trade, make friends, denounce and declare war on each other and on you. Their offers reach you on the leader screen at the start of your turn.
+[*]With the engine, each opponent chases a victory of its own: with five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination. Who plays for what changes from game to game.
+[*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
 [*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
 [*]Cities put a Campus and its Library first again, as in version 7. In our test games that brought opponents more science.
 [/list]
