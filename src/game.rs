@@ -9303,7 +9303,8 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-const RULE_HOT_GP_STRAT_ROUTE: u16 = 1 << 8;
+/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
@@ -9313,6 +9314,8 @@ const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
 const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 /// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
 const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
+/// Abu al-Qasim al-Zahrawi, whom every wounded unit asks about.
+const RULE_HOT_GP_HEALER: u16 = 1 << 15;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9320,7 +9323,7 @@ const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_FACTORY;
 const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
     | RULE_HOT_GP_BUILDING_YIELD_MASK
-    | RULE_HOT_GP_STRAT_ROUTE
+    | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
     | RULE_HOT_TRADING_POST
     | RULE_HOT_GREAT_WORK
@@ -9354,7 +9357,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
-                    b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"strategic_destination_trade_gold"
+                    | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
+                    b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
                         RULE_HOT_GP_SEAFARER
                     }
@@ -9502,6 +9507,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
+    }
+
+    /// True if a Great Person may heal this seat's land units.
+    #[inline]
+    pub(crate) fn has_healer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_HEALER) != 0
     }
 
     /// True if a leader's war ever earned this seat ten turns of its trait.

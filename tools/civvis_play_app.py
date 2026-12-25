@@ -144,10 +144,9 @@ SINGLE_SETUP = "single"
 SINGLE_PLAYER_COMMAND = "single-player"
 SINGLE_STATUS = "single-player.json"
 SINGLE_NOTE = (
-    "Play Single Player as you always do. The CIVVIS engine takes the turns of your "
-    "computer rivals, up to eleven of them, with the bonuses your difficulty gives them and "
-    "no others. Press Play first, then start or load a game in Civ VI. Your own mods stay as "
-    "they are."
+    "Press Play, then start or load a Gathering Storm game in Civ VI. The engine plays up "
+    "to eleven rivals. They use the game difficulty unless you choose separate CIVVIS bonuses "
+    "with CIVVIS AI fix."
 )
 CROWDED_MAP = "Pangaea.lua"
 CROWDED_MAP_SIZE = "MAPSIZE_TINY"
@@ -358,11 +357,9 @@ def seat_choices(lanes: dict[str, str], handles: dict[str, str],
 
 def seat_text(label: str, setup: str) -> str:
     """A seat's choice as the window writes it. A CIVVIS agent in a Hot Seat
-    row gets no AI bonuses, so it is Lv 4 (Prince); in a Single Player game it
-    plays a computer rival, which keeps the bonuses of the difficulty chosen
-    in Civ VI, and this window does not know that one."""
+    row gets no AI bonuses. In Single Player the level is set in Civ VI."""
     if setup == SINGLE_SETUP and label.startswith(CIVVIS_LEVEL):
-        return label.replace(CIVVIS_LEVEL, "CIVVIS", 1) + ", at the game's level"
+        return label.replace(CIVVIS_LEVEL, "CIVVIS", 1) + ", level set in Civ VI"
     return label
 
 
@@ -1097,9 +1094,9 @@ RESUME_LOBBY_STEPS = (
 
 #: A Single Player game, from the main menu.
 SINGLE_STEPS = (
-    "In the main menu choose Single Player, then Create Game or Load Game.",
-    "With CIVVIS AI fix, use Choose AI to pick your rivals. For an Ancient Era start, "
-    "Advanced Setup lets you set CIVVIS bonuses separately.",
+    "Open Single Player. Choose Create Game or Load Game. Saves keep their original bonuses.",
+    "With CIVVIS AI fix, pick your rivals under Choose AI. For a new Ancient Era game, "
+    "open Advanced Setup → CIVVIS bonuses. Keep Match game difficulty or pick a level.",
     "Press Start Game. To join a game already in progress, save it and load it again.",
 )
 
@@ -1371,6 +1368,11 @@ def starting_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> Vi
     return None
 
 
+def _bonus_name(level: int | None) -> str:
+    names = ai_bonuses.PICKER_NAMES
+    return names[level - 1] if type(level) is int and 1 <= level <= len(names) else ""
+
+
 def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View:
     """The screen of a Single Player game, once its program is up (`SINGLE_STATUS`)."""
     now = snapshot.single or {}
@@ -1393,20 +1395,27 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
                         "AI. Start a game with another choice and CIVVIS joins it by itself.",
                         secondary=stop, tone="warn")
         rivals = "your computer rival" if len(seats) == 1 else f"your {len(seats)} computer rivals"
-        if now.get("bonus_error"):
-            return View("single_playing", "Check CIVVIS bonuses",
-                        f"Turn {turn}. CIVVIS plays {rivals}. The game could not apply all the selected "
-                        "bonuses. Use a new Ancient Era game with the standard starting rules.",
-                        secondary=stop, tone="warn")
         levels = now.get("levels") or {}
-        level = levels.get(str(seats[0]))
-        requested = now.get("requested")
+        selected = _bonus_name(now.get("requested"))
+        # Older saves can have different levels. Only living rivals count.
+        reported = {_bonus_name(levels.get(str(seat))) for seat in seats}
+        known = reported - {""}
+        detail = ""
+        if len(known) > 1:
+            detail = "CIVVIS rivals reported different bonus levels."
+        elif selected and known and selected not in known:
+            detail = f"You selected {selected}. The game reported {next(iter(known))}."
+        elif now.get("bonus_error"):
+            detail = f"The game could not verify {selected or 'the selected bonuses'} for every rival."
+        if detail:
+            return View("single_playing", "Check CIVVIS bonuses",
+                        f"Turn {turn}. {detail} To change bonuses, start a new Ancient Era game "
+                        "with the standard starting rules.", secondary=stop, tone="warn")
         confirmed = ""
-        if (type(level) is int and 1 <= level <= len(ai_bonuses.PICKER_NAMES)
-                and all(levels.get(str(seat)) == level for seat in seats)):
-            confirmed = f" CIVVIS bonuses confirmed at {ai_bonuses.PICKER_NAMES[level - 1]}."
-        elif type(requested) is int and 1 <= requested <= len(ai_bonuses.PICKER_NAMES):
-            confirmed = f" Checking {ai_bonuses.PICKER_NAMES[requested - 1]} as each rival takes a turn."
+        if "" not in reported:
+            confirmed = f" CIVVIS bonuses confirmed at {next(iter(known))}."
+        elif selected:
+            confirmed = f" Checking {selected} as each rival takes a turn."
         if now.get("pending_units"):
             return View("single_playing", "Waiting for room for bonus units",
                         f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
