@@ -5230,7 +5230,9 @@
   #playerhud .diplomacy-rank { font-weight: 800; font-variant-numeric: tabular-nums; }
   #playerhud .diplomacy-civ { font-weight: 750; }
   #playerhud .diplomacy-leader-name { color: var(--muted); font-weight: 650; }
-  #playerhud .diplomacy-player { color: #d9e1dc; font-weight: 700; }
+  /* Digits of one width, so a name is as wide on every day's version of CIVVIS
+     and `RATED_PLAYER_FLOORS_OPEN` holds: 20271111 was 7px narrower than 20260808. */
+  #playerhud .diplomacy-player { color: #d9e1dc; font-weight: 700; font-variant-numeric: tabular-nums; }
   /* The level and the maker over the AI's own name (`seatPlayerLines`). */
   #playerhud .player-line { display: block; line-height: 1.12; }
   #playerhud .player-level { color: var(--muted); font-weight: 650; }

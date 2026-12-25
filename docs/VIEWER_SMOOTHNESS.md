@@ -414,6 +414,8 @@ needs for its names and its ratings is measured on the table itself
 too many, measured, and built again, on every visit and at each window size
 tried (1280 to 1920 pixels wide). The two widths came out the same in each,
 137 and 48 pixels, so the first table opens on them (`openRatedPlayerFloors`).
+The first is 143 since a version reads `20261224` and not `26-12-24`, in digits
+of one width: in the typeface's own the same name took 136 to 144 by its date.
 They are still measured, and a table whose names are wider, in another system's
 typeface for one, is built again as before.
 

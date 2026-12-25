@@ -3523,27 +3523,38 @@ The engine before this change measures **16,493 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v114 (2026-12-25) — a Trading Post abroad refills a Trader's range
+## v114 (2026-12-24) — A city's borders take the nearest ring first
+
+An engine rule, not an AI change. A ring out from the City Center costs a border
+200, as the game's two shipped prices add up to, and not 100. A city finishes a
+ring before a Resource draws it on, and within the ring it goes by the order of
+1,350 logged tiles. The anchor's cities hold other tiles, and it works and
+builds on them.
+
+The engine before this change measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The corrected engine measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v115 (2026-12-25) — a Trading Post abroad refills a Trader's range
 
 A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
 counting its tiles again at a Trading Post in any city but an enemy's, and not
 only in its owner's own cities, so the anchor has more routes to choose from.
 
-The engine before this change measures **16,493 decisions /
-`0x5e00_74df_4620_490c`**. The corrected engine measures **16,500 decisions /
-`0x0d52_b04f_1049_cbdc`**. The legacy
+The engine before this change measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v115 (2026-12-25) — a route's way adds to its Gold
+## v116 (2026-12-25) — a route's way adds to its Gold
 
 A rules correction (`src/game/trade_routes/range.rs`). A Trade Route abroad earns
 more Gold for the water and Railroad tiles on its way, and a Trader embarks at a
 City Center, a Harbor or a Canal and not from any coast its owner holds, so the
 anchor chooses other routes and has other Gold to spend.
 
-The engine before this change measures **16,500 decisions /
-`0x0d52_b04f_1049_cbdc`**. The corrected engine measures **16,507 decisions /
-`0x8ad7_b991_c0cc_e3f3`**. The legacy
+The engine before this change measures **BEFORE**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.

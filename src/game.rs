@@ -11157,6 +11157,9 @@ impl ActionFamilies {
     /// Wars, peace treaties, denunciations, missions, demands, promises and
     /// proposed diplomatic agreements against every known rival.
     pub const DIPLOMACY: ActionFamilies = ActionFamilies(256);
+    /// Shots by walled city centers, Encampments and other defending
+    /// districts: the part of `CORE` a commander asks for on its own.
+    pub const STRIKES: ActionFamilies = ActionFamilies(512);
     /// The historical "cheap" query: preserve its old core-plus-diplomacy
     /// result while omitting unit orders, purchases and empire management.
     pub const CHEAP: ActionFamilies = ActionFamilies(497);
