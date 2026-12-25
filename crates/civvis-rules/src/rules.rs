@@ -368,11 +368,12 @@ pub struct FeatureSpec {
     /// came out of them and no Volcanic Soil was ever laid down around one.
     #[serde(default)]
     pub volcano: bool,
-    /// Civilization VI refuses a district on this feature and a Builder cannot
-    /// remove it: the Oasis is the shipped case. The rule was half-modelled —
-    /// city founding knew it, district siting did not — so run
-    /// civvis-20260811T230324Z asked the host for a Campus on one oasis tile
-    /// 40 times and was refused every time.
+    /// Civilization VI refuses a district or a wonder on this feature and a
+    /// Builder cannot remove it: its row is neither `Removable` nor marked
+    /// `ValidDistrictPlacement` / `ValidWonderPlacement`. The Oasis, the Reef,
+    /// the Geothermal Fissure, and Woods and Rainforest on fire or burnt over.
+    /// Run civvis-20260811T230324Z asked the host for a Campus on one oasis
+    /// tile 40 times and was refused every time.
     #[serde(default)]
     pub blocks_district: bool,
     /// `Features_XP2.ValidDistrictPlacement` (Gathering Storm sets

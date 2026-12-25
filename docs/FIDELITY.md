@@ -2656,6 +2656,67 @@ Plains with no regard to the river.
 | Plains | 39% | 14% |
 | Desert | 46% | 100% |
 
+## Closed: a district or a wonder needs ground that can be cleared
+
+The game lists, for each city of ours, every plot it lets each district go on
+(`buildable`, 330 logged games, read on 2026-12-25). Every tenth turn, each plot
+in a city's three rings was judged by CIVVIS's rules and looked up in that list:
+1,542,357 readings of all districts but the Dam, which has its own section below.
+Two rules decide what may lie on the plot. The code is
+`src/game/city/cleared_ground.rs`.
+
+**A feature** has to be `Removable` (Woods, Rainforest, Marsh) or carry
+`ValidDistrictPlacement` (`Expansion2_Features.xml`: Floodplains and Volcanic
+Soil). **A resource** has to have a row in `Resource_Harvests`, which only the
+Bonus resources have, and the player has to know that row's technology. Plots
+with one reason against them and no other:
+
+| On the plot | offered | refused | CIVVIS before |
+|---|---:|---:|---|
+| nothing against it | 649,342 | 527 | |
+| Geothermal Fissure, with a plant or without | 0 | 3,877 | allowed |
+| Woods or Rainforest on fire or burnt over | 0 | 433 | allowed |
+| Antiquity Site or Shipwreck in sight | 0 | 10,148 | allowed, "reserves nothing" |
+| Bonus resource before its harvest technology | 0 | 699 | the technology of its improvement: Stone from Mining, not Masonry |
+| any Bonus resource, for the Maori (`TRAIT_MAORI_PREVENT_HARVEST`) | 0 | 1,144 | allowed |
+| the feature a Deforestation Treaty protects (outcome A) | 0 | 1,251 | barred Builders only |
+
+A Site nobody can see yet, like a hidden deposit, stops nothing.
+
+**A Canal joins two waters.** Going once round the plot, water and the city's own
+center have to lie in exactly two stretches with other ground between: 538 of 542
+such plots were offered, and none of 8,552 others, three stretches among them.
+CIVVIS asked only for two connections that do not touch, so a bay with land on one
+side of it would do.
+
+**Wonders** follow the same rules (`ValidWonderPlacement` marks the same rows). The
+game does not name a wonder's plots, only whether a city may build it. In cities
+where every plot CIVVIS allowed had the same thing against it:
+
+| On every plot | offered | not offered |
+|---|---:|---:|
+| nothing against at least one | 141,702 | 11,738 |
+| Geothermal Fissure | 16 | 439 |
+| Oasis | 3 | 152 |
+| Antiquity Site or Shipwreck | 43 | 1,688 |
+| Bonus resource too early | 0 | 14 |
+| Bonus resource, Maori | 4 | 69 |
+| Woods, Rainforest or Marsh too early | 0 | 208 |
+| the same, under a wonder that names it (Chichen Itza, Etemenanki) | 350 | 18 |
+| Woods or Rainforest under the treaty | 2 | 110 |
+| Rainforest or Marsh under the treaty, a wonder that names it | 17 | 0 |
+
+A wonder that names a feature stands on it and clears nothing, so neither the
+technology nor the treaty stops it. The few offers in the other rows are cities
+with a plot CIVVIS took for illegal: 710 cities with no legal plot at all were
+offered a wonder too. Of 3,406 wonders seen going up, none stands on a fissure, an
+oasis, a reef or burnt ground. A wonder already begun keeps its plot in CIVVIS
+whatever burns, turns up or is voted since.
+
+**Not known:** whether the treaty stops Vietnam's districts and the Mbanza, which
+have to stand on Woods or Rainforest. No logged game had both. CIVVIS lets them, as
+the game does for wonders.
+
 ## Closed: a Dam holds its whole river, and the first one finished takes it
 
 A Dam's text: "Prevents damage from flooding of this river", and "only one may be

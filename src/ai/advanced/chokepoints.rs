@@ -871,31 +871,9 @@ impl AdvancedAi {
                 }
             }
         }
-        if let Some(res_spec) = tile
+        !tile
             .resource
-            .and_then(|res| g.rules.resources.get_interned(res))
-        {
-            let visible = res_spec
-                .tech
-                .as_ref()
-                .is_none_or(|t| g.players[pid].techs.contains(t))
-                && res_spec
-                    .civic
-                    .as_ref()
-                    .is_none_or(|c| g.players[pid].civics.contains(c));
-            if visible {
-                if !matches!(res_spec.class.as_str(), "bonus" | "artifact") {
-                    return false;
-                }
-                if g.rules.improvements[&res_spec.improvement]
-                    .tech
-                    .is_some_and(|tech| !g.players[pid].techs.contains(&tech))
-                {
-                    return false;
-                }
-            }
-        }
-        true
+            .is_some_and(|resource| g.resource_bars_buildings(pid, resource))
     }
 
     /// Ring-2/3 frontier chokepoint tile buyout (`chokepoint-claim` +

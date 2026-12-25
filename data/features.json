@@ -56,6 +56,7 @@
     "defense": -2
   },
   "reef": {
+    "blocks_district": true,
     "yields": {
       "food": 1,
       "production": 1
@@ -63,6 +64,7 @@
     "defense": 3
   },
   "geothermal_fissure": {
+    "blocks_district": true,
     "yields": {
       "science": 1
     }
@@ -71,6 +73,7 @@
     "impassable": true
   },
   "volcano": {
+    "blocks_district": true,
     "impassable": true,
     "volcano": true
   },
@@ -82,6 +85,7 @@
   },
   "burning_forest": {
     "appeal": -1,
+    "blocks_district": true,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,
@@ -89,6 +93,7 @@
   },
   "burnt_forest": {
     "appeal": -1,
+    "blocks_district": true,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,
@@ -96,6 +101,7 @@
   },
   "burning_jungle": {
     "appeal": -1,
+    "blocks_district": true,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,
@@ -103,6 +109,7 @@
   },
   "burnt_jungle": {
     "appeal": -1,
+    "blocks_district": true,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,

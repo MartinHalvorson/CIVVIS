@@ -630,9 +630,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
     // mountain.
     // 2026-12-25: the Giant Death Robot is of its own class, not a melee unit.
+    // 2026-12-25: a Reef, a Geothermal Fissure and Woods or Rainforest on fire
+    // or burnt over take no district and no wonder (`blocks_district`), and
+    // the Volcano's row says the same of a mountain nothing is built on.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:41f9dc1faa0a9500"
+        "fnv1a64:d7b51cc17887bb5f"
     );
 }
 
