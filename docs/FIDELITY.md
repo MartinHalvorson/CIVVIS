@@ -7077,9 +7077,8 @@ Two of these have no row that says so outright. That the War Cart is outside Hol
 Line follows from its tags, and that a Legion with no charge left stays on the board
 from its other builds.
 
-Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
-rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
-gives it to the defensible districts only, and the logs have not been asked yet.
+Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
+`Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
@@ -8099,6 +8098,60 @@ and a board without a portal is searched as before.
   the portals.
 
 Traders go through as well: "Traders go through Mountain Tunnels".
+
+## Whose zone of control stops a unit (2026-12-25)
+
+330 live games, our own soldiers on land, neither cavalry nor afloat, that step onto a
+tile with one enemy thing beside it. "Went on" is those that took another step in the
+same turn, and "stopped" those a later look in that turn finds there.
+
+| beside | stopped | went on |
+|---|---|---|
+| City Center, Encampment, Ikanda | 451 | 1 |
+| the same, across a river | 85 | 0 |
+| an Encampment not finished yet | 151 | 65 |
+| a pillaged Encampment or Ikanda, with or without other districts | 18 | 8 |
+| Neighborhood | 131 | 62 |
+| Mbanza | 19 | 14 |
+| Preserve | 6 | 1 |
+| Campus | 162 | 57 |
+| a unit whose row has `ZoneOfControl` | 1,483 | 56 |
+| the same, across a river | 173 | 48 |
+| a Builder, a Settler or a Battering Ram | 246 | 97 |
+
+So the engine has it right. The defensible districts stop a unit, over a river too, while
+they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
+at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
+before the step.
+
+## The Giant Death Robot's own class, and the last level (2026-12-25)
+
+The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
+`PROMOTION_CLASS_GIANT_DEATH_ROBOT`. The engine filed it under melee.
+
+| rule | shipped | the engine had |
+|---|---|---|
+| Robot on anti-cavalry | nothing: 130 besides Intel and flanking on two AT Crews and a Modern AT | +5 |
+| Oligarchy, Thrust, Battlecry, Twilight Valor and the rest for or against melee | not the Robot | the Robot |
+| Battering Rams and Siege Towers beside it | for melee and anti-cavalry | for the Robot too |
+| Free Cities' defenders, a leader's gift of the best melee unit | a melee unit | a Robot, once Robotics was known |
+| Its shot at a city or an Encampment | 17 off, as any land unit's: nine live previews | the same |
+| the same with Advanced Power Cells | `GDR_SIEGE_LASER` lifts the 17, `GDR_SIEGE_LASER_RANGE_STR` adds 30 | 30 more, 17 off |
+| an Encampment's walls under that shot | "100% effective" | half |
+
+Two more things the previews say were right: a shot at a ship keeps the 17 with every
+upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
+
+🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
+under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
+for shots. 🟡 `MajorCivOnly` keeps the Robot from city-states. Ours may train one if it
+has the Uranium.
+
+**Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
+promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
+level 6: four reached it, and one of them went on earning experience there, 225 to 247.
+🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
+the row and on a player's guide that says the same.
 
 ## Four leaders' missing rows (2026-12-24)
 

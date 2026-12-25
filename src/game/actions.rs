@@ -10,6 +10,7 @@
 //! This is the same inherent `impl Game`, in a child module: nothing about
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
+use super::experience::MAX_LEVEL;
 use super::*;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
@@ -6392,7 +6393,7 @@ impl Game {
                 // new band at level 1.
                 unit.xp = 0;
             } else {
-                unit.level = (unit.level + 1).min(8);
+                unit.level = (unit.level + 1).min(MAX_LEVEL);
                 if extra_first_promotion {
                     unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
                 }

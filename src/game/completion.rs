@@ -42,8 +42,8 @@ impl TrainingClass {
             "ranger" | "warakaq" | "nihang" => return Some(Self::Foot),
             // `CLASS_MONGOLIAN_KESHIG` is on the Ordu's list alone.
             "keshig" => return Some(Self::HorseOrSiege),
-            // Neither carries a class that is taught.
-            "giant_death_robot" | "war_cart" => return None,
+            // It carries no class that is taught.
+            "war_cart" => return None,
             _ => {}
         }
         match spec.promotion_class.as_str() {
