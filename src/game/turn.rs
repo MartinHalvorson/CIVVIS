@@ -682,6 +682,25 @@ impl Game {
                 }
             }
             let builders = self.units.values().filter(|u| u.owner == pid && u.kind == "builder").count();
+            // What stands on the worked tiles, and what could stand on the bare ones.
+            let mut stands: std::collections::BTreeMap<String, u32> = Default::default();
+            let mut could: std::collections::BTreeMap<String, u32> = Default::default();
+            for cid in self.player_city_ids(pid) {
+                for pos in self.city_citizen_plan(cid).worked_tiles {
+                    let Some(tile) = self.map.tiles.get(&pos) else { continue };
+                    let ground = format!("{}{}", if tile.hills { "hill+" } else { "" }, tile.feature.map_or("open", |f| f.as_str()));
+                    match tile.improvement {
+                        Some(name) => *stands.entry(name.to_string()).or_default() += 1,
+                        None if tile.district.is_none() => {
+                            let open: Vec<String> = self.valid_builder_improvements(pid, pos).iter()
+                                .map(|n| format!("{n}{}", if self.rules.improvements[*n].removes_feature { "(clears)" } else { "" })).collect();
+                            *could.entry(format!("{ground}:{}", open.join("/"))).or_default() += 1;
+                        }
+                        None => {}
+                    }
+                }
+            }
+            crate::scratch::note(self.seed, format!("KIND t{} {}", self.turn, serde_json::json!({"stands": stands, "bare": could})));
             crate::scratch::note(self.seed, format!("WORK t{} worked {worked} improved {improved} pillaged {pillaged} open {open} builders {builders}", self.turn));
         }
         let gifts = self.scratch_gifts_of(pid);
