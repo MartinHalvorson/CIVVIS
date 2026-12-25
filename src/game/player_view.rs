@@ -1371,7 +1371,9 @@ impl Game {
             treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
-            rng: Rng::new(seed),
+            // A seat plans here and never plays: a blow it tries lands at its mean,
+            // as on the live planner's board (`mirror::native_base_game`).
+            rng: Rng::new(seed).with_mean_blows(),
             seed,
             difficulty: self.difficulty.clone(),
             barbarian_difficulty: self.barbarian_difficulty.clone(),

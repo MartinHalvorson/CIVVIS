@@ -1677,6 +1677,12 @@ struct TraceSample {
     near_housing: usize,
     #[serde(default)]
     near_housing_fed: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    builders_made: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    worked: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    worked_improved: Option<i64>,
     /// ⭐ The seat's unit ledger at the mark (`game/combat_ledger.rs`), the
     /// row's end-of-game columns of the same names read mid-game. Absent in
     /// older batches.
@@ -1733,7 +1739,17 @@ impl TraceSample {
         let mut holy_site = false;
         let mut walled = 0usize;
         let (mut near_housing, mut near_housing_fed) = (0usize, 0usize);
+        // LOCAL ONLY, never committed: worked land and Builders at the mark.
+        let (mut worked, mut worked_improved) = (0i64, 0i64);
         for cid in &cities {
+            for pos in g.city_citizen_plan(*cid).worked_tiles {
+                if let Some(tile) = g.map.get(pos) {
+                    if tile.district.is_none() && g.cities.get(cid).is_some_and(|c| c.pos != pos) {
+                        worked += 1;
+                        worked_improved += i64::from(tile.improvement.is_some() && !tile.pillaged);
+                    }
+                }
+            }
             let city_yields = g.city_yields(*cid);
             yields.add(city_yields);
             if let Some(city) = g.cities.get(cid) {
@@ -1795,6 +1811,9 @@ impl TraceSample {
             walled,
             near_housing,
             near_housing_fed,
+            builders_made: Some(g.players[pid].counters.get("trained:builder").copied().unwrap_or(0) as i64),
+            worked: Some(worked),
+            worked_improved: Some(worked_improved),
             units_killed: Some(g.combat_ledger(pid).units_killed),
             units_lost: Some(g.combat_ledger(pid).units_lost),
             units_lost_to_majors: Some(g.combat_ledger(pid).units_lost_to_majors),
@@ -11190,6 +11209,9 @@ mod tests {
             walled: 0,
             near_housing: 0,
             near_housing_fed: 0,
+            builders_made: None,
+            worked: None,
+            worked_improved: None,
             units_killed: Some(3),
             units_lost: Some(5),
             units_lost_to_majors: Some(4),
