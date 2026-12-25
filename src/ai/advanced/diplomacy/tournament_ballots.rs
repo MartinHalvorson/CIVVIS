@@ -96,6 +96,7 @@ fn explicit_evaluations_host_sessions_and_emergency_eligibility_are_unchanged() 
         original_owner: 0,
         eligible: BTreeSet::new(),
         requested: game.turn,
+        religion: None,
     });
     game.congress.as_mut().unwrap().resolutions = vec![CongressResolution {
         id: "emergency:42".into(),

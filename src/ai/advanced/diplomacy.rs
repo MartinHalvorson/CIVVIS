@@ -707,6 +707,14 @@ impl AdvancedAi {
             if !proposal.eligible.contains(&pid) {
                 return None;
             }
+            // A Religious Emergency is no war and can only gain a member
+            // something. A Betrayal Emergency also asks the target's friends.
+            if !crate::game::emergency_is_a_war(&proposal.kind) {
+                return Some("A:support".to_string());
+            }
+            if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {
+                return Some("B:oppose".to_string());
+            }
             let grievance = g.players[pid]
                 .grievances
                 .get(&proposal.target)

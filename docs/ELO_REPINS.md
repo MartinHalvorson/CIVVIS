@@ -3352,7 +3352,22 @@ The engine before this change measures **17,212 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v102 (2026-12-24) — worlds drawn by the shipped map scripts
+## v102 (2026-12-24) — leftover Production is carried once
+
+A rules correction (`src/game/turn.rs`, `Game::production_left_over`). A finished
+build passes on the work paid before the turn plus the city's plain Production,
+less its cost, as the game's own `City_BuildQueue.csv` shows; the counts are in
+`docs/FIDELITY.md`. The anchor's cities keep less and finish some builds later. A
+city without a build now keeps its turns for the next one, and a Wonder finished
+elsewhere leaves half its work.
+
+The engine before this change measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The corrected engine measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v103 (2026-12-24) — worlds drawn by the shipped map scripts
 
 `docs/FIDELITY.md`, the sections on natural wonder sites, start positions, start
 biases and floodplains. Natural wonders stand where `NaturalWonderGenerator.lua`
@@ -3360,9 +3375,8 @@ puts them, starts are drawn by the ground they stand on and dealt by bias, and
 floodplains follow their rivers. The same seed now draws another world, so the
 anchor's games are other games.
 
-The engine before this change measures **17,215 decisions /
-`0x3389_93f7_5516_a0fb`**. The corrected engine measures
-**15,830 decisions /
-`0xbf63_6109_97ff_c1fd`**. The legacy planning configuration
+The engine before this change measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The corrected engine measures
+**MEASURED**. The legacy planning configuration
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.

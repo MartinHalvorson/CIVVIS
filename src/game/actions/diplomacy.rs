@@ -574,6 +574,7 @@ impl Game {
         if !self.players[other].is_minor {
             for declarer in &declared_principals {
                 self.leader_declared_war(*declarer, profile.id);
+                self.call_betrayal_emergency(*declarer, other);
             }
         }
         for player in received {
