@@ -1,16 +1,36 @@
 # Computer control for Civilization VI
 
-`docs/GROUNDING.md` measures CIVVIS against Civilization VI while the game
-plays *itself*: the engine's autoplay manager runs every seat with the shipped
-AI and a mod writes down what happened. That answers "does this rule behave the
-same way". It cannot answer "is this strategy any good", because nothing in
-that setup is under our control — the shipped AI is playing both sides, and the
-difficulty setting, which only gives its bonuses to a *human* seat, is inert.
+In the [autoplay trials](GROUNDING.md), Firaxis played every seat. Those
+games let us compare rules and outcomes across engines. To test a CIVVIS
+strategy, the controller plays the human seat in a Single Player game.
 
-This document covers the other half: **occupying a seat and playing it**. The
-deliverable is a controller that can be pointed at a difficulty and left alone,
-and the milestone ladder is the measurement — Settler first, then each rung up
-to Deity, each claimed only by a game the controller actually won.
+## Choosing a difficulty
+
+`--difficulty` sets the game difficulty. Computer opponents receive the
+AI bonuses for that level. The controller keeps the normal human difficulty
+adjustments by default. The ranked ladder counts wins from Settler to Deity
+under those conditions.
+
+For a new game outside the ranked ladder, use `--civvis-difficulty` to
+replace the human adjustments with AI bonuses from **1 (Settler)** through
+**8 (Deity)**. In this example the controller and its Firaxis rivals all
+receive Deity bonuses.
+
+```sh
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --civvis-difficulty 8
+```
+
+In a mixed game, `--ai-fix-difficulty` sets the CIVVIS AI fix opponents'
+level independently. Here the controller plays at Emperor, CIVVIS opponents
+at King and Firaxis opponents at Deity.
+
+```sh
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY \
+    --civvis-difficulty 6 --rival-mods civvis-ai-fix --ai-fix-lineup split --ai-fix-difficulty 5
+```
+
+See [Single Player AI bonuses](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)
+for the effects at each level and how saves retain them.
 
 ## What this build gives you, measured
 
