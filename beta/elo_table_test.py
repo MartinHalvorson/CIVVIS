@@ -528,8 +528,8 @@ class Drawn(unittest.TestCase):
         self.assertEqual(read["heads"], ["#", "Level-Player-Version", "Scale of Cheating", "6P Continents", "6P Continents · No Diplo",
                                          "6P Continents · No Diplo or Religion", "2P Pangaea Duel"])
         self.assertEqual(read["rows"], [
-            ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-8 Religion", none, "1570 ±170", "1710 ±175", dash, dash],
-            ["is-agent", "2", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", none, "1590 ±160", "1540 ±150", dash, dash],
+            ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 20261208 Religion", none, "1570 ±170", "1710 ±175", dash, dash],
+            ["is-agent", "2", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", none, "1590 ±160", "1540 ±150", dash, dash],
             ["is-person", "3", "Lv 4 (Prince) Human Dev", none, dash, "1330 ±280", dash, dash],
             ["is-mod", "4", "Lv 4 (Prince) Real Strategy v2.3.1", none, dash, "1080 ±240", dash, dash],
             ["is-level", "5", "Lv 4 (Prince) Firaxis", none, "1000 base", "1000 base", dash, "1000 base"],
@@ -580,7 +580,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(said, none)
         alpha = [float(part) for part in re.findall(r"[\d.]+", ink)]
         self.assertTrue(len(alpha) == 4 and 0.4 < alpha[3] < 1, ink)
-        self.assertEqual(read["titles"][1][3], "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
+        self.assertEqual(read["titles"][1][3], "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Lv 4 (Prince) Firaxis · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "Our seats won 10 of 10 official games against it in the last 30 days")
@@ -647,7 +647,7 @@ class Drawn(unittest.TestCase):
                          ("ELO Leaderboard: Civ 6 AI", "Firaxis play · non-cheating and cheating", True))
         self.assertEqual([row[:5] for row in both["rows"]][:5], [
             ["is-agent", "1", "Lv 6 (Emperor) CIVVIS HolyRoller Religion", "★★", dash], ["is-level", "2", "Lv 8 (Deity) Firaxis", "★★★★", "1470 ±165"],
-            ["is-agent", "3", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-8 Religion", none, "1570 ±170"], ["is-agent", "4", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", none, "1590 ±160"],
+            ["is-agent", "3", "Lv 4 (Prince) CIVVIS HolyRoller 20261208 Religion", none, "1570 ±170"], ["is-agent", "4", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", none, "1590 ±160"],
             ["is-mod", "5", "Lv 8 (Deity) Real Strategy v2.3.1", "★★★★", dash]])
         # A star a step (operator 2026-12-10: "lets use stars to denote
         # cheat level"), the cell saying its number as well; no step is
@@ -720,8 +720,8 @@ class Drawn(unittest.TestCase):
             self.assertFalse([mark for mark in firaxis["key"] if "Prince won no table" in mark], page)
             self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
             read = self.dev.evaluate(self.FAIR_READ)
-            self.assertEqual(read["rows"][0], ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 26-11-27 Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
-            self.assertEqual(read["titles"][0][4], "Lv 4 (Prince) CIVVIS HolyRoller 26-11-27 · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
+            self.assertEqual(read["rows"][0], ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 20261127 Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
+            self.assertEqual(read["titles"][0][4], "Lv 4 (Prince) CIVVIS HolyRoller 20261127 · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
                                                    "self-play tables; Lv 4 (Prince) won none there, so it could be far higher")
             self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 (Prince) won no table there, so it could be far higher",
                                            "– not rated there"])
@@ -744,8 +744,8 @@ class Drawn(unittest.TestCase):
                          ("ELO Leaderboard: Civ 6 no-cheat AI", "CIVVIS self-play · Scale of Cheating: no stars", ["self"], ["continents6_no_diplo"],
                           firaxis["heads"]))
         self.assertEqual(read["rows"], [
-            ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 26-11-27 Religion", none, "1920 ±30", "1837 ±30", "1837 ±30", dash],
-            ["is-agent", "2", "Lv 4 (Prince) CIVVIS JackOfAllTrades 26-11-27 Balanced", none, "1412 ±29", "1351 ±29", "1351 ±29", dash],
+            ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 20261127 Religion", none, "1920 ±30", "1837 ±30", "1837 ±30", dash],
+            ["is-agent", "2", "Lv 4 (Prince) CIVVIS JackOfAllTrades 20261127 Balanced", none, "1412 ±29", "1351 ±29", "1351 ±29", dash],
             ["is-level", "3", "Lv 4 (Prince) Firaxis", none, "1000 base", "1000 base", "1000 base", dash],
             ["is-agent", "", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", none, dash, dash, dash, dash],
             ["is-agent", "", "Lv 4 (Prince) CIVVIS SiegeTheDay Domination", none, dash, dash, dash, dash],
@@ -760,9 +760,9 @@ class Drawn(unittest.TestCase):
         # Every self-play margin is ±30 or under, on 400 tables: none is
         # over 200, so none is white.
         self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[]] * 9)
-        self.assertEqual(read["titles"][0][3], "Lv 4 (Prince) CIVVIS HolyRoller 26-11-27 · 6P Continents, every victory on, CIVVIS self-play: 1920 ±30 "
+        self.assertEqual(read["titles"][0][3], "Lv 4 (Prince) CIVVIS HolyRoller 20261127 · 6P Continents, every victory on, CIVVIS self-play: 1920 ±30 "
                                                "(95% interval 1890–1950); won 250 of 400 self-play tables")
-        self.assertEqual(read["titles"][0][5], "Lv 4 (Prince) CIVVIS HolyRoller 26-11-27 · 6P Continents, Diplomatic and Religious victories off, CIVVIS self-play: 1837 "
+        self.assertEqual(read["titles"][0][5], "Lv 4 (Prince) CIVVIS HolyRoller 20261127 · 6P Continents, Diplomatic and Religious victories off, CIVVIS self-play: 1837 "
                                                "±30 (95% interval 1807–1867); won 250 of 400 self-play tables (read at the 6P Continents, "
                                                "Diplomatic victory off self-play fit, the nearest one played)")
         self.assertEqual(read["titles"][2][3], "Lv 4 (Prince) Firaxis · 6P Continents, every victory on, CIVVIS self-play: the simulator’s "
@@ -810,13 +810,13 @@ class Drawn(unittest.TestCase):
         # the first column that has one, and so does the switch.
         read = self.scored("early")
         self.assertEqual((read["play"], read["sorted"], read["rows"][0][:5]),
-                         (["firaxis"], ["continents6"], ["is-agent", "1", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", self.NONE, "1590 ±160"]))
+                         (["firaxis"], ["continents6"], ["is-agent", "1", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", self.NONE, "1590 ±160"]))
         self.assertTrue(all(row[5] == self.DASH for row in read["rows"]))
         self.dev.evaluate("""document.querySelector('[data-fair-col=pangaea2_domination] button').click();
           document.querySelector('[data-fair-play=self]').click()""")
         moved = self.dev.evaluate(self.FAIR_READ)
         self.assertEqual((moved["play"], moved["sorted"], moved["rows"][0][:5]),
-                         (["self"], ["continents6"], ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 26-11-27 Religion", self.NONE, "1920 ±30"]))
+                         (["self"], ["continents6"], ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 20261127 Religion", self.NONE, "1920 ±30"]))
         self.assertEqual(self.dev.console, [])
 
     def test_every_rating_is_in_sight_on_a_phone(self):
@@ -983,8 +983,8 @@ class Drawn(unittest.TestCase):
             self.scored("dev_first", 1280, page)
             self.assertEqual(self.dev.evaluate(read_fair_medals)[:5], [
                 ["is-person", "Lv 4 (Prince) Human Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
-                ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-8 Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
-                ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
+                ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 20261208 Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
+                ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
                 ["is-mod", "Lv 4 (Prince) Real Strategy v2.3.1", "3", "fair-elo-medal is-bronze", "Bronze medal"],
                 ["is-level", "Lv 4 (Prince) Firaxis", "4", None, ""],
             ], page)
@@ -996,8 +996,8 @@ class Drawn(unittest.TestCase):
             ["is-person", "Lv 4 (Prince) Human Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
             ["is-agent", "Lv 6 (Emperor) CIVVIS HolyRoller Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
             ["is-level", "Lv 8 (Deity) Firaxis", "2", "fair-elo-medal is-silver", "Silver medal"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-8 Religion", "3", "fair-elo-medal is-bronze", "Bronze medal"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", "4", None, ""],
+            ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 20261208 Religion", "3", "fair-elo-medal is-bronze", "Bronze medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "4", None, ""],
         ])
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         # With Include centaur games checked and a centaur sitting between Dev
@@ -1006,8 +1006,8 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate(read_fair_medals)[:6], [
             ["is-person", "Lv 4 (Prince) Human Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
             ["is-centaur", "Lv 4 (Prince) Centaur dev-54-holyroller Religion", self.DASH, None, "No medal before the first AI model"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-8 Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 20261208 Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
             ["is-mod", "Lv 4 (Prince) Real Strategy v2.3.1", "3", "fair-elo-medal is-bronze", "Bronze medal"],
             ["is-level", "Lv 4 (Prince) Firaxis", "4", None, ""],
         ])
@@ -1015,8 +1015,8 @@ class Drawn(unittest.TestCase):
         # Sorting by a column where Dev is not first keeps normal 1, 2, 3 medals.
         self.dev.evaluate("document.querySelector('[data-fair-col=continents6] button').click()")
         self.assertEqual(self.dev.evaluate(read_fair_medals)[:4], [
-            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 26-12-6 Science", "1", "fair-elo-medal is-gold", "Gold medal"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 26-12-8 Religion", "2", "fair-elo-medal is-silver", "Silver medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "1", "fair-elo-medal is-gold", "Gold medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS HolyRoller 20261208 Religion", "2", "fair-elo-medal is-silver", "Silver medal"],
             ["is-person", "Lv 4 (Prince) Human Dev", "3", "fair-elo-medal is-bronze", "Bronze medal"],
             ["is-level", "Lv 4 (Prince) Firaxis", "4", None, ""],
         ])

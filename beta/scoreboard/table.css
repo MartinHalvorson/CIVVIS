@@ -169,7 +169,7 @@
   .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
   /* A name in full on one line, "Lv 4 (Prince) CIVVIS JackOfAllTrades
-     26-12-24", takes more than Home's card has beside the four kinds of game:
+     20261224", takes more than Home's card has beside the four kinds of game:
      its level stands over it, and a strategy's victory beside the level. */
   @container fair-elo (min-width: 680px) and (max-width: 1299px) {
     .fair-elo-table thead th[data-fair-col] { width: 15%; }
