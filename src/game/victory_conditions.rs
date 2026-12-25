@@ -1633,22 +1633,23 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
     assert_eq!(g.cities[&city].occupied_from, Some(1));
 
     // The capture left player 1 aggrieved, and Gathering Storm charges
-    // 25% of those Grievances (capped at 10) for as long as the city is
-    // occupied. A garrison does not cancel that penalty; it pays the
-    // separate +8 of Martial Law on top of it.
+    // 6/256 of a city's founder's Grievances (capped at 10) for as long as
+    // somebody else holds it. A garrison does not cancel that penalty; it pays
+    // the separate +8 of Martial Law on top of it.
     let grievances = g.players[1].grievances[&0];
+    assert!(grievances > 0.0);
     let mut without_garrison = g.clone();
     let before = without_garrison.cities[&city].loyalty;
     without_garrison.process_loyalty(0);
     let ungarrisoned_gain = without_garrison.cities[&city].loyalty - before;
-    let mut unoccupied = g.clone();
-    unoccupied.cities.get_mut(&city).unwrap().occupied_from = None;
-    let before = unoccupied.cities[&city].loyalty;
-    unoccupied.process_loyalty(0);
-    assert_eq!(
-        unoccupied.cities[&city].loyalty - before,
-        ungarrisoned_gain + (0.25 * grievances).clamp(0.0, 10.0),
-        "occupation charges 25% of the founder's Grievances"
+    let mut forgiven = g.clone();
+    forgiven.players[1].grievances.remove(&0);
+    let before = forgiven.cities[&city].loyalty;
+    forgiven.process_loyalty(0);
+    let charged = forgiven.cities[&city].loyalty - before - ungarrisoned_gain;
+    assert!(
+        (charged - (grievances * 6.0 / 256.0).min(10.0)).abs() < 1e-9,
+        "{grievances} Grievances of the founder's charged {charged}"
     );
     g.spawn_test_unit("warrior", 0, position);
     let before = g.cities[&city].loyalty;
@@ -2853,6 +2854,42 @@ fn congress_tallies_outcome_before_target_and_refunds_partial_misses() {
     assert_eq!(g.players[0].diplomatic_favor, 20.0);
     assert_eq!(g.players[1].diplomatic_favor, 25.0);
     assert!(g.congress_effect_active("urban_development_treaty", "A", "campus"));
+}
+
+#[test]
+fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
+    let left = |card: bool, outcome: &str| {
+        let mut g = game_with_capitals(3, 413, 300);
+        g.turn = 30;
+        g.players[0].met.insert(1);
+        g.players[1].dvp = 5;
+        g.players[0].diplomatic_favor = 30.0;
+        if card {
+            g.players[0]
+                .policies
+                .insert(crate::name!("future_counter_diplomatic"));
+        }
+        let choice = format!("{outcome}:1");
+        g.congress = Some(CongressSession {
+            convened: 30,
+            closes: 35,
+            resolutions: vec![CongressResolution {
+                id: "world_leader".to_string(),
+                title: "World Leader".to_string(),
+                choices: vec!["A:1".to_string(), "B:1".to_string(), "B:2".to_string()],
+                ballots: BTreeMap::new(),
+            }],
+        });
+        g.do_congress_vote(0, "world_leader", &choice, 2).unwrap();
+        g.turn = 35;
+        g.process_congress();
+        assert_eq!(g.players[1].dvp, if outcome == "B" { 3 } else { 7 });
+        g.players[0].diplomatic_favor
+    };
+    // The second vote cost 10. Only the card and only the loss pay any back.
+    assert_eq!(left(false, "B"), 20.0);
+    assert_eq!(left(true, "B"), 25.0);
+    assert_eq!(left(true, "A"), 20.0);
 }
 
 #[test]

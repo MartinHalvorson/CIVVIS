@@ -11,8 +11,9 @@
 //!   somebody declares war on him, and after he frees a city.
 //!
 //! And what a war of the first two is counted as: Cyrus's Surprise War weighs no
-//! more than a Formal War, and Chandragupta can declare a War of Territorial
-//! Expansion with Military Training.
+//! more than a Formal War, Chandragupta can declare a War of Territorial
+//! Expansion with Military Training, and Robert one of Liberation with
+//! Defensive Tactics.
 //!
 //! `docs/FIDELITY.md`, "The first ten turns of a leader's war", has what the
 //! logged games showed.
@@ -80,6 +81,16 @@ impl Game {
             crate::name!("military_training")
         } else {
             crate::name!("mobilization")
+        }
+    }
+
+    /// The civic a War of Liberation waits for:
+    /// `TRAIT_LIBERATION_WAR_PREREQ_OVERRIDE` is Robert's.
+    pub(super) fn liberation_war_civic(&self, pid: usize) -> Name {
+        if self.war_leader(pid) == Some(WarLeader::Robert) {
+            crate::name!("defensive_tactics")
+        } else {
+            crate::name!("diplomatic_service")
         }
     }
 

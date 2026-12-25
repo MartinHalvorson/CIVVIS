@@ -1,0 +1,79 @@
+{
+  "cocoa": {
+    "yields": {
+      "gold": 2
+    }
+  },
+  "cotton": {
+    "yields": {
+      "gold": 4
+    }
+  },
+  "diamonds": {
+    "yields": {
+      "gold": 2
+    }
+  },
+  "incense": {
+    "yields": {
+      "food": 1
+    }
+  },
+  "jade": {
+    "terrain": [
+      "grassland",
+      "tundra"
+    ],
+    "yields": {
+      "production": 1
+    }
+  },
+  "marble": {
+    "yields": {
+      "gold": 2
+    }
+  },
+  "mercury": {
+    "yields": {
+      "food": 1
+    }
+  },
+  "niter": {
+    "feature": [
+      "floodplains",
+      "grassland_floodplains",
+      "plains_floodplains"
+    ]
+  },
+  "oil": {
+    "feature": [
+      "floodplains",
+      "grassland_floodplains",
+      "marsh",
+      "plains_floodplains"
+    ],
+    "terrain": [
+      "coast",
+      "desert",
+      "plains",
+      "snow",
+      "tundra"
+    ]
+  },
+  "pearls": {
+    "yields": {
+      "production": 1
+    }
+  },
+  "spices": {
+    "yields": {
+      "food": 1,
+      "gold": 1
+    }
+  },
+  "tea": {
+    "yields": {
+      "food": 1
+    }
+  }
+}

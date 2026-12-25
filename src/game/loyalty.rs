@@ -285,6 +285,23 @@ impl Game {
         }
     }
 
+    /// The Loyalty a turn a city of `holder`'s loses for the Grievances its
+    /// founder holds against them: `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER`
+    /// 25 thousandths of each, which the host keeps in 256ths and so counts as
+    /// 6, from `_MIN` 0 to `_MAX` 10. It is the founder's Grievances, not those
+    /// of whom the city was taken from, however the city was gained and in peace
+    /// as in war: `docs/FIDELITY.md`, "What a city's founder still charges".
+    fn founder_grievance_loyalty(&self, holder: usize, founder: usize) -> f64 {
+        if founder == holder {
+            return 0.0;
+        }
+        self.players
+            .get(founder)
+            .filter(|player| player.alive && player.is_major())
+            .and_then(|player| player.grievances.get(&holder))
+            .map_or(0.0, |held| (held * 6.0 / 256.0).clamp(0.0, 10.0))
+    }
+
     /// The domestic and foreign Citizen pressure on a city of `pid` at `cpos`
     /// from every city within nine tiles, and the foreign pressure by
     /// civilization. `own` is the city itself, whose own Citizens count even
@@ -712,27 +729,13 @@ impl Game {
                     .unwrap_or_else(|| self.civ_effect(pid, names.garrison_loyalty))
             };
         }
-        // Occupation. Rise & Fall charged a flat -1 to -5; Gathering Storm
-        // rescaled it to "Loyalty penalties based on the conqueror's
-        // Grievances caused against the city's original owner" —
-        // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
-        // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
-        // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
-        // Emperor and above, `extra_martial_law`), which is why holding a
-        // fresh conquest down with troops raises its Loyalty rather than
-        // merely stopping the bleed.
-        if let Some(former) = occupier {
-            let grievances = self.players[former]
-                .grievances
-                .get(&pid)
-                .copied()
-                .unwrap_or(0.0);
-            delta -= (0.25 * grievances).clamp(0.0, 10.0);
-            if garrisoned {
-                delta += 8.0 + self.extra_martial_law(pid);
-            }
+        // What a garrison buys in a conquest is
+        // `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at Emperor
+        // and above, `extra_martial_law`).
+        if occupier.is_some() && garrisoned {
+            delta += 8.0 + self.extra_martial_law(pid);
         }
+        delta -= self.founder_grievance_loyalty(pid, city.original_owner);
         delta += match ctx {
             Some(c) => self.court_loyalty(&c.courts, cpos),
             None => self.court_loyalty(&self.courts_against(pid), cpos),
@@ -783,7 +786,7 @@ impl Game {
         };
         delta += self.captured_city_loyalty(pid, city);
         delta += self.radio_oranje_loyalty(pid, cid);
-        delta += self.industrial_zone_loyalty(pid, city);
+        delta += self.lincolns_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -1849,6 +1852,9 @@ impl Game {
 
     // -------------------------------------------------- world congress
 }
+
+#[cfg(test)]
+mod founder_grievances_tests;
 
 #[cfg(test)]
 mod speculative_loyalty_tests {
