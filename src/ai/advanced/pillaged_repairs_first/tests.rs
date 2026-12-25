@@ -290,6 +290,22 @@ fn the_siege_pass_leaves_the_ruins_repair_alone() {
     let (mut game, capital, center) = ruined_capital_at_war();
     game.cities.get_mut(&capital).unwrap().hp = 1;
     game.cities.get_mut(&capital).unwrap().last_attacked = game.turn;
+    // A ruined city trains a defender in its Encampment alone.
+    let site = game
+        .nbrs(center)
+        .into_iter()
+        .find(|pos| {
+            let tile = &game.map.tiles[pos];
+            tile.district.is_none()
+                && tile.owner_city == Some(capital)
+                && !game.rules.is_water(tile)
+                && game.rules.is_passable(tile)
+        })
+        .expect("fixture: an owned land tile for the Encampment");
+    let encampment = crate::name!("encampment");
+    game.map.tiles.get_mut(&site).unwrap().district = Some(encampment);
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.districts.insert(encampment, site);
     let mut ai = seat(true);
     ai.base.garrison_under_fire = true;
     let mut unrepaired = game.clone();

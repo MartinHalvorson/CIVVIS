@@ -172,7 +172,6 @@ impl Game {
             "trader" => Some("class_trader"),
             "spy" => Some("class_spy"),
             "rock_band" => Some("class_rock_band"),
-            "giant_death_robot" => Some("class_giant_death_robot"),
             _ => spec.and_then(|s| {
                 if s.class == "religious" {
                     return Some("class_religious_all");
@@ -196,6 +195,7 @@ impl Game {
                     "air_bomber" => Some("class_aircombat"),
                     "religious_apostle" => Some("class_religious_all"),
                     "warrior_monk" => Some("class_warrior_monk"),
+                    "giant_death_robot" => Some("class_giant_death_robot"),
                     _ => None,
                 }
             }),

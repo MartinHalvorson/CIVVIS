@@ -1544,7 +1544,6 @@ impl Game {
         formations_sea: bool,
         purchases: &mut Vec<Action>,
     ) {
-        let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
         for (&unit, spec) in &self.rules.units {
             if unit == names.spy {
                 continue;
@@ -1584,9 +1583,7 @@ impl Game {
                 if unit == names.settler && city.pop < 2 {
                     continue;
                 }
-                let is_land_military = spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-                if is_land_military && !land_combat_slot_open {
+                if !self.slot_open(&unit_purchase_ctx.slots, city, unit, spec) {
                     continue;
                 }
                 if !special_faith {
@@ -1879,7 +1876,6 @@ impl Game {
         let need_unit_ctx =
             host_menu || !prefilter.units.is_empty() || (!p.is_minor && has_city_religion);
         let unit_purchase_ctx = need_unit_ctx.then(|| {
-            let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
             let religious_unit_faith_discount_pct =
                 self.own_religion_effect(pid, names.religious_unit_faith_discount_pct);
             let ngazargamu_discount = if prefilter.has_ngazargamu && !city.buildings.is_empty() {
@@ -1913,7 +1909,7 @@ impl Game {
                 has_city_religion,
                 religious_unit_faith_discount_pct,
                 guru_wonder_discount: prefilter.guru_wonder_discount,
-                land_combat_slot_open,
+                slots: self.purchase_slots(city),
                 has_inquisition: prefilter.has_inquisition,
                 tech_civic_bits: prefilter.tech_civic_bits,
                 host_purchasable_empty: prefilter.host_purchasable_empty,
@@ -1942,7 +1938,7 @@ impl Game {
             && prefilter.any_sea_formation
             && !city.buildings.is_empty()
             && has_building_family_fast(names.seaport);
-        let mut coastal_cache: Option<bool> = None;
+        let mut ships_cache: Option<bool> = None;
         let city_owned = city.owner == pid;
         let has_strategic = !p.strategic_resources.is_empty();
         let mut stockpile_cache = [f64::NAN; 16];
@@ -1968,7 +1964,6 @@ impl Game {
 
         if !host_menu {
             if let Some(unit_purchase_ctx) = unit_purchase_ctx.as_ref() {
-                let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
                 for entry in &prefilter.units {
                     let unit = entry.unit;
                     let spec = entry.spec;
@@ -1984,7 +1979,7 @@ impl Game {
                         if unit == names.settler && city.pop < 2 {
                             continue;
                         }
-                        if entry.is_land_military && !land_combat_slot_open {
+                        if !self.slot_open(&unit_purchase_ctx.slots, city, unit, spec) {
                             continue;
                         }
                         if !special_faith {
@@ -1993,8 +1988,8 @@ impl Game {
                                     || !self.query_memo.policy_reads_on.get()
                                     || self.policy_effect(pid, names.no_settling) <= 0.0;
                                 let sea_ok = !entry.is_sea
-                                    || *coastal_cache
-                                        .get_or_insert_with(|| self.city_is_coastal(city));
+                                    || *ships_cache
+                                        .get_or_insert_with(|| self.city_launches_ships(city));
                                 let building_ok =
                                     spec.requires_building.is_none_or(has_built_family);
                                 let district_ok =

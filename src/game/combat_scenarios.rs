@@ -3656,7 +3656,7 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         g.units[&veteran].level, 1,
         "earned promotions remain explicit choices"
     );
-    for expected_level in 2..=8 {
+    for expected_level in 2..=6 {
         let promotion = g.available_promotions(veteran)[0];
         g.apply(
             0,
@@ -3671,10 +3671,12 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
             g.available_promotions(veteran).is_empty(),
             "a promotion consumes the unit's turn"
         );
-        if expected_level < 8 {
-            g.begin_turn(0);
-        }
+        g.begin_turn(0);
     }
+    assert!(
+        g.available_promotions(veteran).is_empty() && !g.promotion_pending(veteran),
+        "level 6 is the last, whatever the experience"
+    );
 
     let (mut g, _, ring) = controlled_game(316);
     let unit = g.spawn_unit("warrior", 0, ring[0]);

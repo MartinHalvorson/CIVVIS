@@ -144,7 +144,7 @@ pub(super) struct Menu<'a> {
     /// Whether that civilization is one of Civilization VI's, with content of its own.
     uses_civ6: bool,
     society: Option<&'a str>,
-    is_coastal: OnceCell<bool>,
+    launches_ships: OnceCell<bool>,
     built: OnceCell<NameSet<48>>,
     standing: OnceCell<StandingDistricts>,
     working: OnceCell<WorkingDistricts>,
@@ -219,7 +219,7 @@ impl<'a> Menu<'a> {
             civ_idx,
             uses_civ6: facts.is_some_and(|(.., uses_civ6)| uses_civ6),
             society: player.secret_society.as_deref(),
-            is_coastal: OnceCell::new(),
+            launches_ships: OnceCell::new(),
             built: OnceCell::new(),
             standing: OnceCell::new(),
             working: OnceCell::new(),
@@ -241,13 +241,13 @@ impl<'a> Menu<'a> {
         match *item {
             Item::Unit { unit } => tables
                 .unit_meta(unit)
-                .is_some_and(|unit| self.unit_is_unlocked(unit) && self.may_train(unit)),
+                .is_some_and(|unit| self.is_open(unit) && self.may_train(unit)),
             Item::Formation { unit, formation } => tables.unit_meta(unit).is_some_and(|unit| {
                 let ready = usize::from(formation)
                     .checked_sub(1)
                     .and_then(|tier| self.formations_of(unit).get(tier).copied());
                 ready == Some(true)
-                    && self.unit_is_unlocked(unit)
+                    && self.is_open(unit)
                     && self.may_train_formation(unit, self.may_train_alone(unit), item)
             }),
             Item::Building { building } => tables
@@ -283,7 +283,7 @@ impl<'a> Menu<'a> {
     pub(super) fn may_take_over(&self, unit: Name, refund: f64) -> bool {
         self.tables
             .unit_meta(unit)
-            .is_some_and(|unit| self.unit_is_unlocked(unit) && self.is_fit_for(unit, refund))
+            .is_some_and(|unit| self.is_open(unit) && self.is_fit_for(unit, refund))
     }
 
     /// Whether the arena, and the host's own menu, let the city build this. An arena
@@ -392,11 +392,16 @@ impl<'a> Menu<'a> {
         unique_to.is_none() || (unique_to == self.civ && self.uses_civ6)
     }
 
+    /// Whether the city has a place to train the unit (`Game::training_places`).
     #[inline]
-    fn is_coastal(&self) -> bool {
-        *self
-            .is_coastal
-            .get_or_init(|| self.game.city_is_coastal(self.city))
+    fn has_a_place_for(&self, unit: &UnitFastMeta) -> bool {
+        if self.city.center_pillaged {
+            return self.game.has_training_place(self.city, unit.name);
+        }
+        unit.flags & U_SEA == 0
+            || *self
+                .launches_ships
+                .get_or_init(|| self.game.city_launches_ships(self.city))
     }
 
     fn has_buildings(&self, all: &[Name], any: &[Name]) -> bool {
@@ -442,8 +447,7 @@ impl<'a> Menu<'a> {
 
     /// The unit alone, then as a pair, then as a three.
     fn add_unit(&self, unit: &UnitFastMeta, items: &mut Vec<Item>) {
-        // A unit still locked is offered in no form, whatever has been paid.
-        if !self.unit_is_unlocked(unit) {
+        if !self.is_open(unit) {
             return;
         }
         let alone = self.may_train_alone(unit);
@@ -461,12 +465,14 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// Whether the player can train the unit anywhere, and the city has a place for it.
+    /// Without both it is offered in no form, whatever has been paid.
     #[inline]
-    fn unit_is_unlocked(&self, unit: &UnitFastMeta) -> bool {
+    fn is_open(&self, unit: &UnitFastMeta) -> bool {
         self.unlocked(unit.tech_bit, unit.civic_bit, || {
             let spec = &self.game.rules.units[unit.name];
             (spec.tech, spec.civic)
-        })
+        }) && self.has_a_place_for(unit)
     }
 
     /// Whether the city can train this unit as a pair, and as a three.
@@ -508,12 +514,12 @@ impl<'a> Menu<'a> {
         formations
     }
 
-    /// Whether the city lists an unlocked unit on its own.
+    /// Whether the city lists an open unit on its own.
     fn may_train_alone(&self, unit: &UnitFastMeta) -> bool {
         self.may_train(unit) && self.allows(&Item::Unit { unit: unit.name })
     }
 
-    /// Whether the city may train an unlocked unit.
+    /// Whether the city may train an open unit.
     fn may_train(&self, unit: &UnitFastMeta) -> bool {
         !self.is_obsolete(unit) && self.is_fit_for(unit, 0.0) && !self.successor_is_open(unit)
     }
@@ -529,7 +535,6 @@ impl<'a> Menu<'a> {
             && !(name == self.names.settler
                 && (self.player.is_minor || self.settling_is_forbidden()))
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
-            && !(unit.flags & U_SEA != 0 && !self.is_coastal())
             && unit
                 .requires_building
                 .is_none_or(|building| self.built().contains(building))

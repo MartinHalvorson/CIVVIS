@@ -629,9 +629,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
     // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
     // mountain.
+    // 2026-12-25: the Giant Death Robot is of its own class, not a melee unit.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c4c1aaca48f772cb"
+        "fnv1a64:41f9dc1faa0a9500"
     );
 }
 
@@ -2036,8 +2037,14 @@ fn modeled_unit_classes_have_complete_promotion_trees() {
         .units
         .values()
         // Spy promotions are resolved by the off-map espionage engine,
-        // not the seven-node map-unit XP trees validated here.
-        .filter(|unit| !unit.promotion_class.is_empty() && unit.promotion_class != "espionage")
+        // not the seven-node map-unit XP trees validated here. The Giant Death
+        // Robot earns none: technologies give it its four (`modifiers.json`).
+        .filter(|unit| {
+            !matches!(
+                unit.promotion_class.as_str(),
+                "" | "espionage" | "giant_death_robot"
+            )
+        })
         .map(|unit| unit.promotion_class.as_str())
         .collect();
     let promotion_count = |class: &str| match class {
