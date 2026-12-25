@@ -1369,7 +1369,7 @@ class SessionTest(unittest.TestCase):
                     mock.patch.object(window.start_with_civ, "turn_off") as switch:
                 agent.touch() if on else agent.unlink(missing_ok=True)
                 self.assertIn("is removed" if goes else "nothing to remove",
-                              window.remove_mod(closing=closing))
+                              window.remove_mod(closing=True) if closing else window.remove_mod())
                 self.assertEqual((switch.called, single.called), (goes, goes))
                 hot_seat.assert_called_once()
 
