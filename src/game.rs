@@ -9048,6 +9048,11 @@ pub struct PlayerAside {
     /// victory plan. Empty on native boards and older exports.
     #[serde(default)]
     pub live_great_person_offer_individuals: BTreeMap<String, String>,
+    /// The points and points a turn of every other living major in each Great
+    /// Person class, off the host's Great People screen. `None` on native
+    /// boards and older exports.
+    #[serde(default)]
+    pub live_great_person_rival_points: Option<BTreeMap<String, Vec<[f64; 2]>>>,
     /// Hard activation prerequisites of the *live* named offer, keyed by
     /// Great Person class. Headless games leave this empty; the Firaxis mirror
     /// fills it only when an offered individual names a completed district the
