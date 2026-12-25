@@ -28,8 +28,9 @@ CIVVIS treats "tournament rules" as two distinct layers:
 - The Gathering Storm world systems a tournament lobby actually configures:
   Ages with both halves of every Dedication, climate change and sea-level
   rise, and random natural disasters on the five-step intensity slider
-  (`--disasters 0..4`). The league plays at 0, which leaves only the
-  CO2-driven sea-level rise.
+  (`--disasters 0..4`). The league plays at 0. In the stock game that is its
+  Minimal setting, with fewer and milder disasters. BBG takes them out of it,
+  all but the eruptions of the three volcanoes that are Natural Wonders.
 
 ## The CPL lobby, setting by setting
 
@@ -47,7 +48,7 @@ FFA are from that reading, and no current page was found to check them against.
 | Limit Turns: By Game Speed | default (`data/speeds.json`; Online is 250) |
 | Map size: Standard, for eight players | default (`MapSize::for_players`) |
 | City-States: 12 | default for that size (`--city-states` overrides) |
-| Disaster: 0 | `--disasters 0`; not the default. "Disaster intensity" on the setup page |
+| Disaster: 0 | `--disasters 0`, the game's Minimal; not the default. "Disaster intensity" on the setup page |
 | Start Position: Balanced (4v4 and FFA) | `--start-position balanced`, by the script's own rules; not the default — see below |
 | World age: New (4v4 and FFA) | `--world-age new`, by the scripts' own numbers; not the default — see below |
 | No Barbarians in 4v4; FFA plays with them | `--barbarians on\|off`. "Barbarians" on the setup page |
@@ -55,7 +56,7 @@ FFA are from that reading, and no current page was found to check them against.
 | Tribal Villages: on | default (`data/goody_huts.json`) |
 | Teams Share Visibility: Yes | implied by `--teams` |
 | Start Era: Ancient | default |
-| Game Modes: none | default. `--game-modes` opts in to `apocalypse`, `secret_societies` and `monopolies`. Meteor showers and forest and jungle fires still happen under [ordinary disaster rules](FIDELITY.md). Apocalypse comets, solar flares and Soothsayer-called disasters stay off. Luxuries still supply Amenities, with no Monopoly bonuses |
+| Game Modes: none | default. `--game-modes` opts in to `apocalypse`, `secret_societies` and `monopolies`. Meteor showers and forest and jungle fires still happen under [ordinary disaster rules](FIDELITY.md), though not at setting 0 with BBG's numbers. Apocalypse comets, solar flares and Soothsayer-called disasters stay off. Luxuries still supply Amenities, with no Monopoly bonuses |
 | Duplicate civilizations and leaders: allowed | `--civs` may name one twice. Seats left open never share one until all 50 civilizations are seated |
 | Resources, Strategic Resources, Natural Wonders Density: Standard | what the generator does |
 | Temperature, Rainfall, Sea Level: Standard | what the generator does; there is no flag for another value |
@@ -92,7 +93,7 @@ The Season 6 pool has nine maps, and each match drafts from it:
 
 ### Three lines are not defaults
 
-Disasters off, Balanced starts and a New world have to be asked for. Two of them
+The lowest disaster setting, Balanced starts and a New world have to be asked for. Two of them
 make the map:
 
 - **Start Position: Balanced.** `civvis simulate --start-position balanced` (and
@@ -177,7 +178,7 @@ it on. The numbers are built in from `mods/better-balanced-game/`, which
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
 manifest gives, compares the result with the stock game table by table, and
-writes 759 changed numbers. It then reads the overlay back through the rules
+writes 789 changed numbers. It then reads the overlay back through the rules
 audit, which must agree with the modded database on every field it compares
 except the ones below.
 
@@ -186,7 +187,7 @@ except the ones below.
 | Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | What an ability, policy card, belief, governor or Great Person does: 1,607 new rows of `Modifiers`, 24 removed and 267 with another value |
 | Costs and prerequisites of technologies, districts, buildings, wonders and projects | 14 new policy cards |
 | Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
-| Eurekas and Inspirations, tribal villages, disasters, government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
+| Eurekas and Inspirations, tribal villages, disasters at each setting (no droughts, tornadoes or meteor showers at any), government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
 | The game's constants, from `data/parameters.json`: every blow between equals does 30 (the game draws 24 to 35), a free Amenity in every city and one less from the Palace, Amenity levels and their rates, one turn of peace instead of ten, fortifying, what a held capital pays, technologies ahead of the world | A level over Ecstatic, from 8 Amenities, that two abilities ask for. Its rates are Ecstatic's |
 
 The mod's options (victory speed, City Center yields, settler capture) are at

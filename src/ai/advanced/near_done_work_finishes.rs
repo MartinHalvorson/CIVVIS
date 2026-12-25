@@ -67,13 +67,7 @@ impl AdvancedAi {
                         .get(unit)
                         .is_none_or(|spec| spec.class == "military")
             }
-            Item::Building { building } => {
-                *building == "shrine"
-                    || g.rules
-                        .buildings
-                        .get(building)
-                        .is_none_or(|spec| spec.outer_defense > 0)
-            }
+            Item::Building { building } => *building == "shrine" || g.rules.is_wall(*building),
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
                 family == "spaceport" || family == "holy_site"

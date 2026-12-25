@@ -1017,7 +1017,9 @@ class RandomEventsAreAudited(unittest.TestCase):
         })
         for key, row in ours.items():
             self.assertIn("per_game_moderate", row, key)
-            if not key.startswith("drought:"):
+            self.assertIn("per_game_minimal", row, key)
+            kind = key.partition(":")[0]
+            if kind != "drought" and kind not in civ6_fidelity.RANDOM_EVENTS_BY_RATE:
                 self.assertIn("naval_units", row, key)
 
 

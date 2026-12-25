@@ -471,7 +471,7 @@ impl AmenityRuleTables {
             };
 
             let any_housing = spec.housing != 0.0 || h_coastal != 0.0 || h_governor != 0.0;
-            let is_wall = spec.outer_defense > 0;
+            let is_wall = spec.is_wall();
             let is_shrine_family = name == shrine || spec.replaces == Some(shrine);
             let is_temple_family = name == temple || spec.replaces == Some(temple);
             let mut meta_flags = 0u8;

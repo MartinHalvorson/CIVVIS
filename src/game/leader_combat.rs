@@ -312,28 +312,11 @@ impl Game {
     /// give no more than one.
     #[inline]
     fn enkidu_strength(&self, owner: usize, foe: usize) -> f64 {
-        let alliances = &self.players[owner].alliances;
-        if alliances.is_empty() || self.players[foe].is_barbarian {
-            return 0.0;
-        }
-        let counts = alliances.iter().any(|(ally, alliance)| {
-            alliance.ends > self.turn
-                && (self.led_by_gilgamesh(owner) || self.led_by_gilgamesh(*ally))
-                && self.is_at_war(*ally, foe)
-        }) && self.is_at_war(owner, foe);
-        if counts {
+        if self.comrades_against(owner, foe).next().is_some() {
             ENKIDU
         } else {
             0.0
         }
-    }
-
-    fn led_by_gilgamesh(&self, pid: usize) -> bool {
-        self.owns_civ_unique(pid, "Sumeria")
-            && self
-                .observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| leader == "LEADER_GILGAMESH")
     }
 }
 

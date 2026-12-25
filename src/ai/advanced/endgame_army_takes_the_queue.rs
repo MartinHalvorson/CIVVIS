@@ -361,7 +361,7 @@ impl AdvancedAi {
                 let military = spec
                     .district
                     .is_some_and(|district| military_family(g.district_family(district).as_str()));
-                spec.outer_defense <= 0 && !military && spec.yields.gold - spec.maintenance <= 0.0
+                !spec.is_wall() && !military && spec.yields.gold - spec.maintenance <= 0.0
             }
             Item::Project { project } => matches!(
                 project.as_str(),
