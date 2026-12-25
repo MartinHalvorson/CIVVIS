@@ -3485,10 +3485,9 @@ re-pin records a rules boundary and does not establish stronger play.
 A rules correction (`src/game/religion.rs`, `src/game/leader_combat.rs`). In a
 fight between two religious units only the defender has Holy Ground, worth 15 or
 5, and Flanking, Support, visibility, difficulty, alliances and two leaders'
-traits count as in the host's 2,366 logged previews. The anchor's Missionaries,
-Apostles and Inquisitors win and lose other fights.
+traits count as in the host's 2,366 logged previews.
 
-The engine before this change measures **BEFORE**. The corrected engine measures
-**MEASURED**. The legacy planning configuration and the five anchor profiles are
+The engine before this change measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The corrected engine measures **MEASURED**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
