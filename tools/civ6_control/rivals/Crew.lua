@@ -40,9 +40,14 @@ local function resourceWorth(player, plot)
     if not kind or not player:GetResources():IsResourceVisible(kind.Index) then return nil end
     if not wants then
         wants = {}
+        -- What a Builder makes. The game's own mark "Buildable" is off for an Oil Well.
+        local byBuilder = {}
+        for row in GameInfo.Improvement_ValidBuildUnits() do
+            if row.UnitType == "UNIT_BUILDER" then byBuilder[row.ImprovementType] = true end
+        end
         for row in GameInfo.Improvement_ValidResources() do
             local made = GameInfo.Improvements[row.ImprovementType]
-            if made and made.Buildable and not made.TraitType then
+            if made and byBuilder[row.ImprovementType] and not made.TraitType then
                 wants[row.ResourceType] = wants[row.ResourceType] or {}
                 table.insert(wants[row.ResourceType], {made = made, clear = row.MustRemoveFeature})
             end

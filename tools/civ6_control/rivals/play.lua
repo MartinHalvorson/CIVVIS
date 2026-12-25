@@ -516,10 +516,11 @@ local function unitsAt(x, y)
     return found
 end
 -- Improvements the rules allow on a plot, for the unit panel.
-local fits
+local fits, byBuilder
 local function improvementsFor(me, plot)
     if not fits then
-        fits = {}
+        fits, byBuilder = {}, {}
+        for row in tables.Improvement_ValidBuildUnits() do byBuilder[row.ImprovementType] = byBuilder[row.ImprovementType] or row.UnitType == "UNIT_BUILDER" end
         for kind, column in pairs({Improvement_ValidTerrains = "TerrainType", Improvement_ValidFeatures = "FeatureType",
                 Improvement_ValidResources = "ResourceType"}) do
             for row in tables[kind]() do fits[row[column]] = fits[row[column]] or {} table.insert(fits[row[column]], row) end
@@ -530,7 +531,7 @@ local function improvementsFor(me, plot)
     local list, terrain = {}, tables.Terrains.rows[plot:GetTerrainType()]
     for _, row in ipairs(fits[resource and resource.ResourceType or feature and feature.FeatureType or terrain.TerrainType] or {}) do
         local made = tables.Improvements.names[row.ImprovementType]
-        if made.Buildable and not made.TraitType and me.reached(made) and me.reached(row) and not (row.MustRemoveFeature and feature) then
+        if byBuilder[row.ImprovementType] and not made.TraitType and me.reached(made) and me.reached(row) and not (row.MustRemoveFeature and feature) then
             list[#list+1] = made.Index
         end
     end

@@ -28,21 +28,32 @@ local info = {
     Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM", Buildable = true},
         {ImprovementType = "IMPROVEMENT_MINE", Buildable = true, PrereqTech = "TECH_MINING"},
         {ImprovementType = "IMPROVEMENT_LUMBER_MILL", Buildable = true, PrereqTech = "TECH_MACHINERY"},
-        {ImprovementType = "IMPROVEMENT_PLANTATION", Buildable = true, PrereqTech = "TECH_IRRIGATION"}}),
+        {ImprovementType = "IMPROVEMENT_PLANTATION", Buildable = true, PrereqTech = "TECH_IRRIGATION"},
+        {ImprovementType = "IMPROVEMENT_OIL_WELL", Buildable = false}, {ImprovementType = "IMPROVEMENT_FORT", Buildable = true}}),
+    -- An Oil Well is a Builder's work though the table has it as not buildable. A Fort is not.
+    Improvement_ValidBuildUnits = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", UnitType = "UNIT_BUILDER"},
+        {Row = 2, ImprovementType = "IMPROVEMENT_MINE", UnitType = "UNIT_BUILDER"},
+        {Row = 3, ImprovementType = "IMPROVEMENT_LUMBER_MILL", UnitType = "UNIT_BUILDER"},
+        {Row = 4, ImprovementType = "IMPROVEMENT_PLANTATION", UnitType = "UNIT_BUILDER"},
+        {Row = 5, ImprovementType = "IMPROVEMENT_OIL_WELL", UnitType = "UNIT_BUILDER"},
+        {Row = 6, ImprovementType = "IMPROVEMENT_FORT", UnitType = "UNIT_MILITARY_ENGINEER"}}),
     Improvement_ValidTerrains = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
         {Row = 2, ImprovementType = "IMPROVEMENT_MINE", TerrainType = "TERRAIN_HILLS"}}),
     Improvement_ValidFeatures = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_FOREST"}}),
     Improvement_ValidResources = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_SILK", MustRemoveFeature = false},
-        {Row = 2, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_BANANAS", MustRemoveFeature = true}}),
+        {Row = 2, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_BANANAS", MustRemoveFeature = true},
+        {Row = 3, ImprovementType = "IMPROVEMENT_OIL_WELL", ResourceType = "RESOURCE_OIL", MustRemoveFeature = false},
+        {Row = 4, ImprovementType = "IMPROVEMENT_FORT", ResourceType = "RESOURCE_IRON", MustRemoveFeature = false}}),
     Resources = rows("ResourceType", {{ResourceType = "RESOURCE_SILK", ResourceClassType = "RESOURCECLASS_LUXURY"},
         {ResourceType = "RESOURCE_BANANAS", ResourceClassType = "RESOURCECLASS_BONUS"},
-        {ResourceType = "RESOURCE_OIL", ResourceClassType = "RESOURCECLASS_STRATEGIC"}}),
+        {ResourceType = "RESOURCE_OIL", ResourceClassType = "RESOURCECLASS_STRATEGIC"},
+        {ResourceType = "RESOURCE_IRON", ResourceClassType = "RESOURCECLASS_STRATEGIC"}}),
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FOREST", Removable = true}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}, {TechnologyType = "TECH_IRRIGATION"}}),
     Civics = {},
 }
-local BUILDER, FARM, MINE, PLANTATION = 1, 1, 2, 4
+local BUILDER, FARM, MINE, PLANTATION, WELL = 1, 1, 2, 4, 5
 
 -- Seat 1's land, one tile a step: P plains, H hills, D desert, W water, F forest. In small letters nobody works it.
 -- Hills and forest take two moves. `tiles` adds to single tiles: resource, owner, district, improved, hidden,
@@ -92,7 +103,7 @@ local function match(line, tiles, units)
         GetDiplomacy = constant({IsAtWarWith = function(_, id) return id == 2 end}),
         GetTechs = constant({HasTech = function(_, index) return not (h.lacks and info.Technologies[index].TechnologyType == h.lacks) end}),
         GetCulture = constant({HasCivic = constant(true)}),
-        GetResources = constant({IsResourceVisible = function(_, index) return info.Resources[index].ResourceType ~= "RESOURCE_OIL" end})}
+        GetResources = constant({IsResourceVisible = function(_, index) return h.refining or info.Resources[index].ResourceType ~= "RESOURCE_OIL" end})}
     local interface = setmetatable({GetUnits = function() return {Members = own(seen)} end}, {__index = player})
     function player:GetUnits() return {Members = own(), FindID = function(_, id) return assert(h.units[id]) end} end
     local function at(x) local list = {} for _, unit in pairs(h.units) do if unit.x == x then list[#list+1] = unit end end return list end
@@ -211,6 +222,10 @@ assert(h:go().units[1].x == 3 and h.plots[1].improvement == -1, "it tries anothe
 
 assert(match("Pdddds", {[6] = {resource = "SILK", offers = {PLANTATION}}}, {{x = 3}}):go(2).units[1].x == 5, "silk before a field")
 assert(match("Pdddd", {[5] = {resource = "OIL"}}, {{x = 3}}):go(2).units[1].x == 1, "it does not know of the oil")
+h = match("Pdddd", {[5] = {resource = "OIL", offers = {WELL}}}, {{x = 3}})
+h.refining = true
+assert(h:go(2).units[1].x == 5 and h:go(2).plots[5].improvement == WELL, "a well once it does")
+assert(match("Pdddd", {[5] = {resource = "IRON"}}, {{x = 3}}):go(2).units[1].x == 1, "a Fort is not its work")
 h = match("Pdddd", {[5] = {resource = "SILK"}}, {{x = 3}})
 h.lacks = "TECH_IRRIGATION"
 assert(h:go(2).units[1].x == 1, "nor how to use the silk")
