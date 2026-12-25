@@ -5037,7 +5037,7 @@ pub const GENES: &[Gene] = &[
     // war on the person, who held one unwalled city, for 25-29 idle soldiers
     // five to eight tiles away. The same machinery on the Science, Culture and
     // Diplomatic lanes, with the army that stands and nothing built for it;
-    // a Religion seat lost half its wins to it (24 v 52 of 120). See
+    // the Religion lane waits for a fair test. See
     // `advanced/score_takes_what_pays.rs`.
     Gene { tag: "idle-army-takes-the-open-city", field: "idle_army_takes_the_open_city", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_army_takes_the_open_city, disable: AdvancedAi::disable_idle_army_takes_the_open_city },
     // Version 2: live v1 (11-13 00:40Z) built 1-5 wonders but cities at t100

@@ -126,20 +126,13 @@
 //! A friend or ally is never named, as before. Armed for the games a person
 //! plays (`deploy/hotseat-force-on.txt`), not for our own seat's.
 //!
-//! **Against equals it is worth nothing, and it costs a Religion seat half
-//! its wins.** 240 simulated tables of six live seats at Deity on 20 maps,
-//! goals in Single Player's proportions, the gene on half the seats of each:
-//!
-//! | Lane | Won with | Won without |
-//! |---|---:|---:|
-//! | Religion | 24 of 120 | 52 of 120 |
-//! | Culture | 44 of 120 | 48 of 120 |
-//! | Science | 27 of 240 | 25 of 240 |
-//! | Diplomacy | 7 of 120 | 6 of 120 |
-//!
-//! Hence no Religion seat (why it loses by these wars was not looked into).
-//! The other rivals wall their cities by turn 60 and are seldom on the board;
-//! the gene is there for the neighbour who does not.
+//! **What it is worth against equals is not settled.** In 192 simulated
+//! tables of six live seats at Deity (16 maps, the gene on half the seats)
+//! seats with it won 79 of 480 and seats without 108. But the agents took
+//! their seats in one fixed order, so the two halves met different
+//! opponents; the mirrored run that cancels this has not been finished. The
+//! Religion lane is left out until it is: the same unfair tables had it at
+//! 24 of 120 with the gene and 52 of 120 without.
 
 use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
@@ -709,13 +702,11 @@ impl AdvancedAi {
     /// a city of ours falls, or its owner's military stands
     /// [`IDLE_ARMY_LEAVES_AT`] times above ours.
     ///
-    /// The circumstances are the declaration's, not the march's. In the first
-    /// real game (`single-20261225T052542Z`) 28 Warriors came into sight each
-    /// time the army stood two tiles from the city; their strengths added up
-    /// to 700 against the one taker's 69, the plan let the city go, the army
-    /// turned round, lost sight of them and came back: twelve turns of war
-    /// and no assault, where the forecast, those Warriors counted, read the
-    /// city taken by turn +4 for certain.
+    /// The circumstances are the declaration's, not the march's: the owner's
+    /// soldiers come into sight as the army arrives and go out of it as it
+    /// falls back, and a city dropped and named again with them sends the
+    /// army back and forth. The assault forecast counts them where the
+    /// assault is decided.
     fn idle_army_is_committed(&self, g: &Game, pid: usize, take: &ScoreTake) -> bool {
         self.idle_army_takes()
             && g.is_at_war(pid, take.rival)

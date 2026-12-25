@@ -649,10 +649,12 @@ city of three or more citizens that they can take as they stand
 (`idle-army-takes-the-open-city`, armed in `deploy/hotseat-force-on.txt`). As a rule it
 denounces the owner first and declares war about five turns later, so there is time for
 Walls. It leaves friends and allies alone, and an owner whose army is the larger. In
-the first real game with the rule (`single-20261225T052542Z`, Deity, Online) a Culture
-rival denounced the person at turn 69, declared war at turn 75 and took their only city at
-turn 101; before it, about 45 games had seen one war on the person. A Religion seat does
-without the rule: it won 24 of 120 simulated games with it and 52 of 120 without.
+two real games with the rule (`single-20261225T052542Z`, `single-20261225T060604Z`, Deity,
+Online) a Culture rival denounced the person at turns 69 and 71, declared war at turns 75
+and 76 and took their only city at turns 101 and 95; before it, about 45 games had seen one
+war on the person. How fast a real player's city would fall those games do not tell: the
+test script never moved its soldiers, and 27 of them stood on the city's one tile, which
+the game does not allow a player. A Religion seat does without the rule until a fair test.
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
