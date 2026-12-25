@@ -361,12 +361,11 @@ impl AdvancedAi {
             // Native menus are authoritative for this frame, but the same
             // unfinished world wonder can be offered in several cities. A
             // single sprint cannot turn those menus into several wonders.
-            reserved_wonders.extend(cities.iter().flat_map(|cid| {
-                g.cities[cid]
-                    .queue
+            reserved_wonders.extend(
+                cities
                     .iter()
-                    .filter_map(Self::tally_wonder)
-            }));
+                    .flat_map(|cid| g.cities[cid].queue.iter().filter_map(Self::tally_wonder)),
+            );
             // If cities compete for a new wonder, give the faster native
             // quote its chance first. Ties are deterministic on city ID.
             let mut priority: Vec<_> = cities
