@@ -963,6 +963,13 @@ fn grove_and_sanctuary_yields_follow_appeal_and_unimproved_rules() {
     game.cities.get_mut(&city).unwrap().buildings = buildings;
     assert_eq!(improved, improved_without_preserve_buildings);
 
+    game.map.tiles.get_mut(&target).unwrap().improvement = Some(crate::name!("national_park"));
+    assert_eq!(
+        game.player_tile_yields(0, target, &game.map.tiles[&target]),
+        breathtaking,
+        "a National Park is no improvement"
+    );
+
     game.map.tiles.get_mut(&target).unwrap().improvement = None;
     game.map.tiles.get_mut(&preserve).unwrap().pillaged = true;
     assert_eq!(
