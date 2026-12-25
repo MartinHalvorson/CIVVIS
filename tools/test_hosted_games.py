@@ -83,23 +83,41 @@ class ThePlan(Folder):
             with self.assertRaisesRegex(hosted.Refused, "fewer arms"):
                 hosted.packed(hosted.plan_of([self.arm("a", 6)]))
 
-    def test_the_runners_follow_the_games_and_give_way(self):
-        self.assertEqual(hosted.runners_for(6), 1)
+    def test_the_runners_follow_the_games(self):
+        self.assertEqual(hosted.runners_for(6), (1, 1))
         full = hosted.MOST_RUNNERS * hosted.SECONDS_A_RUNNER / hosted.SECONDS_A_GAME
-        self.assertEqual(hosted.runners_for(int(full)), hosted.MOST_RUNNERS)
-        self.assertEqual(hosted.runners_for(int(full), waiting=3), hosted.MOST_RUNNERS // 2)
-        # But never so few that the job's time would run out.
+        self.assertEqual(hosted.runners_for(int(full)), (hosted.MOST_RUNNERS, 1))
         most = hosted.MOST_RUNNERS * hosted.MOST_SECONDS_A_RUNNER / hosted.SECONDS_A_GAME
-        self.assertEqual(hosted.runners_for(int(most), waiting=3), hosted.MOST_RUNNERS)
+        self.assertEqual(hosted.runners_for(int(most)), (hosted.MOST_RUNNERS, hosted.MOST_RUNNERS))
         with self.assertRaisesRegex(hosted.Refused, "too many"):
             hosted.runners_for(1_000_000)
 
-    def test_only_a_run_that_has_waited_for_a_while_counts_as_waiting(self):
+    def test_a_batch_gets_what_the_gate_leaves(self):
+        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 4), (40, 4), (90, 4)):
+            with self.subTest(busy=busy):
+                self.assertEqual(hosted.share(10, 1, busy), got)
+        self.assertEqual(hosted.share(10, 8, 90), 8, "never fewer than finish in time")
+        self.assertEqual(hosted.share(1, 1, 90), 1)
+
+    def test_the_jobs_that_run_or_wait_are_counted_over_all_workflows(self):
         now = dt.datetime(2026, 12, 25, 12, tzinfo=dt.timezone.utc)
-        made = lambda **ago: {"created_at": (now - dt.timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")}
-        # New, waiting, waiting, and one GitHub has called queued since November.
-        runs = [made(seconds=20), made(minutes=3), made(hours=2), made(days=40)]
-        self.assertEqual(hosted.waiting_runs(runs, now), 2)
+        made = lambda number, **ago: {"id": number, "created_at": (
+            now - dt.timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        jobs = {1: ["completed", "in_progress", "queued"], 2: ["queued"]}
+
+        def api(path):
+            if path.startswith("actions/runs?status="):
+                # The last one GitHub has called queued since November.
+                runs = [made(1, minutes=3)] if "in_progress" in path else [made(2, seconds=9), made(3, days=40)]
+                return {"workflow_runs": runs}
+            return {"jobs": [{"status": status} for status in jobs[int(path.split("/")[2])]]}
+
+        with mock.patch.object(hosted, "api", api):
+            self.assertEqual(hosted.busy_runners(now), 3)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), mock.patch.object(hosted, "say"):
+                hosted.main(["share", "--asked", "[0, 1, 2]", "--least", "1"])
+            self.assertEqual(json.loads(said.getvalue()), [0, 1, 2])
 
 
 class TheRows(Folder):
@@ -145,8 +163,6 @@ class FakeGitHub:
             return {"workflow_runs": [{"id": 5, "display_title": title, "status": "completed"}]}
         if path == "actions/runs/5":
             return {"status": "completed", "conclusion": self.conclusion}
-        if path.startswith("actions/runs?status=queued"):
-            return {"workflow_runs": []}
         raise AssertionError(path)
 
     def gh(self, *args, stdin=None):
@@ -161,7 +177,7 @@ class FakeGitHub:
         self.patches = [mock.patch.object(hosted, "api", self.api),
                         mock.patch.object(hosted, "gh", self.gh),
                         mock.patch.object(hosted, "say"),
-                        mock.patch.object(hosted, "commit_to_play", lambda asked: "c" * 40),
+                        mock.patch.object(hosted, "commit_to_play", lambda asked: "HEAD"),
                         mock.patch.object(hosted.time, "sleep")]
         for patch in self.patches:
             patch.start()
@@ -231,6 +247,12 @@ class TheCommit(unittest.TestCase):
             with self.assertRaisesRegex(hosted.Refused, "push it first"):
                 hosted.commit_to_play(None)
 
+    def test_a_flag_the_commit_does_not_read_is_refused_before_anything_starts(self):
+        known = ["--difficulty", "deity", "--games", "4", "--out", "rows.jsonl"]
+        hosted.check_flags([known], "HEAD")
+        with self.assertRaisesRegex(hosted.Refused, "does not read --nor-this --not-a-flag$"):
+            hosted.check_flags([known, [*known, "--not-a-flag", "--nor-this", "5"]], "HEAD")
+
     def test_a_commit_that_is_named_plays_whatever_lies_here(self):
         with self.answers(dirty=" M src/ai.rs\n"), mock.patch.object(hosted, "api"):
             self.assertEqual(hosted.commit_to_play("main"), "c" * 40)
@@ -240,10 +262,10 @@ class TheWorkflow(unittest.TestCase):
     def test_it_takes_the_inputs_that_are_sent_and_calls_what_is_there(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         inputs = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "runners", "plan"])
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "runners", "least", "plan"])
         self.assertIn("run-name: games ${{ inputs.batch }}\n", text)
         self.assertIn("name: games-${{ matrix.runner }}\n", text)
-        for flag in ("--index", "--of", "--binary", "--out"):
+        for flag in ("--index", "--of", "--binary", "--out", "--asked", "--least"):
             self.assertIn(flag, text)
         # A plan is a writer's text: read from the environment, never pasted into the script.
         self.assertEqual(text.count("${{ inputs.plan }}"), 1)
