@@ -2,9 +2,10 @@
 //! when nothing it reads has moved, so a game plays exactly as it did when
 //! every restart started empty.
 use super::super::*;
-use super::{SettlementAtlasTest, SETTLEMENT_ATLAS_TEST};
+use super::{ground_change_reach, SettlementAtlasTest, SETTLEMENT_ATLAS_TEST};
 use crate::ai::run_game;
 use crate::game::GameOptions;
+use crate::world::Tile;
 
 /// Long enough for every seat to settle its first few cities, which is when
 /// the atlas is asked the most.
@@ -70,4 +71,80 @@ fn every_kept_site_derives_what_it_kept() {
         audited > 0,
         "the audit must check kept values, or this proves nothing"
     );
+}
+
+/// Change one plot at a time and value every site around it: none moves
+/// beyond `ground_change_reach`.
+#[test]
+fn no_site_reads_ground_beyond_its_reach() {
+    let (game, _) = played(3_770_003, SettlementAtlasTest::default());
+    let mut game = game.player_decision_view(0);
+    game.players[0].civ = "Indonesia".to_string();
+    let mut ai = AdvancedAi::new();
+    ai.wonder_adjacent_sites_2 = true;
+    ai.coastal_city_sites_2 = true;
+    ai.nusantara_settles_the_shore = true;
+    game.players[0].explored = game.map.tiles.keys().copied().collect();
+    let city = *game.cities.keys().next().unwrap();
+    let changes: [(&str, &dyn Fn(&mut Tile)); 13] = [
+        ("coast", &|t| t.terrain = crate::name!("coast")),
+        ("mountain", &|t| t.terrain = crate::name!("mountain")),
+        ("hills", &|t| t.hills = !t.hills),
+        ("lake", &|t| {
+            t.terrain = crate::name!("lake");
+            t.feature = None;
+        }),
+        ("river", &|t| t.river_edges = [true; 6]),
+        ("forest", &|t| t.feature = Some(crate::name!("forest"))),
+        ("resource", &|t| t.resource = Some(crate::name!("fish"))),
+        ("mine", &|t| t.improvement = Some(crate::name!("mine"))),
+        ("campus", &|t| t.district = Some(crate::name!("campus"))),
+        ("owner", &|t| t.owner_city = Some(city)),
+        ("wonder", &|t| {
+            t.terrain = crate::name!("coast");
+            t.feature = Some(crate::name!("galapagos_islands"));
+        }),
+        ("walkable", &|t| {
+            t.assumed_traversable = !t.assumed_traversable
+        }),
+        ("sailable", &|t| t.assumed_navigable = !t.assumed_navigable),
+    ];
+    let read = |game: &Game, at: Pos| -> Vec<(Pos, u64, u64)> {
+        let sites = game.wdisk(at, 6).into_iter();
+        let sites = sites.filter(|&site| game.map.tiles.contains_key(&site));
+        let value = |site| {
+            let value = ai.settlement_static_value_uncached(game, 0, site);
+            let score = ai.settlement_prefilter_score_with_water_science_wonder(game, 0, site);
+            (site, value.to_bits(), score.to_bits())
+        };
+        sites.map(value).collect()
+    };
+    let plots: Vec<Pos> = game.map.tiles.keys().copied().step_by(23).collect();
+    let mut moved = 0;
+    for &at in &plots {
+        let before = read(&game, at);
+        let old = game.map.tiles[&at];
+        for (name, change) in &changes {
+            let mut new = old;
+            change(&mut new);
+            if new.same_contents(&old) {
+                continue;
+            }
+            let reach = ground_change_reach(&game, &old, &new);
+            *game.map.tiles.get_mut(&at).unwrap() = new;
+            for (was, is) in before.iter().zip(read(&game, at)) {
+                if *was != is {
+                    let away = game.wdist(at, is.0);
+                    assert!(
+                        reach.is_some_and(|reach| away <= reach),
+                        "{name} at {at:?} moves the site at {:?}, {away} tiles away",
+                        is.0
+                    );
+                    moved += 1;
+                }
+            }
+            *game.map.tiles.get_mut(&at).unwrap() = old;
+        }
+    }
+    assert!(moved > 1_000, "only {moved} values moved");
 }

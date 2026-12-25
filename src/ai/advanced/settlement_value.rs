@@ -22,6 +22,7 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use crate::world::Tile;
 use std::rc::Rc;
 
 /// Lady Six Sky's nearby noncapital cities gain 10% yields and a free
@@ -1911,9 +1912,8 @@ impl AdvancedAi {
             if !memo.scores.is_empty() {
                 match ground.changed_plots(g, inputs, explored) {
                     Some(plots) => {
-                        for plot in plots {
-                            memo.scores
-                                .remove_disk(&g.map, plot, SETTLEMENT_ATLAS_GROUND_REACH);
+                        for (plot, reach) in plots {
+                            memo.scores.remove_disk(&g.map, plot, reach);
                         }
                     }
                     None => memo.scores.clear(),
@@ -3519,10 +3519,33 @@ impl AdvancedAi {
     }
 }
 
-/// How far over its ground a site's static value reads: the forecast's two
-/// rings, their neighbours for adjacency, water and wonder footprints, and
-/// the third ring the science-wonder term reads, with one ring to spare.
-const SETTLEMENT_ATLAS_GROUND_REACH: i32 = 5;
+/// How far from a site its static value and its prefilter score read the
+/// ground: the two rings it forecasts, and the plots beside them.
+const SITE_READS_GROUND_WITHIN: i32 = 3;
+
+/// A Natural Wonder is read one ring further out, beside the third-ring water
+/// it pays Science on.
+const SITE_READS_WONDERS_WITHIN: i32 = 4;
+
+/// Whether unseen ground is guessed to be walkable is asked only of the plots
+/// a city would work.
+const SITE_READS_GUESSES_WITHIN: i32 = 2;
+
+/// How far from the plot that went from `old` to `new` a site can read the
+/// difference; `None` when no site does. Most changes to a seat's view are
+/// new guesses about ground it has not seen.
+fn ground_change_reach(g: &Game, old: &Tile, new: &Tile) -> Option<i32> {
+    if g.tile_is_natural_wonder(old) || g.tile_is_natural_wonder(new) {
+        return Some(SITE_READS_WONDERS_WITHIN);
+    }
+    let mut guessed = *old;
+    guessed.assumed_traversable = new.assumed_traversable;
+    guessed.assumed_navigable = new.assumed_navigable;
+    if !guessed.same_contents(new) {
+        return Some(SITE_READS_GROUND_WITHIN);
+    }
+    (old.assumed_traversable != new.assumed_traversable).then_some(SITE_READS_GUESSES_WITHIN)
+}
 
 /// How far a city reaches into a site's static value: the rival-city
 /// penalty inside six, and a city's owner read through its plots (three
@@ -3591,63 +3614,38 @@ impl SettlementGround {
             }
     }
 
-    /// An observed plot can change without a tile write. The third-ring
-    /// Science check sees the plot, a second-ring bridge and its neighbours,
-    /// all within the existing five-hex reach. Invalidate gains and losses.
+    /// The plots that differ from this ground, each with how far from it a
+    /// site can read the difference; `None` when every site can have moved.
     fn changed_plots(
         &self,
         g: &Game,
         inputs: SettlementInputs,
         explored: Option<&crate::explored_set::ExploredSet>,
-    ) -> Option<Vec<Pos>> {
+    ) -> Option<Vec<(Pos, i32)>> {
         if !self.same_context(g, inputs) {
             return None;
         }
-        let old_state = self.tiles.state_id();
-        let mut changed = if old_state != 0 && self.tiles.weak_token().same_shape(&g.map.tiles) {
-            if let Some(writes) = g.map.tiles.single_writes_since_state(old_state) {
-                if writes.is_empty() {
-                    Vec::new()
-                } else if writes.iter().all(|&(_, _, pos_opt)| pos_opt.is_some()) {
-                    let old_tiles = self.tiles.values().as_slice();
-                    let new_tiles = g.map.tiles.values().as_slice();
-                    let mut out = Vec::with_capacity(writes.len());
-                    let mut ok = true;
-                    for &(_, _, pos_opt) in writes {
-                        let pos = pos_opt.expect("checked positioned write");
-                        match (self.tiles.index_of(pos), g.map.tiles.index_of(pos)) {
-                            (Some(oi), Some(ni)) => {
-                                if old_tiles[oi] != new_tiles[ni] {
-                                    out.push(pos);
-                                }
-                            }
-                            _ => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    }
-                    if ok {
-                        if out.len() > 1 {
-                            out.sort_unstable();
-                            out.dedup();
-                        }
-                        out
-                    } else {
-                        self.tiles.differing_positions(&g.map.tiles)?
-                    }
-                } else {
-                    self.tiles.differing_positions(&g.map.tiles)?
-                }
-            } else {
-                self.tiles.differing_positions(&g.map.tiles)?
+        let mut changed = Vec::new();
+        for pos in self.tiles.differing_positions(&g.map.tiles)? {
+            if let Some(reach) = ground_change_reach(g, &self.tiles[&pos], &g.map.tiles[&pos]) {
+                changed.push((pos, reach));
             }
-        } else {
-            self.tiles.differing_positions(&g.map.tiles)?
-        };
+        }
+        // The third-ring Science check also asks which plots were explored,
+        // which can change without a tile write.
         match (&self.explored, explored) {
             (Some(then), Some(now)) if !then.matches(now) => {
-                then.symmetric_difference_into(now, &mut changed);
+                let mut explored = Vec::new();
+                then.symmetric_difference_into(now, &mut explored);
+                changed.extend(explored.into_iter().map(|pos| {
+                    let wonder = g.tile_is_natural_wonder(&g.map.tiles[&pos]);
+                    let reach = if wonder {
+                        SITE_READS_WONDERS_WITHIN
+                    } else {
+                        SITE_READS_GROUND_WITHIN
+                    };
+                    (pos, reach)
+                }));
             }
             (Some(_), Some(_)) | (None, None) => {}
             _ => return None,
@@ -3660,7 +3658,7 @@ impl SettlementAtlas {
     /// Refresh the atlas after a change of turn, view or settlement inputs.
     ///
     /// It used to start empty. A static value reads only the ground within
-    /// [`SETTLEMENT_ATLAS_GROUND_REACH`] of its site, the cities within
+    /// [`ground_change_reach`] of its site, the cities within
     /// [`SETTLEMENT_ATLAS_CITY_REACH`] and the seat's settlement inputs, and between
     /// two restarts of one seat almost none of that moves (2026-11-22: 97 to
     /// 98% of the values a gene-screen game derived again were the values
@@ -3685,9 +3683,8 @@ impl SettlementAtlas {
                 .and_then(|ground| ground.changed_plots(g, inputs, explored));
             match changed {
                 Some(changed) => {
-                    for pos in changed {
-                        self.values
-                            .remove_disk(&g.map, pos, SETTLEMENT_ATLAS_GROUND_REACH);
+                    for (pos, reach) in changed {
+                        self.values.remove_disk(&g.map, pos, reach);
                     }
                     let mut before = self.cities.iter().peekable();
                     let mut after = cities.iter().peekable();

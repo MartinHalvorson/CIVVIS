@@ -38,6 +38,30 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: a city site keeps its value unless ground it reads has changed
+
+A seat keeps what it worked out for each city site and drops it when the ground
+nearby changes. Counted over six games on the site's globe, two thirds of the
+228,000 values worked out again came out as before. The store dropped every
+site within five tiles of any change. `ground_change_reach` now says how far a
+change is read:
+
+- three tiles for ground, the two rings a city works and the plots beside them;
+- four for a Natural Wonder, which can pay Science on third-ring water;
+- two for a new guess that unseen ground can be walked on;
+- nowhere for a new guess that it can be sailed on. Guesses were the commonest
+  change, and none of 26,000 moved a value in those games.
+
+Instructions for 100 turns of `civvis site-bench` on seven seeds: **-1.65%**
+(-1.4% to -1.8%). Three flat maps: -0.35%. Every game was the same, and six
+played with `CIVVIS_SETTLEMENT_ATLAS_AUDIT=1` and
+`CIVVIS_SETTLE_PREFILTER_AUDIT=1`, which work out every kept value again. If a
+site's value comes to read ground further out,
+`no_site_reads_ground_beyond_its_reach` fails.
+
+Counting how often a dropped answer comes out the same, and which change
+dropped it, found both this and the views that shared sight.
+
 ## 2026-12-24: a seat that shares sight keeps its view's map
 
 A seat plans on a view of the board with the unseen parts taken out. The view's
