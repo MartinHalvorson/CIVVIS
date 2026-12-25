@@ -1051,7 +1051,7 @@ impl Game {
                 || !self
                     .active_emergencies
                     .iter()
-                    .any(|e| e.ends > self.turn && e.members.contains(&pid)));
+                    .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
             let units_epoch = self.units.owner_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);

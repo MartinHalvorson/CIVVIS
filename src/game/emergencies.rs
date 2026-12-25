@@ -66,6 +66,12 @@ impl Emergency {
         emergency_is_a_war(&self.kind)
     }
 
+    /// Whether `pid` sees now what the other members see (`ShareVis`).
+    #[inline]
+    pub(super) fn shares_sight_with(&self, pid: usize, turn: u32) -> bool {
+        self.ends > turn && self.members.contains(&pid) && self.is_a_war()
+    }
+
     /// Whether the crisis gives its members Movement in the target's land and
     /// takes Combat Strength off the target. `EmergencyBuffs` has the
     /// `*_MEMBER_MOVEMENT_BUFF` and `*_MEMBER_COMBAT_STRENGTH_*` rows for the

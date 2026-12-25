@@ -3240,7 +3240,7 @@ impl Game {
         for emergency in self
             .active_emergencies
             .iter()
-            .filter(|emergency| emergency.ends > self.turn && emergency.members.contains(&pid))
+            .filter(|emergency| emergency.shares_sight_with(pid, self.turn))
         {
             viewers.extend(emergency.members.iter().copied());
         }

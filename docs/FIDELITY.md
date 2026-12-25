@@ -10576,6 +10576,11 @@ same game; of 249 Alliances without him one brought 99 and the rest under 60. Th
 happens in a Military Alliance as it reaches its second level, 120 to 815 tiles in all
 six logged, which the simulator had already.
 
+A Religious Emergency shares no sight: `EmergencyAlliances.ShareVis` is 0 for it and 1 for
+the other hostile ones. The simulator kept its members' maps apart but let each see through
+the units of the others. No logged seat of ours was in a hostile one; an Aid Request, 0 in
+the same column, showed nothing in eleven cases.
+
 **What a conversion adds.** The game does not clear the other faiths out of a city it
 converts at one stroke. The new faith gains, on top of what it had,
 
