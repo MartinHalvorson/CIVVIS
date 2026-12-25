@@ -492,11 +492,6 @@ impl AdvancedAi {
         }
         match head {
             Item::Wonder { .. } => true,
-            Item::Building { building } => g
-                .rules
-                .buildings
-                .get(building)
-                .is_some_and(|spec| spec.wonder),
             Item::District { district, .. } => g.district_family(*district) == "aqueduct",
             _ => false,
         }

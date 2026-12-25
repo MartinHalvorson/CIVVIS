@@ -18,7 +18,8 @@ impl Game {
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
-        let mut rules = Rules::for_game(options.seed, None, options.future_era);
+        let mut rules =
+            Rules::for_game(options.seed, None, options.base_ruleset, options.future_era);
         let options = options.settled(&rules);
         let majors = options.draw_the_majors(&rules);
         if majors
@@ -306,6 +307,7 @@ impl GameOptions {
             barb_pid: None,
             barb_camps: CowMap::new(),
             barb_naval_camps: CowSet::new(),
+            barb_foot_camps: CowSet::new(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),

@@ -428,13 +428,13 @@ impl Game {
                 Some(changed)
             })
             .filter(|changed| changed.len() <= RAY_KEEP_MAX_CHANGED);
+        let changed: Option<Vec<_>> =
+            changed.map(|tiles| tiles.iter().map(|tile| self.map.ruler(*tile)).collect());
         let keep = |origin: &Pos, radius: i32| {
             let reach = radius.saturating_add(RAY_KEEP_MARGIN);
-            changed.as_ref().is_some_and(|changed| {
-                changed
-                    .iter()
-                    .all(|tile| self.wdist_capped(*origin, *tile, reach) > reach)
-            })
+            changed
+                .as_ref()
+                .is_some_and(|changed| changed.iter().all(|tile| !tile.reaches(*origin, reach)))
         };
         let keep: Option<KeepRay<'_>> = changed.is_some().then_some(&keep);
         let geometry = SightGeometry {

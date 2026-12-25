@@ -929,7 +929,7 @@ class Drawn(unittest.TestCase):
         idle = [[f"idle-{i}", i % 2, round(normal.inv_cdf((i + 0.5) / 700), 3), 50.0, "", 0.075, 0] for i in range(700)]
         # One rule its batches disagree about.
         rows = [["best", 1, 5.6, 100.0, "", 0.1, 0], ["unsettled", 1, 0.4, 80.0, "", 0.5, 0], *idle, ["worse", 0, -0.7, 0.0, "", 0.075, 0], ["worst", 0, -0.9, 0.0, "", 0.075, 0]]
-        for on, ends in ((0, ", all of them switched off."), (1, ", all but one of them switched off.")):
+        for on, ends in ((0, " (both are switched off)."), (1, " (all but one of those 2 are switched off).")):
             made = [[*row[:1], on if row[0] == "worst" else row[1], *row[2:]] for row in rows]
             page = self.stage / f"well-{on}.html"
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {"seats": 1_230_234, "games": 205_039, "on": 352 + on, "bar": 4.0, "subjects": ["Settling"],

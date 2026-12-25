@@ -95,7 +95,6 @@ impl Game {
     /// will stand.
     pub fn builder_charges(&self, owner: usize) -> i32 {
         let mut charges = self.rules.units["builder"].charges;
-        charges += self.empire_building_sum(owner, |b| b.builder_charges as f64) as i32;
         charges += self.empire_wonder_effect(owner, crate::name!("builder_charges")) as i32;
         // PUBLICWORKS_BUILDERCHARGES succeeds SERFDOM_BUILDERCHARGES.
         // A deck in transition may still list the retired card. Read the

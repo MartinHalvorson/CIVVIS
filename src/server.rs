@@ -3082,6 +3082,7 @@ impl Session {
             o["spectator_paused"] = json!(self.spectator_paused);
             o["view_player"] = json!(self.view_player);
             o["leader_pool"] = json!(self.game.leader_pool.id());
+            o["base_ruleset"] = json!(self.game.base_ruleset.id());
             o["turn_structure"] = json!(self.game.turn_structure.id());
             if self.game.turn_structure == TurnStructure::Simultaneous {
                 // The regime's health instrument, for the same panel that
@@ -3148,6 +3149,7 @@ impl Session {
         o["supervised"] = json!(self.params.supervised);
         o["view_player"] = json!(0);
         o["leader_pool"] = json!(self.game.leader_pool.id());
+        o["base_ruleset"] = json!(self.game.base_ruleset.id());
         o["turn_structure"] = json!(self.game.turn_structure.id());
         o["teams"] = json!(major_teams(&self.game));
         o["barbarians"] = json!(self.game.barb_pid.is_some());

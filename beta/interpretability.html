@@ -1855,7 +1855,7 @@
           : genes.games ? "The newest " + fmt(genes.games) + " games, which decide the best genome." : "";
         $("int-genes-key").replaceChildren();
         if (spread.length) {
-          $("int-genes-say").replaceChildren(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? ", all but one of them switched off." : ", all of them switched off.") : ".")),
+          $("int-genes-say").replaceChildren(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? " (all but one of those " + fmt(hurt) + " are switched off)." : " (" + (hurt === 2 ? "both" : "all " + fmt(hurt)) + " are switched off).") : ".")),
             " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
         }
         for (const [colour, text] of [["var(--g-on)", "On in the best genome (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {

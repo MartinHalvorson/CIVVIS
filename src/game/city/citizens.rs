@@ -156,7 +156,6 @@ struct BuildingSpecialistRow {
 #[derive(Clone, Copy)]
 struct CitizenBuildingEntry {
     yields: Yields,
-    is_wonder: bool,
     spec_idx: u16,
 }
 
@@ -250,7 +249,6 @@ impl CitizenRuleTables {
             building_slot[b.id() as usize] = building_entries.len() as u16;
             building_entries.push(CitizenBuildingEntry {
                 yields: spec.yields,
-                is_wonder: spec.wonder,
                 spec_idx,
             });
         }
@@ -992,19 +990,12 @@ impl Game {
                     weights.production += if is_military { 1.35 } else { 0.85 };
                 }
                 Item::Building { building } => {
-                    let (is_wonder, by) = match ctables.building(*building) {
-                        Some(entry) => (entry.is_wonder, entry.yields),
-                        None => {
-                            let spec = &self.rules.buildings[building];
-                            (spec.wonder, spec.yields)
-                        }
-                    };
-                    focus = std::borrow::Cow::Borrowed(if is_wonder {
-                        "wonder"
-                    } else {
-                        "infrastructure"
-                    });
-                    weights.production += if is_wonder { 1.75 } else { 0.80 };
+                    let by = ctables.building(*building).map_or_else(
+                        || self.rules.buildings[building].yields,
+                        |entry| entry.yields,
+                    );
+                    focus = std::borrow::Cow::Borrowed("infrastructure");
+                    weights.production += 0.80;
                     weights.food += by.food * 0.10;
                     weights.gold += by.gold * 0.15;
                     weights.science += by.science * 0.22;

@@ -1401,7 +1401,7 @@ impl Game {
         } else {
             None
         };
-        // A city-local `Action::Produce` (non-wonder building, unit other than
+        // A city-local `Action::Produce` (building, unit other than
         // a Spy or a Trader and without strategic resource cost, project, or
         // repair) cannot alter
         // any other city's producible catalog; record before `do_produce`
@@ -1419,11 +1419,6 @@ impl Game {
                 });
                 let item_is_global = match item {
                     Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
-                    Item::Building { building } => self
-                        .rules
-                        .buildings
-                        .get_interned(*building)
-                        .is_none_or(|spec| spec.wonder),
                     Item::Unit { unit } | Item::Formation { unit, .. } => {
                         is_counted(*unit)
                             || self
@@ -1432,7 +1427,7 @@ impl Game {
                                 .get_interned(*unit)
                                 .is_none_or(|spec| spec.requires_resource.is_some())
                     }
-                    Item::Project { .. } | Item::Repair { .. } => false,
+                    Item::Building { .. } | Item::Project { .. } | Item::Repair { .. } => false,
                 };
                 Some((*city, old_is_counted || item_is_global))
             }
