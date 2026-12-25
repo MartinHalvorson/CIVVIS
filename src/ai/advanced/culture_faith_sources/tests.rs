@@ -4,8 +4,12 @@ use crate::setup::GameSpeed;
 use std::sync::Arc;
 
 fn fixture(count: usize) -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
+    fixture_with_majors(count, 1)
+}
+
+fn fixture_with_majors(count: usize, majors: usize) -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
     let mut g = Game::new_full(
-        1,
+        majors,
         64,
         40,
         crate::rng::fixture_seed("CULTUREFAITH", 2),
@@ -420,6 +424,39 @@ fn gold_buys_the_shrine_then_the_temple_behind_a_standing_holy_site() {
         ai.culture_shrine_purchase(&g, 0, &plan).is_none(),
         "nothing left to buy in the only Holy Site city"
     );
+}
+
+#[test]
+fn a_safe_city_waits_for_the_capital_to_release_the_gold() {
+    let (mut g, mut ai, plan, cities) = fixture_with_majors(3, 2);
+    ai.enable_culture_gold_buys_the_shrines();
+    ai.enable_besieged_capital_holds_the_chest();
+    let capital = AdvancedAi::capital_watch_city(&g, 0).unwrap();
+    let other = cities.into_iter().find(|&city| city != capital).unwrap();
+    crate::game::install_test_district(&mut g, other, "holy_site");
+    g.players[0].gold = 1_000.0;
+    g.players[0].gold_per_turn = 10.0;
+    g.at_war.insert((0, 1));
+
+    for expected in [crate::name!("shrine"), crate::name!("temple")] {
+        g.cities.get_mut(&capital).unwrap().hp = 20;
+        let (city, building, price) = ai.culture_shrine_purchase(&g, 0, &plan).unwrap();
+        assert_eq!((city, building), (other, expected));
+        let gold = g.players[0].gold;
+        ai.base.civil_purchases_held = ai.besieged_capital_holds_the_chest(&g, 0);
+        assert!(ai.base.civil_purchases_held);
+        assert!(!ai.buy_culture_shrine(&mut g, 0, &plan));
+        assert_eq!(g.players[0].gold, gold);
+        assert!(!g.cities[&other].buildings.contains(&expected));
+        assert!(ai.culture_shrine_gold_fund(&g, 0, &plan) >= price);
+
+        g.cities.get_mut(&capital).unwrap().hp = 200;
+        ai.base.civil_purchases_held = ai.besieged_capital_holds_the_chest(&g, 0);
+        assert!(!ai.base.civil_purchases_held);
+        assert!(ai.buy_culture_shrine(&mut g, 0, &plan));
+        assert!(g.cities[&other].buildings.contains(&expected));
+        assert!((g.players[0].gold - (gold - price)).abs() < 1e-9);
+    }
 }
 
 #[test]

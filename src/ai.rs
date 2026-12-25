@@ -5369,7 +5369,9 @@ impl BasicAi {
             let diplomatic_liberation = can_liberate
                 && (prefer_diplomacy
                     || g.active_emergencies.iter().any(|emergency| {
-                        emergency.city == cid && emergency.members.contains(&pid)
+                        emergency.is_a_war()
+                            && emergency.city == cid
+                            && emergency.members.contains(&pid)
                     })
                     || g.players[founder].is_minor
                     || !g.players[founder].alive
