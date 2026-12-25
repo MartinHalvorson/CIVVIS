@@ -845,9 +845,9 @@ host pays it.
 The row names no era, and until 2026-12-25 the simulator drew from every
 technology still to be learned and boosted. The game draws from the earliest era
 with one left, as for a village. `RandCalls.csv` logs each such draw with the
-length of its list and no player. In 12 recordings there are 87 from turn 60 on, 82 of
-them on the turn of a Great Scientist or the next. No list is longer than 8, and
-in one game they run 6, 4, 3, 2, 1, 2, 1, 5, 3, 2, one Scientist after another.
+length of its list and no player. In 12 recordings there are 87 from turn 60 on,
+82 of them on the turn of a Great Scientist or the next. No list is longer than 8,
+and in one game they run 6, 4, 3, 2, 1, 2, 1, 5, 3, 2, one Scientist after another.
 
 ### Two Information Era merchants grant Tourism
 
@@ -8655,8 +8655,8 @@ that a majority of his cities follows
 (`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). In that game six of his ten
 cities followed Buddhism from t119 to the end at t131. Its founder belief was
 Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
-"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any turn. So the
-engine pays him nothing either.
+"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
+turn. So the engine pays him nothing either.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -8734,9 +8734,9 @@ Inspiration each for its Holy Site and its Theater Square. A replacement
 district counts as the one it replaces, and one the conqueror has not unlocked
 counts for nothing, because the city loses it as it falls. The rows have the
 effect of a tribal village (`EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT`), so
-each boost is a random one of the earliest era with any left. Not seen live: Alexander
-conquered no city in the logged games of 2026-12-22. (The city with a Campus he
-regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
+each boost is a random one of the earliest era with any left. Not seen live:
+Alexander conquered no city in the logged games of 2026-12-22. (The city with a
+Campus he regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
 undamaged.)
 
 **To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%

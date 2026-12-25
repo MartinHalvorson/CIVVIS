@@ -206,10 +206,11 @@ impl Game {
     /// The Eurekas (technologies) or Inspirations (civics) a village teaches.
     ///
     /// `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT` belongs to villages and
-    /// to Macedon's conquests, and the Great Library draws alike. Each one falls in the earliest era that still has a boost to
-    /// give, whether or not the node can be researched yet. Over 600 live
-    /// games, 358 of the 431 boosts seen right after a village did; most of
-    /// the rest are what ordinary play earns in the same moments.
+    /// to Macedon's conquests, and the Great Library draws alike. Each one
+    /// falls in the earliest era that still has a boost to give, whether or
+    /// not the node can be researched yet. Over 600 live games, 358 of the 431
+    /// boosts seen right after a village did; most of the rest are what
+    /// ordinary play earns in the same moments.
     pub(super) fn grant_earliest_boosts(&mut self, pid: usize, n: usize, techs: bool) {
         for _ in 0..n {
             let p = &self.players[pid];
