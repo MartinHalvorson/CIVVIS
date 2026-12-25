@@ -78,15 +78,37 @@ impl Game {
     /// The Panama Canal runs straight through its tile, and on at least one
     /// side it is carried on by a Canal the same empire has or could cut there.
     pub(super) fn panama_canal_fits(&self, pid: usize, pos: Pos) -> bool {
+        self.panama_canal_line(pid, pos).is_some()
+    }
+
+    /// The two tiles across from each other that a Panama Canal at `pos` joins.
+    /// The first of them carries it on as a Canal.
+    fn panama_canal_line(&self, pid: usize, pos: Pos) -> Option<[Pos; 2]> {
         let around = self.map.around(pos);
         let open = self.canal_openings(&around);
         (0..open.len)
             .filter(|&side| !open.holds[side] && self.canal_goes_on(pid, around[side], pos))
-            .any(|side| {
-                let across = open.across(side);
+            .map(|side| (side, open.across(side)))
+            .find(|&(side, across)| {
                 (open.holds[across] || self.canal_goes_on(pid, around[across], pos))
                     && open.with(side).with(across).stretches() == 2
             })
+            .map(|(side, across)| [around[side], around[across]])
+    }
+
+    /// Where a Panama Canal finished at `pos` cuts its own Canals: on its line,
+    /// wherever there is neither water, nor a city, nor a Canal yet.
+    pub(in crate::game) fn panama_canal_cuts(&self, pid: usize, pos: Pos) -> Vec<Pos> {
+        let line = self.panama_canal_line(pid, pos);
+        line.into_iter()
+            .flatten()
+            .filter(|&at| self.city_at(at).is_none())
+            .filter(|&at| {
+                self.map
+                    .get(at)
+                    .is_some_and(|tile| tile.district.is_none() && !self.rules.is_water(tile))
+            })
+            .collect()
     }
 
     /// Whether `pid` has a Canal at `pos`, or could cut one, that leads on
