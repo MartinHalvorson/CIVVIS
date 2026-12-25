@@ -1750,6 +1750,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
             .unwrap();
         vote_game.found_city_for(player, vote_game.units[&settler].pos, None);
     }
+    vote_game.record_contact(0, 2);
     let objective = vote_game.player_city_ids(0)[0];
     vote_game.pending_emergencies = vec![crate::game::EmergencyProposal {
         id: 77,

@@ -4091,6 +4091,9 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
 #[test]
 fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     let mut game = emergency_game_with_capitals(5, 88_104, 300);
+    // Only those who have met the target vote.
+    game.record_contact(0, 2);
+    game.record_contact(0, 3);
     game.world_era = 2;
     game.players[1].is_minor = true;
     game.players[2].envoys.push((1, 3));
@@ -4317,6 +4320,7 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
 #[test]
 fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
+    game.record_contact(0, 2);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
     // Its members have a city on the continent of the one that fell.
