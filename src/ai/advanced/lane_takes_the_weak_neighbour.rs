@@ -1,7 +1,47 @@
 //! `lane-takes-the-weak-neighbour`: a Culture or Science seat takes cities from
 //! a neighbour with half its army, then goes back to its own victory.
 //!
-//! @@DOC@@
+//! A planned war needs a Conquest plan, and an assigned lane never makes one
+//! (`assessment/posture.rs`, `lane_strategy`), so these seats fought only the
+//! wars others brought them. In the Hot Seat games against RHAI v5 of
+//! 2026-12-17 to 25, 16 of the 62 Culture and Science seats that reached turn
+//! 120, in 11 of 31 games, had twice the army of a civilization within
+//! [`WEAK_NEIGHBOUR_REACH`] tiles and no other war.
+//!
+//! ## The evidence
+//!
+//! 360 paired Prince games, three of our seats against three RHAI v5
+//! stand-ins, the same maps with the gene off and on:
+//!
+//! | | off | on |
+//! |---|---|---|
+//! | games one of our seats won | 350 | 348 (3 lost, 1 gained) |
+//! | cities taken, a Science seat | 0.12 | 0.48 |
+//! | cities taken, a Culture seat | 0.04 | 0.25 |
+//! | cities lost, a seat | 0.21 | 0.32 |
+//!
+//! It is a rule for pressure, not for wins: our wins came 1.9 turns later
+//! (± 1.0). Part of the cities change hands between our own seats, which play
+//! for themselves. At 1.5 times the army from turn 80, on 120 of the maps, it
+//! took 0.70 cities a seat and won 108 games against 117: hence
+//! [`WEAK_NEIGHBOUR_EDGE`]. Also keeping a war beside a second, weaker enemy
+//! and turning at once on whoever attacks us won 346 of the 360 and took 0.38
+//! cities a seat against 0.33, so neither is in the rule.
+//!
+//! A Religion seat keeps its lane: the war stops its spreaders. On the board
+//! `rhai5-match-20261218T075324Z` seat 0 at turn 120, twelve seeds, it won by
+//! Religion every time, 8 turns later with the campaign.
+//!
+//! ## The rule
+//!
+//! From [`WEAK_NEIGHBOUR_MIN_TURN`], at peace with every major or at war with
+//! that neighbour alone, the seat turns to Domination against the nearest one.
+//! The shipped war machinery does the rest: the staging march, the capture
+//! forecast before a declaration, the siege. It goes back to its lane when the
+//! war ends, when another major is at war with it, when the neighbour's army
+//! has caught up, or after [`WEAK_NEIGHBOUR_PATIENCE`] without a war or
+//! another city, and then rests for [`WEAK_NEIGHBOUR_REST`]. Off, nothing
+//! changes.
 
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
@@ -13,8 +53,6 @@ pub(crate) const WEAK_NEIGHBOUR_MIN_TURN: u32 = 150;
 pub(crate) const WEAK_NEIGHBOUR_EDGE: f64 = 2.0;
 /// Tiles from a city of ours to one of the neighbour's.
 pub(crate) const WEAK_NEIGHBOUR_REACH: i32 = 12;
-/// Our army over a second enemy's steady power at which an open war goes on.
-pub(crate) const SECOND_WAR_EDGE: f64 = 1.3;
 /// Standard turns without a war, or without another city, that end it.
 pub(crate) const WEAK_NEIGHBOUR_PATIENCE: u32 = 30;
 /// Standard turns before the next one.
@@ -34,8 +72,6 @@ pub(crate) struct NeighbourCampaign {
     /// The victory it returns to.
     pub(crate) lane: VictoryTarget,
 }
-
-const ATTACKED: &str = "another civilization is at war with us";
 
 impl AdvancedAi {
     /// Every living major at war with us, whether or not we have seen a city
@@ -94,13 +130,8 @@ impl AdvancedAi {
         if campaign.at_war && !at_war {
             return Some("the war is over");
         }
-        // A war already open goes on beside a second one we out-muscle.
-        if Self::majors_at_war_with(g, pid).any(|other| {
-            other != rival
-                && !(at_war
-                    && g.military_power(pid) >= SECOND_WAR_EDGE * self.steady_rival_power(g, other))
-        }) {
-            return Some(ATTACKED);
+        if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
+            return Some("another civilization is at war with us");
         }
         if g.military_power(pid) < self.steady_rival_power(g, rival) {
             return Some("its army has caught up with ours");
@@ -146,12 +177,8 @@ impl AdvancedAi {
                        "Back to {} from the campaign on {}", campaign.lane.as_str(), campaign.civ;
                        "lane-takes-the-weak-neighbour: {because}");
                 self.retarget(campaign.lane);
-                // Whoever attacked us may be the next one at once.
-                self.neighbour_campaign_rests_until = if because == ATTACKED {
-                    g.turn
-                } else {
-                    g.turn + g.standard_duration(WEAK_NEIGHBOUR_REST)
-                };
+                self.neighbour_campaign_rests_until =
+                    g.turn + g.standard_duration(WEAK_NEIGHBOUR_REST);
                 return;
             }
             let rival = rival.expect("a campaign without a rival is over");

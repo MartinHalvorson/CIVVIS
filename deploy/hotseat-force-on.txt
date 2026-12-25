@@ -126,3 +126,8 @@ second-city-closes-the-book
 # (armed by deploy/live-force-on.txt since #6922) settle-sooner
 # Each unimproved worked tile a Mine, Lumber Mill or Quarry fits asks a Builder charge.
 # (armed by deploy/live-force-on.txt since #6922) prod-tiles-call-the-builders
+# A Culture or Science seat with twice a neighbour's army takes cities from it, then
+# goes back to its own victory. The owner asked for an AI that attacks other players.
+# 360 paired Prince maps: 0.33 cities a seat against 0.07, 348 games won against 350,
+# our wins 1.9 turns later. Filmed seats that would act: 16 of 62, in 11 of 31 games.
+lane-takes-the-weak-neighbour
