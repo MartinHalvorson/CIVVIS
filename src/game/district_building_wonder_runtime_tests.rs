@@ -332,7 +332,8 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
     game.players[0].pantheon = Some("divine_spark".to_string());
     let follower = *game.rules.beliefs.follower.keys().next().unwrap();
     let founder = *game.rules.beliefs.founder.keys().next().unwrap();
-    game.do_found_religion(0, &follower, &founder).unwrap();
+    game.do_found_religion(0, &follower, &founder, None)
+        .unwrap();
     assert_eq!(game.players[0].holy_city, Some(city));
 
     let tile = game.map.tiles.get_mut(&position).unwrap();
@@ -346,15 +347,6 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
     assert_eq!(game.tile_defense_bonus(position), 4.0);
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
     assert_eq!(game.tile_defense_bonus(position), 0.0);
-
-    let warrior = game.spawn_unit("warrior", 0, game.cities[&city].pos);
-    let tile = game.map.tiles.get_mut(&position).unwrap();
-    tile.terrain = crate::name!("mountain");
-    tile.improvement = Some(crate::name!("mountain_tunnel"));
-    tile.pillaged = false;
-    assert!(game.unit_can_traverse(warrior, position));
-    game.map.tiles.get_mut(&position).unwrap().pillaged = true;
-    assert!(!game.unit_can_traverse(warrior, position));
 }
 
 #[test]

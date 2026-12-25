@@ -7057,9 +7057,8 @@ Two of these have no row that says so outright. That the War Cart is outside Hol
 Line follows from its tags, and that a Legion with no charge left stays on the board
 from its other builds.
 
-Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
-rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
-gives it to the defensible districts only, and the logs have not been asked yet.
+Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
+`Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
@@ -7094,6 +7093,12 @@ was gone afterwards in all 26 without the Dark Age card. With the card slotted
 it paid one charge and stood there with no movement left, except in 3 of 22
 where it was gone; those may have dropped the card on the same turn.
 
+**Where it is launched, live.** Our Apostles launch it at the Holy City or one
+tile from it, which is where our rule let them. On December 16, 2026 one launched
+it from the Holy City's Holy Site two tiles out, and the game took it: an
+Inquisitor was bought the same turn. So the Holy Site counts too. 🟡 No order was
+refused for the tile it stood on, so the game's true limit may be wider still.
+
 **Beliefs in the score, live.** In 92 turns that added a belief to our religion
 the host's score rose a median 6 after Era Score, technologies and civics are
 taken out, against 1 in 12,608 turns that did not.
@@ -7111,7 +7116,8 @@ Religious", but its one modifier is
 `MODIFIER_MAJOR_PLAYERS_ADJUST_UNITS_RELIGIOUS_STRENGTH_BY_RELIGION_TYPE`, so a
 Warrior Monk's blow gains nothing from it. 🟡 No live fight shows either.
 
-Open: who chooses the Holy City.
+Who chooses the Holy City is below, under "Where a religion is founded, and how
+strongly it starts".
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7972,6 +7978,160 @@ What the engine now does:
 No player's view shows what lies in the ground. A mirrored board gets its sites
 from the host and lays none. A game that opens in the Modern era or later has
 its sites from the first turn.
+
+## Where a religion is founded, and how strongly it starts (2026-12-25)
+
+A Great Prophet founds "at a Holy Site district or Stonehenge", and that
+"establishes this city as a Holy City". So a player with two such cities chooses
+between them. We always took the older one. `Action::FoundReligion` now names the
+city when there is more than one. Without a name it is still the oldest, and that
+is what our controllers ask for. In both live games with two finished Holy Sites
+the Holy City was the one whose Holy Site the Prophet stood on.
+
+100 of the 330 logged games have a founding of our own with a state on either
+side of it:
+
+| in the founder's cities | the host | the engine had |
+|---|---|---|
+| Pressure of the new religion in the Holy City | 200 a Citizen (`RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP`), exactly in 96 | 1,000 |
+| The founder's other city with a finished Holy Site or with Stonehenge | 200 a Citizen too, in all 4, one with that turn's gains on top | 1,000 |
+| A Holy Site still being built | only the turn's passive pressure, 16 at most, in all 9 | the same |
+| Pressure of other religions there | gone, in 30 of 31 | kept |
+| Pressure of no religion | unchanged, in all 100 | unchanged |
+
+Four Holy Cities were off the 200 by what else happened that turn. Two had 50
+more, as a new Citizen brings; one had the first turn's 4. The last had 2,880 of
+its 3,200 with 200 of the rival religion back, which looks like a rival
+Missionary's spread. A founder with neither a Holy Site nor Stonehenge is no
+longer offered a founding that would be refused.
+
+🟡 A Prophet of ours is not a unit and walks nowhere: it founds on the turn it
+comes.
+
+## Mountains are improved from beside them (2026-12-25)
+
+`Improvements_XP2` gives `BuildOnAdjacentPlot` to three improvements, the Ski
+Resort, the Mountain Tunnel and Qhapaq Ñan (`IMPROVEMENT_MOUNTAIN_ROAD`). The
+unit that builds one stands on the next tile. A mountain is impassable to it as
+to everyone.
+
+We had it the other way round. Once Professional Sports was in, every Builder
+could walk onto any mountain on the map, whether or not there was work on it;
+Foreign Trade did the same for an Incan Builder and Chemistry for a Military
+Engineer. The improvement was then laid under the unit's feet, and the route
+finder sent Builders straight across mountain ranges on their way to other work.
+
+The logs agree with the table. In 330 live games:
+
+- all 110 Ski Resorts our own seat built, in 16 games, went up with the Builder
+  on a tile beside the mountain and none on it;
+- no Builder of ours was on a mountain at the start of any logged turn.
+
+So the order is now `ImproveBeside { unit, improvement, pos }`, for a peak one
+tile away, and no unlock opens a bare mountain to any unit. It takes one charge
+and all the unit's Movement, as building does everywhere. A Mountain Tunnel and
+Qhapaq Ñan may still stand on neutral ground (`CanBuildOutsideTerritory`), and
+our controllers walk a Builder or an Engineer to the nearest tile beside the
+mountain. `tools/civ6_fidelity.py` now compares the column for every improvement.
+
+The rule had been worked around for the live seat alone, by the gene
+`builders-route-around-mountains`. That gene now has nothing to decide.
+
+What a finished tunnel does is the next section's.
+
+## Mountain Tunnels are portals (2026-12-25)
+
+`game/movement/tunnels.rs`. The Mountain Tunnel and Qhapaq Ñan "act as a
+movement portal on a mountain range, allowing units to move into it and exit
+from another portal at the cost of 2 Movement"
+(`LOC_IMPROVEMENT_MOUNTAIN_TUNNEL_DESCRIPTION`; `MOVEMENT_PORTAL_COST` 2). Here
+a finished one was ground like any other: a unit walked onto the mountain, could
+stop and fight there, and had to walk every tile of the range between two
+portals, each of which needed a portal of its own.
+
+71 of 330 live games had one, 391 in all, and 16 of them logged 81 trips of our
+own units.
+
+| | the game | how it shows |
+|---|---|---|
+| standing on a portal | never | no unit began a logged turn on any of the 391 |
+| a trip | one step from ground to ground | one `host_move` event, up to six tiles long with the steps after it |
+| where it leads | beside any portal of the same range, the one gone in by included | 7 trips began and ended beside one portal |
+| a range | mountains that touch, with or without portals | 58 of the 63 turns below fit; 56 if only portals side by side are joined; 51 if any two near each other are, and then 11 cost more than they should |
+| going in | what the road under the unit costs, 2 without one | 58 of 63 whole turns with a trip cost exactly this in all; one less, four more |
+| between portals | nothing | the same 63 |
+| coming out | nothing onto a road, else what the ground costs | the same 63 |
+| whose portal | anybody's, where the borders let the unit in | all 81 went in by another player's, 72 of them religious units |
+
+A search reads a trip as one more neighbour of the tile it starts from, so what
+stands at the far end, zones of control and stacking are asked as for any step,
+and a board without a portal is searched as before.
+
+🟡 Not seen, and so chosen:
+
+- **A trip dearer than all the unit's Movement**, such as a Warrior's from bare
+  ground (2 to go in, 1 or more to come out). The host makes a trip one step, and
+  a unit that has not moved may always take one step, so it may go.
+- **Water.** None of the 81 began or ended on it, so nobody goes in from the sea
+  or comes out on it.
+- **Borders on the mountains between two portals** are not asked, only those on
+  the portals.
+- **Traders** go through too, in one step. Ours still walk round
+  ("How far a Trade Route reaches").
+
+## Whose zone of control stops a unit (2026-12-25)
+
+330 live games, our own soldiers on land, neither cavalry nor afloat, that step onto a
+tile with one enemy thing beside it. "Went on" is those that took another step in the
+same turn, and "stopped" those a later look in that turn finds there.
+
+| beside | stopped | went on |
+|---|---|---|
+| City Center, Encampment, Ikanda | 451 | 1 |
+| the same, across a river | 85 | 0 |
+| an Encampment not finished yet | 151 | 65 |
+| a pillaged Encampment or Ikanda, with or without other districts | 18 | 8 |
+| Neighborhood | 131 | 62 |
+| Mbanza | 19 | 14 |
+| Preserve | 6 | 1 |
+| Campus | 162 | 57 |
+| a unit whose row has `ZoneOfControl` | 1,483 | 56 |
+| the same, across a river | 173 | 48 |
+| a Builder, a Settler or a Battering Ram | 246 | 97 |
+
+So the engine has it right. The defensible districts stop a unit, over a river too, while
+they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
+at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
+before the step.
+
+## The Giant Death Robot's own class, and the last level (2026-12-25)
+
+The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
+`PROMOTION_CLASS_GIANT_DEATH_ROBOT`. The engine filed it under melee.
+
+| rule | shipped | the engine had |
+|---|---|---|
+| Robot on anti-cavalry | nothing: 130 besides Intel and flanking on two AT Crews and a Modern AT | +5 |
+| Oligarchy, Thrust, Battlecry, Twilight Valor and the rest for or against melee | not the Robot | the Robot |
+| Battering Rams and Siege Towers beside it | for melee and anti-cavalry | for the Robot too |
+| Free Cities' defenders, a leader's gift of the best melee unit | a melee unit | a Robot, once Robotics was known |
+| Its shot at a city or an Encampment | 17 off, as any land unit's: nine live previews | the same |
+| the same with Advanced Power Cells | `GDR_SIEGE_LASER` lifts the 17, `GDR_SIEGE_LASER_RANGE_STR` adds 30 | 30 more, 17 off |
+| an Encampment's walls under that shot | "100% effective" | half |
+
+Two more things the previews say were right: a shot at a ship keeps the 17 with every
+upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
+
+🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
+under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
+for shots. 🟡 `MajorCivOnly` keeps the Robot from city-states. Ours may train one if it
+has the Uranium.
+
+**Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
+promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
+level 6: four reached it, and one of them went on earning experience there, 225 to 247.
+🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
+the row and on a player's guide that says the same.
 
 ## Four leaders' missing rows (2026-12-24)
 

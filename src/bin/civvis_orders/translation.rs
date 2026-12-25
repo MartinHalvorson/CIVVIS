@@ -101,6 +101,11 @@ pub(crate) fn translate_with_pos(
         // ---- a unit works
         Action::FoundCity { unit } => bridge.act(*unit, "FOUND_CITY"),
         Action::Improve { unit, improvement } => bridge.act(*unit, civ6_improve_verb(improvement)),
+        Action::ImproveBeside {
+            unit,
+            improvement,
+            pos,
+        } => bridge.aim(*unit, civ6_improve_verb(improvement), *pos),
         Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
         Action::ClearContamination { unit } => bridge.act(*unit, "CLEAR_CONTAMINATION"),
         Action::ContributeProject { unit, city } => bridge.contribute_project(*unit, *city),
@@ -198,7 +203,10 @@ pub(crate) fn translate_with_pos(
         Action::ChooseDedication { dedication } => {
             seat("dedication", civ6_dedication_name(dedication.as_str())?)
         }
-        Action::FoundReligion { follower, founder } => {
+        // The host founds where its Prophet stands, so the city is not sent.
+        Action::FoundReligion {
+            follower, founder, ..
+        } => {
             if !host_prophet_ready_to_found(state) {
                 return None;
             }

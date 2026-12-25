@@ -231,3 +231,92 @@ fn only_count_a_pending_plantation_if_irrigation_is_close() {
     assert!(!ai.idle_trader_purchase(&mut g, 0, &plan));
     assert!(!g.players[0].techs.contains(&crate::name!("irrigation")));
 }
+
+fn add_wartime_major(game: &mut Game) -> usize {
+    let rival = game.players.len();
+    let mut player = game.players[0].clone();
+    player.id = rival;
+    player.alive = true;
+    player.is_minor = false;
+    player.is_barbarian = false;
+    player.met.clear();
+    player.met.insert(0);
+    game.players.push(player);
+    game.players[0].met.insert(rival);
+    game.at_war.insert((0, rival));
+    game.at_war.insert((rival, 0));
+    assert!(game.at_war_with_a_major(0));
+    rival
+}
+
+#[test]
+fn wartime_idle_trader_buys_in_safe_rear_city_and_respects_upgrade_reserve() {
+    let Some((mut game, capital)) = two_city_trade_empire() else {
+        panic!("fixture: two cities and a trade slot");
+    };
+    let _rival = add_wartime_major(&mut game);
+    let ai = armed();
+    let mut plan = ai.assess(&game, 0);
+    plan.threatened_city = None;
+
+    // Give player 0 an Archer with Machinery known so it has an immediately
+    // legal Crossbowman Gold upgrade inside friendly territory.
+    game.players[0].techs.insert(crate::name!("archery"));
+    game.players[0].techs.insert(crate::name!("machinery"));
+    game.players[0].gold = 1000.0;
+    let home_pos = game.cities[&capital].pos;
+    let archer = game.spawn_test_unit("archer", 0, home_pos);
+    let (_, upgrade_gold, _) = game
+        .unit_gold_upgrade_offer(0, archer)
+        .expect("fixture: legal Archer -> Crossbowman upgrade");
+    let trader_price = game
+        .unit_purchase_cost(0, capital, "trader", "gold")
+        .expect("fixture: Trader purchase price");
+    let floor = ai.purchase_upkeep_floor(&game, 0, 0.0);
+
+    // With enough Gold for the Trader alone, but NOT enough to also cover the
+    // wartime upgrade reserve, the purchase holds off.
+    game.players[0].gold = floor + trader_price + upgrade_gold - 5.0;
+    assert!(
+        !ai.idle_trader_purchase(&mut game, 0, &plan),
+        "wartime Trader purchase must preserve Gold for ready military upgrades"
+    );
+    assert_eq!(traders(&game), 0);
+
+    // Once Gold covers upkeep floor + upgrade reserve + Trader, a safe rear
+    // city buys the Trader during war.
+    game.players[0].gold = floor + trader_price + upgrade_gold + 20.0;
+    assert!(
+        ai.idle_trader_purchase(&mut game, 0, &plan),
+        "safe rear city buys idle Trader at war above upgrade reserve"
+    );
+    assert_eq!(traders(&game), 1);
+}
+
+#[test]
+fn wartime_idle_trader_skips_front_cities_with_visible_hostiles() {
+    let Some((mut game, _)) = two_city_trade_empire() else {
+        panic!("fixture: two cities and a trade slot");
+    };
+    let rival = add_wartime_major(&mut game);
+    game.players[0].gold = 600.0;
+    // Place visible wartime hostiles beside every own city so no safe rear
+    // seller exists.
+    for cid in game.player_city_ids(0) {
+        let pos = game.cities[&cid].pos;
+        let adj = game
+            .nbrs(pos)
+            .into_iter()
+            .find(|p| !game.rules.is_water(&game.map.tiles[p]))
+            .expect("adjacent land tile");
+        game.spawn_test_unit("warrior", rival, adj);
+    }
+    let ai = armed();
+    let mut plan = ai.assess(&game, 0);
+    plan.threatened_city = None;
+    assert!(
+        !ai.idle_trader_purchase(&mut game, 0, &plan),
+        "cities with visible wartime hostiles must not buy Traders"
+    );
+    assert_eq!(traders(&game), 0);
+}

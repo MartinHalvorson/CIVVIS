@@ -6110,3 +6110,55 @@ Counted alone on the globe: settle sites -0.30%, shelter -0.41%. Two more were
 tried and left out for saving under 0.3%: a distance check before a storm's
 forecast (-0.08%) and asking for a free district slot before the empire's Faith
 income (-0.03%: the cities' yields are only worked out later instead).
+
+## 2026-12-25 — a Trade Route's search ends where no city is left within range
+
+The search follows a Trader until its range is spent, 15 tiles by land and 30
+by water, and most of the last steps lead to no city at all. The fewest steps
+from each tile to a city are kept beside the ground now and change only with
+the cities. A Trader with less left than that is let go: it would find
+nothing, and nor would any it kept from the tile, which has less still.
+
+Stopping as soon as every city within the straight line was found as well
+saved nothing more: some city is nearly always near and out of reach.
+
+### Evidence
+
+Instructions retired, three rounds on globes and two on flat maps, against
+`main` at `79ed369e3e`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.37% | -0.13% to -0.59% | yes |
+| flat, 100 turns, 4 seeds | -0.31% | -0.27% to -0.33% | yes |
+
+## 2026-12-25 — a view names the tiles that changed
+
+About thirty caches ask the tile grid which tiles were written since they last
+looked, and read only those again. A player's view is built by patching the
+last one, a few tiles at a time. When a patch revealed ground, which most do,
+it was logged as a write to the whole map, and every one of those caches began
+again, about 1,400 times in a hundred turns.
+
+`WorldMap::patch_tiles` logs the tiles that did change: the patched ones and
+the unknown ones whose guess (`assumed_traversable`, `assumed_navigable`) came
+out different. A patch is still a history of its own, as a whole-map write is:
+the log says where something was written, never what, and two views can patch
+the same tiles with different ground. Past 256 tiles, where most readers give
+up, it stays a whole-map write. Naming up to 900 saved nothing more.
+
+About 145 whole-map writes a game are left, one for each view built from
+nothing.
+
+### Evidence
+
+Instructions retired, against `main` at `928d965fb5`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -2.62% | -2.28% to -2.82% | yes |
+| flat, 100 turns, 4 seeds | +0.01% | -0.15% to +0.15% | yes |
+
+Four globe games with all 25 `CIVVIS_*_AUDIT` switches on found no stale
+answer. With one patched tile in five left out of the log on purpose, all four
+stopped at the first comparison.

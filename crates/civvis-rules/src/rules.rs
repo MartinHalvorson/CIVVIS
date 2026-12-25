@@ -614,6 +614,10 @@ pub struct ImprovementSpec {
     /// on neutral ground. Foreign owned land retains its existing rules.
     #[serde(default)]
     pub can_build_outside_territory: bool,
+    /// Firaxis `BuildOnAdjacentPlot`: the unit stands beside the tile and
+    /// never on it. The Ski Resort, the Mountain Tunnel and Qhapaq Ñan.
+    #[serde(default)]
+    pub build_on_adjacent_plot: bool,
     /// Features that may not occur on any adjacent tile. Rapa Nui's Moai
     /// cannot stand beside Woods or Rainforest.
     #[serde(default)]

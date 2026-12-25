@@ -29668,7 +29668,7 @@ function civDossier(p, rank, relation) {
         ? `${plan.target_city.name}${plan.target_civ ? ` (${plan.target_civ})` : ""}`
         : plan.target_civ || "None",
         plan.target_city
-          ? `Working towards ${plan.target_city.name}, a ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
+          ? `Working towards ${plan.target_city.name}, ${boostArticle(plan.target_city.owner_civ)} ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
           : plan.target_civ ? `${plan.target_civ} is the civilization this plan is measured against` : "") +
       row("Defending", plan.threatened_city ? plan.threatened_city.name : "Nothing under threat",
         plan.threatened_city
@@ -30768,10 +30768,20 @@ function empireReligion() {
     title: titleCase(a.belief), kind: "Pantheon belief", note: noteFor(a.belief),
     actions: [empireAct(a, "Adopt", "primary")],
   }));
-  const found = legalFor("found_religion").map(a => empireCard({
-    title: `${titleCase(a.follower)} · ${titleCase(a.founder)}`, kind: "Found a religion",
-    note: [noteFor(a.follower), noteFor(a.founder)].filter(Boolean).join("<br>"),
-    actions: [empireAct(a, "Found it", "primary")],
+  // One card for each pair of beliefs, and a button for each city that may be
+  // the Holy City when there is more than one.
+  const foundings = new Map();
+  for (const a of legalFor("found_religion")) {
+    const pair = `${a.follower} ${a.founder}`;
+    if (!foundings.has(pair)) foundings.set(pair, []);
+    foundings.get(pair).push(a);
+  }
+  const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
+  const found = [...foundings.values()].map(choices => empireCard({
+    title: `${titleCase(choices[0].follower)} · ${titleCase(choices[0].founder)}`, kind: "Found a religion",
+    note: [noteFor(choices[0].follower), noteFor(choices[0].founder)].filter(Boolean).join("<br>"),
+    actions: choices.map(a =>
+      empireAct(a, a.city == null ? "Found it" : `Holy City: ${cityName(a.city)}`, "primary")),
   }));
   const evangelise = legalFor("evangelize_belief").map(a => empireCard({
     title: titleCase(a.belief), kind: "Add a belief", note: noteFor(a.belief),
@@ -31207,7 +31217,7 @@ function dealWords(action) {
   const parts = [];
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
-  if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
+  if (action.alliance) parts.push(`${boostArticle(action.alliance)} ${titleCase(action.alliance)} alliance`);
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
@@ -32282,6 +32292,8 @@ function drawUbar() {
       h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
       h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${a.improvement.replaceAll("_"," ")}</button>`;
+    if (a.type === "improve_beside")
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${a.improvement.replaceAll("_"," ")} @ ${a.pos.join(",")}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
@@ -33726,6 +33738,7 @@ const WAR_LOSS_CATEGORIES = [
   ["air_fighter", "Air fighter"],
   ["air_bomber", "Air bomber"],
   ["warrior_monk", "Warrior monk"],
+  ["giant_death_robot", "Giant Death Robot"],
   ["other", "Other"],
 ];
 const WAR_LOSS_CATEGORY_INDEX = new Map(WAR_LOSS_CATEGORIES.map(([kind], index) => [kind, index]));
@@ -34663,7 +34676,7 @@ function boostRequirement(spec) {
   }
   if (trigger.startsWith("unit_and_improve:")) {
     const [unit, resource] = trigger.slice("unit_and_improve:".length).split(":");
-    return `Train a ${titleCase(unit)} and improve ${titleCase(resource)}`;
+    return `Train ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
   }
   return `${titleCase(trigger)}${count > 1 ? ` · ${count}` : ""}`;
 }

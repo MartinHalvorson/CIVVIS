@@ -209,6 +209,7 @@ function patchHudMarkup(root, markup) {
   root.scrollTop = at;
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+function boostArticle(word) { return /^[aeiou]/i.test(word) ? "an" : "a"; }
 // ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
 // and colours, the map's tiles by place, whether a view is being changed,
 // and the camera, which the stand-in has no use for.
@@ -6143,10 +6144,14 @@ def check_three_fronts(bar: Bar, address: str) -> None:
     # Peace with Greece, with the tally.
     assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
     assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Rome and Greece then sign an alliance, and the line reads as one says it.
+    allied = bar.ev(f"""{read}((last => ({{...last, turn: 15, world_politics: {{...last.world_politics,
+      bonds: [{{first: 0, second: 1, kind: "alliance", alliance: "economic"}}]}}}}))(window.__frontsFrames[4]))""")
+    assert "Rome and Greece sign an economic alliance." in allied["cards"][0][3], allied["cards"]
     # Egypt takes Rome's last city. Its seat is still told it is at war, and
     # China once was with it: the board says who is out, and shows no war of
     # Rome's under a shape that counts the two left fighting.
-    fallen = bar.ev(f"""{read}((last => ({{...last, turn: 15,
+    fallen = bar.ev(f"""{read}((last => ({{...last, turn: 16,
       players: last.players.map(player => ({{...player, alive: player.id !== 0, at_war_with_me: player.id > 1}})),
       wars: last.wars.map(war => war.defender === 0 ? {{...war, ended: 15, fronts: war.fronts.map(front => ({{...front, ended: 15}}))}} : war)
     }}))(window.__frontsFrames[4]))""")
