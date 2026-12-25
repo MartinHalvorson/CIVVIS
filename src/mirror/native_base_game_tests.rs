@@ -11,6 +11,7 @@ fn uncached(players: usize, width: i32, height: i32, seed: u64, minors: usize) -
         minors,
     );
     Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.native_competitions = false;
     game
 }
 
