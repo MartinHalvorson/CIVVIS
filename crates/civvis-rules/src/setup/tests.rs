@@ -126,6 +126,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::SmallContinents,
             MapScript::Primordial,
             MapScript::TiltedAxis,
+            MapScript::Highlands,
             MapScript::Fjords,
             MapScript::Islands,
             MapScript::WaterWorld,

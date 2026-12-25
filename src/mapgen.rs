@@ -73,7 +73,7 @@ fn draws_by_stock_script(script: MapScript, width: i32, height: i32) -> Option<S
 /// for every one of these.
 fn compact_land_percent(script: MapScript) -> u32 {
     match script {
-        MapScript::Lakes => 81,
+        MapScript::Lakes | MapScript::Highlands => 81,
         MapScript::InlandSea => 68,
         MapScript::SevenSeas => 56,
         MapScript::Pangaea
@@ -604,7 +604,7 @@ fn flat_land(
             land
         }
         MapScript::TeninsBall => tennis_ball_land(wm, poles),
-        MapScript::Lakes | MapScript::SevenSeas => {
+        MapScript::Lakes | MapScript::Highlands | MapScript::SevenSeas => {
             // The basins this leaves behind are the map's water. They are cut
             // from the field rather than grown, so they arrive in the range of
             // sizes the fractal happens to hold: most of them small enough to
@@ -612,10 +612,10 @@ fn flat_land(
             // are kept open, because a world with no sea at all has nowhere for
             // a river to run to and no shelf for polar ice.
             let basin = Fractal::new(rng, width, height, 3);
-            let waterline = basin.percentile(if script == MapScript::Lakes {
-                LAKES_SCRIPT_LAND_PERCENT
-            } else {
+            let waterline = basin.percentile(if script == MapScript::SevenSeas {
                 compact_land_percent(script)
+            } else {
+                LAKES_SCRIPT_LAND_PERCENT
             });
             let mut land = BTreeSet::new();
             for row in 1..height - 1 {
@@ -1107,7 +1107,7 @@ fn globe_land(
         let seas = match script {
             MapScript::InlandSea => 1,
             MapScript::SevenSeas => 7,
-            MapScript::Lakes => (tiles / 320).clamp(6, 40),
+            MapScript::Lakes | MapScript::Highlands => (tiles / 320).clamp(6, 40),
             _ => (tiles / 220).clamp(8, 60),
         };
         let sea = scatter_bodies(wm, &mut field, seas, water, rng);
@@ -2238,6 +2238,12 @@ pub fn generate_with_script_and_leader_starts(
     // --- `AddTerrainFromContinents`, which the stock scripts run after the
     // biomes and before the rivers, so a river can start in the mountains it
     // raises. An arena has no room for eruptions rewriting its ground.
+    // Two scripts keep rivers off the Mountains of their own table, which the
+    // ranges raised here are not in.
+    let table_mountains = (topology == MapTopology::Flat
+        && draws_by_stock_script(script, width, height)
+            .is_some_and(shipped::rivers_start_at_the_sea))
+    .then(|| mountain_terrain.keys().copied().collect::<BTreeSet<Pos>>());
     if !script.is_battlefield() {
         let desired_volcanoes = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_VOLCANO
@@ -2368,12 +2374,21 @@ pub fn generate_with_script_and_leader_starts(
     // it drains into, so it has the one mouth a river has. Walking the corner
     // graph (rather than the tile-center graph) keeps every consecutive segment
     // joined at a hex corner and never sends a channel through a tile.
-    let plots: Vec<Pos> = rows
-        .south_to_north(&wm)
-        .into_iter()
-        .filter(|pos| land.contains(pos))
-        .collect();
-    let courses = generate_rivers(&mut wm, &plots, rng);
+    //
+    // Inland Sea and Highlands lay theirs from the mouth up instead
+    // (`mapgen/shipped/sea_rivers.rs`). That walk goes by the points of the
+    // compass on the script's own grid, so a world of another shape takes the
+    // other one.
+    let courses = if let Some(table_mountains) = &table_mountains {
+        rivers_from_the_sea(&mut wm, table_mountains, rng)
+    } else {
+        let plots: Vec<Pos> = rows
+            .south_to_north(&wm)
+            .into_iter()
+            .filter(|pos| land.contains(pos))
+            .collect();
+        generate_rivers(&mut wm, &plots, rng)
+    };
 
     // --- lakes and inland seas, in the stock order: the rivers already have
     // their outlets, so nothing that floods now can dam one. `add_lakes` only
@@ -2458,8 +2473,9 @@ pub fn generate_with_script_and_leader_starts(
     }
 
     // --- coastal lowlands, where the stock scripts mark them: once every
-    // feature that sways the score is down. An arena has no rising sea.
-    if !script.is_battlefield() {
+    // feature that sways the score is down. An arena has no rising sea, and
+    // `InlandSea.lua` is the one stock script that never marks any.
+    if !script.is_battlefield() && script != MapScript::InlandSea {
         lowlands::mark_coastal_lowlands(&mut wm, rules, rows, script == MapScript::Primordial);
     }
 

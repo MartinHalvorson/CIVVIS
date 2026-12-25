@@ -1487,7 +1487,7 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
 // that this panel has, and a map drawn from those of its pool the engine
 // draws. A match drafts its map; here the roll does. Everything else, such as
 // the seat's leader and the rivals' strategy, stays as it was chosen.
-const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis"];
+const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",

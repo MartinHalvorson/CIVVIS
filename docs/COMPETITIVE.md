@@ -82,8 +82,9 @@ The Season 6 pool has nine maps, and each match drafts from it:
 | Continents & Islands | `--map continents_islands`, by the game's script |
 | Primordial | `--map primordial`, by the game's script |
 | Tilted Axis | `--map tilted_axis`, by the game's script; flat only |
-| Rich Highlands, Rich Riverlands | BBM's variants of the game's Highlands, which is not ported yet |
-| Pangaea Ultima East-West | BBM's own |
+| Rich Highlands | `--map highlands`, the game's own Highlands by its script. BBM's variant is the same land with more luxuries, on land and at sea |
+| Rich Riverlands | BBM's own: a smaller Rich Highlands with more fresh water; not ported |
+| Pangaea Ultima East-West | BBM's own; not ported |
 
 ### Three lines are not defaults
 
@@ -157,7 +158,7 @@ and Science won 7 of them where it had won 20.
 | Layer | Current boundary |
 |---|---|
 | BBG balance/content | Overlay files can change existing data, but many BBG leader, civilization, policy, belief, and wonder changes require the general modifier interpreter in [MODIFIERS.md](MODIFIERS.md). CIVVIS seats 50 civilizations with one leader each, where the game has more than one for several. |
-| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and three of the league's nine maps remain to be ported. |
+| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and two of the league's nine maps, both BBM's own, remain to be ported. |
 | Multiplayer Helper | Lobby validation, dynamic turn timers, ready checks, pause/remap voting, reconnect administration, concede detection, and tournament result reporting are client/server work rather than simulation rules. |
 | Turn mode | The authoritative engine is sequential. Simultaneous-turn ordering, dynamic/hybrid turns during war, and network lockstep remain separate protocol work. |
 | Event policy | Drafts, civilization bans, disconnect/reload policy, no-quit enforcement, scheduling, and referee decisions belong to a tournament harness, not `Game` state transitions. |
