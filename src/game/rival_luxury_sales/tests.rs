@@ -51,6 +51,42 @@ fn no_rival_offers_one_unasked_and_the_seat_still_sells() {
     );
 }
 
+/// Every quote `viewer` has that is not a luxury, as category, item, direction.
+fn other_quotes(game: &Game, viewer: usize) -> Vec<(String, String, String)> {
+    let mut quotes: Vec<_> = game
+        .quick_deals(viewer)
+        .into_iter()
+        .filter(|deal| deal.category != "luxury")
+        .map(|deal| (deal.category, deal.item, deal.direction))
+        .collect();
+    quotes.sort();
+    quotes
+}
+
+#[test]
+fn a_rival_calls_with_no_deal_and_the_seat_may_still_ask() {
+    let mut game = market(None);
+    let asks = other_quotes(&game, 0);
+    let borders = |quotes: &[(String, String, String)], direction: &str| {
+        quotes
+            .iter()
+            .any(|quote| quote.1 == "open_borders" && quote.2 == direction)
+    };
+    assert!(borders(&asks, "buy"), "{asks:?}");
+    assert!(borders(&other_quotes(&game, 1), "sell"), "the open market");
+    game.ai_luxury_sale_pct = Some(100);
+    assert!(
+        game.quick_deals(1).is_empty(),
+        "a rival has nothing to call with"
+    );
+    assert_eq!(other_quotes(&game, 0), asks, "the seat asks as before");
+    game.handicap_exempt.clear();
+    assert!(
+        borders(&other_quotes(&game, 1), "sell"),
+        "between two rivals"
+    );
+}
+
 #[test]
 fn the_share_holds_over_turns_and_a_lower_one_buys_on_fewer_of_the_same() {
     let mut game = market(Some(60));
