@@ -653,7 +653,7 @@ fn cover_for(spec: &crate::rules::ResourceSpec) -> Option<Name> {
 /// Whether a resource could have been rolled on a tile as it stands: under a
 /// feature it lists, or on bare terrain it lists, on hills or flat ground as
 /// it asks. The rule the resource pass places by.
-fn fits(rules: &Rules, tile: &crate::world::Tile, resource: Name) -> bool {
+pub(super) fn fits(rules: &Rules, tile: &crate::world::Tile, resource: Name) -> bool {
     let Some(spec) = rules.resources.get(resource) else {
         return false;
     };

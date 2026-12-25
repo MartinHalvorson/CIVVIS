@@ -39,17 +39,32 @@ fn follow(game: &mut Game, city: u32, religion: &str) {
     city.pressure.insert(religion.to_string(), 5_000.0);
 }
 
-/// Seat the proposal, let everyone asked support it, and pass it.
-fn pass(game: &mut Game) {
-    let guests = game.pending_emergencies[0].eligible.clone();
-    game.process_congress();
-    let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
-    for guest in guests {
-        game.do_congress_vote(guest, &resolution, "A:support", 1)
-            .unwrap();
+impl Game {
+    /// Hold a Special Session on every request, with the votes of all who were
+    /// asked behind each.
+    pub(crate) fn pass_every_request(&mut self) {
+        self.process_congress();
+        let requests: Vec<(String, BTreeSet<usize>)> = self
+            .pending_emergencies
+            .iter()
+            .map(|request| {
+                let resolution = Self::emergency_resolution_id(request.id);
+                (resolution, request.eligible.clone())
+            })
+            .collect();
+        for (resolution, guests) in requests {
+            for guest in guests {
+                self.do_congress_vote(guest, &resolution, "A:support", 1)
+                    .unwrap();
+            }
+        }
+        self.turn = self.congress.as_ref().unwrap().closes;
+        self.process_congress();
     }
-    game.turn = game.congress.as_ref().unwrap().closes;
-    game.process_congress();
+}
+
+fn pass(game: &mut Game) {
+    game.pass_every_request();
     assert_eq!(game.active_emergencies.len(), 1);
 }
 
@@ -118,6 +133,14 @@ fn a_religious_emergency_is_settled_as_soon_as_it_is_decided() {
         lost.cities[&holy_city].pressure["Buddhism"],
         before + PRESSURE_BURST
     );
+    // The same converter calls no other for 10 turns, at any speed.
+    follow(&mut lost, holy_city, "Catholicism");
+    lost.turn += RELIGIOUS_LOCKOUT - 1;
+    lost.call_religious_emergency(0, holy_city, "Buddhism");
+    assert!(lost.pending_emergencies.is_empty());
+    lost.turn += 1;
+    lost.call_religious_emergency(0, holy_city, "Buddhism");
+    assert_eq!(lost.pending_emergencies.len(), 1);
 
     // Freed after two turns: won after ten turns off the new faith.
     for _ in 0..2 {
@@ -314,4 +337,139 @@ fn a_military_emergency_asks_those_with_a_city_on_its_continent() {
         game.map.tiles.get_mut(&overseas).unwrap().continent = Some(1);
     });
     assert_eq!(called[0].eligible, BTreeSet::from([1, 3]));
+}
+
+/// Players 0 and 1 have each lost a citizen to a disaster.
+fn two_ask_for_aid() -> Game {
+    let mut game = world(4, 91_306);
+    game.native_competitions = true;
+    for pid in [0, 1] {
+        let city = game.player_city_ids(pid)[0];
+        game.cities.get_mut(&city).unwrap().pop = 9;
+        let position = game.cities[&city].pos;
+        game.disaster_population_loss(position, 1);
+        // A second loss is the same request.
+        game.disaster_population_loss(position, 1);
+    }
+    game
+}
+
+#[test]
+fn one_special_session_votes_on_every_request() {
+    let mut game = two_ask_for_aid();
+    assert_eq!(game.pending_emergencies.len(), 2);
+    assert!(game.aid_requests.is_empty(), "nothing runs before the vote");
+    game.process_congress();
+    let session = game.congress.clone().unwrap();
+    assert_eq!(session.resolutions.len(), 2);
+    let ask = &session.resolutions[0].id;
+    // The one that asks may only vote for itself, and a stranger not at all.
+    assert!(game.do_congress_vote(0, ask, "B:oppose", 1).is_err());
+    game.do_congress_vote(0, ask, "A:support", 1).unwrap();
+    game.players[3].met.remove(&0);
+    game.players[0].met.remove(&3);
+    assert!(game.do_congress_vote(3, ask, "A:support", 1).is_err());
+    game.do_congress_vote(2, ask, "A:support", 1).unwrap();
+    game.do_congress_vote(1, ask, "B:oppose", 1).unwrap();
+    // The other is refused: a tie does not pass.
+    let other = &session.resolutions[1].id;
+    game.do_congress_vote(2, other, "A:support", 1).unwrap();
+    game.do_congress_vote(3, other, "B:oppose", 1).unwrap();
+    game.turn = session.closes;
+    game.process_congress();
+    assert_eq!(game.aid_requests.len(), 1);
+    let request = &game.aid_requests[0];
+    assert_eq!(request.target, Some(0));
+    assert_eq!(request.members, BTreeSet::from([2]));
+    // 30 turns, 20 at Online: the 19 left of 87 live ones on their first.
+    assert_eq!(request.ends - game.turn, 20);
+    let answers = |pid| game.host_competition(pid, "EMERGENCY_SEND_AID").is_some();
+    assert_eq!([0, 1, 2, 3].map(answers), [false, false, true, false]);
+}
+
+#[test]
+fn requests_run_side_by_side_and_pay_on_their_own() {
+    let mut game = two_ask_for_aid();
+    game.pass_every_request();
+    assert_eq!(game.aid_requests.len(), 2);
+    game.score_aid_gift(2, 1, 300.0);
+    game.score_aid_gift(1, 1, 300.0);
+    let aid = game.rules.projects["send_aid"].clone();
+    game.score_competition_project(3, &aid);
+    let scores: Vec<_> = game
+        .aid_requests
+        .iter()
+        .map(|request| request.scores.clone())
+        .collect();
+    assert_eq!(scores[0], BTreeMap::from([(3, 200.0)]));
+    assert_eq!(scores[1], BTreeMap::from([(2, 300.0), (3, 200.0)]));
+    // Its target asks for no more while it runs.
+    let position = game.cities[&game.player_city_ids(0)[0]].pos;
+    game.disaster_population_loss(position, 1);
+    assert!(game.pending_emergencies.is_empty());
+    let points = |game: &Game| [2, 3].map(|pid| game.players[pid].dvp);
+    let before = points(&game);
+    let opened = game.turn;
+    game.turn = game.aid_requests[0].ends;
+    game.close_native_competition();
+    assert!(game.aid_requests.is_empty());
+    assert_eq!(points(&game), [before[0] + 2, before[1] + 2]);
+    game.disaster_population_loss(position, 1);
+    assert!(
+        game.pending_emergencies.is_empty(),
+        "locked out for 30 turns"
+    );
+    game.turn = opened + 30;
+    game.disaster_population_loss(position, 1);
+    assert_eq!(game.pending_emergencies.len(), 1);
+}
+
+/// A regular session at Online in the Modern Era, with its competition.
+fn a_world_fair_is_voted_on() -> (Game, String) {
+    let mut game = world(4, 91_307);
+    game.native_competitions = true;
+    game.world_era = 5;
+    game.next_regular_congress = Some(game.turn);
+    game.process_congress();
+    let session = game.congress.as_ref().unwrap();
+    let vote = session.resolutions.last().unwrap();
+    assert_eq!(vote.id, "competition:EMERGENCY_WORLDS_FAIR");
+    assert_eq!(vote.title, "World's Fair");
+    let id = vote.id.clone();
+    (game, id)
+}
+
+#[test]
+fn a_regular_session_votes_on_a_competition_and_its_supporters_run_it() {
+    let (mut game, fair) = a_world_fair_is_voted_on();
+    assert!(game.competition.is_none(), "nothing runs before the vote");
+    for (pid, choice) in [(0, "A:support"), (1, "A:support"), (2, "B:oppose")] {
+        game.do_congress_vote(pid, &fair, choice, 1).unwrap();
+    }
+    game.turn = game.congress.as_ref().unwrap().closes;
+    game.process_congress();
+    let running = game.competition.as_ref().unwrap();
+    assert_eq!(running.members, BTreeSet::from([0, 1]));
+    // 29 turns, 19 at Online: the 18 left of 88 live ones on their first.
+    assert_eq!(running.ends - game.turn, 19);
+    for pid in 0..4 {
+        game.score_great_person_point_competition(pid, 9.0);
+    }
+    let scores = &game.competition.as_ref().unwrap().scores;
+    assert_eq!(scores.keys().copied().collect::<Vec<_>>(), [0, 1]);
+}
+
+#[test]
+fn a_refused_competition_stays_away_for_sixty_turns() {
+    let (mut game, fair) = a_world_fair_is_voted_on();
+    let opened = game.turn;
+    game.do_congress_vote(0, &fair, "A:support", 1).unwrap();
+    game.do_congress_vote(1, &fair, "B:oppose", 1).unwrap();
+    game.turn = game.congress.as_ref().unwrap().closes;
+    game.process_congress();
+    assert!(game.competition.is_none());
+    game.turn = opened + 59;
+    assert!(game.competitions_on_offer().is_empty());
+    game.turn = opened + 60;
+    assert_eq!(game.competitions_on_offer().len(), 1);
 }

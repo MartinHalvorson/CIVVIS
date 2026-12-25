@@ -8733,7 +8733,7 @@ impl Game {
             .or_insert(0) += 1;
         if request.is_empty() {
             self.record_gift(from, to);
-            self.score_aid_gold_gift(from, to, offer.gold);
+            self.score_aid_gift(from, to, offer.gold);
         }
         Ok(())
     }
@@ -8744,19 +8744,6 @@ impl Game {
     pub(super) fn record_gift(&mut self, from: usize, to: usize) {
         bump(&mut self.players[from], "gifts_given");
         bump(&mut self.players[to], "gifts_received");
-    }
-
-    /// Score only a completed gift to the currently running request's target.
-    /// Sending an offer, paying for goods, and giving to an unrelated rival do
-    /// not satisfy the shipped FromGold source. Host scores remain host-owned.
-    fn score_aid_gold_gift(&mut self, from: usize, to: usize, gold: f64) {
-        if self
-            .competition
-            .as_ref()
-            .is_some_and(|running| running.target == Some(to))
-        {
-            self.score_native_competition(from, CompetitionScoreSource::GoldGift, gold);
-        }
     }
 
     /// Gold per turn this empire has already promised away in live contracts.
