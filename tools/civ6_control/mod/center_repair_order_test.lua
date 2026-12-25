@@ -14,6 +14,7 @@ end
 -- it by district type alone (`RequiresPlacement` is 0 on its row, and
 -- `ZoneDistrict` in ProductionPanel.lua asks for a plot only where it is 1).
 -- `buildParams` probed every district for ground, and the City Center has none.
+-- A ruined Wonder is ordered the same way, by the city that already has it.
 --
 -- Run: lua5.1 tools/civ6_control/mod/center_repair_order_test.lua
 
@@ -142,6 +143,25 @@ do
 	GameInfo.Districts.DISTRICT_CAMPUS = nil
 	check("an unlisted district is refused", buildParams(campus, city, 60, 38), nil)
 	check("after asking for some", probes, 1)
+end
+
+-- A Wonder the city has needs no ground to be repaired on. One it has not does.
+do
+	local bath = { Kind = "KIND_BUILDING", Type = "BUILDING_GREAT_BATH", Hash = 91 }
+	GameInfo.Buildings.BUILDING_GREAT_BATH = { IsWonder = true }
+	local has = true
+	city.GetBuildings = function() return {
+		HasBuilding = function(_, hash) return has and hash == 91 end,
+	} end
+	logs, probes = {}, 0
+	local params = buildParams(bath, city, nil, nil)
+	check("a ruined Wonder is ordered", type(params), "table")
+	check("by its type", params and params.building, 91)
+	check("with no plot", params and params.x, nil)
+	check("without asking for ground", probes, 0)
+	has = false
+	check("a new Wonder with no ground is refused", buildParams(bath, city, 60, 38), nil)
+	check("after asking for some", probes > 0, true)
 end
 
 if failures > 0 then

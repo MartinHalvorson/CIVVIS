@@ -17418,7 +17418,7 @@ impl AdvancedAi {
     /// hold the city during the turns it takes to complete.
     fn active_queue_is_defensive(g: &Game, item: &Item) -> bool {
         match item {
-            Item::Repair { .. } => true,
+            Item::Repair { repair, .. } => !g.rules.wonders.contains_key(repair),
             Item::Project { project } => matches!(
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
@@ -18955,6 +18955,11 @@ impl AdvancedAi {
                                     self.coordinated_settler_site(g, pid, cid).is_some()
                                 }
                                 Item::Unit { .. } => true,
+                                Item::Repair { repair, .. }
+                                    if g.rules.wonders.contains_key(repair) =>
+                                {
+                                    false
+                                }
                                 Item::Building { .. }
                                 | Item::District { .. }
                                 | Item::Repair { .. }
@@ -21325,6 +21330,10 @@ impl AdvancedAi {
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
+            }
+            // It costs what the Wonder cost, and gives back what it gave.
+            Item::Repair { repair, .. } if g.rules.wonders.contains_key(repair) => {
+                self.wonder_production_value(&frame, repair)
             }
             Item::Repair { repair, .. } => {
                 if Self::repairs_the_city_center(g, cid, item) {

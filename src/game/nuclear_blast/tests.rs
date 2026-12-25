@@ -147,3 +147,117 @@ fn a_contaminated_district_takes_no_buildings_and_no_new_ones_beside_it() {
     assert!(items.contains(&building("monument")), "{items:?}");
     assert!(items.contains(&unit("warrior")), "{items:?}");
 }
+
+fn stand(game: &mut Game, city: u32, wonder: &str, pos: Pos) {
+    let wonder = Name::new(wonder);
+    game.map.tiles.get_mut(&pos).unwrap().wonder = Some(wonder);
+    let held = game.cities.get_mut(&city).unwrap();
+    held.wonders.insert(wonder, pos);
+}
+
+fn repair(name: &str, pos: Pos) -> Item {
+    Item::Repair {
+        repair: Name::new(name),
+        pos,
+    }
+}
+
+/// One circle parts what is ruined from what is whole: exact for the districts
+/// and Wonders of 280 of 285 logged strikes.
+#[test]
+fn a_blast_ruins_the_wonders_and_the_palace_inside_it() {
+    let (mut game, city, campus) = town(774_611);
+    let center = game.cities[&city].pos;
+    let ring = |radius: i32| -> Vec<Pos> {
+        let ground = game.wdisk(center, radius).into_iter();
+        ground
+            .filter(|pos| game.wdist(*pos, center) == radius && *pos != campus)
+            .collect()
+    };
+    let (near, far) = (ring(1)[0], ring(3)[0]);
+    stand(&mut game, city, "great_bath", near);
+    stand(&mut game, city, "petra", far);
+
+    let mut beside = game.clone();
+    beside.detonate(&[near], 110, None);
+    assert_eq!(
+        Vec::from_iter(&beside.cities[&city].ruined),
+        [&crate::name!("great_bath")],
+        "the center was not hit"
+    );
+    let blast = game.wdisk(center, 1);
+    game.detonate(&blast, 110, None);
+    let ruined: Vec<&str> = game.cities[&city]
+        .ruined
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    assert!(ruined.contains(&"palace") && ruined.contains(&"great_bath"));
+    assert_eq!(ruined.len(), 2, "{ruined:?}");
+
+    // Pella repaired its City Center in a live game and its Palace stayed as it
+    // was, on no menu.
+    assert!(game.complete_item(0, city, &repair("district", center)));
+    assert_eq!(game.cities[&city].ruined.len(), 2);
+    game.turn = 120;
+    let palace = repair("palace", center);
+    assert!(!game.can_produce(0, city, &palace));
+    assert!(!game.producible_items(0, city).contains(&palace));
+}
+
+#[test]
+fn a_ruined_wonder_is_paid_for_again_and_waits_for_the_district_beside_it() {
+    let (mut game, city, campus) = town(774_612);
+    let center = game.cities[&city].pos;
+    let held = game.cities.get_mut(&city).unwrap();
+    held.buildings.push(crate::name!("library"));
+    let free: Vec<Pos> = game
+        .nbrs(campus)
+        .into_iter()
+        .filter(|pos| *pos != center && game.wdist(*pos, center) == 2)
+        .collect();
+    stand(&mut game, city, "great_library", free[0]);
+    stand(&mut game, city, "great_bath", free[1]);
+    let library = repair("great_library", free[0]);
+    let bath = repair("great_bath", free[1]);
+    assert!(!game.can_produce(0, city, &bath), "it stands");
+
+    game.detonate(&[campus, free[0], free[1]], 110, None);
+    let open = |game: &Game| game.producible_wonder_repairs(0, city);
+    // The Baths ask for no neighbour, and contamination does not stop them.
+    assert_eq!(open(&game), [bath.clone()]);
+    assert!(game.producible_items(0, city).contains(&bath));
+    assert!(!game.producible_repairs(0, city).contains(&bath));
+    let price = game.rules.wonders["great_bath"].cost;
+    assert_eq!(
+        game.item_cost_for_city(0, city, &bath),
+        game.game_speed.scale(price).floor()
+    );
+
+    // The Library of Alexandria wants its Campus, and then the city's Library.
+    game.turn = 120;
+    assert!(game.complete_item(0, city, &repair("district", campus)));
+    assert!(!open(&game).contains(&library));
+    assert!(game.complete_item(0, city, &repair("library", campus)));
+    assert!(open(&game).contains(&library));
+
+    assert!(game.complete_item(0, city, &library));
+    assert!(game.complete_item(0, city, &bath));
+    assert!(game.cities[&city].ruined.is_empty());
+    assert_eq!(game.cities[&city].wonders.len(), 2);
+    assert!(open(&game).is_empty());
+}
+
+#[test]
+fn the_eiffel_tower_waits_for_the_city_center() {
+    let (mut game, city, campus) = town(774_613);
+    let center = game.cities[&city].pos;
+    let site = game.nbrs(center).into_iter().find(|pos| *pos != campus);
+    let site = site.unwrap();
+    stand(&mut game, city, "eiffel_tower", site);
+    game.detonate(&[center, site], 110, None);
+    let tower = repair("eiffel_tower", site);
+    assert!(!game.can_produce(0, city, &tower));
+    assert!(game.complete_item(0, city, &repair("district", center)));
+    assert!(game.can_produce(0, city, &tower));
+}
