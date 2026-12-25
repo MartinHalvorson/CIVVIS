@@ -2724,6 +2724,59 @@ impl Game {
         Some(walk)
     }
 
+    /// LOCAL ONLY, never committed: turns the router's walk to `to` takes from a
+    /// full allowance, the fewest turns any walk takes, and both lengths.
+    pub fn route_turns_probe(&self, uid: u32, targets: &[Pos]) -> Vec<(Pos, u32, u32, usize, usize)> {
+        let mut g = self.clone();
+        let full = g.unit_max_moves(uid);
+        if let Some(unit) = g.units.get_mut(&uid) {
+            unit.moves_left = full;
+        }
+        let Some(start) = g.units.get(&uid).map(|unit| unit.pos) else {
+            return Vec::new();
+        };
+        let access = g.unit_territory_access(&g.units[&uid]);
+        // Fewest turns, then most movement left, then fewest tiles.
+        let mut best: BTreeMap<Pos, (u32, i64, usize)> = BTreeMap::new();
+        let mut open = BTreeSet::from([((0u32, 0i64, 0usize), start)]);
+        best.insert(start, (0, 0, 0));
+        while let Some((key, at)) = open.pop_first() {
+            if best.get(&at) != Some(&key) || key.2 > 24 {
+                continue;
+            }
+            for next in g.nbrs(at) {
+                let legal = if at == start {
+                    g.can_enter_neighbor(uid, at, next)
+                } else {
+                    g.can_path_through_neighbor(uid, next, &access)
+                };
+                if !legal {
+                    continue;
+                }
+                let cost = g.step_cost_for(uid, at, next);
+                let (mut turn, mut left) = (key.0, full - key.1 as f64 / 1000.0);
+                if left <= 0.0 || (left < cost && left < full) {
+                    turn += 1;
+                    left = full;
+                }
+                left = (left - cost).max(0.0);
+                let reached = (turn, ((full - left) * 1000.0).round() as i64, key.2 + 1);
+                if best.get(&next).is_none_or(|old| reached < *old) {
+                    best.insert(next, reached);
+                    open.insert((reached, next));
+                }
+            }
+        }
+        targets
+            .iter()
+            .filter_map(|to| {
+                let walk = g.route_preview(uid, *to)?;
+                let quickest = best.get(to)?;
+                Some((*to, walk.last()?.1, quickest.0, walk.len(), quickest.2))
+            })
+            .collect()
+    }
+
     /// Everything which can change whether this unit may cross a border
     /// without changing the map itself. Player access is already the complete
     /// shared predicate; city owners distinguish a same-turn city transfer

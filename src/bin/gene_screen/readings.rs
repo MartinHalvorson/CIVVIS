@@ -184,6 +184,54 @@ impl<'a> Readings<'a> {
     /// Read the board as a turn opens.
     pub(super) fn note(&mut self, game: &Game) {
         test_observe(game);
+        // LOCAL ONLY, never committed: where our Builders stand as each turn opens.
+        if let (Ok(path), true) = (std::env::var("ROUTE_LOG"), [20, 40, 60, 80].contains(&game.turn)) {
+            for &seat in &self.seating.measured {
+                for uid in game.player_unit_ids(seat) {
+                    let unit = &game.units[&uid];
+                    let land = game.rules.units[unit.kind].domain.as_deref().unwrap_or("land") == "land";
+                    if !land || unit.kind == "trader" {
+                        continue;
+                    }
+                    let mut targets: Vec<_> = game
+                        .map
+                        .tiles
+                        .values()
+                        .map(|tile| (tile.pos, game.wdist(unit.pos, tile.pos)))
+                        .filter(|(pos, d)| (1..=10).contains(d) && (pos.0 * 7 + pos.1 * 13 + uid as i32).rem_euclid(9) == 0)
+                        .collect();
+                    targets.truncate(40);
+                    let list: Vec<_> = targets.iter().map(|(pos, _)| *pos).collect();
+                    let mut out = String::new();
+                    for (pos, now, best, tiles, best_tiles) in game.route_turns_probe(uid, &list) {
+                        out += &format!(
+                            "{{\"g\":{},\"t\":{},\"k\":\"{}\",\"d\":{},\"now\":{now},\"best\":{best},\"n\":{tiles},\"bn\":{best_tiles}}}\n",
+                            game.seed, game.turn, unit.kind, game.wdist(unit.pos, pos)
+                        );
+                    }
+                    let file = std::fs::OpenOptions::new().create(true).append(true).open(&path);
+                    let _ = file.and_then(|mut f| std::io::Write::write_all(&mut f, out.as_bytes()));
+                }
+            }
+        }
+        if let Ok(path) = std::env::var("BUILDER_LOG") {
+            for &seat in &self.seating.measured {
+                let units: Vec<String> = game
+                    .player_unit_ids(seat)
+                    .into_iter()
+                    .filter(|u| game.units[u].kind == "builder")
+                    .map(|u| {
+                        let unit = &game.units[&u];
+                        format!("[{u},{},{},{}]", unit.pos.0, unit.pos.1, unit.charges)
+                    })
+                    .collect();
+                if !units.is_empty() && game.turn <= 100 {
+                    let line = format!("{{\"g\":{},\"t\":{},\"b\":[{}]}}\n", game.seed, game.turn, units.join(","));
+                    let file = std::fs::OpenOptions::new().create(true).append(true).open(&path);
+                    let _ = file.and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+                }
+            }
+        }
         if self.profile.rival_mod.is_some() {
             for &seat in &self.seating.measured {
                 let chairs = self.seating.chairs.iter().copied();
