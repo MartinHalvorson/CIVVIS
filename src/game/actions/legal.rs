@@ -3556,6 +3556,9 @@ impl Game {
                     continue;
                 }
                 for choice in &resolution.choices {
+                    if !self.congress_choice_open_to(pid, &resolution.id, choice) {
+                        continue;
+                    }
                     if let Some(proposal) = self.emergency_proposal_for_resolution(&resolution.id) {
                         let (outcome, target) = Self::congress_choice_parts(choice);
                         let allowed = (proposal.eligible.contains(&pid)
@@ -3656,12 +3659,7 @@ impl Game {
                             gold: o.gold.min(25.0),
                         });
                     }
-                    for promise in [
-                        "no_settling",
-                        "no_conversion",
-                        "no_spying",
-                        "no_city_state_attack",
-                    ] {
+                    for promise in ["no_settling", "no_conversion", "no_spying", "no_excavating"] {
                         if self.promise_request_available(pid, o.id, promise) {
                             acts.push(Action::RequestPromise {
                                 player: o.id,

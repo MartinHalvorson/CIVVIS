@@ -3318,6 +3318,9 @@ function debugSwap(change, from = null, to = null) {
         root.style.setProperty("--dbg-carry-y", `${Math.round(next.focus.y - from.focus.y)}px`);
       }
     });
+    // A move that is skipped refuses `ready` as well as ending. Nothing waits
+    // for `ready`, so the refusal is heard here and not in the console.
+    if (move.ready) move.ready.catch(() => {});
     waiting = setTimeout(() => {
       if (made) return;
       make();

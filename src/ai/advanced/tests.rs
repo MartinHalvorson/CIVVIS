@@ -9280,10 +9280,11 @@ fn dark_age_policies_follow_strategy_without_retired_cards() {
     game.players[0].policies.clear();
     game.at_war.insert((0, 1));
     AdvancedAi::new().strategic_policies(&mut game, 0, GrandStrategy::Conquest);
-    assert!(
-        !game.rules.policies.contains_key("twilight_valor"),
-        "Gathering Storm retires Twilight Valor"
-    );
+    // On the menu, but this layer never asks for it: an army abroad would stop
+    // healing.
+    assert!(game
+        .available_policies(0)
+        .contains(&crate::name!("twilight_valor")));
     assert!(!game.players[0]
         .policies
         .contains(&crate::name!("twilight_valor")));
@@ -17988,6 +17989,7 @@ fn install_surprise_war(game: &mut Game, attacker: usize, defender: usize, start
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: Vec::new(),
             theater: Vec::new(),
         },

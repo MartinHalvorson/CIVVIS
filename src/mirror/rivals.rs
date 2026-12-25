@@ -11,6 +11,7 @@
 //! uses are `pub(super)`; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::DiplomaticIncident;
 
 /// Mirror the wars between met rivals into [`Game::observed_rival_wars`].
 ///
@@ -619,31 +620,48 @@ pub(crate) fn apply_host_diplomacy(game: &mut crate::game::Game, owner: usize, r
         }
     }
 
-    // Promises, keyed as the engine keys them: the promisor's ledger, by the
-    // requester, by kind. The host names a kind from the requester's side
-    // ("near ME"); three map onto engine kinds, the rest keep their name.
+    // `X:IsPromiseMade(Y, kind)` is X's: what X asked of Y ("near ME"). So the
+    // export's `promises_received`, read off the rival, is what it asked of us.
+    // Every one of 736 in 361 games began the turn after we settled within 8
+    // hexes of it, lost a Spy to it or converted its city, with 25 Grievances
+    // against us, because the controller answers every request NEGATIVE. They
+    // are our refusals, and doing it again costs 25 more.
     let promise_kind = |name: &str| match name {
         "DONT_SETTLE_NEAR_ME" => "no_settling".to_string(),
         "DONT_SPY_ON_ME" => "no_spying".to_string(),
         "DONT_CONVERT_MY_CITIES" => "no_conversion".to_string(),
+        "DONT_DIG_UP_MY_ARTIFACTS" => "no_excavating".to_string(),
         other => other.to_ascii_lowercase(),
     };
-    for (promisor, requester, names) in [
-        (0, owner, rival.promises_made.as_ref()),
-        (owner, 0, rival.promises_received.as_ref()),
-    ] {
-        let Some(names) = names else {
-            continue;
-        };
-        if names.is_empty() {
-            game.players[promisor].promises.remove(&requester);
-            continue;
+    if let Some(names) = rival.promises_received.as_ref() {
+        let refused: BTreeMap<String, DiplomaticIncident> = names
+            .iter()
+            .map(|name| {
+                let incident = DiplomaticIncident {
+                    occurred: turn,
+                    requestable_at: turn + 2,
+                    refused_until: turn + 2,
+                };
+                (promise_kind(name), incident)
+            })
+            .collect();
+        if refused.is_empty() {
+            game.players[owner].diplomatic_incidents.remove(&0);
+        } else {
+            game.players[owner].diplomatic_incidents.insert(0, refused);
         }
+    }
+    // What we asked of it. The controller never asks, so none has been seen.
+    if let Some(names) = rival.promises_made.as_ref() {
         let book: BTreeMap<String, u32> = names
             .iter()
             .map(|name| (promise_kind(name), turn + 2))
             .collect();
-        game.players[promisor].promises.insert(requester, book);
+        if book.is_empty() {
+            game.players[owner].promises.remove(&0);
+        } else {
+            game.players[owner].promises.insert(0, book);
+        }
     }
 
     // Visibility both ways; a missing reading falls back to the derivation.

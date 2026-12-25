@@ -445,6 +445,25 @@ class DoctorTest(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "the fake decider is a POSIX script")
+class UninstallTest(unittest.TestCase):
+    def test_it_also_stops_starting_with_civ(self) -> None:
+        """Left on, the switch would put the mod back the next time Civ VI starts."""
+        import civ6_env
+        import start_with_civ
+        from civ6_control import solo
+        with mock.patch.object(start_with_civ, "turn_off") as off, \
+                mock.patch.object(solo, "remove", return_value=False), \
+                mock.patch.object(modinstall, "uninstall", return_value=False), \
+                mock.patch.object(modinstall, "install_dir", return_value=Path("/game/mod")), \
+                mock.patch("builtins.print"):
+            with mock.patch.object(civ6_env, "game_pids", return_value=[1]):
+                self.assertEqual(app.uninstall([]), 1)
+            off.assert_not_called()
+            with mock.patch.object(civ6_env, "game_pids", return_value=[]):
+                self.assertEqual(app.uninstall([]), 0)
+            off.assert_called_once_with()
+
+
 class SelfcheckTest(unittest.TestCase):
     """The whole self-check from a checkout, deciding with a stand-in binary."""
 

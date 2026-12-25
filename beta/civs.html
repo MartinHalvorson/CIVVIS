@@ -1326,16 +1326,23 @@
     // string, a field to each "|", a character a game and one more for each
     // "~" the field leads with: digits of 88, the highest place of every game
     // first, of the figure and one.
-    const unpackRows = (rows) => (typeof rows !== "string" ? rows : !rows ? []
-      : ((columns) => columns[0].map((_, game) => columns.map((figures) => figures[game])))(
-        rows.replace(/[ !}]/g, (mark) => ({ " ": "<", "!": "\\", "}": "@" })[mark]).split("|").map((field) => {
-          const more = field.lastIndexOf("~") + 1, games = (field.length - more) / (more + 1);
-          return Array.from({ length: games }, (_, game) => {
-            let figure = 0;
-            for (let at = more + game; at < field.length; at += games) figure = figure * 88 + field.charCodeAt(at) - 35;
-            return figure - 1;
-          });
-        })));
+    const unpackRows = (rows) => {
+      if (typeof rows !== "string") return rows;
+      // Plain loops: a call for each figure took five times as long, and the
+      // page is not shown until they are read.
+      const games = [], fields = rows ? rows.split("|") : [], stood = { 32: 60, 33: 92, 125: 64 };
+      const digits = Array.from({ length: 128 }, (_, code) => (stood[code] || code) - 35);
+      fields.forEach((field, place) => {
+        const more = field.lastIndexOf("~") + 1, many = (field.length - more) / (more + 1);
+        for (let game = 0; game < many; game++) {
+          let figure = 0;
+          for (let at = more + game; at < field.length; at += many) figure = figure * 88 + digits[field.charCodeAt(at)];
+          if (!place) games.push(new Array(fields.length));
+          games[game][place] = figure - 1;
+        }
+      });
+      return games;
+    };
     if (data.games) data.games.rows = unpackRows(data.games.rows);
     if (data.games && data.games.modded) data.games.modded.rows = unpackRows(data.games.modded.rows);
     const el = (tag, cls, text) => {
@@ -2262,7 +2269,17 @@
         const margin = 1.96 * Math.sqrt(variance);
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
+      // The cards' table is more than half of this page's elements and stands four
+      // screens down, so the page is shown without it. It is drawn when the
+      // page is idle or at the reader's first move, whichever is sooner. An
+      // address that points into the page has it from the start: drawn later,
+      // it would push the parts under it down.
+      let cardsHeld = !location.hash;
+      const drawHeldCards = () => { if (cardsHeld) { cardsHeld = false; cardsChart(); } };
+      addEventListener("load", () => (window.requestIdleCallback ? requestIdleCallback(drawHeldCards, { timeout: 1000 }) : setTimeout(drawHeldCards, 200)), { once: true });
+      for (const move of ["pointerdown", "keydown", "scroll"]) addEventListener(move, drawHeldCards, { once: true, passive: true });
       const cardsChart = () => {
+        if (cardsHeld) return;
         const box = document.getElementById("civ-cards");
         const host = box.querySelector("[data-chart]");
         const sub = box.querySelector("[data-sub]");

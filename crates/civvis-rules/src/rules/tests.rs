@@ -599,9 +599,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // one charge, and Sky and Stars scores Aerodrome buildings.
     // 2026-12-24: the notes of France and Canada say what Catherine and the Four
     // Faces of Peace give, and Catherine's Spy place is hers alone.
+    // 2026-12-24: the yields a computer player is paid went up one step at every
+    // level from Prince, as real games pay them.
+    // 2026-12-24: Twilight Valor joins the Dark Age cards.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:112bb968c4498c43"
+        "fnv1a64:d4c280aba27a90f5"
     );
 }
 
@@ -1596,9 +1599,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 138);
+    assert_eq!(rules.policies.len(), 139);
     assert_eq!(
         rules
             .policies
@@ -1620,7 +1623,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        11
+        12
     );
     assert_eq!(rules.governments.len(), 13);
 

@@ -552,6 +552,18 @@ def load_cache_database(path: Path, *, require_gathering_storm: bool = True) -> 
     return database
 
 
+def game_mode_criteria(manifest: ET.Element) -> set[str]:
+    """The manifest's criteria that hold only with an optional game mode on."""
+    return {
+        criteria.attrib.get("id", "")
+        for criteria in manifest.iterfind("ActionCriteria/Criteria")
+        if any(
+            (node.text or "").strip().startswith("GAMEMODE_")
+            for node in criteria.iterfind("ConfigurationValueMatches/ConfigurationId")
+        )
+    }
+
+
 def content_pack_database_files(pack_root: Path) -> list[Path]:
     """Return a content pack's gameplay files in the order Civ VI loads them.
 
@@ -598,7 +610,15 @@ def content_pack_database_files(pack_root: Path) -> list[Path]:
         if in_game_actions is not None
         else []
     )
+    optional_modes = game_mode_criteria(root)
     for action in actions:
+        if action.attrib.get("criteria") in optional_modes:
+            # Not every such file says `_MODE`: Dramatic Ages retires Twilight
+            # Valor in `Byzantium_Gaul_RemoveData_Expansion1.xml`.
+            seen.update(
+                pack_root / (node.text or "").strip() for node in action.findall("File")
+            )
+            continue
         action_files: list[tuple[int, int, Path]] = []
         for index, file_node in enumerate(action.findall("File")):
             relative = (file_node.text or "").strip()
@@ -1037,7 +1057,8 @@ TOURISM_EFFECTS = {
 
 
 def ours_plunder(entry: dict) -> list:
-    return [entry["plunder_type"], entry.get("plunder_amount", 0)] if entry.get("plunder_type") else []
+    kind = entry.get("plunder_type") or "none"
+    return [] if kind == "none" else [kind, entry.get("plunder_amount", 0)]
 
 
 # `Technologies_XP2` / `Civics_XP2` in the compiled cache carry 74 and 66 rows,
@@ -2675,8 +2696,9 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
 
     `LinearScaleFromDefaultHandicap` is `Value + Extra * distance`, the
     distance being the rung's steps above the origin: `SecondExtra` when the
-    row names one, Prince otherwise. King's +8% Science is 0 + 8 * 1, Deity's
-    +32% is 0 + 8 * 4, and Settler's +3 Combat Strength is 0 + (-1) * (0 - 3).
+    row names one, Prince otherwise. King's +10% unit XP is 0 + 10 * 1 and
+    Settler's +3 Combat Strength is 0 + (-1) * (0 - 3). The game pays one step
+    more than this on the rows `projected_handicap_amount` calibrates.
     """
     value = number(argument.get("Value"))
     if argument.get("Type") != "LinearScaleFromDefaultHandicap":
@@ -2691,6 +2713,14 @@ NATIVE_COMBAT_RUNGS = {"DIFFICULTY_PRINCE": 0, "DIFFICULTY_KING": 1, "DIFFICULTY
                        "DIFFICULTY_IMMORTAL": 3, "DIFFICULTY_DEITY": 4}
 
 
+# A step of each yield row, as shipped. A computer player's recorded yields
+# read one step more than the row gives, from Prince (+8% and +20%) to Deity
+# (+40% and +100%): docs/fidelity/native-difficulty-yields-2026-12-24.json.
+NATIVE_YIELD_STEPS = {"HIGH_DIFFICULTY_SCIENCE_SCALING": 8, "HIGH_DIFFICULTY_CULTURE_SCALING": 8,
+                      "HIGH_DIFFICULTY_FAITH_SCALING": 8, "HIGH_DIFFICULTY_PRODUCTION_SCALING": 20,
+                      "HIGH_DIFFICULTY_GOLD_SCALING": 20}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
@@ -2699,6 +2729,8 @@ def projected_handicap_amount(modifier: str, argument: dict,
     Deity, but the native previews name +0, +1, +2, +3 and +4. See
     docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
     docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
+    The five yield rows read one step high in the same way
+    (`NATIVE_YIELD_STEPS`).
     Calibrate only those observed rungs and the unchanged source-row form.
     Other rungs, modifiers, explicit origins or changed arguments retain their
     raw projection; the readback does not establish their DLL interpretation.
@@ -2713,6 +2745,15 @@ def projected_handicap_amount(modifier: str, argument: dict,
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
         return float(NATIVE_COMBAT_RUNGS[rung])
+    if (modifier in NATIVE_YIELD_STEPS
+            and rung in NATIVE_COMBAT_RUNGS
+            and argument.get("Type") == "LinearScaleFromDefaultHandicap"
+            and number(argument.get("Value")) == 0
+            and number(argument.get("Extra")) == NATIVE_YIELD_STEPS[modifier]
+            and not argument.get("SecondExtra")
+            and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
+            == NATIVE_COMBAT_RUNGS[rung]):
+        return raw + NATIVE_YIELD_STEPS[modifier]
     return raw
 
 
@@ -3361,7 +3402,9 @@ def report(results: list[dict], install: Path) -> str:
             "native readbacks of +0 to +4 from Prince to Deity in "
             "`docs/fidelity/native-difficulty-combat-2026-12-23.json` and "
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
-            "projection is one lower at each."
+            "projection is one lower at each. The unchanged yield rows use the "
+            "step more a computer player's recorded yields show "
+            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`)."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")
