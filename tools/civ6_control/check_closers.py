@@ -35,9 +35,9 @@ import sys
 
 SHIM = pathlib.Path(__file__).resolve().parent / "mod" / "CivvisControlAutoClose.lua"
 
-# Handlers the ladder may call without the detector needing to know them: these
-# are reached only after some other handler has already proved the script loaded.
-DETECTOR_EXEMPT: set[str] = set()
+# ApplyStatement captures handler.OnSelectionButtonClicked in this local after
+# the screen loads. Only exempt it while its declaration precedes endScreen.
+DETECTOR_EXEMPT = {"dialogueCallback"}
 
 
 def strip_comments(text: str) -> str:
@@ -66,7 +66,9 @@ def check(src: str) -> list[str]:
             "context has its own environment and _G lookups miss it"
         )
     detector, ladder = detector_names(src), ladder_names(src)
-    for name in sorted(ladder - detector - DETECTOR_EXEMPT):
+    before_ladder = src[:src.index("local function endScreen(")]
+    declared = set(re.findall(r"^local[ \t]+(\w+)[ \t]*=", before_ladder, re.MULTILINE))
+    for name in sorted(ladder - detector - (DETECTOR_EXEMPT & declared)):
         problems.append(
             f"endScreen can call '{name}' but haveScreen does not test it, so a "
             f"screen whose only closer is '{name}' never arms"
@@ -75,7 +77,7 @@ def check(src: str) -> list[str]:
 
 
 def self_test() -> int:
-    """Both real failure modes, and the fixed shape."""
+    """Check global handlers, captured replies and the context lookup rule."""
     good = """
 local function haveScreen()
 	return type(OnClose) == "function" or type(OnHideScreen) == "function";
@@ -87,6 +89,14 @@ local function endScreen(attempt)
 end
 """
     drifted = good.replace(' or type(OnHideScreen) == "function"', "", 1)
+    reply = good.replace(
+        "local function endScreen(attempt)",
+        """local dialogueCallback = nil;
+local function endScreen(attempt)
+	if type(dialogueCallback) == "function" then dialogueCallback(); return true; end""",
+    )
+    missing = reply.replace(' or type(OnHideScreen) == "function"', "", 1)
+    global_reply = reply.replace("local dialogueCallback = nil;", "-- local dialogueCallback = nil;")
     via_g = good.replace(
         'type(OnClose) == "function" or type(OnHideScreen) == "function"',
         'type(_G["OnClose"]) == "function" or type(_G["OnHideScreen"]) == "function"',
@@ -101,6 +111,15 @@ end
         failures += 1
     if not any("_G" in p for p in check(via_g)):
         print("FAIL: did not catch the _G lookup")
+        failures += 1
+    if check(reply):
+        print(f"FAIL: treated a captured reply as a screen handler: {check(reply)}")
+        failures += 1
+    if check(missing) != check(drifted):
+        print("FAIL: a local reply changed the findings for an adjacent global")
+        failures += 1
+    if not any("dialogueCallback" in p for p in check(global_reply)):
+        print("FAIL: missed a global handler with the same name as the local reply")
         failures += 1
     print("self-test: " + ("ok" if not failures else f"{failures} failure(s)"))
     return failures

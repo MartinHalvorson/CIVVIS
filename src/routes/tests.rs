@@ -12,6 +12,8 @@ fn params() -> Params {
         map_poles: MapPoles::Poles,
         start_position: StartPosition::Standard,
         world_age: WorldAge::Standard,
+        disaster_intensity: crate::game::DEFAULT_DISASTER_INTENSITY,
+        barbarians: true,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),

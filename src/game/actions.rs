@@ -3140,8 +3140,11 @@ impl Game {
         let removes = self.rules.improvements[imp].removes_feature;
         let excavates_artifact = matches!(imp, "archaeological_dig" | "shipwreck_excavation");
         let improvement_position = at;
-        let improved_disaster_fertility = self.map.tiles[&improvement_position].disaster_food > 0.0
-            || self.map.tiles[&improvement_position].disaster_production > 0.0;
+        let ground = &self.map.tiles[&improvement_position];
+        let improved_disaster_fertility = ground.disaster_food > 0.0
+            || ground.disaster_production > 0.0
+            || ground.disaster_science > 0
+            || ground.disaster_culture > 0;
         if let Some(positions) = national_park {
             for position in positions {
                 let tile = self.map.tiles.get_mut(&position).unwrap();
@@ -5938,6 +5941,12 @@ impl Game {
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
+        let class = self.rules.units[unit_kind].promotion_class.as_str();
+        if matches!(class, "rock_band" | "religious_apostle") {
+            self.players[pid]
+                .promotions_taken
+                .insert(Name::new(promotion));
+        }
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;

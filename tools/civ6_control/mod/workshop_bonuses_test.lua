@@ -33,7 +33,8 @@ Game = { GetCurrentGameTurn = function() return turn end };
 GameConfiguration = {
 	IsAnyMultiplayer = function() return hotseat end,
 	IsHotseat = function() return hotseat end,
-	GetValue = function(key) return setup[key] end,
+	-- No value at all, not nil, for a setting the game was not begun with, as Civ VI does.
+	GetValue = function(key) if setup[key] ~= nil then return setup[key] end end,
 	GetStartTurn = function() return 1 end,
 	GetStartEra = function() return "START_ERA" end,
 };
