@@ -260,7 +260,7 @@ class Table:
 
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
-        choice = event.get("lineup")
+        choice = str(event.get("lineup"))
         if choice == "jack":
             # --victory civvis leaves each worker free to choose its own path.
             return self.victory
@@ -268,8 +268,7 @@ class Table:
         enabled = {RACES[name] for name in event.get("open", RACES) if name in RACES}
         lane = hotseat_options.AGENT_LANES.get(choice)
         if lane:
-            # Only rule a goal out if the game reports that victory switch.
-            if lane in RACES.values() and lane not in enabled:
+            if lane not in enabled:
                 return "civvis"
             barred = event.get("no_religion")
             if lane == "religious" and barred:

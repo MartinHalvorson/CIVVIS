@@ -53,12 +53,13 @@ class ChooseAI(unittest.TestCase):
 
     def test_specialists_respect_reported_victories_and_older_games(self):
         for choice, race, goal in (("holy", "religious", "religious"), ("moonshot", "technology", "science"),
-                                   ("tourist", "culture", "culture"), ("swing", "diplomatic", "diplomatic")):
+                                   ("tourist", "culture", "culture"), ("swing", "diplomatic", "diplomatic"),
+                                   ("siege", "conquest", "domination")):
             self.assertEqual(set(self.goals(choice).values()), {goal})
             self.assertEqual(set(self.goals(choice, open=[race]).values()), {goal})
             self.assertEqual(set(self.goals(choice, open=[]).values()), {"civvis"})
-        # The original solo_game event only reports those four victory switches.
-        self.assertEqual(set(self.goals("siege", open=list(solo.RACES)).values()), {"domination"})
+            others = [key for key in solo.RACES if key != race]
+            self.assertEqual(set(self.goals(choice, open=others).values()), {"civvis"})
 
     def test_default_split_and_stock_keep_their_seats(self):
         for lineup, seats in (("mixed", [1, 2, 3, 4, 5]), (None, [1, 2]), ("split", [1, 3, 5])):
