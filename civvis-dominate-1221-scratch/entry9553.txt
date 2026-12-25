@@ -1,9 +1,9 @@
 ## v{V} (2026-12-24) — lost forest adds to the world's CO2
 
-A rules correction (`src/game/deforestation.rs`). The world's CO2 total is
-raised by up to 50% or lowered by 20% for the forest the world has lost, as in
-the game, so the climate of the anchor's worlds turns at other times. The live
-counts are in `docs/FIDELITY.md`.
+A rules correction (`src/game/deforestation.rs`). The share of Woods, Rainforest
+and Marsh that is gone moves the world's CO2 by -20% to +50%, as
+`Player_Stats_2.csv` and the climate screen show; the counts are in
+`docs/FIDELITY.md`. The seas rise on other turns.
 
 The engine before this change measures **{OLD_DEC} decisions /
 `{OLD_FP}`**. The corrected engine measures **{NEW_DEC} decisions /

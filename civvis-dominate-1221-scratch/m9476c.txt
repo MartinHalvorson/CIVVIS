@@ -1,7 +1,0 @@
-The fidelity tool leaves out files that only a game mode loads
-
-Dramatic Ages retires Twilight Valor in a file whose name does not say _MODE,
-so the tool reported a card the game has as absent.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

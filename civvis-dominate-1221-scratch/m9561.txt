@@ -1,0 +1,9 @@
+Leftover Production is carried once, as in the game
+
+A finished build passes on the work paid before the turn plus the plain
+Production of the city, less the cost. What the build before left over and
+Production only that kind of build gets are not passed on (City_BuildQueue.csv,
+3,408 builds).
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

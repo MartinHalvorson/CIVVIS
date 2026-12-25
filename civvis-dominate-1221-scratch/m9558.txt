@@ -1,8 +1,0 @@
-A Settler is not sent to fog that is almost surely sea
-
-Fog whose nearest seen plots are all sea was land 0-10% of the time over 142
-live games. The exhausted Settler no longer names such a plot, drops one it is
-marching to, and explores behind land first.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

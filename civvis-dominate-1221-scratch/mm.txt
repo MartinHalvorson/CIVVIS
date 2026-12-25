@@ -1,6 +1,0 @@
-Settle the two test modules side by side
-
-The merge before this one kept its conflict markers.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
