@@ -7587,7 +7587,7 @@ the other speeds use their own growth costs.
 exports of 330 logged games list the player's Historic Moments with their count
 and their Era Score. All 137 kinds that turned up pay what
 `data/historic_moments.json` says, 1 more for those of 2 or more with the Taj
-Mahal. Five came too often or too seldom in CIVVIS:
+Mahal. Seven came too often or too seldom in CIVVIS. Five of them:
 
 | Moment | CIVVIS | Live games |
 |---|---|---|
@@ -7606,6 +7606,18 @@ first turn, 12 paid for it on that turn; the other three have no export of the
 Moments before turns 2, 7 and 10. CIVVIS now does the same: the continent under a
 player's Settler is theirs, any other is a find, and players look in their
 seating order.
+
+**A hostile Suzerain toppled** pays 2, and so does ending its levy. CIVVIS asked
+that the player become Suzerain in its place. As many Envoys as the Suzerain are
+enough, though the city-state then follows nobody. In 586 logged turns the player
+sent Envoys to one city-state whose Suzerain they were at war with: reaching its
+count paid 282 times of 285, 8 of them on a tie, and stopping short never did (0
+of 301). A levy ended on 74 of the 998 turns that passed another Suzerain, and on
+4 of the 82 that tied one.
+
+A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
+129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
+here.
 
 The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
 city within 5 tiles of another civilization's each time (180 of 186), the first

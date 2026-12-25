@@ -1265,6 +1265,50 @@ fn envoys_and_levies_pay_city_state_moments() {
 }
 
 #[test]
+fn as_many_envoys_as_a_hostile_suzerain_topple_it() {
+    let mut game = Game::new_full(2, 30, 18, 516, 300, 1, false);
+    let minor = game
+        .players
+        .iter()
+        .find(|player| player.is_city_state())
+        .unwrap()
+        .id;
+    let toppled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_SUZERAIN_DURING_WAR";
+    let canceled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_LEVY";
+    game.land_envoys(1, minor, 4);
+    let army = game
+        .units
+        .values()
+        .find(|unit| unit.owner == minor)
+        .map(|unit| unit.id)
+        .unwrap();
+    game.units.get_mut(&army).unwrap().levied_from = Some(minor);
+    game.at_war.insert((0, 1));
+
+    game.land_envoys(0, minor, 3);
+    assert_eq!(game.suzerain_of_uncached(minor), Some(1));
+    assert_eq!(awards(&game, 0, toppled), 0, "still one Envoy short");
+    assert_eq!(awards(&game, 0, canceled), 0);
+
+    game.land_envoys(0, minor, 1);
+    assert_eq!(game.suzerain_of_uncached(minor), None);
+    assert_eq!(awards(&game, 0, toppled), 1, "a tie leaves it without one");
+    assert_eq!(awards(&game, 0, canceled), 1);
+
+    game.land_envoys(0, minor, 1);
+    assert_eq!(game.suzerain_of_uncached(minor), Some(0));
+    assert_eq!(awards(&game, 0, toppled), 1, "nobody was left to topple");
+    assert_eq!(awards(&game, 0, canceled), 1);
+
+    // At peace with the Suzerain only the levy counts.
+    game.at_war.clear();
+    game.land_envoys(1, minor, 1);
+    assert_eq!(game.suzerain_of_uncached(minor), None);
+    assert_eq!(awards(&game, 1, toppled), 0);
+    assert_eq!(awards(&game, 1, canceled), 1);
+}
+
+#[test]
 fn emergency_winners_pay_member_and_target_moments() {
     let mut game = two_player_game();
     let target_city = found_capital(&mut game, 1);

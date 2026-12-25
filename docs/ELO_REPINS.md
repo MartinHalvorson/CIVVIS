@@ -3559,13 +3559,14 @@ The engine before this change measures **BEFORE**. The corrected engine measures
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v117 (2026-12-25) — five Historic Moments come as often as in the game
+## v117 (2026-12-25) — seven Historic Moments come as often as in the game
 
 A rules correction (`src/game/actions.rs`, `src/game/visibility.rs`,
-`src/game/disasters.rs`). A floodable river, a volcano and a flood held back pay
+`src/game/disasters.rs`, `src/game/city_states.rs`). A floodable river, a volcano and a flood held back pay
 one Moment a player, a Natural Wonder pays one for the first city beside it, and a
-rival's homeland is no find while a second continent in sight of the start is. The
-anchor's ages turn on other Era Score.
+rival's homeland is no find while a second continent in sight of the start is, and
+as many Envoys as a hostile Suzerain topple it. The anchor's ages turn on other Era
+Score.
 
 The engine before this change measures **BEFORE**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
