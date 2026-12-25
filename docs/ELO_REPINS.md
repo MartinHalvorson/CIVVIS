@@ -3438,3 +3438,16 @@ The engine before this change measures **16,458 decisions /
 `0x4ee9_87e1_65fe_2e50`**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
+
+## v108 (2026-12-24) — a Barbarian Scout takes the Builder it walks onto
+
+A rules correction (`src/game/barbarians.rs`). Since v104 a Barbarian Scout walks
+its whole turn, and its second step could end on a Builder or a Settler without
+taking it, with two players' units on one tile. It takes the unit now, as every
+other unit does, and stops there. The anchor's games lose a few civilians this way.
+
+The engine before this change measures **16,398 decisions /
+`0x4ee9_87e1_65fe_2e50`**. The corrected engine measures **16,339 decisions /
+`0xc5a4_892c_c864_5a97`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
