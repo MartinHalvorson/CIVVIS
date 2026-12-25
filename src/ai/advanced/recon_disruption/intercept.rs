@@ -100,12 +100,39 @@ impl AdvancedAi {
             .is_some_and(|post| {
                 post.pass && reach.contains(&post.at) && g.wdist(post.at, home) < distance
             });
+        let founding = |at: Pos| {
+            // Never infer the location of a city we have not discovered.
+            !g.players[pid].explored.contains(&at)
+                || (g
+                    .map
+                    .get(at)
+                    .is_some_and(|t| t.owner_city.is_none() && g.terrain_allows_founding(t))
+                    && !g.cities.values().any(|city| {
+                        g.players[pid].explored.contains(&city.pos)
+                            && g.founding_conflict(at, city.pos)
+                    }))
+        };
+        // Founding a new city of our own can change which way is
+        // forward. A guard next to the Settler still denies a city
+        // site even if it is now level with the Settler. Count that
+        // landing before deciding a single step would seal the pass.
+        let held_beside = |at| {
+            g.wdist(at, from) == 1
+                && available
+                    .iter()
+                    .any(|&uid| free(uid) && g.units[&uid].pos == at)
+                && founding(at)
+        };
         let forward: Vec<_> = reach
             .iter()
             .copied()
             .filter(|&at| {
                 (distance <= FRONTIER_SETTLER_RANGE || at_pass)
-                    && g.wdist(at, home) < distance
+                    && match g.wdist(at, home).cmp(&distance) {
+                        std::cmp::Ordering::Less => true,
+                        std::cmp::Ordering::Equal => held_beside(at),
+                        std::cmp::Ordering::Greater => false,
+                    }
                     && !plan.blocks.values().any(|&other| other == at)
                     && (!g.players[pid].explored.contains(&at)
                         || g.map.get(at).is_some_and(|t| !g.rules.is_water(t)))
@@ -125,18 +152,6 @@ impl AdvancedAi {
             }
             let choices: Vec<_> = landings.iter().copied().map(candidates).collect();
             cover_landings(&choices)
-        };
-        let founding = |at: Pos| {
-            // Never infer the location of a city we have not discovered.
-            !g.players[pid].explored.contains(&at)
-                || (g
-                    .map
-                    .get(at)
-                    .is_some_and(|t| t.owner_city.is_none() && g.terrain_allows_founding(t))
-                    && !g.cities.values().any(|city| {
-                        g.players[pid].explored.contains(&city.pos)
-                            && g.founding_conflict(at, city.pos)
-                    }))
         };
         // On a wide frontier only the outer edge may be far enough
         // from existing cities to found another. Cover every such site
@@ -168,6 +183,7 @@ impl AdvancedAi {
                 };
                 Some((uid, at))
             })
+            .take(3)
             .collect();
         if let Some((_, _, _, at)) = site {
             let protect = |tile| tile != at && g.founding_conflict(at, tile);
@@ -178,7 +194,11 @@ impl AdvancedAi {
                 plan.blocks.insert(uid, at);
                 plan.urgent.insert(uid);
             }
-            for (uid, tile) in held.into_iter().filter(|&(_, tile)| protect(tile)) {
+            for (uid, tile) in held
+                .into_iter()
+                .filter(|&(_, tile)| protect(tile))
+                .take(if spare.is_some() { 2 } else { 3 })
+            {
                 plan.blocks.insert(uid, tile);
                 plan.urgent.insert(uid);
             }

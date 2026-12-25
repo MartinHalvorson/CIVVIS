@@ -787,3 +787,55 @@ fn a_nearby_soldier_can_watch_a_pass_while_the_scout_explores() {
     ai.recon_disruption_plan(&g, 0);
     assert_eq!(ai.recon_disruption.picket(soldier), None);
 }
+
+#[test]
+fn a_new_city_changes_the_approach_but_the_adjacent_founding_site_stays_guarded() {
+    let (mut g, _) = peace_field(41);
+    g.map.clear_rivers();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let rival = g.cities[&g.player_city_ids(1)[0]].pos;
+    // The old city is closer to the occupied site than to the Settler.
+    // A new city four tiles from both puts just the farther exit inside
+    // its exclusion radius.
+    let (from, site, post, town) = g
+        .wring(home, 7)
+        .into_iter()
+        .filter(|&from| g.wdist(from, rival) >= 8)
+        .find_map(|from| {
+            let site = g.nbrs(from).into_iter().find(|&p| g.wdist(p, home) == 6)?;
+            g.wring(from, 4)
+                .into_iter()
+                .filter(|&p| g.wdist(p, site) == 4 && !g.within_city_range(p))
+                .find_map(|town| {
+                    g.nbrs(site)
+                        .into_iter()
+                        .find(|&p| g.wdist(p, town) == 3 && g.wdist(p, from) == 2)
+                        .map(|post| (from, site, post, town))
+                })
+        })
+        .expect("the frontier contains a bend beside a legal settlement");
+    for at in g.wdisk(from, 2) {
+        if ![from, site, post].contains(&at) {
+            mountain(&mut g, at);
+        }
+    }
+    let settler = g.spawn_test_unit("settler", 1, from);
+    let guard = g.spawn_test_unit("warrior", 0, site);
+    fresh(&mut g, settler);
+    fresh(&mut g, guard);
+    let mut ai = AdvancedAi::new();
+    ai.enable_pass_picket_2();
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(guard), Some(site));
+    g.found_city_for(0, town, None);
+    g.turn += 1;
+    fresh(&mut g, guard);
+    assert_eq!(g.wdist(from, town), g.wdist(site, town));
+    assert!(!g.within_city_range(site));
+    assert!(g.within_city_range(post));
+    assert!(g.path_to(settler, post).is_some());
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(guard), Some(site));
+    assert_eq!(ai.recon_disruption_step(&mut g, 0, guard), Some(false));
+    assert!(g.path_to(settler, site).is_none());
+}
