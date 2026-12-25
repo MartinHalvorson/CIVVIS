@@ -8139,7 +8139,7 @@ let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
 for (const kind of ["pointerdown", "click", "keydown", "change"])
   addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
-// camera's: turns take a third of the time at most until it rests.
+// camera's: turns take a seventh of the time until it rests (`HAND_TURN_WAIT`).
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
 // A turn is drawn in two pictures, its map in one and its panels in the next,
 // and the globe turns in both. In one picture it held the page for as long as
@@ -14946,11 +14946,12 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefin
   cx.fill();
   if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
-    cx.lineWidth = Math.max(.65, bh * .14);
+    const grown = inOneFont(cx, HEALTH_FIGURE_FONT, bh * .76, x, by + bh / 2); // app_setup.js
+    cx.lineWidth = Math.max(.65, bh * .14) / grown;
     cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
     cx.strokeText(String(health), x, by + bh / 2);
-    cx.fillText(String(health), x, by + bh / 2); }
+    cx.fillText(String(health), x, by + bh / 2);
+    cx.restore(); }
   if (frac <= 0.25) { // low health pulses for attention without growing outward
     cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
     cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);
@@ -39517,10 +39518,11 @@ const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
 // every picture it does not get. While it is there the camera may use the
 // thread for every refresh, and a turn that is ready waits in `specFrame`
-// until the last one has been paid for twice over, so turns take a third of
-// the time at most: otherwise a slow computer paints turn after turn, and the globe
-// only moves under the hand when a turn does (docs/VIEWER_SMOOTHNESS.md).
-const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+// until the last one has been paid for six times over, so turns take a seventh of
+// the time, more only if a turn takes over a sixth of a second: otherwise a slow
+// computer paints turn after turn, and the globe only moves under the hand when a
+// turn does (docs/VIEWER_SMOOTHNESS.md).
+const HAND_TURN_WAIT = 6, HAND_TURN_WAIT_MS = 1000, HAND_ON_CAMERA_MS = 150;
 let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
 function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {

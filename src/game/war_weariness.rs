@@ -140,7 +140,9 @@ impl Game {
             .get(&pair(pid, foe))
             .and_then(|war| war.casus_belli.as_deref())
             .and_then(casus_belli_profile)
-            .map_or(1.0, |profile| profile.declaration_multiplier);
+            .map_or(1.0, |profile| {
+                self.war_profile_of(pid, profile).declaration_multiplier
+            });
         let points = ERA_NAMES
             .get(self.world_era)
             .and_then(|era| self.rules.eras.get(era))

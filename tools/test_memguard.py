@@ -41,7 +41,10 @@ class TheGuardIsInTheRepository(unittest.TestCase):
         load_guard()  # importing it is the cheapest proof it is not broken
 
     def test_bootstrap_knows_where_it_is(self) -> None:
-        self.assertEqual(collab.memguard_source(TOOLS.parent), GUARD)
+        # Where this clone has a `main` worktree it is that one's (`service_source`).
+        source = collab.memguard_source(TOOLS.parent)
+        self.assertTrue(source.is_file(), source)
+        self.assertEqual(source.parts[-3:], GUARD.parts[-3:])
 
     def test_a_missing_guard_is_an_error_not_a_silent_skip(self) -> None:
         with self.assertRaises(collab.CommandError):
