@@ -1104,7 +1104,8 @@ fn chronicle_world_events(
         let city = match action {
             Action::KeepCity { city }
             | Action::RazeCity { city }
-            | Action::LiberateCity { city } => Some(*city),
+            | Action::LiberateCity { city }
+            | Action::RestoreCity { city } => Some(*city),
             _ => None,
         };
         let Some(city) = city else { continue };

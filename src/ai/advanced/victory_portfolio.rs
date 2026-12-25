@@ -396,13 +396,10 @@ impl AdvancedAi {
         // By place in `Rules::techs`, which is kept in the order of the names.
         let mut needed = vec![false; techs.len()];
         for goal in goals {
-            for tech in g.rules.tech_ancestors.get(goal).into_iter().flatten() {
-                if let Some(at) = techs.position_str(tech) {
-                    needed[at] = true;
+            if let Some(goal) = techs.position_of(*goal) {
+                for &at in &g.rules.tech_paths[goal] {
+                    needed[usize::from(at)] = true;
                 }
-            }
-            if let Some(at) = techs.position_of(*goal) {
-                needed[at] = true;
             }
         }
         techs
