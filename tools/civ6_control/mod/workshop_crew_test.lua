@@ -10,7 +10,7 @@ local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
 local land = assert(report:match("(local improvements\nlocal function improvable.-\nend\n)"))
 local picks = assert(report:match("(local refused = {}\n.-local function crewOrders%(id, idle%).-\nend\n)"))
 local does = assert(script:match('(local workKey = "[%w]+"\nlocal rested = {}\nlocal function putToWork%(player%).-\nend\n)'))
-assert(report:find("ExposedMembers.CivvisRivalsCities, ExposedMembers.CivvisRivalsCrew = directCities, crewOrders", 1, true))
+assert(report:find("ExposedMembers.CivvisRivalsCrew = crewOrders", 1, true))
 assert(script:find('order(player, turn, "put Builders to work", putToWork, player)', 1, true))
 assert(report:find('"GetProperty", nil, ' .. does:match('workKey = ("[%w]+")'), 1, true), "both halves count under one name")
 
