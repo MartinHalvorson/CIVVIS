@@ -645,9 +645,8 @@ result screen shows it with **Pause**, which keeps the result up until
     at a time;
   - strikes first where soldiers can walk in within three turns, and never
     where a strike costs more of its own army than it wins;
-  - trains soldiers with every other queue its income carries, and turns
-    Production into Gold before an empty treasury would disband them. Space
-    projects, grants and other new Builders stop.
+  - trains soldiers with every other queue its income carries. Space projects,
+    grants and other new Builders stop.
 
   The nearest soldiers take every city standing open, and those the war has
   left behind march to the nearest rival.

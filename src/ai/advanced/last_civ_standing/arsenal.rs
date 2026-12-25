@@ -15,10 +15,6 @@ pub(super) const FINAL_WAR_STOCKPILE: i64 = 5;
 /// Launchers a seat wants once it can build a device.
 pub(super) const FINAL_WAR_CARRIERS: usize = 3;
 
-/// Turns of its deficit in the bank below which a seat turns Production into
-/// Gold.
-const FINAL_WAR_RESCUE_TURNS: f64 = 5.0;
-
 /// Where a seat's nuclear program stands.
 pub(super) struct Arsenal {
     manhattan: bool,
@@ -269,38 +265,6 @@ impl AdvancedAi {
         }
     }
 
-    /// The project that turns this city's Production into Gold, and the Gold a
-    /// turn it pays.
-    fn final_war_gold_project(g: &Game, cid: u32, offered: &[Item]) -> Option<(Item, f64)> {
-        let production = g.city_yields(cid).production;
-        offered
-            .iter()
-            .filter_map(|item| {
-                let Item::Project { project } = item else {
-                    return None;
-                };
-                let gold = g.rules.projects[*project].ongoing_yields.get("gold")?;
-                Some((item.clone(), production * gold / 100.0))
-            })
-            .max_by(|left, right| left.1.total_cmp(&right.1))
-    }
-
-    /// Gold a turn a seat about to run out of it is short of. An empty
-    /// treasury disbands the army and takes Amenities from every city, which
-    /// costs more Gold than it saves: one empire of eighteen cities, the
-    /// largest of its world, lost its army 20 turns into the war and fell from
-    /// -54 Gold a turn to -170 before its rivals ended it.
-    fn final_war_gold_short(g: &Game, pid: usize) -> f64 {
-        let player = &g.players[pid];
-        if player.gold_per_turn < 0.0
-            && player.gold < FINAL_WAR_RESCUE_TURNS * -player.gold_per_turn
-        {
-            -player.gold_per_turn
-        } else {
-            0.0
-        }
-    }
-
     /// The final war's production: the nuclear program first, then the land
     /// soldier the scorer rates best for as long as income carries one more.
     /// `last_word` also takes the queues of cities busy with work a total war
@@ -333,26 +297,7 @@ impl AdvancedAi {
                 _ => None,
             })
             .sum();
-        let mut short = Self::final_war_gold_short(g, pid);
         for cid in cities {
-            // Before anything else, a seat stays out of bankruptcy.
-            if short > 0.0 {
-                let offered = g.producible_items(pid, cid);
-                if let Some((item, gold)) = Self::final_war_gold_project(g, cid, &offered) {
-                    if g.cities[&cid].queue.first() == Some(&item) {
-                        continue;
-                    }
-                    let name = g.cities[&cid].name.clone();
-                    let what = Self::plain_item(&item);
-                    if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-                        think!(self.journal(), Cities, Decision,
-                            "{name} turns to {what} to pay for the war";
-                            "the treasury is {short:.0} Gold a turn short and almost empty; this pays {gold:.0}");
-                        short -= gold;
-                        continue;
-                    }
-                }
-            }
             let arsenal = Self::final_war_arsenal(g, pid);
             let digs = builder_city == Some(cid);
             match g.cities[&cid].queue.first() {
@@ -383,23 +328,7 @@ impl AdvancedAi {
             let program = ruin
                 .or(digger)
                 .or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered))
-                .or_else(|| {
-                    self.final_war_wing_item(g, pid, cid, &offered)
-                        .filter(|item| match item {
-                            Item::Unit { unit } => Self::final_war_treasury_carries(
-                                g,
-                                pid,
-                                pending + g.rules.units[*unit].maintenance,
-                            ),
-                            _ => true,
-                        })
-                });
-            // Leaving a project that pays Gold costs that Gold.
-            let leaves = match g.cities[&cid].queue.first() {
-                Some(head) => Self::final_war_gold_project(g, cid, std::slice::from_ref(head))
-                    .map_or(0.0, |(_, gold)| gold),
-                _ => 0.0,
-            };
+                .or_else(|| self.final_war_wing_item(g, pid, cid, &offered));
             if program.is_none()
                 && busy
                 && g.cities[&cid]
@@ -418,11 +347,7 @@ impl AdvancedAi {
                     if spec.class != "military"
                         || spec.domain.as_deref() == Some("sea")
                         || spec.promotion_class == "recon"
-                        || !Self::final_war_treasury_carries(
-                            g,
-                            pid,
-                            pending + leaves + spec.maintenance,
-                        )
+                        || !Self::final_war_treasury_carries(g, pid, pending + spec.maintenance)
                     {
                         continue;
                     }

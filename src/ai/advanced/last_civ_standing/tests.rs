@@ -800,24 +800,3 @@ fn a_seat_with_metal_builds_the_wing() {
         Some(&offered[0])
     );
 }
-
-#[test]
-fn an_empty_treasury_is_paid_by_the_cities() {
-    let (mut game, home, ai) = nuclear_capital();
-    install_test_district(&mut game, home, "commercial_hub");
-    let plan = ai.assess(&game, 0);
-    let investment = Item::Project {
-        project: crate::name!("commercial_hub_investment"),
-    };
-    assert!(game.producible_items(0, home).contains(&investment));
-    game.players[0].gold = 10.0;
-    game.players[0].gold_per_turn = -30.0;
-    game.cities.get_mut(&home).unwrap().queue.clear();
-    ai.arm_for_the_final_war(&mut game, 0, &plan);
-    assert_eq!(game.cities[&home].queue.first(), Some(&investment));
-
-    // With the deficit covered, the city goes back to the war.
-    game.players[0].gold_per_turn = 60.0;
-    ai.final_war_has_the_last_word(&mut game, 0, &plan);
-    assert_ne!(game.cities[&home].queue.first(), Some(&investment));
-}
