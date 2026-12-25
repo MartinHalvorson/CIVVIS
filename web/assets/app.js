@@ -34285,10 +34285,9 @@ function drawSide(force = true) {
         const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
         const turns = Math.max(0, emergency.ends - state.turn);
         const contribution = emergency.contributions?.[me.id] ?? 0;
-        const progress = emergency.kind === "religious"
-          ? ` · ${emergency.member_progress || 0}/16 vs ${emergency.target_progress || 0}/16 turns`
-          : ((emergency.kind === "aid" || emergency.kind === "military_aid")
-            ? ` · your score ${compactStat(contribution)}` : "");
+        const progress = (emergency.kind === "religious"
+          ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+          (emergency.members?.includes(me.id) ? ` · your score ${compactStat(contribution)}` : "");
         return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
           `<b>${target} · ${turns}t${progress}</b></div>`;
       }).join("");

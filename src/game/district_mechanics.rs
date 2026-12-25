@@ -4426,6 +4426,8 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
 
     assert!(game
@@ -4474,9 +4476,15 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         })
         .expect("test map has an open land skirmish");
     let attacker = game.spawn_test_unit("warrior", 0, attacker_pos);
-    game.spawn_test_unit("warrior", 1, defender_pos);
+    let defender = game.spawn_test_unit("warrior", 1, defender_pos);
+    // `MILITARY_EMERGENCY_SCORE_KILLED_ENEMY` 5; there is no row for a blow
+    // that leaves the enemy standing.
+    let mut wounded = game.clone();
+    wounded.do_attack(0, attacker, defender_pos).unwrap();
+    assert!(wounded.active_emergencies[0].contributions.is_empty());
+    game.units.get_mut(&defender).unwrap().hp = 1;
     game.do_attack(0, attacker, defender_pos).unwrap();
-    assert!(game.active_emergencies[0].contributions[&0] > 0);
+    assert_eq!(game.active_emergencies[0].contributions[&0], 5);
 
     game.resolve_emergency(901, true);
     assert_eq!(game.players[0].diplomatic_favor, 100.0);

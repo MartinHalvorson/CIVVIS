@@ -1276,6 +1276,8 @@ fn emergency_winners_pay_member_and_target_moments() {
         contributions,
         started: 0,
         ends: 30,
+        religion: None,
+        turns_held: 0,
     };
 
     game.active_emergencies

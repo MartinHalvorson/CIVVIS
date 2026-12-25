@@ -1145,14 +1145,10 @@ impl Game {
                 self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
             }
         }
-        if !passed
-            || !self
-                .cities
-                .get(&proposal.city)
-                .is_some_and(|city| city.owner == proposal.target)
-        {
+        if !passed || !self.emergency_still_stands(&proposal) {
             return;
         }
+        let is_a_war = emergency_is_a_war(&proposal.kind);
         let members: BTreeSet<usize> = resolution
             .ballots
             .iter()
@@ -1164,33 +1160,70 @@ impl Game {
                     // open. A supporter can sign peace with the target before
                     // the result resolves; the binding treaty must keep that
                     // civilization out of the resulting coalition.
-                    && self
-                        .peace_treaty_until(**voter, proposal.target)
-                        .is_none()
+                    && (!is_a_war
+                        || self
+                            .peace_treaty_until(**voter, proposal.target)
+                            .is_none())
             })
             .map(|(voter, _)| *voter)
             .collect();
         if members.is_empty() {
             return;
         }
-        let ends = self.turn + self.standard_duration(30);
+        let ends =
+            self.turn + self.standard_duration(super::emergencies::emergency_turns(&proposal.kind));
+        if is_a_war {
+            self.send_coalition_to_war(id, proposal.target, &members, ends);
+        } else {
+            // `KillFriendship`: a member and the target may have become
+            // friends since the proposal.
+            for member in &members {
+                self.players[*member].friends_until.remove(&proposal.target);
+                self.players[proposal.target].friends_until.remove(member);
+            }
+        }
+        self.active_emergencies.push(Emergency {
+            id,
+            kind: proposal.kind,
+            target: proposal.target,
+            city: proposal.city,
+            original_owner: proposal.original_owner,
+            members,
+            contributions: BTreeMap::new(),
+            started: self.turn,
+            ends,
+            religion: proposal.religion,
+            turns_held: 0,
+        });
+        self.share_emergency_visibility();
+    }
+
+    /// `WarOnTarget`, `RemovesWarState` and `OpenBorders`: every member is at
+    /// war with the target, and at peace with open borders among themselves.
+    fn send_coalition_to_war(
+        &mut self,
+        id: u32,
+        target: usize,
+        members: &BTreeSet<usize>,
+        ends: u32,
+    ) {
         let coalition_leader = *members.iter().next().unwrap();
-        for member in &members {
+        for member in members {
             // Emergency wars sever every bilateral relationship, including
             // the newer mission, pact, and promise ledgers. Keep this on the
             // same boundary as an ordinary declaration so a Congress result
             // cannot leave an Embassy or Defensive Pact active across war.
-            self.end_bilateral_relations_for_war(*member, proposal.target);
+            self.end_bilateral_relations_for_war(*member, target);
             // A congress that names a target names it to everyone it enlists.
-            self.record_contact(*member, proposal.target);
-            self.at_war.insert(pair(*member, proposal.target));
+            self.record_contact(*member, target);
+            self.at_war.insert(pair(*member, target));
             self.open_war_front(
                 *member,
-                proposal.target,
+                target,
                 WarDeclaration {
                     conflict: id,
                     declarer: coalition_leader,
-                    target: proposal.target,
+                    target,
                     declared_front: *member == coalition_leader,
                     casus_belli: None,
                     joint_war_until: None,
@@ -1208,17 +1241,5 @@ impl Game {
                 self.players[*peer].open_borders_until.insert(*member, ends);
             }
         }
-        self.active_emergencies.push(Emergency {
-            id,
-            kind: proposal.kind,
-            target: proposal.target,
-            city: proposal.city,
-            original_owner: proposal.original_owner,
-            members,
-            contributions: BTreeMap::new(),
-            started: self.turn,
-            ends,
-        });
-        self.share_emergency_visibility();
     }
 }

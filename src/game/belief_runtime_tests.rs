@@ -742,8 +742,18 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     // The strike is enumerated once war and a device exist.
     assert!(game.legal_actions(0).contains(&strike));
 
+    // "A civilization has used a nuclear weapon on a city": the world may be
+    // asked to answer it.
+    let mut heard = game.clone();
+    heard.world_era = 6;
+    heard.apply(0, &strike).unwrap();
+    assert_eq!(heard.pending_emergencies[0].kind, "nuclear");
+
     let under_the_blast = game.player_unit_ids(1);
     game.apply(0, &strike).unwrap();
+    // 48 of 59 strikes on our cities in live games left the Grievances between
+    // us as they were.
+    assert!(!game.players[1].grievances.contains_key(&0));
     let vaporized = under_the_blast
         .iter()
         .filter(|uid| !game.units.contains_key(uid))
