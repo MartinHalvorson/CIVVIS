@@ -1346,7 +1346,7 @@
           return (k ? (led[k - 1].p === r.p ? " and again" : " and on " + name) : name) + " from " + (r.to === last ? axis.when(since) : axis.between(since, axis.to(r.to + 1, spans)));
         });
         return [led.length && "Most of these seats are on " + told.join("") + ".",
-          !held[held.length - 1] && axis.end(axis.to(last + 1, spans)) + " no posture has half: " + POSTURE[top][0] + " leads, with " + pct(share(top, last), 0) + "."].filter(Boolean).join(" ");
+          !held[held.length - 1] && axis.end(axis.to(last + 1, spans)) + " no posture has half: " + POSTURE[top][0] + " leads, with " + (pct(share(top, last), 0) === "50%" ? "just under half" : pct(share(top, last), 0)) + "."].filter(Boolean).join(" ");
       };
       const drawPosture = (kind = "turn") => {
         const axis = AXES[kind], plot = $(axis.plot), counts = axis.counts(target());
