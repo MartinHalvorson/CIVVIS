@@ -31238,8 +31238,12 @@ function drawDiplomacy() {
             "Pay 25 Gold to replace your delegation with a Resident Embassy")))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
-          return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
-            "If accepted, both signatories declare on the named target for 30 turns");
+          const name = target.civ || "rival";
+          return target.at_war_with_me
+            ? diploButton(action, `⚔ Ask to join the war on ${name}`, "danger",
+                "If accepted, they declare war, and neither of you can make peace until the agreement ends")
+            : diploButton(action, `⚔ Joint War vs ${name}`, "danger",
+                "If accepted, whichever of you is at peace with them declares war, and neither can make peace until the agreement ends");
         }))
         .concat((promises.get(player.id) || []).map(action =>
           diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
