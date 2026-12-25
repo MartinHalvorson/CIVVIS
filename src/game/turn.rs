@@ -657,9 +657,58 @@ impl Game {
         crate::scratch::gifts(self.seed)
     }
 
+    /// `CIVVIS_LUX`: our seat's own ask for a Luxury, settled on the board.
+    fn scratch_luxury_round(&mut self, pid: usize) {
+        let Some((spare, gold, percent)) = crate::scratch::lux().filter(|_| self.turn % 3 == 1) else { return };
+        if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) || !self.players[pid].alive {
+            return;
+        }
+        let mut sellers: Vec<usize> = (0..self.players.len())
+            .filter(|&p| p != pid && self.players[p].alive && !self.players[p].is_minor && !self.players[p].is_barbarian)
+            .filter(|&p| self.has_met(pid, p) && !self.is_at_war(pid, p))
+            .collect();
+        sellers.sort_by(|a, b| self.players[*b].gold.total_cmp(&self.players[*a].gold));
+        let kinds: Vec<String> = self.rules.resources.iter().filter(|(_, r)| r.class == "luxury").map(|(n, _)| n.to_string()).collect();
+        let mut line = String::new();
+        for seller in sellers {
+            let cities = self.player_city_ids(pid);
+            let short = cities.iter().filter(|c| self.city_amenity_surplus(&self.cities[*c]) < spare).count();
+            let lacked: Vec<String> = kinds
+                .iter()
+                .filter(|k| self.resource_access_count(pid, k) <= 0 && self.resource_access_count(seller, k) > 0)
+                .cloned()
+                .collect();
+            line += &format!(" {seller}:{}", lacked.len());
+            if short == 0 || self.players[pid].gold < gold + 60.0 {
+                continue;
+            }
+            let mut draw = self.seed ^ (u64::from(self.turn) << 32) ^ ((seller as u64) << 16) ^ 0x1c55;
+            draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            draw ^= draw >> 31;
+            if draw % 100 >= percent {
+                continue;
+            }
+            for kind in lacked {
+                let offer = DealItems { gold, ..Default::default() };
+                let mut request = DealItems::default();
+                request.resources.insert(kind.clone(), 1);
+                match self.do_trade(pid, seller, &offer, &request) {
+                    Ok(()) => {
+                        crate::scratch::note(self.seed, format!("LUX t{} {kind} from {seller} short {short} of {}", self.turn, cities.len()));
+                        break;
+                    }
+                    Err(e) => line += &format!("!{e}"),
+                }
+            }
+        }
+        crate::scratch::note(self.seed, format!("LXS t{} gold {:.0} seller:kinds{line}", self.turn, self.players[pid].gold));
+    }
+
     /// SCRATCH: +3 Housing and +2 Amenities in every city, and one worked tile
     /// a city and turn improved for nothing from turn 15.
     fn scratch_growth_gifts(&mut self, pid: usize) {
+        self.scratch_luxury_round(pid);
         if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) {
             return;
         }
