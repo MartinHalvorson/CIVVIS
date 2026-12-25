@@ -1898,6 +1898,8 @@ let renderOwesMapPaint = false;
 function repaintMap() {
   if (mapPaintHold) { mapPaintHold.owed = true; return; }
   if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }
+  // The turn's own painting serves, if it paints all of the ground.
+  else if (typeof flatChart !== "undefined") flatChart.tiles = null;
 }
 // Work that lays the page out in steps, each of which moves the map's box or
 // its camera: the map is painted once, for the last of them. `fits` says the
@@ -11525,6 +11527,7 @@ function drawFlatTileYieldOverlay(tiles, worked, turnVisible) {
     if (t.district || t.wonder) continue;
     if (cityTiles && !cityTiles.has(key(t.pos))) continue;
     const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+    if ((Math.abs(x) - 2 * S) * cam.scale > MAPW / 2) continue;   // a kept ground names the whole world
     cx.save();
     if (!turnVisible.has(key(t.pos))) cx.globalAlpha = .42;
     drawTileYields(t, x, yy - elev(t), worked.has(key(t.pos)));
@@ -25890,8 +25893,14 @@ function drawScene() {
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
 function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
-  cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  // The kept picture of a whole world is clear where it has no ground: it is
+  // shown a second time past its seam (`flatChart`).
+  const kept = typeof flatChart !== "undefined" ? flatChart.near : null;
+  if (kept) cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);
+  else {
+    cx.fillStyle = "#0a0e14";
+    cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  }
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
@@ -25917,13 +25926,14 @@ function drawFlatGround(now0) {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = typeof collectFlatOnscreenTiles === "function"
+  const inView = typeof collectFlatOnscreenTiles === "function"
     ? collectFlatOnscreenTiles(halfW, topY, botY)
     : state.map.tiles.reduce((acc, t) => {
         const [x, y] = hexXY(t.pos[0], t.pos[1]);
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
       }, []);
+  const onscreen = kept ? inView.filter(kept) : typeof uncoveredFlatTiles === "function" ? uncoveredFlatTiles(inView) : inView;
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -26059,7 +26069,7 @@ function drawFlatGround(now0) {
   // A single colour would also dissolve into terrain sharing its hue — green
   // borders into grassland, gold into desert; whichever of the pair the ground
   // steals, the other still draws the line.
-  for (const [owner, segs] of borderSegs) {
+  for (const [owner, segs] of [...borderSegs].sort((a, b) => a[0] - b[0])) {
     const [dark, light] = jerseyLanes(owner);
     const cityState = ownerIsCityState(owner);
     const presence = cityState ? MAP_CIV_HIERARCHY.frontierCityState : 1;
@@ -26345,6 +26355,8 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
+  const cityHidden = typeof flatCityHidden === "function" ? flatCityHidden() : null;
+  const towns = typeof flatTownStamper === "function" ? flatTownStamper() : null;
   for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
@@ -26354,6 +26366,7 @@ function drawFlatOverGround(ground, now0) {
     // production medallion, faith badge and keyhole all travel with it.
     const y = yy - (ct ? elev(ct) : 0)
               - (ct?.hills ? HILL_SEATED_SYMBOL_LIFT : 0);
+    if (cityHidden?.(x, y)) continue;
     const cityState = ownerIsCityState(c.owner);
     if (cityState) {
       cx.save();
@@ -26405,7 +26418,7 @@ function drawFlatOverGround(ground, now0) {
       cx.fillText(label, x, ly);
       cx.restore();
     }
-    drawSettlement(c, x, y);
+    if (!towns?.stamp(c, x, y)) drawSettlement(c, x, y);
     // The settlement scales with the map so it can become a real town up
     // close; this badge has a bounded screen size so every city remains
     // unmistakable while surveying an empire.
@@ -26442,6 +26455,7 @@ function drawFlatOverGround(ground, now0) {
     }
     if (cityState) cx.restore();
   }
+  towns?.made();
   // --- espionage in progress. A spy is the only piece on the board with no
   // presence on it at all: it sits inside a city, runs a mission with a known
   // target and a known end turn, and the map showed nothing whatsoever. A
@@ -26491,8 +26505,10 @@ function drawFlatOverGround(ground, now0) {
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  const unitHidden = typeof flatCoverTest === "function" ? flatCoverTest(FLAT_COVER_TILE * S) : null;
   for (const u of sorted) {
     const [tileX, tileY] = worldXY(u.pos);
+    if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
     let x = tileX, y = tileY;
     let moving = false;
     let moveSample = null, trailPoints = null;

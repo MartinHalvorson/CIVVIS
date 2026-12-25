@@ -1070,11 +1070,13 @@ impl Game {
         {
             return total.max(0.0);
         }
-        self.players
+        let emitted = self
+            .players
             .iter()
             .map(|player| player.co2_emissions)
             .sum::<f64>()
-            .max(0.0)
+            .max(0.0);
+        emitted * (1.0 + self.co2_surcharge_pct() / 100.0)
     }
 
     pub(super) fn co2_per_climate_point(&self) -> f64 {

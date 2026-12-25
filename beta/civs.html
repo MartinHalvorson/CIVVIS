@@ -2262,7 +2262,17 @@
         const margin = 1.96 * Math.sqrt(variance);
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
+      // The cards' table is more than half of this page's elements and stands four
+      // screens down, so the page is shown without it. It is drawn when the
+      // page is idle or at the reader's first move, whichever is sooner. An
+      // address that points into the page has it from the start: drawn later,
+      // it would push the parts under it down.
+      let cardsHeld = !location.hash;
+      const drawHeldCards = () => { if (cardsHeld) { cardsHeld = false; cardsChart(); } };
+      addEventListener("load", () => (window.requestIdleCallback ? requestIdleCallback(drawHeldCards, { timeout: 1000 }) : setTimeout(drawHeldCards, 200)), { once: true });
+      for (const move of ["pointerdown", "keydown", "scroll"]) addEventListener(move, drawHeldCards, { once: true, passive: true });
       const cardsChart = () => {
+        if (cardsHeld) return;
         const box = document.getElementById("civ-cards");
         const host = box.querySelector("[data-chart]");
         const sub = box.querySelector("[data-sub]");

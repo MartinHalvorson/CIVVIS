@@ -1538,6 +1538,7 @@ impl Game {
             religion_next_seen: None,
             occupied_from: None,
             occupation_grievance: None,
+            won_in_war: false,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
