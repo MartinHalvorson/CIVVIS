@@ -228,6 +228,9 @@ fn ships_and_embarked_units_do_not_go_through() {
     assert!(!g.can_move(galley, there));
 }
 
+/// Where a unit may stop, and every tile it can be on with what is left there.
+type Flood = (Vec<Pos>, Vec<(Pos, f64)>);
+
 /// The plain flood is the one a board with tunnels has: without a trip in it,
 /// it must answer as the ordinary one does.
 #[test]
@@ -235,11 +238,11 @@ fn a_tunnel_nobody_is_near_changes_no_flood() {
     for seed in 0..6 {
         let mut g = Game::new_full(3, 30, 18, 7_400 + seed, 40, 2, false);
         let uids: Vec<u32> = g.units.keys().copied().collect();
-        let floods = |g: &Game| -> Vec<(Vec<Pos>, Vec<(Pos, f64)>)> {
+        let floods = |g: &Game| -> Vec<Flood> {
             let one = |&uid: &u32| {
                 let unit = &g.units[&uid];
                 let mut flow = g.flow_past(uid, unit.pos, 5.0, false);
-                flow.sort_by(|a, b| a.0.cmp(&b.0));
+                flow.sort_by_key(|(pos, _)| *pos);
                 (g.reachable(uid), flow)
             };
             uids.iter().map(one).collect()

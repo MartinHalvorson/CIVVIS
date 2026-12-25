@@ -416,5 +416,6 @@ fn a_reach_through_a_tunnel_is_bounded_and_kept_exactly() {
     for tile in g.nbrs(south).into_iter().filter(|pos| pos.1 == 8) {
         g.spawn_test_unit("warrior", 0, tile);
     }
-    check(&g, false, "the way out held");
+    // A reach reads through whoever stands in the way.
+    check(&g, true, "the way out held");
 }
