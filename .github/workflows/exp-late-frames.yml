@@ -27,8 +27,8 @@ jobs:
         env:
           PYTHONUTF8: '1'
           CORES: '0,2'
-          OLD: 'd342f5cbc8947279833a3ebb1f597eb56c5151dd'
-          NEW: 'd342f5cbc8947279833a3ebb1f597eb56c5151dd'
+          OLD: '3bd852185aa5f3d1304777c0ee1033cc93c5e96c'
+          NEW: '3bd852185aa5f3d1304777c0ee1033cc93c5e96c'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """First visits to a published page with app.js and app_setup.js of a commit, as it is (base) and with one small fill of the software globe when the script loads (warm): how long each fill takes, and when the browser has compiled it a second time."""
@@ -68,7 +68,7 @@ jobs:
               dev.call("Page.navigate", {"url": base.replace("127.0.0.1", "localhost") + "/about"}); time.sleep(1.5); dev.call("Page.navigate", {"url": base + "/test/" + page}); time.sleep(seconds)
               m = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify(window.__m || {})", "returnByValue": True})["result"]["value"]); t = m.get("turns", {})
               fills = m.get("fills") or []; slow = 0
-              for i, (t, ms) in enumerate(fills):
+              for i, (_, ms) in enumerate(fills):
                   if ms > 5: slow = i + 1
               print("   fills:", " ".join(f"{t}:{ms}" for t, ms in fills[:14]), "...", " ".join(f"{t}:{ms}" for t, ms in fills[max(14, slow - 2):slow + 3]), "warm", m.get("warm"))
               return {"fill 1": fills[0][0] if fills else None, "slow till": fills[slow - 1][0] if slow else 0, "slow fills": slow, "slow ms": round(sum(ms for _, ms in fills[:slow])), **{k: m.get(k) for k in ("picture", "largest", "read", "world", "engine", "late", "worst", "baked", "busy")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
