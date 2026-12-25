@@ -8139,7 +8139,7 @@ let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
 for (const kind of ["pointerdown", "click", "keydown", "change"])
   addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
-// camera's: turns take a third of the time at most until it rests.
+// camera's: turns take a seventh of the time until it rests (`HAND_TURN_WAIT`).
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
 // A turn is drawn in two pictures, its map in one and its panels in the next,
 // and the globe turns in both. In one picture it held the page for as long as

@@ -5729,7 +5729,7 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
   return true;
 }
 
-// ── the letters of the map ───────────────────────────────────────────────────
+// ── the signs on a nameplate ─────────────────────────────────────────────────
 // A capital's star is not in the plate's font, nor a building's sign in any the
 // page names: the first of each sends the browser looking for a font that has
 // it, 79 ms for the star on a slow computer, and that came in the middle of the

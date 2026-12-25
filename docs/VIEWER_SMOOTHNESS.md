@@ -2060,8 +2060,9 @@ half.
 - While a hand is on the camera (a drag, a wheel, a pinch, a throw still
   gliding, and .15 s after), the camera may paint on every refresh, and a turn
   that is ready waits in `specFrame` until the last one has been paid for twice
-  over, .4 s at most. Turns so take a third of the time. Nobody touching the
-  globe, nothing changes; automatic camera moves do not count as a hand.
+  over, .4 s at most. Turns so take a third of the time (a seventh since
+  2026-12-25, below). Nobody touching the globe, nothing changes; automatic
+  camera moves do not count as a hand.
 - A drag asks for its picture and gets one a refresh. It painted on every move
   of the mouse, a third of them never seen, and the minimap with each; the
   minimap now keeps the pace it has in a zoom.
@@ -2087,6 +2088,52 @@ names included (five cameras, lean).
 
 `beta/frame_budget_test.py` (`HandOnTheCamera`) runs the turn loop, the drag and
 the names on a clock of its own; `beta/globe_patches_test.py` holds what waits.
+
+### A hand gets six parts of seven (2026-12-25)
+
+On a computer at a quarter of the speed, a third of the time was still too much:
+a turn holds the page's thread for 50 to 100 ms, and a zoom that lasts .7 s met four
+of them. A turn that is ready now waits until the last one has been paid for **six**
+times over, 1 s at most (`HAND_TURN_WAIT`). The turns are not lost, they come later,
+and the engine computes no faster than they are taken.
+
+Three more things a zoom waited for:
+
+- **A font for every size of a health bar.** The figures on it were written at the
+  size the bar had, so a zoom asked for some 250 fonts that nothing would use again.
+  Chrome keeps fifty to a canvas, so the city plates' fonts were thrown out with them
+  and made again. The figures now keep to one font of 10 px and the canvas grows them
+  (`inOneFont`): 20 to 30 fonts a zoom, and what the bars cost in one fell from 59 to
+  12 ms at a quarter of the speed. Drawn both ways at six sizes, one of the 30,240
+  values of the largest is off by 39 of 255, and none of the other five by more
+  than 6.
+- **The first use of a sign.** The browser looks for a font that has a star at the
+  first star, one call that cannot be split: 57 to 75 ms at a quarter of the speed,
+  in an idle moment, but the globe stood still for it. A worker now asks first
+  (`sendForMapLetters`), and what it has found is found for the whole process:
+
+  | first uses at an eighth of the speed, ms | star | hexagon | figures | all eight |
+  |---|---|---|---|---|
+  | the page alone | 152 | 55 | 17 | 283 |
+  | after a worker has asked | 4.5 | 5.7 | 1.6 | 38 |
+
+  Starting the worker holds the page for .4 ms at most. It answers after 30 to 105 ms
+  and is let go. The page still asks for each afterwards: where fonts are kept by
+  thread, or there is no such worker, that is how they are found, as before.
+
+Measured with both versions side by side at the same moment, a hand zooming and
+dragging a running game (before / after). Pairs in which one game had ended were left
+out: an ended game leaves the whole computer to the camera, and as turns came faster
+before, that version's ended first and its last zoom ran at 60.
+
+| | pictures a second | nine waits in ten under, ms | longest, ms | turns a second |
+|---|---|---|---|---|
+| globe, zoom, 1/4 speed | 33.6 / 43.0 (more in 12 of 12) | 57 / 40 | 85 / 67 | 5.5 / 2.8 |
+| globe, zoom, 1/8 speed | 14.3 / 18.9 (10 of 12) | 143 / 113 | 242 / 167 | 2.7 / 1.7 |
+| flat map, zoom, 1/4 speed | 29.8 / 36.7 (12 of 12) | 57 / 47 | 87 / 75 | 5.9 / 3.2 |
+| globe, drag, 1/8 speed | 42.3 / 48.9 (6 of 6) | 43 / 36 | 92 / 106 | 3.9 / 1.7 |
+
+A computer at full speed keeps its 60 pictures and its six turns a second.
 
 ## A zoom painted the whole globe in one frame (2026-12-22)
 
@@ -3636,7 +3683,7 @@ function for the longest pictures of four zooms (in ×3, out, in ×2, in ×2):
 | what the picture was busy with | before | now |
 |---|---|---|
 | every city's name again at a new size: a picture outlasted the 150 ms a hand is remembered for, so the budget for names was off | 153 ms | 6 ms a picture, the camera itself is asked |
-| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment |
+| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment (by a worker since 2026-12-25) |
 | the plates of the cities (lean pages) | up to 100 ms | they share the names' budget; the others are stretched |
 | the marks' sheet outgrown by two looks: a new one, all 326 looks at once | 248 ms | a few rows a picture beside the old one, as for a new size |
 | out of a close-up, the marks that were not near the stage | 160 ms | the sheet stays one of near marks; a moving camera adds 12 looks a picture |
