@@ -701,7 +701,9 @@ Online) a Culture rival denounced the person at turns 69 and 71, declared war at
 and 76 and took their only city at turns 101 and 95; before it, about 45 games had seen one
 war on the person. How fast a real player's city would fall those games do not tell: the
 test script never moved its soldiers, and 27 of them stood on the city's one tile, which
-the game does not allow a player. A Religion seat does without the rule until a fair test.
+the game does not allow a player. Against other engine rivals the rule costs nothing: 270 of
+1,440 simulated seats won with it and 269 without, each map played both ways. A Religion
+seat does without it.
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.

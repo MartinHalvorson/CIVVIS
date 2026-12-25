@@ -126,13 +126,13 @@
 //! A friend or ally is never named, as before. Armed for the games a person
 //! plays (`deploy/hotseat-force-on.txt`), not for our own seat's.
 //!
-//! **What it is worth against equals is not settled.** In 192 simulated
-//! tables of six live seats at Deity (16 maps, the gene on half the seats)
-//! seats with it won 79 of 480 and seats without 108. But the agents took
-//! their seats in one fixed order, so the two halves met different
-//! opponents; the mirrored run that cancels this has not been finished. The
-//! Religion lane is left out until it is: the same unfair tables had it at
-//! 24 of 120 with the gene and 52 of 120 without.
+//! **It costs nothing against equals.** In 288 simulated tables of six live
+//! seats at Deity (24 maps) every map was played twice from the same seats,
+//! the second time with the gene on the other half of them. Seats with it won
+//! 270 of 1,440 and seats without 269. The mirror matters: agents take their
+//! seats in one fixed order, and a first run without it read 79 of 480
+//! against 108. The Religion lane is left out because it has not been tested
+//! there in this form.
 
 use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
