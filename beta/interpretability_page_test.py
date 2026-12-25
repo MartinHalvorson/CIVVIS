@@ -16,6 +16,7 @@ import time
 import unittest
 
 import interpretability_page
+import pages_draw_test
 from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
@@ -870,6 +871,30 @@ class Drawn(unittest.TestCase):
 
     def read(self, expression: str):
         return self.dev.evaluate(expression)
+
+    def test_the_rules_are_drawn_after_the_page_s_first_picture(self):
+        # 1,400 of the page's 2,900 elements, 2,250 px down: the page waited
+        # for them, and with a timer in place of the picture it still did.
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        watch = self.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """window.look = () => ["#int-turn *", "#int-genes-plot svg", "#int-genes-best tbody tr", "#int-genes-worst tbody tr", "#int-subjects > *", "#int-apart > *"]
+            .map((all) => document.querySelectorAll(all).length);
+          addEventListener("DOMContentLoaded", () => requestAnimationFrame(() => setTimeout(() => { window.first = look(); })));"""})
+        self.addCleanup(self.dev.call, "Page.removeScriptToEvaluateOnNewDocument", {"identifier": watch["identifier"]})
+
+        def seen(at: str) -> tuple:
+            self.dev.call("Page.navigate", {"url": "about:blank"})
+            pages_draw_test.opened(self.dev, self.address + at, 1440)
+            until = time.time() + 10
+            while time.time() < until and not self.dev.evaluate("!!window.first"):
+                time.sleep(0.02)
+            return self.dev.evaluate("window.first"), self.dev.evaluate("look()")
+
+        first, after = seen("")
+        self.assertGreater(min(after), 0, after)
+        self.assertEqual(first, [after[0], 0, 0, 0, 0, 0])
+        # A link into the page lands where its part will stay.
+        self.assertEqual(seen("#int-apart-box"), (after, after))
 
     def test_the_rules_clear_of_chance_are_counted_named_and_stand_in_the_plot(self):
         for width in (1440, 390):

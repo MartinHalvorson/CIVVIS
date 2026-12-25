@@ -420,6 +420,32 @@ class EachWayOverTime(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertIsNone(performance_page.performance(pathlib.Path(scratch)))
 
+    def test_the_charts_under_the_line_are_drawn_after_the_page_s_first_picture(self):
+        # Each asked its width while the whole record was hidden, so the
+        # answer was nought, and all were drawn before the page was seen.
+        stage, dev = pathlib.Path(tempfile.mkdtemp(prefix="civvis-first-")), browser(self)
+        self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
+        control = {"days": [{"day": f"2026-12-{day}", "games": 3, "p": [600, 700, 800], "a_turn": [3, 4, 5]} for day in (21, 22)], "week": {"from": "2026-12-21", "to": "2026-12-22", "games": 6, "p": [600, 700, 800]}}
+        record = {**performance_page.performance(ROOT), "control": control, "turn": WhereATurnGoes.READING}
+        (stage / "index.html").write_text(performance_page.fill(PAGE, record), encoding="utf-8")
+        dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """window.look = () => ["#perf-line *", "#perf-control-plot svg", "#perf-trends svg", "#perf-path-plot svg", "#perf-turn-plot svg"]
+            .map((all) => document.querySelectorAll(all).length);
+          addEventListener("DOMContentLoaded", () => requestAnimationFrame(() => setTimeout(() => { window.first = look(); })));"""})
+
+        def seen(at: str) -> tuple:
+            dev.call("Page.navigate", {"url": "about:blank"})
+            opened(dev, (stage / "index.html").as_uri() + at, 1280)
+            until = time.time() + 10
+            while time.time() < until and not dev.evaluate("!!window.first"):
+                time.sleep(0.02)
+            return dev.evaluate("window.first"), dev.evaluate("look()")
+
+        first, after = seen("")
+        self.assertGreater(min(after), 0, after)
+        self.assertEqual(first, [after[0], 0, 0, 0, 0])
+        # A link into the page lands where its part will stay.
+        self.assertEqual(seen("#perf-path"), (after, after))
+
     def test_it_is_a_small_chart_for_each_stop_shown_only_when_filled(self):
         self.assertIn('<section class="res-section" id="perf-history" aria-labelledby="perf-history-title" hidden>', PAGE)
         self.assertIn('<div class="perf-trends" id="perf-trends"></div>', self.SECTION)

@@ -1767,6 +1767,28 @@
 
     // ---- One rule at a time.
     let drawGenes = () => {};
+    // The rules' chart, lists and tables are far below the first screen and drawn once
+    // the page shows, a task each, `html` being `drawing` until the last. Where
+    // the page opens on a place whose height they make (a link into it, a
+    // reload, a step back) they are drawn at once.
+    const html = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+    const waits = !location.hash && document.readyState === "loading" && (!came || came.type === "navigate");
+    // Once it shows: after its first picture, which a timer alone does not
+    // wait for. A tab nobody looks at draws no pictures.
+    const shows = waits && new Promise((go) => addEventListener("DOMContentLoaded", () => {
+      if (document.hidden) go(); else requestAnimationFrame(() => setTimeout(go));
+    }));
+    let undrawn = 0;
+    const later = (draw) => {
+      if (!waits) { draw(); return; }
+      undrawn += 1;
+      html.classList.add("drawing");
+      shows.then(() => setTimeout(() => {
+        undrawn -= 1;
+        if (!undrawn) html.classList.remove("drawing");
+        draw();
+      }));
+    };
     if (genes) {
       const byWorth = (list) => list.sort((a, b) => b[2] - a[2]);
       const pooled = byWorth(genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])));
@@ -2014,7 +2036,7 @@
           $("int-subjects-box").hidden = false;
         }
       };
-      drawSubjects();
+      later(drawSubjects);
       // The rules worth something else across the sets of victories dealt,
       // the widest apart first. A row carries its per-mask prices only when
       // at least one pair stands further apart than any of this many would by
@@ -2112,7 +2134,7 @@
         };
         more.hidden = depend.length <= FEW;
         more.addEventListener("click", () => list(more.getAttribute("aria-expanded") !== "true"));
-        list(false);
+        later(() => list(false));
         $("int-apart-box").hidden = false;
       }
       drawGenes = () => {
@@ -2313,7 +2335,7 @@
         table("int-genes-best", best, false);
         table("int-genes-worst", worst, true);
       };
-      drawLists();
+      later(drawLists);
       if (SETS.length > 1 && prices.size) {
         const control = $("int-genes-control"), seg = el("div", "res-seg");
         for (const set of [{ at: -1, name: "All games" }, ...SETS]) {
@@ -2337,7 +2359,7 @@
       $("int-genes").hidden = false;
     }
 
-    drawGenes();
+    later(drawGenes);
     const draw = () => { drawPlans(); drawGenes(); };
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {

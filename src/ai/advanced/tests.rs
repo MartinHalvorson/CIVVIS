@@ -1880,7 +1880,7 @@ fn install_test_holy_site(game: &mut Game, city: u32) {
 /// range but outside either city's blast disk, so the doctrine has to choose
 /// rather than receiving an accidental two-city strike.
 fn nuclear_war_fixture() -> (Game, u32, u32, u32, Pos) {
-    let mut game = Game::new_full(2, 36, 22, 91_803, 300, 0, false);
+    let mut game = Game::new_full(2, 36, 22, 91_806, 300, 0, false);
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -4616,7 +4616,7 @@ fn non_founder_buys_adopted_faith_missionaries_to_defend_home() {
 
 #[test]
 fn non_founder_buys_defense_before_an_approaching_rival_missionary_spreads() {
-    let mut game = Game::new_full(3, 42, 24, 7_625, 300, 0, false);
+    let mut game = Game::new_full(3, 42, 24, 7_626, 300, 0, false);
     for pid in 0..3 {
         let settler = game
             .player_unit_ids(pid)
@@ -8850,7 +8850,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
 #[test]
 fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
     let setup = |version: u8| {
-        let (mut game, city, _) = empire_with_a_capital(79_141);
+        let (mut game, city, _) = empire_with_a_capital(79_149);
         game.cities.get_mut(&city).unwrap().pop = 3;
         game.players[0].government = Some("chiefdom".to_string());
         game.players[0].civics.extend([
@@ -9778,7 +9778,7 @@ fn stacked_escort_fixture() -> (Game, Pos, Pos) {
     // Two majors at war: since the cycle-three repair, the escort machinery
     // engages only under a visible threat, so each test spawns the raider
     // its scenario needs.
-    let seed = crate::rng::fixture_seed("STACKEDESCORT", 8_121);
+    let seed = crate::rng::fixture_seed("STACKEDESCORT", 8_124);
     let mut game = Game::new_full(2, 24, 16, seed, 120, 0, false);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
@@ -10496,7 +10496,7 @@ struct ThreatDetourBoard {
 }
 
 fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
-    let (mut game, home) = camp_bounty_board(92_042);
+    let (mut game, home) = camp_bounty_board(92_043);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     // The route fixture intentionally makes all nearby sites dry. Keep
@@ -16085,7 +16085,7 @@ fn settler_walk_census() {
 /// every unit removed, and the ground between flattened so that reach is
 /// `wdist`. Returns the game, our capital's position and theirs.
 fn raid_fixture() -> (Game, Pos, Pos) {
-    let mut game = Game::new_full(2, 28, 18, 8_131, 250, 0, false);
+    let mut game = Game::new_full(2, 28, 18, 8_133, 250, 0, false);
     let mut capitals = Vec::new();
     for pid in 0..2 {
         let settler = game
@@ -20158,7 +20158,7 @@ fn the_held_turns_clock_makes_a_sheltered_walk_overdue_only_with_the_gene() {
 
 #[test]
 fn an_overdue_settler_steps_onto_an_adjacent_site_in_reach_and_founds() {
-    let (mut game, settler) = walk_deadline_board(93_303);
+    let (mut game, settler) = walk_deadline_board(93_304);
     let overdue = AdvancedAi::overdue_settler_turns(&game);
     game.turn = overdue + 5;
     let mut ai = AdvancedAi::new();
