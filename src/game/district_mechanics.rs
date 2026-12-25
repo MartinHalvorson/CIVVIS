@@ -1498,13 +1498,19 @@ fn special_placement_rules_cover_land_water_features_and_city_distance() {
     let far_neighbors = game.nbrs(far);
     assert!(game.map.set_river_edge(far, far_neighbors[0], true));
     assert!(game.map.set_river_edge(far, far_neighbors[1], true));
+    game.map
+        .set_floodplains(vec![vec![far, far_neighbors[0]], vec![far_neighbors[1]]]);
     assert!(is_site(&game, "dam", far));
 
-    game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = Some(crate::name!("dam"));
+    let dam = Some(crate::name!("dam"));
+    game.map.tiles.get_mut(&far_neighbors[1]).unwrap().district = dam;
     assert!(
-        !is_site(&game, "dam", far),
-        "a placed Dam reserves its connected river"
+        is_site(&game, "dam", far),
+        "a Dam on a river that joins this one leaves it open"
     );
+    game.map.tiles.get_mut(&far_neighbors[1]).unwrap().district = None;
+    game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = dam;
+    assert!(!is_site(&game, "dam", far), "one Dam to a river");
     game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = None;
     game.map.clear_rivers();
     assert!(game.map.set_river_edge(far, far_neighbors[0], true));
