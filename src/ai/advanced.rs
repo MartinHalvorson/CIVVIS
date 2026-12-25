@@ -23938,7 +23938,7 @@ impl AdvancedAi {
         self.hand_over_a_stalled_conquest(g, pid);
         // `production-first`: the opening's industry turns to a victory. See
         // `advanced/production_first.rs`.
-        self.production_first_names_its_victory(g);
+        self.production_first_names_its_victory(g, pid);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
