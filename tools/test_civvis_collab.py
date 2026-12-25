@@ -6991,6 +6991,22 @@ class SiteNearBudgetTests(unittest.TestCase):
         # The share alone said nothing of the same site.
         self.assertEqual(self.quiet(self.HEAD, None), [])
 
+    def test_no_pace_is_said_while_the_budget_is_far(self):
+        """The lanes of 2026-12-25: a new record of games for the compiler made
+        the same engine a megabyte larger, and the line gave the site three days."""
+        head = {"short": "5b68b11ec", "commit_time": "2026-12-25T03:37:00-08:00",
+                "wasm_bytes": 14286293, "bundle_bytes": 24065835}
+        stable = {"short": "fb7ca6068", "commit_time": "2026-12-24T21:37:00-08:00",
+                  "wasm_bytes": 13400252, "bundle_bytes": 23169038}
+        now = dt.datetime(2026, 12, 25, 12, 14, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.quiet(head, stable, now=now), [])
+        self.assertEqual(collab.PACE_SHARE_TO_SAY, 80)
+        at = -(-self.TODAY * 80 // 100)
+        grown = {**stable, "bundle_bytes": at - 896_797}
+        self.assertEqual(self.quiet({**head, "bundle_bytes": at - 1}, grown, now=now), [])
+        line, = self.quiet({**head, "bundle_bytes": at}, grown, now=now)
+        self.assertIn("bundle is at 80.0% of its budget ", line)
+
     def test_the_pace_is_the_growth_from_the_front_pages_lane_to_the_test_lane(self):
         self.assertEqual(collab.bundle_pace(self.HEAD, self.STABLE), {
             "bytes": 613_650, "seconds": 31_449.0, "engine": 603_055, "since": "720bfb360",

@@ -198,3 +198,31 @@ fn a_patch_names_its_tiles_and_is_a_history_of_its_own() {
         Some(NAMED_PATCH + 1)
     );
 }
+
+/// Every state still in the log is told exactly what was written after it,
+/// and a state that is not there is told nothing, wherever its number falls.
+#[test]
+fn a_state_is_found_wherever_it_stands_in_the_log() {
+    let mut grid = grid();
+    let tiles: Vec<Pos> = grid.keys().copied().collect();
+    let mut other = grid.clone();
+    let mut states = vec![grid.state_id()];
+    let mut elsewhere = Vec::new();
+    for step in 0..WRITE_LOG + 40 {
+        grid.get_mut(&tiles[step % tiles.len()]);
+        states.push(grid.state_id());
+        if step % 7 == 0 {
+            other.get_mut(&tiles[0]);
+            elsewhere.push(other.state_id());
+        }
+    }
+    let kept = grid.writes.len();
+    assert!(kept < WRITE_LOG, "the log dropped its oldest half");
+    for (behind, &state) in states.iter().rev().enumerate() {
+        let written = grid.single_writes_since_state(state).map(<[_]>::len);
+        assert_eq!(written, (behind <= kept).then_some(behind));
+    }
+    for state in elsewhere.into_iter().chain([0, u64::MAX]) {
+        assert!(grid.single_writes_since_state(state).is_none());
+    }
+}

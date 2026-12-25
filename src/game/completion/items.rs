@@ -239,6 +239,9 @@ impl Game {
         }
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
+        if self.district_is_family(district, crate::name!("dam")) {
+            self.clear_dams_that_lost_the_river(pos);
+        }
         // `PER_DISTRICT_CONSTRUCTED` counts every district, not the specialty ones alone. The
         // City Center comes with the founding and never passes here.
         self.dedication_trigger(pid, "district", 1);

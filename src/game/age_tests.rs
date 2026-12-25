@@ -574,13 +574,16 @@ fn isolationism_closes_the_frontier_and_pays_at_home() {
     game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = game.player_city_ids(0)[0];
     game.cities.get_mut(&city).unwrap().pop = 4;
-    assert!(game.can_produce_unit(0, city, crate::name!("settler"), true, 0.0));
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    assert!(game.can_produce(0, city, &settler));
 
     game.players[0]
         .policies
         .insert(crate::name!("isolationism"));
     assert!(
-        !game.can_produce_unit(0, city, crate::name!("settler"), true, 0.0),
+        !game.can_produce(0, city, &settler),
         "Isolationism forbids training Settlers"
     );
     // The shipped rows (ISOLATIONISM_DOMESTIC_TRADE_ROUTE_FODD/_PRODUCTION):

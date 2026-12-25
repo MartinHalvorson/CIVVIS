@@ -1053,23 +1053,15 @@ impl Game {
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                let floodplains: Vec<Pos> = city
-                    .owned_tiles
-                    .iter()
-                    .copied()
-                    .filter(|position| {
-                        matches!(
-                            self.map.tiles[position].feature.as_deref(),
-                            Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-                        )
-                    })
-                    .collect();
+                // "Flooding the river valley containing a Dam."
+                let rivers = self.map.floodplains_at(mission.target);
+                let valley = rivers.first().map_or_else(Vec::new, |river| river.to_vec());
                 // A breached dam floods like the worst river flood.
                 let mut rng = self.disaster_rng(
                     "river_flood",
                     mission.target.0 as u64 ^ (mission.target.1 as u64) << 8,
                 );
-                self.resolve_flood(&floodplains, 3, &mut rng);
+                self.resolve_flood(&valley, 3, &mut rng);
             }
             "fabricate_scandal" => {
                 let victim = self
