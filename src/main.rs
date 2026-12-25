@@ -1052,14 +1052,6 @@ fn simulate_command(args: Vec<String>) {
         arg(&args, "--seed", 0) as u64,
         setup::TurnStructure::Sequential,
     ));
-    // ⚠ Set here rather than carried in `GameOptions`, deliberately.
-    // This is a staged rules mechanism, not a setup-screen choice: it
-    // ships off, and either becomes unconditional on promotion — at
-    // which point the flag and this line both go — or is removed.
-    // Threading it through every `GameOptions` construction would be
-    // churn in four files that promotion has to undo. See
-    // `Game::native_competitions`.
-    g.native_competitions = args.iter().any(|a| a == "--native-competitions");
     // The two regimes want opposite parallelism. Sequential seats
     // cannot deliberate concurrently, so `--jobs` feeds the clone-
     // heavy WorkPool frontiers inside one seat's turn, whose measured
@@ -1198,11 +1190,6 @@ fn soak_command(args: Vec<String>) {
                 }
             }
             let mut g = Game::new_with(options);
-            // ⚠ Set here rather than carried in `GameOptions`, for the
-            // reason `simulate` gives above: this is a staged rules
-            // mechanism, and a soak is how its effect on the victory
-            // mix is measured before it is promoted.
-            g.native_competitions = args.iter().any(|a| a == "--native-competitions");
             let mut ais = AdvancedAi::fleet(&g);
             let simultaneous = if g.turn_structure == setup::TurnStructure::Simultaneous {
                 // Spread a non-divisible budget across the first live

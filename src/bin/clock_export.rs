@@ -262,7 +262,6 @@ fn main() {
                     )
                 }
             });
-            game.native_competitions = true;
             let mut seat = 0;
             let ais: Vec<Box<dyn Ai + Send>> = game
                 .players
