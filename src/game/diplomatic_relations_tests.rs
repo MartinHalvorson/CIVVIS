@@ -165,7 +165,6 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
     let attacker = 0;
     let target = 1;
     let member = 2;
-    let second_attacker = 3;
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
@@ -178,7 +177,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
         .do_declare_war(attacker, target)
         .expect("a surprise war adds declaration grievances after this check");
     assert!(
-        under_threshold.competition.is_none(),
+        under_threshold.pending_emergencies.is_empty(),
         "the declaration's own grievances cannot satisfy Military Aid's pre-war 200-point minimum"
     );
 
@@ -198,10 +197,8 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
             .is_some_and(|grievances| *grievances >= MILITARY_AID_REQUEST_GRIEVANCES_MIN),
         "the target retains the qualifying grievance ledger after the declaration"
     );
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a qualifying grievance war seats the shipped Military Aid request");
+    game.pass_every_request();
+    let running = &game.aid_requests[0];
     assert_eq!(running.kind, "EMERGENCY_SEND_MILITARY_AID");
     assert_eq!(running.target, Some(target));
     assert_eq!(running.ends, game.turn + game.standard_duration(30));
@@ -221,30 +218,16 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     assert!(game.complete_item(member, member_city, &aid));
     assert_eq!(
-        game.competition.as_ref().unwrap().scores[&member],
-        game.rules.projects["send_aid"].competition_score,
+        game.aid_requests[0].scores[&member], game.rules.projects["send_aid"].competition_score,
         "the request uses Gathering Storm's 200-point Send Aid project"
     );
     let before = game.players[member].dvp;
-    game.turn = game.competition.as_ref().unwrap().ends;
+    game.turn = game.aid_requests[0].ends;
     game.close_native_competition();
     assert_eq!(
         game.players[member].dvp - before,
         2,
         "Military Aid pays its first-place member two Diplomatic Victory Points"
-    );
-    assert_eq!(
-        game.competition_lockout_until["EMERGENCY_SEND_MILITARY_AID"],
-        game.turn + game.standard_duration(30),
-        "Military Aid carries its own 30-turn lockout"
-    );
-
-    game.add_grievances(target, second_attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN);
-    game.do_declare_war(second_attacker, target)
-        .expect("a second grievance war may occur during the request lockout");
-    assert!(
-        game.competition.is_none(),
-        "a second war cannot bypass Military Aid's own lockout"
     );
 }
 
@@ -328,6 +311,37 @@ fn grievance_spillover_is_pairwise_and_never_cascades() {
         Some(&25.0),
         "a friend of the ally must not receive a second propagated share"
     );
+}
+
+/// `SHARE_WAR_GRIEVANCES_*`: in 1,500 live games no third party gained anything
+/// from a denouncement or a promise.
+#[test]
+fn only_what_a_war_does_is_shared_with_allies() {
+    let against_the_offender = |game: &Game| -> [f64; 2] {
+        [1, 2].map(|pid: usize| game.players[pid].grievances.get(&0).copied().unwrap_or(0.0))
+    };
+    let mut start = game_with_contacts(3, 91_102);
+    install_alliance(&mut start, 1, 2);
+    start.current = 0;
+
+    let mut denounced = start.clone();
+    denounced.apply(0, &Action::Denounce { player: 1 }).unwrap();
+    assert_eq!(against_the_offender(&denounced), [25.0, 0.0]);
+
+    let mut broken = start.clone();
+    let until = broken.turn + 30;
+    let promises = broken.players[0].promises.entry(1).or_default();
+    promises.insert("no_spying".to_string(), until);
+    assert!(broken.break_promise(0, 1, "no_spying"));
+    assert_eq!(
+        against_the_offender(&broken),
+        [PROMISE_BROKEN_GRIEVANCES, 0.0]
+    );
+
+    start.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let [victim, ally] = against_the_offender(&start);
+    assert!(victim > 0.0);
+    assert_eq!(ally, victim / 2.0);
 }
 
 #[test]

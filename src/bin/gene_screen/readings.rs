@@ -370,11 +370,7 @@ fn note_statue_marks(road: &mut StatueRoad, game: &Game, seat: usize) {
 /// Follow the Aid Request that is running, for one seat: a new entry the turn
 /// it opens, and its scores every turn after.
 fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
-    let Some(running) = game
-        .competition
-        .as_ref()
-        .filter(|running| running.target.is_some())
-    else {
+    let Some(running) = game.aid_requests.last() else {
         return;
     };
     if requests.last().is_none_or(|last| last.ends != running.ends) {

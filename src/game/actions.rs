@@ -681,6 +681,7 @@ impl Game {
             | Action::UnlinkUnits { .. }
             | Action::Promote { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
             | Action::RejectDeal { .. }
@@ -1540,6 +1541,7 @@ impl Game {
                 choice,
                 votes,
             } => self.do_congress_vote(pid, resolution, choice, *votes),
+            Action::CallSpecialSession { request } => self.do_call_special_session(pid, *request),
             Action::AssignSpy { spy, city } => self.do_assign_spy(pid, *spy, *city),
             Action::SpyMission {
                 spy,
@@ -2489,6 +2491,7 @@ impl Game {
         }
         self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
+        self.start_units_with_a_city(pid, self.cities[&cid].pos);
         self.grant_nihithaw_trader(pid);
         Ok(())
     }
@@ -6886,7 +6889,11 @@ impl Game {
                 },
             );
         if refused_until > self.turn {
-            self.add_grievances(affected, offender, PROMISE_REFUSED_AND_CONTINUED_GRIEVANCES);
+            self.add_direct_grievances(
+                affected,
+                offender,
+                PROMISE_REFUSED_AND_CONTINUED_GRIEVANCES,
+            );
         }
     }
 
@@ -7041,9 +7048,11 @@ impl Game {
     }
 
     /// Book one ledger entry without spreading it to the rest of the world.
-    /// Explicit global consequences (eliminating a civilization or city-state)
-    /// use this boundary so their already-enumerated observers do not multiply
-    /// the same event a second time through relationship propagation.
+    /// Denouncements and promises are such: only what a war does is shared
+    /// (`SHARE_WAR_GRIEVANCES_*`). Explicit global consequences (eliminating a
+    /// civilization or city-state) use this boundary too, so their
+    /// already-enumerated observers do not multiply the same event a second
+    /// time through relationship propagation.
     pub(super) fn add_direct_grievances(&mut self, aggrieved: usize, offender: usize, amount: f64) {
         if aggrieved == offender
             || aggrieved >= self.players.len()
@@ -7133,7 +7142,8 @@ impl Game {
         }
     }
 
-    /// Add the direct grievance and the diplomatic spillover it causes.
+    /// Add the direct grievance of an act of war and the diplomatic spillover it
+    /// causes.
     ///
     /// Gathering Storm records grievances pair-by-pair, but a leader's allies
     /// and declared friends also take a fixed share when they know both sides.
@@ -7442,7 +7452,7 @@ impl Game {
         self.players[promisor]
             .broken_promises_until
             .insert(requester, retribution_until);
-        self.add_grievances(requester, promisor, PROMISE_BROKEN_GRIEVANCES);
+        self.add_direct_grievances(requester, promisor, PROMISE_BROKEN_GRIEVANCES);
         let message = format!(
             "{} broke its promise of {} to {}",
             self.civ_name(promisor),
@@ -8733,7 +8743,7 @@ impl Game {
             .or_insert(0) += 1;
         if request.is_empty() {
             self.record_gift(from, to);
-            self.score_aid_gold_gift(from, to, offer.gold);
+            self.score_aid_gift(from, to, offer.gold);
         }
         Ok(())
     }
@@ -8744,19 +8754,6 @@ impl Game {
     pub(super) fn record_gift(&mut self, from: usize, to: usize) {
         bump(&mut self.players[from], "gifts_given");
         bump(&mut self.players[to], "gifts_received");
-    }
-
-    /// Score only a completed gift to the currently running request's target.
-    /// Sending an offer, paying for goods, and giving to an unrelated rival do
-    /// not satisfy the shipped FromGold source. Host scores remain host-owned.
-    fn score_aid_gold_gift(&mut self, from: usize, to: usize, gold: f64) {
-        if self
-            .competition
-            .as_ref()
-            .is_some_and(|running| running.target == Some(to))
-        {
-            self.score_native_competition(from, CompetitionScoreSource::GoldGift, gold);
-        }
     }
 
     /// Gold per turn this empire has already promised away in live contracts.

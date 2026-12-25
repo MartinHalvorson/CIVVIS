@@ -582,7 +582,7 @@ impl Game {
         }
         self.sync_war_log();
         if military_aid_request {
-            self.open_native_aid_request(other, NativeCompetitionTrigger::WarWithGrievances);
+            self.ask_for_aid(other, NativeCompetitionTrigger::WarWithGrievances);
         }
         Ok(())
     }
@@ -683,7 +683,7 @@ impl Game {
         let until = self.agreement_end();
         self.players[pid].denounced_until.insert(other, until);
         self.players[pid].denounced_since.insert(other, self.turn);
-        self.add_grievances(other, pid, 25.0);
+        self.add_direct_grievances(other, pid, 25.0);
         Ok(())
     }
 
@@ -963,7 +963,7 @@ impl Game {
         }
         if Self::diplomatic_deal_is_gift(&deal) {
             self.record_gift(deal.from, deal.to);
-            self.score_aid_gold_gift(deal.from, deal.to, deal.give_gold);
+            self.score_aid_gift(deal.from, deal.to, deal.give_gold);
         }
         if deal.peace {
             self.conclude_peace(deal.from, deal.to, peace_terms);
@@ -1094,7 +1094,7 @@ impl Game {
         self.players[requester].diplomatic_favor += PROMISE_REQUEST_FAVOR;
         let until = self.turn + PROMISE_TURNS;
         self.set_promise_refused_until(promisor, requester, promise, until);
-        self.add_grievances(requester, promisor, PROMISE_REFUSED_GRIEVANCES);
+        self.add_direct_grievances(requester, promisor, PROMISE_REFUSED_GRIEVANCES);
         let message = format!(
             "{} refused {}'s promise request",
             self.civ_name(promisor),

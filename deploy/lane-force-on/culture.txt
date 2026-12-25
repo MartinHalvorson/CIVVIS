@@ -37,5 +37,13 @@ culture-routes-reach-every-rival
 heritage-tourism-takes-the-held-art
 tourism-land-reservation
 
+# On tables that leave the Diplomatic Victory on, the seat races the World
+# Congress: it buys the cheap votes and claims the points for itself. Only the
+# game's own agent reads this rule and the simulator never does, so its place in
+# the deployment genome is noise: a batch dropped it on 2026-12-22. Ranked live
+# games with that victory on, 2026-12-04 to 12-15: racing 6 of 6 won, all by the
+# Diplomatic Victory (Deity 2 of 2); not racing 0 of 21, all Deity.
+culture-and-religion-race-the-congress
+
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn

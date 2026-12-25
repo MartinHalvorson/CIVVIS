@@ -197,21 +197,15 @@ since #2379. `host_competition_score_value` prices the competition's own *score*
 its deadline and the lead swing — and prices the victory points **at zero**,
 at the same rate for a Conquest seat as for a Diplomacy one.
 
-⚠ **This gene is inert in a default native game, and that is a property of
-the rules rather than of the gene.** `Game::native_competitions` ships **off**
-— its own doc says why: turning it on changes what every participant faces and
-moves the frozen rating anchor, so it is an arm to be priced
-(`--native-competitions`, `docs/ELO_REPINS.md`), not a silent rules change.
-With it off, `open_native_competition` returns immediately and no competition
-is ever seated, so **`gene_screen` cannot price this gene** — it would read
-exactly +0.0, which is what an unreachable branch reads. Its two live regimes
-are the `--native-competitions` arm and the **live Civilization VI bridge**,
-whose mirror supplies real Gathering Storm competitions in
-`Game::host_competitions` — and the live ladder is where the diplomatic lane
+⚠ **This gene was inert in a default native game until 2026-12-24**, when
+`Game::native_competitions` still shipped off and no competition was ever
+seated: every screen of it from before then reads exactly +0.0, which is what
+an unreachable branch reads. Every game holds its competitions now, and the
+**live Civilization VI bridge** supplies the host's in
+`Game::host_competitions`. The live ladder is where the diplomatic lane
 matters most (`docs/CIV6_LADDER.md`: index 6 is the commonest terminal event
 in 199 recorded games). `an_open_competition_pays_its_points_to_a_diplomacy_racer`
-seats one the way both regimes do, so the branch is proved rather than
-assumed.
+seats one, so the branch is proved rather than assumed.
 
 This is the same absence `strategic_wonder_value` closed for wonders in #2061,
 in the other half of the same lane, and it is closed the same way and with the
@@ -293,7 +287,7 @@ Two paired instruments, both on the same seeds with and without one gene:
 | `lane-culture-spending` | 0/4 | **5/36** at 250 turns | fires, and only where it was supposed to |
 | `lane-great-people` | 0/4 | 0/36 Expansion-scoped → **19/36** at the war scope | the scope was chosen by this row; see below |
 | `lane-space-race` | 0/4 at 250 turns, 0/4 at its own 1,300-turn clock | 0/36 at 250 turns → **13/24** at 600 turns | live exactly where the space race can finish |
-| `competition-victory-points` | 0/4 | not applicable | `Game::native_competitions` ships off, so no competition is ever seated |
+| `competition-victory-points` | 0/4 | not applicable | `Game::native_competitions` was off, so no competition was ever seated |
 
 Three of those rows are findings in their own right.
 
@@ -322,8 +316,8 @@ where science victories land at turns 254 and 260, and it moves **13 of 24**
 seat-pairs. The gene is live exactly in the games its lane can win, and the
 deployment profile is not one of them.
 
-**`competition-victory-points` is inert in a default native game**, and that is
-a property of the rules rather than of the gene — see the section above.
+**`competition-victory-points` was inert in a default native game** until
+2026-12-24 — see the section above.
 
 ## 8. First readings — under-powered, and recorded as such
 

@@ -628,8 +628,8 @@ mod emergencies;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
-pub(crate) use emergencies::emergency_is_a_war;
 pub use emergencies::EmergencyMarks;
+pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
@@ -688,6 +688,8 @@ mod art_museum;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+/// The extra units a computer player opens with. See `game/start_units.rs`.
+mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
@@ -1095,6 +1097,9 @@ const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
 /// and the next request takes a turn to convene: 956 pairs of sessions in 1,500
 /// live Online games are exactly 17 turns apart, and none are closer.
 const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
+
+/// `FAVOR_COST_FOR_EMERGENCY`: what each request costs the one who calls it.
+pub const SPECIAL_SESSION_FAVOR: f64 = 30.0;
 /// Measured: 8 of 8 razed in live games cost exactly this with every major
 /// that had met the city-state.
 const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
@@ -8133,6 +8138,10 @@ pub struct EmergencyProposal {
     /// The faith a Religious Emergency's Holy City was turned to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub religion: Option<String>,
+    /// Who paid to put it to the next Special Session. It waits until somebody
+    /// does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub called_by: Option<usize>,
 }
 
 /// A passed Emergency. A member's contributions are its score
@@ -8320,6 +8329,17 @@ pub struct Competition {
     pub target: Option<usize>,
     /// Score by player id. A seat that has scored nothing is absent.
     pub scores: BTreeMap<usize, f64>,
+    /// Who takes part: those who voted for an Aid Request. Empty for the
+    /// Congress's own competitions, which every major is in.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub members: BTreeSet<usize>,
+}
+
+impl Competition {
+    /// Whether `pid` may score in it.
+    pub fn admits(&self, pid: usize) -> bool {
+        self.target != Some(pid) && (self.members.is_empty() || self.members.contains(&pid))
+    }
 }
 
 /// Every blow that has landed on a city this game.
@@ -10327,6 +10347,10 @@ pub enum Action {
         choice: String,
         votes: u32,
     },
+    /// Pay 30 Favor to put a waiting request to a Special Session.
+    CallSpecialSession {
+        request: u32,
+    },
     AssignSpy {
         spy: u32,
         city: u32,
@@ -10540,6 +10564,7 @@ impl Action {
                 | Action::RejectDeal { .. }
                 | Action::Trade { .. }
                 | Action::CongressVote { .. }
+                | Action::CallSpecialSession { .. }
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
@@ -12473,24 +12498,23 @@ pub struct Game {
     /// move it away from both Medieval entry and a calendar multiple.
     next_regular_congress: Option<u32>,
     pub active_congress_effects: Vec<CongressEffect>,
-    /// The scored competition CIVVIS is running itself, if any. Off unless
-    /// `native_competitions` is set. See [`Competition`].
+    /// The scored competition CIVVIS is running itself, if any. See
+    /// [`Competition`].
     #[serde(default)]
     pub competition: Option<Competition>,
-    /// First turn each competition kind may be seated again.
-    ///
-    /// ⚠ Per kind, because the shipped `LockoutTime` is a column on the
-    /// emergency row rather than a global clock. A single lockout let one
-    /// competition block every other for sixty turns, and a 250-turn game
-    /// seated two.
+    /// The Aid Requests that passed their vote. They run beside the Congress's
+    /// competition, and beside each other when two civilizations asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aid_requests: Vec<Competition>,
+    /// First turn each kind may run again: `LockoutTime`, which counts real
+    /// turns at every speed. By kind for the Congress's competitions, and by
+    /// kind and target for Aid Requests and Religious Emergencies.
     #[serde(default)]
     pub competition_lockout_until: CowMap<String, u32>,
-    /// Whether this game runs its own scored competitions.
-    ///
-    /// ⚠ Off by default and deliberately so. Turning it on changes what every
-    /// participant faces, which moves the frozen rating anchor — so it ships
-    /// as an arm to be priced first, not as a silent rules change. See
-    /// `docs/ELO_REPINS.md` for what promoting it costs.
+    /// Whether this game runs its own scored competitions, as every game of
+    /// Civilization VI does. Only a mirror of a live game is without them: its
+    /// host runs them, and tells it of them in `host_competitions`. A save from
+    /// before 2026-12-24 keeps the rules it was played under.
     #[serde(default)]
     pub native_competitions: bool,
     /// Turn the last Special Session was seated. Shipped
@@ -12930,6 +12954,8 @@ struct GameSer {
     host_competitions: Vec<HostCompetition>,
     #[serde(default)]
     competition: Option<Competition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aid_requests: Vec<Competition>,
     #[serde(default)]
     competition_lockout_until: BTreeMap<String, u32>,
     #[serde(default)]
@@ -13098,6 +13124,7 @@ impl From<GameSer> for Game {
             next_regular_congress: s.next_regular_congress,
             active_congress_effects: s.active_congress_effects,
             competition: s.competition,
+            aid_requests: s.aid_requests,
             competition_lockout_until: s.competition_lockout_until.into(),
             native_competitions: s.native_competitions,
             last_special_session: s.last_special_session,
@@ -13486,6 +13513,7 @@ impl From<Game> for GameSer {
             active_congress_effects: g.active_congress_effects,
             host_competitions: Arc::unwrap_or_clone(host.host_competitions),
             competition: g.competition,
+            aid_requests: g.aid_requests,
             competition_lockout_until: g.competition_lockout_until.into_inner(),
             native_competitions: g.native_competitions,
             last_special_session: g.last_special_session,
@@ -13976,8 +14004,9 @@ impl Game {
             next_regular_congress: None,
             active_congress_effects: Vec::new(),
             competition: None,
+            aid_requests: Vec::new(),
             competition_lockout_until: CowMap::new(),
-            native_competitions: false,
+            native_competitions: true,
             last_special_session: 0,
             pending_emergencies: Vec::new(),
             active_emergencies: Vec::new(),
@@ -14089,7 +14118,11 @@ impl Game {
         // fleet has no terrain preference to bias toward anyway.
         let mut spawns = spawns;
         if map_script != MapScript::TrueStartEarth && !map_script.is_scenario() {
-            mapgen::assign_starts_by_bias(&g.rules, &g.map, &mut spawns[..num_players], &seated);
+            // On a copy of the stream, so the game that follows draws what it
+            // would have drawn whoever asked for a start.
+            let mut rng = g.rng.clone();
+            let majors = &mut spawns[..num_players];
+            mapgen::assign_starts_by_bias(&g.rules, &g.map, majors, &seated, &mut rng);
         }
         for (i, civ) in seated.iter().take(num_players).enumerate() {
             let mut player = Player::new(i, civ, false);
@@ -14151,19 +14184,12 @@ impl Game {
             }
             g.spawn_unit("settler", i, *pos);
             g.spawn_unit("warrior", i, *pos);
-            // Above Prince the AI seats open with extra units, exactly as the
-            // shipped `Eras.xml` bonus start table describes. An exempt seat
-            // opens like a human one: Settler and Warrior only. A seat dealt
-            // its own cheat level opens with that level's units instead.
-            let bonus = g
-                .ai_handicap_spec(i)
-                .map(|spec| spec.ai_bonus_units.clone())
-                .unwrap_or_default();
-            for (kind, count) in bonus {
-                for _ in 0..count {
-                    g.spawn_unit(&kind, i, *pos);
-                }
-            }
+            // Above Prince the AI seats open with extra soldiers, and their
+            // first cities bring extra Settlers and Builders, as the shipped
+            // `Eras.xml` bonus start table describes. An exempt seat opens
+            // like a human one: Settler and Warrior only. A seat dealt its own
+            // cheat level gets that level's units instead.
+            g.deal_start_units(i, *pos);
             g.reveal(i, *pos, 3);
         }
         if map_script.is_battlefield() {
@@ -14199,6 +14225,11 @@ impl Game {
         // every modeled city-state carries its own Suzerain bonus, and two
         // seats sharing a name would share that bonus.
         let wanted = num_city_states.min(seating.len());
+        if map_script != MapScript::TrueStartEarth && !map_script.is_scenario() {
+            let mut rng = g.rng.clone();
+            let minors = &mut spawns[num_players..];
+            mapgen::assign_city_states_by_bias(&g.rules, &g.map, minors, &seating, &mut rng);
+        }
         for pos in spawns.iter().skip(num_players) {
             if g.players.len() - num_players >= wanted {
                 break;
@@ -19144,14 +19175,17 @@ impl Game {
     /// Seat the oldest still-valid queued Emergency, if a Special Session is
     /// allowed to open at all. A queued proposal simply waits its turn rather
     /// than being dropped, because the crisis has not gone away.
+    /// Open a Special Session on every request that was called and still
+    /// stands. Of 3,198 in live games 449 heard more than one, up to seven.
     fn convene_pending_emergency(&mut self) {
-        if self.last_special_session > 0
-            && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
+        if self.congress.is_some()
+            || self.last_special_session > 0
+                && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
         {
             return;
         }
-        while self.congress.is_none() && !self.pending_emergencies.is_empty() {
-            let mut proposal = self.pending_emergencies[0].clone();
+        let mut heard = Vec::new();
+        for mut proposal in std::mem::take(&mut self.pending_emergencies) {
             proposal.eligible.retain(|player| {
                 self.players
                     .get(*player)
@@ -19163,23 +19197,31 @@ impl Game {
                     .get(proposal.target)
                     .is_some_and(|target| target.alive && target.is_major())
                 && self.emergency_still_stands(&proposal);
-            if !valid {
-                self.pending_emergencies.remove(0);
-                continue;
+            if valid {
+                heard.push(proposal);
             }
-            self.pending_emergencies[0].eligible = proposal.eligible;
-            self.last_special_session = self.turn;
-            self.congress = Some(CongressSession {
-                convened: self.turn,
-                closes: self.congress_vote_deadline(),
-                resolutions: vec![CongressResolution {
-                    id: Self::emergency_resolution_id(proposal.id),
-                    title: emergencies::emergency_title(&proposal.kind).to_string(),
-                    choices: vec!["A:support".to_string(), "B:oppose".to_string()],
-                    ballots: BTreeMap::new(),
-                }],
-            });
         }
+        self.pending_emergencies = heard;
+        let resolutions: Vec<CongressResolution> = self
+            .pending_emergencies
+            .iter()
+            .filter(|proposal| proposal.called_by.is_some())
+            .map(|proposal| CongressResolution {
+                id: Self::emergency_resolution_id(proposal.id),
+                title: emergencies::emergency_title(&proposal.kind).to_string(),
+                choices: vec!["A:support".to_string(), "B:oppose".to_string()],
+                ballots: BTreeMap::new(),
+            })
+            .collect();
+        if resolutions.is_empty() {
+            return;
+        }
+        self.last_special_session = self.turn;
+        self.congress = Some(CongressSession {
+            convened: self.turn,
+            closes: self.congress_vote_deadline(),
+            resolutions,
+        });
     }
 
     fn request_city_capture_emergency(&mut self, target: usize, city: u32, defeated: usize) {
@@ -19238,6 +19280,7 @@ impl Game {
             eligible,
             requested: self.turn,
             religion: None,
+            called_by: None,
         });
         // A one-round ballot has to start before the first player acts.
         // Earlier players would miss a session opened during this capture, so
@@ -19291,6 +19334,7 @@ impl Game {
             return;
         };
         let emergency = self.active_emergencies.remove(index);
+        self.lock_out_emergency(&emergency);
         if success {
             for member in emergency.members.iter().filter(|member| {
                 emergency
