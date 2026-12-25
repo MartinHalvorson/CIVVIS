@@ -1,6 +1,6 @@
 //! `deck-follows-the-queue`: the queue-card signature and the off-cadence
 //! deck review it triggers.
-use super::deck_queue::{is_queue_card, queue_card_signature};
+use super::deck_queue::queue_card_signature;
 use super::*;
 use crate::rules::Yields;
 use std::sync::Arc;
@@ -70,7 +70,7 @@ fn queue_cards_are_the_pure_production_cards() {
         "grande_armee",
         "international_waters",
     ] {
-        assert!(is_queue_card(&g, Name::new(card)), "{card} is a queue card");
+        assert!(g.is_queue_card(Name::new(card)), "{card} is a queue card");
     }
     // Urban Planning is flat Production; Expropriation and Public Works do
     // something besides boost an item; the rest move no production at all.
@@ -84,10 +84,35 @@ fn queue_cards_are_the_pure_production_cards() {
         "colonial_taxes",
     ] {
         assert!(
-            !is_queue_card(&g, Name::new(card)),
+            !g.is_queue_card(Name::new(card)),
             "{card} is not a queue card"
         );
     }
+}
+
+/// The short list leaves cards out before it checks them, so it has to be the
+/// long one filtered, also when a card left out retires one that stays.
+#[test]
+fn the_queue_cards_on_offer_are_the_offered_cards_filtered() {
+    let (mut g, _) = city_building(monument());
+    let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+    let mut seen = 0;
+    for civic in civics {
+        g.players[0].civics.insert(civic);
+        let expected: Vec<Name> = g
+            .available_policies(0)
+            .into_iter()
+            .filter(|card| g.is_queue_card(*card))
+            .collect();
+        assert_eq!(g.available_queue_cards(0), expected, "after {civic}");
+        seen = seen.max(expected.len());
+        if let Some(card) = expected.first() {
+            g.players[0].policies.insert(*card);
+            assert!(!g.available_queue_cards(0).contains(card), "{card} is held");
+            g.players[0].policies.remove(card);
+        }
+    }
+    assert!(seen >= 5, "fixture: the civics open queue cards");
 }
 
 #[test]
