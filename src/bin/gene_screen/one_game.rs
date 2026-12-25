@@ -282,6 +282,12 @@ impl<'a> Table<'a> {
         // carry (`CivvisWcJoinCast`, `DvJoinCast`). See `host_joiners`.
         world.congress_host_joiners =
             host_joiners(profile.players, |index| self.rival_chair(index).is_some());
+        // `--no-measured-pacts`: see `MEASURED_PACTS_OFF`.
+        if MEASURED_PACTS_OFF.get().is_some() {
+            world.seats_without_pacts = (0..profile.players)
+                .filter(|&index| self.rival_chair(index).is_none())
+                .collect();
+        }
         // Test scaffolding: see `test_setup`. Nothing outside tests.
         test_setup(&mut world);
         // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime

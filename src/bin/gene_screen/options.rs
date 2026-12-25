@@ -87,6 +87,10 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--no-host-join") {
         let _ = HOST_JOIN_OFF.set(());
     }
+    // See `MEASURED_PACTS_OFF`.
+    if present(args, "--no-measured-pacts") {
+        let _ = MEASURED_PACTS_OFF.set(());
+    }
     // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
     // that can fail.
     if present(args, "--audit-kept-yields") {

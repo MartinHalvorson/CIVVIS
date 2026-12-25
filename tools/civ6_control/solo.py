@@ -67,11 +67,11 @@ def own_folder() -> Path:
 
 def _managed(folder: Path) -> set[Path]:
     """Refresh only our own mod. Never replace a link or a player's other files."""
-    if not folder.exists() and not folder.is_symlink():
-        return set()
     try:
-        if folder.is_symlink() or (folder / MANIFEST).is_symlink():
+        if install.linked(folder) or install.linked(folder / MANIFEST):
             raise ValueError("a link")
+        if not folder.exists():
+            return set()
         files = set(folder.iterdir())
         if not files:
             return files
@@ -80,26 +80,46 @@ def _managed(folder: Path) -> set[Path]:
             raise ValueError("a different mod")
         names = {node.text for node in info.findall("Files/File")} | {MANIFEST}
         for path in files:
-            if path.is_symlink() or not path.is_file() or path.name not in names:
+            if (install.linked(path) or not path.is_file()
+                    or path.name not in names or path.stat().st_nlink > 1):
                 raise ValueError(f"unrecognized file {path.name}")
         return files
     except (OSError, ET.ParseError, ValueError) as error:
         raise SystemExit(f"Cannot refresh {folder} ({error}). Move this folder out of Mods first.") from error
 
 
-def remove() -> bool:
-    """Take that mod away again (Civ VI closed); whether there was one."""
+def remove(*, keep_bonuses: bool = False) -> bool:
+    """Remove the helper with Civ VI closed. Return whether it was removed."""
     folder = own_folder()
     if not (folder / MANIFEST).is_file():
         return False
     files = _managed(folder)
-    install.make_writable(folder)
-    for path in files:
-        path.unlink()
+    # For the original Steam item these files supply the saved game's
+    # modifiers and outstanding city grants, even with the engine off.
+    if keep_bonuses and folder / OPTIONS in files:
+        return False
+    # A file may still be held open. Keep the manifest until the last unlink
+    # so _managed can recognize and finish this removal on the next Play.
+    for path in sorted(files, key=lambda p: p.name == MANIFEST):
+        try:
+            path.unlink()
+        except PermissionError:
+            if not install.clear_readonly(path):
+                raise
+            path.unlink()
     try:
         folder.rmdir()
-    except OSError:
-        pass  # Civ VI sees no mod in an empty folder: it must not stop the Play that asked.
+    except PermissionError:
+        # Civ VI ignores an empty folder. Let Play continue if OneDrive
+        # still holds the directory, but surface any unexpected contents.
+        try:
+            if install.clear_readonly(folder):
+                folder.rmdir()
+                return True
+        except PermissionError:
+            pass
+        if any(folder.iterdir()):
+            raise
     return True
 
 
