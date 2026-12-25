@@ -629,9 +629,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
     // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
     // mountain.
+    // 2026-12-25: the Giant Death Robot is of its own class, not a melee unit.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c4c1aaca48f772cb"
+        "fnv1a64:41f9dc1faa0a9500"
     );
 }
 
