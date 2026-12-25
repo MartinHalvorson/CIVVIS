@@ -31244,6 +31244,66 @@ CivvisBoard.guardOutlasts = function(raiders, guard, x, y)
 	return worst <= health * 0.75, worst, health, strikes;
 end;
 
+-- A two-move raider needs both steps. The distance fallback held a Builder
+-- at t20 and t21 of civvis-t12-20261220T183325Z for a Warrior whose only
+-- first step was a hill. Never overrule a positive path. Keep both ends
+-- off roads so a longer route cannot use a fast road to arrive in two moves.
+-- PlotToolTip.lua:347-360,651-665 reads terrain cost and routes separately.
+-- UnitPanel.lua:2242,2264-2267 reads the full allowance, level and abilities.
+CivvisBoard.roughFirstStep = function(turn, civilian, visible, threat, x, y)
+	local stopped = try(function()
+		if Map.GetPlotDistance(threat.x, threat.y, x, y) ~= 2 then return false; end
+		local unit = threat.unit;
+		local spec = GameInfo.Units[unit:GetUnitType()];
+		if not spec or spec.Domain ~= "DOMAIN_LAND" or spec.BaseMoves ~= 2
+				or (spec.PromotionClass ~= "PROMOTION_CLASS_MELEE"
+					and spec.PromotionClass ~= "PROMOTION_CLASS_ANTI_CAVALRY"
+					and spec.PromotionClass ~= "PROMOTION_CLASS_RANGED")
+				or unit:GetMaxMoves() ~= 2 or unit:IsEmbarked() ~= false then return false; end
+		-- Only the class combat modifiers (UnitAbilities.xml:109,126,428).
+		-- A promotion or extra ability might waive terrain costs.
+		local xp, ability = unit:GetExperience(), unit:GetAbility();
+		if not xp or xp:GetLevel() ~= 1 or not ability then return false; end
+		local active = ability:GetAbilities();
+		if type(active) ~= "table" then return false; end
+		for _, index in pairs(active) do
+			local row = GameInfo.UnitAbilities[index];
+			if not row or (row.UnitAbilityType ~= "ABILITY_ANTI_SPEAR"
+					and row.UnitAbilityType ~= "ABILITY_ANTI_CAVALRY"
+					and row.UnitAbilityType ~= "ABILITY_RANGED_ATTACK_DISTRICT_DEBUFF") then return false; end
+		end
+		local function ground(px, py)
+			if not visible(px, py) then return nil; end
+			local plot = Map.GetPlot(px, py);
+			if plot and plot:IsWater() == false and plot:IsImpassable() == false
+					and plot.GetRouteType and plot:GetRouteType() == -1 then return plot; end
+		end
+		if not ground(x, y) or not ground(threat.x, threat.y) then return false; end
+		local steps = CivvisBoard.adjacentPlots(threat.x, threat.y);
+		if #steps ~= 6 then return false; end
+		local ways = 0;
+		for _, step in ipairs(steps) do
+			local distance = Map.GetPlotDistance(step.x, step.y, x, y);
+			if type(distance) ~= "number" or distance < 1 then return false; end
+			if distance == 1 then
+				local plot = ground(step.x, step.y);
+				local cost = plot and plot.GetMovementCost and plot:GetMovementCost();
+				if type(cost) ~= "number" or not (cost >= 2) then return false; end
+				ways = ways + 1;
+			end
+		end
+		return ways == 1 or ways == 2;
+	end, false);
+	if stopped then
+		-- This rules out one raider. A second one can still hold the walk.
+		emit("civilian_rough_approach", {
+			turn = turn, unit = civilian, sent = { x, y },
+			hostile = threat.id, hostile_type = threat.name, hostile_pos = { threat.x, threat.y },
+		});
+	end
+	return stopped;
+end;
+
 -- A live host observed the new Rome settler leave its city for a tile beside a
 -- visible barbarian scout, then disappear before the next state export
 -- (civvis-20260826T153014Z, turn 10).  Do not turn that one observation into a
@@ -31621,7 +31681,8 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 							and not CivvisBoard.ownCityShelters(pid, sentX, sentY) then
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
-							if reaches then
+							if reaches and not (reachKind == "base_moves"
+									and CivvisBoard.roughFirstStep(turn, settlerId, visible, threat, sentX, sentY)) then
 								if not guardCarries(settlerId, fromX, fromY, sentX, sentY, threat) then
 									held[settlerId] = {
 										settler = settlerId, fromX = fromX, fromY = fromY,
@@ -32092,7 +32153,8 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 							and not guardedLeg(builderId, fromX, fromY, sentX, sentY) then
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
-							if reaches then
+							if reaches and not (reachKind == "base_moves" and builderReachKind == "path"
+									and CivvisBoard.roughFirstStep(turn, builderId, visible, threat, sentX, sentY)) then
 								held[builderId] = {
 									builder = builderId, fromX = fromX, fromY = fromY,
 									wantX = wantX, wantY = wantY,
