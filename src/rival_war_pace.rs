@@ -530,7 +530,7 @@ impl PacedSeat {
             }
             if g.is_at_war(pid, other) {
                 let since = *self.rival_war_since.entry(other).or_insert(g.turn);
-                if pid < other && g.turn >= since + 10 && keyed_roll(pace.seed, g.turn, pid, other, 0x52_5045_4143) < 0.10 {
+                if pid < other && g.turn >= since + 10 && keyed_roll(pace.seed, g.turn, pid, other, 0x50_4149_5250_4143) < 0.10 {
                     let done = g.apply(pid, &Action::MakePeace { player: other });
                     crate::scratch::note(pace.seed, format!("RIVPEACE seed {} t{} {} {} age {} ok {}", pace.seed, g.turn, pid, other, g.turn - since, done.is_ok()));
                 }
@@ -540,7 +540,7 @@ impl PacedSeat {
             self.rival_wars.remove(&other);
             // Each side rolls half the pair's rate.
             let chance = 0.5 * pace_factor * STARTS[bond_band(g.turn)];
-            if !g.has_met(pid, other) || keyed_roll(pace.seed, g.turn, pid, other, 0x52_4956_5741) >= chance {
+            if !g.has_met(pid, other) || keyed_roll(pace.seed, g.turn, pid, other, 0x50_4149_5257_4152) >= chance {
                 continue;
             }
             let done = g.apply(pid, &Action::DeclareWar { player: other });
@@ -668,6 +668,10 @@ impl Ai for PacedSeat {
                     self.footing = None;
                 }
             }
+            if pace.live_army {
+                self.scratch_take_a_city_state(g, pid);
+                self.scratch_fight_the_rivals(g, pid);
+            }
             let rolls = pace.rolls_on(g.turn);
             for &target in pace.targets.iter().filter(|_| rolls) {
                 if g.winner.is_some() {
@@ -697,10 +701,6 @@ impl Ai for PacedSeat {
                     }
                 }
             }
-        }
-        if self.pace.as_ref().is_some_and(|pace| pace.live_army) {
-            self.scratch_take_a_city_state(g, pid);
-            self.scratch_fight_the_rivals(g, pid);
         }
         Ai::take_turn(&mut self.ai, g, pid);
         if self.pace.as_ref().is_some_and(|pace| pace.live_army) && scratch_dial("CIVVIS_RIVWAR", 0.0) > 0.0 {
