@@ -15427,6 +15427,21 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	return trade.ask(pid, other, "EQUALIZE", market.kind, turn) == "session";
 end;
 
+-- Congress reactivates a player in the same turn. A production replan
+-- can then ask for prices after all the rivals have played. On turn 81
+-- the core closed a pending answer at turn end without delivering it,
+-- and that rival never finished turn 82. Check the native segment, as
+-- WorldCongressPopup.lua:81 does, before touching a new working deal.
+-- Leave responses to existing sessions and the ballot itself alone.
+CivvisTrade.inCongress = function()
+	return try(function()
+		local segment = Game.GetCurrentTurnSegment();
+		return segment ~= nil and (segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_1")
+			or segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_2")
+			or segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_RESOLUTION"));
+	end, false);
+end;
+
 CivvisTrade.favorMarketTick = function()
 	local trade = CivvisTrade;
 	local market = trade.favorMarket;
@@ -15445,6 +15460,7 @@ CivvisTrade.favorMarketTick = function()
 	end
 	local now = try(function() return CivvisClock.now(); end, nil);
 	if market.committing or trade.disabled or type(now) ~= "number" or now >= market.until_at
+			or trade.inCongress()
 			or not try(function() return trade.favorMarketLive(market); end, false)
 			or next(trade.pending) ~= nil or next(trade.sessions) ~= nil then
 		trade.favorMarket = nil;
@@ -21143,6 +21159,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- Nothing here may claim more than "asked": the close is the handler's,
 	-- and the enacted trade shows in the next export as gold up and the
 	-- stock or favor down.
+	if (kind == "buy" or kind == "sell" or kind == "luxury_market" or kind == "favor_market")
+			and CivvisTrade.inCongress() then
+		return false, "trade_during_congress";
+	end
 	if kind == "luxury_market" then
 		local name, lot, others = string.match(verb, "^(RESOURCE_[%w_]+)=?(%d*);([%d,]*)$");
 		local row = name and try(function() return GameInfo.Resources[name]; end, nil);

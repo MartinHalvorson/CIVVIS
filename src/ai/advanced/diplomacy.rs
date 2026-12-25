@@ -3021,12 +3021,21 @@ impl AdvancedAi {
                     // safe way.
                     g.cities.get(&city).is_some_and(|home| {
                         home.owner == pid
-                            && (home.districts.contains_key(crate::name!("spaceport"))
+                            && (Self::holds_a_spaceport(g, city)
                                 || infiltrated_cities.contains(&city))
                     })
                 })
             })
-            .min();
+            .min_by_key(|spy| {
+                // The pad before another infiltrated city.
+                let pad = g.spies[spy]
+                    .city
+                    .is_some_and(|city| Self::holds_a_spaceport(g, city));
+                (!pad, *spy)
+            });
+        // No Spy of ours at our own Spaceport: one goes. See
+        // `advanced/home_counterspy.rs`.
+        let guard_post = self.spaceport_guard_post(g, pid, plan, &racer_spy_racers);
         for spy_id in ids {
             // `denial-spies-cover-every-racer`: the co-leader this Spy covers
             // plays the leader's part for it below. `racer_spy_leader` itself
@@ -3183,6 +3192,32 @@ impl AdvancedAi {
                     );
                     continue;
                 }
+            }
+            if let Some(action) =
+                guard_post
+                    .filter(|(guard, _)| *guard == spy_id)
+                    .and_then(|(_, post)| {
+                        legal.iter().find(
+                        |action| matches!(action, Action::AssignSpy { city, .. } if *city == post),
+                    )
+                    })
+            {
+                if g.apply(pid, action).is_ok() {
+                    *g.players[pid]
+                        .counters
+                        .entry("spaceport_guard_posts".to_string())
+                        .or_insert(0) += 1;
+                    if let Some(city) = guard_post.and_then(|(_, post)| g.cities.get(&post)) {
+                        think!(self.journal(), Military, Decision,
+                            "A Spy goes to guard our Spaceport in {}", city.name;
+                            "no Spy of ours stands there to stop a Disrupt Rocketry");
+                    }
+                }
+                self.spy_orders_until.insert(
+                    spy_id,
+                    g.turn + g.standard_duration(SPY_TRAVEL_ORDER_PATIENCE),
+                );
+                continue;
             }
             // A ready Spy on the fastest launched rival can still disrupt
             // its next accelerator. Use the exact offered mission before a

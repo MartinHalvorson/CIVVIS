@@ -821,8 +821,24 @@ impl Game {
         level.min(Self::TOP_SECRET)
     }
 
-    /// The last of the five `Visibilities`, counted from none.
+    /// The last two of the five `Visibilities`, counted from none.
+    const SECRET: f64 = 3.0;
     const TOP_SECRET: f64 = 4.0;
+
+    /// Whether `pid`'s access to a rival opens the panel of its `city`: Secret opens
+    /// the Capital's, Top Secret every city's (`Visibilities_XP2`; docs/FIDELITY.md,
+    /// "What Secret access shows").
+    pub fn sees_inside_city(&self, pid: usize, city: &City) -> bool {
+        let level = if city.is_capital {
+            Self::SECRET
+        } else {
+            Self::TOP_SECRET
+        };
+        city.owner != pid
+            && self.players[city.owner].is_major()
+            && self.has_met(pid, city.owner)
+            && self.diplomatic_visibility(pid, city.owner) >= level
+    }
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {

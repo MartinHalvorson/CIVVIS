@@ -61,18 +61,21 @@ fn freeze(wm: &mut WorldMap, pos: Pos) {
 /// `iTargetIceTiles`. A flat map's is the script's own sum. A globe's is the
 /// tiles that lie where a flat map's ice would: under the outermost rows
 /// that make up the same share of the world's height.
-fn target_tiles(wm: &WorldMap, rows: Rows) -> f64 {
+///
+/// `more` is the script's `iIcePercent`, in points on top of the shipped share.
+fn target_tiles(wm: &WorldMap, rows: Rows, more: f64) -> f64 {
+    let percent = ICE_TILES_PERCENT + more;
     if wm.sphere().is_none() {
-        return wm.tiles.len() as f64 * ICE_TILES_PERCENT / 100.0;
+        return wm.tiles.len() as f64 * percent / 100.0;
     }
     wm.tiles
         .keys()
-        .filter(|pos| rows.latitude(wm, **pos) > 1.0 - ICE_TILES_PERCENT / 100.0)
+        .filter(|pos| rows.latitude(wm, **pos) > 1.0 - percent / 100.0)
         .count() as f64
 }
 
-pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, rng: &mut Rng) {
-    let target = target_tiles(wm, rows);
+pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
+    let target = target_tiles(wm, rows, more);
     let order = rows.south_to_north(wm);
 
     // Phase one: the ice no rise melts, on the edge rows, clear of land.

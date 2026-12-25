@@ -481,8 +481,9 @@ impl Game {
     }
 
     /// The Gold and Faith `StartEras` hands every civilization for the era the
-    /// game opens in, scaled as costs are. All 100 logged Online games begin
-    /// with 5 Gold, half the Ancient era's 10.
+    /// game opens in, scaled as costs are, and the Diplomatic Victory points of
+    /// `StartEras_XP2`. All 100 logged Online games begin with 5 Gold, half the
+    /// Ancient era's 10.
     pub(super) fn pay_start_era(&mut self) {
         /// `StartEras.Gold` and `.Faith`, Ancient to Information.
         const GRANTS: [(u32, u32); 8] = [
@@ -495,16 +496,20 @@ impl Game {
             (550, 1600),
             (710, 2400),
         ];
+        /// `StartEras_XP2.DiploVP`, for the same eras.
+        const VICTORY_POINTS: [i64; 8] = [0, 0, 0, 0, 4, 6, 10, 14];
         // An arena's two sides have the army it deals them and nothing else.
         if self.is_arena() {
             return;
         }
-        let (gold, faith) = GRANTS[self.start_era.min(GRANTS.len() - 1)];
+        let opening = self.start_era.min(GRANTS.len() - 1);
+        let (gold, faith) = GRANTS[opening];
         let speed = self.game_speed;
         for player in self.players.iter_mut() {
             if player.is_major() {
                 player.gold += f64::from(speed.scale_whole(gold));
                 player.faith += f64::from(speed.scale_whole(faith));
+                player.dvp += VICTORY_POINTS[opening];
             }
         }
     }

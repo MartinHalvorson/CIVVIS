@@ -638,9 +638,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: `BarbarianFree`, `DisasterResistant` and `MajorCivOnly`; units
     // may pillage the Great Wall, the Roman Fort, the Pa and the Feitoria; a
     // drought has its shipped rows and the nine improvements they name.
+    // 2026-12-25: what six Great People still owed: a luxury each from Colaeus
+    // and Magellan, al-Zahrawi's healing, Todar Mal's routes, Leakey's Artifacts
+    // and the works in Medici's Bank.
+    // 2026-12-25: `Buildings_XP2.Pillage`: the capture of its city leaves a Flood
+    // Barrier whole. The Dar-e Mehr's own effect takes the same name.
+    // 2026-12-25: Vesuvius, Kilimanjaro and Eyjafjallajokull erupt by their own
+    // rows, eruptions leave Science and Culture, and the worst reach a second ring.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:20c6aabdf1dae9aa"
+        "fnv1a64:00172029582160f4"
     );
 }
 
