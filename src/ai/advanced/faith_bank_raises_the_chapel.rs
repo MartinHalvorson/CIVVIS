@@ -164,11 +164,7 @@ impl AdvancedAi {
                 return None;
             }
             if let Some(head) = city.queue.first() {
-                // A wonder is its own item kind; a wonder-flagged building
-                // counts too.
-                let wonder = matches!(head, Item::Wonder { .. })
-                    || matches!(head, Item::Building { building }
-                        if g.rules.buildings[building].wonder);
+                let wonder = matches!(head, Item::Wonder { .. });
                 let finishing = city.production + production + f64::EPSILON
                     >= g.item_cost_for_city(pid, cid, head);
                 let soldier = matches!(head, Item::Unit { unit }

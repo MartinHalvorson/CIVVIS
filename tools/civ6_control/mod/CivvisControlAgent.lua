@@ -2163,11 +2163,13 @@ end
 -- An Apostle's too: the host draws three of its nine promotions at birth and
 -- it takes one, once. 27 of 38 live Apostles on 2026-11-09 never took theirs,
 -- 26 of them refused a promotion the host was not offering.
-function CivvisRockBandPromotionChoices(unit, name)
-    if name ~= "UNIT_ROCK_BAND" and name ~= "UNIT_SPY" and name ~= "UNIT_APOSTLE" then
-        return nil;
-    end
+-- A defender can be refused while the command is temporarily unavailable.
+-- Ask again at the XP threshold, while it still has movement to spend.
+function CivvisPromotionChoices(unit, name, xp, moves)
+    local earned = name ~= "UNIT_ROCK_BAND" and name ~= "UNIT_SPY" and name ~= "UNIT_APOSTLE";
+    if earned and ((xp or 0) <= 0 or (moves or 0) <= 0) then return nil; end
     return try(function()
+        if earned and xp < unit:GetExperience():GetExperienceForNextLevel() then return nil; end
         local command = GameInfo.UnitCommands["UNITCOMMAND_PROMOTE"];
         if command == nil then return nil; end
         local can, results = UnitManager.CanStartCommand(unit, command.Hash, true, true);
@@ -10961,7 +10963,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			spy_city = CivvisSpyCity(unit, name, pid),
 			great_person = greatPerson,
 			concert_plots = CivvisRockBandConcertPlots(unit, name),
-			offered_promotions = CivvisRockBandPromotionChoices(unit, name),
+			offered_promotions = CivvisPromotionChoices(unit, name, progress.xp, unitMoves),
 			rock_band_name = name == "UNIT_ROCK_BAND" and try(function() return unit:GetName(); end, nil) or nil,
 		};
 	end);

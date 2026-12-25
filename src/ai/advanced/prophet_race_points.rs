@@ -99,8 +99,8 @@ impl AdvancedAi {
     }
 
     /// Put the race's Shrine at the front of its Holy Site city's queue. A
-    /// threatened or recently attacked city, a district or wonder under
-    /// construction, and an item finishing this turn keep the queue.
+    /// threatened or recently attacked city, a district under construction,
+    /// and an item finishing this turn keep the queue.
     pub(super) fn reserve_race_shrine(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let Some(cid) = self.race_shrine_city(g, pid) else {
             return;
@@ -116,7 +116,6 @@ impl AdvancedAi {
         let displaced = city.queue.first().cloned();
         match &displaced {
             Some(Item::District { .. }) => return,
-            Some(Item::Building { building }) if g.rules.buildings[building].wonder => return,
             Some(item) => {
                 let remaining =
                     g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);

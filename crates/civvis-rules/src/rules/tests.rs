@@ -2007,7 +2007,7 @@ fn gathering_storm_district_building_and_wonder_rosters_are_complete_and_linked(
             );
         }
         assert!(
-            !building.wonder,
+            !rules.wonders.contains_key(name),
             "{name} must be modeled as a map-placed wonder"
         );
     }

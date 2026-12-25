@@ -272,8 +272,7 @@ impl AdvancedAi {
     pub fn routine_contact_hull_displacement(g: &Game, item: &Item) -> bool {
         match item {
             Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
-                    && spec.outer_defense == 0
+                spec.outer_defense == 0
                     && !spec.district.is_some_and(|district| {
                         matches!(
                             g.district_family(district).as_str(),

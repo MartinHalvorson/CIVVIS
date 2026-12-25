@@ -48,9 +48,6 @@ fn building_credit(counts: &mut Counts, rules: &Rules, native: &str) {
         return;
     };
     let spec = &rules.buildings[name.as_str()];
-    if spec.wonder {
-        return;
-    }
     add(
         counts,
         "culture_building",

@@ -20,7 +20,10 @@ impl Game {
                 self.complete_formation(pid, cid, item, *unit, *formation)
             }
             Item::Unit { unit } => self.complete_unit(pid, cid, item, *unit),
-            Item::Building { building } => self.complete_building(pid, cid, *building),
+            Item::Building { building } => {
+                self.complete_building(pid, cid, *building);
+                true
+            }
             Item::District { district, pos } => self.complete_district(pid, cid, *district, *pos),
             Item::Wonder { wonder, pos } => self.complete_wonder(pid, cid, *wonder, *pos),
             Item::Repair { repair, pos } => self.complete_repair(cid, *repair, *pos),
@@ -118,17 +121,13 @@ impl Game {
 
     // ---- buildings
 
-    fn complete_building(&mut self, pid: usize, cid: u32, building: Name) -> bool {
+    fn complete_building(&mut self, pid: usize, cid: u32, building: Name) {
         // An old save can hold a bought building in the queue as well. That entry is
         // finished, and its one-time effects have been paid.
         if self.cities[&cid].buildings.contains(&building) {
-            return true;
+            return;
         }
         let spec = self.rules.buildings[building].clone();
-        if spec.wonder && self.wonder_built(&building) {
-            self.give_up_a_lost_wonder(cid);
-            return false;
-        }
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
         let stands_in = |g: &Game, family: Name| {
             spec.district
@@ -154,9 +153,6 @@ impl Game {
         if spec.outer_defense > 0 {
             self.raise_walls(cid, spec.outer_defense);
         }
-        if spec.wonder {
-            self.add_historic_moment(pid, self.wonder_historic_moment(&building));
-        }
         if let Some(district) = spec.district {
             self.emancipation_raises_a_unit(pid, cid, district);
         }
@@ -171,7 +167,6 @@ impl Game {
         let faith_pct =
             self.governor_effect(pid, cid, crate::name!("building_completion_faith_pct"));
         self.players[pid].faith += spec.cost * faith_pct / 100.0;
-        true
     }
 
     /// Add a new tier of walls to the City Center and to every district that defends itself.

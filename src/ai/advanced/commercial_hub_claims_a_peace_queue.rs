@@ -116,8 +116,7 @@ impl AdvancedAi {
                 let campus = crate::name!("campus");
                 !PEACE_HUB_KEPT_BUILDINGS.contains(&building.as_str())
                     && g.rules.buildings.get(building).is_some_and(|spec| {
-                        !spec.wonder
-                            && spec.yields.science <= 0.0
+                        spec.yields.science <= 0.0
                             && spec.district.map(|d| g.district_family(d)) != Some(campus)
                     })
             }

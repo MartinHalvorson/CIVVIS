@@ -243,6 +243,10 @@ pub(super) struct GameSer {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_raid_stages: Vec<(Pos, BarbRaidStage)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_plans: Vec<(Pos, BarbCampPlans)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    barb_report_pause: BTreeMap<usize, u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_boldness: Vec<(Pos, i32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_next_recruit: Vec<(Pos, u32)>,
@@ -434,6 +438,8 @@ impl From<GameSer> for Game {
             barb_camp_targets: s.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
             barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
+            barb_plans: s.barb_plans.into_iter().collect(),
+            barb_report_pause: s.barb_report_pause.into(),
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
@@ -833,6 +839,8 @@ impl From<Game> for GameSer {
             barb_camp_targets: g.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: g.barb_alerted_until.into_iter().collect(),
             barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
+            barb_plans: g.barb_plans.into_iter().collect(),
+            barb_report_pause: g.barb_report_pause.into_inner(),
             barb_boldness: g.barb_boldness.into_iter().collect(),
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: g.barb_camp_sites.into_iter().collect(),

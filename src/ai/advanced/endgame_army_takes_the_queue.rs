@@ -358,9 +358,6 @@ impl AdvancedAi {
                 let Some(spec) = g.rules.buildings.get(building) else {
                     return false;
                 };
-                if spec.wonder {
-                    return true;
-                }
                 let military = spec
                     .district
                     .is_some_and(|district| military_family(g.district_family(district).as_str()));
