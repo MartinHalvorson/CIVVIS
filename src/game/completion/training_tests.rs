@@ -287,8 +287,9 @@ fn a_bought_unit_is_like_a_trained_one() {
         };
         bought.apply(0, &purchase).unwrap();
         let left = |game: &Game| {
-            let (units, cities) = (&game.units, &game.cities);
-            serde_json::to_value((units, cities, &game.players[0].counters)).unwrap()
+            let units: Vec<&Unit> = game.units.values().collect();
+            let counters = &game.players[0].counters;
+            serde_json::to_value((units, &game.cities[&city], counters)).unwrap()
         };
         assert_eq!(left(&bought), left(&trained), "{item:?}");
     }
