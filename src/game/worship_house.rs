@@ -29,7 +29,7 @@ impl Game {
     pub(super) fn is_worship_house(&self, building: Name) -> bool {
         self.rules
             .buildings
-            .get(&building)
+            .get(building)
             .is_some_and(|spec| spec.worship_belief.is_some())
     }
 
@@ -43,7 +43,7 @@ impl Game {
         let Some(belief) = self
             .rules
             .buildings
-            .get(&building)
+            .get(building)
             .and_then(|spec| spec.worship_belief)
         else {
             return false;
