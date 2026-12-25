@@ -143,16 +143,23 @@ pub(super) fn mark_coastal_lowlands(
     rows: Rows,
     primordial: bool,
 ) {
-    let (score, percent): (fn(&WorldMap, &Rules, Pos) -> i32, usize) = if primordial {
+    let percent = if primordial {
         // `math.ceil(numDesiredCoastalLowlandsPercentage * 1.5)`
-        (primordial_score, (LOWLAND_PERCENT * 3).div_ceil(2))
+        (LOWLAND_PERCENT * 3).div_ceil(2)
     } else {
-        (score, LOWLAND_PERCENT)
+        LOWLAND_PERCENT
+    };
+    let score = |pos| {
+        if primordial {
+            primordial_score(wm, rules, pos)
+        } else {
+            score(wm, rules, pos)
+        }
     };
     let mut scored: Vec<(i32, Pos)> = rows
         .south_to_north(wm)
         .into_iter()
-        .map(|pos| (score(wm, rules, pos), pos))
+        .map(|pos| (score(pos), pos))
         .filter(|(score, _)| *score > 0)
         .collect();
     let marked = scored.len() * percent / 100;
