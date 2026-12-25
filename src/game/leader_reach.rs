@@ -14,7 +14,10 @@
 //! - **Lautaro**, `TRAIT_LEADER_LAUTARO_ABILITY`: a kill inside an enemy city's
 //!   borders takes 20 Loyalty from it, 40 if its owner is in a Golden Age.
 //! - **Mvemba a Nzinga**, `TRAIT_LEADER_RELIGIOUS_CONVERT`: an Apostle of the
-//!   city's religion with each M'banza and Theater Square.
+//!   city's religion with each M'banza and Theater Square. He builds no Holy
+//!   Site and attracts no Great Prophet (`ExcludedDistricts`,
+//!   `ExcludedGreatPersonClasses`).
+//! - **The Maori**, `TRAIT_CIVILIZATION_MAORI_MANA`: no Great Writer.
 //! - **Cyrus**, `TRAIT_ADDITIONAL_MARTIAL_LAW`: a garrison in an occupied city
 //!   is worth 5 Loyalty more.
 //!
@@ -148,17 +151,36 @@ impl Game {
         city.loyalty = (city.loyalty - taken).max(0.0);
     }
 
+    /// A Kongo not seen to be Nzinga Mbande's is Mvemba a Nzinga's.
+    fn seats_mvemba(&self, pid: usize) -> bool {
+        self.owns_civ_unique(pid, "Kongo")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_MVEMBA")
+    }
+
+    /// `ExcludedDistricts`, which has the one row.
+    pub(super) fn leader_never_builds(&self, pid: usize, district: Name) -> bool {
+        self.seats_mvemba(pid) && self.district_is_family(district, crate::name!("holy_site"))
+    }
+
+    /// `ExcludedGreatPersonClasses`. Points of such a class still come in, and
+    /// are paid out as Faith like those of a class with nobody left.
+    pub(super) fn leader_never_attracts(&self, pid: usize, kind: &str) -> bool {
+        match kind {
+            "prophet" => self.seats_mvemba(pid),
+            "writer" => self.owns_civ_unique(pid, "Maori"),
+            _ => false,
+        }
+    }
+
     /// `TRAIT_FREE_APOSTLE_FINISH_MBANZA` and `_THEATER_DISTRICT`. A city of no
     /// religion has none to send an Apostle of.
     pub(super) fn send_convert_apostle(&mut self, pid: usize, cid: u32, district: Name) {
         let wanted = district == crate::name!("mbanza")
             || self.district_is_family(district, crate::name!("theater_square"));
-        let mvemba = self.owns_civ_unique(pid, "Kongo")
-            && self
-                .observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| leader == "LEADER_MVEMBA");
-        if !wanted || !mvemba || self.city_religion(&self.cities[&cid]).is_none() {
+        if !wanted || !self.seats_mvemba(pid) || self.city_religion(&self.cities[&cid]).is_none() {
             return;
         }
         self.place_new_unit("apostle", pid, self.cities[&cid].pos);
