@@ -8587,12 +8587,39 @@ class ValidationSectionTests(QuotationFixture):
         self.assertEqual(checklist(offered), checklist(written))
         self.assertGreater(len(checklist(written)), 1)
 
-    #: What the checklist's command sets and the gate does not. One setting,
+    GUIDE = Path(collab.__file__).resolve().parents[1] / "docs" / "VERSION_CONTROL.md"
+
+    def test_it_asks_for_the_tests_of_what_changed_and_not_for_the_whole_suite(self):
+        """The gate runs every test on every pull request. Of 218 that merged
+        from 2026-12-23, the 104 that had also run the whole suite on their
+        own machine met a red Rust test as rarely as the 114 that had not, at
+        14 minutes of a shared computer's processor time each.
+
+        The line names the light run, and the guide opens with the same one.
+        """
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        self.assertNotIn("cargo test", written)
+        lines = [line for line in written.splitlines() if "harness_share.py" in line]
+        self.assertEqual(len(lines), 1, lines)
+        command = lines[0].split("`")[1]
+        self.assertEqual(command, "python3 tools/harness_share.py --changed")
+        section = self.GUIDE.read_text(encoding="utf-8").split("\nBefore marking the PR ready:\n")[1]
+        self.assertIn(f"\n{command}\n```\n", section.split("cargo test", 1)[0])
+
+    def whole_suite_command(self):
+        """The guide's one command for the whole suite on your own machine."""
+        found = re.findall(r"(?m)^(?:CARGO_PROFILE_CI_\w+=\S+ )+cargo test --profile ci --locked$",
+                           self.GUIDE.read_text(encoding="utf-8"))
+        self.assertEqual(len(found), 1, found)
+        return found[0]
+
+    #: What the guide's command sets and the gate does not. One setting,
     #: and the test below it says what it rests on.
     LOCAL_ONLY = {"CARGO_PROFILE_CI_CODEGEN_UNITS": "256"}
 
-    def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
-        """The checklist's test command carries every `CARGO_PROFILE_CI_*`
+    def test_the_guides_whole_suite_builds_as_the_gate_builds(self):
+        """The guide's command for the whole suite carries every `CARGO_PROFILE_CI_*`
         setting the gate's unit-test job builds with, and beyond them only
         `LOCAL_ONLY`.
 
@@ -8605,14 +8632,9 @@ class ValidationSectionTests(QuotationFixture):
         job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
         gate = dict(re.findall(r"^      (CARGO_PROFILE_CI_[A-Z_]+): \"?([^\"\n]+)\"?$", job, re.MULTILINE))
         self.assertEqual(gate, {"CARGO_PROFILE_CI_LTO": "off"},
-                         "the gate's settings changed: change the checklist's command with them")
-        written = collab.format_claim_body(
-            machine="m", agent="a", task="t", paths=["p"], coordinated=())
-        commands = [line for line in written.splitlines() if "cargo test" in line]
-        self.assertEqual(len(commands), 1, commands)
-        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
+                         "the gate's settings changed: change the guide's command with them")
+        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", self.whole_suite_command()))
         self.assertEqual(asked, {**gate, **self.LOCAL_ONLY})
-        self.assertIn(" cargo test --profile ci --locked`", commands[0])
 
     def test_the_setting_the_gate_does_not_share_is_for_a_cache_the_gate_does_not_keep(self):
         """256 codegen units pay where the compiler's incremental cache is,
@@ -8645,14 +8667,8 @@ class ValidationSectionTests(QuotationFixture):
             with self.subTest(job=name):
                 self.assertRegex(job, r"(?m)^      CARGO_INCREMENTAL: 0$")
 
-    def test_the_guide_gives_the_command_the_checklist_asks_for(self):
-        written = collab.format_claim_body(
-            machine="m", agent="a", task="t", paths=["p"], coordinated=())
-        command = next(line for line in written.splitlines() if "cargo test" in line)
-        command = command.removeprefix("- [ ] `").removesuffix("`")
-        self.assertTrue(command.startswith("CARGO_PROFILE_CI_"), command)
-        guide = (Path(collab.__file__).resolve().parents[1] / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")
-        self.assertIn(f"\n{command}\n```\n", guide)
+    def test_the_guide_says_what_its_own_setting_is_for(self):
+        guide = self.GUIDE.read_text(encoding="utf-8")
         for name, value in self.LOCAL_ONLY.items():
             self.assertIn(f"`{name}={value}` is for the build after the first", guide)
 
