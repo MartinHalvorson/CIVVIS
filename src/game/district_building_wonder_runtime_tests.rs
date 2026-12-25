@@ -164,6 +164,7 @@ fn formations_can_be_bought_directly_for_full_constituent_cost() {
     game.relocate(bought, open_land);
 
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     // 40 * 3 * 2 * 0.85 = 204, rounded down to PURCHASE_DIVISOR = 5 -> 200.
     assert_eq!(
         game.unit_purchase_cost_for_formation(0, city, "warrior", 2, "faith"),
@@ -328,6 +329,7 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
         .insert(crate::name!("stonehenge"), position);
     game.map.tiles.get_mut(&position).unwrap().wonder = Some(crate::name!("stonehenge"));
     game.players[0].prophet_pending = true;
+    game.players[0].pantheon = Some("divine_spark".to_string());
     let follower = *game.rules.beliefs.follower.keys().next().unwrap();
     let founder = *game.rules.beliefs.founder.keys().next().unwrap();
     game.do_found_religion(0, &follower, &founder).unwrap();
@@ -1027,6 +1029,72 @@ fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     }
 }
 
+/// The menu offered a sunk tile and the check behind it refused the order, so
+/// a city that chose the Sydney Opera House or the Golden Gate Bridge built
+/// nothing that turn (eight turns in four live games of 2026-12-24).
+#[test]
+fn a_tile_the_sea_has_taken_holds_a_harbor_and_a_water_wonder() {
+    let (mut game, city, _) = one_city(774_409);
+    let center = game.cities[&city].pos;
+    let ring: Vec<Pos> = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|position| *position != center)
+        .collect();
+    let sunk = ring[0];
+    let beside = *ring[1..]
+        .iter()
+        .find(|position| game.wdist(**position, sunk) == 1)
+        .unwrap();
+    for position in &ring {
+        let tile = game.map.tiles.get_mut(position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    for position in [sunk, beside] {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.submerged = true;
+    }
+    for tech in ["celestial_navigation", "shipbuilding"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let on_menu_and_legal = |game: &Game, item: &Item| {
+        // Direct fixture mutation bypasses normal action/turn invalidation.
+        game.query_memo.producible.borrow_mut().clear();
+        (
+            game.producible_items(0, city).contains(item),
+            game.can_produce(0, city, item),
+        )
+    };
+
+    let harbor = Item::District {
+        district: crate::name!("harbor"),
+        pos: sunk,
+    };
+    assert_eq!(on_menu_and_legal(&game, &harbor), (true, true));
+
+    install_district(&mut game, city, sunk, "harbor");
+    let colossus = Item::Wonder {
+        wonder: crate::name!("colossus"),
+        pos: beside,
+    };
+    assert_eq!(on_menu_and_legal(&game, &colossus), (true, true));
+    game.apply(
+        0,
+        &Action::Produce {
+            city,
+            item: colossus.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(game.cities[&city].queue, vec![colossus]);
+}
+
 #[test]
 fn a_pillaged_prerequisite_is_repaired_before_the_building_that_needs_it() {
     let (mut game, city, position) = one_city(144_0205);
@@ -1576,6 +1644,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         .map(Name::new),
     );
 
+    let gold = game.players[0].gold;
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
     let host_tourism = game.players[0].targeted_tourism[&host_rival];
@@ -1584,7 +1653,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         game.players[0].targeted_tourism[&nearby_rival],
         host_tourism * 0.5
     );
-    assert_eq!(game.players[0].gold, host_tourism * 0.25);
+    assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
     assert_eq!(
         game.city_religion(&game.cities[&host_city]),
@@ -2131,6 +2200,7 @@ fn climate_accords_projects_consume_the_exact_host_power_plant() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 100.0,
+        rival: None,
     }]);
     assert!(
         !game.can_produce(0, city, &coal),

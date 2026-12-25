@@ -2342,7 +2342,7 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
         .unwrap_or(0) as f64;
     assert_eq!(
         game.city_yields(cities[1]).faith,
-        plain_relic + 3.0 * 4.0 * housed
+        plain_relic + 2.0 * 4.0 * housed
     );
     assert!(
         housed >= 1.0,
@@ -2937,8 +2937,12 @@ fn the_plot_pantheons_pay_the_features_and_appeal_the_install_names() {
         if appeal > 0 {
             // Appeal is derived, never stored, so the band is built rather
             // than asserted about whatever the map dealt: a flat plot with no
-            // river reads 0, and each mountain in the ring is +1.
-            game.map.tiles.get_mut(&position).unwrap().river_edges = [false; 6];
+            // river reads 0, and each mountain in the ring is +1. The plot is
+            // land, because water has no Appeal whatever stands beside it.
+            let plot = game.map.tiles.get_mut(&position).unwrap();
+            plot.river_edges = [false; 6];
+            plot.terrain = crate::name!("grassland");
+            plot.hills = false;
             let ring: Vec<Pos> = game.nbrs(position).to_vec();
             assert!(
                 ring.len() >= appeal as usize,
@@ -3084,7 +3088,7 @@ fn founder_belief_yields_city_by_city(game: &Game, pid: usize) -> Yields {
             + (effect("culture_per_foreign_followers") * foreign_followers).floor()
             + effect("culture_per_theater_square") * theater_squares
             + sacred_places,
-        science: (effect("science_per_foreign_followers") * foreign_followers).floor()
+        science: (effect("science_per_followers") * followers).floor()
             + effect("science_per_campus") * campuses
             + sacred_places,
         faith: effect("faith_per_city") * following

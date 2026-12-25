@@ -191,7 +191,7 @@ const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
 /// `Game::score_parts` awards `15 * wonders` — the **densest line in the whole
 /// tally**: a civic is 3, a city 5, a district 2, a building 1, a point of
 /// population 1, a Great Person 5, a tech 2, a point of era score 1. Nothing
-/// else in the build menu pays fifteen.
+/// else in the build menu pays as much.
 ///
 /// `wonder_score_tally` is the only thing on a native board that tells the
 /// production queue so. `live_wonder_race` prices the same fifteen points on
@@ -204,7 +204,9 @@ const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
 /// The constant is pinned to the engine by
 /// `the_tally_pays_what_the_wonder_gene_prices`, so a rules change that
 /// re-scores a wonder fails the test rather than silently mispricing the gene.
-const WONDER_TALLY_SCORE_POINTS: f64 = 15.0;
+///
+/// Fifteen as a wonder, and one more because it counts among the buildings.
+const WONDER_TALLY_SCORE_POINTS: f64 = 16.0;
 
 /// What one point of the score tally is worth in the raw units
 /// `production_value` normalises by `(7 + turns)`.
@@ -2315,6 +2317,9 @@ pub struct AdvancedAi {
     /// Host work denials per Builder and exact plot, replaced per Native frame.
     /// A legacy operation with no plot applies to all sites for that Builder.
     refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
+    /// Native capture-risk holds, replaced on each frame. A walk that was
+    /// refused from one origin can be legal from a different position.
+    held_builder_steps: BTreeMap<u32, (Pos, BTreeSet<Pos>)>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
@@ -3867,7 +3872,7 @@ pub struct AdvancedAi {
     /// the founders. Natively a seat without a religion has almost no legal
     /// Faith sink: no religious units (the city's majority must be a
     /// religion it can buy for), Builders and Settlers need Monumentality,
-    /// soldiers need Theocracy or a Grand Master's Chapel, and Great Person
+    /// soldiers need a Grand Master's Chapel, and Great Person
     /// patronage (`advanced_great_people`) buys only a person already 85%
     /// earned (60% on its own lane). The Faith expires with the game.
     ///
@@ -5819,6 +5824,10 @@ pub struct AdvancedAi {
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
+    /// grants our Open Borders too. See
+    /// `bin/civvis_orders/friend_price.rs`. Off by default.
+    friend_gift_grants_borders: bool,
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
     friend_gift_expected: std::cell::Cell<Option<usize>>,
@@ -6514,6 +6523,8 @@ pub struct AdvancedAi {
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
     // ---- append: g-k ------------------------------------------------
+    /// This turn's reading of `advanced/table_guards_its_faith.rs`.
+    guards_its_faith: bool,
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
     /// Tourism first, and it may take a lower-ranked card's seat. See
@@ -6739,6 +6750,10 @@ pub struct AdvancedAi {
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
+    /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
+    /// for a luxury three turns after the first. See
+    /// `bin/civvis_orders/luxury_second_round.rs`. Off by default.
+    luxury_asks_twice_a_week: bool,
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
     neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
@@ -7535,9 +7550,13 @@ pub struct AdvancedAi {
     rival_leaves_statue: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair votes on World
     /// Leader as the live Deity field does, `A` on itself until the leading
-    /// rival holds 16 points. `false` everywhere but a calibrated rival
-    /// chair. See `advanced/diplomacy/host_world_leader.rs`.
-    rival_votes_host_world_leader: bool,
+    /// rival nears twenty points. The value is the game's seed, which the votes
+    /// draw from and a seat's view of the game hides. `None` everywhere but a
+    /// calibrated rival chair. See `advanced/diplomacy/host_world_leader.rs`.
+    rival_leader_vote_seed: Option<u64>,
+    /// `gene_screen --rival-mod rhai-5-live`: and on World Leader each chair
+    /// votes by itself, as RHAI v5 does. `false` everywhere else.
+    rival_votes_as_rhai_five: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -9549,6 +9568,7 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -9853,6 +9873,9 @@ mod duel_war_learns_the_castle_3;
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
 mod land_eye_keeps_its_queue;
+/// With four civilizations or fewer the computer defends its cities against
+/// conversion.
+mod table_guards_its_faith;
 
 mod culture_museum_swaps;
 /// `culture-road-earns-its-inspirations`: see
@@ -10354,6 +10377,9 @@ mod band_stall_bars_no_host;
 /// `bands-draw-from-the-bar`: a Rock Band's concert is weighted by how much
 /// of the Culture race it closes. See `advanced/bands_draw_from_the_bar.rs`.
 mod bands_draw_from_the_bar;
+/// Where a Rock Band plays while its owner is at war; see
+/// `advanced/bands_in_wartime.rs`.
+mod bands_in_wartime;
 /// `bands-wait-at-the-door`: a Rock Band with nothing it can play waits at
 /// the border of the closed land it most wants. See
 /// `advanced/bands_wait_at_the_door.rs`.
@@ -11580,6 +11606,7 @@ impl AdvancedAi {
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
@@ -11796,6 +11823,11 @@ impl AdvancedAi {
         self.favor_bought_before_congress
     }
 
+    /// Whether `luxury-asks-twice-a-week` is on; only the live bridge reads it.
+    pub fn luxury_asks_twice_a_week_enabled(&self) -> bool {
+        self.luxury_asks_twice_a_week
+    }
+
     /// Whether `luxury-buy-asks` is on; the live bridge asks before it plans
     /// a luxury purchase (`append_luxury_buy_order` in `civvis_orders`).
     pub fn luxury_buy_asks_enabled(&self) -> bool {
@@ -11906,8 +11938,15 @@ impl AdvancedAi {
 
     /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
     /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
-    pub fn set_rival_votes_host_world_leader(&mut self) {
-        self.rival_votes_host_world_leader = true;
+    /// `seed` is the game's own.
+    pub fn set_rival_votes_host_world_leader(&mut self, seed: u64) {
+        self.rival_leader_vote_seed = Some(seed);
+    }
+
+    /// `gene_screen --rival-mod rhai-5-live`: vote on World Leader as RHAI v5
+    /// does, each chair by itself; see `diplomacy/host_world_leader.rs`.
+    pub fn set_rival_votes_as_rhai_five(&mut self) {
+        self.rival_votes_as_rhai_five = true;
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to
@@ -14238,13 +14277,11 @@ impl AdvancedAi {
         let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
         let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
         let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
-        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
         let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
         let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
         if harbor_production == 0.0
             && industrial_production == 0.0
             && campus_faith == 0.0
-            && harbor_science == 0.0
             && campus_gold == 0.0
             && commercial_culture == 0.0
         {
@@ -14261,7 +14298,6 @@ impl AdvancedAi {
         let production = (paid.production - base.production).max(0.0);
         yields.production += harbor_production * gold + industrial_production * production;
         yields.faith += campus_faith * science;
-        yields.science += harbor_science * gold;
         yields.gold += campus_gold * science;
         yields.culture += commercial_culture * gold;
         yields
@@ -15258,7 +15294,11 @@ impl AdvancedAi {
             // The local named roster is only a fallback model. When the
             // Firaxis mirror names its current screen, patronage can target
             // exactly those classes and must leave every other class alone.
-            if !g.great_person_class_offered_now(pid, kind) {
+            // Respect a planned pass before allocating either currency.
+            // Patronage also spends the points needed for the next offer.
+            if !g.great_person_class_offered_now(pid, kind)
+                || self.waited_space_offer(g, pid, kind).is_some()
+            {
                 continue;
             }
             // Paying for a creator should yield a usable work now. Native
@@ -16624,7 +16664,7 @@ impl AdvancedAi {
 
     /// A faith-rich empire countering a military or religious victory threat
     /// should convert that otherwise stranded treasury into defenders once
-    /// Theocracy (or another legal faith-purchase source) makes them available.
+    /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
@@ -23761,6 +23801,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
+        self.reads_the_table(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =

@@ -139,3 +139,36 @@ fn frozen_headless_search_keeps_its_existing_route_order() {
         "headless reference controllers keep their recorded route traversal"
     );
 }
+
+/// The island is a site only while no land joins it to the capital. The ring
+/// of mountains closes twelve tiles away, at a tile the short search never
+/// looked at, and the kept answer has to go with it.
+#[test]
+fn practical_site_search_notices_a_far_tile_that_joins_the_shores() {
+    let (home, island, gap) = ((2, 6), (5, 6), (14, 6));
+    let mut game = Game::new_full(2, 24, 18, 9143271, 120, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    game.clear_mirror_cities();
+    for tile in game.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("coast");
+    }
+    for x in (-3..21).filter(|x| ![3, 4, gap.0].contains(x)) {
+        game.map.tiles.get_mut(&(x, 6)).unwrap().terrain = crate::name!("mountain");
+    }
+    for pos in [home, island] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    game.place_city(0, home, None);
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
+    let ai = BasicAi::new();
+    assert_eq!(game.wdist(home, island), 3);
+    assert!(ai.has_practical_settle_site(&game, 0));
+    assert!(ai.has_practical_settle_site(&game, 0));
+    game.map.tiles.get_mut(&gap).unwrap().terrain = crate::name!("mountain");
+    assert!(!ai.valid_settle_site(&game, 0, island));
+    assert!(!ai.has_practical_settle_site(&game, 0));
+}

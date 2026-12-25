@@ -238,6 +238,65 @@ impl Game {
         }
         extras
     }
+
+    /// What the Heritage Organization adds to a city's works of art, or takes
+    /// away. It names one type of the four, sculpture, portrait, landscape or
+    /// religious art, so it goes by the piece; the four other kinds of Great
+    /// Work are whole kinds in `great_work_tourism`. `flat_pct` is what the
+    /// city's Governor adds to the flat rate.
+    pub(super) fn heritage_art_tourism(
+        &self,
+        pid: usize,
+        cid: u32,
+        pieces: &[GreatWorkPiece],
+        flat_pct: f64,
+    ) -> f64 {
+        let Some(law) = self.active_congress_effects.iter().find(|effect| {
+            effect.expires > self.turn && effect.resolution == "heritage_organization"
+        }) else {
+            return 0.0;
+        };
+        // Outcome A doubles the type's Tourism and B ends it.
+        let sign = if law.outcome == "A" { 1.0 } else { -1.0 };
+        let named = |piece: &GreatWorkPiece| {
+            is_art(piece)
+                && piece.object.as_deref().map_or_else(
+                    || piece.kind == "religious_art" && law.target == "religious",
+                    |object| object == law.target,
+                )
+        };
+        if !pieces.iter().any(named) {
+            return 0.0;
+        }
+        let flat = self.great_work_tourism(pid, "art");
+        let point = flat / 2.0;
+        let printed = |piece: &GreatWorkPiece| if piece.doubles_tourism { 4.0 } else { 2.0 };
+        let city = &self.cities[&cid];
+        let museum = if city.buildings.contains(&crate::name!("art_museum")) {
+            self.art_museum_works(city, pieces)
+        } else {
+            Vec::new()
+        };
+        let themes = if museum.len() == 3 && themed_art(&museum).is_some() {
+            2.0
+        } else {
+            1.0
+        };
+        let mut tourism = 0.0;
+        for piece in pieces.iter().filter(|piece| named(piece)) {
+            let points = match museum.iter().position(|held| std::ptr::eq(*held, piece)) {
+                Some(i) => {
+                    let first = museum[..i]
+                        .iter()
+                        .all(|other| other.creator != piece.creator);
+                    themes * if first { printed(piece) } else { 1.0 }
+                }
+                None => printed(piece),
+            };
+            tourism += points * point + flat * flat_pct / 100.0;
+        }
+        sign * tourism
+    }
 }
 
 #[cfg(test)]

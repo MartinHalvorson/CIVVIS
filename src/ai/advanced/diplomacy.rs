@@ -474,16 +474,10 @@ impl AdvancedAi {
         let nobel_peace_alliance_pays =
             self.nobel_peace_favor_score_value(g, pid, 1.0, 1.0) > f64::EPSILON;
         // `research-alliance-first`: the kind is Research and the cadence is
-        // not waited for while a Research Alliance is worth waiting for; no
-        // other kind is proposed while it is not yet legal on our tree. Off,
+        // not waited for while a Research Alliance is worth having. Off,
         // `Stock`. See `advanced/research_alliance.rs`.
-        let research_lane = self.research_alliance_lane(g, pid);
-        if research_lane == research_alliance::ResearchAllianceLane::Wait
-            && !self.culture_seat_allies_on()
-        {
-            return;
-        }
-        let research_first = research_lane == research_alliance::ResearchAllianceLane::Research;
+        let research_first = self.research_alliance_lane(g, pid)
+            == research_alliance::ResearchAllianceLane::Research;
         if (!nobel_peace_alliance_pays && !research_first && g.turn % 12 != pid as u32 % 12)
             || !g.players[pid]
                 .civics
@@ -502,9 +496,6 @@ impl AdvancedAi {
                 GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
             }
         };
-        if kind == "research" && g.tree_effect(pid, "research_agreements") <= 0.0 {
-            return;
-        }
         // Empty when `science-threat-denial` is off, so the partner filter
         // below is unchanged.
         let science_threats = self.science_threat_seats(g, pid);
@@ -536,7 +527,6 @@ impl AdvancedAi {
                     && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
                     && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
@@ -688,6 +678,24 @@ impl AdvancedAi {
             .map(|player| player.id)
     }
 
+    /// The type of art `pid` holds most of: the Heritage Organization names a
+    /// single one of the four.
+    fn most_held_art(g: &Game, pid: usize) -> Option<&'static str> {
+        ["sculpture", "portrait", "landscape", "religious"]
+            .into_iter()
+            .map(|object| {
+                let held = g.players[pid]
+                    .great_work_pieces
+                    .iter()
+                    .filter(|piece| piece.object.as_deref() == Some(object))
+                    .count();
+                (held, object)
+            })
+            .filter(|(held, _)| *held > 0)
+            .max_by_key(|(held, object)| (*held, std::cmp::Reverse(*object)))
+            .map(|(_, object)| object)
+    }
+
     pub(super) fn congress_choice(
         &self,
         g: &Game,
@@ -790,7 +798,7 @@ impl AdvancedAi {
             GrandStrategy::Diplomacy | GrandStrategy::Expansion => "merchant",
         };
         let preferred_work = match strategy {
-            GrandStrategy::Culture => "art",
+            GrandStrategy::Culture => Self::most_held_art(g, pid).unwrap_or("writing"),
             GrandStrategy::Religion => "relic",
             _ => "writing",
         };
@@ -1449,7 +1457,7 @@ impl AdvancedAi {
         // later writer replaces it. See `diplomacy/host_world_leader.rs`.
         self.cast_host_world_leader_ballot(g, pid);
         self.cast_modeled_match_point_veto(g, pid);
-        if let Some(session) = g.congress.clone() {
+        if let Some(session) = g.congress_session_for(pid) {
             if self.diplomat_budgets_congress_active(g, strategy) {
                 self.diplomat_budget_congress_votes(g, pid, strategy, &session);
                 return;

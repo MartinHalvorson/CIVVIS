@@ -56,8 +56,12 @@
         "land_units": [1.0, 50.0, 70.0]
       }
     ],
-    "fertility_chance": [0.233, 0.333, 0.483],
-    "fertility_production_chance": [0.0, 0.183, 0.267],
+    "fertility_by_feature": {
+      "floodplains": {"food": [0.25, 0.3, 0.45], "production": [0.0, 0.15, 0.25]},
+      "grassland_floodplains": {"food": [0.15, 0.25, 0.4], "production": [0.0, 0.3, 0.4]},
+      "plains_floodplains": {"food": [0.3, 0.45, 0.6], "production": [0.0, 0.1, 0.15]}
+    },
+    "mitigated_fertility_loss": 0.5,
     "population_loss": [0, 0, 1],
     "radius": [2, 3, 4]
   },

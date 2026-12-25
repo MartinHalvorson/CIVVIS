@@ -1,5 +1,7 @@
 //! Replay one original draw without producing a second batch of evidence.
-use super::{present, text, Header, Row};
+use super::gene_draw::GeneDraw;
+use super::options::Run;
+use super::{pinned_seats, present, rival_offset, text, Header, Profile, Row};
 use civvis::ai::player::SeatPlan;
 use civvis::game::VictoryConditions;
 use serde::Serialize;
@@ -8,6 +10,18 @@ use std::io::Write;
 #[path = "replay/family.rs"]
 mod family;
 pub(super) use family::Family;
+
+const FLAGS: [&str; 4] = [
+    "--replay-game",
+    "--replay-flip",
+    "--replay-target",
+    "--replay-family",
+];
+
+/// Whether the command line asks for a replay instead of a batch.
+pub(super) fn asked(args: &[String]) -> bool {
+    FLAGS.iter().any(|flag| present(args, flag))
+}
 
 /// The index on a row is zero-based and local to one worker. A typo here
 /// would silently select a different map or draw.
@@ -24,15 +38,10 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
             return Err(format!("--replay-game cannot be used with {flag}"));
         }
     }
-    for flag in [
-        "--replay-game",
-        "--replay-flip",
-        "--replay-target",
-        "--replay-family",
-        "--games",
-        "--start-seed",
-        "--out",
-    ] {
+    for flag in FLAGS
+        .into_iter()
+        .chain(["--games", "--start-seed", "--out"])
+    {
         if args.iter().filter(|a| *a == flag).count() > 1 {
             return Err(format!("provide a single {flag} for a replay"));
         }
@@ -61,6 +70,82 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
         ));
     }
     Ok(game)
+}
+
+/// The game to play again, and at most one change to it: [`index`] refuses a
+/// second.
+pub(super) struct Request {
+    pub(super) game: usize,
+    pub(super) edit: Option<Edit>,
+    pub(super) target: Option<Target>,
+}
+
+/// A change to one measured seat's genome.
+pub(super) enum Edit {
+    Flip(Flip),
+    Family(Family),
+}
+
+impl Edit {
+    pub(super) fn apply(self, genomes: &mut [Vec<bool>]) -> Change {
+        match self {
+            Edit::Flip(flip) => flip.apply(genomes),
+            Edit::Family(family) => family.apply(genomes),
+        }
+    }
+}
+
+impl Request {
+    /// The request for game `game`, checked against the seats the batch
+    /// measures in it: the field and the rivals rotate with the game's index.
+    pub(super) fn from_args(
+        args: &[String],
+        game: usize,
+        run: &Run,
+        profile: &Profile,
+        draw: &GeneDraw,
+    ) -> Result<Request, String> {
+        let players = profile.players;
+        let pinned = pinned_seats(players, game, &profile.field);
+        let measured = |seat: usize| {
+            seat < players
+                && pinned[seat].is_none()
+                && !(profile.rivals
+                    && rival_offset(players, game, profile.rival_chairs, seat).is_some())
+        };
+        let edit = if let Some(value) = text(args, "--replay-flip") {
+            let flip = Flip::parse(&value, &draw.tags, &draw.families, measured)?;
+            Some(Edit::Flip(flip))
+        } else if let Some(value) = text(args, "--replay-family") {
+            let family = Family::parse(&value, &draw.tags, &draw.families, measured)?;
+            Some(Edit::Family(family))
+        } else {
+            None
+        };
+        let target = text(args, "--replay-target")
+            .map(|value| {
+                let seed = run.seed(game);
+                let victories = profile.victories;
+                let enabled = profile
+                    .victory_mask
+                    .as_ref()
+                    .map_or(victories, |mask| mask.apply(seed, victories));
+                Target::parse(&value, seed, &profile.target_mix, enabled, measured)
+            })
+            .transpose()?;
+        Ok(Request { game, edit, target })
+    }
+
+    /// Where the replay is written when `--out` does not say.
+    pub(super) fn default_path(&self, start_seed: u64) -> String {
+        let change = match (&self.edit, &self.target) {
+            (Some(Edit::Flip(_)), _) => "-flip",
+            (Some(Edit::Family(_)), _) => "-family",
+            (None, Some(_)) => "-target",
+            (None, None) => "",
+        };
+        format!("gene_screen-replay-{start_seed}-{}{change}.json", self.game)
+    }
 }
 
 /// A column in the original draw. Changing the draw probabilities instead

@@ -20,9 +20,8 @@
 //!   Favor a turn per level.
 //!
 //! **What the gene does.** On a seat whose victory target is Culture:
-//! - `propose_strategic_alliance` does not wait for Scientific Theory under
-//!   `research-alliance-first`: with no Research Alliance yet legal it asks
-//!   for the stock Cultural kind.
+//! - `propose_strategic_alliance` asks for the stock Cultural kind, and under
+//!   `research-alliance-first` for a Research Alliance before it.
 //! - Never a partner: the strongest science rival, or any rival that has
 //!   landed a space project (a Science racer, the target of the launcher
 //!   wars), nor the rival whose domestic tourists set our culture bar (the
@@ -41,10 +40,9 @@
 //! first, and the gate above dropped every Research Alliance the armed
 //! `research-alliance-first` proposed there (level 2 shares a tech boost
 //! every 30 turns; level 3 adds 10% of the ally's Science). A Science seat
-//! keeps that gene's wait for a legal Research Alliance (no stock kind
-//! meanwhile), never allies the strongest science rival or a rival with a
-//! landed space project (the race, and the launcher war's target), and
-//! prefers the nearest rival. The bar-holder rule is Culture's only. The live
+//! asks for no other kind until it holds one, never allies the strongest
+//! science rival or a rival with a landed space project (the race, and the
+//! launcher war's target), and prefers the nearest rival. The bar-holder rule is Culture's only. The live
 //! binary keeps its alliance orders and the agent takes them under
 //! `ScienceAllies`.
 //!

@@ -422,3 +422,92 @@ fn an_oppidum_seen_before_its_city_was_known_reaches_the_memory() {
         "the Oppidum in sight is remembered"
     );
 }
+
+#[test]
+fn a_point_of_production_mends_ten_points_of_wall() {
+    let (mut g, city, _, _) = fixture();
+    let repair = Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    };
+    g.turn = 20;
+    let made = g.city_yields(city).production * g.item_prod_mult(0, city, Some(&repair));
+    let mended = (made * 10.0).floor() as i32;
+    assert!(
+        (10..100).contains(&mended),
+        "one turn is not enough: {made}"
+    );
+    {
+        let city = g.cities.get_mut(&city).unwrap();
+        city.wall_hp = 0;
+        city.production = 0.0;
+        city.queue = vec![repair.clone()];
+    }
+    assert_eq!(g.item_cost_for_city(0, city, &repair), 10.0);
+    g.process_city(0, city);
+    assert_eq!(g.cities[&city].wall_hp, mended);
+    assert_eq!(g.cities[&city].queue.first(), Some(&repair));
+    assert_eq!(
+        g.item_cost_for_city(0, city, &repair),
+        f64::from(100 - mended) / 10.0
+    );
+    for _ in 0..10 {
+        g.process_city(0, city);
+    }
+    assert_eq!(g.cities[&city].wall_hp, 100);
+    assert_ne!(g.cities[&city].queue.first(), Some(&repair));
+}
+
+fn mend_walls() -> Item {
+    Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    }
+}
+
+fn break_wall(g: &mut Game, city: u32, pos: Pos, standing: i32) {
+    let mut fort = g.defending_district_state(city, pos).unwrap();
+    fort.wall_hp = standing;
+    g.set_defending_district_state(city, fort);
+}
+
+#[test]
+fn one_repair_mends_every_wall_of_the_city_side_by_side() {
+    let (mut g, city, enc, opp) = fixture();
+    g.turn = 20;
+    assert!(!g.can_produce(0, city, &mend_walls()));
+    g.cities.get_mut(&city).unwrap().wall_hp = 95;
+    break_wall(&mut g, city, enc, 40);
+    break_wall(&mut g, city, opp, 80);
+    // The larger gap is the price, not the sum of them.
+    assert_eq!(g.item_cost_for_city(0, city, &mend_walls()), 6.0);
+    {
+        let city = g.cities.get_mut(&city).unwrap();
+        city.queue = vec![mend_walls()];
+        city.production = 6.0;
+    }
+    g.process_city(0, city);
+    assert_eq!(g.cities[&city].wall_hp, 100);
+    assert_eq!(g.defending_district_state(city, enc).unwrap().wall_hp, 100);
+    assert_eq!(g.defending_district_state(city, opp).unwrap().wall_hp, 100);
+    assert_ne!(g.cities[&city].queue.first(), Some(&mend_walls()));
+}
+
+#[test]
+fn a_broken_fort_wall_is_on_offer_by_itself() {
+    let (mut g, city, enc, _) = fixture();
+    g.turn = 20;
+    break_wall(&mut g, city, enc, 52);
+    assert!(g.can_produce(0, city, &mend_walls()));
+    assert!(g.producible_items(0, city).contains(&mend_walls()));
+    let quiet = g.defending_district_state(city, enc).unwrap();
+    for (hit, pillaged, offered) in [(18, false, false), (17, false, true), (0, true, false)] {
+        let mut fort = quiet;
+        fort.last_attacked = hit;
+        fort.pillaged = pillaged;
+        g.set_defending_district_state(city, fort);
+        assert_eq!(
+            g.can_produce(0, city, &mend_walls()),
+            offered,
+            "hit on turn {hit}, pillaged {pillaged}"
+        );
+    }
+}
