@@ -60,7 +60,7 @@ const GP_REQ_SPACEPORT: u16 = 1 << 7;
 const GP_REQ_NAVAL_PROMO: u16 = 1 << 8;
 const GP_REQ_SPACE_PROJECT: u16 = 1 << 9;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct GpActivationReqs {
     flags: u16,
     land_formation: u8,
@@ -406,7 +406,7 @@ impl GpKindIndex {
                 continue;
             }
             let reqs = GpActivationReqs::from_effects(&spec.effects);
-            if reqs.flags != 0 || reqs.gw_writing != 0 || reqs.gw_art != 0 || reqs.gw_music != 0 {
+            if reqs != GpActivationReqs::default() {
                 gp_reqs.push(reqs);
                 gp_req_slot[gp_id.id() as usize] = gp_reqs.len() as u16;
             }
