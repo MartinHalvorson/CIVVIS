@@ -88,8 +88,9 @@ impl AdvancedAi {
     /// and Science won 12 of 105 and 20 of 78. With Religion open, Diplomacy on
     /// level terms: 73 of 97 against 33 of 94. `None` leaves the usual clock and
     /// lanes. No plan won more than those with Religion open against a bonus or
-    /// with Diplomacy closed.
-    fn stalled_duel_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+    /// with Diplomacy closed. A Science seat that trails in a duel takes it too
+    /// (`science_leaves_for_culture.rs`).
+    pub(super) fn stalled_duel_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if Self::rivals_without_teams(g, pid) != Some(1)
             || self.conquest_keeps_the_live_clock(g, pid)
         {
