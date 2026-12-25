@@ -628,7 +628,8 @@ FIELDLESS = {
 #:
 #: `data/difficulties.json` hands every rung above Prince a yield, experience
 #: and free-unit bonus, and every rung below it hands the HUMAN an experience
-#: bonus; Prince alone tilts neither way. `gene_screen --handicap` then decides
+#: bonus; a Prince table of our seats alone tilts neither way
+#: (`Game::rung_yield_pct`). `gene_screen --handicap` then decides
 #: who receives it, and its DEFAULT gives it to every major — our measured
 #: seats included — which is symmetric and cancels. `--rivals firaxis-mix`
 #: seats a fixed unmeasured opponent in one chair.
@@ -1337,7 +1338,7 @@ def arm_information_value(effect: float, se: float, arm_se: float,
 RANKING_HEADING = [
     "## A Ranking of all Gene Heuristics by On/Off Win Rate Difference in Prince Self-Play Tournaments",
     "- ⚠ **Prince self-play, not Deity evidence.** Every batch below is six CIVVIS seats "
-    "playing each other at Prince, where `data/difficulties.json` hands no seat anything "
+    "playing each other at Prince, where such a table hands no seat anything "
     "and no Firaxis AI sits at the table. The live seat is one CIVVIS agent against five "
     "Firaxis AIs at Deity. A gene's figures here say how it does against our own agents, "
     "not against the Firaxis AI (`docs/GENE_SCREEN.md`, \"What the screen measures\").",

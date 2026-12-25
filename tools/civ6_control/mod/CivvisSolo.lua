@@ -19,6 +19,10 @@ local cfg = CivvisControlConfig or {};
 local listed = {};
 for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
 local X = ExposedMembers;
+-- `ExposedMembers` outlives a game. What the rivals of the last one still had to say, and
+-- a turn left open there, are cleared here too and not only once the interface has loaded
+-- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
+X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
