@@ -6,15 +6,24 @@
 //!
 //! Walls are what stalled those wars. Every late city stands behind 400 of
 //! them at strength 120 to 140, and a siege read 0% for a 107-unit army for
-//! 117 turns. The bomb is the answer the rules offer, so the war economy
-//! builds it (`last_civ_standing/arsenal.rs`), the launch orders spend it
-//! where a soldier can follow (`last_civ_standing/strikes.rs`), and the
+//! 117 turns. The rules offer two answers. The bomb: the war economy builds it
+//! (`last_civ_standing/arsenal.rs`), keeps the uranium for it
+//! (`last_civ_standing/uranium.rs`), and the launch orders spend it where
+//! soldiers can follow (`last_civ_standing/strikes.rs`). And a wing of
+//! Bombers flown together at one city (`last_civ_standing/wing.rs`). The
 //! nearest soldiers walk into whatever stands open
-//! (`last_civ_standing/takers.rs`). Twelve site worlds played 300 turns past
-//! their first result, before and after: worlds that reached a last
-//! civilization 0 and 12 (161 turns on, on average), cities taken 20 and 66 a
-//! world, nuclear strikes 0 and 290. An earlier build with no soldiers sent
-//! into open cities ended 6 of the 12.
+//! (`last_civ_standing/takers.rs`).
+//!
+//! Measured on the site's stock table of six, 300 turns past the first result.
+//! Three seats of each world playing this and three the doctrine of November:
+//! 140 of 160 worlds ended, 132 of them won by this one, with 30 nuclear
+//! strikes a seat against 7. Worlds where every seat plays it or a close
+//! variant: 302 of 320 ended, half of them within 151 turns. Before, with
+//! Emergencies still putting their members at peace, 28 of 160 did.
+//!
+//! Tried and dropped, each worse than without it: turning Production into Gold
+//! before the treasury empties, city queues cleared of all peacetime
+//! buildings, and holding a device until four soldiers stand by.
 //!
 //! A war can also end up with nobody to fight: a seat acts on what it has
 //! seen, and a city taken out of its sight stays in its memory under the old
