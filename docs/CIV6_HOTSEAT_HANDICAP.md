@@ -28,7 +28,8 @@ A game played through our own seat (`civ6_play.py`, the ranked-game harness) and
 game whose computer players are ours (`civ6_solo.py`) can each use AI bonuses.
 For new games, use the normal difficulty numbers from **1 (Settler)** through
 **8 (Deity)**. `--civvis-difficulty` sets the original human controller.
-`--ai-fix-difficulty` sets the Workshop opponents. Either works on its own.
+`--ai-fix-difficulty` sets the Workshop opponents or the full engine seats
+in an automated Single Player game. Either works on its own.
 
 ```sh
 # Play the human seat through the CIVVIS engine with Deity bonuses.
@@ -40,6 +41,9 @@ python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY \
 python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --cheat-level match
 # Match the level selected for all CIVVIS AI fix opponents.
 python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods civvis-ai-fix --ai-fix-difficulty 6 --cheat-level match
+# Let the full engine play seats 2 and 4 on Settler, seat 0 on King, and leave the other rivals on Deity.
+python3 tools/civ6_solo.py --seat0-engine --seats 2,4 --difficulty DIFFICULTY_DEITY \
+    --ai-fix-difficulty 1 -- --civvis-difficulty 5
 # Every computer player a step past Deity, two of them played by CIVVIS.
 python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 ```
@@ -48,6 +52,11 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
   Firaxis seats in a split game. When matching a standard AI or using
   `--civvis-difficulty`, the controller gives up the normal human difficulty
   adjustments to combat, experience, garrison loyalty and camp gold.
+- With `civ6_solo.py`, `--seats` chooses exactly which rivals the full
+  engine plays. Omit `--rival-mods civvis-ai-fix` in this mode. Use
+  **Advanced Setup → CIVVIS bonuses** for a game you start yourself with
+  `--person`. Pick the level before an Ancient Era start and keep the same
+  settings when loading that save.
 - The original step numbers still work. `--cheat-level 0` leaves our seat alone,
   1 means King, 4 means Deity and 5 or 6 extend beyond Deity. The original
   `--ai-fix-bonuses` accepts raises only. Use the new flags to select a lower level.

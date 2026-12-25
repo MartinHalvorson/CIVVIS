@@ -1303,6 +1303,12 @@ def _write_mod(target: Path, config: dict) -> None:
                     raised = {key: config[key] for key in ("HotseatFiraxisCheatLevels",
                                                            "HotseatFiraxisBaseLevel")
                               if config.get("HotseatFiraxisCheatLevels") and key in config}
+                    if single_bonuses and config.get("HandicapExact"):
+                        # The automated full engine already knows its seats.
+                        # Keep the recorded levels numeric for verification.
+                        stock = dict.fromkeys(config.get("AiFixStockBonuses") or {}, "stock")
+                        raised["HotseatFiraxisCheatLevels"] = {**stock, **raised["HotseatFiraxisCheatLevels"]}
+                        raised["HandicapExact"] = True
                     _write_script(target / src.name, prelude({
                         **({"HandicapHumanDifficulty": config["HandicapHumanDifficulty"]}
                            if single_bonuses and config.get("HandicapHumanDifficulty") else {}),
@@ -1387,6 +1393,11 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
     if single_bonuses and handicap:
         modinfo = target / "CivvisControl.modinfo"
         modinfo.write_text(handicap_modinfo(modinfo.read_text()))
+        if config.get("HandicapExact"):
+            # Same order as the item. Clone the active modifiers before
+            # removing the shared opening from the major leader trait.
+            source = MOD_SOURCE.parent / "rivals" / "CivvisOpening.sql"
+            _bench_database(target, "InGameActions", "CivvisOpening", 100001, source.read_text(encoding="utf-8"))
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.

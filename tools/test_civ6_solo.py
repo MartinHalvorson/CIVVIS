@@ -42,6 +42,18 @@ class Command(unittest.TestCase):
         self.assertEqual(armed[len(command):], ["--civvis-with", "a-rule", "--civvis-with", "b-rule"],
                          "it plays by the rivals' own rules")
 
+    def test_exact_levels_reach_just_the_requested_seats(self) -> None:
+        self.assertNotIn("--ai-fix-difficulty", self.command())
+        command = self.command("--seats", "2,4", "--ai-fix-difficulty", "1", "--", "--civvis-difficulty", "8")
+        args = solo.play.build_parser().parse_args(command[2:])
+        self.assertEqual((args.solo_seats, args.ai_fix_difficulty, args.civvis_difficulty), ("2,4", 1, 8))
+        self.assertIsNone(args.rival_mods)
+        for flags in (["--seats", "1,3", "--", "--players", "3"],
+                      ["--person", "--ai-fix-difficulty", "5"], ["--ai-fix-difficulty", "9"]):
+            with self.subTest(flags=flags), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+                solo.main(flags)
+            self.assertEqual(error.exception.code, 2)
+
     def test_a_persons_own_game_names_no_seats_of_ai_fix(self) -> None:
         # AI fix plays no seat such a list leaves out (rivals/Observe.lua), and an empty one
         # would keep it from going on when the program stops.
