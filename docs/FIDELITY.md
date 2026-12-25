@@ -8191,6 +8191,25 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## Units that arm no city (2026-12-25)
+
+Every city defends with the strongest unit its owner ever had, less 10, and strikes
+with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
+of the defence alone, and a robot in neither.
+
+| Unit | Strike | Defence |
+|---|---|---|
+| Giant Death Robot (130, ranged 120) | never 120, in 59 games with one | the other cities' did not rise when one came: of 2,240 readings 1,997 did not move and 2 rose by 20 or more |
+| Aircraft (Biplane, Fighter, Jet Fighter) | never the aircraft's, on 163 turns of 4 games where it was the strongest | known before, "Aircraft do not count toward a city's Strength" |
+
+A robot does garrison the city it stands in: Salamanca read 137 with one inside, and
+two others of that empire 96. `UnitSpec::arms_cities` is the one place that says which units
+count; the engine, the live board's history of rivals and the AI ask it.
+
+In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had the strike
+wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
+defence it had 16 right and now has 439; 171 of the others are 10 too low.
+
 ## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
 
 Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
