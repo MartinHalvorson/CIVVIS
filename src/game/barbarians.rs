@@ -20,6 +20,10 @@ use raids::RAID_SPAWN_RATE;
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
 const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
 
+/// A landmass of fewer tiles than this has only naval camps. The game's own
+/// code holds the number; no shipped table does.
+const BARBARIAN_NAVAL_ISLE: usize = 15;
+
 /// Shipped `BARBARIAN_TECH_PERCENT`
 /// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:68`,
 /// `<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`): the share of the
@@ -341,13 +345,14 @@ impl Game {
 
     fn seat_barbarian_camp(&mut self, pos: Pos) {
         self.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("barbarian_camp"));
-        let coastal = self.nbrs(pos).into_iter().any(|neighbor| {
-            self.map
-                .get(neighbor)
-                .is_some_and(|tile| self.rules.is_water(tile))
-        });
-        if coastal && self.rng.below(BARBARIAN_CAMP_COASTAL_SPAWN_ROLL) == 0 {
-            self.barb_naval_camps.insert(pos);
+        match self.founding_tribe(pos) {
+            BarbarianTribe::Naval => {
+                self.barb_naval_camps.insert(pos);
+            }
+            BarbarianTribe::Melee if self.horses_near(pos).next().is_some() => {
+                self.barb_foot_camps.insert(pos);
+            }
+            _ => {}
         }
         self.barb_camps.insert(pos, self.turn + 2);
         self.barb_camp_sites.insert(pos, self.turn);
@@ -591,24 +596,64 @@ impl Game {
             .map(|(_, tile)| tile)
     }
 
-    /// Which tribe a camp belongs to. A camp the coastal roll made naval is
-    /// `TRIBE_NAVAL`; otherwise `TRIBE_CAVALRY`'s `RequiredResource` decides:
-    /// Horses within `ResourceRange`. Live games bear it out: of the Barbarian
-    /// units first seen within 6 tiles of a camp, 27 of 29 horse units were by
-    /// a camp with Horses in range and 287 of 290 foot units by one without.
+    /// The tribe of a camp founded here now. The game asks the three
+    /// `BarbarianTribes` rows in turn and rolls nothing:
+    ///
+    /// * `TRIBE_NAVAL` takes the shore (`IsCoastal`): any ground of a landmass
+    ///   under [`BARBARIAN_NAVAL_ISLE`] tiles, and elsewhere a tile with more
+    ///   than three neighbours a ship can enter, not all of them lake;
+    /// * `TRIBE_CAVALRY` takes a place with Horses nobody owns within
+    ///   `ResourceRange`;
+    /// * `TRIBE_MELEE` takes the rest.
+    fn founding_tribe(&self, camp: Pos) -> BarbarianTribe {
+        if self.on_a_barbarian_shore(camp) {
+            BarbarianTribe::Naval
+        } else if self
+            .horses_near(camp)
+            .any(|horses| self.map.tiles[&horses].owner_city.is_none())
+        {
+            BarbarianTribe::Cavalry
+        } else {
+            BarbarianTribe::Melee
+        }
+    }
+
+    fn on_a_barbarian_shore(&self, camp: Pos) -> bool {
+        let areas = self.founding_land_areas();
+        if let Some(area) = self.map.tiles.index_of(camp).map(|slot| areas[slot]) {
+            let isle = areas.iter().filter(|other| **other == area);
+            if area != 0 && isle.take(BARBARIAN_NAVAL_ISLE).count() < BARBARIAN_NAVAL_ISLE {
+                return true;
+            }
+        }
+        let lake = crate::name!("lake");
+        let (mut open, mut sea) = (0, false);
+        for tile in self.nbrs(camp).into_iter().filter_map(|n| self.map.get(n)) {
+            if self.rules.is_water(tile) && self.rules.is_passable(tile) {
+                open += 1;
+                sea |= tile.terrain != lake;
+            }
+        }
+        open > 3 && sea
+    }
+
+    /// The Horses within `TRIBE_CAVALRY`'s `ResourceRange` of a camp.
+    fn horses_near(&self, camp: Pos) -> impl Iterator<Item = Pos> + '_ {
+        let horses = crate::name!("horses");
+        self.wdisk(camp, BARBARIAN_CAVALRY_RESOURCE_RANGE)
+            .into_iter()
+            .filter(move |position| {
+                let tile = self.map.get(*position);
+                tile.is_some_and(|tile| tile.resource == Some(horses))
+            })
+    }
+
+    /// Which tribe a camp belongs to, as it was founded
+    /// ([`Self::founding_tribe`]).
     pub(crate) fn barbarian_camp_tribe(&self, camp: Pos) -> BarbarianTribe {
         if self.barb_naval_camps.contains(&camp) {
-            return BarbarianTribe::Naval;
-        }
-        let horses = self
-            .wdisk(camp, BARBARIAN_CAVALRY_RESOURCE_RANGE)
-            .into_iter()
-            .any(|position| {
-                self.map
-                    .get(position)
-                    .is_some_and(|tile| tile.resource.as_deref() == Some("horses"))
-            });
-        if horses {
+            BarbarianTribe::Naval
+        } else if !self.barb_foot_camps.contains(&camp) && self.horses_near(camp).next().is_some() {
             BarbarianTribe::Cavalry
         } else {
             BarbarianTribe::Melee
@@ -871,6 +916,8 @@ impl Game {
         self.barbarian_camps_recruit(bpid);
         self.barb_naval_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
+        self.barb_foot_camps
+            .retain(|camp| self.barb_camps.contains_key(camp));
         self.barb_camp_guards.retain(|camp, guard| {
             self.barb_camps.contains_key(camp)
                 && self
@@ -968,6 +1015,7 @@ impl Game {
     pub(super) fn remove_barbarian_camp(&mut self, pos: Pos) {
         self.barb_camps.remove(&pos);
         self.barb_naval_camps.remove(&pos);
+        self.barb_foot_camps.remove(&pos);
         self.barb_camp_guards.remove(&pos);
         self.barb_alerted_until.remove(&pos);
         self.barb_camp_targets.remove(&pos);
@@ -1075,6 +1123,9 @@ impl Game {
 
 #[cfg(test)]
 mod scout_prize_tests;
+
+#[cfg(test)]
+mod tribes_tests;
 
 #[cfg(test)]
 #[path = "barbarians/camp_tests.rs"]
