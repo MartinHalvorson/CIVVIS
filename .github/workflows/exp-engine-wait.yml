@@ -31,7 +31,7 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/engine_wait.py" <<'EOF_PY'
           """Round 2. First visits and repeat visits to the published page, its files served from this machine, with the engine started as the page opens (now), once the first world is seen (wait), or fetched at once and started then (fetch)."""
-          import base64, collections, hashlib, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          import base64, collections, hashlib, re, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
           EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
@@ -64,7 +64,7 @@ jobs:
               held.push([this, given]); };
             setTimeout(release, 3000);
             new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('seat-known')) { o.disconnect(); m.drawn = now(); setTimeout(release); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
-            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
+            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); m.baked = +!!window.CIVVIS_REPORT?.opening?.baked; })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
             let last = 0; const step = t => { if (m.world && last && t - last > 50) { m.late = (m.late || 0) + Math.round(t - last); m.worst = Math.max(m.worst || 0, Math.round(t - last)); } last = t; if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
               try { const turn = state?.turn; for (const n of [2, 3, 5, 10]) if (turn >= n && !m.turns[n]) m.turns[n] = now(); } catch {} requestAnimationFrame(step); }; requestAnimationFrame(step); })();"""
           KEYS = ["picture", "read", "drawn", "world", "engine", "turn 2", "turn 5", "turn 10", "late", "worst"]
@@ -87,7 +87,10 @@ jobs:
                   return got
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
-          ARMS = [a.split("/") for a in os.environ.get("ARMS", "now/now/bank,ready/bankready/now").split(",")]; browser(["now"], 0)  # the files fetched, and not counted
+          ARMS = [a.split("/") for a in os.environ.get("ARMS", "now/now/bank,ready/bankready/now").split(",")]; shim = urllib.request.urlopen(base + "/test/shim.js", timeout=90).read().decode(); bank = re.search(r'seeds"?:\{([^}]*)\}', shim)[1]
+          seeds = re.findall(r'"?(\d+)"?:"([0-9a-f]+)"', bank)
+          for seed, version in seeds: print("world", seed, len(urllib.request.urlopen(f"{base}/test/assets/openings/{seed}.json.gz?v={version}", timeout=90).read()), flush=True)
+          browser(["now"], 0)  # the files fetched, and not counted
           for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
               rows = collections.defaultdict(list)
               for r in range(ROUNDS):
