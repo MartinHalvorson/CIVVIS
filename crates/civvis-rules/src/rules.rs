@@ -3,13 +3,16 @@ use crate::shared_sort::SharedSort;
 use serde::{Deserialize, Serialize};
 
 use crate::name::Name;
+use crate::name_set::NameSet;
 use crate::rng::Rng;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+mod abilities;
 mod future_technology;
 mod parameters;
+pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
 
 fn default_true() -> bool {
@@ -1008,6 +1011,12 @@ pub struct BuildingSpec {
 }
 
 impl BuildingSpec {
+    /// Whether the building adds to its city's outer defences: the three tiers of
+    /// walls, and Georgia's Tsikhe in place of the last.
+    pub fn is_wall(&self) -> bool {
+        self.outer_defense > 0
+    }
+
     /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
     /// capture of its city pillages this building.
     pub fn not_pillaged(&self) -> bool {
@@ -1931,7 +1940,7 @@ impl ModifierRequirement {
         fn same_bool(expected: Option<bool>, actual: Option<bool>) -> bool {
             expected.is_none_or(|expected| actual == Some(expected))
         }
-        fn contains(expected: Option<&String>, actual: Option<&BTreeSet<Name>>) -> bool {
+        fn contains(expected: Option<&String>, actual: Option<&NameSet>) -> bool {
             expected.is_none_or(|expected| {
                 actual.is_some_and(|actual| actual.contains(&Name::new(expected)))
             })
@@ -1999,9 +2008,9 @@ pub struct ModifierContext<'a> {
     pub pantheon: Option<&'a str>,
     pub secret_society: Option<&'a str>,
     pub age: Option<&'a str>,
-    pub policies: Option<&'a BTreeSet<Name>>,
-    pub technologies: Option<&'a BTreeSet<Name>>,
-    pub civics: Option<&'a BTreeSet<Name>>,
+    pub policies: Option<&'a NameSet>,
+    pub technologies: Option<&'a NameSet>,
+    pub civics: Option<&'a NameSet>,
     pub unit_embarked: Option<bool>,
     pub unit_wounded: Option<bool>,
     pub unit_kind: Option<&'a str>,
@@ -2534,6 +2543,7 @@ pub struct Rules {
     pub speeds: SpecMap<SpeedSpec>,
     /// Constants of the game that a rules mod may change.
     pub parameters: Parameters,
+    pub abilities: Abilities,
     /// Tribal village reward tables, the shipped seven categories.
     pub goody_huts: SpecMap<BTreeMap<String, GoodyRewardSpec>>,
     /// Per-era constants from the shipped Eras table, keyed by ERA_NAMES.
@@ -3366,7 +3376,7 @@ pub struct EruptionRows {
 pub struct DisasterSpec {
     pub per_game: f64,
     /// Expected occurrences per game at each `--disasters` setting, indexed by
-    /// that setting (0 none, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
+    /// that setting (0 Minimal, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
     /// the class has the shipped `RandomEvent_Frequencies` rows. A class with
     /// this list uses it in place of `per_game` times the generic intensity
     /// ladder; an absent list keeps that ladder.
@@ -3665,7 +3675,7 @@ pub struct CityStateRoster {
 /// `wasm32` build embeds whitespace-minified copies from `build.rs` whose
 /// parsed values and `source_fingerprint()` are identical.
 #[cfg(not(target_arch = "wasm32"))]
-pub const DATA_FILES: [(&str, &str); 32] = [
+pub const DATA_FILES: [(&str, &str); 33] = [
     ("terrains", include_str!("../../../data/terrains.json")),
     ("features", include_str!("../../../data/features.json")),
     ("resources", include_str!("../../../data/resources.json")),
@@ -3725,10 +3735,11 @@ pub const DATA_FILES: [(&str, &str); 32] = [
         include_str!("../../../data/city_states.json"),
     ),
     ("parameters", include_str!("../../../data/parameters.json")),
+    ("abilities", include_str!("../../../data/abilities.json")),
 ];
 
 #[cfg(target_arch = "wasm32")]
-pub const DATA_FILES: [(&str, &str); 32] = [
+pub const DATA_FILES: [(&str, &str); 33] = [
     (
         "terrains",
         include_str!(concat!(env!("OUT_DIR"), "/data/terrains.json")),
@@ -3856,6 +3867,10 @@ pub const DATA_FILES: [(&str, &str); 32] = [
     (
         "parameters",
         include_str!(concat!(env!("OUT_DIR"), "/data/parameters.json")),
+    ),
+    (
+        "abilities",
+        include_str!(concat!(env!("OUT_DIR"), "/data/abilities.json")),
     ),
 ];
 
@@ -4033,7 +4048,15 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
+    (
+        "abilities",
+        include_str!("../../../mods/better-balanced-game/abilities.json"),
+    ),
+    (
+        "beliefs",
+        include_str!("../../../mods/better-balanced-game/beliefs.json"),
+    ),
     (
         "buildings",
         include_str!("../../../mods/better-balanced-game/buildings.json"),
@@ -4041,6 +4064,10 @@ pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
     (
         "civics",
         include_str!("../../../mods/better-balanced-game/civics.json"),
+    ),
+    (
+        "civs",
+        include_str!("../../../mods/better-balanced-game/civs.json"),
     ),
     (
         "disasters",
@@ -4063,12 +4090,20 @@ pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
         include_str!("../../../mods/better-balanced-game/governments.json"),
     ),
     (
+        "governors",
+        include_str!("../../../mods/better-balanced-game/governors.json"),
+    ),
+    (
         "great_people",
         include_str!("../../../mods/better-balanced-game/great_people.json"),
     ),
     (
         "improvements",
         include_str!("../../../mods/better-balanced-game/improvements.json"),
+    ),
+    (
+        "modifiers",
+        include_str!("../../../mods/better-balanced-game/modifiers.json"),
     ),
     (
         "parameters",
@@ -4452,6 +4487,7 @@ impl Rules {
             },
             speeds: take(&mut files, "speeds")?,
             parameters: take(&mut files, "parameters")?,
+            abilities: take(&mut files, "abilities")?,
             goody_huts: take(&mut files, "goody_huts")?,
             eras: take(&mut files, "eras")?,
             wmds: take(&mut files, "wmds")?,
@@ -4674,6 +4710,12 @@ impl Rules {
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
     #[inline]
+    /// Whether `building` is a wall ([`BuildingSpec::is_wall`]).
+    pub fn is_wall(&self, building: Name) -> bool {
+        let spec = self.buildings.get_interned(building);
+        spec.is_some_and(BuildingSpec::is_wall)
+    }
+
     pub fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {

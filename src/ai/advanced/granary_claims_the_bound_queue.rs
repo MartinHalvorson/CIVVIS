@@ -129,10 +129,9 @@ impl AdvancedAi {
                     None => false,
                 }
             }
-            Item::Building { building } => !matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls" | "shrine" | "temple"
-            ),
+            Item::Building { building } => {
+                !g.rules.is_wall(*building) && !matches!(building.as_str(), "shrine" | "temple")
+            }
             Item::District { district, .. } => {
                 let family = g.district_family(*district);
                 family != crate::name!("aqueduct") && family != crate::name!("holy_site")

@@ -756,7 +756,7 @@ impl Game {
             let turn = self.turn;
             let mut active = 0u64;
             for emergency in &self.active_emergencies {
-                if emergency.ends > turn {
+                if emergency.shares_sight(turn) {
                     active += 1;
                     stamp = vision_key(&[stamp, 0x65, emergency.members.len() as u64]);
                     for member in &emergency.members {
@@ -1043,17 +1043,15 @@ impl Game {
             && self.players.get(pid).is_some_and(|player| {
                 player.team.is_none()
                     && (player.alliances.is_empty()
-                        || !player.alliances.values().any(|alliance| {
-                            alliance.ends > self.turn
-                                && alliance.kind == "military"
-                                && alliance.level >= 2
+                        || !player.alliances.iter().any(|(partner, alliance)| {
+                            self.alliance_shares_sight(pid, *partner, alliance)
                         }))
             })
             && (self.active_emergencies.is_empty()
                 || !self
                     .active_emergencies
                     .iter()
-                    .any(|e| e.ends > self.turn && e.members.contains(&pid)));
+                    .any(|emergency| emergency.shares_sight_with(pid, self.turn)));
         let (mut stamp, units_epoch, solo_viewer) = if trivially_solo {
             let units_epoch = self.units.owner_sight_epoch(pid);
             let stamp = vision_key(&[stamp, 1]);

@@ -797,7 +797,7 @@ impl Game {
 
     /// The occurrences a game of each severity, mildest first, that the
     /// intensity setting asks of a class before places and warming count.
-    fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
+    pub(super) fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
         let setting = self.disaster_intensity() as usize;
         let tiers = spec.severities.max(1);
         if let Some(row) = spec
@@ -900,9 +900,6 @@ impl Game {
     /// had none (2026-12-24; the runs are all on Small maps).
     fn disaster_wheel(&self) -> Vec<DisasterSlice> {
         let mut wheel = self.reactor_slices();
-        if self.disaster_intensity() == 0 {
-            return wheel;
-        }
         let setting = self.disaster_intensity() as usize;
         let degrees = self.degrees_of_warming();
         let map_size = self.map.tiles.len() as f64 / STANDARD_MAP_TILES;
@@ -988,14 +985,24 @@ impl Game {
     ///
     /// The test is the shipped `Features_XP2.Volcano` flag.
     pub fn volcano_active(&self, position: Pos) -> bool {
-        self.disaster_intensity() > 0
-            && self.map.get(position).is_some_and(|tile| {
-                self.rules.is_volcano(tile)
-                    && (self.disaster_sites.awake.contains(&position)
-                        || tile
-                            .feature
-                            .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
-            })
+        self.map.get(position).is_some_and(|tile| {
+            self.rules.is_volcano(tile)
+                && (self.disaster_sites.awake.contains(&position)
+                    || tile
+                        .feature
+                        .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
+        })
+    }
+
+    /// Whether the volcanoes of this game, the Natural Wonders apart, ever
+    /// erupt. The league's rules stop them at the lowest setting.
+    pub fn volcanoes_erupt(&self) -> bool {
+        self.disaster_frequency() > 0.0
+            && self
+                .rules
+                .disasters
+                .get("volcanic_eruption")
+                .is_some_and(|spec| self.shipped_occurrences(spec).iter().any(|row| *row > 0.0))
     }
 
     /// One cone wakes, or one falls asleep. The game rolls once a turn, and
@@ -1121,7 +1128,9 @@ impl Game {
             told.insert(self.units[unit_id].owner);
         }
         for pid in told {
-            self.note(pid, "World", text.clone(), Some(position));
+            // Weather is not the civilization's doing: "Arabia: a drought ended".
+            let text = format!("{}: {text}", self.civ_name(pid));
+            self.note(pid, "World", text, Some(position));
         }
     }
 
@@ -1299,7 +1308,7 @@ impl Game {
         for drought in expired {
             self.clear_drought(&drought.tiles);
             if let Some(position) = drought.tiles.first().copied() {
-                self.note_disaster(position, "a drought broke".to_string());
+                self.note_disaster(position, "a drought ended".to_string());
             }
         }
     }
@@ -1591,9 +1600,7 @@ impl Game {
         if self.max_turns == 0 || climate_changed {
             return;
         }
-        if self.disaster_intensity() > 0 {
-            self.stir_volcanoes();
-        }
+        self.stir_volcanoes();
         let wheel = self.disaster_wheel();
         if wheel.is_empty() {
             return;

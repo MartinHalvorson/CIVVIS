@@ -280,7 +280,7 @@
     },
     "9": {
       "Games": "Indefinite, after Tournament 8; dealt in a cycle of 84 games, so that each AI under test meets every set of victories and every second CIVVIS strategy",
-      "AI level": "Lv 4 Prince for every seat: no difficulty bonus (RHAI adds its own mod bonuses)",
+      "AI level": "Lv 4 Prince for every seat. The CIVVIS agents get no bonus; the four AI get the small one the game gives an AI at Prince (+8% Science, Culture and Faith, +20% Production and Gold), and RHAI adds its own",
       "Players": "6: 2 CIVVIS agents + 4 AI, all four the AI that game tests",
       "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
       "Civ": "Random each seat, every game",
@@ -649,8 +649,8 @@
     {
       "name": "Top Non-Cheating AI Mods",
       "description": "Top Non-Cheating AI Mods",
-      "idea": "Which AI mod is strongest at Prince? Each game seats two CIVVIS agents and four copies of the AI it tests: Firaxis' own AI, Real Strategy v2.3.1, AI+ (2019-03-15), both RHAI versions with their AI-only bonuses taken out (all bonus-free), RHAI v3.2.8 (+1★: its AI alone gets extra Amenities, free strategic resources and cheaper upgrades), or RHAI v5.222 Beta (+1★: its AI alone gets cheaper units, Settlers and Builders, and boosts to spies and Tourism). A player as strong as the rest wins a sixth of its seats.",
-      "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 of the AI under test (Firaxis, Real Strategy v2.3.1, AI+ of 2019-03-15, RHAI v3.2.8 +1★, RHAI v5.222 Beta +1★, both RHAI with no bonuses); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
+      "idea": "Which AI mod is strongest at Prince? Each game seats two CIVVIS agents and four copies of the AI it tests: Firaxis' own AI, Real Strategy v2.3.1, AI+ (2019-03-15), both RHAI versions with their AI-only bonuses taken out (none of these has bonuses of its own), RHAI v3.2.8 (+1★: its AI alone gets extra Amenities, free strategic resources and cheaper upgrades), or RHAI v5.222 Beta (+1★: its AI alone gets cheaper units, Settlers and Builders, and boosts to spies and Tourism). A player as strong as the rest wins a sixth of its seats.",
+      "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 of the AI under test (Firaxis, Real Strategy v2.3.1, AI+ of 2019-03-15, RHAI v3.2.8 +1★, RHAI v5.222 Beta +1★, both RHAI without their own bonuses); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
       "start": "civvis-t13-",
       "prefix": "civvis-t13-",
       "indefinite": true,
@@ -662,7 +662,7 @@
       },
       "hyperparameters": {
         "Games": "Indefinite, after Tournament 8; dealt in a cycle of 84 games, so that each AI under test meets every set of victories and every second CIVVIS strategy",
-        "AI level": "Lv 4 Prince for every seat: no difficulty bonus (RHAI adds its own mod bonuses)",
+        "AI level": "Lv 4 Prince for every seat. The CIVVIS agents get no bonus; the four AI get the small one the game gives an AI at Prince (+8% Science, Culture and Faith, +20% Production and Gold), and RHAI adds its own",
         "Players": "6: 2 CIVVIS agents + 4 AI, all four the AI that game tests",
         "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
         "Civ": "Random each seat, every game",

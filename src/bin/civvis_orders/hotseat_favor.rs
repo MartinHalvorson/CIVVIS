@@ -12,7 +12,15 @@
 //! a turn from a rival earning 282; turn 131: 22 Favor for 12 a turn from one
 //! earning 536. A rival with 428 Gold banked and an income of -13 answered 150
 //! Favor with 20 Gold once.
+//!
+//! The first eight filmed games (56 asks) sold five times. Twelve more answers
+//! cleared the floor of our own ask, 5,181 Gold at a median of about 5 a point, and
+//! were left lying: the seat's answer priced the point at the 5.5 of the Deity
+//! market ([`idle_point_gold`]). Nineteen asks went to a player that had
+//! denounced us, and one of those was answered with two Gold a point or more,
+//! against 13 of the other 37 ([`buyer`]).
 
+use super::luxury_market::listens;
 use super::*;
 use civvis::trade_decider::board::DealBoard;
 
@@ -29,10 +37,26 @@ pub(super) fn hold_dvp(state: &mirror::StateSnapshot) -> i64 {
     }
 }
 
+/// The Gold a point of our Favor is worth to us when a computer player at a Hot
+/// Seat table offers for it: the engine's own book
+/// ([`civvis::game::Game::favor_gold_value`]), which is also the floor our ask
+/// carries. `None` while the bank is votes, and off a Hot Seat table: the
+/// market price stands there.
+///
+/// The offer is weighed with its Gold discounted over the thirty turns, so the
+/// book clears at about one and a half times itself, 2.5 to 3 Gold a point.
+pub(super) fn idle_point_gold(state: &mirror::StateSnapshot) -> Option<f64> {
+    (state.deals.is_some() && !favor_banked_for_votes(state)).then(|| {
+        1.1 + 0.14 * state.world_era.unwrap_or(0).max(0) as f64
+            + 0.07 * state.dvp.unwrap_or(0).max(0) as f64
+    })
+}
+
 /// The players a sale can be asked of, best first by what they pay out of: the
 /// income of a computer player at a Hot Seat table, the treasury elsewhere. A
 /// person or another CIVVIS seat cannot answer the ask
-/// ([`hotseat_deals::drop_human_seat_asks`]).
+/// ([`hotseat_deals::drop_human_seat_asks`]), and a computer player inside a
+/// denouncement is asked only when nobody else is left.
 pub(super) fn buyer<'a>(
     state: &mirror::StateSnapshot,
     rivals: impl Iterator<Item = &'a mirror::StateRival>,
@@ -57,8 +81,10 @@ pub(super) fn buyer<'a>(
             })
         })
         .max_by(|left, right| {
-            purse(left)
-                .total_cmp(&purse(right))
+            let hears = |rival| board.is_none() || listens(state, rival);
+            hears(left)
+                .cmp(&hears(right))
+                .then_with(|| purse(left).total_cmp(&purse(right)))
                 .then_with(|| right.player.cmp(&left.player))
         })
 }
@@ -124,6 +150,34 @@ mod tests {
         assert_eq!(sold.subject, Some(5));
         assert_eq!(sold.verb.as_deref(), Some("FAVOR=40"));
         assert_eq!(sold.pos, Some((80, 0)));
+    }
+
+    /// Game 7, seat 2, turns 129 to 159: six asks to the best income at the
+    /// table, which had denounced the seat, and not one answer.
+    #[test]
+    fn a_player_that_denounced_us_is_asked_last() {
+        let mut state = table(60.0);
+        state.rivals[3].their_denounce_turn = Some(100);
+        assert_eq!(sale(&state).unwrap().subject, Some(3));
+        state.rivals[3].their_denounce_turn = Some(1);
+        assert_eq!(sale(&state).unwrap().subject, Some(5), "long over");
+        state.rivals.remove(2);
+        state.rivals.remove(1);
+        state.rivals[1].their_denounce_turn = Some(100);
+        assert_eq!(sale(&state).unwrap().subject, Some(5), "nobody else");
+    }
+
+    #[test]
+    fn a_point_is_worth_the_book_until_the_bank_is_votes() {
+        let mut state = table(300.0);
+        state.world_era = Some(3);
+        let point = idle_point_gold(&state).unwrap();
+        assert!((point - (1.1 + 0.42 + 0.07)).abs() < 1e-9, "{point}");
+        state.rivals[1].dvp = Some(HOTSEAT_FAVOR_HOLD_DVP);
+        assert_eq!(idle_point_gold(&state), None);
+        let mut ladder = table(300.0);
+        ladder.deals = None;
+        assert_eq!(idle_point_gold(&ladder), None);
     }
 
     #[test]

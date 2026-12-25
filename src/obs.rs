@@ -176,7 +176,7 @@ pub fn observation_revealed(g: &Game, pid: usize) -> Value {
 }
 
 /// Currently visible and ever-explored tile sets for `pid`, including
-/// Level-2+ military-alliance shared vision. Every fog-honest observation
+/// what allies share (`Game::alliance_shares_sight`). Every fog-honest observation
 /// surface (the JSON protocol and the tensor builder) derives from this one
 /// contract.
 pub fn visibility(g: &Game, pid: usize) -> (BTreeSet<Pos>, BTreeSet<Pos>) {
@@ -184,7 +184,7 @@ pub fn visibility(g: &Game, pid: usize) -> (BTreeSet<Pos>, BTreeSet<Pos>) {
     let vis = g.player_visibility(pid);
     let mut explored = p.explored.to_btree();
     for (partner, alliance) in &p.alliances {
-        if alliance.ends > g.turn && alliance.kind == "military" && alliance.level >= 2 {
+        if g.alliance_shares_sight(pid, *partner, alliance) {
             explored.extend(g.players[*partner].explored.iter().copied());
         }
     }

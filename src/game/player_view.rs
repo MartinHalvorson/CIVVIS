@@ -1349,6 +1349,7 @@ impl Game {
             decided: self.decided.clone(),
             victory_conditions: self.victory_conditions,
             mercy_rule: self.mercy_rule,
+            mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: self.mercy_lanes.clone(),
             required_victory_types: self.required_victory_types,
             tactics: self.tactics,
@@ -1412,6 +1413,8 @@ impl Game {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
@@ -3295,7 +3298,6 @@ impl Game {
         // Per-city local loyalty signatures: changing one city's garrison,
         // amenities, starvation, monument, religion, or tiles only recomputes
         // that city while siblings reuse their cached loyalty values.
-        let unit_is_military = &tf_table.unit_is_military;
         let bldg_loyalty = &tf_table.building_loyalty_per_turn;
         let dist_loyalty = &tf_table.district_loyalty;
         let has_founded_religion = player.religion.is_some();
@@ -3337,23 +3339,7 @@ impl Game {
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);
-            let tile_units = self.unit_ids_at(city.pos);
-            let garrison_formation = if tile_units.is_empty() {
-                None
-            } else {
-                tile_units
-                    .iter()
-                    .filter(|uid| {
-                        let u = &self.units[uid];
-                        u.owner == pid
-                            && unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    })
-                    .map(|uid| self.units[uid].formation)
-                    .max()
-            };
+            let garrison_formation = self.garrison_formation(city);
             ch.u64(garrison_formation.map_or(u64::MAX, u64::from));
             if has_founded_religion {
                 if let Some(rel) = self.city_religion(city) {

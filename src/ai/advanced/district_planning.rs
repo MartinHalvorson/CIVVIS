@@ -378,7 +378,7 @@ impl AdvancedAi {
                     // Do not undo the opening planner's volcano avoidance
                     // when choosing the final host order.
                     || (district == "campus"
-                        && g.disaster_intensity() > 0
+                        && g.volcanoes_erupt()
                         && BasicAi::exposed_to_eruption(g, site))
                     || !available(site)
                 {

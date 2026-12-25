@@ -94,10 +94,16 @@ def effect_keys() -> dict[str, set[str]]:
     return keys
 
 
+def rust_roots(repo: Path = REPO) -> list[Path]:
+    """The source folder of the program and of each crate it is split into."""
+    return [repo / "src", *sorted(repo.glob("crates/*/src"))]
+
+
 def engine_source() -> str:
     return "".join(
         path.read_text(encoding="utf-8", errors="replace")
-        for path in sorted((REPO / "src").rglob("*.rs"))
+        for root in rust_roots()
+        for path in sorted(root.rglob("*.rs"))
     )
 
 
@@ -220,7 +226,7 @@ TEST_MODULE_FILE = re.compile(
 )
 
 
-def production_sources(root: Path | None = None) -> dict[str, str]:
+def production_sources(repo: Path = REPO) -> dict[str, str]:
     """Rust source that ships, keyed by repo-relative path, comments removed.
 
     Test code is dropped because a test may name a fixture nothing else has.
@@ -229,7 +235,13 @@ def production_sources(root: Path | None = None) -> dict[str, str]:
     say so), and an inline ``#[cfg(test)] mod x { .. }``, which runs to the end
     of its file by this repository's convention.
     """
-    root = root or REPO / "src"
+    sources = {}
+    for root in rust_roots(repo):
+        sources.update(_production_sources(repo, root))
+    return sources
+
+
+def _production_sources(repo: Path, root: Path) -> dict[str, str]:
     files = {path: path.read_text(encoding="utf-8", errors="replace") for path in root.rglob("*.rs")}
     if not files:
         raise SystemExit(f"civvis_inert: no Rust under {root}; the check would pass by not running")
@@ -244,7 +256,7 @@ def production_sources(root: Path | None = None) -> dict[str, str]:
         if inline:
             text = text[: inline.start()]
         kept = "\n".join("" if line.lstrip().startswith("//") else line for line in text.split("\n"))
-        sources[str(path.relative_to(root.parent))] = kept
+        sources[str(path.relative_to(repo))] = kept
     return sources
 
 

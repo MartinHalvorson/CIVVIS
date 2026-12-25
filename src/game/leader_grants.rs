@@ -22,11 +22,15 @@
 //!   and a promotion for every new Spy.
 //! - **Canada**, `TRAIT_EMERGENCY_FAVOR_MODIFIER`: twice the Favor of an
 //!   Emergency or a scored competition.
+//! - **Poundmaker**, `TRAIT_ALLIANCE_SHARED_VIS`: he and whoever is allied with
+//!   him see what the other sees, whatever the Alliance and its level.
+//! - **Qin**, `TRAIT_CANAL_UNLOCK_MASONRY`: a Canal needs Masonry alone.
 //! - **Kupe**, `TRAIT_LEADER_KUPES_VOYAGE`: 2 Science and 2 Culture a turn while
 //!   he has no city, and a second citizen and a Builder in his first.
 //!
-//! `docs/FIDELITY.md`, "What five more civilizations are given" and "What Kupe,
-//! Bolívar and Laurier were never given".
+//! `docs/FIDELITY.md`, "What five more civilizations are given", "What Kupe,
+//! Bolívar and Laurier were never given" and "What Poundmaker, Qin, Jadwiga and
+//! Gilgamesh were never given".
 
 use super::*;
 
@@ -72,6 +76,19 @@ impl Game {
                 .is_none_or(|observed| observed == leader)
     }
 
+    pub(super) fn shares_sight_with_allies(&self, pid: usize) -> bool {
+        self.led_by_default(pid, "Cree", "LEADER_POUNDMAKER")
+    }
+
+    /// Qin may build this district without its own technology: a Canal, once he
+    /// has Masonry. His other persona, `LEADER_QIN_ALT`, may not.
+    #[inline]
+    pub(super) fn digs_early(&self, pid: usize, district: Name) -> bool {
+        district == crate::name!("canal")
+            && self.led_by_default(pid, "China", "LEADER_QIN")
+            && self.has_tech(pid, crate::name!("masonry"))
+    }
+
     /// Catherine de Medici leads `pid`: neither Eleanor's France nor the
     /// Magnificence persona has the trait.
     pub(super) fn has_flying_squadron(&self, pid: usize) -> bool {
@@ -112,8 +129,11 @@ impl Game {
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {
         if self.owns_civ_unique(pid, "China") && !self.host_gives_to(pid) {
             let era = self.wonder_era(wonder);
-            self.grant_boosts_in_eras(pid, 1, true, [era, era]);
-            self.grant_boosts_in_eras(pid, 1, false, [era, era]);
+            let amounts = &self.rules.abilities;
+            let eurekas = amounts.trait_technology_boost_wonder_era as usize;
+            let inspirations = amounts.trait_civic_boost_wonder_era as usize;
+            self.grant_boosts_in_eras(pid, eurekas, true, [era, era]);
+            self.grant_boosts_in_eras(pid, inspirations, false, [era, era]);
         }
     }
 
@@ -135,7 +155,8 @@ impl Game {
         if capital == at {
             return;
         }
-        let near = self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
+        let near = self.rules.abilities.trait_leader_nearby_cities_gain_builder > 0.0
+            && self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
             && self.wdist(at, capital) <= SIX_SKY_TILES;
         let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
             && !self.same_continent(capital, at);

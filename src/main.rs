@@ -75,14 +75,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xce3f_7e65_109b_cded;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xb20a_cbdc_15df_e146;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_910;
+const ANCHOR_DECISIONS: usize = 16_191;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -612,12 +612,12 @@ fn game_options(
             }
             chosen
         },
-        // Gathering Storm's lobby slider: 0 turns random disasters off,
-        // 4 is Hyperreal. Sea-level rise follows CO2 either way.
+        // Gathering Storm's lobby slider, Minimal to Hyperreal. The game has
+        // no setting without disasters.
         disaster_intensity: {
             let intensity = arg(args, "--disasters", i64::from(DEFAULT_DISASTER_INTENSITY));
             if !(0..=4).contains(&intensity) {
-                eprintln!("--disasters takes 0 (none) to 4 (hyperreal), got {intensity}");
+                eprintln!("--disasters takes 0 (minimal) to 4 (hyperreal), got {intensity}");
                 std::process::exit(2);
             }
             intensity as u8

@@ -104,7 +104,8 @@ impl AdvancedAi {
                         .map(|source| source.yields.science)
                         .sum::<f64>()
                 };
-                if raw(&before_sources) >= 4.0 && raw(&after_sources) < 4.0 {
+                let high = g.rules.abilities.requires_campus_has_high_adjacency;
+                if raw(&before_sources) >= high && raw(&after_sources) < high {
                     let science = Self::seowon_threshold_building_science(g, city);
                     loss += self.yield_value(
                         Yields {

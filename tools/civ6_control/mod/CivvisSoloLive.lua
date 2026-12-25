@@ -8,8 +8,8 @@ function CivvisSoloLive()
 	if set.RequireHarness ~= true then return true; end
 	local beat = CivvisSoloBeat;
 	local told, now = pcall(function() return tonumber(Automation.GetTime()); end);
-	now = told and now or 0;
-	if beat.at ~= nil and now >= beat.at and now - beat.at < 3 then return beat.ok; end
+	now = told and now or nil;
+	if now and beat.at and now >= beat.at and now - beat.at < 3 then return beat.ok; end
 	beat.at, beat.ok = now, false;
 	local path = string.gsub(tostring(set.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(set.HarnessRun or ""), "['\\]", "");
@@ -18,8 +18,10 @@ function CivvisSoloLive()
 	-- agents' shared `civvis` alias just to find out if it is running.
 	-- A stale alias meant the control seat in a new game was reading
 	-- another game's ready table forever (parity-stock8-20261225T073846Z).
-	local opened = pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvisping"); end);
-	if not opened then return false; end
+	-- The Workshop loader sets RequireHarness and verifies temporary
+	-- attachments. A failed ATTACH can look like a successful empty query.
+	if type(CivvisStatic) ~= "table" or type(CivvisStatic.attach) ~= "function" then return false; end
+	if not CivvisStatic.attach(path, "civvisping") then return false; end
 	local ok, rows = pcall(function()
 		return DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvisping.harness WHERE run = '" .. run .. "'");

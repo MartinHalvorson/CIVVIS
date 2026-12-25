@@ -33,6 +33,7 @@
 //! `ValueNet::load` is a single cwd-relative read. A translation table that
 //! silently comes back empty would put the simulator on ground that does not
 //! exist, which is a worse failure than any of those.
+use crate::name_set::NameSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -4976,51 +4977,40 @@ fn host_unavailable_wonders_from(
         .collect()
 }
 
-/// Translate current native Rock Band and Apostle choices onto mirrored unit
-/// ids. Both draw a limited menu the simulator's own draw cannot predict.
-fn host_band_promotions_from(
-    state: &StateSnapshot,
-    unit_ids: &BTreeMap<u32, i64>,
-    rules: &crate::rules::Rules,
-) -> BTreeMap<u32, crate::game::HostBandPromotions> {
-    unit_ids
+/// Use the class of the unit on the board, including unique replacements.
+/// Spies travel and promote separately through `HostUnitFacts`.
+fn host_promotion_menu(
+    game: &crate::game::Game,
+    uid: u32,
+    unit: &StateUnit,
+) -> Option<crate::game::HostBandPromotions> {
+    let offered = unit.offered_promotions.as_ref()?;
+    let live = game.units.get(&uid)?;
+    if live.owner != 0 || unit.kind == "UNIT_SPY" {
+        return None;
+    }
+    let rules = &game.rules;
+    let class = rules.units[live.kind].promotion_class.as_str();
+    let offered = offered
         .iter()
-        .filter_map(|(uid, native)| {
-            let unit = state.units.iter().find(|unit| unit.id == *native)?;
-            let class = match unit.kind.as_str() {
-                "UNIT_ROCK_BAND" => "rock_band",
-                "UNIT_APOSTLE" => "religious_apostle",
-                _ => return None,
-            };
-            let offered = unit.offered_promotions.as_ref()?;
-            let names = offered
-                .iter()
-                .map(|name| civvis_unit_promotion_name(name))
-                .filter(|name| {
-                    rules
-                        .promotions
-                        .get(name)
-                        .is_some_and(|spec| spec.class == class)
-                })
-                .map(|name| Name::new(&name))
-                .collect();
-            let held = unit
+        .map(|name| civvis_unit_promotion_name(name))
+        .filter(|name| {
+            rules
                 .promotions
-                .as_ref()?
-                .iter()
-                .map(|name| civvis_unit_promotion_name(name))
-                .filter(|name| rules.promotions.contains_key(name))
-                .map(|name| Name::new(&name))
-                .collect();
-            Some((
-                *uid,
-                crate::game::HostBandPromotions {
-                    held,
-                    offered: names,
-                },
-            ))
+                .get(name)
+                .is_some_and(|spec| spec.class == class)
         })
-        .collect()
+        .map(|name| Name::new(&name))
+        .collect();
+    let held = unit
+        .promotions
+        .as_ref()?
+        .iter()
+        .map(|name| civvis_unit_promotion_name(name))
+        .filter(|name| rules.promotions.contains_key(name))
+        .map(|name| Name::new(&name))
+        .collect();
+    Some(crate::game::HostBandPromotions { held, offered })
 }
 
 /// Translate refusals per unit: another band may have a different legal menu.
@@ -5396,6 +5386,11 @@ fn civvis_spy_mission_kind(operation: &str) -> String {
 /// real absences — no successor, no operation. Foreign units use this primarily
 /// for the host's movement allowance in threat floods.
 fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUnit) {
+    // Read the menu after mapping the unit. A refresh can reveal a new unit
+    // or replace its class before the next full board rebuild.
+    if let Some(menu) = host_promotion_menu(game, uid, unit) {
+        Arc::make_mut(&mut game.host_band_promotions).insert(uid, menu);
+    }
     let finite = |value: Option<f64>| value.filter(|value| value.is_finite());
     let exported = unit.concert_plots.is_some()
         || (unit.kind == "UNIT_ROCK_BAND" && unit.rock_band_level.is_some())
@@ -8728,6 +8723,7 @@ pub fn rebuild_from_state(
     // Written here, before `LiveMirror::new` takes the movement allowance and
     // before `seat_live_spies` reads a Spy's operation off it.
     Arc::make_mut(&mut game.host_unit_facts).clear();
+    Arc::make_mut(&mut game.host_band_promotions).clear();
     for unit in &state.units {
         if let Some(uid) = plant_unit(&mut game, 0, unit, &mut unmapped, &mut dropped) {
             unit_ids.insert(uid, unit.id);
@@ -9068,7 +9064,6 @@ pub fn rebuild_from_state(
         &unit_ids,
         &game.rules,
     ));
-    game.host_band_promotions = Arc::new(host_band_promotions_from(state, &unit_ids, &game.rules));
     game.blocked_strikes = Arc::new(blocked_strikes_from(&state.refused_strikes, &unit_ids));
     game.host_previews = Arc::new(host_previews_from(&state.host_previews, &unit_ids));
 
@@ -9845,11 +9840,6 @@ impl LiveMirror {
             &self.civ6_of,
             &self.game.rules,
         ));
-        self.game.host_band_promotions = Arc::new(host_band_promotions_from(
-            state,
-            &self.civ6_of,
-            &self.game.rules,
-        ));
         self.game.blocked_strikes =
             Arc::new(blocked_strikes_from(&state.refused_strikes, &self.civ6_of));
         self.game.host_previews = Arc::new(host_previews_from(&state.host_previews, &self.civ6_of));
@@ -9898,7 +9888,7 @@ impl LiveMirror {
                 self.game.players[0].religion_beliefs.push(belief);
             }
         }
-        let mut policies = std::collections::BTreeSet::new();
+        let mut policies = NameSet::new();
         for civ6 in &state.policies {
             if let Some(name) = civvis_node_name(&self.game.rules.policies, civ6, "POLICY_") {
                 policies.insert(crate::name::Name::new(&name));
@@ -9989,6 +9979,7 @@ impl LiveMirror {
             // Re-read from this export; a unit that stopped carrying a key
             // falls back to the board's rule rather than keeping a stale fact.
             Arc::make_mut(&mut self.game.host_unit_facts).clear();
+            Arc::make_mut(&mut self.game.host_band_promotions).clear();
         }
         let mut seen: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
         for unit in if skip_units {

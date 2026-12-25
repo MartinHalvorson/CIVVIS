@@ -10,6 +10,7 @@ use super::{
 use crate::belief::{BeliefState, CitySighting};
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
 use crate::rules::Yields;
@@ -4801,6 +4802,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The appointment turn of the air surge under way when this seat's conquest
+    /// was handed to another lane on the live clock. That surge may finish. See
+    /// `advanced/stalled_conquest_takes_science.rs`.
+    conquest_surge_appointed: Option<u32>,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -9083,7 +9088,7 @@ pub struct AdvancedAi {
     /// The seat's slotted policies as the turn began, before the base
     /// governor's `revise_policy_deck` reshuffles them; on the live board
     /// that is the host's own deck. Read by `policy-deck-hysteresis`.
-    turn_start_policies: BTreeSet<Name>,
+    turn_start_policies: NameSet,
     /// The purchase reserve is one emergency defender plus ten turns of any
     /// recurring deficit, not `250 + 75` Gold per city, and one under-bought
     /// compounding asset — the empire's first Builder, then a Monument where
@@ -9365,17 +9370,6 @@ const GOVERNMENT_LADDER_BEHIND_WINDOW: f64 = 0.75;
 /// missing copy and independent of the lane, unlike `wartime_infrastructure_debt`
 /// which pays the same shape only while the empire is fighting.
 const RESEARCH_BUILDING_DEBT: f64 = 240.0;
-/// The Science printed by the first rung of the Campus chain — the Library's
-/// **2** — which `research_tier_premium` prices the later rungs against. A
-/// constant rather than a scan of the ruleset because `production_value` runs
-/// per candidate per city per turn and `docs/` measures this loop work-bound;
-/// `research_tier_premium_is_priced_against_the_shipped_library` pins it to
-/// `Rules::embedded()` so a ruleset change cannot leave it stale.
-/// The Campus adjacency `city_yields` gates half of
-/// `campus_building_science_pct` on, matching Gathering Storm's
-/// REQUIREMENT_CITY_HAS_HIGH_ADJACENCY_DISTRICT Amount=4 and pinned to the
-/// engine by a test. See `campus_adjacency_threshold`.
-const CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD: f64 = 4.0;
 /// A Theater Square standing without the building that pays for it.
 const CULTURE_BUILDING_DEBT: f64 = 190.0;
 /// What the land grab pays, raw, for a building that gives every newly
@@ -10663,6 +10657,9 @@ mod congress_cartography_leads_the_beeline;
 /// `congress-cartography-outranks-the-plan`: see
 /// `advanced/congress_cartography_outranks_the_plan.rs`.
 mod congress_cartography_outranks_the_plan;
+/// A trailing Diplomacy seat leaves a duel without Religion for Culture: see
+/// `advanced/congress_leaves_for_culture.rs`.
+mod congress_leaves_for_culture;
 /// `congress-seat-charts-the-rivals`: see
 /// `advanced/congress_seat_charts_the_rivals.rs`.
 mod congress_seat_charts_the_rivals;
@@ -12022,10 +12019,11 @@ impl AdvancedAi {
         self.seat_city_pace = true;
     }
 
-    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion or Science
-    /// never leaves it for a race that looks better, which a live board already
-    /// rules out (`advanced/adaptive_early_victory.rs`,
-    /// `advanced/science_leaves_for_culture.rs`), and one assigned Domination
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science or
+    /// Diplomacy never leaves it for a race that looks better, which a live board
+    /// already rules out (`advanced/adaptive_early_victory.rs`,
+    /// `advanced/science_leaves_for_culture.rs`,
+    /// `advanced/congress_leaves_for_culture.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
@@ -14619,7 +14617,7 @@ impl AdvancedAi {
                 raw.add(source.yields);
             }
         }
-        if raw.science < CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD {
+        if raw.science < g.rules.abilities.requires_campus_has_high_adjacency {
             return 0.0;
         }
         self.campus_chain_science * self.campus_multiplier_half / 100.0
@@ -17480,10 +17478,7 @@ impl AdvancedAi {
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
             ),
-            Item::Building { building } => matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls"
-            ),
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 let spec = &g.rules.units[unit];
                 spec.class == "military"
@@ -21360,7 +21355,7 @@ impl AdvancedAi {
                     } else {
                         0.0
                     }
-                    + if building.contains("walls") && threatened {
+                    + if spec.is_wall() && threatened {
                         320.0
                     } else {
                         0.0

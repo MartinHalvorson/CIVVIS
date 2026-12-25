@@ -1,0 +1,15 @@
+[package]
+name = "civvis-mapgen"
+version = "0.6.0"
+edition = "2021"
+description = "CIVVIS procedural map generation, shipped map scripts, true-start Earth, historical battlefields, and Trafalgar chart"
+license = "MIT"
+
+[dependencies]
+civvis-foundation = { path = "../civvis-foundation" }
+civvis-rules = { path = "../civvis-rules" }
+civvis-world = { path = "../civvis-world" }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

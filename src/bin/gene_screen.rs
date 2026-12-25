@@ -3755,13 +3755,13 @@ fn row_for_seat(
         techs_boosted: game.players[seat]
             .techs
             .iter()
-            .filter(|node| game.players[seat].boosted_techs.contains(node))
+            .filter(|node| game.players[seat].boosted_techs.contains(*node))
             .count() as i64,
         civics_adopted: game.players[seat].civics.len() as i64,
         civics_inspired: game.players[seat]
             .civics
             .iter()
-            .filter(|node| game.players[seat].boosted_civics.contains(node))
+            .filter(|node| game.players[seat].boosted_civics.contains(*node))
             .count() as i64,
         // Filled in by `play_game`, which knows the game's mask and rung, and
         // took the mid-game science-pace and opening-band reads.

@@ -4930,7 +4930,7 @@ fn the_lobbys_disasters_and_barbarians_are_the_ones_the_world_is_made_with() {
     let stock = new_game_params(&current(), &json!({"disasters": 5, "barbarians": "off"}));
     assert_eq!((stock.disaster_intensity, stock.barbarians), (2, true));
     let ordinary = Session::new(stock);
-    assert!(!ordinary.game.barb_camps.is_empty());
+    assert!(ordinary.game.barb_pid.is_some());
     assert_eq!(ordinary.state()["barbarians"], true);
     assert_eq!(ordinary.state()["disaster_intensity"], 2);
 
@@ -16308,10 +16308,15 @@ fn continue_goes_back_to_the_game_on_the_table() {
     let saves = refresh.find("\"/saves\"").unwrap();
     assert!(on_the_table < saves);
     assert!(refresh.contains("delete button.dataset.save;"));
-    // The engine's identifiers stay out of what a player reads. They live in
-    // the note, whose file the ruleset fingerprint covers, so the screen strips
-    // them rather than the data.
-    assert!(include_str!("../../data/civs.json").contains("(TRAIT_FREE_TRADING_POSTS"));
+    // The engine's identifiers stay out of what a player reads. A note keeps
+    // them beside it, under `source`, which `/rules` does not send; the screen
+    // still strips one that a mod's note carries.
+    let rules = crate::rules::Rules::shipped();
+    let notes = (rules.civs.values().map(|civ| &civ.note))
+        .chain(rules.policies.values().map(|policy| &policy.note));
+    for note in notes {
+        assert!(!note.contains('_') && !note.contains(".rs"), "{note}");
+    }
     assert!(
         EMBEDDED_APP_FRONTDOOR_JS.contains(".replace(/\\s*\\((?=[^)]*_)[A-Z0-9_ +]+\\)/g, \"\")")
     );

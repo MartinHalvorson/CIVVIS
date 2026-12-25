@@ -8,6 +8,7 @@ use crate::game::{
     TraversalClass,
 };
 use crate::name::{AsName, Name};
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
 use crate::rng::Rng;
@@ -294,12 +295,12 @@ const CAMP_BOUNTY_PARTY: usize = 2;
 /// the Recon penalty (+14) that keeps scouts out of fights.
 pub(crate) const BARBARIAN_BARGAIN_DISCOUNT: f64 = 8.0;
 
-/// A raider may operate this far from the camp that raised it. The camp's
-/// scout supplies the target; this leash keeps a successful raid from turning
-/// into an all-map chase that abandons the outpost.
+/// A Barbarian soldier may operate this far from the camp that raised it, and
+/// one of a party this far from the party's target too. The leash keeps a raid
+/// from turning into an all-map chase that abandons the outpost.
 pub(crate) const BARBARIAN_RAID_RADIUS: i32 = 10;
-/// A unit that has been pushed farther than this returns to its camp before it
-/// chooses another target. The small hysteresis prevents it from oscillating
+/// A unit with no part in an operation returns to its camp from farther than
+/// this before it chooses another target. The small hysteresis prevents it from oscillating
 /// on the boundary of the raid ring.
 const BARBARIAN_RETURN_RADIUS: i32 = BARBARIAN_RAID_RADIUS + 2;
 /// Trade is held while a real raider or camp is this close to one of our
@@ -2918,7 +2919,7 @@ pub struct BasicAi {
     pub(crate) deck_follows_the_queue: bool,
     /// `deck-follows-the-queue`: each seat's queue-card signature as of its
     /// last turn. Empty while the gene is off.
-    deck_queue_signature: RefCell<BTreeMap<usize, BTreeSet<Name>>>,
+    deck_queue_signature: RefCell<BTreeMap<usize, NameSet>>,
     /// Reserve the first usable empty trade slot before ordinary production
     /// and judge safety at the city that can actually start the route. The
     /// old gate vetoes every Trader when any city in the empire has a local
@@ -3290,7 +3291,7 @@ impl BasicAi {
         {
             10.0
         } else if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            5.0
+            g.rules.abilities.anti_spear
         } else {
             0.0
         }
@@ -6602,13 +6603,8 @@ impl BasicAi {
         if !bleeding {
             return None;
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, cid, &wall) {
-                return Some(wall);
-            }
+        if let Some(wall) = g.next_wall(pid, cid) {
+            return Some(wall);
         }
         // Once the city is already taking damage, a range-one Slinger is
         // not the emergency fallback. Walls retain priority, then a missing

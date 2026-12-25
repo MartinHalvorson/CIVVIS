@@ -423,6 +423,13 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tournaments_page.chance(0, 3, 0, 4), 1.0)
         self.assertAlmostEqual(tournaments_page.chance(3, 3, 0, 3), 0.1)
         self.assertEqual(tournaments_page.kinds([], {}), [])
+        # The tournament's games that no kind has are counted, less another
+        # level's and those against a mod; one with none is not listed.
+        lost = played("lost", "12-07", 0, 15, {})
+        whole = later + lost + played("level", "12-07", 1, 1, off, difficulty="DIFFICULTY_PRINCE")
+        mods = {key for key, _ in later if key.startswith("modded")}
+        self.assertEqual(tournaments_page.unplaced([(whole, "Tournament 8")], kinds, mods), [{"of": "Tournament 8", "games": 15}])
+        self.assertEqual(tournaments_page.unplaced([(later, "Tournament 8")], kinds, mods), [])
         # A kind the record does not name reads as every victory on.
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
@@ -1830,7 +1837,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-news').length"), 0)   # nothing to say
         self.assertEqual(self.dev.console, [])
         # A kind that moved by more than chance is said, in words.
+        self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-out').length"), 0)   # every game is on a line
         moved = copy.deepcopy(self.record)
+        moved["kinds"]["unplaced"] = [{"of": "Tournament 8", "games": 15}, {"of": "Tournament 9", "games": 1}]
         moved["kinds"]["kinds"][1].update(moved=True, periods=[
             {"of": "Benchmark", "card": None, "from": "2026-11-22", "to": "2026-12-04", "wins": 5, "games": 134, "range": [2, 8]},
             {"of": "Tournament 8", "card": 0, "from": "2026-12-04", "to": "2026-12-16", "wins": 8, "games": 53, "range": [8, 27]}])
@@ -1839,6 +1848,9 @@ class Drawn(unittest.TestCase):
         self.rows(1500, page.as_uri())
         self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-news')].map((line) => line.textContent)"),
                          ["6P Continents, Diplomatic and Religious off: up from 3.7% to 15%, more than chance would give."])
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-out')].map((line) => line.textContent)"),
+                         ["15 more Lv 8 games of Tournament 8 are on no line: their records do not say which victories were allowed.",
+                          "1 more Lv 8 game of Tournament 9 is on no line: its record does not say which victories were allowed."])
 
     def test_a_tournament_the_agents_have_left_is_paused_and_not_being_played(self):
         # An indefinite tournament has no end, so having none does not say it

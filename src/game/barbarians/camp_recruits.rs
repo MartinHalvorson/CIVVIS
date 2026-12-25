@@ -40,8 +40,10 @@ impl Game {
             .insert(camp, self.turn + turns.saturating_sub(1));
     }
 
-    /// Every camp whose clock has run out raises its spare soldier.
-    pub(super) fn barbarian_camps_recruit(&mut self, barbarian: usize) {
+    /// Every camp whose clock has run out raises its spare soldier. The camps
+    /// whose clock did are returned.
+    pub(super) fn barbarian_camps_recruit(&mut self, barbarian: usize) -> BTreeSet<Pos> {
+        let mut due = BTreeSet::new();
         for camp in self.barb_camps.keys().copied().collect::<Vec<_>>() {
             match self.barb_next_recruit.get(&camp) {
                 Some(due) if self.turn < *due => continue,
@@ -52,7 +54,8 @@ impl Game {
                 }
                 Some(_) => self.wind_the_recruit_clock(camp),
             }
-            if self.barbarian_party(camp).len() >= MOST_SPARE_SOLDIERS {
+            due.insert(camp);
+            if self.barbarian_soldiers(camp).len() >= MOST_SPARE_SOLDIERS {
                 continue;
             }
             let tribe = self.barbarian_camp_tribe(camp);
@@ -64,6 +67,7 @@ impl Game {
                 self.barb_raider_homes.insert(soldier, camp);
             }
         }
+        due
     }
 }
 
@@ -73,7 +77,7 @@ mod tests {
     use crate::setup::GameSpeed;
 
     fn camp_board() -> (Game, usize, Pos) {
-        let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+        let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true).with_opening_camps();
         let barbarian = game.barb_pid.unwrap();
         let camp = *game.barb_camps.keys().next().expect("opening camp");
         game.barb_camps.retain(|other, _| *other == camp);
@@ -100,16 +104,16 @@ mod tests {
         for _ in 1..period {
             game.turn += 1;
             game.barbarian_camps_recruit(barbarian);
-            assert!(game.barbarian_party(camp).is_empty());
+            assert!(game.barbarian_soldiers(camp).is_empty());
         }
         game.turn += 1;
         game.barbarian_camps_recruit(barbarian);
-        assert_eq!(game.barbarian_party(camp).len(), 1);
+        assert_eq!(game.barbarian_soldiers(camp).len(), 1);
         for _ in 0..period {
             game.turn += 1;
             game.barbarian_camps_recruit(barbarian);
         }
-        assert_eq!(game.barbarian_party(camp).len(), 2);
+        assert_eq!(game.barbarian_soldiers(camp).len(), 2);
     }
 
     #[test]
@@ -121,7 +125,7 @@ mod tests {
                 game.turn += 1;
                 game.barbarian_camps_recruit(barbarian);
             }
-            let party = game.barbarian_party(camp);
+            let party = game.barbarian_soldiers(camp);
             assert_eq!(party.len(), 5, "{difficulty}");
             // One dies, and the camp raises another.
             game.remove_unit(party[0]);
@@ -129,7 +133,7 @@ mod tests {
                 game.turn += 1;
                 game.barbarian_camps_recruit(barbarian);
             }
-            assert_eq!(game.barbarian_party(camp).len(), 5, "{difficulty}");
+            assert_eq!(game.barbarian_soldiers(camp).len(), 5, "{difficulty}");
         }
     }
 
@@ -163,7 +167,7 @@ mod tests {
         for _ in 0..raised {
             game.barb_next_recruit.insert(camp, game.turn);
             game.barbarian_camps_recruit(barbarian);
-            for soldier in game.barbarian_party(camp) {
+            for soldier in game.barbarian_soldiers(camp) {
                 let kind = game.units[&soldier].kind;
                 ranged += usize::from(game.rules.units[kind].has_ranged_attack());
                 game.remove_unit(soldier);

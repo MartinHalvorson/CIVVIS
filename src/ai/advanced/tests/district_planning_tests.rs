@@ -266,6 +266,9 @@ fn a_worked_hill_never_costs_the_city_a_point_of_science() {
     assert_eq!(site(&g), Some(spare), "the cone is still hidden");
     std::sync::Arc::make_mut(&mut g.host_observed).insert(cone);
     assert_eq!(site(&g), None);
+    // At the lowest setting cones still erupt, but not by the league's rules.
     g.disaster_intensity = 0;
+    assert_eq!(site(&g), None);
+    g.rules = crate::rules::Rules::better_balanced_game();
     assert_eq!(site(&g), Some(spare), "eruptions are off");
 }

@@ -348,10 +348,7 @@ struct ProducibleFastEntry {
 const PRODUCIBLE_FAST_CAP: usize = 32;
 
 #[inline]
-fn hash_prod_policies(
-    policies: &std::collections::BTreeSet<Name>,
-    tables: &ProductionRuleTables,
-) -> u64 {
+fn hash_prod_policies(policies: &NameSet, tables: &ProductionRuleTables) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut h = 0xcbf2_9ce4_8422_2325_u64;
     let mut count = 0u64;
@@ -564,7 +561,7 @@ impl ProductionRuleTables {
                 }
                 None
             };
-            if spec.outer_defense > 0 {
+            if spec.is_wall() {
                 extra_flags |= BX_OUTER_DEFENSE;
             }
             if spec.worship_belief.is_some() {
@@ -920,7 +917,7 @@ impl ProductionRuleTables {
         let outer_defense_buildings: Box<[(Name, String)]> = rules
             .buildings
             .iter()
-            .filter(|(_, spec)| spec.outer_defense > 0)
+            .filter(|(_, spec)| spec.is_wall())
             .map(|(&bname, _)| {
                 (
                     bname,
@@ -1791,6 +1788,26 @@ impl Game {
         }
     }
 
+    /// How many plots `wanted` accepts among those within three tiles of the
+    /// City Center that the city's owner holds, whichever of its cities they
+    /// belong to: `CITY_HAS_X_TERRAIN_TYPE` and `CITY_HAS_X_FEATURE_TYPE`
+    /// (docs/FIDELITY.md, "What a city has about it"). A plot the city holds
+    /// further out does not count.
+    pub(in crate::game) fn held_plots_about(
+        &self,
+        city: &City,
+        wanted: impl Fn(&crate::world::Tile) -> bool,
+    ) -> usize {
+        self.map.disk_count(city.pos, 3, |position| {
+            self.map.get(position).is_some_and(|tile| {
+                wanted(tile)
+                    && tile.owner_city.is_some_and(|holder| {
+                        holder == city.id || self.cities.owner_of(holder) == Some(city.owner)
+                    })
+            })
+        })
+    }
+
     #[inline]
     pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
         let Some(index) = self.map.tiles.index_of(city.pos) else {
@@ -2225,10 +2242,17 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
-    /// [`Self::can_produce`] for something bought rather than built. An arena that grants
-    /// Gold and no Production still sells.
-    pub(in crate::game) fn can_supply(&self, pid: usize, cid: u32, item: &Item) -> bool {
-        Menu::of(self, pid, cid).for_sale().offers(item)
+    /// The wall the city could build now: none while the one it has is damaged. Each tier
+    /// stands on the one below it, so there is never a choice of two.
+    pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {
+        let walls = self
+            .rules
+            .buildings
+            .iter()
+            .filter(|(_, spec)| spec.is_wall());
+        walls
+            .map(|(&building, _)| Item::Building { building })
+            .find(|wall| self.can_produce(pid, cid, wall))
     }
 
     /// Whether an order for `unit` may take over the city's order for the older unit it
@@ -3549,7 +3573,7 @@ mod fast_menu_parity_tests {
         }
         for (name, spec) in &g.rules.districts {
             if !spec.buildable
-                || !g.unlocked(pid, &spec.tech, &spec.civic)
+                || !(g.unlocked(pid, &spec.tech, &spec.civic) || g.digs_early(pid, *name))
                 || spec
                     .unique_to
                     .as_deref()
