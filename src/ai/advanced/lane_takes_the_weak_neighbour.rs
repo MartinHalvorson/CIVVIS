@@ -143,7 +143,7 @@ impl AdvancedAi {
 
     /// Soldiers a city the seat wants while it arms for a neighbour.
     pub(super) fn soldiers_for_the_neighbour(&self) -> Option<f64> {
-        self.arming_for_the_neighbour
+        self.neighbour_to_arm_for
             .is_some()
             .then_some(ARMING_SOLDIERS)
     }
@@ -211,7 +211,7 @@ impl AdvancedAi {
         if !self.lane_takes_the_weak_neighbour {
             return;
         }
-        let arming = self.arming_for_the_neighbour.take();
+        let arming = self.neighbour_to_arm_for.take();
         if let Some(mut campaign) = self.neighbour_campaign.take() {
             let rival = g
                 .players
@@ -258,7 +258,7 @@ impl AdvancedAi {
                        "lane-takes-the-weak-neighbour: {:.0} power against their steady {:.0}; {ARMING_SOLDIERS:.0} soldiers a city until it is {WEAK_NEIGHBOUR_EDGE:.0} to one",
                        g.military_power(pid), self.steady_rival_power(g, rival));
             }
-            self.arming_for_the_neighbour = Some(civ);
+            self.neighbour_to_arm_for = Some(civ);
         }
         if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
             || g.turn < self.neighbour_campaign_rests_until
@@ -269,7 +269,7 @@ impl AdvancedAi {
             return;
         };
         let civ = g.players[rival].civ.to_string();
-        self.arming_for_the_neighbour = None;
+        self.neighbour_to_arm_for = None;
         think!(self.journal(), Strategy, Strategy,
                "Leaving {} for the cities of {civ}", lane.as_str();
                "lane-takes-the-weak-neighbour: {:.0} power against their steady {:.0}, {} tiles away",

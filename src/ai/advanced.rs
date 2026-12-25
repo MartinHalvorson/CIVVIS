@@ -7420,7 +7420,7 @@ pub struct AdvancedAi {
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
     /// The neighbour it builds soldiers for, until it can attack it.
-    arming_for_the_neighbour: Option<String>,
+    neighbour_to_arm_for: Option<String>,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
