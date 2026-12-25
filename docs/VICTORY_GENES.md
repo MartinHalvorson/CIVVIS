@@ -1688,3 +1688,21 @@ What it takes away is the opponent on Culture: 35 of 81 of its games to 21 at
 four and Deity. So three civilizations from Emperor up and four from Immortal up
 now play Culture and one Religion. Where Culture is closed, in a game from a
 Medieval start on and on a live Civilization VI board nothing changes.
+
+### Conquest alone is played for from the first turn (2026-12-25)
+
+With conquest the only victory open, a default seat opened on nothing. Seats dealt
+at random, default or assigned Domination, on Pangaea (44x26 with three
+city-states, or 60x38 with six):
+
+| Table, only Domination open | Games | Won by Domination seats | Won by default seats |
+|---|---:|---:|---:|
+| 2 players, Prince, one of each | 104 | **21** | 6 |
+| 2 players, Prince, both the same | 45 and 51 | 13 of 45 | 3 of 51 |
+| 2 players, Immortal, one of each | 111 | 8 | 6 |
+| 2 players, Immortal, both the same | 47 and 42 | 10 of 47 | 0 of 42 |
+| 4 players, Prince | 100 | 2 | 0 |
+
+So it now opens on Domination there. At Immortal the two were level against each
+other. Most of these games still end with no winner: the seat seldom starts the
+war it needs.
