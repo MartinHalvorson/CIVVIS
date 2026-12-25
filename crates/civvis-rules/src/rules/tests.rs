@@ -657,9 +657,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
     // where it had none; the meteor showers' and the nuclear accidents' rows
     // move out of the engine's code.
+    // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
+    // to the row for 10 Citizens.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3f18d08d7507ecd5"
+        "fnv1a64:b70d2299b76a39e4"
     );
 }
 

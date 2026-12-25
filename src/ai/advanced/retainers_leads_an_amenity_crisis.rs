@@ -70,8 +70,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| {
                 let city = &g.cities[cid];
-                g.city_amenity_surplus(city) < bar
-                    && BasicAi::city_holds_a_soldier(g, pid, city.pos)
+                g.city_amenity_surplus(city) < bar && BasicAi::city_holds_a_soldier(g, city)
             })
             .count();
         let coming = if at_major_war {
