@@ -191,7 +191,7 @@ const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
 /// `Game::score_parts` awards `15 * wonders` — the **densest line in the whole
 /// tally**: a civic is 3, a city 5, a district 2, a building 1, a point of
 /// population 1, a Great Person 5, a tech 2, a point of era score 1. Nothing
-/// else in the build menu pays fifteen.
+/// else in the build menu pays as much.
 ///
 /// `wonder_score_tally` is the only thing on a native board that tells the
 /// production queue so. `live_wonder_race` prices the same fifteen points on
@@ -204,7 +204,9 @@ const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
 /// The constant is pinned to the engine by
 /// `the_tally_pays_what_the_wonder_gene_prices`, so a rules change that
 /// re-scores a wonder fails the test rather than silently mispricing the gene.
-const WONDER_TALLY_SCORE_POINTS: f64 = 15.0;
+///
+/// Fifteen as a wonder, and one more because it counts among the buildings.
+const WONDER_TALLY_SCORE_POINTS: f64 = 16.0;
 
 /// What one point of the score tally is worth in the raw units
 /// `production_value` normalises by `(7 + turns)`.
