@@ -11,6 +11,19 @@ const BODIES: usize = 4;
 const LANDINGS: usize = 5;
 
 impl AdvancedAi {
+    // The centre and the roll limits have to come from the same rules.
+    fn breach_mean(g: &Game, attack: f64, defence: f64) -> f64 {
+        (g.rules.parameters.blow_mean() * crate::game::blow_scale(attack, defence))
+            .clamp(1.0, 100.0)
+    }
+
+    pub(in crate::ai::advanced) fn breach_rolls(g: &Game, attack: f64, defence: f64) -> (i32, i32) {
+        crate::game::CombatForecast::roll_range(
+            Self::breach_mean(g, attack, defence),
+            &g.rules.parameters,
+        )
+    }
+
     fn breach_taker_available(&self, g: &Game, pid: usize, cid: u32, uid: u32) -> bool {
         let u = &g.units[&uid];
         let target = g.cities[&cid].pos;
@@ -299,7 +312,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let (att, def) = g.ranged_city_strengths(uid, cid)?;
-                let low = crate::game::CombatForecast::roll_range(expected_damage(att, def)).0;
+                let low = Self::breach_rolls(g, att, def).0;
                 Some((Reverse(low), uid))
             })
             .collect();
@@ -348,7 +361,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let (shot, defence) = g.ranged_city_strengths(uid, cid)?;
-                Some(expected_damage(shot, defence))
+                Some(Self::breach_mean(g, shot, defence))
             })
             .sum();
         guns + self.air_breach_walls(g, pid, cid)
@@ -412,9 +425,11 @@ impl AdvancedAi {
             return None;
         }
         let (attack, defence) = after.city_melee_exchange_strengths(uid, cid)?;
+        let parameters = &after.rules.parameters;
+        let high = parameters.blow_high() / parameters.blow_mean();
         let remaining = after.units[&uid].hp
-            - (expected_damage(defence, attack) * crate::ai::COMBAT_ROLL_MAX).ceil() as i32;
-        (remaining >= ASSAULT_SURVIVOR_HP && expected_damage(attack, defence) >= health)
+            - (Self::breach_mean(&after, defence, attack) * high).ceil() as i32;
+        (remaining >= ASSAULT_SURVIVOR_HP && Self::breach_mean(&after, attack, defence) >= health)
             .then_some(remaining)
     }
 }
@@ -606,13 +621,23 @@ mod tests {
     }
 
     #[test]
+    fn the_finish_uses_this_games_combat_die() {
+        let (mut g, ..) = setup(1);
+        let parameters = &mut std::sync::Arc::make_mut(&mut g.rules).parameters;
+        parameters.combat_base_damage = 18;
+        parameters.combat_max_extra_damage = 5;
+        assert_eq!(AdvancedAi::breach_mean(&g, 40.0, 40.0), 20.0);
+        assert_eq!(AdvancedAi::breach_rolls(&g, 40.0, 40.0), (18, 22));
+    }
+
+    #[test]
     fn the_gun_fires_only_for_a_finish_that_does_not_need_a_lucky_roll() {
         let (mut g, mut ai, plan, uid, cid) = setup(1);
         let gun = g.spawn_test_unit("artillery", 0, (18, 10));
         fresh(&mut g, gun);
         std::sync::Arc::make_mut(&mut g.observed_city_strength).insert(cid, 70.0);
         let (a, b) = g.city_melee_exchange_strengths(uid, cid).unwrap();
-        let low = crate::game::CombatForecast::roll_range(expected_damage(a, b)).0;
+        let low = AdvancedAi::breach_rolls(&g, a, b).0;
         assert!(low < 100);
         g.cities.get_mut(&cid).unwrap().hp = low + 1;
         let used = BTreeSet::from([gun]);

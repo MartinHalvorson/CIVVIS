@@ -914,14 +914,8 @@ impl AdvancedAi {
             // to transfer ownership.
             if let Some(need) = required {
                 let (attack, defence) = after.city_melee_exchange_strengths(uid, cid)?;
-                let low = crate::game::CombatForecast::roll_range(crate::game::expected_damage(
-                    attack, defence,
-                ))
-                .0;
-                let high = crate::game::CombatForecast::roll_range(crate::game::expected_damage(
-                    defence, attack,
-                ))
-                .1;
+                let low = Self::breach_rolls(&after, attack, defence).0;
+                let high = Self::breach_rolls(&after, defence, attack).1;
                 if low < need || after.units[&uid].hp - high < min_hp {
                     refused[2] += 1;
                     continue;
