@@ -4707,6 +4707,11 @@ pub const GENES: &[Gene] = &[
     // supplies the Spaceport with Builders. See
     // `advanced/royal_society_feeds_the_launch.rs`.
     Gene { tag: "royal-society-feeds-the-launch", field: "royal_society_feeds_the_launch", kind: Kind::OptIn, enable: AdvancedAi::enable_royal_society_feeds_the_launch, disable: AdvancedAi::disable_royal_society_feeds_the_launch },
+    // The router counts a hill or a forest as one step, like open ground. On
+    // 24 Deity boards (2026-12-24) our land units' walks took 5.35 turns where
+    // the quickest took 4.71, and 45% lost a turn or more. Opt-in; see
+    // `game/pathfinding/quick_routes.rs`.
+    Gene { tag: "routes-count-turns", field: "routes_count_turns", kind: Kind::OptIn, enable: AdvancedAi::enable_routes_count_turns, disable: AdvancedAi::disable_routes_count_turns },
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
     // worked backlog's Builder in the same frame, a median 5.5 turns (up to 19)

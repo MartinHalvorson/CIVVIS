@@ -12163,6 +12163,10 @@ pub struct Game {
     /// rebuilt on demand whenever the world moves under it.
     #[serde(skip)]
     routing: std::cell::RefCell<RoutingCache>,
+    /// The seats whose units take the walk of fewest turns, one bit each; see
+    /// `game/pathfinding/quick_routes.rs`.
+    #[serde(skip)]
+    quick_route_seats: u64,
     #[serde(skip)]
     route_scratch: std::cell::RefCell<RouteScratch>,
     /// Memoized read-only answers; see [`QueryCache`]. Never saved, with
@@ -13038,6 +13042,7 @@ impl From<GameSer> for Game {
             vision: std::cell::RefCell::new(VisionCache::default()),
             vision_frames: VisionFrameCache::default(),
             routing: std::cell::RefCell::new(RoutingCache::default()),
+            quick_route_seats: 0,
             route_scratch: std::cell::RefCell::new(RouteScratch::default()),
             query_memo: QueryCache::default(),
             view_rules: Default::default(),
@@ -13930,6 +13935,7 @@ impl Game {
             vision: std::cell::RefCell::new(VisionCache::default()),
             vision_frames: VisionFrameCache::default(),
             routing: std::cell::RefCell::new(RoutingCache::default()),
+            quick_route_seats: 0,
             route_scratch: std::cell::RefCell::new(RouteScratch::default()),
             query_memo: QueryCache::default(),
             view_rules: Default::default(),

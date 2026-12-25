@@ -1356,6 +1356,7 @@ impl Game {
             vision: self.vision.clone(),
             vision_frames: self.vision_frames.clone(),
             routing: self.routing.clone(),
+            quick_route_seats: self.quick_route_seats,
             route_scratch: self.route_scratch.clone(),
             query_memo: self.query_memo.clone(),
             view_rules: self.view_rules.clone(),

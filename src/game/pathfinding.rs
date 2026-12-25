@@ -1159,6 +1159,7 @@ impl MovementFloodOutput<f64> for IndexedReach {
 }
 
 mod hidden_routes;
+mod quick_routes;
 
 /// Each tile a movement flood improved, with the tile it was improved from.
 pub(super) type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
@@ -1856,6 +1857,12 @@ impl Game {
                 path.push(map_tiles[cursor].pos);
             }
             path.reverse();
+            if self.takes_quick_routes(unit.owner) {
+                let access = territory_access.as_slice();
+                if let Some(quicker) = self.quicker_walk(uid, to, range, path, access) {
+                    *path = quicker;
+                }
+            }
             let step = *path.get(1)?;
             let remaining = path.len().saturating_sub(1);
             let mut routing = self.routing.borrow_mut();
@@ -2640,6 +2647,11 @@ impl Game {
             path.push(map_tiles[cursor].pos);
         }
         path.reverse();
+        if self.takes_quick_routes(unit.owner) {
+            if let Some(quicker) = self.quicker_walk(uid, to, range, path, territory_access) {
+                *path = quicker;
+            }
+        }
         let step = *path.get(1)?;
         let remaining = path.len().saturating_sub(1);
         let mut routing = self.routing.borrow_mut();

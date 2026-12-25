@@ -7431,6 +7431,9 @@ pub struct AdvancedAi {
     /// and supplies the Spaceport with Gold-bought and nearby-trained Builders.
     /// See `advanced/royal_society_feeds_the_launch.rs`. Off by default.
     royal_society_feeds_the_launch: bool,
+    /// `routes-count-turns`: a long walk takes the fewest turns, not the fewest
+    /// tiles. See `game/pathfinding/quick_routes.rs`. Off by default.
+    routes_count_turns: bool,
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
@@ -23823,6 +23826,8 @@ impl AdvancedAi {
         // Stamp the context once, for every layer. Nothing below repeats the
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
+        // `routes-count-turns`; see `game/pathfinding/quick_routes.rs`.
+        g.set_quick_routes(pid, self.routes_count_turns);
         self.release_disabled_target(g);
         self.choose_early_victory(g, pid);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
