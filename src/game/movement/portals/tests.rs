@@ -21,7 +21,7 @@ fn walled(holes: &[Pos]) -> Game {
         let wall = pos.1 == 4 || pos.1 == 5;
         tile.terrain = Name::new(if wall { "mountain" } else { "plains" });
         tile.improvement = holes
-            .contains(pos)
+            .contains(&pos)
             .then_some(crate::name!("mountain_tunnel"));
         (tile.feature, tile.resource, tile.district) = (None, None, None);
         (tile.wonder, tile.owner_city) = (None, None);
@@ -183,24 +183,35 @@ fn a_portal_built_later_opens_the_way() {
 
 #[test]
 fn a_trip_ends_where_a_step_could() {
-    let (mut g, horse, here, there) = at_the_north_hole("horseman");
+    let (mut g, warrior, here, there) = at_the_north_hole("warrior");
     // One of ours holds the tile: crossed, not stopped on.
     let friend = g.spawn_unit("warrior", 0, there);
-    assert!(!g.can_move(horse, there));
-    assert!(g.can_pass(horse, here, there));
+    assert!(!g.can_move(warrior, there));
+    assert!(g.can_pass(warrior, here, there));
     g.remove_unit(friend);
     // An enemy's holds it.
     let foe = g.spawn_unit("warrior", 1, there);
     g.at_war.insert(pair(0, 1));
-    assert!(!g.can_pass(horse, here, there));
-    // An enemy beside it stops the unit there.
-    g.relocate(foe, beside(&g, there, 7));
-    let left = g.flow(horse, here, 4.0);
-    let past = |pos: &Pos| pos.1 > 6;
-    assert!(left.contains(&(there, 0.0)) || left.iter().any(|(pos, _)| *pos == there));
-    assert!(!left
-        .iter()
-        .any(|(pos, _)| past(pos) && g.wdist(*pos, there) == 1));
+    assert!(!g.can_pass(warrior, here, there));
+    // An enemy beside it stops the unit there. `past` is a tile beyond that no
+    // other way out of the mountains touches, and the enemy stands on another.
+    g.relocate(foe, (0, 0));
+    let below = |pos: &Pos| pos.1 == 7;
+    let out = g
+        .nbrs(SOUTH)
+        .into_iter()
+        .find(|&pos| pos.1 == 6 && pos != there);
+    let out = out.expect("two tiles below a mountain");
+    let tiles = g.nbrs(there).into_iter().filter(below).collect::<Vec<_>>();
+    let lone = |pos: &&Pos| g.wdist(**pos, out) > 1;
+    let past = *tiles.iter().find(lone).expect("a tile of its own");
+    let reaches = |g: &Game, pos: Pos| {
+        let left = g.flow(warrior, here, 4.0);
+        left.iter().any(|(tile, _)| *tile == pos)
+    };
+    assert!(reaches(&g, there) && reaches(&g, past));
+    g.relocate(foe, *tiles.iter().find(|pos| **pos != past).unwrap());
+    assert!(reaches(&g, there) && !reaches(&g, past));
 }
 
 #[test]
