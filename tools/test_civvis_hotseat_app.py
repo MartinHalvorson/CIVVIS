@@ -454,6 +454,7 @@ class UninstallTest(unittest.TestCase):
         with mock.patch.object(start_with_civ, "turn_off") as off, \
                 mock.patch.object(solo, "remove", return_value=False), \
                 mock.patch.object(modinstall, "uninstall", return_value=False), \
+                mock.patch.object(modinstall, "install_dir", return_value=Path("/game/mod")), \
                 mock.patch("builtins.print"):
             with mock.patch.object(civ6_env, "game_pids", return_value=[1]):
                 self.assertEqual(app.uninstall([]), 1)
