@@ -3579,8 +3579,9 @@ The occupation term went with it. Rise & Fall charged a flat penalty between
 rescaled the range to 0..10 and added `_MULTIPLIER` **25**, which the
 Civilopedia reads as "Loyalty penalties based on the conqueror's Grievances
 caused against the city's original owner". CIVVIS charged R&F's flat -5 and
-cancelled it outright when a unit was garrisoned. It now charges 25% of those
-Grievances clamped to [0, 10] whether or not anyone is garrisoned, and a
+cancelled it outright when a unit was garrisoned. It then charged 25% of those
+Grievances clamped to [0, 10] whether or not anyone was garrisoned (a tenth of
+that since 2026-12-25: "What a city's founder still charges" below), and a
 garrison instead pays the separate `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` **+8** —
 so holding a fresh conquest down with troops raises its Loyalty rather than
 merely stopping the bleed.
@@ -8494,6 +8495,32 @@ and 660 are whole steps.
 Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T201046Z`, and
 Toqui's 4 was gone from every city, also once the Governor was established, until he
 appointed a second on turn 69. One game shows it, once.
+
+## What a city's founder still charges (2026-12-25)
+
+`IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` is 25, and CIVVIS took 25% of the
+Grievances of whom the city was taken from, while it was occupied. It is 25 thousandths,
+of the Grievances the city's **founder** holds, for as long as somebody else has the city.
+Issue #9962 said so; read from `loyalty_per_turn` of cities we did not found, in the 403
+logged games since 2026-12-10 that have one:
+
+| Turns on which the founder's Grievances changed and the population did not | Count |
+|---|---|
+| Loyalty moved by exactly 6/256 a Grievance (the host keeps 0.025 in 256ths) | 1,092 of 3,584, in 201 cities of 116 games |
+| moved by 25% of the change, up to 10 | 0 |
+
+On the other turns something else changed too. Both sides at 430 or more, where the charge
+has reached its most, 10, Loyalty stood still on 514.
+
+| How the city came to us | At war with its founder: exact | At peace: exact |
+|---|---|---|
+| stormed (first seen at 50 Loyalty), from a civilization | 76, in 55 cities | 500, in 71 cities |
+| joined (first seen at 100), from the Free Cities | 45, in 23 | 340, in 46 |
+
+- Where a third civilization held it last and nothing else changed, Loyalty never followed
+  that one's Grievances: 32 turns. On 16 it followed the founder's; on 16 it stood still.
+- At 100 Grievances a conquest loses 2.3 a turn. CIVVIS took 10.
+- Open: whether a founder who has fallen still charges. No log says; CIVVIS charges nothing.
 
 ## What Pingala's Grants doubles (2026-12-25)
 
