@@ -581,8 +581,9 @@ establish installation and activation. They do not measure win rates.
 With the CIVVIS app open beside the game (**Single Player** in its window, or
 `python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
 own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players: they keep the bonuses of the chosen difficulty and get no others, the engine
-sees what that rival can see, and saves are ordinary Single Player saves.
+players: they keep the bonuses of the chosen difficulty, or of the level picked under
+**CIVVIS bonuses** ([In the Steam mod](CIV6_HOTSEAT_HANDICAP.md#in-the-steam-mod)), the
+engine sees what that rival can see, and saves are ordinary Single Player saves.
 
 1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
    database (`tools/civ6_control/solo.py`, `SETTINGS`). Without one nothing here does

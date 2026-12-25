@@ -14,7 +14,7 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
-Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. The mod adds no extra bonuses.
+Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. Want harder opponents without changing your own difficulty? [b]CIVVIS bonuses[/b] in Advanced Setup gives the CIVVIS opponents those of a higher level, up to Lv 10, two steps past Deity. Left alone, the mod adds none.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
@@ -29,6 +29,7 @@ No app or configuration files are needed. Keep CIVVIS AI fix enabled when contin
 [*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
 [*]With the engine, an opponent with idle soldiers denounces you and comes for a city you leave without walls. Build them, keep an army or make friends.
 [*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
+[*]New in Advanced Setup: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of a higher level, up to Lv 10, two steps past Deity.
 [*]Cities put a Campus and its Library first again, as in version 7. In our test games that brought opponents more science.
 [/list]
 Existing games keep their opening strategies. Start a new game to change the AI lineup.
@@ -40,7 +41,7 @@ The CIVVIS engine plans every city, unit and deal of each opponent, every turn. 
 [*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
 [*]On a Mac you can tick [b]Start by itself with Civ VI from now on[/b]. After that you never need to open the app again.
 [/list]
-The engine plays the opponents Choose AI gives to CIVVIS. They follow the same rules as before: the bonuses of your difficulty and no others, and they see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
+The engine plays the opponents Choose AI gives to CIVVIS. They follow the same rules as before: the bonuses of your difficulty, or of the level you pick under CIVVIS bonuses, and they see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.
@@ -64,6 +65,6 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or difficulty bonuses.
+We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or bonuses unless you pick a level under CIVVIS bonuses.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.
