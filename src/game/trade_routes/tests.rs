@@ -407,7 +407,6 @@ fn a_trade_ban_leaves_city_states_alone() {
         ways.map(|(from, to)| banned(from, to)),
         [true, true, false, false]
     );
-||||||| 2728ec9f6
 }
 
 /// Every one of 97 logged routes was over, and its Trader home, once the other
