@@ -428,13 +428,22 @@ class Ours:
     def _randomevents(self, name: str, field: str, value) -> bool:
         kind, _, severity = name.partition(":")
         kind, _, wonder = kind.partition("@")
-        event, at = self.file("disasters")[kind], int(severity) - 1
+        at = int(severity) - 1
         if field.startswith("per_game_"):
-            tiers = event["natural_wonders"][wonder] if wonder else event["per_intensity_tiers"]
             setting = fidelity.RANDOM_EVENT_SETTINGS.index(field.removeprefix("per_game_").upper())
             # The mod deletes the row of an event that no longer happens.
-            tiers[setting + 1][at] = float(value or 0)
+            rate = float(value or 0)
+            if kind in fidelity.RANDOM_EVENT_PARAMETERS:
+                # One list for every severity: the check fails if they part.
+                self.file("parameters")[fidelity.RANDOM_EVENT_PARAMETERS[kind]][setting] = int(rate)
+                return True
+            event = self.file("disasters")[kind]
+            tiers = event["natural_wonders"][wonder] if wonder else event["per_intensity_tiers"]
+            tiers[setting][at] = rate
             return True
+        if kind in fidelity.RANDOM_EVENTS_BY_RATE:
+            return False
+        event = self.file("disasters")[kind]
         rows = event["wonder_rows"][wonder] if wonder else event
         if field in fidelity.RANDOM_EVENT_DAMAGES.values() and at < len(rows.get("damage", ())):
             put(rows["damage"][at], field, float(value) if value else None)

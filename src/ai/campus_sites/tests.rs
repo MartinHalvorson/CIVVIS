@@ -85,9 +85,9 @@ fn the_host_must_show_the_volcano_and_offer_an_alternative() {
         ),
         AT_RISK
     );
-    g.disaster_intensity = 0;
+    g.set_disaster_frequency(0.0);
     assert_eq!(pick(&g, cid), AT_RISK);
-    g.disaster_intensity = 2;
+    g.set_disaster_frequency(1.0);
     Arc::make_mut(&mut Arc::make_mut(&mut g.host).host_observed).remove(&CONE);
     assert_eq!(pick(&g, cid), AT_RISK);
     Arc::make_mut(&mut g.host).host_observed = Arc::default();

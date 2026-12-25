@@ -5088,8 +5088,8 @@ meets, and only the `*_MODE.xml` files wait on `GAMEMODE_APOCALYPSE`. In the
 live lane, with every mode verified off, 42 of 110 games showed Meteor Sites:
 68 sites, all on unowned land. The export carries only plots the seat has
 revealed, so that is a floor; one game showed six by turn 165. A game expects
-4, 6, 10 or 15 showers at disaster intensity 1 to 4 (Light, Moderate, Heavy,
-Hyperreal; intensity 0 is CIVVIS's own "no disasters") and 20 under the
+3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
+Moderate, Heavy, Hyperreal) and 20 under the
 Apocalypse mode, on the shipped strike terrains outside anyone's territory.
 Live sites also sat on Floodplains and an Oasis, which
 `Improvement_ValidFeatures` does not list, so the event does not consult it.
@@ -5189,7 +5189,7 @@ the tiles export.
 
 | Shipped row | CIVVIS |
 |---|---|
-| `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15 per class | `per_intensity` in `data/disasters.json`: 0, 4, 6, 10, 15 at `--disasters 0..4` (0 is CIVVIS's "no disasters", as for the meteor) |
+| `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15 per class | `per_intensity_tiers` in `data/disasters.json`, at `--disasters 0..4` |
 | `RandomEvent_Features`: Forest for `RANDOM_EVENT_FOREST_FIRE`, Jungle for `RANDOM_EVENT_JUNGLE_FIRE`; no `AvoidTerritory` | the fire breaks out on any tile of its feature, owned or not |
 | `RandomEvent_Yields` Turn 0 / 2 / 6 | the tile turns Burning on the turn it catches, Burnt with +1 Food on its second turn, and its own feature again with +1 Production on its sixth |
 | `SPREAD` 50%, turns 1–2 | on each of its next two turns a burning tile lights each neighbour of its own feature half the time; a lit tile keeps its own clock |

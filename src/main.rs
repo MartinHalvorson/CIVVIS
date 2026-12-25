@@ -612,12 +612,12 @@ fn game_options(
             }
             chosen
         },
-        // Gathering Storm's lobby slider: 0 turns random disasters off,
-        // 4 is Hyperreal. Sea-level rise follows CO2 either way.
+        // Gathering Storm's lobby slider, Minimal to Hyperreal. The game has
+        // no setting without disasters.
         disaster_intensity: {
             let intensity = arg(args, "--disasters", i64::from(DEFAULT_DISASTER_INTENSITY));
             if !(0..=4).contains(&intensity) {
-                eprintln!("--disasters takes 0 (none) to 4 (hyperreal), got {intensity}");
+                eprintln!("--disasters takes 0 (minimal) to 4 (hyperreal), got {intensity}");
                 std::process::exit(2);
             }
             intensity as u8
