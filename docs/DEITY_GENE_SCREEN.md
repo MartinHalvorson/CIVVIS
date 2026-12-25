@@ -82,6 +82,8 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | the same after #9804, same maps | 150 | 45% | turn 156 | turn 174 | Science 71, Diplomacy 8, Religion 3 |
 | the same, new maps | 150 | 51% | turn 157 | turn 174 | Science 61, Diplomacy 6, Culture 4, Religion 3 |
 | **with `--rival-peace-rate 65` (the profile since #9826), those new maps** | **150** | **38%** | **turn 161** | **turn 177** | **Science 79, Diplomacy 10, Culture 2, Religion 2** |
+| the profile on main of 2026-12-25 04:00, the same maps | 150 | 26% | turn 160 | turn 173 | Science 92, Diplomacy 16, Religion 2, Culture 1 |
+| **with the live Congress rules (#9854), the same maps** | **150** | **31%** | **turn 155** | **turn 173** | **Science 83, Diplomacy 17, Religion 2, Culture 1** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
 The pass marks were written before each simulated row from "pace 480, new maps" on was played:
@@ -92,10 +94,33 @@ victory on.
 
 What it does not get right:
 
-- **Our seat is too safe early.** It is alive at turn 100 in 89% of games, against
-  67% of 36 live ones of 2026-12-20 to 12-23. Our rules have changed since, so part
-  of that may be real. Judge survival on nothing here until live games of today's
-  rules say so.
+- **How often our seat survives** agrees with live as far as eleven games can show.
+  Live Deity games against RHAI of 2026-12-24 had it alive at turn 100 in 9 of 11
+  (82%, 95% range 52 to 95) and at turn 150 in 8 of 10; with `--rival-peace-rate 65`
+  it is alive here in 89% and 60%. The 67% this guide gave before was of games of
+  12-20 to 12-23, on older rules. Eleven games cannot tell 80% from 60%, so a rule
+  that only helps us survive still needs live games.
+- **Congress** is close since #9854. Our simulated seat had not learned four things
+  the live one does: the Diplomatic Victory vote comes first, with the whole bank; a
+  bought vote the result does not need comes back; a claim out of reach becomes a vote
+  against the rival it would feed; and a result we would miss is bought when it is
+  cheap. So it paid 25, 50 and 70 Favor in the sessions about turns 72, 92 and 112,
+  where the live seat pays 10, 8 and 11, and most of its first claims cost more than
+  it had. On the same 150 maps, before, after, and in 26 live sessions or 6 live games:
+
+  | | Before | After | Live |
+  |---|---:|---:|---:|
+  | Our Favor at the vote about turn 112 / 132 / 152 (median) | 113 / 192 / 254 | 169 / 272 / 337 | 237 / 307 / 379 |
+  | Diplomatic Victory votes that end with A on us | 45% of 249 | 73% of 239 | 13 of 14 |
+  | Votes such a claim needs (median) | 8 | 8 | 7.5 |
+
+  It won 47 of those maps in place of 39 (13 only with the rules, 5 only without).
+  What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
+  city-states and a Diplomatic Quarter in half the games where all six live ones
+  had it. Do not pool Diplomatic wins from before and after.
+- **Main of 2026-12-25 04:00 wins fewer of these maps than that of 01:30**: 39 of 150
+  in place of 57, 14 only with the newer rules and 32 only with the older. Not
+  explained yet. Play both arms of a test on one build.
 - **Peace** is about right since #9826. Before it a chair took nearly any offer: 303
   of 593 wars that ended in peace did so before their tenth turn, live none of 41.
   With `--rival-peace-rate 65` ([how it was fitted](gene_screens/rival_war_pace.md))
