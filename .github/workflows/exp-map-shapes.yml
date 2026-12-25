@@ -1,7 +1,7 @@
 name: exp-map-shapes
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): who draws over the globe, as an ordinary visitor and on a lean page
+# runner"): every page of the site on a slow phone
 
 on:
   pull_request:
@@ -26,85 +26,58 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          PAINTERS: 'drawPlanetUnitFlag,drawPlanetUnitMovementTails,drawPlanetEmpireLabels,drawCityIcon,drawPlanetNaturalWonders,drawPlanetSky,drawCityNameplate,drawStrategicUnitHealth,drawMini,drawPlayerHud'
+          KIND: 'phone,laptop'
+          ROUNDS: '1'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """What is drawn on the map canvas for each picture of the globe, by who draws it, and what each painter costs."""
-          import collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          """Every page of the site as a first visitor on a phone (4x slower processor, 1.6 Mbit/s, 150 ms) and on a plain laptop (2x, 10 Mbit/s, 40 ms): when something, and the most, is seen; how long the page's thread is held; what moves; what is fetched."""
+          import collections, json, os, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
-          SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
-          kept, lock, PAGES = {}, threading.Lock(), os.environ.get("PAGES", ",?mode=fronts").split(",")
-          class Site(http.server.BaseHTTPRequestHandler):
-              protocol_version = "HTTP/1.1"
-              def log_message(self, *_): pass
-              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
-              def do_GET(self):
-                  with lock:
-                      if self.path not in kept:
-                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
-                          except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
-                  status, kind, body = kept[self.path]
-                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
-                  except OSError: pass
-          class Server(http.server.ThreadingHTTPServer):
-              daemon_threads = True
-              def handle_error(self, *_): pass
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = os.environ.get("SITE", "https://www.civvis.ai/test")
+          PAGES = os.environ.get("PAGES", "/,/?mode=fronts,/home/,/download/,/charts/civ-ai-interpretability/,/charts/civ-analytics/,/charts/civvis-performance/,/charts/elo-rankings/,/charts/general/,/charts/project-chronology/,/charts/tournaments/,/charts/unreviewed-gen-ai-charts/,/charts/win-analytics/,/battle-civvis-ai-in-civ-6/,/doctor-strange,/edge-of-tomorrow,/moneyball").split(",")
+          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=150, w=412, h=823, dpr=2, mobile=True), "laptop": dict(cpu=2, down=10e6, ms=40, w=1366, h=720, dpr=1, mobile=False)}
+          WATCH = """(() => { const m = window.__m = {fcp: 0, lcp: 0, what: '', cls: 0, moved: [], long: 0, worst: 0, busy: 0}; const see = (type, f) => { try { new PerformanceObserver(l => l.getEntries().forEach(f)).observe({type, buffered: true}); } catch (_) {} };
+           see('paint', e => { if (e.name === 'first-contentful-paint') m.fcp = Math.round(e.startTime); }); const name = n => !n ? '?' : (n.nodeName || '').toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className ? '.' + n.className.split(' ')[0] : '');
+           see('largest-contentful-paint', e => { m.lcp = Math.round(e.startTime); m.what = name(e.element) + (e.url ? ' ' + e.url.split('/').pop().slice(0, 40) : ''); });
+           see('layout-shift', e => { if (!e.hadRecentInput) { m.cls += e.value; if (e.value > .005) m.moved.push(Math.round(e.startTime) + ' ' + e.value.toFixed(3) + ' ' + e.sources.slice(0, 2).map(s => name(s.node)).join('+')); } }); see('longtask', e => { m.long++; m.worst = Math.max(m.worst, Math.round(e.duration)); m.busy += Math.max(0, e.duration - 50); }); })()"""
           class Dev(headless.Devtools):
               def _listen(self):
-                  self.trace, self.done = [], threading.Event()
+                  self.got, self.kinds, self.began = collections.Counter(), {}, {}
                   while self.alive:
                       m = json.loads(self.ws.recv())
                       if "id" in m:
                           with self.lock: waiting = self.answers.pop(m["id"], None)
                           if waiting: waiting.put(m)
-                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
-                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
-          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
-
-          COUNT = """(async () => { const P = CanvasRenderingContext2D.prototype, was = {}, by = {}, map = document.getElementById('map'); let on = true, pictures = 0; const names = ['fill', 'stroke', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'drawImage', 'clip', 'putImageData'];
-            Error.stackTraceLimit = 14;
-            for (const n of names) { was[n] = P[n]; P[n] = function (...a) { if (on && this.canvas === map) { const at = (new Error().stack || '').split('\\n').slice(2).map(l => (/at (?:Object\\.|[\\w$]+\\.)?([\\w$]+)/.exec(l) || [0, '?'])[1]).filter(f => f.length > 3 && !/^(https?|anonymous|draw|drawScene|drawPlanetMap|drawAnimationFrame|animTick|Array|forEach|Object)$/.test(f)); const key = at.slice(0, 3).join(' < ') || '?', e = by[key] ||= {}; e[n] = (e[n] || 0) + 1; } return was[n].apply(this, a); }; }
-            const fast = window.planetSoftFillFast; window.planetSoftFillFast = function () { pictures++; return fast.apply(this, arguments); };
-            await new Promise(r => setTimeout(r, 4000)); on = false; for (const n of names) P[n] = was[n]; window.planetSoftFillFast = fast;
-            return {pictures, by: Object.entries(by).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([n, c]) => [n, +(c / Math.max(1, pictures)).toFixed(1)])), Object.values(v).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]).slice(0, 16).map(([k, v]) => k + ' ' + JSON.stringify(v))}; })()"""
-          RASTER = """new Promise(done => { const at = performance.now(); let n = 0; const fast = window.planetSoftFillFast; window.planetSoftFillFast = function () { n++; return fast.apply(this, arguments); }; setTimeout(() => { window.planetSoftFillFast = fast; done(1000 * n / (performance.now() - at)); }, MS); })"""
-          def main_ms(dev, seconds=2.5):
-              """Pictures of the globe a second, and what the browser's own part of a frame takes on the page's thread."""
-              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,blink,cc,devtools.timeline", "transferMode": "ReportEvents"}); globes = dev.call("Runtime.evaluate", {"expression": RASTER.replace("MS", str(int(seconds * 1000))), "awaitPromise": True, "returnByValue": True})["result"]["value"]; dev.call("Tracing.end"); dev.done.wait(90)
-              names = {(e["pid"], e["tid"]): e["args"]["name"] for e in dev.trace if e.get("name") == "thread_name"}; own, frames, stack, script = 0, 0, [], 0
-              for e in sorted((e for e in dev.trace if e.get("ph") == "X" and names.get((e["pid"], e["tid"])) == "CrRendererMain"), key=lambda e: (e["ts"], -e.get("dur", 0))):
-                  while stack and stack[-1][0] <= e["ts"]: stack.pop()
-                  d = e.get("dur", 0) / 1000
-                  if e["name"] == "ProxyMain::BeginMainFrame": own += d; frames += 1
-                  elif stack and stack[-1][1] == "ProxyMain::BeginMainFrame": own -= d
-                  if e["name"] == "FunctionCall" and not any(n == "FunctionCall" for _, n in stack): script += d
-                  stack.append((e["ts"] + e.get("dur", 0), e["name"]))
-              return globes, 1000 * own / seconds / 1000 / max(globes, .1) * 1, script / seconds / max(globes, .1), own / seconds
-          import statistics
-          for page_ in os.environ.get("VISITS", ",?mode=fronts,?fx=lean,?mode=fronts&fx=lean").split(","):
-              prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--window-size=1920,1080", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              try:
-                  for _ in range(60):
-                      try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
-                      except (OSError, StopIteration): time.sleep(.5)
-                  dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.navigate", {"url": base + "/test/" + page_}); start = time.time()
-                  for turn in (15, 90):
-                      while time.time() - start < 90:
-                          time.sleep(.5)
-                          try:
-                              if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= turn: break
-                          except RuntimeError: pass
-                      got = dev.call("Runtime.evaluate", {"expression": COUNT, "awaitPromise": True, "returnByValue": True})["result"].get("value")
-                      print(f"\n== {page_ or 'front page'} turn {turn}, {dev.evaluate('(window.CIVVIS_LEAN_FX || \"not lean\") + \", \" + Math.round(performance.now() / 1000) + \" s in, \" + (state.map.tiles.length) + \" tiles, \" + Object.keys(state.units || {}).length + \" units\"')}: {got['pictures'] / 4:.1f} globes a second; what is drawn on the map for each"); print("\n".join("  " + l for l in got["by"]), flush=True)
-                  # each painter silenced by turns with nothing silenced
-                  res = collections.defaultdict(list)
-                  PAINTERS = [p for p in os.environ["PAINTERS"].split(",") if dev.evaluate(f"typeof {p}") == "function"]; print("  painters:", PAINTERS)
-                  for round_ in range(3):
-                      for k, p in enumerate(PAINTERS):
-                          res["-"].append(main_ms(dev, 1.5)); dev.evaluate(f"(() => {{ window.__was = {p}; {p} = () => undefined; }})()"); time.sleep(.15); res[p].append(main_ms(dev, 1.5)); dev.evaluate(f"(() => {{ {p} = window.__was; }})()")
-                  print("  lean by now:", dev.evaluate("window.CIVVIS_LEAN_FX || 'no'"))
-                  for p in ["-"] + PAINTERS: r = res[p]; print(f"  without {p:30} globes a second {statistics.median(x[0] for x in r):5.1f} | browser's own ms a globe {statistics.median(x[1] for x in r):5.2f} | script ms a globe {statistics.median(x[2] for x in r):5.1f}", flush=True)
-              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+                      elif m.get("method") == "Network.responseReceived": self.kinds[m["params"]["requestId"]] = m["params"]["type"], m["params"]["response"]["url"], m["params"]["timestamp"]
+                      elif m.get("method") == "Network.loadingFinished": self.began[m["params"]["requestId"]] = m["params"]["encodedDataLength"], m["params"]["timestamp"]
+          rows = collections.defaultdict(list); notes = {}
+          for round_ in range(int(os.environ.get("ROUNDS", "2"))):
+              for kind in os.environ.get("KIND", "phone").split(","):
+                  k = KINDS[kind]
+                  for page_ in PAGES:
+                      prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      try:
+                          for _ in range(60):
+                              try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
+                              except (OSError, StopIteration): time.sleep(.3)
+                          dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Network.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": k["dpr"], "mobile": k["mobile"]})
+                          if k["mobile"]: dev.call("Emulation.setTouchEmulationEnabled", {"enabled": True}); dev.call("Network.setUserAgentOverride", {"userAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36"})
+                          dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Network.emulateNetworkConditions", {"offline": False, "latency": k["ms"], "downloadThroughput": k["down"] / 8, "uploadThroughput": k["down"] / 16}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH})
+                          dev.call("Page.navigate", {"url": SITE + page_}); wait = float(os.environ.get("WAIT_S", "12")); time.sleep(wait)
+                          m = dev.evaluate("Object.assign({}, window.__m, {ready: Math.round(performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd || 0), first: Math.round(performance.getEntriesByType('navigation')[0]?.responseStart || 0), high: document.documentElement.scrollHeight, wide: document.documentElement.scrollWidth, nodes: document.getElementsByTagName('*').length})")
+                          by, start = collections.Counter(), min((t for _, _, t in dev.kinds.values()), default=0)
+                          early = 0
+                          for rid, (size, at) in list(dev.began.items()):
+                              t, url, _ = dev.kinds.get(rid, ("?", "", 0)); by[t] += size
+                              if m["lcp"] and at - start < m["lcp"] / 1000 - m["first"] / 1000: early += size
+                          rows[kind, page_].append((m["fcp"], m["lcp"], m["busy"], m["worst"], m["cls"], sum(by.values()) / 1024, early / 1024, len(dev.began), m["nodes"], m["ready"])); notes[kind, page_] = (m["what"], "; ".join(m["moved"][:4]), " ".join(f"{t} {b // 1024}" for t, b in by.most_common(6)), m["wide"])
+                      except Exception as e: print("  !", kind, page_, type(e).__name__, str(e)[:160], flush=True)
+                      finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.8); shutil.rmtree(prof, ignore_errors=True)
+          for kind in os.environ.get("KIND", "phone").split(","):
+              print(f"\n== {kind}\n{'':38}" + "".join(f"{h:>8}" for h in ("first", "most", "held", "longest", "moved", "KB", "KB most", "files", "nodes", "ready")))
+              for page_ in PAGES:
+                  r = rows[kind, page_]
+                  if r: print(f"  {page_:36}" + "".join(f"{statistics.median(x[i] for x in r):8.3f}" if i == 4 else f"{statistics.median(x[i] for x in r):8.0f}" for i in range(10)) + f"  {notes[kind, page_][0]} | {notes[kind, page_][2]} | wide {notes[kind, page_][3]} | {notes[kind, page_][1]}", flush=True)
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
