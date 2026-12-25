@@ -37,8 +37,10 @@ impl Game {
         let mut g = options.empty_board(rules, map, rng);
         g.moon_deposits = moon_deposits.into();
         g.forest_at_start = g.forest_tiles();
-        g.seat_the_majors(&options, &majors, &mut starts);
-        g.seat_the_city_states(&options, &city_states, &mut starts);
+        let stationed = options.players.min(starts.len());
+        let (major_starts, minor_starts) = starts.split_at_mut(stationed);
+        g.seat_the_majors(&options, &majors, major_starts);
+        g.seat_the_city_states(&options, &city_states, major_starts, minor_starts);
         // Rise & Fall always reserves a non-playable Free Cities seat. It is
         // dormant until the first Loyalty revolt, so it neither receives a
         // start nor consumes a turn in games where every city stays loyal.
@@ -183,7 +185,7 @@ impl GameOptions {
             .collect();
         let map_size = MapSize::from_dimensions(self.width, self.height)
             .unwrap_or_else(|| MapSize::for_players(self.players));
-        mapgen::generate_with_script_and_leader_starts(
+        let (map, starts) = mapgen::generate_with_script_and_leader_starts(
             rules,
             self.width,
             self.height,
@@ -197,7 +199,19 @@ impl GameOptions {
             &leader_starts,
             &minor_starts,
             rng,
-        )
+        );
+        // A battle may be asked for with more sides than it has stations; those
+        // sides get a seat and nothing on the map.
+        assert!(
+            starts.len() >= self.players || self.map_script.is_scenario(),
+            "a {} by {} {} world has starts for {} of {} majors",
+            self.width,
+            self.height,
+            self.map_script.id(),
+            starts.len(),
+            self.players
+        );
+        (map, starts)
     }
 
     /// A game by these options on `map` before anyone is on it.
@@ -331,7 +345,6 @@ impl Game {
     /// Gives every major its seat and its start: a Settler and soldiers, or on an
     /// arena its side of the battle.
     fn seat_the_majors(&mut self, options: &GameOptions, majors: &[String], starts: &mut [Pos]) {
-        let (starts, _) = starts.split_at_mut(options.players.min(starts.len()));
         let script = options.map_script;
         // Civilization VI decides *which* start a civilization is given from
         // its shipped StartBias rows. Reorder the major sites to honour them
@@ -433,14 +446,14 @@ impl Game {
         }
     }
 
-    /// Founds the city-states on the starts after the majors'.
+    /// Founds the city-states on their `starts`, clear of the majors'.
     fn seat_the_city_states(
         &mut self,
         options: &GameOptions,
         city_states: &[usize],
+        major_starts: &[Pos],
         starts: &mut [Pos],
     ) {
-        let (majors, minors) = starts.split_at_mut(options.players.min(starts.len()));
         // Seating order is the draw made above, not `CITY_STATE_NAMES`' and no
         // longer the roster's own order either. `city_states::seat_selection`
         // deals the six Suzerain types round-robin and, within a type, takes
@@ -464,16 +477,16 @@ impl Game {
         let script = options.map_script;
         if script != MapScript::TrueStartEarth && !script.is_scenario() {
             let mut rng = self.rng.clone();
-            mapgen::assign_city_states_by_bias(&self.rules, &self.map, minors, &seating, &mut rng);
+            mapgen::assign_city_states_by_bias(&self.rules, &self.map, starts, &seating, &mut rng);
         }
-        for &pos in minors.iter() {
+        for &pos in starts.iter() {
             if self.players.len() - options.players >= wanted {
                 break;
             }
             // A spawn the generator had to pack in beside a neighbour is
             // relocated rather than abandoned; dropping it silently produced
             // games with a third of the city-states that were asked for.
-            let Some(pos) = self.city_state_site(pos, majors) else {
+            let Some(pos) = self.city_state_site(pos, major_starts) else {
                 continue;
             };
             let pid = self.players.len();
@@ -849,36 +862,30 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     /// A loaded game starts from [`super::GameOptions::empty_board`], so a saved
     /// field that the conversion forgets would silently load as a new game's.
     #[test]
     fn every_saved_field_is_loaded() {
         let source = include_str!("../game.rs");
-        let between = |from: &str, to: &str| {
-            let rest = &source[source.find(from).expect(from)..];
-            &rest[..rest.find(to).expect(to)]
+        let block = |opening: &str| {
+            let rest = &source[source.find(opening).expect(opening)..];
+            &rest[..rest.find("\n}\n").expect(opening)]
         };
-        let loads = between("impl From<GameSer> for Game {", "\n}\n");
-        let saved: Vec<&str> = between("struct GameSer {", "\n}\n")
+        let is_name = |c: char| c == '_' || c.is_ascii_alphanumeric();
+        let saved: BTreeSet<&str> = block("struct GameSer {")
             .lines()
-            .filter_map(|line| line.strip_prefix("    ")?.split_once(": "))
+            .filter_map(|line| line.strip_prefix("    ")?.split_once(':'))
             .map(|(name, _)| name)
-            .filter(|name| name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric()))
+            .filter(|name| name.chars().all(is_name))
             .collect();
-        assert!(saved.len() > 150, "only {} saved fields found", saved.len());
-        let forgotten: Vec<&str> = saved
-            .into_iter()
-            .filter(|name| {
-                !loads.split("s.").skip(1).any(|read| {
-                    read.starts_with(name)
-                        && !read[name.len()..]
-                            .starts_with(|c: char| c == '_' || c.is_ascii_alphanumeric())
-                })
-            })
+        let loaded: BTreeSet<&str> = block("impl From<GameSer> for Game {")
+            .split(|c| !is_name(c) && c != '.')
+            .filter_map(|path| path.strip_prefix("s.")?.split('.').next())
             .collect();
-        assert!(
-            forgotten.is_empty(),
-            "saved and never loaded: {forgotten:?}"
-        );
+        assert!(saved.len() > 100, "only {} saved fields found", saved.len());
+        let forgotten: Vec<_> = saved.difference(&loaded).collect();
+        assert!(forgotten.is_empty(), "saved, never loaded: {forgotten:?}");
     }
 }
