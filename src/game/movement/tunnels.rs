@@ -221,30 +221,55 @@ impl Game {
 
     /// The tiles one trip takes `unit` to from the tile at index `from`, in
     /// map order. It says nothing of what stands there: ask that as of a
-    /// neighbour. A tile right beside `from` is left to the ordinary step.
-    ///
-    /// Only the borders on the tunnels themselves are read, not those on the
-    /// mountains between. Nobody goes in from the water or comes out on it: of
-    /// 81 trips in 71 live games none did.
+    /// neighbour. Only the borders on the tunnels themselves are read, not
+    /// those on the mountains between.
     pub(in crate::game) fn ways_through(
         &self,
         tunnels: &Tunnels,
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
+        if movement_tables(&self.rules).unit_flags(unit.kind) & MOV_U_SEA != 0 {
+            return Vec::new();
+        }
+        let tiles = self.map.tiles.values().as_slice();
+        self.ways_through_where(tunnels, from, |hole| {
+            let tile = &tiles[hole as usize];
+            let owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
+            self.borders_admit(unit, tile.pos, owner)
+        })
+    }
+
+    /// The same for the Trader of a route, which no borders stop, from every
+    /// tile that a trip leads on from.
+    pub(in crate::game) fn trader_trips(&self, tunnels: &Tunnels) -> BTreeMap<usize, Vec<usize>> {
+        let ways = |&door: &u32| {
+            let from = door as usize;
+            (from, self.ways_through_where(tunnels, from, |_| true))
+        };
+        let mut trips: BTreeMap<_, _> = tunnels.beside.keys().map(ways).collect();
+        trips.retain(|_, ways| !ways.is_empty());
+        trips
+    }
+
+    /// Where a trip leads from the tile at index `from` through the tunnels
+    /// that are `open`. A tile right beside `from` is left to the ordinary
+    /// step. Nobody goes in from the water or comes out on it: of 81 trips in
+    /// 71 live games none did.
+    fn ways_through_where(
+        &self,
+        tunnels: &Tunnels,
+        from: usize,
+        open: impl Fn(u32) -> bool,
+    ) -> Vec<usize> {
         let Some(holes) = tunnels.beside.get(&(from as u32)) else {
             return Vec::new();
         };
         let tables = movement_tables(&self.rules);
         let tiles = self.map.tiles.values().as_slice();
-        if tables.is_water(&tiles[from]) || tables.unit_flags(unit.kind) & MOV_U_SEA != 0 {
+        if tables.is_water(&tiles[from]) {
             return Vec::new();
         }
-        let open = |hole: u32| {
-            let tile = &tiles[hole as usize];
-            let owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
-            self.borders_admit(unit, tile.pos, owner)
-        };
         let mut ways: Vec<usize> = Vec::new();
         let mut entered: Vec<usize> = Vec::new();
         for &(hole, range) in holes {

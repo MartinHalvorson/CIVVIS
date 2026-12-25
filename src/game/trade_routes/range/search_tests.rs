@@ -8,6 +8,7 @@ use super::*;
 fn plain_search(
     game: &Game,
     ground: &[u8],
+    trips: &Trips,
     origin: Pos,
     range: &TraderRange,
 ) -> BTreeMap<Pos, Way> {
@@ -53,8 +54,14 @@ fn plain_search(
         if trader.left == 0 {
             continue;
         }
-        for &at in game.map.neighbor_indices(trader.at).as_slice() {
-            let at = at as usize;
+        let beside = game.map.neighbor_indices(trader.at);
+        let beside = beside.as_slice().iter().map(|&at| (at as usize, 0));
+        let mut open: Vec<(usize, u32)> = beside.collect();
+        if trader.by == BY_LAND {
+            let through = trips.get(&trader.at).into_iter().flatten();
+            open.extend(through.map(|&at| (at, PORTAL_USE)));
+        }
+        for (at, trip) in open {
             let found = ground[at];
             let same_way = (found & WATER != 0) == (trader.by == BY_WATER) && found & OPEN != 0;
             if found & (MEETS | PORTAL) == 0 && !same_way {
@@ -66,6 +73,7 @@ fn plain_search(
                 left,
                 from: stood,
                 steps: trader.steps + 1,
+                score: trader.score + trip,
                 ..trader
             };
             there.crosses(found);
@@ -118,7 +126,7 @@ fn the_search_finds_what_following_every_trader_finds() {
         state % below
     };
     let (mut paid, mut out_of_reach, mut past_a_post) = (0, 0, 0);
-    let mut longer = 0;
+    let (mut longer, mut through) = (0, 0);
     for board in 0..60 {
         let sea = 15 + 10 * (board % 5);
         let mut ground: Vec<u8> = (0..game.map.tiles.len())
@@ -138,7 +146,21 @@ fn the_search_finds_what_following_every_trader_finds() {
             let at = game.map.tiles.index_of(*pos).unwrap();
             ground[at] = CITY | MEETS | OPEN;
         }
-        let to_a_city = game.steps_to_a_city(&ground);
+        // On every other board a range or two that some tiles lie beside.
+        let mut trips = Trips::new();
+        for _ in 0..roll(3) * (board % 2) {
+            let mut doors: Vec<usize> = (0..2 + roll(5))
+                .map(|_| roll(ground.len() as u64) as usize)
+                .filter(|&door| ground[door] & WATER == 0)
+                .collect();
+            doors.sort_unstable();
+            doors.dedup();
+            for &door in &doors {
+                let others = doors.iter().copied().filter(|&other| other != door);
+                trips.entry(door).or_default().extend(others);
+            }
+        }
+        let to_a_city = game.steps_to_a_city(&ground, &trips);
         for water in [None, Some(WATER_RANGE), Some(45)] {
             let posts: Vec<u32> = homes
                 .iter()
@@ -151,8 +173,9 @@ fn the_search_finds_what_following_every_trader_finds() {
             };
             let range = TraderRange { water, posts };
             for (_, origin) in &homes {
-                let found = game.cities_a_trader_reaches(&ground, &to_a_city, *origin, &range);
-                let plain = plain_search(&game, &ground, *origin, &range);
+                let found =
+                    game.cities_a_trader_reaches(&ground, &trips, &to_a_city, *origin, &range);
+                let plain = plain_search(&game, &ground, &trips, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
                 longer += found
@@ -160,10 +183,16 @@ fn the_search_finds_what_following_every_trader_finds() {
                     .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
                     .count();
                 out_of_reach += homes.len() - 1 - found.len();
-                let bare = game.cities_a_trader_reaches(&ground, &to_a_city, *origin, &without);
+                let bare =
+                    game.cities_a_trader_reaches(&ground, &trips, &to_a_city, *origin, &without);
                 past_a_post += usize::from(bare != found);
+                let round = Trips::new();
+                let round =
+                    game.cities_a_trader_reaches(&ground, &round, &to_a_city, *origin, &range);
+                through += usize::from(round != found);
             }
         }
     }
     assert!(paid > 1_000 && out_of_reach > 1_000 && past_a_post > 100 && longer > 1_000);
+    assert!(through > 100, "{through}");
 }

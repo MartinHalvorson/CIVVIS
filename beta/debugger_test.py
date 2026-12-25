@@ -1415,6 +1415,37 @@ def check_the_bar(bar: Bar) -> None:
                   " >= document.getElementById('debugbar').getBoundingClientRect().bottom"), "a stacked box's note is not under it"
     bar.ev("debugSay(''), true")
     assert bar.ev("getComputedStyle(document.getElementById('dbg-note')).display") == "none"
+    # A phone held sideways has the width and not the height: three rows, the
+    # Civ AI and the tools, the timeline, the turn buttons. Until 2026-12-25
+    # its box took 295 of 390 pixels. (The left panel floats over a phone's
+    # map; this stand-in's stands beside it.)
+    bar.ev("window.CIVVIS_PHONE_BOX = true, document.getElementById('side').style.display = 'none', true")
+    for width, height, tallest in ((844, 390, 175), (740, 360, 175), (667, 375, 210)):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width} && {under} && document.getElementById('debugbar').classList.contains('dbg-low')", f"a phone {width} wide on its side")
+        low = bar.ev("""(() => {
+          const box = one => one.getBoundingClientRect(), bar = box(document.getElementById('debugbar'));
+          const seen = [...document.querySelectorAll('#debugbar :is(.dbg-who select, .dbg-cluster button, .dbg-cluster select, .dbg-nav button, #dbg-turn)')].map(one => [one, box(one)]).filter(([, r]) => r.width);
+          const row = pick => seen.filter(([one]) => one.closest(pick)).map(([, r]) => r), rail = box(document.querySelector('#debugbar .dbg-rail'));
+          return {height: bar.height, shown: seen.length,
+            out: seen.filter(([, r]) => r.left < bar.left || r.right > bar.right || r.bottom > bar.bottom).map(([one]) => one.outerHTML.slice(0, 60)),
+            over: seen.flatMap(([a, r], i) => seen.slice(i + 1).filter(([, q]) => r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1).map(([b]) => a.outerHTML.slice(0, 60) + ' on ' + b.outerHTML.slice(0, 60))),
+            rows: [...row('.dbg-who'), ...row('.dbg-cluster')].every(r => r.bottom <= rail.top + 1) && row('.dbg-nav').every(r => r.top >= rail.bottom)};
+        })()""")
+        assert low["height"] <= tallest and low["shown"] == 21 and low["out"] == [] and low["over"] == [] and low["rows"] is True, (width, low)
+        # The window a tool opens ends inside the screen.
+        for tool in ("layers", "breaks", "saves"):
+            bar.click(f'[data-dbg-pop="{tool}"]')
+            assert bar.ev(f"!document.getElementById('dbg-pop-{tool}').hidden"), (width, tool)
+            assert bar.ev(f"document.getElementById('dbg-pop-{tool}').getBoundingClientRect().bottom <= innerHeight"), (width, tool)
+            bar.click(f'[data-dbg-pop="{tool}"]')
+    # Held upright it is stacked as a narrow window's is, also while its
+    # keyboard takes half the height.
+    for height in (844, 440):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === 390 && {under} && document.getElementById('debugbar').className.includes('dbg-stacked')", "a phone held upright")
+        assert not bar.ev("document.getElementById('debugbar').classList.contains('dbg-low')"), height
+    bar.ev("delete window.CIVVIS_PHONE_BOX, document.getElementById('side').style.display = '', true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until(f"document.documentElement.clientWidth === {window} && {under}", "the window is its own size again")
 

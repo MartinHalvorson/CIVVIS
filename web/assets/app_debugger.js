@@ -178,6 +178,26 @@ const DEBUG_BAR_STYLE = `
   #debugbar.dbg-stacked .dbg-right .dbg-nav { order: 3; }
   #debugbar.dbg-stacked .dbg-deck::before { content: ""; order: 4; flex: 0 0 100%; height: 0; }
   #debugbar.dbg-stacked .dbg-cluster { order: 5; justify-content: center; margin: 0 6px; }
+  /* A phone held sideways has the width and not the height. Its box took 295
+     of 390 pixels until 2026-12-25, half of them blank: the tools at the left
+     stood in a column. There the parts of the box are one flow, in three rows:
+     the Civ AI and the tools, a lower timeline, and the turn buttons. */
+  #debugbar.dbg-low:not(.dbg-split-on) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; padding: 5px 10px; }
+  #debugbar.dbg-low:not(.dbg-split-on) :is(.dbg-time, .dbg-deck, .dbg-side) { display: contents; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-deck::before { display: none; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-who { flex: none; height: 30px; padding-left: 0; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-who span { display: none; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-cluster { order: 1; flex: none; flex-wrap: nowrap; margin: 0; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-lane { order: 2; flex: 0 0 100%; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-rail { height: 46px; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-left .dbg-nav { order: 3; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-turnbox { order: 4; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-right .dbg-nav { order: 5; }
+  #debugbar.dbg-low [data-dbg="autoplay"] { height: 30px; }
+  @media (max-width: 760px) { #debugbar.dbg-low .dbg-who select.dbg-agent { width: 150px; } }
+  /* Its windows end inside the screen, and scroll. */
+  #debugbar.dbg-low :is(.dbg-pop, .dbg-search) { max-height: calc(100vh - 96px); }
+  #debugbar.dbg-low .dbg-ask { max-height: calc(100vh - 134px); }
   /* What the box has to say stands in the box, between the turn buttons and
      the tools at the right. Its room is kept whether or not there is
      anything to say, so the tools do not move when it speaks. A stacked box
@@ -2409,7 +2429,10 @@ let debugFitted = 0;
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
-  const stacked = width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
+  // A phone held sideways, and not one held upright whose keyboard is out.
+  const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
+  bar.classList.toggle("dbg-low", low);
+  const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   bar.classList.toggle("dbg-stacked", stacked);
   const fresh = width !== debugFitted;
   if (fresh) { debugFitted = width; bar.classList.remove("dbg-snug", "dbg-tight"); }
