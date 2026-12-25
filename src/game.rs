@@ -1084,6 +1084,12 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
+/// Turns from one Special Session to the next, at every speed.
+/// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
+/// `GameSpeed_Durations`. It runs from the results, the turn after the session,
+/// and the next request takes a turn to convene: 956 pairs of sessions in 1,500
+/// live Online games are exactly 17 turns apart, and none are closer.
+const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
 /// Measured: 8 of 8 razed in live games cost exactly this with every major
 /// that had met the city-state.
 const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
@@ -19085,13 +19091,11 @@ impl Game {
     }
 
     /// Seat the oldest still-valid queued Emergency, if a Special Session is
-    /// allowed to open at all. Shipped
-    /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, so Sessions
-    /// cannot chain: a queued proposal simply waits its turn rather than
-    /// being dropped, because the crisis has not gone away.
+    /// allowed to open at all. A queued proposal simply waits its turn rather
+    /// than being dropped, because the crisis has not gone away.
     fn convene_pending_emergency(&mut self) {
         if self.last_special_session > 0
-            && self.turn < self.last_special_session + self.standard_duration(15)
+            && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
         {
             return;
         }
