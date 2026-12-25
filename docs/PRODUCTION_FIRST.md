@@ -142,8 +142,19 @@ The victory is a second plan beside the first. Queues go by payback and citizens
 lean on Production to the end; Builders and research go back to the shared
 controller on turn 120, and what the industry leaves goes to Culture.
 
+Main moved a good deal while this was measured (Science counts for more), so the
+rule was dealt on and off once more on `142e49ddb`, the day it was finished:
+
+| Players | Science at turn 120 | **This rule** | Production a turn at turns 119 and 155, before and after |
+| --- | ---: | ---: | --- |
+| 6 (600 games) | 29 of 333 | **53 of 322** (z +3.0) | 287 and 430, 238 and 325 |
+| 4 (500 games) | 11 of 176 | **50 of 189** (z +5.2) | 274 and 439, 236 and 327 |
+
+A seat assigned Culture made 220 and 299 with six players and 234 and 309 with
+four. At Immortal the rule won nothing sure (12 of 105 against 14 of 111).
+
 It is an industry strategy with less of a lead than it had. Yields a turn with
-six players:
+six players in the first runs:
 
 | A seat | Production, turn 119 | Science | Culture | Production, turn 155 | Science | Culture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
