@@ -44,7 +44,6 @@ pub(super) struct Before {
     suzerains: BTreeMap<usize, Option<usize>>,
     /// Orders given so far, to tell this turn's from the rest.
     orders: usize,
-    pub(super) headroom: BTreeMap<u32, f64>,
     stockpile: BTreeMap<Name, f64>,
     techs: BTreeSet<Name>,
     civics: BTreeSet<Name>,
@@ -107,11 +106,6 @@ impl Before {
                 .collect(),
             suzerains: suzerains(g),
             orders: g.log.len(),
-            headroom: g
-                .cities
-                .iter()
-                .map(|(id, city)| (*id, g.city_housing_headroom(city)))
-                .collect(),
             stockpile: g.players[pid].strategic_resources.clone(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),

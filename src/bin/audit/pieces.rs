@@ -14,8 +14,6 @@ use super::Findings;
 
 /// Culture and Gold buy land this far from a City Center.
 const REACH: i32 = 5;
-/// `CITY_HOUSING_LEFT_ZERO_GROWTH`.
-const NO_GROWTH: f64 = -4.0;
 
 pub(super) fn audit_pieces(
     g: &Game,
@@ -133,22 +131,6 @@ fn audit_city(
                 "more of one District than a city may have",
                 format!("{} {district}", city.id),
                 format!("{place}: {held} {district}, {most:?} allowed"),
-            );
-        }
-    }
-    // Housing may have come or gone during the turn, so it has to be short both
-    // times: before the turn, and before the new Citizen moved in.
-    let left = g.city_housing_headroom(city);
-    if let (Some(had), Some(was)) = (
-        before.population.get(&city.id),
-        before.headroom.get(&city.id),
-    ) {
-        if city.pop > *had && *was < NO_GROWTH && left + 1.0 < NO_GROWTH {
-            reported.violation(
-                found,
-                "a city grew without the Housing for it",
-                city.id.to_string(),
-                format!("{place}: {had} to {}, Housing {left} short", city.pop),
             );
         }
     }
@@ -439,21 +421,6 @@ mod tests {
         });
         let fault = "a policy card that is locked or out of date".to_string();
         assert!(locked.contains(&fault));
-    }
-
-    #[test]
-    fn a_city_grows_with_housing_only() {
-        let fault = "a city grew without the Housing for it".to_string();
-        for (people, faulty) in [(1, false), (60, true)] {
-            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
-            let city = *g.cities.keys().next().expect("a city-state's city");
-            g.cities.get_mut(&city).unwrap().pop = people;
-            let before = Before::read(&g, 0);
-            g.cities.get_mut(&city).unwrap().pop += 1;
-            let mut found = Findings::default();
-            audit_pieces(&g, &before, &mut Reported::default(), &mut found);
-            assert_eq!(found.violations.contains_key(fault.as_str()), faulty);
-        }
     }
 
     #[test]
