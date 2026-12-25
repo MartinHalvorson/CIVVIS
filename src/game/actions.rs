@@ -7315,8 +7315,8 @@ impl Game {
 
     /// Whether `first` and `second` may agree to fight `target`: a Joint War
     /// when both are at peace with it, and `DIPLOACTION_THIRD_PARTY_WAR`, "Join
-    /// Ongoing War", when one of them is fighting it already. Neither row of
-    /// `DiplomaticStateActions` is for a pair where one denounced the other.
+    /// Ongoing War", when one of them is fighting it already. Neither has a row
+    /// in `DiplomaticStateActions` for a pair that is denounced or at war.
     pub(super) fn joint_war_available(&self, first: usize, second: usize, target: usize) -> bool {
         first != second
             && first != target
@@ -7330,6 +7330,7 @@ impl Game {
             && self.players[second]
                 .civics
                 .contains(&crate::name!("foreign_trade"))
+            && !self.is_at_war(first, second)
             && !self.denounced_active(first, second)
             && !self.denounced_active(second, first)
             && !(self.is_at_war(first, target) && self.is_at_war(second, target))

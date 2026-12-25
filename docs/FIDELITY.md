@@ -7342,7 +7342,8 @@ Grievances (100, 100 and 300 percent). CIVVIS had the first only, so whoever was
 attacked could not ask for help and nobody could offer it.
 
 `DiplomaticStateActions` lists both for every state but Denounced and War. A
-civilization could propose a Joint War to one it had denounced.
+civilization could propose a Joint War to one it had denounced. The coalition
+planner leaves such partners out too, so it is not refused.
 
 The one already fighting declares nothing new and owes no more Grievances. It
 signs for the same 30 turns, so it cannot make peace before they are up either;

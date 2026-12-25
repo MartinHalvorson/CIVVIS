@@ -421,6 +421,8 @@ impl AdvancedAi {
             && foreign_trade(pid)
             && foreign_trade(partner)
             && !g.is_at_war(pid, partner)
+            && !g.denounced_active(pid, partner)
+            && !g.denounced_active(partner, pid)
             && !g.is_at_war(partner, target)
             && !g.are_friends(partner, target)
             && !g.are_allied(partner, target)
