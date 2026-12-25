@@ -142,12 +142,36 @@ pub fn army(g: &Game, pid: usize) -> f64 {
 /// the module.
 pub fn keep(g: &mut Game, pid: usize, seed: u64) {
     let order = g.difficulty_spec().order;
-    let want = live_army(order, g.turn);
-    if hold_to(g, pid, live_soldiers(order, g.turn)) && army(g, pid) >= want {
+    let own = own_share(seed, pid, g.turn);
+    let want = live_army(order, g.turn) * own;
+    let most = (live_soldiers(order, g.turn) as f64 * own).round().max(3.0) as usize;
+    if hold_to(g, pid, most) && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
         raise_to(g, pid, seed, want);
     }
+}
+
+/// SCRATCH: chair `pid`'s army over the mean one on `turn` (`CIVVIS_SPREAD`): a
+/// log-normal share of mean 1 whose log keeps 0.65 of itself every 20 turns.
+fn own_share(seed: u64, pid: usize, turn: u32) -> f64 {
+    const KEEPS: f64 = 0.65;
+    const LOG_SD: [(u32, f64); 7] = [(1, 0.1), (40, 0.32), (60, 0.38), (80, 0.47), (100, 0.50), (120, 0.57), (140, 0.64)];
+    let Some(size) = crate::scratch::spread() else { return 1.0 };
+    let normal = |k: u32| {
+        let draw = |n: usize| super::keyed_roll(seed, k, pid, n, 0x41_524D_59).max(1e-12);
+        (-2.0 * draw(0).ln()).sqrt() * (std::f64::consts::TAU * draw(1)).cos()
+    };
+    let (mut now, mut next) = (normal(0), 0.0);
+    for k in 1..=turn / 20 + 1 {
+        next = KEEPS * now + (1.0 - KEEPS * KEEPS).sqrt() * normal(k);
+        if k <= turn / 20 {
+            now = next;
+        }
+    }
+    let part = f64::from(turn % 20) / 20.0;
+    let sd = on_the_line(&LOG_SD, turn) * size;
+    (((1.0 - part) * now + part * next) * sd - sd * sd / 2.0).exp()
 }
 
 /// Disband the weakest of the chair's soldiers over `most`, its Scouts last.

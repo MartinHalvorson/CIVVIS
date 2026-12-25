@@ -918,6 +918,10 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, lift: f64) -
     if pct == 0 {
         return None;
     }
+    let pct = match crate::scratch::late_war() {
+        Some((from, share)) if g.turn >= from => (pct * share / 100).max(1),
+        _ => pct,
+    };
     let (nearest, soldiers, ratio) = reach(g, rival, target, false)?;
     let (us, them) = (&g.players[target], &g.players[rival]);
     let denounced = them

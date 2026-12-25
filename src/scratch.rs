@@ -96,3 +96,21 @@ pub fn doom() -> Option<(u32, f64, f64)> {
         Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
     })
 }
+
+/// `CIVVIS_SPREAD=percent`: rival chairs' armies differ as live ones do, at
+/// that percent of the spread read in 34 live games.
+pub fn spread() -> Option<f64> {
+    static ON: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| Some(std::env::var("CIVVIS_SPREAD").ok()?.parse::<f64>().ok()? / 100.0))
+}
+
+/// `CIVVIS_LATEWAR=from:percent`: the chairs' war rate from that turn, as a
+/// percent of what it was.
+pub fn late_war() -> Option<(u32, u32)> {
+    static ON: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_LATEWAR").ok()?;
+        let mut bits = word.split(':');
+        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+    })
+}
