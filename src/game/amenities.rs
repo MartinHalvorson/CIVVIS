@@ -4283,6 +4283,7 @@ impl Game {
             return None;
         }
         let is_palace = is_capital || existing_palace.is_none();
+        let leader_amenities = self.leader_amenities_once_founded(pid, site, is_palace)?;
         let site_idx = self.map.tiles.index_of(site)?;
         let tiles = self.map.tiles.values().as_slice();
         let site_tile = &tiles[site_idx];
@@ -4426,6 +4427,7 @@ impl Game {
             supply += wonder_amenities;
         }
         supply += feature_supply;
+        supply += leader_amenities;
         supply += self.gov_effects(pid).amenity;
         let player = &self.players[pid];
         if !player.policies.is_empty() || !player.attached_modifiers.is_empty() {
