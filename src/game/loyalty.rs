@@ -313,6 +313,7 @@ impl Game {
         let freed_by = own
             .and_then(|cid| self.cities.get(&cid))
             .and_then(|city| city.freed_by);
+        let ruler = self.map.ruler(cpos);
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
@@ -323,7 +324,7 @@ impl Game {
             if flat_row_filter && (source.pos.1 - cpos.1).abs() > 9 {
                 continue;
             }
-            let distance = self.wdist_capped(source.pos, cpos, 9);
+            let distance = ruler.to(source.pos);
             if distance > 9 {
                 continue;
             }

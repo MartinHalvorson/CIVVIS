@@ -1754,8 +1754,9 @@ impl Game {
                     }
                 }
             }
+            let ruler = self.map.ruler(pos);
             for c in self.cities.values() {
-                if tile.owner_city == Some(c.id) || self.wdist_capped(c.pos, pos, 5) <= 5 {
+                if tile.owner_city == Some(c.id) || ruler.reaches(c.pos, 5) {
                     let ep = cache.city_tile_epoch.entry(c.id).or_insert(0);
                     *ep = ep.wrapping_add(1);
                     bump_owner(
@@ -3283,10 +3284,8 @@ impl Game {
             if flat_row_filter && (source.pos.1 < row_lo || source.pos.1 > row_hi) {
                 continue;
             }
-            if !own_positions
-                .iter()
-                .any(|&opos| self.wdist_capped(source.pos, opos, 9) <= 9)
-            {
+            let ruler = self.map.ruler(source.pos);
+            if !own_positions.iter().any(|&opos| ruler.reaches(opos, 9)) {
                 continue;
             }
             h.u64(u64::from(source.id));

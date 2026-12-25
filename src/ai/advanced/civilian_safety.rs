@@ -549,7 +549,7 @@ impl AdvancedAi {
         if in_scope_mask == Some(0) && !has_memory {
             return BarbarianReach { raiders };
         }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(around);
         let tables = g.movement_tables();
         let can_use_geometric_base = g.map.sphere().is_none()
             && matches!(
@@ -572,7 +572,7 @@ impl AdvancedAi {
                 if can_use_geometric_base && (from.1 - around.1).abs() > limit {
                     return;
                 }
-                let dist = flat_dist.dist(g, from, around);
+                let dist = ruler.to(from);
                 if dist > limit {
                     return;
                 }
@@ -717,7 +717,7 @@ impl AdvancedAi {
                         if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
                             return;
                         }
-                        if flat_dist.dist(g, unit.pos, around) > radius {
+                        if !ruler.reaches(unit.pos, radius) {
                             return;
                         }
                         let visible = visible_cache
@@ -736,7 +736,7 @@ impl AdvancedAi {
                     let remembered_record = self.hostile_last_seen.get(&key);
                     let unit_far = (can_use_geometric_base
                         && (unit.pos.1 - around.1).abs() > radius)
-                        || flat_dist.dist(g, unit.pos, around) > radius;
+                        || !ruler.reaches(unit.pos, radius);
                     if unit_far {
                         let record_far = match remembered_record {
                             None => true,
@@ -746,7 +746,7 @@ impl AdvancedAi {
                                     let limit = radius + elapsed as i32;
                                     (can_use_geometric_base
                                         && (record.pos.1 - around.1).abs() > limit)
-                                        || flat_dist.dist(g, record.pos, around) > limit
+                                        || !ruler.reaches(record.pos, limit)
                                 }
                             }
                         };
@@ -880,10 +880,10 @@ impl AdvancedAi {
         if in_scope_mask == Some(0) && !has_memory {
             return nearest;
         }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(around);
         let mut consider_raider =
             |kind: &crate::name::Name, owner: usize, unit_id: Option<u32>, from: Pos, pad: i32| {
-                let dist = flat_dist.dist(g, from, around);
+                let dist = ruler.to(from);
                 if dist >= nearest || dist > radius + pad {
                     return;
                 }

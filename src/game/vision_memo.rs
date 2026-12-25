@@ -431,9 +431,8 @@ impl Game {
         let keep = |origin: &Pos, radius: i32| {
             let reach = radius.saturating_add(RAY_KEEP_MARGIN);
             changed.as_ref().is_some_and(|changed| {
-                changed
-                    .iter()
-                    .all(|tile| self.wdist_capped(*origin, *tile, reach) > reach)
+                let ruler = self.map.ruler(*origin);
+                changed.iter().all(|tile| !ruler.reaches(*tile, reach))
             })
         };
         let keep: Option<KeepRay<'_>> = changed.is_some().then_some(&keep);

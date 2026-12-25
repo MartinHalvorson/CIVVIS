@@ -34,57 +34,6 @@ use std::rc::Rc;
 const MAYA_CAPITAL_RING: i32 = 6;
 const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 
-/// Hoisted map-distance mode so tight settlement loops avoid repeated sphere
-/// and topology checks per pair.
-#[derive(Clone, Copy)]
-pub(in crate::ai) enum FlatDist {
-    Cylinder(i32),
-    Rectangle,
-    General,
-}
-
-impl FlatDist {
-    #[inline]
-    pub(in crate::ai) fn of(map: &crate::world::WorldMap) -> Self {
-        if map.sphere().is_none() {
-            match map.topology {
-                crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
-                crate::world::Topology::Rectangle => return Self::Rectangle,
-                _ => {}
-            }
-        }
-        Self::General
-    }
-
-    #[inline]
-    pub(in crate::ai) fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist(a, b),
-        }
-    }
-
-    #[inline]
-    pub(in crate::ai) fn dist_capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self {
-            Self::Cylinder(w) => {
-                if (a.1 - b.1).abs() > cap {
-                    return cap.saturating_add(1);
-                }
-                crate::hex::wdistance(a, b, w).min(cap.saturating_add(1))
-            }
-            Self::Rectangle => {
-                if (a.1 - b.1).abs() > cap {
-                    return cap.saturating_add(1);
-                }
-                crate::hex::distance(a, b).min(cap.saturating_add(1))
-            }
-            Self::General => g.wdist_capped(a, b, cap),
-        }
-    }
-}
-
 /// Stable insertion sort for tiny slices (at most 18 candidates / 12 beam
 /// states) to avoid `driftsort` dispatch overhead on every settled plot.
 #[inline]
@@ -509,7 +458,6 @@ enum SettlementRiskRead<'a> {
     Sites {
         threats: &'a SiteThreats<'a>,
         discount_support: bool,
-        flat_dist: Option<FlatDist>,
         pos_idx: Option<usize>,
     },
     Route {
@@ -628,7 +576,6 @@ impl AdvancedAi {
     ) -> SettlementGrowthForecast {
         let housing = Self::settlement_base_housing(g, pid, pos);
         let mut worked = Vec::new();
-        let flat_dist = FlatDist::of(&g.map);
         let summary = SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
             self.settlement_growth_forecast_core(
                 g,
@@ -636,7 +583,6 @@ impl AdvancedAi {
                 pos,
                 positions,
                 housing,
-                flat_dist,
                 rules_tbl,
                 None,
                 Some(&mut worked),
@@ -660,7 +606,6 @@ impl AdvancedAi {
         positions_indexed: &[(Pos, usize)],
         precomputed_rings: Option<&[i32]>,
         housing: f64,
-        flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
         wonder_prox: Option<&super::settling::BoardWonderProximity>,
@@ -674,7 +619,6 @@ impl AdvancedAi {
             positions_indexed,
             precomputed_rings,
             housing,
-            flat_dist,
             rules_tbl,
             work_cache,
             wonder_prox,
@@ -692,7 +636,6 @@ impl AdvancedAi {
         pos: Pos,
         positions: &[Pos],
         housing: f64,
-        flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
         worked_out: Option<&mut Vec<SettlementWorkTile>>,
@@ -733,7 +676,6 @@ impl AdvancedAi {
                 indexed,
                 None,
                 housing,
-                flat_dist,
                 rules_tbl,
                 work_cache,
                 None,
@@ -753,7 +695,6 @@ impl AdvancedAi {
         positions_indexed: &[(Pos, usize)],
         precomputed_rings: Option<&[i32]>,
         housing: f64,
-        flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         mut work_cache: Option<&mut SettlementWorkCache>,
         wonder_prox: Option<&super::settling::BoardWonderProximity>,
@@ -774,6 +715,7 @@ impl AdvancedAi {
         center.add(self.mother_russia_tile_yields(g, pid, tile));
         center.add(g.desert_center_yields(pid, pos));
 
+        let ruler = g.map.ruler(pos);
         let candidates = &mut scratch.candidates;
         let beam = &mut scratch.beam;
         let prev_beam = &mut scratch.prev_beam;
@@ -828,7 +770,7 @@ impl AdvancedAi {
                 }
                 let ring = match precomputed_rings {
                     Some(rings) => rings[slot_i],
-                    None => flat_dist.dist(g, pos, work),
+                    None => ruler.to(work),
                 };
                 candidates.push(SettlementWorkTile {
                     pos: work,
@@ -860,7 +802,7 @@ impl AdvancedAi {
             paid.add(self.mother_russia_tile_yields(g, pid, tile));
             let ring = match precomputed_rings {
                 Some(rings) => rings[slot_i],
-                None => flat_dist.dist(g, pos, work),
+                None => ruler.to(work),
             };
             candidates.push(SettlementWorkTile {
                 pos: work,
@@ -1412,7 +1354,6 @@ impl AdvancedAi {
             }
         }
         let other_cities: &[Pos] = &other_cities;
-        let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         let wonder_adj_on = self.wonder_adjacent_sites_on();
@@ -1428,7 +1369,6 @@ impl AdvancedAi {
                         pos,
                         plots,
                         other_cities,
-                        flat_dist,
                         rules_tbl,
                         Some(work_cache),
                         &wonder_prox,
@@ -1448,7 +1388,6 @@ impl AdvancedAi {
         pos: Pos,
         plots: &mut PlotAdjacencies,
         other_cities: &[Pos],
-        flat_dist: FlatDist,
         rules_tbl: &SettlementRulesTable,
         work_cache: Option<&mut SettlementWorkCache>,
         wonder_prox: &super::settling::BoardWonderProximity,
@@ -1576,7 +1515,6 @@ impl AdvancedAi {
             positions_indexed,
             precomputed_rings,
             housing,
-            flat_dist,
             rules_tbl,
             work_cache,
             Some(wonder_prox),
@@ -1624,8 +1562,9 @@ impl AdvancedAi {
         }
         if !other_cities.is_empty() {
             let mut enemy_distance = 6;
+            let ruler = g.map.ruler(pos);
             for &cpos in other_cities {
-                let d = flat_dist.dist_capped(g, pos, cpos, enemy_distance);
+                let d = ruler.to(cpos);
                 if d < enemy_distance {
                     enemy_distance = d;
                     if enemy_distance == 0 {
@@ -1677,7 +1616,6 @@ impl AdvancedAi {
                 SETTLEMENT_SCORE_MAX_WORKERS,
                 states,
                 move |(game, ai), indices| {
-                    let flat_dist = FlatDist::of(&game.map);
                     let wonder_prox = super::settling::board_wonder_proximity(&game);
                     let mohenjo_daro = game.mohenjo_daro_waters_every_city(pid);
                     let wonder_adj_on = ai.wonder_adjacent_sites_on();
@@ -1705,7 +1643,6 @@ impl AdvancedAi {
                                                         pos,
                                                         plots,
                                                         &worker_cities,
-                                                        flat_dist,
                                                         rules_tbl,
                                                         Some(work_cache),
                                                         &wonder_prox,
@@ -1732,7 +1669,6 @@ impl AdvancedAi {
             }
         }
         let other_cities: &[Pos] = &other_cities;
-        let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         let wonder_adj_on = self.wonder_adjacent_sites_on();
@@ -1755,7 +1691,6 @@ impl AdvancedAi {
                                         pos,
                                         plots,
                                         other_cities,
-                                        flat_dist,
                                         rules_tbl,
                                         Some(work_cache),
                                         &wonder_prox,
@@ -1989,7 +1924,6 @@ impl AdvancedAi {
             .filter(|c| self.settlement_reads_city(g, pid, c))
             .map(|c| c.pos)
             .collect();
-        let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
         PlotAdjacencies::with_scratch_for(g, pid, |plots| {
@@ -2003,7 +1937,6 @@ impl AdvancedAi {
                             pos,
                             plots,
                             &other_cities,
-                            flat_dist,
                             rules_tbl,
                             None,
                             &wonder_prox,
@@ -2252,7 +2185,6 @@ impl AdvancedAi {
     ) -> impl Fn(Pos) -> f64 + 'a {
         let threats = std::cell::OnceCell::new();
         let checked = std::cell::Cell::new(None);
-        let flat_dist = FlatDist::of(&g.map);
         move |pos| {
             self.score_site_for_scan(
                 g,
@@ -2261,7 +2193,6 @@ impl AdvancedAi {
                 visible,
                 &threats,
                 &checked,
-                flat_dist,
                 shared_border_counts,
             )
         }
@@ -2277,7 +2208,6 @@ impl AdvancedAi {
         visible: &'a TileBits,
         threats: &std::cell::OnceCell<SiteThreats<'a>>,
         checked: &std::cell::Cell<Option<u64>>,
-        flat_dist: FlatDist,
         shared_border_counts: Option<&'a std::cell::OnceCell<Arc<Vec<u8>>>>,
     ) -> f64 {
         let threats = threats.get_or_init(|| self.site_threats(g, pid, visible));
@@ -2294,16 +2224,12 @@ impl AdvancedAi {
                 SettlementRiskRead::Sites {
                     threats,
                     discount_support: true,
-                    flat_dist: Some(flat_dist),
                     pos_idx,
                 },
             )
         };
-        let distance = threats
-            .support
-            .iter()
-            .map(|&city| flat_dist.dist(g, pos, city))
-            .min();
+        let ruler = g.map.ruler(pos);
+        let distance = threats.support.iter().map(|&city| ruler.to(city)).min();
         // A different scan may have used the same controller between
         // calls. Verify the first site after each such change as well
         // as every miss. Never hold a RefCell borrow across a fill.
@@ -2425,7 +2351,6 @@ impl AdvancedAi {
             SettlementRiskRead::Sites {
                 threats,
                 discount_support,
-                flat_dist: None,
                 pos_idx: None,
             },
         )
@@ -2633,11 +2558,10 @@ impl AdvancedAi {
         // and was gone on t131 — no land hostile in sight either time. A
         // naval melee unit reaches any coastal land tile its movement puts
         // it beside, so count sea units exactly there and nowhere inland.
-        let (flat_dist, known_pos_idx) = match read {
-            SettlementRiskRead::Sites {
-                flat_dist, pos_idx, ..
-            } => (flat_dist.unwrap_or_else(|| FlatDist::of(&g.map)), pos_idx),
-            _ => (FlatDist::of(&g.map), None),
+        let ruler = g.map.ruler(pos);
+        let known_pos_idx = match read {
+            SettlementRiskRead::Sites { pos_idx, .. } => pos_idx,
+            _ => None,
         };
         let mut coastal_cache: Option<bool> = None;
         let mut is_coastal = || -> bool {
@@ -2681,7 +2605,7 @@ impl AdvancedAi {
             } else {
                 info.attack_range.max(info.approach_range)
             };
-            let distance = flat_dist.dist_capped(g, info.pos, pos, max_r);
+            let distance = ruler.to(info.pos);
             if distance > max_r {
                 return;
             }
@@ -2820,7 +2744,7 @@ impl AdvancedAi {
                 if g.units.contains_key(&gone.id) || !g.sees(visible, gone.pos) {
                     continue;
                 }
-                let distance = flat_dist.dist(g, gone.pos, pos);
+                let distance = ruler.to(gone.pos);
                 if gone.sea {
                     if distance <= gone.capture_reach + 1 && is_coastal() {
                         risk += 34.0 + gone.strength * 0.45;
@@ -2835,7 +2759,7 @@ impl AdvancedAi {
             }
         }
         let mut add_post = |(post, price)| {
-            let distance = flat_dist.dist(g, post, pos);
+            let distance = ruler.to(post);
             if distance <= 3 {
                 risk += (4 - distance) as f64 * price;
             }
@@ -2873,12 +2797,12 @@ impl AdvancedAi {
                         SettlementRiskRead::Sites { threats, .. } => {
                             threats.own_land_military.iter().any(|&(upos, hp)| {
                                 (!civilian_mover || hp >= STACKED_GUARD_MIN_HP)
-                                    && flat_dist.dist(g, upos, pos) <= escort_reach
+                                    && ruler.reaches(upos, escort_reach)
                             })
                         }
                         _ => g.units.values().any(|unit| {
                             unit.owner == pid
-                                && flat_dist.dist(g, unit.pos, pos) <= escort_reach
+                                && ruler.reaches(unit.pos, escort_reach)
                                 && g.rules.units[unit.kind].class == "military"
                                 && g.rules.units[unit.kind].domain.as_deref() != Some("air")
                                 && g.rules.units[unit.kind].domain.as_deref() != Some("sea")

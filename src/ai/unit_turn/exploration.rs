@@ -8,8 +8,8 @@ use super::*;
 use crate::explored_set::ExploredSet;
 use crate::fast_map::FastMap;
 use crate::game::{MovementTables, TraversalClass};
+use crate::world::Ruler;
 use crate::world::{TileBits, Topology, WorldMap};
-use advanced::FlatDist;
 use std::cmp::Reverse;
 
 /// What the empire has seen of a flat map, one row of bits at a time.
@@ -116,16 +116,15 @@ impl Frontier {
     }
 }
 
-fn any_within(g: &Game, dist: FlatDist, spots: &[Pos], pos: Pos, radius: i32) -> bool {
-    let mut spots = spots.iter();
-    spots.any(|spot| dist.dist_capped(g, pos, *spot, radius) <= radius)
+fn any_within(ruler: &Ruler<'_>, spots: &[Pos], radius: i32) -> bool {
+    spots.iter().any(|spot| ruler.reaches(*spot, radius))
 }
 
 /// The unseen part of the map, as one unit may enter it.
 struct Fog<'a> {
     g: &'a Game,
     origin: Pos,
-    dist: FlatDist,
+    from_origin: Ruler<'a>,
     seen: &'a ExploredSet,
     rows: Option<SeenRows<'a>>,
     class: Option<TraversalClass>,
@@ -141,14 +140,15 @@ struct Fog<'a> {
 
 impl Fog<'_> {
     fn distance(&self, pos: Pos) -> i32 {
-        self.dist.dist(self.g, self.origin, pos)
+        self.from_origin.to(pos)
     }
 
     /// Whether the unit may aim at the unseen tile `pos`.
     #[inline]
     fn may_aim_at(&self, index: usize, pos: Pos) -> bool {
         let tile = &self.g.map.tiles.values().as_slice()[index];
-        let near = |spots, radius| any_within(self.g, self.dist, spots, pos, radius);
+        let ruler = self.g.map.ruler(pos);
+        let near = |spots, radius| any_within(&ruler, spots, radius);
         (self.dead.is_empty() || !self.dead.contains(&pos))
             && self.class.is_some_and(|class| {
                 self.g
@@ -393,9 +393,7 @@ impl Worth<'_> {
                 + BasicAi::charted_fog_bonus(g, self.charted, self.home, target)
                 - self.bearings.penalty(self.fog, target)
         });
-        let from_home = self
-            .home
-            .map_or(0, |home| self.fog.dist.dist(g, home, target));
+        let from_home = self.home.map_or(0, |home| g.wdist(home, target));
         let walk = self.fog.distance(target);
         (landfall, learns, from_home, Reverse(walk), Reverse(target))
     }
@@ -427,7 +425,6 @@ impl BasicAi {
         dry_only: bool,
     ) -> Option<Pos> {
         let origin = g.units[&uid].pos;
-        let dist = FlatDist::of(&g.map);
         let dead = self.dead_explore_targets(g, uid);
         let (cities, home) = self.explorer_home(g, pid);
         let opening = self.garrison_under_fire
@@ -456,7 +453,7 @@ impl BasicAi {
         }
         let spoiled = |goal: Pos| {
             dead.contains(&goal)
-                || any_within(g, dist, &threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
+                || any_within(&g.map.ruler(goal), &threats, EXPLORE_COMMIT_THREAT_RADIUS)
         };
         if let Some(goal) = self.held_explore_goal(g, pid, uid, dry_only, spoiled) {
             return Some(goal);
@@ -468,7 +465,7 @@ impl BasicAi {
         let fog = Fog {
             g,
             origin,
-            dist,
+            from_origin: g.map.ruler(origin),
             seen,
             rows: SeenRows::of(&g.map, seen),
             class: g.unit_traversal(uid),
