@@ -52,7 +52,7 @@ fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
 }
 
 impl AdvancedAi {
-    /// Once "one more turn" has made the survivor the only possible result,
+    /// Once "last civ standing" has made the survivor the only possible result,
     /// science, culture, faith and votes can win nothing, so every civilization
     /// plays for conquest for the rest of the game.
     pub(super) fn plays_for_the_last_civ(&mut self, g: &Game, pid: usize) {

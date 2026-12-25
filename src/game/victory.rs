@@ -986,7 +986,7 @@ impl Game {
         }
     }
 
-    /// Carry on past the result this game already reached: "one more turn".
+    /// Carry on past the result this game already reached.
     ///
     /// The verdict is kept in `decided` and the world becomes live again with
     /// no turn limit. `UntilNextVictory` suppresses only that exact winner and

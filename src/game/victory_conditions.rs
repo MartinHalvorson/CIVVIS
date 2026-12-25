@@ -432,7 +432,7 @@ fn wipe_out(game: &mut Game, pid: usize) {
     game.check_elimination(pid);
 }
 
-/// "One more turn" on the site: every other result is refused, nobody can
+/// "Last civ standing" on the site: every other result is refused, nobody can
 /// sign the war away, and the world ends when one civilization is left.
 #[test]
 fn one_more_turn_plays_on_until_one_civ_remains() {

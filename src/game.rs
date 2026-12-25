@@ -11281,7 +11281,8 @@ impl std::ops::BitOr for ActionFamilies {
     }
 }
 
-/// What should end a world after somebody chooses "one more turn".
+/// What should end a world somebody plays on past its result. The site's
+/// button for [`PlayOnMode::LastCivStanding`] says "Last civ standing".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayOnMode {
@@ -11364,7 +11365,7 @@ pub const DRAW_RESULT: &str = "draw";
 pub const FLAG_VICTORY: &str = "flag";
 /// The result of a world played on until one civilization was left. It is not
 /// one of [`VictoryConditions::NAMES`] either: no lobby checkbox asks for it,
-/// and only "one more turn" can lead here.
+/// and only playing on to it can lead here.
 pub const LAST_CIV_VICTORY: &str = "last_civ_standing";
 
 /// The notation a Mercy Rule verdict is written and displayed under.

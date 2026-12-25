@@ -586,20 +586,33 @@ fn a_device_the_treasury_cannot_carry_is_not_built() {
 }
 
 #[test]
-fn the_final_war_researches_the_bomb_first() {
+fn the_final_war_researches_the_bomber_and_the_bomb_first() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();
-    assert_eq!(ai.final_war_tech_bonus(&game, 0, "nuclear_fission"), 0.0);
+    assert_eq!(ai.final_war_tech_bonus(&game, 0, "advanced_flight"), 0.0);
     play_to_the_last_civ(&mut game);
-    assert!(ai.final_war_tech_bonus(&game, 0, "nuclear_fission") > 0.0);
-    assert_eq!(
-        ai.final_war_tech_bonus(&game, 0, "nuclear_fusion"),
-        0.0,
-        "the first bomb comes before the second"
-    );
-    let fission = crate::name!("nuclear_fission");
-    game.players[0].techs.insert(fission);
-    assert!(ai.final_war_tech_bonus(&game, 0, "telecommunications") > 0.0);
+    let order = [
+        "advanced_flight",
+        "nuclear_fission",
+        "stealth_technology",
+        "telecommunications",
+        "nuclear_fusion",
+    ];
+    for (at, tech) in order.iter().enumerate() {
+        assert!(
+            ai.final_war_tech_bonus(&game, 0, tech) > 0.0,
+            "{tech} is next"
+        );
+        if at + 1 < order.len() {
+            assert_eq!(
+                ai.final_war_tech_bonus(&game, 0, "nuclear_fusion"),
+                0.0,
+                "the first bomb comes before the second"
+            );
+        }
+        let tech = Name::new(tech);
+        game.players[0].techs.insert(tech);
+    }
 }
 
 /// Uranium under a tile of the capital's, dug when `mined`, and the tile.
