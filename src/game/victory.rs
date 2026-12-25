@@ -67,18 +67,28 @@ impl Game {
                             && self.city_religion(c) == Some(faith)
                     })
                     .count() as i64;
-                10 + 2 * followers
+                // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
+                // 92 live turns that added one the host's score rose a median
+                // 6, against 1 in 12,608 turns that did not.
+                5 * self.religion_belief_count(pid) as i64 + 2 * followers
             }
             None => 0,
         };
+        // Future Tech and Future Civic "can be completed multiple times,
+        // increasing your points towards the Score Victory".
+        let repeats = |node: &str| {
+            p.counters
+                .get(&format!("tree_completions:{node}"))
+                .map_or(0, |&completions| (completions - 1).max(0))
+        };
         [
-            3 * p.civics.len() as i64,
+            3 * (p.civics.len() as i64 + repeats("future_civic")),
             5 * city_count,
             districts + buildings,
             pop,
             5 * p.great_people.len() as i64,
             religion,
-            2 * p.techs.len() as i64,
+            2 * (p.techs.len() as i64 + repeats("future_tech")),
             15 * wonders,
             p.era_score,
         ]
@@ -701,7 +711,20 @@ impl Game {
         }
     }
 
+    /// Whether `pid` is out, asked after a unit of it is gone. A seat that has
+    /// not founded yet stays in with its Settler.
     pub(super) fn check_elimination(&mut self, pid: usize) {
+        self.retire_if_out(pid, true);
+    }
+
+    /// Whether `pid` is out, asked after it lost a city. With the last one it
+    /// is, and a Settler elsewhere does not save it: it vanishes in the second
+    /// of the defeat (docs/FIDELITY.md, "The last city is the end").
+    pub(super) fn check_last_city(&mut self, pid: usize) {
+        self.retire_if_out(pid, false);
+    }
+
+    fn retire_if_out(&mut self, pid: usize, a_settler_counts: bool) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
         // civilization, so it must pass through ordinary elimination here.
@@ -749,12 +772,12 @@ impl Game {
         if self.cities.values().any(|c| c.owner == pid) {
             return;
         }
-        // A Settler can found the next city, so it keeps a civilization in the
-        // game. A world played to its last civilization is past founding: there
-        // the last city is the end. One Settler adrift at sea used to hold such
-        // a world open for 37 turns with nothing else to its name, in sight of
-        // five enemies (seed 5, 2026-12-24).
-        if !self.plays_to_the_last_civ()
+        // A world played to its last civilization is past founding. One Settler
+        // adrift at sea used to hold such a world open for 37 turns with
+        // nothing else to its name, in sight of five enemies (seed 5,
+        // 2026-12-24).
+        if a_settler_counts
+            && !self.plays_to_the_last_civ()
             && self
                 .units
                 .values()

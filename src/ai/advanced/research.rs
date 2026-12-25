@@ -93,6 +93,7 @@ mod domination_education;
 mod duel_ground_recovery;
 mod duel_land_tech;
 mod duel_ranged_defense;
+mod frontier_archers;
 mod host_offer;
 mod native_three_seat_defender;
 mod walls_interrupt;
@@ -259,6 +260,21 @@ impl AdvancedAi {
             .map(|(tech, _)| tech)
     }
 
+    /// Count the standing units which upgrade to this civilization's Crossbowman.
+    fn archers_for_crossbows(g: &Game, pid: usize) -> usize {
+        let crossbowman = g.player_unit_replacement(pid, crate::name!("crossbowman"));
+        g.units
+            .values()
+            .filter(|unit| {
+                unit.owner == pid
+                    && g.rules.units.get(unit.kind).is_some_and(|spec| {
+                        spec.upgrade_to.map(|up| g.player_unit_replacement(pid, up))
+                            == Some(crossbowman)
+                    })
+            })
+            .count()
+    }
+
     /// Under an active `>=2x` major war or border invasion, hold an already-
     /// started `machinery` (`wheel` -> `engineering` -> `machinery`) or
     /// `apprenticeship` upgrade chain instead of abandoning it for peacetime
@@ -338,18 +354,7 @@ impl AdvancedAi {
         let iron_working = crate::name!("iron_working");
         let archery = crate::name!("archery");
         let bronze_working = crate::name!("bronze_working");
-        let crossbowman = g.player_unit_replacement(pid, crate::name!("crossbowman"));
-        let archer_line_count = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid
-                    && g.rules.units.get(unit.kind).is_some_and(|spec| {
-                        spec.upgrade_to.map(|up| g.player_unit_replacement(pid, up))
-                            == Some(crossbowman)
-                    })
-            })
-            .count();
+        let archer_line_count = Self::archers_for_crossbows(g, pid);
         let machinery_started = !techs.contains(&machinery)
             && (techs.contains(&engineering)
                 || has_progress(machinery)
@@ -536,6 +541,7 @@ impl AdvancedAi {
                 .or(border_masonry_goal);
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             let wartime_arms_continuity_goal = self.wartime_arms_continuity_goal(g, pid, plan);
+            let frontier_archers_goal = self.frontier_archers_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
             let wartime_modernization_goal = self
@@ -764,6 +770,9 @@ impl AdvancedAi {
                 // the strongest upgrade supported by the army already in the
                 // field; `goal_pick` below walks its prerequisites.
                 _ if barbarian_military_goal.is_some() => barbarian_military_goal.as_deref(),
+                // A hostile neighbour can be close enough to justify the
+                // upgrade path while we still have time to research it.
+                _ if frontier_archers_goal.is_some() => frontier_archers_goal.as_deref(),
                 // `culture-faith-site-per-theater-3`: the Holy Site's unlock
                 // ahead of the production technologies, never ahead of a
                 // launch, wartime-upgrade, siege or endgame goal. See
@@ -977,10 +986,11 @@ impl AdvancedAi {
                     }
                 }
             }
-            // Admit legal prerequisites for an active wartime Machinery or
-            // Apprenticeship continuity goal across the rolling era window.
-            if let Some(goal) =
-                wartime_arms_continuity_goal.filter(|goal| forced_goal == Some(goal.as_str()))
+            // Include legal prerequisites for wartime upgrades or the
+            // threatened frontier even across the rolling era window.
+            if let Some(goal) = wartime_arms_continuity_goal
+                .or(frontier_archers_goal)
+                .filter(|goal| forced_goal == Some(goal.as_str()))
             {
                 for tech in g.available_techs(pid) {
                     if self.tech_leads_to(g, &tech, goal.as_str()) && !available.contains(&tech) {
@@ -1214,6 +1224,8 @@ impl AdvancedAi {
                                 format!("edge-unit-takes-the-soft-city: the {step} step toward {}, which the edge unit outclassing a nearby rival city needs", plain(goal))
                             } else if prophet_astrology.as_deref() == Some(goal) {
                                 "prophet-builds-its-site: a Great Prophet of ours is here or two turns away, and no city can build the Holy Site it founds on".to_string()
+                            } else if frontier_archers_goal.as_deref() == Some(goal) {
+                                format!("frontier-walls-before-the-surprise: the {step} step toward Machinery for our Archers while a hostile neighbour with twice our strength is near a walled city")
                             } else if barbarian_military_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to catch a nearby barbarian army",
