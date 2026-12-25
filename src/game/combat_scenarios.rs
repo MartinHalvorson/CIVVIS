@@ -1301,7 +1301,7 @@ fn barbarians_and_city_states_have_support_with_half_the_known_civilizations() {
     let (mut g, target, ring) = controlled_game_of(5, 303);
     let defender = g.spawn_unit("warrior", 4, target);
     g.spawn_unit("archer", 4, ring[2]);
-    let civic = |name: &str| BTreeSet::from([crate::name::Name::new(name)]);
+    let civic = |name: &str| NameSet::from([crate::name::Name::new(name)]);
     // Seat 3 has not been met: a live board knows none of its civics.
     for (barbarian, minor) in [(true, false), (false, true)] {
         g.players[4].is_barbarian = barbarian;

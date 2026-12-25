@@ -139,6 +139,25 @@ class WhoseRuleItIs(unittest.TestCase):
              ("DISTRICT_CAMPUS", "Not_Japan")],
         )
 
+    def test_an_ability_the_mod_moves_to_another_leader_goes(self):
+        def database(*rows):
+            made = overlay.fidelity.Database()
+            made.tables["TraitModifiers"] = {
+                row: {"TraitType": row[0], "ModifierId": row[1]} for row in rows
+            }
+            return made
+
+        # Gorgo has something in the game itself, and the mod gives each of
+        # these leaders one thing more. Pericles has the seat.
+        had = [("GORGO", "KILLS"), ("JAPAN", "HALF_PRICE")]
+        moved = [("GORGO", "MOVED"), ("PERICLES", "MOVED"), ("PETER_GREAT", "OWN"),
+                 ("JAPAN", "OWN"), ("NOBODYS_TRAIT", "OWN")]
+        modded = database(*had, *moved)
+        overlay.drop_abilities_moved_to_others(
+            modded, database(*had), self.path, overlay.Ours()
+        )
+        self.assertEqual(set(modded.tables["TraitModifiers"]), {*had, *moved[1:]})
+
     def test_names_are_matched_whichever_is_longer(self):
         with sqlite3.connect(self.path) as database:
             find = lambda civ, name: overlay.seated_leader(database, civ, name)
@@ -220,6 +239,32 @@ class WrittenOurWay(unittest.TestCase):
                 "wonders": {"oxford_university": {"hills": None}},
                 "goody_huts": {"survivors": {"add_pop": {"min_turn": 20}}},
             },
+        )
+
+    def test_an_ability_is_written_where_it_is_and_goes_when_nobody_has_it(self):
+        self.assertEqual(
+            self.overlay_after(
+                ("Abilities", "abilities/anti_spear", "value", 10),
+                ("Abilities", "abilities/unit_weak_when_defending", "value", 0),
+                ("Abilities", "policies/bastions/effects/city_ranged", "value", 0),
+                ("Abilities", "great_people/tupac_amaru/gifts/unit", "value", "infantry"),
+            ),
+            {
+                "abilities": {"anti_spear": 10, "unit_weak_when_defending": 0},
+                "policies": {"bastions": {"effects": {"city_ranged": None}}},
+                "great_people": {"tupac_amaru": {"gifts": {"unit": "infantry"}}},
+            },
+        )
+
+    def test_a_note_does_not_keep_the_games_number(self):
+        ours = overlay.Ours()
+        limes = "policies/limes/effects/wall_production_pct"
+        strategos = "policies/strategos/effects/great_general_points"
+        self.assertEqual(overlay.rewrite_notes(ours, {limes}), [])
+        self.assertIn("+50%", ours.file("policies")["limes"]["note"])
+        self.assertRegex(ours.file("policies")["strategos"]["note"], r"\d")
+        self.assertEqual(
+            overlay.rewrite_notes(overlay.Ours(), {limes, strategos}), ["policies/strategos"]
         )
 
     def test_a_grant_can_move_to_another_technology(self):
