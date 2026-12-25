@@ -200,7 +200,7 @@ every panel again as fast as it could ask. Of 87 such paints read field by
 field, 86 brought the count and nothing else.
 
 - `heldFinishedWorld` lets such an answer move the count and nothing more. One
-  that brings anything else (a pause, One more turn, another seat to watch as,
+  that brings anything else (a pause, Last civ standing, another seat to watch as,
   a tile, a thought) is painted as before.
 - The page then waits 200 ms before it asks again, or to the end of the count
   if that is sooner, so the next game opens when it always did.
