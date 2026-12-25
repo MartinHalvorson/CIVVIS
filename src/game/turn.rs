@@ -660,6 +660,30 @@ impl Game {
     /// SCRATCH: +3 Housing and +2 Amenities in every city, and one worked tile
     /// a city and turn improved for nothing from turn 15.
     fn scratch_growth_gifts(&mut self, pid: usize) {
+        if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) {
+            return;
+        }
+        // What the citizens work, and how much of it is improved.
+        if self.turn >= 30 && self.turn % 10 == 0 {
+            let (mut worked, mut improved, mut pillaged, mut open) = (0, 0, 0, 0);
+            for cid in self.player_city_ids(pid) {
+                for pos in self.city_citizen_plan(cid).worked_tiles {
+                    let Some(tile) = self.map.tiles.get(&pos) else { continue };
+                    worked += 1;
+                    improved += i32::from(tile.improvement.is_some());
+                    pillaged += i32::from(tile.improvement.is_some() && tile.pillaged);
+                    open += i32::from(
+                        tile.improvement.is_none()
+                            && tile.district.is_none()
+                            && self.valid_builder_improvements(pid, pos).iter().any(|&name| {
+                                tile.feature.is_none() || !self.rules.improvements[name].removes_feature
+                            }),
+                    );
+                }
+            }
+            let builders = self.units.values().filter(|u| u.owner == pid && u.kind == "builder").count();
+            crate::scratch::note(self.seed, format!("WORK t{} worked {worked} improved {improved} pillaged {pillaged} open {open} builders {builders}", self.turn));
+        }
         let gifts = self.scratch_gifts_of(pid);
         if !(gifts[0] || gifts[1] || gifts[2]) {
             return;
@@ -696,6 +720,7 @@ impl Game {
                         .map(|name| (pos, name))
                 });
                 if let Some((pos, name)) = job {
+                    crate::scratch::note(self.seed, format!("IMP {name} t{}", self.turn));
                     let tile = self.map.tiles.get_mut(&pos).unwrap();
                     tile.improvement = Some(name);
                     tile.improvement_owner = Some(pid);
