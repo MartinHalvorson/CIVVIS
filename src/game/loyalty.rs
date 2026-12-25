@@ -308,10 +308,15 @@ impl Game {
             crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
         ) && self.map.sphere().is_none()
             && self.map.folded(cpos) == cpos;
+        // "This city will be immune to Loyalty pressure from your cities and
+        // governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`).
+        let freed_by = own
+            .and_then(|cid| self.cities.get(&cid))
+            .and_then(|city| city.freed_by);
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if !owner.is_major() {
+                if !owner.is_major() || freed_by == Some(source.owner) {
                     continue;
                 }
             }
@@ -744,6 +749,9 @@ impl Game {
                 })
                 .sum::<f64>();
         }
+        if let Some(liberator) = city.freed_by.filter(|liberator| *liberator != pid) {
+            delta -= self.governor_loyalty_abroad(liberator, cpos);
+        }
         delta += match ctx {
             Some(c) => self.toqui_loyalty(&c.toqui, cpos),
             None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos),
@@ -927,6 +935,19 @@ impl Game {
             delta += 20.0;
         }
         delta
+    }
+
+    /// What `diplomat`'s Amani puts on a foreign city at `cpos`.
+    fn governor_loyalty_abroad(&self, diplomat: usize, cpos: Pos) -> f64 {
+        let names = loyalty_names();
+        self.established_governor_city(diplomat, names.amani)
+            .filter(|seat| {
+                let seat = self.cities.get(seat);
+                seat.is_some_and(|seat| self.wdist_capped(seat.pos, cpos, 9) <= 9)
+            })
+            .map_or(0.0, |seat| {
+                self.governor_effect(diplomat, seat, names.foreign_city_loyalty)
+            })
     }
 
     fn loyalty_change_for_city_inner(
@@ -1541,6 +1562,8 @@ impl Game {
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
+            held_before: None,
+            freed_by: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
