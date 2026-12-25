@@ -664,6 +664,7 @@ impl Game {
         } else {
             self.players[pid].research_overflow += sci;
         }
+        let tech_finished = completed_tech.is_some();
         if let Some((node, first)) = completed_tech {
             self.note(
                 pid,
@@ -698,9 +699,13 @@ impl Game {
         } else {
             self.players[pid].civic_overflow += cul;
         }
+        let civic_finished = completed_civic.is_some();
         if let Some((node, first)) = completed_civic {
             self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
             self.apply_tree_completion(pid, false, &node, first);
+        }
+        if self.players[pid].is_city_state() {
+            self.city_state_learns(pid, tech_finished, civic_finished);
         }
         self.forget_districts_finished(pid);
     }

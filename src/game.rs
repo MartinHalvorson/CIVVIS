@@ -10394,6 +10394,11 @@ pub enum Action {
         unit: u32,
         city: u32,
     },
+    /// End the enemy Trade Routes whose Traders are on this unit's tile, for
+    /// Gold: Civilization VI's `UNITCOMMAND_PLUNDER_TRADE_ROUTE`.
+    PlunderTradeRoute {
+        unit: u32,
+    },
     /// Move an idle Trader to another of this player's cities, whatever the
     /// distance, for the rest of its turn: Civilization VI's
     /// `UNITOPERATION_TELEPORT_TO_CITY`.

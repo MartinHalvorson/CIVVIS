@@ -786,6 +786,7 @@ impl Game {
             }
             Item::Repair { repair, pos } => {
                 if repair == "district" && *pos == self.cities[&cid].pos {
+                    // A ruined Palace stays one: no menu offers its repair.
                     self.cities.get_mut(&cid).unwrap().center_pillaged = false;
                 } else if repair == "district" {
                     self.map.tiles.get_mut(pos).unwrap().pillaged = false;
@@ -798,8 +799,10 @@ impl Game {
                 } else {
                     let city = self.cities.get_mut(&cid).unwrap();
                     let repair = Name::new(repair);
-                    city.pillaged_buildings.remove(&repair);
-                    city.building_eras.insert(repair, self.world_era);
+                    if !city.ruined.remove(&repair) {
+                        city.pillaged_buildings.remove(&repair);
+                        city.building_eras.insert(repair, self.world_era);
+                    }
                 }
                 true
             }
