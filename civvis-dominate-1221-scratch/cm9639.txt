@@ -1,9 +1,0 @@
-An upgraded or merged unit is not a lost one
-
-Civ VI gives an upgraded soldier a new unit id and takes a Corps or Army
-partner off the map. The mod wrote both as unit_lost with no cause: 246 of
-248 soldiers ten Deity seats lost by turn 100. Name the cause, as Great
-Person activations and Spy journeys already do.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
