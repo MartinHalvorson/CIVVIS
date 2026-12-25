@@ -494,13 +494,6 @@ impl Game {
         }
         if self.players[other].is_minor {
             self.city_state_declaration_grievances(other, &declared_principals);
-            // Every Joint-War signatory made the choice to attack. Each one
-            // therefore breaks its own promise to protect the city-state;
-            // charging only the proposer would make the partner evade the
-            // very diplomatic consequence the agreement was meant to share.
-            for declarer in &declared_principals {
-                self.break_promises_on_city_state_attack(*declarer, other);
-            }
         }
         // Eureka bookkeeping: Defensive Tactics wants a war declared on you,
         // Nationalism a war declared with a named justification.
@@ -1039,12 +1032,13 @@ impl Game {
             self.add_historic_moment(deal.to, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
         }
         if let Some(promise) = deal.promise {
-            let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+            let until = self.turn + PROMISE_TURNS;
             self.players[deal.to]
                 .promises
                 .entry(deal.from)
                 .or_default()
                 .insert(promise.clone(), until);
+            self.set_promise_refused_until(deal.to, deal.from, &promise, 0);
             let message = format!(
                 "{} promised {} to {}",
                 self.civ_name(deal.to),
@@ -1077,26 +1071,14 @@ impl Game {
             .position(|deal| deal.id == deal_id && deal.to == pid)
             .ok_or_else(|| "no such incoming deal".to_string())?;
         let deal = self.pending_deals.remove(index);
-        if deal.demand || deal.promise.is_some() {
-            let category = deal.promise.as_deref().unwrap_or("demand");
-            let grievances = self.escalating_grievance(
-                deal.from,
-                pid,
-                &format!("request_refusal:{category}"),
-                REQUEST_REFUSAL_FIRST_GRIEVANCES,
-                REQUEST_REFUSAL_REPEAT_GRIEVANCES,
-            );
-            self.add_grievances(deal.from, pid, grievances);
-            let subject = if deal.demand {
-                "demand"
-            } else {
-                "promise request"
-            };
+        if let Some(promise) = deal.promise.as_deref() {
+            self.refuse_promise(pid, deal.from, promise);
+        } else if deal.demand {
+            // No row prices this, and the Grievance log has no line for it.
             let message = format!(
-                "{} refused {}'s {}",
+                "{} refused {}'s demand",
                 self.civ_name(pid),
-                self.civ_name(deal.from),
-                subject
+                self.civ_name(deal.from)
             );
             self.note(deal.from, "Diplomacy", message.clone(), None);
             self.note(pid, "Diplomacy", message, None);
@@ -1104,24 +1086,36 @@ impl Game {
         Ok(())
     }
 
-    pub(in crate::game) fn break_promises_on_city_state_attack(
+    /// Say no to a promise, or let the question lie: "If you ignore or deny a
+    /// Request from another civilization, the other civilization gets
+    /// Grievances against you." The Favor goes back to the one who asked.
+    fn refuse_promise(&mut self, promisor: usize, requester: usize, promise: &str) {
+        self.players[requester].diplomatic_favor += PROMISE_REQUEST_FAVOR;
+        let until = self.turn + PROMISE_TURNS;
+        self.set_promise_refused_until(promisor, requester, promise, until);
+        self.add_grievances(requester, promisor, PROMISE_REFUSED_GRIEVANCES);
+        let message = format!(
+            "{} refused {}'s promise request",
+            self.civ_name(promisor),
+            self.civ_name(requester)
+        );
+        self.note(requester, "Diplomacy", message.clone(), None);
+        self.note(promisor, "Diplomacy", message, None);
+    }
+
+    fn set_promise_refused_until(
         &mut self,
-        attacker: usize,
-        city_state: usize,
+        promisor: usize,
+        requester: usize,
+        promise: &str,
+        until: u32,
     ) {
-        if !self
-            .players
-            .get(city_state)
-            .is_some_and(|player| player.is_city_state())
+        if let Some(incident) = self.players[requester]
+            .diplomatic_incidents
+            .get_mut(&promisor)
+            .and_then(|incidents| incidents.get_mut(promise))
         {
-            return;
-        }
-        // The promise is scoped to city-states the requester actually
-        // controls. Attacking an unrelated independent city-state is not a
-        // breach of a promise made to a different Suzerain.
-        if let Some(requester) = self.suzerain_of(city_state) {
-            self.record_diplomatic_incident(requester, attacker, "no_city_state_attack");
-            self.break_promise(attacker, requester, "no_city_state_attack");
+            incident.refused_until = until;
         }
     }
 
@@ -1220,7 +1214,16 @@ impl Game {
     pub(in crate::game) fn process_diplomacy(&mut self, pid: usize) {
         let turn = self.turn;
         self.decay_war_weariness(pid);
+        let ignored: Vec<(usize, usize, String)> = self
+            .pending_deals
+            .iter()
+            .filter(|deal| deal.expires < turn)
+            .filter_map(|deal| Some((deal.to, deal.from, deal.promise.clone()?)))
+            .collect();
         self.pending_deals.retain(|deal| deal.expires >= turn);
+        for (promisor, requester, promise) in ignored {
+            self.refuse_promise(promisor, requester, &promise);
+        }
         self.players[pid]
             .denounced_until
             .retain(|_, until| *until > turn);

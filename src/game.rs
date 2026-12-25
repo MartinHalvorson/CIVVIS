@@ -1097,10 +1097,23 @@ const LAST_CITY_MULTIPLIER: f64 = 200.0 / 100.0;
 const LAST_CITY_LEFT_AT_WAR: f64 = 1.0 - 40.0 / 100.0;
 /// `WARMONGER_REDUCTION_IF_DENOUNCED`: and for one that had denounced it.
 const LAST_CITY_LEFT_DENOUNCED: f64 = 1.0 - 20.0 / 100.0;
-const REQUEST_REFUSAL_FIRST_GRIEVANCES: f64 = 25.0;
-const REQUEST_REFUSAL_REPEAT_GRIEVANCES: f64 = 25.0;
-const PROMISE_BROKEN_FIRST_GRIEVANCES: f64 = 100.0;
-const PROMISE_BROKEN_REPEAT_GRIEVANCES: f64 = 25.0;
+/// `DiplomaticActions_XP2`, the same in its four rows: what asking for a
+/// promise costs in Favor, paid back when it is refused, and the Grievances of
+/// a refusal (`GrievancesForRefusal`) and of each thing done after one
+/// (`GrievancesPerIncursion`).
+pub(crate) const PROMISE_REQUEST_FAVOR: f64 = 30.0;
+const PROMISE_REFUSED_GRIEVANCES: f64 = 25.0;
+const PROMISE_REFUSED_AND_CONTINUED_GRIEVANCES: f64 = 25.0;
+/// "The promise made to you ... has been broken (100 Grievances generated)":
+/// the two above at `GRIEVANCE_MULTIPLIER_FOR_BROKEN_PROMISE` 200.
+const PROMISE_BROKEN_GRIEVANCES: f64 = 100.0;
+/// A promise and a refusal both stand this long at every speed: 480 of 505
+/// refusals in 361 live Online games lapsed after 30 or 31 turns, and all but
+/// one of the rest had been renewed.
+const PROMISE_TURNS: u32 = 30;
+/// `CITY_MIN_DISTANCE_FOR_INCURSION`: how near a new city has to stand to one
+/// of theirs for a leader to ask that it be the last.
+const SETTLING_INCURSION_DISTANCE: i32 = 8;
 /// Gathering Storm's `WORLD_CONGRESS_REQUEST_FOR_MILITARY_AID_GRIEVANCES_MIN`.
 const MILITARY_AID_REQUEST_GRIEVANCES_MIN: f64 = 200.0;
 
@@ -7963,16 +7976,23 @@ pub struct DiplomaticMission {
 /// Civ VI's Discuss panel only exposes a promise after the recipient has
 /// already performed the matching action. `requestable_at` also gives a
 /// refused or expired request its normal thirty-turn cadence without losing
-/// the fact that the underlying conduct occurred.
+/// the fact that the underlying conduct occurred. Until `refused_until` the
+/// offender has said no, and doing it again costs Grievances.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
 pub struct DiplomaticIncident {
     pub occurred: u32,
     #[serde(default)]
     pub requestable_at: u32,
+    #[serde(default, skip_serializing_if = "is_unset_turn")]
+    pub refused_until: u32,
 }
 
 fn is_zero_f64(value: &f64) -> bool {
     *value == 0.0
+}
+
+fn is_unset_turn(value: &u32) -> bool {
+    *value == 0
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -8002,7 +8022,7 @@ pub struct DiplomaticDeal {
     pub joint_war_target: Option<usize>,
     /// A requested diplomatic promise, normalized to one of the stable
     /// engine IDs (`no_settling`, `no_conversion`, `no_spying`, or
-    /// `no_city_state_attack`).
+    /// `no_excavating`).
     #[serde(default)]
     pub promise: Option<String>,
     /// Unlike an ordinary trade, a demand need not be mutually valuable.

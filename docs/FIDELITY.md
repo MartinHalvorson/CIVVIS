@@ -6670,6 +6670,38 @@ the city.
 Still missing: the Religious, Nuclear and Betrayal Emergencies, more than one
 request in a Special Session, and the 30 Favor it costs to call one.
 
+## Promises and refusals (2026-12-24)
+
+`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
+the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
+it is done after one. The live log keeps which stand with each rival and the
+balance of Grievances: 736 of them in 361 games.
+
+| | The game | The engine had |
+|---|---|---|
+| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
+| Asking | 30 Favor, returned on a refusal | free |
+| Refusing | 25, each time | 25, 50, 75 |
+| Doing it again after refusing | 25 each time, for 30 turns | nothing |
+| Not answering | the same as refusing | nothing |
+| Breaking a promise | 100, each time | 100, 125, 150 |
+| How long either stands | 30 turns at every speed | 20 on Online |
+| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
+| Spying | a Spy caught or killed | any mission, from its first turn |
+| At war with the one who asked | nothing counts | counted |
+| A refused demand for Gold | no Grievances | 25, 50, 75 |
+
+A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
+caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
+got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
+one (131 of 386), and 1 of 80 at 9 hexes.
+
+**The live seat.** The export calls these `promises_received`, and the mirror took
+them for promises the rival had made to us. They are what it asked of us, and our
+controller answers every request with a refusal. `src/mirror/rivals.rs` now books
+them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
+them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

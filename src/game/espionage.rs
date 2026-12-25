@@ -845,8 +845,6 @@ impl Game {
             .spy_mission_duration(spy, kind)
             .ok_or_else(|| "unknown Spy mission".to_string())?;
         let city = spy.city.ok_or_else(|| "Spy is not in a city".to_string())?;
-        let city_owner = self.cities[&city].owner;
-        self.break_promises_on_spying(pid, city_owner);
         self.spies.get_mut(&spy_id).unwrap().mission = Some(SpyMission {
             kind: kind.to_string(),
             city,
@@ -1167,10 +1165,7 @@ impl Game {
             Outcome::Captured => true,
             Outcome::Killed => false,
         };
-        // A Spy that gets away costs nothing, and neither does one lost in a war.
-        if !self.is_at_war(defender, spy.owner) {
-            self.add_grievances(defender, spy.owner, 25.0);
-        }
+        self.break_promises_on_spying(spy.owner, defender);
         let counterspy = self.defending_counterspy(defender, mission.city, mission.target);
         self.reward_defending_spy(defender, counterspy, spy.level);
         if captured {
