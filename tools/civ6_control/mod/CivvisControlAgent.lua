@@ -5486,6 +5486,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- A ruined Wonder is repaired where it stands. `BuildBuilding` in
+		-- ProductionPanel.lua: "If it's a Wonder and the city already has the
+		-- building then it doesn't need to be replaced."
+		if not alreadyPlaced then
+			alreadyPlaced = try(function()
+				return city:GetBuildings():HasBuilding(row.Hash) == true;
+			end, false);
+		end
 		if building ~= nil and building.IsWonder and not alreadyPlaced then
 			local where, offered, offeredPlots = productionPlot(city,
 				CityOperationTypes.PARAM_BUILDING_TYPE, row.Hash,

@@ -865,7 +865,7 @@ impl Game {
         self.units.with_owner_ids(pid, |uids| {
             for &uid in uids {
                 let unit = &self.units[&uid];
-                if unit.free_upkeep {
+                if unit.free_upkeep || self.units_need_no_resource(pid) {
                     continue;
                 }
                 let spec = &self.rules.units[unit.kind];
