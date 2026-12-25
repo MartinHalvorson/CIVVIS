@@ -1500,22 +1500,37 @@ class RecordTest(unittest.TestCase):
             self.assertLessEqual(int(value), own["carried"][kind], name)
             self.assertEqual(scores["closer"], is_closer(scores), name)
             played.setdefault(kind, {})[int(value)] = scores["closer"]
-        # Duels were played with several things set; no game of three was.
-        self.assertEqual(set(played), set(own["carried"]) if size == 2 else set())
+        # Only a thing the fit is carried to alone is judged beside others. Duels were
+        # played with every one of the four beside the rest, at every value carried alone;
+        # games of three with the things the fit of three is carried to alone.
+        alone = {kind for kind, far in own["carried"].items() if far}
+        self.assertLessEqual(set(played), alone)
+        if size == 2:
+            self.assertEqual(set(played), set(own["carried"]))
+        else:
+            self.assertGreaterEqual(len(played), 2)
         for kind, closer in played.items():
-            # Every value the fit is carried to alone was played beside others.
-            self.assertEqual(sorted(closer), list(range(1, own["carried"][kind] + 1)), kind)
+            # From the first value on, and at a table of two every value carried alone.
+            self.assertEqual(sorted(closer), list(range(1, len(closer) + 1)), kind)
+            self.assertLessEqual(len(closer), own["carried"][kind], kind)
+            if size == 2:
+                self.assertEqual(len(closer), own["carried"][kind], kind)
             far = 0
             while closer.get(far + 1):
                 far += 1
             self.assertEqual(beside["carried"][kind], far, kind)
-        self.assertEqual(beside["mercy_rule"], bool(beside["carried"].get("mercy_rule")))
+        # What it reads beside others is the engine's only where it speaks for more than
+        # one thing at once.
+        several = own["at_once"] > 1
+        self.assertEqual(beside["mercy_rule"], several and bool(beside["carried"].get("mercy_rule")))
         self.assertEqual(beside["reads"],
                          [[kind, value] for kind in ("map_size_larger", "start_era", "shorter_turn_limit")
-                          for value in range(1, beside["carried"].get(kind, 0) + 1)])
+                          for value in range(1, beside["carried"].get(kind, 0) + 1)] if several else [])
         together = own["together"]
-        self.assertEqual({count: len(told["combinations"]) for count, told in together.items()},
-                         {"2": 6, "3": 4, "4": 1} if size == 2 else {})
+        if size == 2:
+            self.assertEqual({count: len(told["combinations"]) for count, told in together.items()},
+                             {"2": 6, "3": 4, "4": 1})
+        self.assertLessEqual(set(together), {"2", "3", "4"})
         for count, told in together.items():
             for name, scores in told["combinations"].items():
                 self.assertEqual(len(name.split(" with ")), int(count), name)

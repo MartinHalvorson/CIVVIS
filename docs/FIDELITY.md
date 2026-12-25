@@ -1366,8 +1366,8 @@ never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
-(`Game::detonate_tile`). It halves the population, where the middle city here
-lost a third, and leaves the Palace and Wonders working. Not known: what health
+(`Game::detonate`). It leaves the Palace and Wonders working. The citizens a
+strike takes are in "Who a nuclear strike kills". Not known: what health
 a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
@@ -7078,6 +7078,55 @@ one of them gained at least 20:
 Now a denouncement and a promise are between the two. A declaration, a captured or
 razed city and a cession at peace are shared as before.
 
+## Who a nuclear strike kills, and what fallout stops (2026-12-24)
+
+**Citizens.** The engine halved a city whose center was in the blast and spared every
+other. The Civilopedia (`NUKES_2`) says "Citizens "working" the affected tiles are
+eliminated". Since 2026-12-23 the live board carries each contaminated plot, and eight
+strikes on our cities since then show who died. Each citizen counts once, on its tile
+or in its specialist's district:
+
+| City | Citizens before and after | Lost | At work in the blast |
+|---|---:|---:|---:|
+| Helsingborg | 4, 2 | 2 | 2 |
+| Pella | 13, 10 | 3 | 4 |
+| Methone | 9, 4 | 5 | 5 |
+| Pydna | 9, 5 | 4 | 5 |
+| Alexandroupoli | 8, 7 | 1 | 1 |
+| Alexandria by the Latmus | 8, 2 | 6 | 6 |
+| Methone again | 4, 3 | 1 | 1 |
+| Amphipolis | 1, 1 | 0 | 0 |
+
+Six agree and two are one short, which a citizen grown on the same turn explains. Half
+was right for two of the seven that lost anybody. `Game::detonate` counts
+them before the first tile is hit, in every city whose land is in the blast. A city
+keeps its last citizen.
+
+**Work.** `CITY_CENTER_TRAIN_WHEN_CONTAMINATED` is 0, and `NUKES_3` says "Production
+cannot be applied to anything in tiles containing contamination". Here only repairs of
+walls and of the center waited. Five live games list the menus of our cities, 132 of
+them with a contaminated center:
+
+| On the menu | Center contaminated | Center clean |
+|---|---:|---:|
+| Builder | 123 | yes |
+| any other unit | 0 | yes |
+| a City Center building | 0 | 221 |
+| Repair Outer Defenses, or the center's own repair | 0 | 41 |
+| a Wonder | 72 | 82 |
+| a building or project of a clean district | 54 | 141 |
+
+No building or project of a contaminated district was offered (0 of 195), and no new
+district had a contaminated plot (0 of 543). Of the units offered for Gold with the
+center contaminated, all 34 were Builders. `Game::contamination_stops` holds this for
+Production, purchases and sites. A city drops the work a strike or an accident stops
+and keeps what was paid into it, as the live cities did.
+
+Read off texts alone: a contaminated Aerodrome trains no aircraft
+(`LOC_UNIT_TRAIN_REQUIRED_DISTRICT_CONTAMINATED`), and Wonders are kept off
+contaminated plots.
+
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -7170,8 +7219,9 @@ now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 - his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
   Science and Culture for a levied unit's kill;
 - Caesar's Gold and Combat Strength, for no logged game was played as him. The
-  Gold is paid at the game's speed, as a camp's own is. His text says 700 with
-  Steel; the rows add up to 900 (300, 200 and 400), and we follow the rows;
+  Gold is paid at the game's speed, as a camp's own is. It is 700 with Steel, not
+  900: the 200 of Metal Casting is for a player without Steel
+  (`REQUIRES_PLAYER_HAS_NO_STEEL`);
 - Victoria's melee unit and Trade Route for the first city on each foreign
   continent. Gathering Storm deletes the base game's rows, which gave a unit in
   every such city;
@@ -7268,15 +7318,14 @@ in-game text.
 | `TRAIT_GREAT_SCIENTIST_UNIVERSITY_MODIFIER`, `TRAIT_GREAT_ENGINEER_FACTORY_MODIFIER` 1 | Sweden: a point from each University and each Factory |
 | `TRAIT_GREATPERSON_FAVOR_MODIFIER` 50 | Sweden: 50 Favor for a Great Person "on Standard Speed", so 25 on Online, as other one-time payouts |
 | `BYZANTIUM_GREATPROPHETPOINTS` 1 | Byzantium: a point from each city with a Holy Site |
-| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it |
+| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it. The unit has 5 Combat Strength more and needs no resource to maintain (`ABILITY_LINCOLN_MELEE_UNITS`) |
 
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
 move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
-that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
+Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
 played as him (12 of 12), but the engine keeps no unit for a General.
 
@@ -7706,8 +7755,19 @@ theirs begins, at any game speed (`TurnsActive` 10):
   longer, and a war he starts himself brings nothing, unless an ally answers for
   the one he attacks (once, in `civvis-20261102T065458Z` on t177).
 
-**From the rows alone:** Chandragupta's 5 Strength, everything of Robert's (no
-game logged a War of Liberation), and Curtin's freed city.
+**What such a war is counted as.** `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to
+100 percent, so that his Surprise War "only counts as a Formal War for the purpose
+of warmongering and war weariness". Five logged ones added 100 Grievances (one of
+them with 100 more, unexplained), where Chandragupta's three added 150. We charged
+150, and a Surprise War's price for each city taken and each blow struck.
+`TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
+Territorial Expansion with Military Training, where everybody else needs
+Mobilization.
+
+**From the rows alone:** Chandragupta's 5 Strength and his earlier civic, what
+Cyrus's cities and blows cost, everything of Robert's (no game logged a War of
+Liberation), and Curtin's freed city. What a Surprise War of Cyrus costs his enemy
+in War Weariness is not known; we leave it at 150 percent.
 
 **Not explained:** Curtin's cities had the +100% from t196 to t205 of
 `civvis-t12-20261214T043318Z` with no attack on him and no freed city in the log.
