@@ -624,7 +624,45 @@ impl AdvancedAi {
             pricing_lane,
         ) * 42.0
             * Self::campus_payback_horizon(g);
-        let mut site = g.district_site_yields(district, *pos);
+        // On an assigned Science seat, placing a non-Campus district next to a
+        // standing Campus whose raw adjacency is just below Rationalism's +4
+        // threshold unlocks +50% on every Campus building in that city.
+        let rationalism_triangle_bonus = if self.victory_target == Some(VictoryTarget::Science)
+            && family != "campus"
+            && g.nbrs(*pos).into_iter().any(|adj_pos| {
+                let Some(tile) = g.map.get(adj_pos) else {
+                    return false;
+                };
+                let Some(adj_dist) = tile.district else {
+                    return false;
+                };
+                if g.district_family(adj_dist) != "campus"
+                    || tile
+                        .owner_city
+                        .and_then(|c| g.cities.get(&c))
+                        .is_none_or(|c| c.owner != pid)
+                {
+                    return false;
+                }
+                let raw: f64 = g
+                    .district_adjacency_sources(adj_dist, adj_pos)
+                    .into_iter()
+                    .filter(|src| src.source != "adjacency_bonus")
+                    .map(|src| src.yields.science)
+                    .sum();
+                let lift = if family == "government_plaza" {
+                    1.0
+                } else {
+                    0.5
+                };
+                raw < super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                    && raw + lift >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+            }) {
+            85.0
+        } else {
+            0.0
+        };
+        let mut site = g.district_yields(district, *pos);
         if family == "campus" {
             let alternative = BasicAi::sheltered_campus_site(g, pid, cid, *district, *pos, None);
             if alternative != *pos
@@ -634,12 +672,13 @@ impl AdvancedAi {
                 // ordinary queue and in the next-turn production forecast.
                 site.science = site
                     .science
-                    .min(g.district_site_yields(district, alternative).science - 0.25);
+                    .min(g.district_yields(district, alternative).science - 0.25);
             }
         }
         self.yield_value(site, pricing_lane) * 60.0
             - self.seowon_site_loss_value(g, pid, *district, *pos, pricing_lane) * 60.0
             + adjacency_threshold
+            + rationalism_triangle_bonus
             + self.yield_value(spec.citizen_yields, pricing_lane) * 24.0
             + spec.defense * if threatened { 5.0 } else { 1.5 }
             + housing_gain * (32.0 + housing_need * 18.0)
@@ -698,13 +737,7 @@ impl AdvancedAi {
         let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
         let continuing_wonder = city.queue.first() == Some(item)
             || (self.victory_planning && g.item_invested_production(cid, item) > 0.0);
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         // A Domination contract needs production for its campaign,
         // not a new race for fifteen score points. Likewise, an active war
         // with a major civilization must not open brand-new score-padding
@@ -1010,13 +1043,9 @@ impl AdvancedAi {
             let completed = g.players[pid].science_projects.len() as f64;
             match project.as_str() {
                 "repair_outer_defenses" => {
-                    let missing = (g.city_max_wall_hp(city) - city.wall_hp).max(0);
-                    900.0 + missing as f64 * 12.0 + if threatened { 1_500.0 } else { 0.0 }
-                }
-                "repair_encampment" => {
-                    let missing = (100 - city.encampment_hp).max(0)
-                        + (g.city_max_wall_hp(city) - city.encampment_wall_hp).max(0);
-                    700.0 + missing as f64 * 10.0 + if threatened { 1_150.0 } else { 0.0 }
+                    900.0
+                        + f64::from(g.broken_wall(city)) * 12.0
+                        + if threatened { 1_500.0 } else { 0.0 }
                 }
                 "recommission_reactor" => {
                     if city.reactor_age <= 12 {
@@ -1039,7 +1068,7 @@ impl AdvancedAi {
                     };
                     if (target != "uranium"
                         && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
-                        || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
+                        || Self::reactor_switch_gains_nothing(g, pid, city, frame.item, target)
                     {
                         -10_000.0
                     } else {

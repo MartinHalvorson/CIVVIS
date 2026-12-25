@@ -11,6 +11,7 @@
 //! uses are `pub(super)`; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::DiplomaticIncident;
 
 /// Mirror the wars between met rivals into [`Game::observed_rival_wars`].
 ///
@@ -62,6 +63,9 @@ pub(crate) fn apply_rival_wars(
 /// stays empty and nothing that reads it changes. Rebuilt from the export
 /// each time, like the wars between rivals. Our own seat and unmapped
 /// players are skipped.
+///
+/// In a computer player's seat (`Seat::computer`) these are the players the host pays
+/// no difficulty bonus.
 pub(crate) fn apply_person_rivals(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -74,6 +78,9 @@ pub(crate) fn apply_person_rivals(
         .filter_map(|rival| seat_of_host.get(&rival.player).copied())
         .filter(|seat| *seat != 0 && *seat < game.players.len())
         .collect();
+    if state.seat.computer {
+        game.human_seats.extend(&persons);
+    }
     if *game.observed_person_rivals != persons {
         game.observed_person_rivals = Arc::new(persons);
     }
@@ -619,31 +626,48 @@ pub(crate) fn apply_host_diplomacy(game: &mut crate::game::Game, owner: usize, r
         }
     }
 
-    // Promises, keyed as the engine keys them: the promisor's ledger, by the
-    // requester, by kind. The host names a kind from the requester's side
-    // ("near ME"); three map onto engine kinds, the rest keep their name.
+    // `X:IsPromiseMade(Y, kind)` is X's: what X asked of Y ("near ME"). So the
+    // export's `promises_received`, read off the rival, is what it asked of us.
+    // Every one of 736 in 361 games began the turn after we settled within 8
+    // hexes of it, lost a Spy to it or converted its city, with 25 Grievances
+    // against us, because the controller answers every request NEGATIVE. They
+    // are our refusals, and doing it again costs 25 more.
     let promise_kind = |name: &str| match name {
         "DONT_SETTLE_NEAR_ME" => "no_settling".to_string(),
         "DONT_SPY_ON_ME" => "no_spying".to_string(),
         "DONT_CONVERT_MY_CITIES" => "no_conversion".to_string(),
+        "DONT_DIG_UP_MY_ARTIFACTS" => "no_excavating".to_string(),
         other => other.to_ascii_lowercase(),
     };
-    for (promisor, requester, names) in [
-        (0, owner, rival.promises_made.as_ref()),
-        (owner, 0, rival.promises_received.as_ref()),
-    ] {
-        let Some(names) = names else {
-            continue;
-        };
-        if names.is_empty() {
-            game.players[promisor].promises.remove(&requester);
-            continue;
+    if let Some(names) = rival.promises_received.as_ref() {
+        let refused: BTreeMap<String, DiplomaticIncident> = names
+            .iter()
+            .map(|name| {
+                let incident = DiplomaticIncident {
+                    occurred: turn,
+                    requestable_at: turn + 2,
+                    refused_until: turn + 2,
+                };
+                (promise_kind(name), incident)
+            })
+            .collect();
+        if refused.is_empty() {
+            game.players[owner].diplomatic_incidents.remove(&0);
+        } else {
+            game.players[owner].diplomatic_incidents.insert(0, refused);
         }
+    }
+    // What we asked of it. The controller never asks, so none has been seen.
+    if let Some(names) = rival.promises_made.as_ref() {
         let book: BTreeMap<String, u32> = names
             .iter()
             .map(|name| (promise_kind(name), turn + 2))
             .collect();
-        game.players[promisor].promises.insert(requester, book);
+        if book.is_empty() {
+            game.players[owner].promises.remove(&0);
+        } else {
+            game.players[owner].promises.insert(0, book);
+        }
     }
 
     // Visibility both ways; a missing reading falls back to the derivation.
@@ -711,6 +735,49 @@ pub(super) fn apply_host_rival_envoys(
     }
 }
 
+/// The wonders that are still open to us, by the host's own menu: those one of
+/// our cities has work in, and those that pay Diplomatic Victory points. A world
+/// wonder leaves every menu the turn anyone completes it, so none of these stands
+/// anywhere, whatever a rival's plot reads.
+///
+/// Live `civvis-t12-20261220T164154Z`: our Statue of Liberty stood at 545 of
+/// 620, three turns from done, when a rival's foundation came into sight at
+/// t169. The board read it as built and the city turned to other work. The host
+/// offered it at four turns until the rival finished at t184.
+///
+/// Live Deity `civvis-20261224T030320Z` lost at t155 on 19 of the 20 points. Four
+/// rivals had begun a Potala Palace, worth one, from t118 on; none finished it, and
+/// the host offered it to our capital at 7 to 9 turns to the end. The board read it
+/// as built throughout. In 86 six-player games (2026-12-20..24) a wonder first
+/// offered beside a rival's foundation was still open when our best city could have
+/// finished it in 60% of 277 cases (48% at Deity), against 90% with no foundation in
+/// sight; the three that pay points in 9 of 14. Good odds for a point, poor ones for
+/// an ordinary wonder, so the others are read as before until we have work in them.
+pub(super) fn wonders_still_open(
+    cities: &[StateCity],
+    rules: &crate::rules::Rules,
+) -> std::collections::BTreeSet<Name> {
+    cities
+        .iter()
+        .flat_map(|city| {
+            city.buildable.iter().flatten().map(|row| {
+                let ours = row.pr.is_some_and(|work| work.is_finite() && work > 0.0)
+                    || city.producing.as_deref() == Some(row.t.as_str());
+                (row, ours)
+            })
+        })
+        .filter_map(|(row, ours)| {
+            let name = Name::new(&civvis_node_name(&rules.wonders, &row.t, "BUILDING_")?);
+            let pays_points = rules.wonders.get(name).is_some_and(|spec| {
+                spec.effects
+                    .get("diplomatic_victory_points")
+                    .is_some_and(|points| *points > 0.0)
+            });
+            (ours || pays_points).then_some(name)
+        })
+        .collect()
+}
+
 /// Put the districts and wonders the tiles export shows on rival and
 /// city-state ground onto the city that owns it.
 ///
@@ -720,7 +787,16 @@ pub(super) fn apply_host_rival_envoys(
 /// carries completion and pillage; here a plot with a district is a standing
 /// district. Rebuilt from the export each time it arrives, so a razed or
 /// captured district does not linger.
-pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapshot: &Snapshot) {
+///
+/// A wonder's plot is named, and reads complete, from the turn its foundation
+/// is placed, so a rival's wonder in production looks finished here. One of
+/// `still_open` ([`wonders_still_open`]) is not: it stays off the board, and our
+/// own city may start it or go on with it.
+pub(super) fn apply_foreign_infrastructure(
+    game: &mut crate::game::Game,
+    snapshot: &Snapshot,
+    still_open: &std::collections::BTreeSet<Name>,
+) {
     // Per player: the districts seen on their plots, and the wonders.
     type Placed =
         std::collections::BTreeMap<u32, (Vec<(Name, crate::Pos)>, Vec<(Name, crate::Pos)>)>;
@@ -749,7 +825,14 @@ pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapsho
             let entry = placed.entry(cid).or_default();
             if let Some(kind) = plot.wo.as_deref() {
                 if let Some(name) = civvis_node_name(&game.rules.wonders, kind, "BUILDING_") {
-                    entry.1.push((Name::new(&name), pos));
+                    let name = Name::new(&name);
+                    if still_open.contains(&name) {
+                        if let Some(tile) = game.map.tiles.get_mut(&pos) {
+                            tile.wonder = tile.wonder.filter(|standing| *standing != name);
+                        }
+                    } else {
+                        entry.1.push((name, pos));
+                    }
                 }
                 continue;
             }

@@ -23,7 +23,7 @@
 //! - **Flank pre-mortem (VIII).** Before a land soldier outside a city
 //!   marches, it asks what happens if every enemy soldier that can reach its
 //!   tile next turn attacks it there: the expected damage of each blow, by the
-//!   engine's own damage curve (`30·e^((attack − defence)/25)`), summed. When
+//!   engine's own damage curve (`29.5·1.04^(attack − defence)`), summed. When
 //!   that sum would kill it and no friendly soldier stands beside it, it steps
 //!   to the neighbouring tile where the same sum is smallest, if that tile
 //!   survives the reading or halves it, and holds there.
@@ -97,12 +97,6 @@ pub(crate) const OBJECTIVE_RATIO: f64 = 1.5;
 /// VIII: a step must cut the reading to this share of the current one when it
 /// does not make the tile survivable.
 pub(crate) const PREMORTEM_RELIEF: f64 = 0.5;
-
-/// The engine's expected damage of one blow (`game::damage` without its
-/// 0.8-1.2 roll).
-pub(crate) fn expected_blow(attack: f64, defence: f64) -> f64 {
-    (30.0 * ((attack - defence) / 25.0).exp()).clamp(1.0, 100.0)
-}
 
 /// What the attack scorer knows of one candidate blow.
 #[derive(Clone, Copy, Debug)]
@@ -340,7 +334,7 @@ impl AdvancedAi {
         hostiles
             .iter()
             .filter(|(pos, _, reach)| g.wdist(*pos, at) <= *reach)
-            .map(|(_, attack, _)| expected_blow(*attack, defence))
+            .map(|(_, attack, _)| crate::game::expected_damage(*attack, defence))
             .sum()
     }
 

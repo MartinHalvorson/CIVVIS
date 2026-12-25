@@ -476,7 +476,7 @@ impl BasicAi {
                     pos,
                 };
                 g.can_produce(pid, cid, &item).then_some((
-                    g.district_site_yields(Name::new(district), pos).gold,
+                    g.district_yields(Name::new(district), pos).gold,
                     std::cmp::Reverse(district),
                     std::cmp::Reverse(pos),
                     item,
@@ -594,7 +594,7 @@ impl BasicAi {
             .filter_map(|pos| {
                 let item = Item::District { district, pos };
                 g.can_produce(pid, cid, &item).then_some((
-                    g.district_site_yields(district, pos).total(),
+                    g.district_yields(district, pos).total(),
                     std::cmp::Reverse(pos),
                     item,
                 ))
@@ -698,9 +698,9 @@ impl BasicAi {
                 )
             })
             .max_by(|a, b| {
-                g.district_site_yields(district, *a)
+                g.district_yields(district, *a)
                     .total()
-                    .total_cmp(&g.district_site_yields(district, *b).total())
+                    .total_cmp(&g.district_yields(district, *b).total())
                     .then(a.cmp(b))
             });
         Some(alternative.map_or(item, |pos| Item::District { district, pos }))
@@ -729,9 +729,11 @@ impl BasicAi {
         // entirely: Mohenjo-Daro left three districts and their buildings
         // pillaged while its queue remained empty for the rest of the game.
         let repair_rank = |item: &Item| match item {
-            Item::Repair { repair, .. } if repair == "district" => 0,
-            Item::Repair { .. } => 1,
-            _ => 2,
+            // A ruined City Center locks its own buildings and heals nothing.
+            Item::Repair { repair, pos } if repair == "district" && *pos == g.cities[&cid].pos => 0,
+            Item::Repair { repair, .. } if repair == "district" => 1,
+            Item::Repair { .. } => 2,
+            _ => 3,
         };
         if let Some(repair) = g
             .producible_repairs(pid, cid)
@@ -761,23 +763,15 @@ impl BasicAi {
             return Some(defence);
         }
         if self.minor {
-            for project in ["repair_outer_defenses", "repair_encampment"] {
-                let repair = Item::Project {
-                    project: Name::new(project),
-                };
-                if g.can_produce(pid, cid, &repair) {
-                    return Some(repair);
-                }
+            let repair = Item::Project {
+                project: crate::name!("repair_outer_defenses"),
+            };
+            if g.can_produce(pid, cid, &repair) {
+                return Some(repair);
             }
         }
         let city_pop = g.cities[&cid].pop;
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let recovery_reserve = 100.0 + 25.0 * n_cities as f64;
         let economic_recovery = !self.minor
             && !self.barb
@@ -1273,7 +1267,14 @@ impl BasicAi {
                 grown,
                 in_window,
             } = self.settler_gates(g, pid, city_pop, n_cities, settlers);
-            if room && none_in_flight && grown && in_window {
+            let due = room && none_in_flight && grown && in_window;
+            if due && !self.city_trains_settlers(g, pid, cid) {
+                think!(self.journal, Cities, Detail,
+                       "No settler: {} cannot train one", g.cities[&cid].name;
+                       "a policy card or the host's own menu refuses it; {n_cities} cities \
+                        against a target of {:.1}, and the city builds something else",
+                       self.w.city_target);
+            } else if due {
                 let practical = self.has_practical_settle_site(g, pid);
                 if practical && self.settler_seat_admits(cid, settlers) {
                     return Some(Item::Unit {
@@ -1371,9 +1372,9 @@ impl BasicAi {
             let harbor = Self::civ_district(g, pid, "harbor");
             let sites = g.district_sites(cid, harbor);
             if let Some(pos) = sites.into_iter().max_by(|a, b| {
-                g.district_site_yields(harbor, *a)
+                g.district_yields(harbor, *a)
                     .total()
-                    .partial_cmp(&g.district_site_yields(harbor, *b).total())
+                    .partial_cmp(&g.district_yields(harbor, *b).total())
                     .unwrap()
                     .then(a.cmp(b))
             }) {
@@ -1579,8 +1580,8 @@ impl BasicAi {
                 let best = *sites
                     .iter()
                     .max_by(|a, b| {
-                        let ya = g.district_site_yields(dname, **a).total();
-                        let yb = g.district_site_yields(dname, **b).total();
+                        let ya = g.district_yields(dname, **a).total();
+                        let yb = g.district_yields(dname, **b).total();
                         ya.partial_cmp(&yb).unwrap().then(a.cmp(b))
                     })
                     .unwrap();
@@ -1595,17 +1596,7 @@ impl BasicAi {
                 }
             }
         }
-        let mut buildable: Vec<(i64, Name)> = g
-            .rules
-            .buildings
-            .iter()
-            .filter(|(b, s)| {
-                !s.wonder
-                    && !self.fossil_power_excluded(&Item::Building { building: **b })
-                    && g.can_produce(pid, cid, &Item::Building { building: **b })
-            })
-            .map(|(b, s)| (s.cost as i64, *b))
-            .collect();
+        let mut buildable = self.fallback_buildings(g, pid, cid);
         if !buildable.is_empty() {
             // ⚠⚠ A COST TIE WAS BEING BROKEN ALPHABETICALLY, AND IT DECIDED WHICH
             // MUSEUM EVERY EMPIRE BUILDS. `sort()` on `(cost, Name)` falls through to
@@ -1706,31 +1697,7 @@ impl BasicAi {
         // districts, or district buildings. A completely developed city-state
         // may instead leave its production queue empty.
         if !self.barb && !self.minor {
-            let projects: Vec<Item> = g
-                .rules
-                .projects
-                .iter()
-                .filter(|(project, spec)| {
-                    spec.repeatable
-                        && !matches!(
-                            project.as_str(),
-                            "lagrange_laser_station" | "terrestrial_laser_station"
-                        )
-                })
-                .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
-                .map(|(project, _)| Item::Project { project: *project })
-                .filter(|item| g.can_produce(pid, cid, item))
-                .collect();
-            // Cost and label taken once per candidate: the comparator used to
-            // re-derive both, and its tiebreak built two Debug strings for
-            // every comparison the sort made.
-            let mut ranked: Vec<(f64, String, Item)> = projects
-                .into_iter()
-                .map(|item| (g.item_cost_for(pid, &item), format!("{item:?}"), item))
-                .collect();
-            ranked
-                .sort_by_shared(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(&b.1)));
-            if let Some((_, _, project)) = ranked.into_iter().next() {
+            if let Some(project) = self.fallback_projects(g, pid, cid).into_iter().next() {
                 return Some(project);
             }
         }
@@ -1742,18 +1709,122 @@ impl BasicAi {
             })
     }
 
+    /// The repeatable projects `cid` can run, the fallback's choice first:
+    /// cheapest, then the one that feeds the seat's goal (`goal_project`), then
+    /// by name, with one that does nothing for the city last.
+    ///
+    /// District projects cost the same, so the name decided and
+    /// `bread_and_circuses` leads the alphabet. Three computer seats in four
+    /// live games of 2026-12-24 ran it 803 times, and all 114 starts replayed
+    /// from them were this choice, not a scored one. A city offered it is
+    /// nearly always loyal: 4,334 of 4,342 city-turns in three such games.
+    pub(super) fn fallback_projects(&self, g: &Game, pid: usize, cid: u32) -> Vec<Item> {
+        let loyal = Self::loyalty_is_safe(g, &g.cities[&cid]);
+        // Cost and label taken once per candidate: the comparator used to
+        // re-derive both, and its tiebreak built two Debug strings for
+        // every comparison the sort made.
+        let mut ranked: Vec<(bool, f64, bool, String, Item)> = g
+            .rules
+            .projects
+            .iter()
+            .filter(|(project, spec)| {
+                spec.repeatable
+                    && !matches!(
+                        project.as_str(),
+                        "lagrange_laser_station" | "terrestrial_laser_station"
+                    )
+            })
+            .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
+            .map(|(project, _)| (*project, Item::Project { project: *project }))
+            .filter(|(_, item)| g.can_produce(pid, cid, item))
+            // Cheaper than a district project late in the game, so a plant
+            // changed fuel turn after turn. See `reactor_fuel.rs`.
+            .filter(|(project, item)| {
+                AdvancedAi::reactor_switch_target(project.as_str()).is_none_or(|fuel| {
+                    !AdvancedAi::reactor_switch_gains_nothing(g, pid, &g.cities[&cid], item, fuel)
+                })
+            })
+            .map(|(project, item)| {
+                let idle = loyal && project == "bread_and_circuses";
+                let off_goal = self.goal_project != Some(project.as_str());
+                let cost = g.item_cost_for(pid, &item);
+                (idle, cost, off_goal, format!("{item:?}"), item)
+            })
+            .collect();
+        ranked.sort_by_shared(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+                .then_with(|| a.3.cmp(&b.3))
+        });
+        ranked.into_iter().map(|(.., item)| item).collect()
+    }
+
+    /// Whether `city` stands at full loyalty and is losing none, so that a
+    /// project that adds loyalty has nothing to add.
+    pub(super) fn loyalty_is_safe(g: &Game, city: &crate::game::City) -> bool {
+        100.0 - city.loyalty < 5.0 && g.city_loyalty_per_turn(city) >= -f64::EPSILON
+    }
+
+    /// Every ordinary building `cid` can start, each with the price the
+    /// cheapest-first fallback ranks it by.
+    fn fallback_buildings(&self, g: &Game, pid: usize, cid: u32) -> Vec<(i64, Name)> {
+        g.rules
+            .buildings
+            .iter()
+            .filter(|(b, s)| {
+                !s.wonder
+                    && !self.fossil_power_excluded(&Item::Building { building: **b })
+                    && g.can_produce(pid, cid, &Item::Building { building: **b })
+                    && !Self::flood_barrier_saves_nothing(g, cid, s)
+            })
+            .map(|(b, s)| {
+                // The table's 80 is a Flood Barrier's price for one tile at the
+                // lowest sea: it stood ahead of a Library while costing 1,120.
+                let cost = if Self::holds_back_the_sea(s) {
+                    g.item_cost_for_city(pid, cid, &Item::Building { building: *b })
+                } else {
+                    s.cost
+                };
+                (cost as i64, *b)
+            })
+            .collect()
+    }
+
+    fn holds_back_the_sea(spec: &crate::rules::BuildingSpec) -> bool {
+        spec.effects
+            .get("protect_coastal_lowlands")
+            .copied()
+            .unwrap_or(0.0)
+            > 0.0
+    }
+
+    /// A Flood Barrier with no District and no Wonder left to save.
+    ///
+    /// The sea takes neither the City Center nor a tile twice, and the barrier
+    /// is charged for both, once to build and again every turn. All nine that
+    /// CIVVIS seats finished in 64 live games guarded nothing: six stood in
+    /// cities whose only dry lowland was the City Center (5,760 production and
+    /// 8 Gold a turn for each tile), three guarded bare land.
+    fn flood_barrier_saves_nothing(g: &Game, cid: u32, spec: &crate::rules::BuildingSpec) -> bool {
+        let city = &g.cities[&cid];
+        Self::holds_back_the_sea(spec)
+            && !city.owned_tiles.iter().any(|pos| {
+                *pos != city.pos
+                    && g.map.get(*pos).is_some_and(|tile| {
+                        tile.coastal_lowland > 0
+                            && !tile.submerged
+                            && (tile.district.is_some() || tile.wonder.is_some())
+                    })
+            })
+    }
+
     fn culture_museum_digger(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         if !(self.digs_one_museum || self.dig_museums_wanted > 0)
             || self.minor
             || self.barb
             || self.plan_threatened_city == Some(cid)
-            || g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }
@@ -1945,11 +2016,7 @@ impl BasicAi {
     /// (z -8.7) and earned 0.4 with Diplomacy closed.
     pub(crate) fn diplomacy_settles_the_game(g: &Game) -> bool {
         g.victory_conditions.diplomatic
-            && g.players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count()
-                >= 4
+            && g.players.iter().filter(|player| player.is_major()).count() >= 4
     }
 
     /// See `campus_before_the_army`: this city's first Campus, else the
@@ -2132,13 +2199,7 @@ impl BasicAi {
         let best_site = |city: &crate::game::City| {
             g.district_sites(city.id, Name::new(zone.as_str()))
                 .into_iter()
-                .map(|pos| {
-                    (
-                        pos,
-                        reach(pos),
-                        g.district_site_yields(zone, pos).production,
-                    )
-                })
+                .map(|pos| (pos, reach(pos), g.district_yields(zone, pos).production))
                 .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)).then(b.0.cmp(&a.0)))
         };
         let (designated, pos, reached) = own
@@ -2239,7 +2300,7 @@ impl BasicAi {
         let (pos, adjacency) = g
             .district_sites(cid, Name::new(dname.as_str()))
             .into_iter()
-            .map(|pos| (pos, g.district_site_yields(dname, pos).production))
+            .map(|pos| (pos, g.district_yields(dname, pos).production))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?;
         if adjacency < 1.0 {
             return None;
@@ -2650,7 +2711,7 @@ impl BasicAi {
         let (_, first) = sites
             .iter()
             .copied()
-            .map(|pos| (g.district_site_yields(plaza, pos).total(), pos))
+            .map(|pos| (g.district_yields(plaza, pos).total(), pos))
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
         let item = |pos| Item::District {
             district: plaza,
@@ -2699,14 +2760,25 @@ impl BasicAi {
         cid: u32,
         science: bool,
     ) -> Option<Item> {
-        if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) {
-            return None;
-        }
         let tiers = if science {
             ["ancestral_hall", "intelligence_agency"]
         } else {
             ["warlords_throne", "grand_masters_chapel"]
         };
+        Self::plaza_tier_from(g, pid, cid, tiers)
+    }
+
+    /// The first of `tiers` that `cid` can build in the Government Plaza it
+    /// holds; `None` in a city without one.
+    pub(crate) fn plaza_tier_from(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        tiers: [&str; 2],
+    ) -> Option<Item> {
+        if !g.city_has_district_family(&g.cities[&cid], crate::name!("government_plaza")) {
+            return None;
+        }
         tiers
             .into_iter()
             .find_map(|building| Self::civ_building(g, pid, cid, building))
@@ -2718,3 +2790,12 @@ mod tests;
 
 #[cfg(test)]
 mod campus_yields_to_diplomacy_tests;
+
+#[cfg(test)]
+mod loyal_city_project_tests;
+
+#[cfg(test)]
+mod flood_barrier_tests;
+
+#[cfg(test)]
+mod goal_project_tests;

@@ -206,6 +206,51 @@ for _, kind in ipairs({1, 2}) do
 	check("export marks full Palace closed", exported[1].slot_open, false)
 	check("export marks matching theater open", exported[2].slot_open, true)
 end
+
+-- A Wonder names no PrereqDistrict and its tile is a DISTRICT_WONDER. Its
+-- free slots stand on that tile; a full or unreadable Wonder has none there.
+local wonderDone, wonderFull, wonderKnown = true, false, true
+local shippedPlot = Map.GetPlotByIndex
+Map.GetCityPlots = function()
+	return {GetPurchasedPlots = function() return {101, 202, 303} end}
+end
+Map.GetPlotByIndex = function(index)
+	if index ~= 303 then return shippedPlot(index) end
+	local plot = shippedPlot(index)
+	plot.GetDistrictType = function() return 3 end
+	plot.IsWonderComplete = function() return wonderDone end
+	if wonderKnown then plot.GetWonderType = function() return 3 end end
+	return plot
+end
+GameInfo.Districts[3] = {DistrictType = "DISTRICT_WONDER"}
+local shippedWork = blds.GetGreatWorkInSlot
+blds.GetGreatWorkInSlot = function(self, index, slot)
+	if index == 3 and wonderFull then return 42 end
+	return shippedWork(self, index, slot)
+end
+local function wonderPlot(turn)
+	local actual = gw.survey(player, turn)
+	local free, open = gw.matches(actual, writer)
+	local exported = rawget(_G, "CivvisGreatPersonActivationPlots")({}, {
+		GetActivationHighlightPlots = function() return {303} end,
+	}, 0, actual, open)
+	return free, exported[1].slot_open
+end
+local free, open = wonderPlot(110)
+check("the Wonder's free slot is counted", free, 3)
+check("the Wonder's tile is open", open, true)
+wonderFull = true
+free, open = wonderPlot(111)
+check("a full Wonder's slot is not counted", free, 2)
+check("a full Wonder's tile is closed", open, false)
+wonderFull, wonderKnown = false, false
+free, open = wonderPlot(112)
+check("a Wonder the host cannot name still counts", free, 3)
+check("and its tile is unknown, not closed", open, nil)
+wonderKnown, wonderDone = true, false
+free, open = wonderPlot(113)
+check("an unfinished Wonder's tile is unknown", open, nil)
+
 occupied = true
 count, plots = gw.matches(gw.survey(player, 103), writer)
 check("survey of occupied buildings has no free slot", count, 0)

@@ -25,7 +25,6 @@ import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 import queue
@@ -40,6 +39,7 @@ import threading
 import time
 from pathlib import Path
 
+from _common import sha256_file
 from civ6_control.orders import orders_db_path
 # One list, three launchers. `civ6_civvis_climb.py` forwards `--victory` to
 # `civ6_play.py --civvis-victory`, which forwards it here, which forwards it to
@@ -1187,11 +1187,7 @@ def local_revision(repo: Path) -> str | None:
 def binary_sha256(binary: Path) -> str | None:
     """Return the digest of the executable image that will make decisions."""
     try:
-        digest = hashlib.sha256()
-        with binary.expanduser().resolve().open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
+        return sha256_file(binary.expanduser().resolve())
     except (OSError, ValueError):
         return None
 
@@ -1600,13 +1596,20 @@ def main() -> int:
     wake_event = threading.Event()
     if args.wake_stdin:
         def _watch_stdin() -> None:
+            nonlocal stop_requested
+            heard = False
             try:
-                for _line in sys.stdin:
+                for _line in sys.stdin or ():
+                    heard = True
                     wake_event.set()
             except (OSError, ValueError):
                 pass
-            finally:
-                wake_event.set()
+            # The pipe closes when the program at its other end is gone, however it went.
+            # Nobody is left to relay a board or stop this worker, which would otherwise
+            # sit there with its engine for `--seconds`, two weeks. A worker that never
+            # heard a wake line may have had no pipe to begin with: it polls on.
+            stop_requested = stop_requested or heard
+            wake_event.set()
 
         threading.Thread(target=_watch_stdin, name="brain-wake", daemon=True).start()
 

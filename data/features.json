@@ -111,6 +111,7 @@
   "oasis": {
     "appeal": 1,
     "blocks_district": true,
+    "fresh_water": true,
     "yields": {
       "food": 3,
       "gold": 1
@@ -146,6 +147,8 @@
       "science": 1
     },
     "natural_wonder": true,
+    "lake": true,
+    "fresh_water": true,
     "placement": {
       "terrain": [
         "plains",
@@ -225,7 +228,7 @@
       ],
       "hills": false,
       "tiles": 2,
-      "shape": "adjacent",
+      "shape": "east_west",
       "adjacent_feature": [
         "forest"
       ],
@@ -243,6 +246,7 @@
       "faith": 2
     },
     "natural_wonder": true,
+    "lake": true,
     "placement": {
       "terrain": [
         "grassland",
@@ -295,6 +299,7 @@
   "pamukkale": {
     "appeal": 2,
     "natural_wonder": true,
+    "fresh_water": true,
     "impassable": true,
     "effects": {
       "city_amenity": 1,
@@ -317,10 +322,7 @@
   },
   "torres_del_paine": {
     "appeal": 2,
-    "adjacent_yields": {
-      "food": 1,
-      "production": 1
-    },
+    "doubles_adjacent_ground": true,
     "natural_wonder": true,
     "impassable": true,
     "sight_through": 2,
@@ -331,7 +333,7 @@
         "tundra"
       ],
       "tiles": 2,
-      "shape": "adjacent",
+      "shape": "east_west",
       "not_adjacent_terrain": [
         "coast",
         "desert",
@@ -423,7 +425,7 @@
       ],
       "hills": true,
       "tiles": 2,
-      "shape": "adjacent",
+      "shape": "shore",
       "adjacent_terrain": [
         "coast"
       ],
@@ -444,7 +446,7 @@
       ],
       "hills": false,
       "tiles": 2,
-      "shape": "adjacent",
+      "shape": "causeway",
       "water_tiles": 1,
       "adjacent_terrain": [
         "coast"
@@ -540,7 +542,7 @@
     },
     "natural_wonder": true,
     "impassable": true,
-    "sight_through": 2,
+    "sight_through": 1,
     "placement": {
       "terrain": [
         "grassland",
@@ -554,6 +556,7 @@
   "ik_kil": {
     "appeal": 2,
     "natural_wonder": true,
+    "fresh_water": true,
     "impassable": true,
     "placement": {
       "terrain": [
@@ -579,6 +582,7 @@
     "natural_wonder": true,
     "defense": 3,
     "move_cost": 1,
+    "sight_through": 1,
     "placement": {
       "terrain": [
         "plains",
@@ -670,6 +674,7 @@
     "natural_wonder": true,
     "defense": 3,
     "move_cost": 1,
+    "sight_through": 1,
     "placement": {
       "terrain": [
         "grassland",
@@ -724,6 +729,7 @@
       "culture": 2
     },
     "natural_wonder": true,
+    "lake": true,
     "placement": {
       "terrain": [
         "grassland",
@@ -775,7 +781,7 @@
         "tundra"
       ],
       "tiles": 2,
-      "shape": "adjacent",
+      "shape": "east_west",
       "adjacent_terrain": [
         "snow",
         "tundra"
@@ -793,6 +799,7 @@
       "faith": 4
     },
     "natural_wonder": true,
+    "fresh_water": true,
     "placement": {
       "terrain": [
         "grassland",
@@ -840,7 +847,7 @@
         "desert"
       ],
       "tiles": 3,
-      "shape": "triangle",
+      "shape": "pointing_up",
       "not_adjacent_terrain": [
         "coast"
       ],

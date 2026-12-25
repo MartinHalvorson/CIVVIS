@@ -12,7 +12,8 @@
 //! - Faith income is 15 / 22 / 29 / 34 / 38 a turn at turns 75 / 100 / 125 /
 //!   150 / 175 (medians), above Gold's 16-20, with 96-243 banked.
 //! - The host sells land combat units for Faith in our cities: in
-//!   civvis-20261025T112746Z at turn 150 (Monarchy, no Plaza building) a
+//!   civvis-20261025T112746Z at turn 150 (Monarchy, the Grand Master's Chapel
+//!   up since turn 146, which is what puts them on the menu) a
 //!   Knight for 220, a Crossbowman 180, a Musketman 240, a Bombard 280,
 //!   against 75 Faith a turn.
 //! - The verified Faith purchases were 1,010 Missionaries, 109 Inquisitors,
@@ -30,8 +31,9 @@ use super::*;
 
 impl AdvancedAi {
     /// Whether this turn's Faith goes to the army first: the gene is on, the
-    /// seat plays for Domination on a Conquest or Recovery plan, and it is at
-    /// war with a living major.
+    /// seat plays for Domination, or for the tally a duel's Domination seat
+    /// turns to ([`Self::conquest_or_duel_tally_seat`]), on a Conquest or
+    /// Recovery plan, and it is at war with a living major.
     pub(super) fn war_faith_buys_the_army_now(
         &self,
         g: &Game,
@@ -39,18 +41,12 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         self.war_faith_buys_the_army
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self.conquest_or_duel_tally_seat(g, pid)
             && matches!(
                 plan.strategy,
                 GrandStrategy::Conquest | GrandStrategy::Recovery
             )
-            && g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
+            && g.at_war_with_a_major(pid)
     }
 
     /// The Faith a war purchase leaves in the bank: the inquisition's reserve

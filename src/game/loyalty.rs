@@ -10,6 +10,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+mod captured_and_governed;
+
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::sync::OnceLock;
@@ -92,9 +94,12 @@ pub(crate) struct LoyaltyEmpireCtx {
     no_gov_loyalty: f64,
     victor: Option<(Pos, f64)>,
     amani_sources: Vec<(Pos, f64)>,
+    toqui: Vec<captured_and_governed::ToquiReach>,
     wonder_protectors: Vec<(Pos, i32)>,
     regional_wonders: Vec<(Pos, i32, f64)>,
     preslav: bool,
+    /// Eleanor's cities that weigh on this empire's: `game/leader_reach.rs`.
+    courts: Vec<(Pos, f64)>,
     congress_delta: f64,
     has_active_emergency: bool,
     has_policy_effects: bool,
@@ -306,7 +311,7 @@ impl Game {
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                if !owner.is_major() {
                     continue;
                 }
             }
@@ -387,18 +392,14 @@ impl Game {
             0.0
         };
         let mut pressure_per_citizen = self.citizen_age_factor(source.owner) + project_pressure;
-        let is_palace = if !self.observed_city_palaces.is_empty() {
-            self.observed_city_palaces
-                .get(&source.id)
-                .copied()
-                .unwrap_or(source.is_capital && source.original_owner == source.owner)
-        } else {
-            source.is_capital && source.original_owner == source.owner
-        };
-        if is_palace {
+        // The Capital is where the Palace is, and that moves when the first one
+        // falls. A city-state's seat has never been read as one here.
+        if !owner.is_minor && self.city_has_palace(source) {
             pressure_per_citizen += 1.0;
         }
-        Some((pressure_per_citizen, side))
+        // `NUCLEAR_EMERGENCY_TARGET_CULTURAL_IDENTITY_REWARD`.
+        pressure_per_citizen -= owner.emergency_marks.loyalty_pressure_lost as f64;
+        Some((pressure_per_citizen.max(0.0), side))
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -453,6 +454,7 @@ impl Game {
                 }
             }
         }
+        let toqui = self.toqui_reaches(pid);
         let mut wonder_protectors = Vec::new();
         let mut regional_wonders = Vec::new();
         if self.cities.player_has_any_wonder(pid) {
@@ -473,7 +475,7 @@ impl Game {
                         }
                         if spec.regional_loyalty > 0.0 && spec.regional_range > 0 {
                             regional_wonders.push((
-                                source.pos,
+                                *position,
                                 spec.regional_range,
                                 spec.regional_loyalty,
                             ));
@@ -522,9 +524,11 @@ impl Game {
             no_gov_loyalty,
             victor,
             amani_sources,
+            toqui,
             wonder_protectors,
             regional_wonders,
             preslav,
+            courts: self.courts_against(pid),
             congress_delta,
             has_active_emergency,
             has_policy_effects,
@@ -584,6 +588,9 @@ impl Game {
         let names = loyalty_names();
         let tf_table = super::player_view::TerrainFlagsTable::get(&self.rules);
         let player = &self.players[pid];
+        if city.keepsakes.loyalty != 0 {
+            delta += f64::from(city.keepsakes.loyalty);
+        }
         let trace_policy_reads = ctx
             .map(|c| c.trace_policy_reads)
             .unwrap_or_else(|| self.query_memo.policy_reads_on.get());
@@ -686,7 +693,8 @@ impl Game {
         // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
         // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
         // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8, which is why holding a
+        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
+        // Emperor and above, `extra_martial_law`), which is why holding a
         // fresh conquest down with troops raises its Loyalty rather than
         // merely stopping the bleed.
         if let Some(former) = occupier {
@@ -697,9 +705,13 @@ impl Game {
                 .unwrap_or(0.0);
             delta -= (0.25 * grievances).clamp(0.0, 10.0);
             if garrisoned {
-                delta += 8.0;
+                delta += 8.0 + self.extra_martial_law(pid);
             }
         }
+        delta += match ctx {
+            Some(c) => self.court_loyalty(&c.courts, cpos),
+            None => self.court_loyalty(&self.courts_against(pid), cpos),
+        };
         if let Some(founded_religion) = player.religion.as_deref() {
             if let Some(city_religion) = self.city_religion(city) {
                 delta += if city_religion == founded_religion {
@@ -732,6 +744,12 @@ impl Game {
                 })
                 .sum::<f64>();
         }
+        delta += match ctx {
+            Some(c) => self.toqui_loyalty(&c.toqui, cpos),
+            None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos),
+        };
+        delta += self.captured_city_loyalty(pid, city);
+        delta += self.industrial_zone_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -900,7 +918,10 @@ impl Game {
             .unwrap_or(!self.active_emergencies.is_empty());
         if check_emergencies
             && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn && emergency.target == pid && emergency.city == cid
+                emergency.ends > self.turn
+                    && emergency.is_a_war()
+                    && emergency.target == pid
+                    && emergency.city == cid
             })
         {
             delta += 20.0;
@@ -934,7 +955,10 @@ impl Game {
     ) -> LoyaltyChange {
         let city = &self.cities[&cid];
         let cpos = city.pos;
-        if self.loyalty_is_wonder_protected(pid, cpos, ctx) {
+        if self.loyalty_is_wonder_protected(pid, cpos, ctx)
+            || self.is_loyal_colony(pid, city.original_owner, cpos)
+            || self.players[pid].is_city_state()
+        {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
                 locked: true,
@@ -958,14 +982,10 @@ impl Game {
                 );
                 (pop_delta, pressure_by_civ)
             };
-        // `IDENTITY_PER_TURN_FROM_FREE_CITIES` 10 and
-        // `IDENTITY_PER_TURN_FROM_CITY_STATES` 20 — a Free City's desire for
-        // independence and a city-state's base strength as itself. The Free
-        // Cities seat is also a minor, so it answers first.
+        // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
+        // independence.
         if self.players[pid].is_free_city {
             delta += 10.0;
-        } else if self.players[pid].is_minor {
-            delta += 20.0;
         }
         delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
         // Every non-arena city center floors its own Food at 2.0 and stock
@@ -1007,7 +1027,10 @@ impl Game {
             return self.loyalty_change_for_city_with_ctx(pid, cid, None, is_free_city, ctx);
         }
         let cpos = city.pos;
-        if self.loyalty_is_wonder_protected(pid, cpos, ctx) {
+        if self.loyalty_is_wonder_protected(pid, cpos, ctx)
+            || self.is_loyal_colony(pid, city.original_owner, cpos)
+            || self.players[pid].is_city_state()
+        {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
                 locked: true,
@@ -1019,11 +1042,7 @@ impl Game {
         let pop_delta = (10.0 * (domestic_pressure - foreign_pressure)
             / (domestic_pressure.min(foreign_pressure) + 0.5))
             .clamp(-20.0, 20.0);
-        let mut base = pop_delta;
-        if self.players[pid].is_minor {
-            base += 20.0;
-        }
-        let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, base, ctx);
+        let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, pop_delta, ctx);
         if cheap_total >= 10.1 {
             return LoyaltyChange {
                 delta: 0.0,
@@ -1102,7 +1121,9 @@ impl Game {
         if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
             return SpeculativeLoyaltyBounds::Unknown;
         }
-        if self.loyalty_is_wonder_protected(pid, site, Some(ctx)) {
+        if self.loyalty_is_wonder_protected(pid, site, Some(ctx))
+            || self.is_loyal_colony(pid, pid, site)
+        {
             return SpeculativeLoyaltyBounds::LockedZero;
         }
         let names = loyalty_names();
@@ -1157,7 +1178,7 @@ impl Game {
 
         // Post-starvation terms for a freshly founded city (no governor,
         // no occupation, no districts, no wonders, optional Trajan monument).
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         delta += ctx.no_gov_loyalty;
         if has_trajan_monument {
             let monument = crate::name!("monument");
@@ -1202,6 +1223,7 @@ impl Game {
                 ctx.garrison_loyalty_civ
             };
         }
+        delta += self.court_loyalty(&ctx.courts, site);
         if let Some(founded_religion) = player.religion.as_deref() {
             if self.religion_belief_effect(founded_religion, crate::name!("new_city_religion"))
                 > 0.0
@@ -1217,6 +1239,7 @@ impl Game {
                 .map(|&(_, bonus)| bonus)
                 .sum::<f64>();
         }
+        delta += self.toqui_loyalty(&ctx.toqui, site);
         if has_trajan_monument {
             let monument = crate::name!("monument");
             if let Some(&val) = tf_table
@@ -1308,7 +1331,10 @@ impl Game {
         delta += ctx.congress_delta;
         if ctx.has_active_emergency
             && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn && emergency.target == pid && emergency.city == next_id
+                emergency.ends > self.turn
+                    && emergency.is_a_war()
+                    && emergency.target == pid
+                    && emergency.city == next_id
             })
         {
             delta += 20.0;
@@ -1387,7 +1413,9 @@ impl Game {
         if !player.governor_roster.is_empty() && self.city_governor_active(pid, next_id) {
             return None;
         }
-        if self.loyalty_is_wonder_protected(pid, site, Some(ctx)) {
+        if self.loyalty_is_wonder_protected(pid, site, Some(ctx))
+            || self.is_loyal_colony(pid, pid, site)
+        {
             return Some(0.0);
         }
         let is_minor = player.is_minor;
@@ -1438,7 +1466,7 @@ impl Game {
                 .cities
                 .values()
                 .any(|c| c.original_owner == pid && c.is_capital);
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         let surplus = self.speculative_new_city_amenity_surplus(
             pid,
             site,
@@ -1476,13 +1504,16 @@ impl Game {
             food: 0.0,
             production: 0.0,
             production_progress: BTreeMap::new(),
+            leftover_production: 0.0,
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
+            border_tiles_grown: 0,
             hp: 200,
             buildings: Vec::new(),
             products: Vec::new(),
             building_eras: BTreeMap::new(),
             pillaged_buildings: BTreeSet::new(),
+            ruined: Default::default(),
             atheist_pressure: starting_atheist_pressure(),
             districts: Districts::default(),
             wonders: BTreeMap::new(),
@@ -1499,6 +1530,7 @@ impl Game {
             encampment_extra_strikes_used: 0,
             encampment_last_attacked: 0,
             encampment_pillaged: false,
+            center_pillaged: false,
             defending_districts: Vec::new(),
             last_attacked: 0,
             pressure: BTreeMap::new(),
@@ -1508,8 +1540,10 @@ impl Game {
             religion_next_seen: None,
             occupied_from: None,
             occupation_grievance: None,
+            won_in_war: false,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
+            keepsakes: Default::default(),
         };
         city.wall_hp = self.city_max_wall_hp(&city);
         if !is_minor
@@ -1535,7 +1569,7 @@ impl Game {
                 }
             }
         }
-        if self.has_ability(pid, "trajans_column") && !is_minor {
+        if !is_minor && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument"));
             city.building_eras
                 .insert(crate::name!("monument"), self.world_era);
@@ -1599,17 +1633,19 @@ impl Game {
     }
 
     /// Apply population pressure and every local Loyalty source. A major city
-    /// first revolts into the hostile Free Cities seat at 100 Loyalty. A Free
+    /// first revolts into the hostile Free Cities seat at 100 Loyalty, unless
+    /// Eleanor presses on it hardest and takes it at once. A Free
     /// City at zero then joins the living major that accumulated the greatest
     /// population pressure during its independence.
     ///
-    /// A city-state runs the same rules as anybody else. It is not exempt —
-    /// what keeps it in place is the +20 base strength it carries and the fact
-    /// that its own Citizens are the whole domestic side of its balance. An
-    /// overwhelmed city-state revolts into a Free City like a major's city
-    /// does. Barbarians hold no Loyalty at all — but the Free Cities seat is
-    /// flagged as one so that everybody is at war with it, so it is named
-    /// apart from them.
+    /// A city-state never revolts. Of 171 that lost their city in 141 live games
+    /// (165,536 city-state turns), 147 were conquered and one was seen in the
+    /// Free Cities' hands. The shipped +20 a turn
+    /// (`IDENTITY_PER_TURN_FROM_CITY_STATES`) covers the most its neighbours
+    /// can press, and nothing here tells what covers the rest, so its Loyalty
+    /// is held at 100. Barbarians hold no Loyalty at all — but the Free Cities
+    /// seat is flagged as one so that everybody is at war with it, so it is
+    /// named apart from them.
     pub(super) fn process_loyalty(&mut self, pid: usize) {
         let player = &self.players[pid];
         if player.is_barbarian && !player.is_free_city {
@@ -1654,6 +1690,7 @@ impl Game {
                 .collect()
         };
         let is_free_city = self.players[pid].is_free_city;
+        let courted = self.somebody_holds_court();
         let mut flips = Vec::new();
         for (cid, change) in changes {
             if change.locked {
@@ -1686,9 +1723,9 @@ impl Game {
                     .free_city_pressure
                     .iter()
                     .filter(|(owner, _)| {
-                        self.players.get(**owner).is_some_and(|player| {
-                            player.alive && !player.is_minor && !player.is_barbarian
-                        })
+                        self.players
+                            .get(**owner)
+                            .is_some_and(|player| player.alive && player.is_major())
                     })
                     .max_by(|(left_owner, left), (right_owner, right)| {
                         left.total_cmp(right)
@@ -1698,6 +1735,14 @@ impl Game {
                 if let Some(new_owner) = new_owner {
                     flips.push(Flip::Join(cid, new_owner));
                 }
+            } else if let Some(new_owner) = (courted && !self.players[pid].is_minor)
+                .then(|| {
+                    let pos = self.cities[&cid].pos;
+                    self.court_claims(&self.citizen_pressures_inner(pid, pos, Some(cid), true).2)
+                })
+                .flatten()
+            {
+                flips.push(Flip::Join(cid, new_owner));
             } else {
                 flips.push(Flip::Revolt(cid));
             }
@@ -1715,6 +1760,12 @@ impl Game {
                     self.revolt_to_free_cities(cid, FREE_CITY_DEFENDERS)
                 }
                 Flip::Join(cid, new_owner) => {
+                    if !is_free_city {
+                        *self.players[pid]
+                            .counters
+                            .entry("loyalty_revolts".to_string())
+                            .or_default() += 1;
+                    }
                     self.transfer_city(cid, new_owner, false);
                     self.add_historic_moment(
                         new_owner,

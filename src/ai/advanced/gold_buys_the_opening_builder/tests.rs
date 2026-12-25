@@ -4,7 +4,7 @@ use super::*;
 /// removed, a bank of `gold` and a zero income. Returns the game and the
 /// capital.
 fn young_empire(gold: f64) -> Option<(Game, u32)> {
-    let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
+    let mut game = Game::new_full(1, 32, 20, 936_222, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()

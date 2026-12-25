@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Focused contracts for the published browser verifier."""
 
+import dataclasses
 import gzip
+import hashlib
 import json
 import os
 import pathlib
-import queue
 import re
 import shutil
-import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -168,13 +167,15 @@ class ShimTablesTests(unittest.TestCase):
             self.skipTest("no npx here; neither does a publish on this machine print the shim again")
         publish = (self.ROOT / "beta" / "publish.sh").read_text(encoding="utf-8")
         package = re.search(r'^ESBUILD="([^"]+)"$', publish, re.MULTILINE)
-        call = re.search(r'npx --yes "\$ESBUILD" "\$out/shim\.js" "\$out/worker\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
+        shim_call = re.search(r'npx --yes "\$ESBUILD" "\$out/shim\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
+        worker_call = re.search(r'npx --yes "\$ESBUILD" "\$out/worker\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
         self.assertTrue(
-            package and call,
-            "beta/publish.sh no longer prints shim.js again the way this test follows; make it follow",
+            package and shim_call and worker_call,
+            "beta/publish.sh no longer prints shim.js and worker.js the way this test follows; make it follow",
         )
-        flags = [flag for flag in call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
-        self.assertTrue(flags, call.group(0))
+        shim_flags = [flag for flag in shim_call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
+        worker_flags = [flag for flag in worker_call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
+        self.assertTrue(shim_flags and worker_flags, (shim_call.group(0), worker_call.group(0)))
         shim = (self.ROOT / "beta" / "shim.js").read_text(encoding="utf-8")
         # Filled the way `bake_openings.mjs` and `engine_delta.mjs` fill them.
         for name, table in (("OPENING_BANK", self.BANK), ("ENGINE_DELTAS", self.TABLE)):
@@ -185,82 +186,24 @@ class ShimTablesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="civvis-shim-printed-") as work:
             (pathlib.Path(work) / "shim.js").write_text(shim, encoding="utf-8")
             shutil.copy(self.ROOT / "beta" / "worker.js", pathlib.Path(work) / "worker.js")
-            ran = subprocess.run(
-                [npx, "--yes", package.group(1), "shim.js", "worker.js", *flags, "--outdir=printed"],
-                cwd=work, capture_output=True, text=True, timeout=600,
-            )
-            if ran.returncode != 0 and "[ERROR]" not in ran.stderr:
-                self.skipTest(f"the minifier could not be had here: {ran.stderr.strip()[:300]}")
-            self.assertEqual(ran.returncode, 0, ran.stderr)
+            for target, flags in (("shim.js", shim_flags), ("worker.js", worker_flags)):
+                ran = subprocess.run(
+                    [npx, "--yes", package.group(1), target, *flags, "--outdir=printed"],
+                    cwd=work, capture_output=True, text=True, timeout=600,
+                )
+                if ran.returncode != 0 and "[ERROR]" not in ran.stderr:
+                    self.skipTest(f"the minifier could not be had here: {ran.stderr.strip()[:300]}")
+                self.assertEqual(ran.returncode, 0, ran.stderr)
             printed = (pathlib.Path(work) / "printed" / "shim.js").read_text(encoding="utf-8")
+            printed_worker = (pathlib.Path(work) / "printed" / "worker.js").read_text(encoding="utf-8")
         self.assertLess(len(printed), len(shim), "the pass printed nothing shorter")
+        self.assertLess(len(printed_worker), len((self.ROOT / "beta" / "worker.js").read_text(encoding="utf-8")))
         self.assertEqual(verify.shim_constants(printed, "OPENING_BANK"), [self.BANK])
         self.assertEqual(verify.shim_constants(printed, "ENGINE_DELTAS"), [self.TABLE])
         # What stopped the publish is in what was read: a JSON reader does not get through this bank.
-        declared = re.search(r"\bconst OPENING_BANK\s*=\s*", printed)
+        declared = re.search(r"(?:\bconst\s+|,\s*)OPENING_BANK\s*=\s*", printed)
         with self.assertRaises(ValueError):
             json.JSONDecoder().raw_decode(printed, declared.end())
-
-
-class DevtoolsTransportTests(unittest.TestCase):
-    HANDSHAKE = b"HTTP/1.1 101 Switching Protocols\r\n\r\n"
-
-    def test_idle_reads_do_not_discard_a_split_frame(self):
-        transport = mock.Mock()
-        transport.recv.side_effect = [
-            self.HANDSHAKE,
-            socket.timeout("idle before a frame"),
-            b"\x81\x04a",
-            socket.timeout("idle within a frame"),
-            b"bcd",
-        ]
-        with mock.patch.object(verify.socket, "create_connection", return_value=transport) as connect:
-            connection = verify.WebSocket("ws://127.0.0.1:9222/devtools/test")
-        connect.assert_called_once_with(("127.0.0.1", 9222), timeout=30)
-        self.assertEqual(connection.recv(), "abcd")
-
-    def connect(self):
-        client, peer = socket.socketpair()
-        self.addCleanup(client.close)
-        self.addCleanup(peer.close)
-        peer.settimeout(2)
-        peer.sendall(self.HANDSHAKE)
-        with mock.patch.object(verify.socket, "create_connection", return_value=client):
-            connection = verify.Devtools("ws://127.0.0.1/devtools/test")
-        self.assertIn(b"Upgrade: websocket", peer.recv(4096))
-        return connection, peer
-
-    def test_eof_wakes_a_pending_call_and_future_calls_fail_immediately(self):
-        connection, peer = self.connect()
-        completed = queue.Queue()
-
-        def evaluate():
-            try:
-                completed.put(connection.call("Runtime.evaluate"))
-            except Exception as error:
-                completed.put(error)
-
-        threading.Thread(target=evaluate, daemon=True).start()
-        self.assertTrue(peer.recv(4096))
-        peer.shutdown(socket.SHUT_RDWR)
-        error = completed.get(timeout=2)
-        self.assertIsInstance(error, RuntimeError)
-        self.assertIn("Runtime.evaluate: debugging connection closed", str(error))
-        self.assertIn("closed the debugging socket", str(error.__cause__))
-        self.assertFalse(connection.answers)
-        with self.assertRaisesRegex(RuntimeError, "Page.screencastFrameAck.*closed"):
-            connection.call("Page.screencastFrameAck", wait=False)
-
-    def test_deadline_drops_the_pending_command_without_breaking_the_socket(self):
-        connection, _ = self.connect()
-        box = mock.Mock()
-        box.get.side_effect = queue.Empty
-        with mock.patch.object(verify.queue, "Queue", return_value=box):
-            with self.assertRaisesRegex(RuntimeError, "Runtime.evaluate never answered"):
-                connection.call("Runtime.evaluate")
-        box.get.assert_called_once_with(timeout=60)
-        self.assertFalse(connection.answers)
-        self.assertTrue(connection.alive)
 
 
 def map_report(
@@ -349,24 +292,6 @@ class MapDeliveryTests(unittest.TestCase):
         self.assertEqual(verify.map_delivery_problems(map_report()), [])
 
 
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def gone_within(pid: int, seconds: float) -> bool:
-    deadline = time.time() + seconds
-    while alive(pid) and time.time() < deadline:
-        time.sleep(0.2)
-    return not alive(pid)
-
-
-@unittest.skipIf(sys.platform == "win32", "Windows ties a child to us with a job object instead")
 class ScriptAheadTests(unittest.TestCase):
     """A simulator page's own script is asked for from the page's head by
     the address its loader asks for, or the gate says why not."""
@@ -581,55 +506,90 @@ class RestFileTests(unittest.TestCase):
             rest.write_text('{"tables": {"8/any/all": {}}}', encoding="utf-8")
             self.assertIsNone(verify.rest_problem(lane, pages))
 
+            # Other chart sidecar JSONs (e.g. details.json, genomes.json, games.json)
+            # are validated as non-empty JSON payloads without requiring a `tables` key.
+            interp = lane / "charts/civ-ai-interpretability"
+            interp.mkdir(parents=True)
+            (interp / "index.html").write_text('{"rest":"details.json"}', encoding="utf-8")
+            pages.append("charts/civ-ai-interpretability")
+            details = interp / "details.json"
+            self.assertIn("it is not there", verify.rest_problem(lane, pages))
+            details.write_text("{}", encoding="utf-8")
+            self.assertIn("is empty", verify.rest_problem(lane, pages))
+            details.write_text('{"genes":[]}', encoding="utf-8")
+            self.assertIsNone(verify.rest_problem(lane, pages))
 
-class TetherTests(unittest.TestCase):
-    """A child is tethered to the process that started it, however that
-    process ends (operator 2026-11-29, of the headless browsers four killed
-    checks had left running for days: "please invsetigate all the magnifying
-    glassres appearing in the menu bar up top")."""
 
-    HOLDER = (
-        "import subprocess, sys, time; sys.path.insert(0, sys.argv[1]); import verify; "
-        "child = subprocess.Popen(['sleep', '300']); dog = verify.tether(child); "
-        "print(child.pid, dog, flush=True); child.wait(); time.sleep(300)"
-    )
+class LaneTests(unittest.TestCase):
+    """The checks of a lane's files, each on a lane that holds what it reads."""
 
-    def holder(self):
-        here = pathlib.Path(__file__).resolve().parent
-        process = subprocess.Popen([sys.executable, "-c", self.HOLDER, str(here)], stdout=subprocess.PIPE, text=True)
-        child, dog = (int(part) for part in process.stdout.readline().split())
-        process.stdout.close()
-        self.addCleanup(lambda: [os.kill(pid, 9) for pid in (child, dog, process.pid) if alive(pid)])
-        return process, child, dog
+    def lane(self, *, page="", shim="", build=None, pages=(), files=None) -> verify.Lane:
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="civvis-lane-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        for name, held in (files or {}).items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(held.encode("utf-8"))
+        return verify.Lane("", folder, build or {"short": "0123456789"}, list(pages), page, shim)
 
-    def test_a_child_outlives_no_process_killed_outright(self):
-        process, child, dog = self.holder()
-        self.assertTrue(alive(child) and alive(dog))
-        # SIGKILL: no finally, no atexit, nothing of ours runs.
-        process.kill()
-        process.wait()
-        self.assertTrue(gone_within(child, 10), "the child outlived the process that tethered it")
-        self.assertTrue(gone_within(dog, 5), "the watchdog stayed after its work was done")
+    def refused(self, check, *given) -> tuple:
+        with self.assertRaises(verify.Refused) as raised:
+            check(*given)
+        return raised.exception.args
 
-    def test_a_child_that_ends_first_ends_its_watchdog_and_nothing_else(self):
-        # The process that started it waits for it, as a check does once it
-        # has ended its browser.
-        process, child, dog = self.holder()
-        os.kill(child, 15)
-        self.assertTrue(gone_within(dog, 5), "the watchdog stayed after its child ended")
-        self.assertTrue(alive(process.pid))
-        process.kill()
-        process.wait()
+    def test_a_file_is_asked_for_by_the_version_its_bytes_have(self):
+        lane = self.lane(files={"worker.js": "work"})
+        asks = lambda version: (f'"worker.js?v={version}"', r'"worker\.js\?v=([0-9a-f]+)"', "worker.js", "worker")
+        lane.require_version(*asks(lane.digest("worker.js")))
+        self.assertIn("gives worker version 00, but its bytes are", self.refused(lane.require_version, *asks("00"))[0])
+        self.assertEqual(self.refused(lane.require_version, "", *asks("00")[1:]),
+                         ("the published viewer has no content-versioned worker",))
 
-    def test_a_pid_handed_to_another_program_is_left_alone(self):
-        # The watchdog ends only a process that is still the program it was
-        # given: here the name it holds is not the child's.
-        child = subprocess.Popen(["sleep", "300"])
-        self.addCleanup(lambda: (child.kill(), child.wait()))
-        dog = subprocess.Popen(["/bin/sh", "-c", verify._WATCH, "tether", "999999", str(child.pid), "nothing-of-that-name"],
-                               start_new_session=True)
-        dog.wait(timeout=10)
-        self.assertTrue(alive(child.pid))
+    def test_a_picture_is_there_by_its_version_or_refused(self):
+        lane = self.lane(files={"assets/a.webp": "a", "home/assets/b.webp": "b"})
+        a, b = (f"assets/{name}.webp?v={hashlib.sha256(name.encode()).hexdigest()}" for name in "ab")
+        self.assertTrue(lane.holds_picture(a) and lane.holds_picture(b, "home/"))
+        for asked in (b, a[:-1] + "x", "assets/a.webp", a.replace("a.webp", "gone.webp")):
+            self.assertFalse(lane.holds_picture(asked), asked)
+
+    def test_a_table_the_shim_does_not_state_once_is_refused(self):
+        self.assertEqual(self.lane(shim="const T = {a: 1};").shim_table("T", "no table"), {"a": 1})
+        self.assertEqual(self.refused(self.lane(shim="").shim_table, "T", "no table"), ("no table",))
+        self.assertEqual(self.refused(self.lane(shim="const T = 1; const T = 2;").shim_table, "T", "no table"), ("no table",))
+        unread, said = self.refused(self.lane(shim="const T = make();").shim_table, "T", "no table")
+        self.assertIn("T is not a table written out", unread)
+        self.assertEqual(said, "no table")
+
+    def test_a_lane_published_without_differences_or_worlds_has_no_files_of_them(self):
+        shim = "const ENGINE_DELTAS = null; const OPENING_BANK = null;"
+        verify.check_engine_deltas(self.lane(shim=shim))
+        self.assertEqual(verify.check_openings(self.lane(shim=shim)), verify.Openings())
+        left = self.lane(shim=shim, files={"assets/engine-deltas/0.bin.gz": "x", "assets/openings/0.json.gz": "x"})
+        self.assertEqual(self.refused(verify.check_engine_deltas, left),
+                         ("the lane carries engine differences its shim does not name",))
+        self.assertEqual(self.refused(verify.check_openings, left),
+                         ("the lane carries baked openings its shim does not name",))
+
+    def test_every_download_the_page_links_that_no_job_builds_is_named(self):
+        links = lambda *names: {"download/index.html": "".join(f'"releases/latest/download/{name}"' for name in names)}
+        lane = self.lane(pages=["download"], files=links("toaster.zip", "kettle.zip"))
+        self.assertEqual(self.refused(verify.check_downloads, lane), tuple(
+            f"the download page links {name}.zip, which no release job builds" for name in ("kettle", "toaster")))
+        self.assertEqual(self.refused(verify.check_downloads, self.lane(pages=["download"], files=links())),
+                         ("the download page links no release assets at all",))
+
+    def test_the_marker_says_the_commit_its_age_the_builds_and_the_size_in_that_order(self):
+        lane = self.lane(page="formatBuildSize server_artifact_bytes buildmark-size", shim="download_bytes",
+                         build={"short": "0123456789", "wasm_bytes": 9 << 20, "download_bytes": 3 << 20})
+        parts = ["0123456", "Commit is 1h old", "Build is 2m old", "Build 3.0 MiB"]
+        self.assertEqual(verify.marker_problems(lane, " ".join(parts)), [])
+        self.assertIn("order is not commit, commit age, build age, build size",
+                      verify.marker_problems(lane, " ".join(parts[::-1]))[0])
+        unsized = verify.marker_problems(lane, " ".join(parts[:3]))
+        self.assertEqual(len(unsized), 2)
+        self.assertIn("does not show 'Build 3.0 MiB'", unsized[0])
+        # A shim from before the manifest counted the download shows the engine's own size.
+        older = dataclasses.replace(lane, shim="")
+        self.assertEqual(verify.marker_problems(older, " ".join([*parts[:3], "Build 9.0 MiB"])), [])
 
 
 class BankCopiesTests(unittest.TestCase):

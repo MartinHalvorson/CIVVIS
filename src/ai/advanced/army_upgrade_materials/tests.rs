@@ -277,3 +277,21 @@ fn a_cash_quote_below_the_transport_floor_keeps_the_existing_barter_want() {
         "the host treasury caps the requested remaining budget too"
     );
 }
+
+/// The army a duel's Domination seat raised is still there to upgrade after
+/// the seat turns to Score.
+#[test]
+fn a_duel_that_turned_to_the_tally_still_asks_for_upgrade_material() {
+    let (mut g, mut ai, uid) = fixture();
+    ai.retarget(VictoryTarget::Score);
+    assert!(
+        ai.army_upgrade_material_wants(&g, 0).is_empty(),
+        "another victory is open"
+    );
+    let lobby = &mut g.victory_conditions;
+    (lobby.domination, lobby.score) = (true, true);
+    (lobby.science, lobby.culture) = (false, false);
+    (lobby.religious, lobby.diplomatic) = (false, false);
+    let wants = ai.army_upgrade_material_wants(&g, 0);
+    assert_eq!(wants.iter().map(|want| want.uid).collect::<Vec<_>>(), [uid]);
+}

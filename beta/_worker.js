@@ -17,6 +17,10 @@
 // scripts, the engine), and each states its commit and its pages in its own
 // build.json.
 //
+// It does not see every request. Each run of this file counts against the free
+// plan's 100,000 a day, and `_routes.json` lists the addresses Pages answers
+// without it: build.json, `/github/...` (`_redirects`), what scanners ask for.
+//
 // This file and 404.html are the exception, and the only one: a deployment
 // has a single request handler, so they are main's for both lanes, and a
 // change here reaches the front page without a promotion. Keep what is in
@@ -54,7 +58,9 @@ const REPOSITORY = "__CIVVIS_REPOSITORY__";
 
 /// `/github`, `/github/<anything>` and `/github.git/<anything>` (a clone's
 /// first request follows a forward), query string kept. A 302: the address
-/// behind it is allowed to move.
+/// behind it is allowed to move. On the site `_redirects` answers these before
+/// a request gets here (`_routes.json`); this is the same answer for a
+/// deployment that lost either file.
 function sourceAnswer(url) {
   const asked = /^\/github(\.git)?(\/.*)?$/.exec(url.pathname);
   if (!asked) return null;
@@ -264,13 +270,12 @@ async function fileReport(request, env, url, lane) {
   });
 }
 
-// Every compressible file of the game page but the page itself. publish.sh
-// writes a `.br` beside each at brotli's slowest setting, and build.json's
-// `download_bytes` — the Build size the viewer shows — counts those copies;
+// Every compressible file of the game page but the page itself, which has
+// its own rule (`PAGE_COPY`). publish.sh writes a `.br` beside each at
+// brotli's slowest setting, and build.json's `download_bytes` — the Build
+// size the viewer shows — counts those copies;
 // Cloudflare's own on-the-fly compression favours speed and comes out about
-// 30% larger on the engine. HTML is left out because the edge re-encodes every
-// text/html response whatever this sends (an 85,864-byte copy of the page went
-// out as 109,582 bytes, the page unchanged), so a copy would be work for nothing.
+// 30% larger on the engine.
 const PRECOMPRESSED =
   /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css))$/;
 // And the bank a first visit's world comes from
@@ -288,6 +293,28 @@ const BANKED = /^((?:\/test)?\/assets\/openings\/[^/]+\.json)\.gz$/;
 // browser that accepts brotli receives raw CVD1 bytes after transport decode,
 // saving ~20-25% over the wire and skipping client-side gunzip.
 const DELTA = /^((?:\/test)?\/assets\/engine-deltas\/[^/]+\.bin)\.gz$/;
+
+// A page's copy: `index.html.br` beside `index.html`, for every page of a
+// lane. The edge packs a page itself at brotli's quality 4, a quarter larger
+// than the slowest setting makes it: on 2026-12-23 the site's eleven pages
+// were 629 KB that way and 508 KB the other. It did so to a page sent ready
+// packed too (2026-11-18: an 85,864-byte copy went out as 109,582 bytes).
+// Cloudflare documents that it leaves the packing of an answer alone where
+// the answer says `no-transform`, so a page's copy says so, and
+// `beta/live_check.py` says after each publish whether it was left alone.
+//
+// Only a page's own address, the one with the slash: Pages forwards the
+// others to it. And only in a lane whose build.json says it has the copies
+// (`page_copies`). For up to a week Pages answers an address a deployment has
+// no file at with the file an earlier one had there (the note at `ENGINE`),
+// and a lane built with no brotli would be sent that build's pages.
+const PAGE_COPY = /^(\/test)?\/(?:[a-z][a-z0-9-]*\/){0,2}$/;
+// A chart or lane page's JSON sidecar (e.g. `/charts/civ-analytics/tables.json`):
+// precompressed at brotli quality 11 alongside the page's `index.html.br` and
+// gated on `page_copies` for the same retention reason as `PAGE_COPY`.
+const PAGE_SIDECAR =
+  /^(\/test)?\/(?!assets\/)((?:[a-z][a-z0-9-]*\/){1,2})[a-z0-9][a-z0-9._-]*\.json$/;
+const PAGE_CACHE = "public, max-age=0, must-revalidate";
 
 /// The file whose brotli copy answers a request, if publish.sh may have
 /// written one: the file asked for, or the text of one of the bank's or a
@@ -357,12 +384,17 @@ async function deployedFile(env, url, pathname) {
 /// `request.cf`. A build made on a machine without brotli has no `.br`
 /// copies.
 async function precompressedCopy(request, env, url) {
-  const path = precompressedPath(url.pathname);
+  const page = PAGE_COPY.exec(url.pathname);
+  const direct = page ? null : precompressedPath(url.pathname);
+  const sidecar = !page && !direct ? PAGE_SIDECAR.exec(url.pathname) : null;
+  const path = page ? `${url.pathname}index.html` : (direct || (sidecar ? url.pathname : null));
   if (request.method !== "GET" || !path) return null;
   const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get("Accept-Encoding") ?? "";
   if (!/\bbr\b/.test(accepted)) return null;
+  const gatedLane = page ? (page[1] || "") : (sidecar ? (sidecar[1] || "") : null);
+  if (gatedLane !== null && (await laneBuild(env, url, gatedLane))?.page_copies !== true) return null;
   const copy = await deployedFile(env, url, `${path}.br`);
-  return copy ? { copy, encoding: "br" } : null;
+  return copy ? { copy, encoding: "br", page: Boolean(page), sidecar: Boolean(sidecar) } : null;
 }
 
 /// The engine for a request its brotli copy did not answer: the gzip copy,
@@ -817,7 +849,7 @@ async function asset(request, env, gated) {
   if (simulator?.moved) {
     const headers = new Headers({
       Location: simulator.moved,
-      "Cache-Control": "public, max-age=0, must-revalidate",
+      "Cache-Control": PAGE_CACHE,
     });
     if (gated) headers.set("X-Robots-Tag", "noindex");
     return new Response(null, { status: simulator.status, headers });
@@ -836,7 +868,7 @@ async function asset(request, env, gated) {
   if (answer?.moved) {
     const headers = new Headers({
       Location: `${answer.moved}${url.search}`,
-      "Cache-Control": "public, max-age=0, must-revalidate",
+      "Cache-Control": PAGE_CACHE,
     });
     if (gated) headers.set("X-Robots-Tag", "noindex");
     return new Response(null, { status: 301, headers });
@@ -849,28 +881,35 @@ async function asset(request, env, gated) {
     request = new Request(url, { method: request.method, headers: request.headers });
   }
   const path = url.pathname;
-  // Conditional revalidation fast path for known HTML pages: when the client's
-  // validator already matches this lane's cached `build.json` stamp, answer 304
-  // directly without paying an `env.ASSETS.fetch` round-trip.
+  // Conditional revalidation fast path for known HTML pages and their JSON
+  // sidecars: when the client's validator already matches this lane's cached
+  // `build.json` stamp, answer 304 directly without paying an
+  // `env.ASSETS.fetch` round-trip.
   if (!absent && (request.method === "GET" || request.method === "HEAD") &&
       (request.headers.has("If-None-Match") || request.headers.has("If-Modified-Since"))) {
     const isViewer = VIEWER_ADDRESS.test(path);
     const pageMatch = !isViewer ? PAGE_ADDRESS.exec(path) : null;
+    const sidecarMatch = !isViewer && !pageMatch ? PAGE_SIDECAR.exec(path) : null;
     const lane = path === "/test" || path.startsWith("/test/") ? "/test" : "";
-    const build = (isViewer || pageMatch) ? await laneBuild(env, url, lane) : null;
+    const build = (isViewer || pageMatch || sidecarMatch) ? await laneBuild(env, url, lane) : null;
     const knownPage = isViewer || Boolean(
       pageMatch && Array.isArray(build?.pages) && build.pages.includes(pageMatch[2]),
     );
-    if (knownPage) {
+    const sidecarPage = sidecarMatch ? sidecarMatch[2].replace(/\/$/, "") : null;
+    const knownSidecar = Boolean(
+      sidecarMatch && build?.page_copies === true &&
+      Array.isArray(build?.pages) && build.pages.includes(sidecarPage),
+    );
+    if (knownPage || knownSidecar) {
       const stamp = await laneStamp(env, url);
       if (stamp && unchanged(request, stamp)) {
         const headers = new Headers({
-          "Cache-Control": "public, max-age=0, must-revalidate",
+          "Cache-Control": knownSidecar ? `${PAGE_CACHE}, no-transform` : PAGE_CACHE,
           ETag: stamp.etag,
-          Link: PAGE_LINK,
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "strict-origin-when-cross-origin",
         });
+        if (knownPage) headers.set("Link", PAGE_LINK);
         if (stamp.lastModified) headers.set("Last-Modified", stamp.lastModified);
         if (gated) headers.set("X-Robots-Tag", "noindex");
         return new Response(null, { status: 304, headers });
@@ -929,7 +968,7 @@ async function asset(request, env, gated) {
   } else {
     // HTML and legacy/unversioned URLs are moving pointers. Revalidate them on
     // every visit so an old page or hand-written URL cannot pin a past build.
-    headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+    headers.set("Cache-Control", PAGE_CACHE);
   }
   if (copy) {
     headers.set("Content-Encoding", encoded.encoding);
@@ -939,6 +978,27 @@ async function asset(request, env, gated) {
     if (served.endsWith(".json")) headers.set("Content-Type", "application/json");
     if (served.endsWith(".css")) headers.set("Content-Type", "text/css; charset=utf-8");
     if (served.endsWith(".bin")) headers.set("Content-Type", "application/octet-stream");
+    if (encoded.sidecar) {
+      headers.set("Content-Type", "application/json");
+      headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);
+      headers.delete("ETag");
+      headers.delete("Last-Modified");
+      const stamp = await laneStamp(env, url);
+      if (stamp) headers.set("ETag", stamp.etag);
+      if (stamp?.lastModified) headers.set("Last-Modified", stamp.lastModified);
+    }
+    if (encoded.page) {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      headers.set("Cache-Control", `${PAGE_CACHE}, no-transform`);
+      headers.set("Link", PAGE_LINK);
+      // The page's validator is its lane's build, whichever way it is sent. A
+      // browser that asked with it has been answered already, above.
+      headers.delete("ETag");
+      headers.delete("Last-Modified");
+      const stamp = await laneStamp(env, url);
+      if (stamp) headers.set("ETag", stamp.etag);
+      if (stamp?.lastModified) headers.set("Last-Modified", stamp.lastModified);
+    }
     // `manual`: these bytes are already encoded, so the runtime must not encode
     // them again or decode them to re-encode at a weaker setting.
     const body = request.method === "HEAD" ? null : response.body;

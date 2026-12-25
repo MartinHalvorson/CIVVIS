@@ -108,6 +108,20 @@ read(PID, 125)
 check("the close is logged once", #lines(), 3)
 check("with its turn", has(lines()[3], '"turn":124'), true)
 
+-- 4b. The host marks a proposal nothing blocks with -1, which is no row of the
+-- table. That is no blocker, as on the shipped tab, and not an error: before
+-- this it raised on every read (civvis-20261223T170821Z t61, 10 times by t70).
+aid.Disabled, aid.ProposalBlockerType = false, -1
+open = { Proposals = { [3] = { ProposalsOfType = { aid }, FavorCost = 30 } } }
+read(PID, 126)
+check("an unblocked proposal is logged", #lines(), 4)
+check("with no blocker", has(lines()[4], '"blocker"'), false)
+local errors = 0
+for _, line in ipairs(logs) do
+	if line:find('"agent_error"', 1, true) then errors = errors + 1 end
+end
+check("and raises nothing", errors, 0)
+
 -- 5. It only reads.
 check("no operation was sent", requests, 0)
 

@@ -58,7 +58,10 @@
 
 use super::*;
 
+mod funding;
 mod native_frontier_archer;
+
+const MAX_HELD_UPGRADE_GOLD: f64 = 250.0;
 
 /// Strength one upgrade must add to every city's defence or ranged strike
 /// before it goes ahead of the treasury floor.
@@ -74,6 +77,24 @@ pub(super) struct CityLift {
 }
 
 impl CityLift {
+    /// What upgrading `uid` into `target` adds, as the engine will count it:
+    /// a Corps or Army with its bonus, and an aircraft only for the strike.
+    fn of(g: &Game, uid: u32, target: Name, melee: f64, ranged: f64) -> CityLift {
+        let to = &g.rules.units[target];
+        let bonus = g.unit_formation_bonus(&g.units[&uid]);
+        let defence = if to.domain.as_deref() == Some("air") {
+            0.0
+        } else {
+            (to.strength + bonus - melee).max(0.0)
+        };
+        let strike = if to.ranged_strength > 0.0 {
+            (to.ranged_strength + bonus - ranged).max(0.0)
+        } else {
+            0.0
+        };
+        CityLift { defence, strike }
+    }
+
     fn qualifies(self) -> bool {
         self.defence >= CITY_LIFT_MIN || self.strike >= CITY_LIFT_MIN
     }
@@ -100,7 +121,9 @@ impl AdvancedAi {
         for uid in g.player_unit_ids(pid) {
             let spec = &g.rules.units[g.units[&uid].kind];
             if spec.class == "military" {
-                melee = melee.max(spec.strength);
+                if spec.domain.as_deref() != Some("air") {
+                    melee = melee.max(spec.strength);
+                }
                 ranged = ranged.max(spec.ranged_strength);
             }
         }
@@ -113,9 +136,53 @@ impl AdvancedAi {
         (melee, ranged)
     }
 
+    /// Gold to hold back from discretionary peacetime purchases while a
+    /// qualifying city-lifting upgrade is available under military threat
+    /// (at war with a major, deterred by a stronger neighbor, or watched at
+    /// the capital). Zero with the gene off, at peace without threat, or when
+    /// no qualifying upgrade is ready or within four turns of income.
+    pub(super) fn city_lift_upgrade_gold_held(&self, g: &Game, pid: usize) -> f64 {
+        if !self.one_upgrade_lifts_every_city
+            || g.players[pid].is_barbarian
+            || g.player_city_ids(pid).is_empty()
+        {
+            return 0.0;
+        }
+        let threatened = g.at_war_with_a_major(pid)
+            || self.deterrence_threat(g, pid).is_some()
+            || self.capital_watched_major_power(g, pid).is_some();
+        if !threatened {
+            return 0.0;
+        }
+        let (melee, ranged) = Self::city_lift_basis(g, pid);
+        let mut cheapest: Option<f64> = None;
+        for uid in g.player_unit_ids(pid) {
+            let Some((target, gold, resources)) = g.unit_gold_upgrade_offer(pid, uid) else {
+                continue;
+            };
+            if gold > MAX_HELD_UPGRADE_GOLD {
+                continue;
+            }
+            if g.rules.units[target].class != "military" {
+                continue;
+            }
+            let lift = CityLift::of(g, uid, target, melee, ranged);
+            if !lift.qualifies()
+                || !self.air_resource_upgrade_preserves_wing(g, pid, uid, target, resources)
+            {
+                continue;
+            }
+            cheapest = Some(cheapest.map_or(gold, |best| best.min(gold)));
+        }
+        cheapest
+            .or_else(|| self.city_strike_savings(g, pid))
+            .unwrap_or(0.0)
+    }
+
     /// `one-upgrade-lifts-every-city`: take every Gold upgrade that lifts
     /// each city's defence or ranged strike by [`CITY_LIFT_MIN`] or more,
-    /// down to an empty treasury, while the seat's income is not negative.
+    /// down to an empty treasury, while the seat's income is not negative
+    /// (or slightly negative during a major war).
     /// Also checks the separate native early frontier exception. Returns the upgrades taken.
     pub(super) fn upgrades_that_lift_every_city(&self, g: &mut Game, pid: usize) -> usize {
         let native = usize::from(self.upgrade_native_frontier_slinger(g, pid));
@@ -126,7 +193,8 @@ impl AdvancedAi {
             return native;
         }
         let income = g.players[pid].gold_per_turn;
-        if !income.is_finite() || income < 0.0 {
+        let at_major_war = g.at_war_with_a_major(pid);
+        if !income.is_finite() || (income < 0.0 && !(at_major_war && income >= -5.0)) {
             return native;
         }
         let mut taken = native;
@@ -151,14 +219,10 @@ impl AdvancedAi {
                 if held > 0.0 && Some(target) != held_for && treasury - gold + 1e-9 < held {
                     continue;
                 }
-                let to = &g.rules.units[target];
-                if to.class != "military" {
+                if g.rules.units[target].class != "military" {
                     continue;
                 }
-                let lift = CityLift {
-                    defence: (to.strength - melee).max(0.0),
-                    strike: (to.ranged_strength - ranged).max(0.0),
-                };
+                let lift = CityLift::of(g, uid, target, melee, ranged);
                 if !lift.qualifies()
                     || !self.air_resource_upgrade_preserves_wing(g, pid, uid, target, resources)
                 {

@@ -9,7 +9,14 @@ local function read(object, method, fallback, ...)
     return fallback
 end
 
-local localGame = not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()
+local function isLocalGame()
+    if not GameConfiguration.IsAnyMultiplayer() then return true end
+    if GameConfiguration.IsHotseat then return GameConfiguration.IsHotseat() end
+    -- Gameplay lacks the UI helper. GAME_MODE records the HOTSEAT hash in GameCoreAppConfig.log.
+    return GameConfiguration.GetValue("GAME_MODE") == 208129763
+end
+
+local localGame = isLocalGame()
 local lineup = localGame and GameConfiguration.GetValue("CIVVIS_LINEUP")
 local civvisGame = localGame and lineup ~= "firaxis"
 
@@ -26,31 +33,54 @@ local function originalMajors()
     return result
 end
 
-local split
+local assigned
 local function civvisSeat(id)
-    if lineup ~= "split" then return true end
-    if not split then
-        local order = {}
+    if not assigned then
+        -- The Single Player app temporarily marks its computers as human.
+        -- Count them in the original order. The eligibility check below
+        -- still leaves their turns to the app.
+        local single = not GameConfiguration.IsAnyMultiplayer()
+        local solo = single and ExposedMembers and ExposedMembers.CivvisSoloSeats
+        local order, people = {}, 0
         for _, player in ipairs(originalMajors()) do
-            if not player:IsHuman() then order[#order+1] = player:GetID() end
+            local seat = player:GetID()
+            if not player:IsHuman() or (type(solo) == "table" and solo[seat] == true) then
+                order[#order+1] = seat
+            else
+                people = people + 1
+            end
         end
+        -- A save can load with a mark still on. Wait for the interface
+        -- to clear it before caching the split or dealing the openings.
+        if #order == 0 or (single and people > 1) then return false end
         table.sort(order)
-        split = {}
-        for i = 1, #order, 2 do split[order[i]] = true end
+        assigned = {}
+        local step = lineup == "split" and 2 or 1
+        for i = 1, #order, step do assigned[order[i]] = true end
     end
-    return split[id] == true
+    return assigned[id] == true
 end
 
--- Only the separate strength test (tools/civ6_ai_fix_bench.py) supplies this
--- additional filter. It can arrive after the scripts have been initialized.
+-- Only the strength test (tools/civ6_ai_fix_bench.py) assigns a subset of
+-- the seats to each build. It can arrive after the scripts have loaded.
 local function inTest(id)
     local only = ExposedMembers and ExposedMembers.CivvisAiFixOnly
     return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
 end
 
-local function eligible(player)
-    return player and player:IsAlive() and player:IsMajor() and not player:IsHuman()
+-- Give each CIVVIS rival its place in the opening rotation, including
+-- those the app plays. The mod may have to take over later.
+local function inLineup(player)
+    return player and player:IsAlive() and player:IsMajor()
         and civvisSeat(player:GetID()) and inTest(player:GetID())
+end
+
+-- CivvisAiFixRest lists the seats left to the mod this turn. It goes
+-- away when the app stops. Never play a turn that is still marked.
+local function eligible(player)
+    if not inLineup(player) or player:IsHuman() then return false end
+    local rest = ExposedMembers and ExposedMembers.CivvisAiFixRest
+    return type(rest) ~= "string" or string.find(rest, "," .. player:GetID() .. ",", 1, true) ~= nil
 end
 
 local districtFields = {
@@ -109,7 +139,7 @@ local function forces(s, player)
     end
     local trade = read(player, "GetTrade")
     s.tradeGap = read(trade, "GetOutgoingRouteCapacity", 0)
-        - math.max(traders, read(trade, "CountOutgoingRoutes", 0))
+        - math.max(traders, read(trade, "GetNumOutgoingRoutes", 0))
     local diplo = player:GetDiplomacy()
     s.spyCapacity = read(diplo, "GetSpyCapacity")
     s.spies = s.spies + read(diplo, "GetNumSpiesOffMap", 0)
@@ -117,6 +147,11 @@ end
 
 local function cities(s, player, teamFaiths)
     local converted = 0
+    -- Isolationism bars Settlers. A missing policy or query leaves the
+    -- population check in force (BlackDeathScenario.lua:320).
+    local policy = GameInfo.Policies and GameInfo.Policies.POLICY_ISOLATIONISM
+    local blocked = policy and policy.Index
+        and read(player:GetCulture(), "IsPolicyActive", false, policy.Index) == true
     local trader, spy = GameInfo.Units.UNIT_TRADER, GameInfo.Units.UNIT_SPY
     -- ProductionPanel.lua:2119-2125 checks listing and availability for
     -- the standard formation. Only inspect our own queues in a space race.
@@ -129,11 +164,11 @@ local function cities(s, player, teamFaiths)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     for _, city in player:GetCities():Members() do
         s.cities = s.cities + 1
-        if city:GetPopulation() >= 2 then s.canSettle = true end
         local plot = Map.GetPlot(city:GetX(), city:GetY())
         if read(plot, "IsCoastalLand", false) then s.coast = s.coast + 1 end
         local queue = read(city, "GetBuildQueue")
-        if city:GetPopulation() >= 2 then
+        if not blocked and city:GetPopulation() >= 2 then
+            s.canSettle = true
             local cost = read(queue, "GetUnitCost", 0, GameInfo.Units.UNIT_SETTLER.Index)
             if cost > 0 then s.settlerCost = math.min(s.settlerCost or cost, cost) end
         end
@@ -170,7 +205,10 @@ local function cities(s, player, teamFaiths)
             end
         end
     end
-    s.conversionRisk = converted > 0 and 3 * converted >= s.cities
+    -- One city in six. A third came too late: in a trial game a founder of six
+    -- cities reached it 15 turns before the other religion won the game, and had
+    -- lost its first city 34 turns before that.
+    s.conversionRisk = converted > 0 and 6 * converted >= s.cities
     local districts = read(player, "GetDistricts")
     if districts and districts.Members then
         for _, district in districts:Members() do
@@ -304,6 +342,7 @@ local function rival(s, diplo, military, other)
     local stats = read(other, "GetStats")
     local strength = read(stats, "GetMilitaryStrength", 0)
     local atWar = diplo:IsAtWarWith(id)
+    s.rivals[id] = strength
     if atWar then
         s.atWar = true
         if strength > military * 1.2 then s.outmatched = true end
@@ -315,8 +354,34 @@ local function rival(s, diplo, military, other)
     if moon and read(stats, "GetNumProjectsAdvanced", 0, moon.Index) > 0 then s.rivalSpace = true end
     if expedition and read(stats, "GetNumProjectsAdvanced", 0, expedition.Index) > 0 then
         s.rivalLaunched, s.rivalSpace = true, true
+        -- Several can be under way. The one that arrives first is the one to stop
+        -- (light years as in WorldRankings_Expansion2.lua:587).
+        local far = read(stats, "GetScienceVictoryPointsTotalNeeded", 0) - read(stats, "GetScienceVictoryPoints", 0)
+        local left = far / math.max(1, read(stats, "GetScienceVictoryPointsPerTurn", 1))
+        if not s.launchLeft or left < s.launchLeft then s.launchedId, s.launchLeft = id, left end
     end
-    s.rivalDvp = math.max(s.rivalDvp or 0, read(stats, "GetDiplomaticVictoryPoints", 0))
+    local points = read(stats, "GetDiplomaticVictoryPoints", 0)
+    if points > (s.rivalDvp or -1) then s.rivalDvp, s.voteId = points, id end
+end
+
+-- A religion wins when it leads in every major civilization. The game's own
+-- ranking writes for everybody how many it leads in, those not met included
+-- (WorldRankings.lua:2048 and 2153). How many has the rival religion that is
+-- furthest won over? Its founder must have been met, and counts like anybody
+-- else: only while that religion leads in the founder's own cities.
+local function faithRace(s, faithOf)
+    if not Game.IsVictoryEnabled(victories.holy) then return end
+    s.majors = #PlayerManager.GetAliveMajors()
+    for _, row in ipairs(Game.GetReligion():GetReligions() or {}) do
+        local info = GameInfo.Religions[row.Religion]
+        if info and not info.Pantheon and s.rivals[row.Founder] then
+            local won = 0
+            for _, faith in pairs(faithOf) do
+                if faith == row.Religion then won = won + 1 end
+            end
+            if won > math.max(1, s.faithWon or 0) then s.faithId, s.faithWon = row.Founder, won end
+        end
+    end
 end
 
 -- WorldRankings.lua compares a player's visitors with the highest domestic
@@ -331,21 +396,26 @@ local function cultureRace(s, teams)
     for i = 2, #teams do
         local team = teams[i]
         local target = (team.home == leader and second or leader) + 1
-        if target >= 10 and team.visitors >= 0.70 * target then
-            s.rivalTour = math.max(s.rivalTour or 0, team.visitors / target)
+        if target >= 10 and team.visitors >= 0.70 * target and team.visitors / target > (s.rivalTour or 0) then
+            s.rivalTour, s.tourId = team.visitors / target, team.id
         end
     end
 end
 
--- Public standings of met civilizations only. A teammate's domestic
--- tourists defend our side and its religion counts toward a shared win.
+-- Public standings: of everybody for religion, else of met civilizations only.
+-- A teammate's domestic tourists defend our side and its religion counts
+-- toward a shared win.
 local function standings(s, player, teamFaiths)
     local diplo = player:GetDiplomacy()
     local military = read(read(player, "GetStats"), "GetMilitaryStrength", 0)
     local own = {home = read(player:GetCulture(), "GetStaycationers", 0)}
+    local function faith(who) return read(read(who, "GetReligion"), "GetReligionInMajorityOfCities", -1) end
+    local faithOf = {}
+    s.strength, s.rivals = military, {}
     local teams, byID = {own}, {[side(player)] = own}
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         local id = other:GetID()
+        faithOf[id] = faith(other)
         if id ~= player:GetID() and diplo:HasMet(id) then
             local key = side(other)
             local team = byID[key]
@@ -357,7 +427,8 @@ local function standings(s, player, teamFaiths)
             team.home = math.max(team.home, read(culture, "GetStaycationers", 0))
             if team ~= own then
                 rival(s, diplo, military, other)
-                team.visitors = math.max(team.visitors, read(culture, "GetTouristsTo", 0))
+                local visitors = read(culture, "GetTouristsTo", 0)
+                if not team.id or visitors > team.visitors then team.visitors, team.id = visitors, id end
             elseif teamFaiths then
                 local faith = read(read(other, "GetReligion"), "GetReligionTypeCreated", -1)
                 if faith >= 0 then teamFaiths[faith] = true end
@@ -365,6 +436,15 @@ local function standings(s, player, teamFaiths)
         end
     end
     cultureRace(s, teams)
+    faithRace(s, faithOf)
+    -- How far it is itself: the civilizations that follow its religion, and
+    -- its visitors against the most that stay at home anywhere else.
+    for _, faith in pairs(faithOf) do
+        if teamFaiths and teamFaiths[faith] then s.faithOwn = (s.faithOwn or 0) + 1 end
+    end
+    local home = 0
+    for i = 2, #teams do home = math.max(home, teams[i].home) end
+    s.tourOwn = read(player:GetCulture(), "GetTouristsTo", 0) / math.max(10, home + 1)
 end
 
 local function spaceRace(s, player, stats)

@@ -39,7 +39,7 @@
     "eras": [4, 6],
     "triggers": { "corps_kill": 1, "army_kill": 2 },
     "normal": "+1 Era Score per Corps kill and +2 per Army kill, against non-Barbarians.",
-    "golden": "+50% combat experience for all units and +25% Production toward military units."
+    "golden": "+15% Production toward military and support units."
   },
   "heartbeat_of_steam": {
     "eras": [4, 6],
@@ -55,9 +55,9 @@
   },
   "sky_and_stars": {
     "eras": [7, 8],
-    "triggers": { "aerodrome": 1, "great_person": 1 },
+    "triggers": { "aerodrome_building": 1, "great_person": 1 },
     "normal": "+1 Era Score per Aerodrome built, and each time a Great Person is earned or purchased.",
-    "golden": "Unlocks the era's flight and rocketry Eurekas. +100% experience for all air units."
+    "golden": "Unlocks the era's flight and rocketry Eurekas. Aluminum mines accumulate +2 more per turn. +100% experience for all air units."
   },
   "wish_you_were_here": {
     "eras": [6, 8],

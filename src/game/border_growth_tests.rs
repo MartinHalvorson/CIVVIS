@@ -1,6 +1,6 @@
 use super::*;
 
-fn controlled_game(seed: u64) -> (Game, u32, Pos) {
+pub(super) fn controlled_game(seed: u64) -> (Game, u32, Pos) {
     controlled_game_for(seed, false)
 }
 
@@ -33,14 +33,14 @@ fn controlled_game_for(seed: u64, minor: bool) -> (Game, u32, Pos) {
     (game, city, center)
 }
 
-fn ring(game: &Game, center: Pos, radius: i32) -> Vec<Pos> {
+pub(super) fn ring(game: &Game, center: Pos, radius: i32) -> Vec<Pos> {
     game.wdisk(center, radius)
         .into_iter()
         .filter(|position| game.wdist(*position, center) == radius)
         .collect()
 }
 
-fn claim(game: &mut Game, city: u32, position: Pos) {
+pub(super) fn claim(game: &mut Game, city: u32, position: Pos) {
     if game.map.tiles[&position].owner_city == Some(city) {
         return;
     }
@@ -75,8 +75,8 @@ fn only_a_full_civilization_moves_its_border_with_its_own_culture() {
 }
 
 /// The engine's own border curve, read off what it does: the next plot costs
-/// `10 + 6 × plots^1.3` past the first seven, truncated, and whatever Culture
-/// that leaves stays banked toward the plot after it.
+/// `10 + (6 × grown)^1.3`, rounded down, and whatever Culture that leaves
+/// stays banked toward the plot after it.
 #[test]
 fn a_plot_costs_the_shipped_curve_and_the_change_stays_banked() {
     let (mut game, city, center) = controlled_game(941_103);
@@ -85,8 +85,9 @@ fn a_plot_costs_the_shipped_curve_and_the_change_stays_banked() {
     }
     let owned = game.cities[&city].owned_tiles.len();
     assert_eq!(owned, 19, "the centre and two full rings");
-    // A literal, not the formula again: 10 + 6 × 12^1.3 is 161.7.
-    let need = 161.0;
+    game.cities.get_mut(&city).unwrap().border_tiles_grown = 12;
+    // A literal, not the formula again: 10 + 72^1.3 is 269.7.
+    let need = 269.0;
 
     // One turn's Culture, measured rather than assumed.
     game.cities.get_mut(&city).unwrap().border_culture = 0.0;

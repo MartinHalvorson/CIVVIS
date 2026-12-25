@@ -93,7 +93,7 @@ impl AdvancedAi {
             think!(self.journal(), Military, Decision,
                 "A soldier walks onto the empty camp at {:?}", camp;
                 "emptied-camp-is-taken: nothing stands on it, the {} at {:?} reaches it this \
-                 turn and outlives every blow that can land there; a camp pays 50 Gold and up \
+                 turn and outlives every blow that can land there; a camp pays Gold and up \
                  to 3 Era Score{}",
                 g.units.get(&uid).map_or("unit", |unit| unit.kind.as_str()), from,
                 if cleared { "" } else { " (the host still has to confirm the entry)" };

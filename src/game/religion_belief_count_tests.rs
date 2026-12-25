@@ -102,3 +102,52 @@ fn pantheon_does_not_relax_taken_belief_or_category_guards() {
         assert!(game.units.contains_key(&unit));
     }
 }
+
+/// ReligionScreen.lua:466 offers every class but Pantheon beside the Follower
+/// belief on founding day.
+#[test]
+fn a_religion_may_be_founded_with_an_enhancer_and_an_apostle_adds_the_founder_belief() {
+    let (mut game, pos) = founder();
+    let city = game.player_city_ids(0)[0];
+    let site = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|tile| *tile != pos)
+        .unwrap();
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("holy_site"), site);
+    let player = &mut game.players[0];
+    player.religion = None;
+    player.religion_beliefs.clear();
+    player.prophet_pending = true;
+    let found = |founder: Name| Action::FoundReligion {
+        follower: crate::name!("work_ethic"),
+        founder,
+    };
+    let legal = game.legal_actions(0);
+    for second in ["pilgrimage", "defender_of_the_faith", "mosque"] {
+        assert!(legal.contains(&found(Name::new(second))), "{second}");
+    }
+    for refused in ["choral_music", "divine_spark"] {
+        assert!(!legal.contains(&found(Name::new(refused))), "{refused}");
+        assert!(game.apply(0, &found(Name::new(refused))).is_err());
+    }
+    game.apply(0, &found(crate::name!("defender_of_the_faith")))
+        .unwrap();
+
+    let religion = game.players[0].religion.clone();
+    let unit = apostle(&mut game, pos);
+    game.units.get_mut(&unit).unwrap().religion = religion;
+    let add = |belief: Name| Action::EvangelizeBelief { unit, belief };
+    let legal = game.legal_actions(0);
+    assert!(legal.contains(&add(crate::name!("mosque"))));
+    assert!(legal.contains(&add(crate::name!("pilgrimage"))));
+    assert!(!legal.contains(&add(crate::name!("holy_order"))));
+    assert!(game.apply(0, &add(crate::name!("holy_order"))).is_err());
+    game.apply(0, &add(crate::name!("pilgrimage"))).unwrap();
+    assert_eq!(game.religion_belief_count(0), 3);
+}

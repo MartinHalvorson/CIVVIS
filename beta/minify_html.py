@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Strip comments and redundant whitespace from published HTML pages.
 
-Cloudflare re-encodes every HTML response on the fly at brotli quality 4
-(beta/publish.sh), and HTML is never immutably cached, so every comment and
-indented line in web/index.html (~115 KB of CSS comments alone) and beta/*.html
-travels over the wire on every visit.
+HTML is never immutably cached, so every comment and indented line in
+web/index.html (~115 KB of CSS comments alone) and beta/*.html would travel
+over the wire on every visit.
 
 This pass runs on the assembled copy in beta/dist — never on tracked sources —
 and uses the same pinned esbuild binary beta/publish.sh already uses for

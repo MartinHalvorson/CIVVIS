@@ -481,24 +481,20 @@ impl AdvancedAi {
         Self::early_settler_raider_near(g, city)
             && !g.player_unit_ids(pid).into_iter().any(|uid| {
                 let unit = &g.units[&uid];
-                Self::holdable_land_soldier(g, unit)
+                g.rules.units[unit.kind].is_land_soldier()
                     && g.wdist(unit.pos, city) <= NO_CITY_LIMIT_GARRISON_TILES
             })
     }
 
     /// Every visible land soldier of a major at war with `pid`.
-    pub(super) fn no_city_limit_war_soldiers(g: &Game, pid: usize) -> Vec<Pos> {
+    pub(in crate::ai) fn no_city_limit_war_soldiers(g: &Game, pid: usize) -> Vec<Pos> {
         let visible = g.player_vision_frame(pid);
         g.units
             .values()
             .filter(|unit| {
                 g.players.get(unit.owner).is_some_and(|owner| {
-                    owner.id != pid
-                        && owner.alive
-                        && !owner.is_minor
-                        && !owner.is_barbarian
-                        && g.is_at_war(pid, owner.id)
-                }) && Self::holdable_land_soldier(g, unit)
+                    owner.id != pid && owner.alive && owner.is_major() && g.is_at_war(pid, owner.id)
+                }) && g.rules.units[unit.kind].is_land_soldier()
                     && g.sees(&visible, unit.pos)
                     && g.unit_visible_to(unit.id, pid)
             })
@@ -508,7 +504,7 @@ impl AdvancedAi {
 
     /// Whether the war is at `city`'s gates: one of `war_soldiers` within
     /// [`NO_CITY_LIMIT_WAR_CITY_TILES`].
-    pub(super) fn no_city_limit_war_at_the_gates(
+    pub(in crate::ai) fn no_city_limit_war_at_the_gates(
         g: &Game,
         war_soldiers: &[Pos],
         city: Pos,

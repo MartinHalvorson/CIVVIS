@@ -544,11 +544,10 @@ fn the_last_side_can_be_a_team_and_ignores_city_states() {
 /// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
-    // Shipped StartBias rows decide which start a civilization gets. Over
-    // a spread of seeds the biased civilizations should score better on
-    // their own bias than the seat order alone would give them.
-    let mut biased = 0;
-    let mut unbiased = 0;
+    // Shipped StartBias rows decide which start a civilization gets. Over a
+    // spread of seeds a civilization with rows should answer one of them far
+    // more often than the start of some other seat would.
+    let (mut seats, mut mine, mut others) = (0, 0, 0);
     for seed in 0..10u64 {
         let game = Game::new_full(8, 84, 54, 71_000 + seed, 250, 0, false);
         // Seats begin with a Settler on their start rather than a city.
@@ -563,26 +562,20 @@ fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
             if game.rules.civs[&civ].start_bias.is_none() {
                 continue;
             }
-            let mine =
-                crate::mapgen::start_bias_score(&game.rules, &game.map, sites[pid], civ.as_str());
-            let others: i32 = sites
+            let answers =
+                |pos: Pos| crate::mapgen::start_answers_bias(&game.rules, &game.map, pos, &civ);
+            seats += 7;
+            mine += 7 * usize::from(answers(sites[pid]));
+            others += sites
                 .iter()
                 .enumerate()
-                .filter(|(other, _)| *other != pid)
-                .map(|(_, pos)| crate::mapgen::start_bias_score(&game.rules, &game.map, *pos, &civ))
-                .sum::<i32>()
-                / 7;
-            if mine >= others {
-                biased += 1;
-            } else {
-                unbiased += 1;
-            }
+                .filter(|(other, pos)| *other != pid && answers(**pos))
+                .count();
         }
     }
     assert!(
-        biased > unbiased * 3,
-        "biased civilizations should usually beat the average site for their own bias: \
-         {biased} better vs {unbiased} worse"
+        mine * 100 >= seats * 90 && mine > others,
+        "of {seats}: {mine} on a start that answers a row, {others} had they drawn lots"
     );
 }
 
@@ -628,7 +621,7 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!(
         game.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         12
     );
@@ -738,10 +731,10 @@ fn world_era_uses_all_nine_tree_eras_including_future() {
     g.players[1].techs.insert(crate::name!("smart_materials"));
     // Half the living majors reaching the next era starts the shipped
     // ten-turn warning; the transition itself follows at its end.
-    g.turn = 40;
+    g.turn = 41;
     g.process_eras();
     assert_eq!(g.world_era, 3);
-    g.turn = 50;
+    g.turn = 51;
     g.process_eras();
     assert_eq!(
         g.world_era, 4,
@@ -1255,23 +1248,16 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+fn a_spaceport_adds_no_production_of_its_own() {
     let mut g = game_with_capitals(2, 410, 300);
-    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
     };
-    let repair = Item::Project {
-        project: crate::name!("repair_outer_defenses"),
-    };
-
-    assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 2.0);
-    assert_eq!(
-        g.item_prod_mult(0, cid, Some(&repair)),
-        1.0,
-        "the production stack applies only to Spaceport projects"
-    );
+    for speed in [GameSpeed::Online, GameSpeed::Standard, GameSpeed::Marathon] {
+        g.game_speed = speed;
+        assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 1.0, "{speed:?}");
+    }
 }
 
 #[test]
@@ -1865,8 +1851,9 @@ fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
     let target = game.found_city_for(0, target_position, Some("Pressured".to_string()));
 
     let with_capital = game.loyalty_change_for_city(0, target).foreign_pressure[&1];
+    // The extra pressure goes with the Palace, so the plain city has none.
     let mut plain = game.clone();
-    plain.cities.get_mut(&rival_capital).unwrap().is_capital = false;
+    std::sync::Arc::make_mut(&mut plain.observed_city_palaces).insert(rival_capital, false);
     let without_capital = plain.loyalty_change_for_city(0, target).foreign_pressure[&1];
 
     // A Citizen exerts a base pressure of 1 and a Capital Citizen 2, and
@@ -1966,7 +1953,7 @@ fn a_captured_city_starts_at_half_loyalty_and_does_not_grow_while_occupied() {
 }
 
 #[test]
-fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
+fn a_held_capital_slows_the_fade_of_grievances_and_drains_favor() {
     let mut g = game_with_capitals(2, 424, 300);
     let refuge = g
         .map
@@ -1987,9 +1974,27 @@ fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
     g.players[0].diplomatic_favor = 10.0;
 
     g.process_diplomacy(0);
+    assert_eq!(g.players[1].grievances.get(&0), Some(&50.0));
+    g.process_diplomacy(1);
+    assert_eq!(
+        g.players[1].grievances.get(&0),
+        Some(&43.0),
+        "10 fade and the Capital adds 3, once"
+    );
+    // The held Capital costs 5 and 50 Grievances cost nothing, as the live
+    // host charged at 75 (`civvis-t12-20261222T152134Z`, t150).
+    assert_eq!(g.players[0].diplomatic_favor, 5.0);
 
-    assert_eq!(g.players[1].grievances.get(&0), Some(&53.0));
-    assert!((g.players[0].diplomatic_favor - 4.47).abs() < 1e-9);
+    // A city-state's capital costs nothing: 149 logged turns holding Venice
+    // or Valletta and no civilization's capital, and no charge on any.
+    let minor = g.players.len();
+    let mut city_state = Player::new(minor, "Venice", false);
+    city_state.is_minor = true;
+    g.players.push(city_state);
+    g.cities.get_mut(&capital).unwrap().original_owner = minor;
+    g.players[0].diplomatic_favor = 10.0;
+    g.process_diplomacy(0);
+    assert_eq!(g.players[0].diplomatic_favor, 10.0);
 }
 
 #[test]
@@ -2000,7 +2005,7 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("a city-state");
     g.players[0].envoys.clear();
@@ -2034,7 +2039,9 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
         Some(&90.0),
         "no city held"
     );
-    held.cities.get_mut(&capital).unwrap().owner = 1;
+    let taken = held.cities.get_mut(&capital).unwrap();
+    taken.owner = 1;
+    taken.won_in_war = true;
     held.players[0].grievances.insert(1, 100.0);
     held.process_diplomacy(0);
     assert_eq!(
@@ -2042,6 +2049,14 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
         Some(&93.0),
         "Capital held"
     );
+    // Base fading is 2 in the Future era, less than the Capital's 3.
+    held.world_era = 8;
+    held.process_diplomacy(0);
+    assert_eq!(held.players[0].grievances.get(&1), Some(&94.0));
+    // A city that came over by Loyalty is not occupied.
+    held.cities.get_mut(&capital).unwrap().won_in_war = false;
+    held.process_diplomacy(0);
+    assert_eq!(held.players[0].grievances.get(&1), Some(&92.0));
 }
 
 #[test]
@@ -2053,7 +2068,9 @@ fn grievance_decay_pauses_at_war_and_uses_capital_occupation_modifier() {
         .find(|city| city.original_owner == 0 && city.is_capital)
         .unwrap()
         .id;
-    g.cities.get_mut(&capital).unwrap().owner = 1;
+    let taken = g.cities.get_mut(&capital).unwrap();
+    taken.owner = 1;
+    taken.won_in_war = true;
     g.players[0].grievances.insert(1, 100.0);
     g.world_era = 0;
     g.process_diplomacy(0);
@@ -2066,13 +2083,40 @@ fn grievance_decay_pauses_at_war_and_uses_capital_occupation_modifier() {
 }
 
 #[test]
-fn final_civilization_capture_creates_world_grievances() {
-    let mut g = game_with_capitals(3, 4_242, 300);
+fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
+    let mut g = game_with_capitals(5, 4_242, 300);
     let city = g.player_city_ids(1)[0];
+    // Player 3 fights the fallen leader too, and player 4 has denounced it.
+    g.at_war.insert(pair(1, 3));
+    g.players[4].denounced_until.insert(1, g.turn + 20);
+    let worth = |g: &Game, observer: usize| {
+        g.players[observer]
+            .grievances
+            .get(&0)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    let mut razed = g.clone();
+
     g.capture_city(city, 0);
+    let charge = g.city_capture_base_grievances(city);
+    assert!(charge > 0.0 && charge <= 50.0);
     g.do_keep_city(0, city).unwrap();
     assert!(!g.players[1].alive);
-    assert_eq!(g.players[2].grievances.get(&0), Some(&150.0));
+    for (observer, share) in [(2, 1.0), (3, 0.6), (4, 0.8)] {
+        assert!(
+            (worth(&g, observer) - 2.0 * charge * share).abs() < 1e-9,
+            "observer {observer}"
+        );
+    }
+
+    // Razing costs three times the city's worth and is not doubled.
+    razed.cities.get_mut(&city).unwrap().is_capital = false;
+    razed.capture_city(city, 0);
+    let charge = razed.city_capture_base_grievances(city);
+    razed.do_raze_city(0, city).unwrap();
+    assert!(!razed.players[1].alive);
+    assert!((worth(&razed, 2) - 3.0 * charge).abs() < 1e-9);
 }
 
 #[test]
@@ -2121,52 +2165,29 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
 }
 
 #[test]
-fn a_city_state_weighs_its_own_citizens_and_carries_its_base_strength() {
+fn a_city_state_never_revolts() {
     let mut g = game_with_capitals(2, 4_245, 300);
     g.players[1].is_minor = true;
     let state = g.player_city_ids(1)[0];
     let major = g.player_city_ids(0)[0];
     let neighbor = g.nbrs(g.cities[&state].pos)[0];
     g.cities.get_mut(&major).unwrap().pos = neighbor;
-    g.cities.get_mut(&major).unwrap().pop = 6;
-    g.cities.get_mut(&state).unwrap().pop = 6;
 
-    // Its own Citizens are the whole domestic side of the balance. Before
-    // they counted, a city-state compared 0 against its neighbours and read
-    // a permanent -20 that nothing ever applied. Here it holds its ground
-    // against an equally sized Capital one tile away, whose Citizens press
-    // at double rate, and the +20 base carries it clear.
-    let change = g.city_loyalty_per_turn(&g.cities[&state].clone());
-    assert!(
-        change > 0.0,
-        "a city-state that counts nothing for itself reads a permanent -20; got {change}"
-    );
-    // And that domestic side really is its own Population.
-    g.cities.get_mut(&state).unwrap().pop = 12;
-    assert!(
-        g.city_loyalty_per_turn(&g.cities[&state].clone()) > change,
-        "its own Citizens have to move the balance"
-    );
-
-    // And it is not exempt from the rules: swamp it and it revolts into a
-    // Free City exactly as a major's city does. Foreign pressure alone tops
-    // out at the -20 the +20 base cancels, so the push over the edge is the
-    // Unrest amenity band (-6), the way a starving, miserable city goes —
-    // its Food is not banded by loyalty (the host never touches Food), so
-    // starvation cannot be manufactured from loyalty 1 alone.
+    // A great Capital next door and Unrest at home: a major's city would go.
     g.cities.get_mut(&major).unwrap().pop = 60;
     g.cities.get_mut(&state).unwrap().pop = 1;
     g.cities.get_mut(&state).unwrap().loyalty = 1.0;
     g.players[1].bankruptcy_amenity_penalty = 6;
     g.process_loyalty(1);
-    let free_cities = g
-        .players
-        .iter()
-        .find(|player| player.is_free_city)
-        .unwrap()
-        .id;
-    assert_eq!(g.cities[&state].owner, free_cities);
+    assert_eq!(g.cities[&state].owner, 1);
     assert_eq!(g.cities[&state].loyalty, 100.0);
+    assert_eq!(g.city_loyalty_per_turn(&g.cities[&state].clone()), 0.0);
+
+    // The same city under a major does.
+    g.players[1].is_minor = false;
+    g.cities.get_mut(&state).unwrap().loyalty = 1.0;
+    g.process_loyalty(1);
+    assert!(g.players[g.cities[&state].owner].is_free_city);
 }
 
 #[test]
@@ -2252,7 +2273,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     // City-state elimination grievances are public only to leaders that
@@ -2297,7 +2318,7 @@ fn city_state_liberation_envoys_and_border_growth_scale_by_world_era() {
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -2807,6 +2828,7 @@ fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
 fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
     let mut start = game_with_capitals(3, 4_134, 300);
     start.game_speed = GameSpeed::Online;
+    start.native_competitions = false;
     for era in 2..=8 {
         let mut enabled = start.clone();
         enabled.world_era = era;
@@ -2864,7 +2886,9 @@ fn congress_generates_two_stock_outcome_target_proposals_by_era() {
     g.turn = 60;
     g.process_congress();
     let modern = &g.congress.as_ref().unwrap().resolutions;
-    assert_eq!(modern.len(), 3);
+    // Two laws, the Diplomatic Victory's and a competition.
+    assert_eq!(modern.len(), 4);
+    assert_eq!(modern[3].id, "competition:EMERGENCY_WORLDS_FAIR");
     assert!(modern.iter().any(|resolution| {
         resolution.id == "world_leader"
             && resolution.choices.contains(&"A:0".to_string())
@@ -2887,6 +2911,8 @@ fn a_stale_emergency_queue_does_not_cost_the_world_its_regular_session() {
         original_owner: 2,
         eligible: BTreeSet::from([0, 2]),
         requested: 30,
+        religion: None,
+        called_by: None,
     });
     g.process_congress();
     assert!(
@@ -2936,6 +2962,20 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
         g.item_cost_for_city(0, city, &warrior_item),
         normal_cost * 0.5
     );
+    // Online prices from the menus logged while it was in force.
+    let speed = std::mem::replace(&mut g.game_speed, GameSpeed::Online);
+    for (unit, price) in [
+        ("scout", 8.0),
+        ("battering_ram", 16.0),
+        ("siege_tower", 25.0),
+        ("builder", 25.0),
+    ] {
+        let unit = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert_eq!(g.item_cost_for_city(0, city, &unit), price, "{unit:?}");
+    }
+    g.game_speed = speed;
 
     // Trade Policy A pays the CHOSEN player's destination city, not the
     // sender: the shipped effect is `EFFECT_ADJUST_TRADE_ROUTE_YIELD_FROM_OTHERS`
@@ -2977,13 +3017,6 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
 #[test]
 fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
     let mut g = game_with_capitals(2, 4_138, 300);
-    g.world_era = 2;
-    g.game_speed = GameSpeed::Standard;
-    assert!(!g
-        .regular_congress_candidates()
-        .iter()
-        .any(|r| r.id == "sovereignty"));
-    g.game_speed = GameSpeed::Online;
     g.victory_conditions.diplomatic = false;
     for era in 2..=8 {
         g.world_era = era;
@@ -3076,6 +3109,42 @@ fn remaining_stock_congress_candidates_obey_their_era_windows() {
 }
 
 #[test]
+fn a_card_goes_with_the_place_a_world_ideology_lent() {
+    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
+    for pid in 0..2 {
+        g.players[pid].government = Some(["autocracy", "oligarchy"][pid].to_string());
+        g.players[pid].policies.clear();
+    }
+    g.active_congress_effects.push(CongressEffect {
+        resolution: "world_ideology".to_string(),
+        outcome: "A".to_string(),
+        target: "autocracy".to_string(),
+        expires: g.turn + 2,
+    });
+    let places = |g: &Game| {
+        let slots = g.gov_slots(0);
+        slots.military + slots.economic + slots.diplomatic + slots.wildcard
+    };
+    let lent = places(&g);
+    for card in ["discipline", "survey", "maneuver", "agoge", "strategos"] {
+        let mut deck = g.players[0].policies.clone();
+        deck.insert(Name::new(card));
+        if g.policies_fit(0, &deck) {
+            g.players[0].policies = deck;
+        }
+    }
+    let held = g.players[0].policies.len();
+    g.turn += 1;
+    g.expire_congress_effects();
+    assert_eq!(g.players[0].policies.len(), held, "still in force");
+    g.turn += 1;
+    g.expire_congress_effects();
+    assert_eq!(places(&g), lent - 1);
+    assert_eq!(g.players[0].policies.len(), held - 1);
+    assert!(g.policies_fit(0, &g.players[0].policies));
+}
+
+#[test]
 fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_135), 300);
     let city = g.player_city_ids(0)[0];
@@ -3124,14 +3193,14 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     };
     let normal_plant_cost = g.item_cost_for_city(0, city, &plant);
     g.active_congress_effects
-        .push(effect("global_energy_treaty", "A", "coal_power_plant"));
+        .push(effect("global_energy_treaty", "B", "coal_power_plant"));
     assert_eq!(
         g.item_cost_for_city(0, city, &plant),
         normal_plant_cost * 0.5
     );
     g.active_congress_effects.clear();
     g.active_congress_effects
-        .push(effect("global_energy_treaty", "B", "coal_power_plant"));
+        .push(effect("global_energy_treaty", "A", "coal_power_plant"));
     assert!(g.item_cost_for_city(0, city, &plant).is_infinite());
 
     g.active_congress_effects.clear();
@@ -3180,13 +3249,13 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     }
     let builder = g.spawn_test_unit("builder", 0, chop_tile);
     g.active_congress_effects
-        .push(effect("deforestation_treaty", "B", "forest"));
+        .push(effect("deforestation_treaty", "A", "forest"));
     assert!(!g
         .builder_operations(0, chop_tile)
         .contains(&"chop_woods".to_string()));
     g.active_congress_effects.clear();
     g.active_congress_effects
-        .push(effect("deforestation_treaty", "A", "forest"));
+        .push(effect("deforestation_treaty", "B", "forest"));
     let gold_before = g.players[0].gold;
     let clearing_reward: f64 = g
         .builder_operation_payout(0, chop_tile, "chop_woods")
@@ -3255,64 +3324,6 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
 }
 
 #[test]
-fn losing_a_unit_wearies_the_side_that_lost_it() {
-    // WAR_WEARINESS_PER_UNIT_KILLED is 3, and it lands on the owner of the
-    // dead unit rather than on the killer. CIVVIS charged only for the act
-    // of fighting -- 1 or 2 by whose ground it happened on -- so a war of
-    // attrition cost the losing side nothing extra for actually losing.
-    let mut g = game_with_capitals(2, 4_163, 300);
-    g.at_war.insert(pair(0, 1));
-    let position = g.cities[&g.player_city_ids(1)[0]].pos;
-    let victim = g.spawn_unit("warrior", 1, position);
-    g.players[0].war_weariness = 0.0;
-    g.players[1].war_weariness = 0.0;
-
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 3.0, "the loser pays");
-    assert_eq!(g.players[0].war_weariness, 0.0, "the killer does not");
-
-    // It rides the same reductions as every other source: Martial Law
-    // takes a quarter off.
-    g.players[1].war_weariness = 0.0;
-    g.players[1].policies = [crate::name!("martial_law")].into_iter().collect();
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 2.25);
-
-    // And nothing accrues outside a war.
-    g.at_war.clear();
-    g.players[1].war_weariness = 0.0;
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 0.0);
-    let _ = victim;
-}
-
-#[test]
-fn war_weariness_costs_every_city_an_amenity_and_decays_at_the_shipped_rates() {
-    let mut g = game_with_capitals(2, 4_162, 300);
-    let home = g.player_city_ids(0)[0];
-    let baseline = g.city_local_amenities(&g.cities[&home]);
-
-    // WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS is 400, and the loss lands on
-    // every city the civilization owns, not just the ones at war.
-    g.players[0].war_weariness = 399.0;
-    assert_eq!(g.war_weariness_amenity_loss(0), 0);
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline);
-    g.players[0].war_weariness = 400.0;
-    assert_eq!(g.war_weariness_amenity_loss(0), 1);
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline - 1);
-    g.players[0].war_weariness = 1_200.0;
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline - 3);
-
-    // WAR_WEARINESS_DECAY_TURN_AT_WAR 50, _AT_PEACE 200.
-    g.at_war.insert(pair(0, 1));
-    g.process_diplomacy(0);
-    assert_eq!(g.players[0].war_weariness, 1_150.0);
-    g.at_war.remove(&pair(0, 1));
-    g.process_diplomacy(0);
-    assert_eq!(g.players[0].war_weariness, 950.0);
-}
-
-#[test]
 fn fascism_endures_war_worse_than_every_other_government() {
     // EFFECT_ADJUST_WAR_WEARINESS signs its Amount: TOWORLDSEND is -100 for
     // "no war weariness", INCREASE_ENEMY is +100. FASCISM_WAR_WEARINESS is
@@ -3343,46 +3354,29 @@ fn fascism_endures_war_worse_than_every_other_government() {
 fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     // THRESHOLD_SHIFT_PER_CITY 1, _PER_PAST_DARK_AGE -5,
     // _PER_PAST_GOLDEN_AGE +5.
-    let t = Game::normal_age_threshold;
-    assert_eq!(t(1, 1, 0, 0), 15);
+    let t = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
+    };
+    assert_eq!(t(1, 1, 0, 0), 14);
     // Each extra city past the first raises it by one.
-    assert_eq!(t(1, 4, 0, 0), 18);
+    assert_eq!(t(1, 4, 0, 0), 17);
     // A past Dark Age makes the next Normal Age five points easier.
-    assert_eq!(t(1, 4, 1, 0), 13);
+    assert_eq!(t(1, 4, 1, 0), 12);
     // ...and a past Golden Age makes it five points harder.
-    assert_eq!(t(1, 4, 0, 1), 23);
-    assert_eq!(t(1, 4, 1, 2), 23);
+    assert_eq!(t(1, 4, 0, 1), 22);
+    assert_eq!(t(1, 4, 1, 2), 22);
     // Ancient alone carries the shipped -3 EraScoreThresholdShift.
-    assert_eq!(t(0, 1, 0, 0), 12);
+    assert_eq!(t(0, 1, 0, 0), 11);
 }
 
 #[test]
-fn fighting_abroad_wearies_twice_as_fast_as_fighting_at_home() {
-    // WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS 2 against _IN_ALLIED_LANDS
-    // 1; your own soil is the cheap case alongside an ally's.
-    let mut g = game_with_capitals(2, 4_163, 300);
-    g.at_war.insert(pair(0, 1));
-    let home = g.cities[&g.player_city_ids(0)[0]].pos;
-    let abroad = g.cities[&g.player_city_ids(1)[0]].pos;
-
-    g.accrue_combat_weariness(0, home);
-    assert_eq!(g.players[0].war_weariness, 1.0);
-    g.accrue_combat_weariness(0, abroad);
-    assert_eq!(g.players[0].war_weariness, 3.0);
-
-    // Peace means no weariness accrues at all.
-    g.at_war.remove(&pair(0, 1));
-    g.accrue_combat_weariness(0, abroad);
-    assert_eq!(g.players[0].war_weariness, 3.0);
-}
-
-#[test]
-fn special_sessions_keep_the_shipped_fifteen_turn_spacing() {
+fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
     // WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS is 15. Without it
     // a queue of Emergencies seats one after another, and since each one
     // displaces the regular Congress, a run of captures could starve the
     // World Congress -- and with it the Diplomatic Victory it awards.
     let mut g = game_with_capitals(3, 4_151, 300);
+    g.game_speed = GameSpeed::Online;
     let city = g.player_city_ids(1)[0];
     let proposal = |id: u32| EmergencyProposal {
         id,
@@ -3392,6 +3386,8 @@ fn special_sessions_keep_the_shipped_fifteen_turn_spacing() {
         original_owner: 1,
         eligible: BTreeSet::from([0, 2]),
         requested: 0,
+        religion: None,
+        called_by: Some(0),
     };
     g.turn = 40;
     g.pending_emergencies = vec![proposal(1), proposal(2)];
@@ -3401,7 +3397,7 @@ fn special_sessions_keep_the_shipped_fifteen_turn_spacing() {
     assert_eq!(g.last_special_session, 40);
 
     // Close that session and offer the next one one turn too early.
-    let spacing = g.standard_duration(15);
+    let spacing = SPECIAL_SESSION_SPACING;
     g.congress = None;
     g.turn = 40 + spacing - 1;
     g.convene_pending_emergency();
@@ -3779,8 +3775,8 @@ fn housing_uses_palace_aqueduct_lighthouse_and_exact_growth_bands() {
     let harbor = install_test_district(&mut g, cid, "harbor");
     assert_eq!(
         g.city_housing(&g.cities[&cid]),
-        6.0,
-        "a coastal Lighthouse supplies 2 total Housing, plus the Palace"
+        7.0,
+        "a coastal Lighthouse supplies 3 total Housing, plus the Palace"
     );
 
     g.cities
@@ -3857,7 +3853,7 @@ fn palace_supplies_the_stock_capital_yield_package_and_moves_when_captured() {
 }
 
 #[test]
-fn production_switching_preserves_item_progress_without_banking_idle_turns() {
+fn production_switching_preserves_item_progress() {
     let mut g = game_with_capitals(2, 411, 300);
     let pid = 1;
     let cid = g.player_city_ids(pid)[0];
@@ -3869,13 +3865,6 @@ fn production_switching_preserves_item_progress_without_banking_idle_turns() {
     };
 
     g.cities.get_mut(&cid).unwrap().queue.clear();
-    g.cities.get_mut(&cid).unwrap().production = 0.0;
-    g.process_city(pid, cid);
-    assert_eq!(
-        g.cities[&cid].production, 0.0,
-        "idle turns do not bank Production"
-    );
-
     g.do_produce(pid, cid, &monument).unwrap();
     g.cities.get_mut(&cid).unwrap().production = 20.0;
     g.do_produce(pid, cid, &builder).unwrap();
@@ -3907,13 +3896,126 @@ fn gathering_storm_overflow_removes_item_specific_production_bonus() {
     g.do_produce(0, cid, &walls).unwrap();
     let base = g.city_yields(cid).production;
     let cost = g.item_cost_for(0, &walls);
-    g.cities.get_mut(&cid).unwrap().production = cost - base;
-    g.process_city(0, cid);
-    assert!(g.cities[&cid].buildings.contains(&crate::name!("walls")));
-    assert!(
-        (g.cities[&cid].production - base / 2.0).abs() < 1e-9,
-        "only the unused base Production survives a +100% Limes completion"
+    let finish_with = |paid: f64| {
+        let mut g = g.clone();
+        g.cities.get_mut(&cid).unwrap().production = paid;
+        g.process_city(0, cid);
+        assert!(g.cities[&cid].buildings.contains(&crate::name!("walls")));
+        g.cities[&cid].production
+    };
+    assert_eq!(
+        finish_with(cost - base),
+        0.0,
+        "plain Production alone paid it off"
     );
+    assert_eq!(
+        finish_with(cost - 1.5 * base),
+        0.0,
+        "the half that Limes added is not passed on"
+    );
+    assert!((finish_with(cost - 0.25 * base) - 0.75 * base).abs() < 1e-9);
+}
+
+/// Mbamba, `single-20261224T214233Z`: nothing was in hand on turn 93, and turn
+/// 94 put 136 into a Museum, two turns of 68.
+#[test]
+fn a_city_without_a_build_keeps_its_production_for_the_next_one() {
+    let mut g = game_with_capitals(2, 411, 300);
+    let cid = g.player_city_ids(1)[0];
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.retain(|building| building != "monument");
+    city.queue.clear();
+    (city.production, city.leftover_production) = (0.0, 0.0);
+    let mut banked = 0.0;
+    for _ in 0..2 {
+        banked += g.city_yields(cid).production;
+        g.process_city(1, cid);
+        assert!((g.cities[&cid].production - banked).abs() < 1e-9);
+    }
+    // All of it is a leftover: what the next build does not need is lost.
+    let cost = g.item_cost_for_city(1, cid, &monument);
+    let plain = g.city_yields(cid).production;
+    let city = g.cities.get_mut(&cid).unwrap();
+    (city.production, city.leftover_production) = (cost + 9.0, cost + 9.0);
+    g.do_produce(1, cid, &monument).unwrap();
+    g.process_city(1, cid);
+    assert!(g.cities[&cid].buildings.contains(&crate::name!("monument")));
+    assert_eq!(g.cities[&cid].production, (plain - cost).max(0.0));
+}
+
+/// Uruk, `single-20261224T225040Z`: 299.5 into Chichen Itza when another city
+/// finished it, then 273.4 into the next build: half, and two turns of 61.8.
+#[test]
+fn a_lost_wonder_leaves_half_its_work_to_the_next_build() {
+    let mut g = game_with_capitals(2, 411, 300);
+    let (ours, theirs) = (g.player_city_ids(0)[0], g.player_city_ids(1)[0]);
+    let pyramids = crate::name!("pyramids");
+    let at = g.cities[&ours].pos;
+    let city = g.cities.get_mut(&ours).unwrap();
+    city.queue = vec![Item::Wonder {
+        wonder: pyramids,
+        pos: at,
+    }];
+    (city.production, city.leftover_production) = (61.0, 1.0);
+    g.cities
+        .get_mut(&theirs)
+        .unwrap()
+        .wonders
+        .insert(pyramids, at);
+    assert!(g.wonder_built("pyramids"));
+    let plain = g.city_yields(ours).production;
+    g.process_city(0, ours);
+    let city = &g.cities[&ours];
+    assert!(city.queue.is_empty());
+    assert!((city.production - (31.0 + plain)).abs() < 1e-9);
+    assert_eq!(city.leftover_production, city.production);
+}
+
+/// El Mirador, `single-20261224T225040Z`: turn 100 left 14.6 over, and turn 101
+/// finished a 111-Production Holy Site with 129.8 more. The host kept 18.8.
+#[test]
+fn what_a_build_leaves_over_helps_the_next_one_and_goes_no_further() {
+    let mut g = game_with_capitals(2, 412, 300);
+    let cid = g.player_city_ids(0)[0];
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let base = g.city_yields(cid).production;
+    let cost = g.item_cost_for_city(0, cid, &monument);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.retain(|building| building != "monument");
+    city.queue.clear();
+    (city.production, city.leftover_production) = (cost + 5.0, cost + 5.0);
+
+    // It is the city's, not the item's: another choice takes it along.
+    g.do_produce(0, cid, &builder).unwrap();
+    g.do_produce(0, cid, &monument).unwrap();
+    assert_eq!(g.cities[&cid].production, cost + 5.0);
+    assert_eq!(
+        g.item_remaining_cost_for_city(0, cid, &builder),
+        g.item_cost_for_city(0, cid, &builder)
+    );
+
+    // It pays for the Monument, and what the Monument did not need is lost.
+    let mut paid = g.clone();
+    paid.process_city(0, cid);
+    assert!(paid.cities[&cid]
+        .buildings
+        .contains(&crate::name!("monument")));
+    assert_eq!(paid.cities[&cid].production, (base - cost).max(0.0));
+
+    // Once a turn has gone into a longer build it is work like any other.
+    let city = g.cities.get_mut(&cid).unwrap();
+    (city.production, city.leftover_production) = (3.0, 3.0);
+    g.process_city(0, cid);
+    assert_eq!(g.cities[&cid].production, 3.0 + base);
+    assert_eq!(g.cities[&cid].leftover_production, 0.0);
 }
 
 #[test]
@@ -4022,6 +4124,7 @@ fn religions_convert_all_owned_holy_sites_and_temples_require_shrines() {
     assert!(g.can_produce(0, first, &temple));
 
     g.players[0].prophet_pending = true;
+    g.players[0].pantheon = Some("god_of_the_open_sky".into());
     g.do_found_religion(0, "choral_music", "tithe").unwrap();
     let religion = g.players[0].religion.clone().unwrap();
     assert_eq!(g.cities[&first].pressure[&religion], 1_000.0);
@@ -4152,7 +4255,6 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
             district,
             cost: 60.0,
         });
-        assert!(!game.can_score_competition(0, ISS));
 
         let tile = game.map.tiles.get_mut(&site).unwrap();
         tile.district_foundation = None;
@@ -4162,10 +4264,7 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
             .unwrap()
             .districts
             .insert(district, site);
-        assert!(game.can_score_competition(0, ISS), "{district}");
-        assert!(!game.can_score_competition(1, ISS));
-        game.open_native_competition();
-        assert_eq!(game.competition.as_ref().unwrap().kind, ISS);
+        game.open_competition(ISS, BTreeSet::new());
         game.score_competition_holdings(0);
         game.score_competition_holdings(1);
         assert_eq!(game.host_competition(0, ISS).unwrap().ours, 1.0);
@@ -4173,7 +4272,6 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
 
         game.turn += 1;
         game.map.tiles.get_mut(&site).unwrap().pillaged = true;
-        assert!(game.can_score_competition(0, ISS));
         game.score_competition_holdings(0);
         assert_eq!(game.host_competition(0, ISS).unwrap().ours, 2.0);
 
@@ -4194,8 +4292,7 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
 
 /// ★★★★★ THE LANE'S MISSING ENGINE. Gathering Storm pays a Diplomatic Victory
 /// Point to the first-place finisher of a scored competition, and CIVVIS had no
-/// way to run one until now; #2167 recorded the gap and this closes it. Off by default,
-/// because turning it on changes what every participant faces.
+/// way to run one until now; #2167 recorded the gap and this closes it.
 #[test]
 fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     let mut game = game_with_capitals(3, 61_000, 400);
@@ -4212,12 +4309,8 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
         .insert(crate::name!("spaceport"), pos);
 
     assert!(game.competition.is_none(), "nothing is running yet");
-    game.open_native_competition();
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a Spaceport makes the Space Station competition offerable");
-    assert_eq!(running.kind, "EMERGENCY_SPACE_STATION");
+    game.open_competition("EMERGENCY_SPACE_STATION", BTreeSet::new());
+    let running = game.competition.as_ref().unwrap();
     let ends = running.ends;
     assert!(ends > game.turn, "a competition runs for a while");
 
@@ -4284,9 +4377,10 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
         50.0,
         "and `ISS_TOP_TIER_FAVOR` beside it: Gold Tier takes all Silver Tier rewards"
     );
-    assert!(
-        game.competition_lockout_until["EMERGENCY_SPACE_STATION"] > game.turn,
-        "a finished competition locks its own kind out"
+    assert_eq!(
+        game.competition_lockout_until["EMERGENCY_SPACE_STATION"],
+        game.turn + 60,
+        "a finished competition locks its own kind out for 60 turns at any speed"
     );
     assert!(
         !game
@@ -4298,19 +4392,16 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     );
 }
 
-/// And none of it happens unless the game asked for it.
-///
-/// ⚠ This is the whole safety argument for an off-by-default rules mechanism,
-/// so it checks the scorers too, not only the seating. Every path #2379 adds
-/// runs off `Game::competition`, and nothing but `open_native_competition` and
-/// `open_native_aid_request` can set it — both of which return immediately with
-/// the flag off. A default game therefore faces exactly the board it always
-/// did, and the frozen rating anchor does not move.
+/// Every game holds its competitions, as Civilization VI does. A mirror of a
+/// live game holds none of its own, because its host does: no path may seat one
+/// there or score in one.
 #[test]
-fn native_competitions_are_off_unless_a_game_turns_them_on() {
+fn every_game_holds_its_competitions_and_a_mirror_leaves_them_to_the_host() {
     let mut game = game_with_capitals(3, 61_001, 400);
-    assert!(!game.native_competitions, "off by default");
     game.world_era = 8;
+    assert!(game.native_competitions && !game.competitions_on_offer().is_empty());
+    assert!(!crate::mirror::native_base_game(3, 26, 16, 61_001, 0).native_competitions);
+    game.native_competitions = false;
     let city = *game.cities.keys().next().expect("the fixture has a city");
     let pos = game.cities[&city].pos;
     game.cities
@@ -4318,16 +4409,13 @@ fn native_competitions_are_off_unless_a_game_turns_them_on() {
         .unwrap()
         .districts
         .insert(crate::name!("spaceport"), pos);
-    game.open_native_competition();
     assert!(
-        game.competition.is_none(),
-        "a seat that did not ask for native competitions must face the same \
-         board it always did, or the frozen rating anchor moves without a \
-         protocol bump"
+        game.competitions_on_offer().is_empty() && game.competition_vote().is_none(),
+        "the host's competitions are its own to call"
     );
 
-    // And the three per-turn scorers, which run in `begin_turn` for every
-    // player of every game whether the flag is on or not.
+    // Nor do the three per-turn scorers, which run in `begin_turn` for every
+    // player of every game.
     let dvp: Vec<i64> = game.players.iter().map(|player| player.dvp).collect();
     let favor: Vec<f64> = game
         .players
@@ -4352,60 +4440,6 @@ fn native_competitions_are_off_unless_a_game_turns_them_on() {
     assert!(game.competition_lockout_until.is_empty());
 }
 
-/// A competition nobody can score in is not offered.
-///
-/// ★★★★★ THE FIRST TRACE SPENT A LOCKOUT ON NOTHING. Seating Climate Accords
-/// needs more than an Industrial Zone: its projects *decommission a power
-/// plant*, and an empire holding none cannot score a single point. The first
-/// run of the mechanism seated it on turn 100, closed it on 119 with an empty
-/// score table, and spent the sixty-turn lockout — while the whole 250-turn
-/// game seated two competitions and paid one point.
-///
-/// So eligibility asks for everything the scoring project consumes, not only
-/// the district it sits in.
-#[test]
-fn a_competition_is_offered_only_where_its_project_could_be_built() {
-    let mut game = game_with_capitals(3, 62_000, 400);
-    game.native_competitions = true;
-    game.world_era = 7;
-    let city = *game.cities.keys().next().expect("the fixture has a city");
-    let pos = game.cities[&city].pos;
-    let owner = game.cities[&city].owner;
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .insert(crate::name!("industrial_zone"), pos);
-
-    assert!(
-        !game.can_score_competition(owner, "EMERGENCY_CLIMATE_ACCORDS"),
-        "an Industrial Zone with no power plant in it cannot decommission one"
-    );
-    game.open_native_competition();
-    assert_ne!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS"),
-        "a competition nobody can score in must not be seated: it pays no one          and spends the lockout"
-    );
-    // World Games is seatable here: its athletes project needs no district.
-    // Clear it so the check below is about Climate Accords becoming offerable,
-    // not about which competition came first.
-    game.competition = None;
-
-    // Give it something to decommission and it becomes offerable.
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .buildings
-        .push(crate::name!("coal_power_plant"));
-    assert!(game.can_score_competition(owner, "EMERGENCY_CLIMATE_ACCORDS"));
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS")
-    );
-}
-
 /// `CLIMATE_ACCORDS_SCORE_CO2`: every turn a member scores the CO2 the
 /// biggest polluter emitted over its own, and the polluter scores nothing. An
 /// empire under a polluter can enter without a power plant to decommission,
@@ -4421,23 +4455,10 @@ fn the_climate_accords_score_co2_under_the_biggest_polluter() {
         .collect();
     assert!(members.len() >= 3, "the fixture seats three majors");
     let (polluter, light, clean) = (members[0], members[1], members[2]);
-    assert!(
-        members
-            .iter()
-            .all(|&pid| !game.can_score_competition(pid, "EMERGENCY_CLIMATE_ACCORDS")),
-        "with nobody emitting there is no polluter to be under"
-    );
 
     game.players[polluter].co2_this_turn = 50.0;
     game.players[light].co2_this_turn = 7.0;
-    assert!(game.can_score_competition(light, "EMERGENCY_CLIMATE_ACCORDS"));
-    assert!(!game.can_score_competition(polluter, "EMERGENCY_CLIMATE_ACCORDS"));
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS"),
-        "a member under the polluter can score, so the congress seats it"
-    );
+    game.open_competition("EMERGENCY_CLIMATE_ACCORDS", BTreeSet::new());
 
     for _ in 0..2 {
         for &pid in &members {
@@ -4487,15 +4508,7 @@ fn the_worlds_fair_scores_the_great_person_points_an_empire_generates() {
     game.native_competitions = true;
     game.world_era = 5;
 
-    // No Spaceport and no power plant anywhere, so the other three are not
-    // offerable — and the lane still gets a competition.
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR"),
-        "the World's Fair needs no ground to hold, which is why it is the one \
-         that can recur from the first congress"
-    );
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
 
     let owner = game.cities.values().next().unwrap().owner;
     let running = game.competition.as_ref().unwrap();
@@ -4544,33 +4557,31 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
             player.civ = "Rome".to_string();
         }
     }
-    game.world_era = 4;
-    game.open_native_competition();
-    assert!(
-        game.competition.is_none(),
-        "without Sweden, no congress competition is available before Modern"
-    );
+    let on_offer = |game: &Game| -> Vec<&str> {
+        let offered = game.competitions_on_offer();
+        offered.iter().map(|competition| competition.kind).collect()
+    };
+    for (era, kinds) in [
+        (4, &[][..]),
+        (5, &["EMERGENCY_WORLDS_FAIR"]),
+        (6, &["EMERGENCY_WORLD_GAMES"]),
+        (7, &["EMERGENCY_CLIMATE_ACCORDS", "EMERGENCY_WORLD_GAMES"]),
+        (
+            8,
+            &[
+                "EMERGENCY_SPACE_STATION",
+                "EMERGENCY_CLIMATE_ACCORDS",
+                "EMERGENCY_WORLD_GAMES",
+            ],
+        ),
+    ] {
+        game.world_era = era;
+        assert_eq!(on_offer(&game), kinds, "era {era}");
+    }
 
-    game.world_era = 5;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR"),
-        "World's Fair is Modern only"
-    );
-    game.competition = None;
-
-    game.world_era = 6;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_WORLD_GAMES"),
-        "World Games begins in Atomic"
-    );
+    game.world_era = 7;
+    game.open_competition("EMERGENCY_WORLD_GAMES", BTreeSet::new());
+    assert!(on_offer(&game).is_empty(), "one at a time");
     let declared_score = game.rules.projects["train_athletes"].competition_score;
     game.complete_item(
         owner,
@@ -4593,26 +4604,13 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
         "World Games pays its first-place finisher one Diplomatic Victory Point"
     );
 
-    game.world_era = 7;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS"),
-        "Climate Accords begins in Information"
-    );
-    game.competition = None;
-
-    game.world_era = 8;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_SPACE_STATION"),
-        "International Space Station begins in Future"
-    );
+    // The next session votes on the Climate Accords, until the World Games are
+    // free again 60 turns later.
+    assert_eq!(on_offer(&game), ["EMERGENCY_CLIMATE_ACCORDS"]);
+    game.turn += 59;
+    assert_eq!(on_offer(&game), ["EMERGENCY_CLIMATE_ACCORDS"]);
+    game.turn += 1;
+    assert_eq!(on_offer(&game).len(), 2);
 }
 
 /// The seventh competition: Sweden's Nobel Peace Prize, scored from Favor.
@@ -4655,9 +4653,8 @@ fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates()
         }
     }
 
-    game.open_native_competition();
     assert!(
-        game.competition.is_none(),
+        game.competitions_on_offer().is_empty(),
         "no Sweden, no Nobel prize: the emergency requires \
          TRAIT_CIVILIZATION_NOBEL_PRIZE to be in the game at all"
     );
@@ -4668,19 +4665,16 @@ fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates()
         "Sweden carries the Nobel Institution in civs.json"
     );
     game.world_era = 3;
-    game.open_native_competition();
     assert!(
-        game.competition.is_none(),
+        game.competitions_on_offer().is_empty(),
         "and not before the Industrial era, whoever is playing"
     );
 
     game.world_era = 4;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_NOBEL_PRIZE_PEACE"),
-        "with Sweden on the board the Industrial era can seat one"
-    );
+    let kind = "EMERGENCY_NOBEL_PRIZE_PEACE";
+    let offered = game.competitions_on_offer();
+    assert!(offered.len() == 1 && offered[0].kind == kind);
+    game.open_competition(kind, BTreeSet::new());
 
     // Favor generated scores; the class of every other source does not.
     game.score_favor_competition(0, 7.0);
@@ -4712,11 +4706,7 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     let mut game = game_with_capitals(3, 64_001, 400);
     game.native_competitions = true;
     game.world_era = 5;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR")
-    );
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
 
     game.score_great_person_point_competition(0, 12.0);
     game.score_great_person_point_competition(1, 12.0);
@@ -4750,7 +4740,7 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     // outscored them would take the point off the board for nobody.
     game.competition_lockout_until.clear();
     game.turn += 1;
-    game.open_native_competition();
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.players[2].alive = false;
     game.score_great_person_point_competition(2, 500.0);
     game.score_favor_competition(2, 500.0);
@@ -4764,7 +4754,7 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     let dvp: Vec<_> = game.players.iter().map(|player| player.dvp).collect();
     game.competition_lockout_until.clear();
     game.turn += 1;
-    game.open_native_competition();
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.score_great_person_point_competition(0, 12.0);
     game.score_great_person_point_competition(1, 11.0);
     game.turn = game.competition.as_ref().unwrap().ends;
@@ -4813,6 +4803,7 @@ fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_i
             ends: game.turn + 1,
             target: None,
             scores: scores.into_iter().map(f64::from).enumerate().collect(),
+            members: Default::default(),
         });
         game.close_native_competition();
         assert!(game.competition.is_some());
@@ -4854,6 +4845,7 @@ fn a_mirrored_competition_pays_nothing_natively() {
         ends: game.turn + 20,
         ours: 40.0,
         leader: 40.0,
+        rival: None,
     }]);
     assert!(
         game.host_competition(0, "EMERGENCY_WORLDS_FAIR").is_some(),

@@ -144,6 +144,29 @@ impl AdvancedAi {
         {
             return None;
         }
+        // On a Science seat, once the empire already has an Industrial Zone
+        // underway or standing, a city with a standing Campus builds its
+        // Library (cheap unlock) or Research Lab (+8-16 sci/t) before opening
+        // another Industrial Zone or Workshop, while letting core producer
+        // cities finish their IZs/Workshops alongside Universities.
+        if self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && BasicAi::campus_building_item(g, pid, cid).is_some_and(|campus_item| {
+                matches!(
+                    super::campus_building_claims_the_queue::campus_building_rank(g, &campus_item),
+                    Some(0 | 2)
+                )
+            })
+            && g.cities.values().any(|other_city| {
+                other_city.owner == pid
+                    && (g.city_has_district_family(other_city, crate::name!("industrial_zone"))
+                        || other_city.queue.iter().any(|queued| {
+                            matches!(queued, Item::District { district, .. }
+                                if g.district_family(*district) == "industrial_zone")
+                        }))
+            })
+        {
+            return None;
+        }
         let threatened = plan.threatened_city;
         let item = BasicAi::producer_workshop_item(g, pid, cid, n_cities, threatened)
             .or_else(|| {
@@ -214,13 +237,7 @@ impl AdvancedAi {
         if !self.industrial_zone_claims_the_producer_queue {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;

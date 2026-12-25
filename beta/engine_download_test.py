@@ -51,7 +51,6 @@ import gzip
 import hashlib
 import http.server
 import json
-import os
 import pathlib
 import shutil
 import socketserver
@@ -63,7 +62,7 @@ import urllib.parse
 import urllib.request
 
 from forks_test import toy_engine
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, free_port
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORKER = (HERE / "worker.js").read_text(encoding="utf-8")
@@ -109,13 +108,14 @@ DELTA = difference()
 
 PAGE = """<!doctype html><meta charset="utf-8"><script>
 window.runs = {};
+window.engines = {};
 const at = (address) => new URL(address, location.href).href;
 // `from`: the engine the browser holds and the difference from it, as the
 // shim says them; `version`: what the engine's address says its bytes are.
 window.run = (name, from, version) => {
   const told = [];
   const result = window.runs[name] = { told, answer: null, began: performance.now() };
-  const worker = new Worker("worker.js");
+  const worker = window.engines[name] = new Worker("worker.js");
   worker.onmessage = (event) => {
     if (event.data.loading) { told.push(event.data.loading); return; }
     result.answer = { ok: event.data.ok, error: event.data.error || null, ms: Math.round(performance.now() - result.began) };
@@ -214,29 +214,9 @@ def main() -> int:
     port = free_port()
     server = Server(("127.0.0.1", port), Breaker)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    profile = fresh_profile("civvis-engine-download-")
-    debug_port = free_port()
-    chrome = subprocess.Popen(
-        [os.environ.get("CIVVIS_TEST_CHROME") or find_chrome(), "--headless=new",
-         f"--remote-debugging-port={debug_port}", f"--user-data-dir={profile}", "--no-first-run",
-         "--disable-gpu", f"http://127.0.0.1:{port}/"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    tether(chrome)
+    chrome = Chrome("engine-download", "--disable-gpu", url=f"http://127.0.0.1:{port}/")
     try:
-        target = None
-        deadline = time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")
-                               and page.get("url", "").startswith(f"http://127.0.0.1:{port}/")), None)
-            except OSError:
-                pass
-            if target is None:
-                time.sleep(0.2)
-        assert target, "Chrome never offered the test page"
-        dev = Devtools(target["webSocketDebuggerUrl"])
+        dev = chrome.dev
         dev.call("Runtime.enable")
         deadline = time.time() + 20
         while not dev.evaluate("typeof window.run === 'function'"):
@@ -347,6 +327,22 @@ def main() -> int:
         assert "patched" not in asked, asked["patched"]
         assert len(asked["the difference"]) >= 1, asked
 
+        # Told that the whole engine has arrived, the patched one hands its
+        # compiled code to it for the next visit: from the browser's cache or
+        # not at all, so an engine that is not there after all is not asked for.
+        address = f"civvis.wasm?case=patched&v={ENGINE_VERSION}"
+        held_now = f"window.engines.patched.postMessage({{ engineHeld: at({json.dumps(address)}) }}), true"
+        dev.evaluate(held_now)
+        time.sleep(1)
+        told = json.loads(dev.evaluate("JSON.stringify(window.runs.patched.told)"))
+        assert len(told) == 2 and "patched" not in asked, (told, asked.get("patched"))
+        dev.evaluate(f"window.held = null, window.hold({json.dumps(address)})")
+        wait_for("window.held", "the whole engine's download")
+        dev.evaluate(held_now)
+        wait_for("window.runs.patched.told[2] ?? null", "the compiled code's keeping")
+        told = json.loads(dev.evaluate("JSON.stringify(window.runs.patched.told)"))
+        assert told[2] == {"codeKept": True} and len(asked["patched"]) == 1, (told, asked["patched"])
+
         # Not made: the whole engine, once, and the page hears why.
         for name, why in (("unheld", "the engine held: "), ("nodelta", "the engine's difference: 404"),
                           ("mismatch", "the patched engine is not this build's")):
@@ -362,13 +358,8 @@ def main() -> int:
         print("engine download: an engine is made from the one the browser holds, or downloaded whole if it cannot be")
         return 0
     finally:
-        chrome.terminate()
-        try:
-            chrome.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            chrome.kill()
+        chrome.close()
         server.shutdown()
-        shutil.rmtree(profile, ignore_errors=True)
 
 
 if __name__ == "__main__":

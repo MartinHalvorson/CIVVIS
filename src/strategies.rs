@@ -15,6 +15,7 @@
 //! says what that does and does not prove.
 use crate::ai::player::scripted::ScriptedSeat;
 use crate::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -153,6 +154,23 @@ fn through_fog(mut ai: AdvancedAi) -> AdvancedAi {
     ai
 }
 
+/// A planner of the roster as it is seated: through the fog, and with a vote
+/// in every session of the World Congress, one free vote a resolution when
+/// the victory it plays for is not the Diplomatic one.
+///
+/// ⭐ An agent told to win one way sits out the Congress unless told otherwise
+/// (`AdvancedAi::enable_tournament_ballots`), and only the gene screen told
+/// it. So HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay cast no vote
+/// at any rated table or on the website, and the few that did carried every
+/// resolution, where Civilization VI makes every player vote on every
+/// proposal (operator 2026-12-24, asked whether every strategy should vote in
+/// both: "yes"). The frozen OldGuard plays for no one victory and has always
+/// voted; it is left as it was.
+fn seated(mut ai: AdvancedAi) -> AdvancedAi {
+    ai.enable_tournament_ballots();
+    through_fog(ai)
+}
+
 /// One frozen genome a person can pick and a rating can be attached to.
 #[derive(Debug)]
 pub struct PlayerStrategy {
@@ -167,6 +185,9 @@ pub struct PlayerStrategy {
     pub chassis: Chassis,
     /// The victory it is contracted to, when it has one.
     pub target: Option<VictoryTarget>,
+    /// Whether it grows its industry first and names its victory late
+    /// (`AdvancedAi::play_industry_first`): a plan, as a target is, not a gene.
+    pub industry_first: bool,
     /// Gene tags switched on over the chassis.
     pub genes: &'static [&'static str],
     /// Older ids that still resolve here, so a remembered choice keeps working.
@@ -185,6 +206,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Our deployment genome. Reads the table and takes whichever victory is open.",
         chassis: Chassis::Deployment,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["advanced_evolved"],
     },
@@ -195,6 +217,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Builds an army early and comes for your capital.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Domination),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -205,6 +228,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Campuses first, then a straight line to the launch pad.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Science),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -215,6 +239,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Theatres, wonders and Great Works until your people holiday in its cities.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Culture),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -225,6 +250,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Founds a faith and sends Apostles until yours is gone.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Religion),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -235,6 +261,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Banks Favor, courts city-states and wins the World Congress.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Diplomacy),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -248,7 +275,21 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Keeps founding cities for as long as one more still pays.",
         chassis: Chassis::Deployment,
         target: None,
+        industry_first: false,
         genes: &["no-city-limit"],
+        aliases: &[],
+    },
+    // Its gene has been in the deployment genome since 2026-12-23, so what sets
+    // it apart from `jack` is the plan: no race chosen on turn 1.
+    PlayerStrategy {
+        id: "foundry",
+        handle: "ProdMaxxer",
+        tilt: "Production",
+        blurb: "Mines, Workshops and Factories first, then all of it goes into one victory.",
+        chassis: Chassis::Deployment,
+        target: None,
+        industry_first: true,
+        genes: &["production-first"],
         aliases: &[],
     },
     PlayerStrategy {
@@ -258,6 +299,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "The planner with no promoted extras. Our stand-in for Civilization VI's own AI.",
         chassis: Chassis::Stock,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["advanced"],
     },
@@ -268,6 +310,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Our first hierarchical agent, kept exactly as it was.",
         chassis: Chassis::Legacy,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["advanced_v1"],
     },
@@ -278,6 +321,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "A simple scripted opponent for a first game.",
         chassis: Chassis::Basic,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["basic"],
     },
@@ -298,12 +342,15 @@ impl PlayerStrategy {
                 if self.chassis == Chassis::Deployment {
                     seat_deployment_chassis(&mut ai);
                 }
+                if self.industry_first {
+                    ai.play_industry_first();
+                }
                 for tag in self.genes {
                     let gene = crate::ai::gene(tag)
                         .unwrap_or_else(|| panic!("{}: unknown gene `{tag}`", self.id));
                     (gene.enable)(&mut ai);
                 }
-                Box::new(through_fog(ai))
+                Box::new(seated(ai))
             }
         }
     }
@@ -345,10 +392,9 @@ pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
 }
 
 /// The planner `build_named` seats for a name, as itself rather than behind
-/// the seat's interface, so a test can read its flags. A scripted row is
+/// the seat's interface, so its flags can be read and set. A scripted row is
 /// refused.
-#[cfg(test)]
-fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
+pub fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
     let named = Named::parse(name)?;
     Ok((named.planner()?, named.written()))
 }
@@ -424,6 +470,9 @@ impl Named {
         if row.chassis == Chassis::Deployment {
             seat_deployment_chassis(&mut ai);
         }
+        if row.industry_first {
+            ai.play_industry_first();
+        }
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);
@@ -435,7 +484,7 @@ impl Named {
                 (gene.disable)(&mut ai);
             }
         }
-        Ok(through_fog(ai))
+        Ok(seated(ai))
     }
 
     /// The name written the one way: the row's id, the target, the switches.
@@ -540,8 +589,46 @@ pub fn ranked() -> Vec<&'static PlayerStrategy> {
 /// Keeps the deal apart from every other stream drawn from a game's seed.
 const TABLE_DEAL_STREAM: u64 = 0x7ab1_e0f5_ea75_d0a1;
 
+/// Whether two rows seat the same player under two names, as `jack` and
+/// `forward` do since every deployment agent settles without a city count.
+fn same_player(one: &PlayerStrategy, other: &PlayerStrategy) -> bool {
+    let genes = |row: &PlayerStrategy| {
+        genes_on(row.id).map(|(_, on)| on.into_iter().collect::<BTreeSet<&str>>())
+    };
+    one.chassis == other.chassis
+        && one.target == other.target
+        && one.industry_first == other.industry_first
+        && matches!((genes(one), genes(other)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// [`ranked`] with each player in it once, under its first name in the roster.
+fn distinct() -> &'static [&'static PlayerStrategy] {
+    static DISTINCT: std::sync::OnceLock<Vec<&'static PlayerStrategy>> = std::sync::OnceLock::new();
+    DISTINCT.get_or_init(|| {
+        let mut players: Vec<&'static PlayerStrategy> = Vec::new();
+        for row in ROSTER {
+            if !players.iter().any(|held| same_player(held, row)) {
+                players.push(row);
+            }
+        }
+        ranked()
+            .into_iter()
+            .filter(|row| players.iter().any(|held| held.id == row.id))
+            .collect()
+    })
+}
+
 /// Who plays a watched table of `seats` majors: the strongest agents, one to
-/// a seat, dealt round the table by `seed`.
+/// a seat and none under two names, with the last seat dealt by `seed` among
+/// the other rated deployment agents.
+///
+/// The last seat is what gets every strategy we develop played. By rating
+/// alone the agents below the cut never sat down at all, ProdMaxxer among
+/// them, while `jack` and `forward`, one player, held two seats (operator
+/// 2026-12-24: "we should be swapping this in more often in our self-play
+/// games and testing, like the other civvis strategies"). An agent with no
+/// rating waits for one, because a table with an unrated seat has no opening
+/// odds to show (`Session::rated_table`).
 ///
 /// The deal is what keeps an agent from always drawing the first seat, and
 /// with it the first move and the first start position. It is a stream of
@@ -549,10 +636,22 @@ const TABLE_DEAL_STREAM: u64 = 0x7ab1_e0f5_ea75_d0a1;
 /// is played on. A table larger than the roster seats the ranking again from
 /// the top.
 pub fn table(seats: usize, seed: u64) -> Vec<&'static PlayerStrategy> {
-    let ranked = ranked();
-    let mut table: Vec<&'static PlayerStrategy> =
-        (0..seats).map(|seat| ranked[seat % ranked.len()]).collect();
+    let players = distinct();
+    let mut table: Vec<&'static PlayerStrategy> = (0..seats)
+        .map(|seat| players[seat % players.len()])
+        .collect();
     let mut rng = crate::rng::Rng::new(seed ^ TABLE_DEAL_STREAM);
+    if (2..players.len()).contains(&seats) {
+        let waiting: Vec<&'static PlayerStrategy> = players[seats - 1..]
+            .iter()
+            .copied()
+            .filter(|row| row.chassis == Chassis::Deployment)
+            .filter(|row| published().ratings.contains_key(row.id))
+            .collect();
+        if !waiting.is_empty() {
+            table[seats - 1] = waiting[rng.below(waiting.len())];
+        }
+    }
     for index in (1..table.len()).rev() {
         table.swap(index, rng.below(index + 1));
     }
@@ -596,27 +695,108 @@ impl LiveLane {
     }
 }
 
+/// Civilization VI's level `level` as a player's name says it: `Lv 8 (Deity)`.
+/// The two steps past Deity (`data/cheat_scale.json`) are levels the game has
+/// no word for, so they say how far past it they are: `Lv 9 (Deity+1)`.
+/// `beta/elo_page.py` `level_name` writes the same words for the site's tables.
+pub fn level_name(level: usize) -> String {
+    let top = CIV6_RUNGS.len();
+    match level.checked_sub(1).and_then(|at| CIV6_RUNGS.get(at)) {
+        Some((_, name)) => format!("Lv {level} ({name})"),
+        None if level > top => format!("Lv {level} ({}+{})", CIV6_RUNGS[top - 1].1, level - top),
+        None => format!("Lv {level}"),
+    }
+}
+
+/// ⭐ HOW EVERY PLAYER IS NAMED: its level, who made its AI, and which AI it
+/// is (operator, 2026-12-24: "lets standardize the player naming format to "Lv
+/// 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6
+/// (Emperor) Firaxis". like that for all players. so it is easily apparent
+/// what cheat level each player gets, who made the AI, and anything else
+/// relevant"). `who` is the maker and the AI ("CIVVIS HolyRoller", "Firaxis",
+/// "Human Rowan"); a player whose level nothing says is `who` alone.
+/// This replaces "8 Deity AI Firaxis" (2026-11-19).
+pub fn player_name(level: Option<usize>, who: &str) -> String {
+    match level {
+        Some(level) => format!("{} {who}", level_name(level)),
+        None => who.to_string(),
+    }
+}
+
+/// A CIVVIS player's maker and AI, with the version of CIVVIS playing it:
+/// `CIVVIS HolyRoller 26-12-24` (operator, 2026-12-24: "maybe we should version
+/// civvis too. civvis can be "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24" ... We
+/// can just use the date format. Jan can be simply 1 rather than 01"). The
+/// version is the day its build was committed, `built` as ISO-8601; a build
+/// nobody stamped has none, and is named without one.
+pub fn civvis_name(who: &str, built: Option<&str>) -> String {
+    match built.and_then(version_date) {
+        Some(version) => format!("CIVVIS {who} {version}"),
+        None => format!("CIVVIS {who}"),
+    }
+}
+
+/// `2026-12-24T11:34:05Z` as a version: `26-12-24`, and `2027-01-05` as
+/// `27-1-5`. `beta/elo_page.py` `version` writes the same for the site.
+pub fn version_date(at: &str) -> Option<String> {
+    let mut parts = at
+        .get(..10)?
+        .split('-')
+        .map(|part| part.parse::<u32>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(format!("{}-{month}-{day}", year % 100))
+}
+
+/// The level a major seat plays at: the level of Civilization VI whose AI gets
+/// the bonuses this seat gets. An AI on the game's own terms is at the game's
+/// level, a seat dealt its own place on the scale of cheating is that many
+/// steps over Prince (`Game::seat_cheat_levels`), and a seat that is handed
+/// nothing, a person's or an exempt one, is at Prince, the level that hands
+/// nobody anything. Below Prince the game helps the person instead of the AI,
+/// which no level of an AI says, so a person there has none.
+pub fn seat_level(game: &Game, pid: usize) -> Option<usize> {
+    if !game.players.get(pid).is_some_and(|seat| seat.is_major()) {
+        return None;
+    }
+    let level = |rung: &str| game.rules.difficulties.get(rung).map(|spec| spec.order + 1);
+    let fair = level(PRINCE)?;
+    if let Some(steps) = game.seat_cheat_level(pid) {
+        return Some(fair + steps);
+    }
+    if game.is_handicap_exempt(pid) {
+        return Some(fair);
+    }
+    let table = level(&game.difficulty)?;
+    if game.is_human_seat(pid) {
+        return (table >= fair).then_some(fair);
+    }
+    Some(table)
+}
+
 /// What a seat says when Civilization VI's own AI is playing it: every rival
 /// of a mirrored game (operator, 2026-11-13: "for validation games, the
 /// player should just be something like "Civ 6 Deity AI" or whatever the
-/// level is"; 2026-11-16: "change civ 6 ai player name template to: "8 Deity
-/// Firaxis AI" or whatever for the level"; 2026-11-19: "we can change firaxis
-/// ai player name to 8 Deity AI Firaxis format"). The number is the level as
-/// Civ VI counts it, Settler 1 to Deity 8, and `difficulty` is the rung id the
-/// host reported. The site's strategies list, on Win Analytics, names the
-/// levels the same way (`beta/research.html`, held to this by
-/// `beta/home_rankings_test.py`).
+/// level is"). `ai_player` is its whole name (`player_name`), at the level the
+/// host reported: `difficulty` is that level's rung id. The site's tables name
+/// the levels the same way (`beta/elo_page.py`).
 /// Nothing of ours
 /// plays the seat, so it carries no agent id and no rating: the published
 /// rung ratings were measured on our stand-in for that AI, not on it.
-pub fn civ6_ai_seat_json(difficulty: &str) -> Value {
+///
+/// `mod_label` is the AI mod the game says its computer players use, by its
+/// label ("CIVVIS AI fix", "RHAI v5.222 Beta"), and takes the place of
+/// "Firaxis". Operator 2026-12-22: "We can go up against 5 CIVVIS AIs (but
+/// really it will be 6 CIVVIS AIs playing). this way I can watch the games".
+pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
     let rung = CIV6_RUNGS.iter().position(|(id, _)| *id == difficulty);
+    let who = mod_label.unwrap_or("Firaxis");
     json!({
-        "ai_username": match rung {
-            Some(at) => format!("{} {} AI Firaxis", at + 1, CIV6_RUNGS[at].1),
-            None => "AI Firaxis".to_string(),
+        "ai_username": who,
+        "ai_player": player_name(rung.map(|at| at + 1), who),
+        "ai_strat_label": match mod_label {
+            Some(label) => format!("Civilization VI's AI, steered by {label}"),
+            None => "Civilization VI's own AI".to_string(),
         },
-        "ai_strat_label": "Civilization VI's own AI",
     })
 }
 
@@ -625,23 +805,26 @@ pub fn civ6_ai_seat_json(difficulty: &str) -> Value {
 /// strategy, then we should list out the actual strategy being used"). The
 /// live genome is no roster row, so it borrows no handle and no rating.
 /// `None` is a follower that has not said which lane the decider is on.
-pub fn live_seat_json(lane: Option<LiveLane>) -> Value {
-    let (handle, tilt) = match lane {
-        None => ("CIVVIS Advanced AI".to_string(), "Live agent".to_string()),
+/// It plays from the person's seat, so its level is that seat's (`seat_level`).
+pub fn live_seat_json(lane: Option<LiveLane>, level: Option<usize>, built: Option<&str>) -> Value {
+    let (who, tilt) = match lane {
+        None => ("Advanced AI".to_string(), "Live agent".to_string()),
         Some(LiveLane::Adaptive) => (
-            "CIVVIS Adaptive".to_string(),
+            "Adaptive".to_string(),
             "Live agent · whichever victory is open".to_string(),
         ),
         Some(LiveLane::Target(target)) => {
             let id = target.as_str();
             let lane = format!("{}{}", id[..1].to_ascii_uppercase(), &id[1..]);
-            (
-                format!("CIVVIS {lane}"),
-                format!("Live agent · {lane} victory"),
-            )
+            let tilt = format!("Live agent · {lane} victory");
+            (lane, tilt)
         }
     };
-    json!({ "ai_username": handle, "ai_strat_label": tilt })
+    json!({
+        "ai_username": civvis_name(&who, None),
+        "ai_player": player_name(level, &civvis_name(&who, built)),
+        "ai_strat_label": tilt,
+    })
 }
 
 /// The ledger key of a Civilization VI rung's rivals.
@@ -863,6 +1046,23 @@ pub fn bootstrap_sd(
             (squares[index] / n - mean * mean).max(0.0).sqrt()
         })
         .collect()
+}
+
+/// Which side the tables place an entrant from, when only one: `"lower"` for
+/// "at least", `"upper"` for "at most", `""` for both.
+///
+/// An entrant that never lost, or never won, is placed from one side. So is
+/// every winner once the anchor never won (`anchor_won` is 0): no table says
+/// how far above the anchor it stands, only that it is above, and what puts a
+/// number on the distance is the fit's imaginary games (see [`fit`]).
+pub fn bound(sat: u32, won: u32, anchor_won: u32) -> &'static str {
+    if won == 0 {
+        "upper"
+    } else if won == sat || anchor_won == 0 {
+        "lower"
+    } else {
+        ""
+    }
 }
 
 /// Half-width of the 95% interval in bootstrap deviations: a rating's
@@ -1109,10 +1309,10 @@ mod tests {
         assert!(find("nobody").is_none());
     }
 
-    /// A watched table seats the strongest agents, each exactly once, and
-    /// the seed decides only who sits where.
+    /// A watched table seats the strongest agents, each exactly once, and the
+    /// seed decides who sits where and who has the last seat.
     #[test]
-    fn a_table_seats_the_top_rated_agents_once_each() {
+    fn a_table_seats_the_top_rated_agents_and_one_of_the_others() {
         let ranked = ranked();
         assert_eq!(ranked.len(), ROSTER.len());
         let file = published();
@@ -1124,25 +1324,51 @@ mod tests {
             rated.windows(2).all(|pair| pair[0] >= pair[1]),
             "strongest first: {rated:?}"
         );
-        let top: BTreeSet<&str> = ranked.iter().take(4).map(|row| row.id).collect();
-        let mut first_seats = BTreeSet::new();
-        for seed in 0..40_u64 {
-            let dealt: Vec<&str> = table(4, seed).iter().map(|row| row.id).collect();
-            let seated: BTreeSet<&str> = dealt.iter().copied().collect();
-            assert_eq!(seated, top, "seed {seed} seated somebody else");
-            let again: Vec<&str> = table(4, seed).iter().map(|row| row.id).collect();
-            assert_eq!(dealt, again, "the same seed deals the same table");
-            first_seats.insert(dealt[0]);
+        for seats in [4, 6] {
+            let top: BTreeSet<&str> = distinct()[..seats - 1].iter().map(|row| row.id).collect();
+            let others: BTreeSet<&str> = distinct()[seats - 1..]
+                .iter()
+                .filter(|row| row.chassis == Chassis::Deployment)
+                .filter(|row| file.ratings.contains_key(row.id))
+                .map(|row| row.id)
+                .collect();
+            let mut first_seats = BTreeSet::new();
+            let mut last_seats = BTreeSet::new();
+            for seed in 0..200_u64 {
+                let dealt: Vec<&str> = table(seats, seed).iter().map(|row| row.id).collect();
+                let seated: BTreeSet<&str> = dealt.iter().copied().collect();
+                assert_eq!(seated.len(), seats, "seed {seed} seated one twice");
+                assert!(seated.is_superset(&top), "seed {seed}: {dealt:?}");
+                last_seats.extend(seated.difference(&top).copied());
+                let again: Vec<&str> = table(seats, seed).iter().map(|row| row.id).collect();
+                assert_eq!(dealt, again, "the same seed deals the same table");
+                first_seats.insert(dealt[0]);
+            }
+            assert_eq!(last_seats, others, "every rated strategy sits down");
+            assert!(
+                first_seats.is_superset(&top),
+                "every agent draws the first seat sometimes"
+            );
         }
-        assert_eq!(
-            first_seats, top,
-            "every agent draws the first seat sometimes"
-        );
-        // More seats than agents: everybody sits before anybody sits twice.
-        let crowded = table(ROSTER.len() + 2, 7);
-        let distinct: BTreeSet<&str> = crowded.iter().map(|row| row.id).collect();
-        assert_eq!(distinct.len(), ROSTER.len());
+        // More seats than players: everybody sits before anybody sits twice.
+        let crowded = table(distinct().len() + 2, 7);
+        let players: BTreeSet<&str> = crowded.iter().map(|row| row.id).collect();
+        assert_eq!(players.len(), distinct().len());
         assert!(table(0, 7).is_empty());
+    }
+
+    /// One player under two names holds one seat, and ProdMaxxer is a player
+    /// of its own: the genes of `jack`, and another plan.
+    #[test]
+    fn a_player_under_two_names_is_seated_once() {
+        let row = |id: &str| find(id).unwrap();
+        assert!(same_player(row("jack"), row("forward")));
+        assert!(!same_player(row("jack"), row("foundry")));
+        assert!(!same_player(row("jack"), row("moonshot")));
+        assert!(!same_player(row("wheels"), row("oldguard")));
+        let held: BTreeSet<&str> = distinct().iter().map(|row| row.id).collect();
+        assert!(held.contains("jack") && held.contains("foundry"));
+        assert!(!held.contains("forward"));
     }
 
     #[test]
@@ -1159,8 +1385,9 @@ mod tests {
 
     #[test]
     fn a_mirrored_rival_is_named_for_civilization_vis_own_ai() {
-        let deity = civ6_ai_seat_json("deity");
-        assert_eq!(deity["ai_username"], json!("8 Deity AI Firaxis"));
+        let deity = civ6_ai_seat_json("deity", None);
+        assert_eq!(deity["ai_player"], json!("Lv 8 (Deity) Firaxis"));
+        assert_eq!(deity["ai_username"], json!("Firaxis"));
         assert_eq!(deity["ai_strat_label"], json!("Civilization VI's own AI"));
         // Nothing of ours is in the seat: no roster id and no rating.
         assert!(deity["ai_agent"].is_null());
@@ -1168,16 +1395,25 @@ mod tests {
         // The number is the level as Civ VI counts it: Settler 1, Deity 8.
         for (level, (id, name)) in (1..).zip(CIV6_RUNGS) {
             assert_eq!(
-                civ6_ai_seat_json(id)["ai_username"],
-                json!(format!("{level} {name} AI Firaxis"))
+                civ6_ai_seat_json(id, None)["ai_player"],
+                json!(format!("Lv {level} ({name}) Firaxis"))
             );
         }
         assert_eq!(
-            civ6_ai_seat_json("settler")["ai_username"],
-            json!("1 Settler AI Firaxis")
+            civ6_ai_seat_json("settler", None)["ai_player"],
+            json!("Lv 1 (Settler) Firaxis")
         );
         // A level the ladder does not hold still says whose AI it is.
-        assert_eq!(civ6_ai_seat_json("")["ai_username"], json!("AI Firaxis"));
+        assert_eq!(civ6_ai_seat_json("", None)["ai_player"], json!("Firaxis"));
+        // A mod takes the name's place: its seats are not the stock AI.
+        let ours = civ6_ai_seat_json("prince", Some("CIVVIS AI fix"));
+        assert_eq!(ours["ai_player"], json!("Lv 4 (Prince) CIVVIS AI fix"));
+        let rhai = civ6_ai_seat_json("prince", Some("RHAI v5.222 Beta"));
+        assert_eq!(rhai["ai_player"], json!("Lv 4 (Prince) RHAI v5.222 Beta"));
+        assert_eq!(
+            ours["ai_strat_label"],
+            json!("Civilization VI's AI, steered by CIVVIS AI fix")
+        );
     }
 
     #[test]
@@ -1193,19 +1429,84 @@ mod tests {
             ("civvis", "CIVVIS Adaptive"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));
-            let seat = live_seat_json(Some(lane));
+            let seat = live_seat_json(Some(lane), Some(4), Some("2027-01-05T09:00:00Z"));
             assert_eq!(seat["ai_username"], json!(handle));
+            assert_eq!(
+                seat["ai_player"],
+                json!(format!("Lv 4 (Prince) {handle} 27-1-5"))
+            );
             assert!(seat["ai_elo"].is_null(), "the live genome is unrated");
         }
         assert_eq!(
-            live_seat_json(LiveLane::from_id("diplomatic"))["ai_strat_label"],
+            live_seat_json(LiveLane::from_id("diplomatic"), None, None)["ai_strat_label"],
             json!("Live agent · Diplomatic victory")
         );
         assert_eq!(LiveLane::from_id(""), None);
         assert_eq!(
-            live_seat_json(None)["ai_username"],
+            live_seat_json(None, None, None)["ai_player"],
             json!("CIVVIS Advanced AI")
         );
+    }
+
+    /// Operator, 2026-12-24: "so it is easily apparent what cheat level each
+    /// player gets, who made the AI, and anything else relevant".
+    #[test]
+    fn a_player_is_named_by_its_level_its_maker_and_its_ai() {
+        assert_eq!(
+            player_name(Some(8), "CIVVIS HolyRoller"),
+            "Lv 8 (Deity) CIVVIS HolyRoller"
+        );
+        assert_eq!(player_name(Some(6), "Firaxis"), "Lv 6 (Emperor) Firaxis");
+        assert_eq!(player_name(None, "Firaxis"), "Firaxis");
+        // CIVVIS's version is its build's day, a month under ten in one digit.
+        assert_eq!(
+            player_name(
+                Some(8),
+                &civvis_name("HolyRoller", Some("2026-12-24T11:34:05-08:00"))
+            ),
+            "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24"
+        );
+        assert_eq!(version_date("2027-01-05"), Some("27-1-5".to_string()));
+        assert_eq!(version_date("yesterday, noon"), None);
+        assert_eq!(civvis_name("HolyRoller", None), "CIVVIS HolyRoller");
+        // The two steps past Deity, which the game has no word for.
+        assert_eq!(level_name(9), "Lv 9 (Deity+1)");
+        assert_eq!(level_name(10), "Lv 10 (Deity+2)");
+        // The rungs' own order is the level's number, less one.
+        let rules = crate::rules::Rules::embedded();
+        for (at, (id, name)) in CIV6_RUNGS.iter().enumerate() {
+            assert_eq!(rules.difficulties[*id].order, at);
+            assert_eq!(&rules.difficulties[*id].name, name);
+        }
+    }
+
+    #[test]
+    fn a_seats_level_is_the_level_whose_bonuses_it_gets() {
+        use crate::game::GameOptions;
+        let levels = |difficulty: &str, change: &dyn Fn(&mut GameOptions)| {
+            let mut options = GameOptions::new(4, 32, 22, 812_905, 250, 0);
+            options.difficulty = difficulty.to_string();
+            change(&mut options);
+            let game = Game::new_with(options);
+            (0..4).map(|pid| seat_level(&game, pid)).collect::<Vec<_>>()
+        };
+        // An AI plays at the game's level, a person on Prince's terms.
+        assert_eq!(levels("deity", &|_| ()), [Some(8); 4]);
+        let person = |o: &mut GameOptions| o.human_seats = [0].into_iter().collect();
+        assert_eq!(levels("deity", &person)[..2], [Some(4), Some(8)]);
+        // Below Prince the game helps the person: no AI level says that.
+        assert_eq!(levels("settler", &person)[..2], [None, Some(1)]);
+        // A seat's own place on the scale of cheating is its level.
+        let dealt = |o: &mut GameOptions| {
+            o.seat_cheat_levels = [(0, 0), (1, 4), (2, 6)].into_iter().collect();
+        };
+        assert_eq!(
+            levels("king", &dealt),
+            [Some(4), Some(8), Some(10), Some(5)]
+        );
+        // A seat exempt from the game's level is handed nothing.
+        let exempt = |o: &mut GameOptions| o.handicap_exempt = [1].into_iter().collect();
+        assert_eq!(levels("deity", &exempt)[..2], [Some(8), Some(4)]);
     }
 
     #[test]
@@ -1294,6 +1595,16 @@ mod tests {
     /// same distance out of either, and out of both together. So when real
     /// tables of the two shapes rate a rung differently (`docs/ELO.md`), the
     /// games differ, not the arithmetic.
+    #[test]
+    fn a_rating_over_an_anchor_that_never_won_is_only_at_least() {
+        assert_eq!(bound(100, 40, 3), "");
+        assert_eq!(bound(100, 40, 0), "lower");
+        assert_eq!(bound(100, 100, 3), "lower");
+        assert_eq!(bound(100, 0, 3), "upper");
+        assert_eq!(bound(100, 0, 0), "upper");
+        assert_eq!(bound(0, 0, 3), "upper", "nothing played yet");
+    }
+
     #[test]
     fn the_fit_reads_one_distance_from_either_shape_of_table() {
         let crowded: Vec<Table> = (0..260)

@@ -53,6 +53,14 @@ class Undocumented(unittest.TestCase):
         }
         self.assertEqual(self.missing(files), [])
 
+    def test_a_workspace_crate_module_needs_a_header_too(self):
+        files = {
+            "src/lib.rs": "//! Root.\n",
+            "crates/civvis-foundation/src/lib.rs": "//! Foundation.\npub mod a;\n",
+            "crates/civvis-foundation/src/a.rs": "pub fn x() {}\n",
+        }
+        self.assertEqual(self.missing(files), ["crates/civvis-foundation/src/a.rs"])
+
     def test_an_included_file_cannot_carry_one(self):
         files = {
             "src/lib.rs": '//! Root.\ninclude!("plans.rs");\n',
@@ -101,7 +109,9 @@ class TheRealTree(unittest.TestCase):
         self.assertEqual(codemap.undocumented(), [])
 
     def test_the_module_scrape_still_sees_the_crate(self):
-        self.assertGreater(len(codemap.shipping_rust()), 400)
+        modules = codemap.shipping_rust()
+        self.assertGreater(len(modules), 400)
+        self.assertIn("crates/civvis-foundation/src/sphere.rs", modules)
 
     def test_test_only_modules_are_not_counted(self):
         self.assertNotIn("src/game/victory_conditions.rs", codemap.shipping_rust())

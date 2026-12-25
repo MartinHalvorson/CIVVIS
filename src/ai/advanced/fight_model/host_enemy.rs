@@ -44,8 +44,8 @@ pub const STRIKE_HP: [f32; 3] = [0.0000, 0.5406, 0.9565];
 pub const STRIKE_HOME: [f32; 2] = [0.0000, 0.3200];
 /// The best strength edge (attack less defence, each after its wounds) over
 /// the units in reach: under -10, -10 to -1, 0 to 9, 10 or more. The blow's
-/// damage is `30·e^(edge/25)`, so a melee trade's dealt/taken ratio is
-/// `e^(2·edge/25)`.
+/// damage is `29.5·1.04^edge`, so a melee trade's dealt/taken ratio is
+/// `1.04^(2·edge)`.
 pub const STRIKE_EDGE: [f32; 4] = [0.0000, 0.3207, 0.6191, 0.8092];
 /// Units of ours in reach: one, two, three or more.
 pub const STRIKE_TARGETS: [f32; 3] = [0.0000, 0.2081, 0.2849];

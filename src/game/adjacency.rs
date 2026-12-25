@@ -14,12 +14,16 @@
 //! production site ranking (via `district_yields`, unchanged), and the
 //! server's `GET /adjacency` for anyone planning against a live game.
 
-use super::city::{with_district_adj_cache, CachedDistrictAdj};
+use super::city::{
+    with_district_adj_cache, CachedDistrictAdj, LeaderAdjacency, LEADER_ADJACENCY_CIVS,
+};
 use super::{AdjacencySource, Game};
 use crate::name::Name;
+use crate::per_rules::PerRules;
 use crate::rules::{AdjacencyCount, Yields};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock, Weak};
 
 /// Interned names used on the district-adjacency hot path, resolved once per
@@ -315,8 +319,8 @@ impl NeighborAdjacencySummary {
 #[derive(Clone, Copy)]
 pub(in crate::game) struct CompactAdjacencyRule {
     pub(in crate::game) kind: AdjacencyCount,
-    /// `0..17` indexes a flat `[u8; 17]` neighbor count array; `17` is
-    /// `Improvement`, `18` is `Family`, `19` is `Nothing`.
+    /// `0..18` indexes a flat `[u8; 18]` neighbor count array; `18` is
+    /// `Improvement`, `19` is `Family`, `20` is `Nothing`.
     pub(in crate::game) count_slot: u8,
     /// `0..=5` for single-yield (food, production, gold, science, culture,
     /// faith), `6` for multi-yield stored at `multi_index`.
@@ -326,7 +330,7 @@ pub(in crate::game) struct CompactAdjacencyRule {
 }
 
 impl NeighborAdjacencySummary {
-    /// Pack the 17 scalar adjacency counts into a flat array indexed by
+    /// Pack the 18 scalar adjacency counts into a flat array indexed by
     /// [`CompactAdjacencyRule::count_slot`], using `u8::MAX` as a sentinel
     /// when a count must fall back to `count_adjacency_kind`.
     #[inline]
@@ -335,7 +339,7 @@ impl NeighborAdjacencySummary {
         tile_has_river: bool,
         nearby: Option<NeighborDistricts>,
         city_centers: Option<usize>,
-    ) -> [u8; 17] {
+    ) -> [u8; 18] {
         let cached = self.has_cached_counts;
         [
             1,
@@ -367,6 +371,8 @@ impl NeighborAdjacencySummary {
             } else {
                 u8::MAX
             },
+            // Counted only for the one civilization that asks.
+            u8::MAX,
         ]
     }
 }
@@ -374,10 +380,10 @@ impl NeighborAdjacencySummary {
 impl CompactAdjacencyRule {
     pub(in crate::game) const SLOT_DISTRICT: usize = 11;
     pub(in crate::game) const SLOT_CITY_CENTER: usize = 12;
-    pub(in crate::game) const SLOT_SCALAR_COUNT: u8 = 17;
-    pub(in crate::game) const SLOT_IMPROVEMENT: u8 = 17;
-    pub(in crate::game) const SLOT_FAMILY: u8 = 18;
-    pub(in crate::game) const SLOT_NOTHING: u8 = 19;
+    pub(in crate::game) const SLOT_SCALAR_COUNT: u8 = 18;
+    pub(in crate::game) const SLOT_IMPROVEMENT: u8 = 18;
+    pub(in crate::game) const SLOT_FAMILY: u8 = 19;
+    pub(in crate::game) const SLOT_NOTHING: u8 = 20;
 
     #[inline]
     fn slot_of(kind: AdjacencyCount) -> u8 {
@@ -399,6 +405,7 @@ impl CompactAdjacencyRule {
             AdjacencyCount::SeaResource => 14,
             AdjacencyCount::StrategicResource => 15,
             AdjacencyCount::LuxuryResource => 16,
+            AdjacencyCount::Coast => 17,
             AdjacencyCount::Improvement(_) => Self::SLOT_IMPROVEMENT,
             AdjacencyCount::Family(_) => Self::SLOT_FAMILY,
             AdjacencyCount::Nothing => Self::SLOT_NOTHING,
@@ -498,7 +505,7 @@ impl SettlementPlacement {
 #[derive(Clone, Copy)]
 struct PlannableDistrict {
     placement: SettlementPlacement,
-    specialty: bool,
+    land_specialty: bool,
     depends_on_center: bool,
     adj_start: u16,
     adj_len: u16,
@@ -549,6 +556,19 @@ impl CivPlannableTable {
                     &mut multi_yields,
                 ));
             }
+            if let Some(civ) = civ {
+                let names = AdjacencyNames::get();
+                let family = rules.district_family_of(*name);
+                if let Some(own) = LeaderAdjacency::of(civ, family, names) {
+                    own.fold_into(
+                        family,
+                        names,
+                        &mut adj_rules,
+                        adj_start as usize,
+                        &mut multi_yields,
+                    );
+                }
+            }
             let adj_len = adj_rules.len() as u16 - adj_start;
             let depends_on_center =
                 adj_rules[adj_start as usize..adj_rules.len()]
@@ -561,7 +581,7 @@ impl CivPlannableTable {
                     });
             districts.push(PlannableDistrict {
                 placement: SettlementPlacement::of(spec),
-                specialty: spec.specialty,
+                land_specialty: spec.is_land_specialty(),
                 depends_on_center,
                 adj_start,
                 adj_len,
@@ -577,12 +597,8 @@ impl CivPlannableTable {
     }
 }
 
-/// Per-`Rules` lookup tables for settlement adjacency scanning, stored in a
-/// 4-slot MRU TLS ring so alternating live world `Rules` and redacted-view
-/// `Rules` never thrash.
+/// Per-`Rules` lookup tables for settlement adjacency scanning.
 struct AdjRulesCache {
-    rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
     /// `bit 0 = passable`, `bit 1 = unknown`.
     terrain_flags: Vec<u8>,
     /// `bit 0 = impassable`, `bit 1 = natural_wonder`.
@@ -594,7 +610,7 @@ struct AdjRulesCache {
 }
 
 impl AdjRulesCache {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut terrain_flags = Vec::new();
         for (name, spec) in &rules.terrains {
             let id = name.id() as usize;
@@ -622,7 +638,7 @@ impl AdjRulesCache {
         let default_plannable = Arc::new(CivPlannableTable::build(rules, None));
         let mut unique_civs: crate::fast_map::FastMap<Box<str>, Arc<CivPlannableTable>> =
             crate::fast_map::FastMap::default();
-        for civ in ["Vietnam", "Gaul"] {
+        for civ in ["Vietnam", "Gaul"].into_iter().chain(LEADER_ADJACENCY_CIVS) {
             unique_civs
                 .entry(civ.into())
                 .or_insert_with(|| Arc::new(CivPlannableTable::build(rules, Some(civ))));
@@ -638,8 +654,6 @@ impl AdjRulesCache {
             }
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             terrain_flags,
             feature_flags,
             resource_blocks_district,
@@ -650,31 +664,9 @@ impl AdjRulesCache {
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static TABLES: std::cell::RefCell<[Option<AdjRulesCache>; 4]> =
-                const { std::cell::RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<AdjRulesCache>> = const { PerRules::new() };
         }
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        TABLES.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0]
-                .as_ref()
-                .expect("adjacency rules cache initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -1692,7 +1684,7 @@ impl Game {
             NeighborDistricts,
             usize,
             NeighborAdjacencySummary,
-            [u8; 17],
+            [u8; 18],
         )> = None;
 
         let non_start = plots.entries.len() as u32;
@@ -1700,7 +1692,7 @@ impl Game {
         plots.adj_yields_scratch.clear();
 
         for (index, entry) in districts.iter().copied().enumerate() {
-            if vietnam && entry.specialty && !vietnam_feature {
+            if vietnam && entry.land_specialty && !vietnam_feature {
                 continue;
             }
             let (fits_non_adj, fits_adj) = match entry.placement {
@@ -1883,10 +1875,10 @@ impl Game {
                 )
             });
         let mut has_adjacent_city: Option<bool> = None;
-        let mut plot_data: Option<(NeighborDistricts, usize, NeighborAdjacencySummary, [u8; 17])> =
+        let mut plot_data: Option<(NeighborDistricts, usize, NeighborAdjacencySummary, [u8; 18])> =
             None;
         for (index, entry) in districts.iter().copied().enumerate() {
-            if vietnam && entry.specialty && !vietnam_feature {
+            if vietnam && entry.land_specialty && !vietnam_feature {
                 continue;
             }
             let fits = match entry.placement {
@@ -2173,7 +2165,7 @@ impl Game {
         let tile = &self.map.tiles[&pos];
         let is_water = self.rules.is_water(tile);
         if self.players[pid].civ == "Vietnam"
-            && spec.specialty
+            && spec.is_land_specialty()
             && !matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh"))
         {
             return false;

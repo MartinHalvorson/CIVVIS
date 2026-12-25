@@ -30,9 +30,10 @@ published. Everything here reads and serves it from `beta/` itself, so it
 stays checked while it is off the site.
 
 The played game is run where it can have changed: on a pull request that
-touches what the game is made of (`INPUTS` below), on every push to `main`,
-and whenever this file is run by hand. On any other pull request it is
-skipped with a word saying so (`changed_paths.py`). The rest runs always.
+or a push to `main` that touches what the game is made of (`INPUTS` below), on
+one push in sixteen whatever it changes, and whenever this file is run by hand.
+Otherwise it is skipped with a word saying so (`changed_paths.py`). The rest
+runs always.
 
     python3 beta/wizard_chess_test.py
 """
@@ -42,7 +43,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import http.server
-import json
 import pathlib
 import re
 import shutil
@@ -52,13 +52,12 @@ import sys
 import threading
 import time
 import unittest
-import urllib.request
 
 BETA = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA))
 
 from changed_paths import untouched  # noqa: E402
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether  # noqa: E402
+from headless import Chrome, chrome_installed  # noqa: E402
 
 PAGE = (BETA / "chess.html").read_text(encoding="utf-8")
 PARTS = BETA / "chess"
@@ -80,16 +79,16 @@ VENDORED = {
 #: stands down. It is all but a second of this file's six minutes on a
 #: hosted runner, where a browser draws the hall in software. `Rules` and
 #: `Page` take no time and run on every change; `Page` also reads the site
-#: list and `publish.sh`. `main` runs all of it on every push.
+#: list and `publish.sh`. One push to `main` in sixteen runs all of it.
 INPUTS = (
     "beta/chess.html",
     "beta/chess/",
     "beta/wizard_chess_test.py",
-    "beta/verify.py",
+    "beta/headless.py",
     "beta/changed_paths.py",
     ".github/workflows/tests.yml",
 )
-UNCHANGED = "this pull request changes nothing Wizard Chess is made of; main plays it on every push"
+UNCHANGED = "this change touches nothing Wizard Chess is made of; one push to main in sixteen plays it anyway"
 
 # ★ THE BOARD IS DRAWN A THIRD AS WIDE AND AS TALL AS IT IS LAID OUT. The
 # browser here has no graphics card and draws every pixel in software, and the
@@ -234,39 +233,20 @@ class Played(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if untouched(*INPUTS):
+        if untouched(*INPUTS, on_a_push_too=True):
             raise unittest.SkipTest(UNCHANGED)
         cls.server = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(BETA)))
         cls.server.daemon_threads = True
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.address = f"http://127.0.0.1:{cls.server.server_address[1]}/chess.html"
-        cls.profile = fresh_profile("civvis-wizard-chess-profile-")
-        port = free_port()
         cls.chrome = None
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
         # A headless browser has no graphics card: these ask it to draw in
         # software, which is slow and enough.
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}", "--no-first-run",
-             "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist", "--window-size=1440,900",
-             "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            return
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("wizard-chess", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
+                            "--ignore-gpu-blocklist", "--window-size=1440,900")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
         # Width and height 0 leave the window as it is: only the ratio changes.
@@ -277,9 +257,8 @@ class Played(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
+            cls.chrome.close()
         cls.server.shutdown()
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def until(self, expression: str, what: str, seconds: float = 60):
         deadline = time.time() + seconds

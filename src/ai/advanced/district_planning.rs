@@ -37,6 +37,7 @@
 //! Off, every touched path is unchanged.
 
 use super::{AdvancedAi, EmpireCounts, GrandStrategy, StrategicPlan, VictoryTarget};
+use crate::ai::BasicAi;
 use crate::game::adjacency::PlanAssumption;
 use crate::game::{Game, Item};
 use crate::name::Name;
@@ -227,6 +228,12 @@ impl AdvancedAi {
             if Self::compounding_district(g, district) {
                 continue;
             }
+            // `encampment-seals-the-pass`: an Encampment sited on a frontier
+            // pass keeps its gate tile rather than moving to a clean non-pass
+            // plot.
+            if self.encampment_seal_bonus(g, pid, g.district_family(district).as_str(), pos) > 0.0 {
+                continue;
+            }
             let slack = RESITE_ADJACENCY_SLACK;
             // Undo the placement on the board, then read the clean sites
             // with the foundation gone.
@@ -296,7 +303,10 @@ impl AdvancedAi {
 
     /// Break an exact tie on the final native order. Chengdu (060847Z,
     /// turn 79) placed a +4 Campus on a worked 1 Food / 5 Production mill
-    /// despite an unused +4 offer. Deciding here keeps the planner's queue,
+    /// despite an unused +4 offer. A Campus can also replace a strong
+    /// worked plot before its first Builder arrives. At turn 27 in
+    /// civvis-t12-20261220T105534Z the +2 Campus covered a worked 2 Food,
+    /// 2 Production forested hill. Deciding here keeps the planner's queue,
     /// other cities' production previews and the original board intact.
     pub fn native_worked_improvement_site(
         &self,
@@ -324,7 +334,7 @@ impl AdvancedAi {
         };
         if city.owner != pid
             || tile.owner_city != Some(cid)
-            || tile.improvement.is_none()
+            || (tile.improvement.is_none() && district != "campus")
             || tile.pillaged
             || !worked.contains(&from)
             || g.civ_district_variant(pid, district.as_str()) != district
@@ -344,7 +354,7 @@ impl AdvancedAi {
             return None;
         }
 
-        // Require a stronger plot than an ordinary three-yield improvement.
+        // Keep the same yield floor for worked ground with or without an improvement.
         let old = g.workable_tile_yields(from);
         if old.food + old.production < 4.0 {
             return None;
@@ -365,6 +375,11 @@ impl AdvancedAi {
                     || tile.coastal_lowland != 0
                     || tile.flooded
                     || tile.submerged
+                    // Do not undo the opening planner's volcano avoidance
+                    // when choosing the final host order.
+                    || (district == "campus"
+                        && g.disaster_intensity() > 0
+                        && BasicAi::exposed_to_eruption(g, site))
                     || !available(site)
                 {
                     return None;
@@ -415,6 +430,29 @@ impl AdvancedAi {
         true
     }
 
+    /// What a district placed at `site` yields there, with what it gives the
+    /// owner's districts beside it: a Government Plaza has no yield but that.
+    pub(super) fn placed_district_worth(g: &Game, cid: u32, district: Name, site: Pos) -> f64 {
+        let pid = g.cities[&cid].owner;
+        let mut placed = g.speculative_clone();
+        Self::reserve_plan_foundation(&mut placed, pid, cid, site, district);
+        let given: f64 = g
+            .nbrs(site)
+            .into_iter()
+            .filter_map(|pos| {
+                let tile = g.map.get(pos)?;
+                let beside = tile
+                    .district
+                    .or_else(|| tile.district_foundation.map(|f| f.district))?;
+                (g.cities.get(&tile.owner_city?)?.owner == pid).then(|| {
+                    Self::projected_district_yields(&placed, beside, pos).total()
+                        - Self::projected_district_yields(g, beside, pos).total()
+                })
+            })
+            .sum();
+        Self::projected_district_yields(&placed, district, site).total() + given
+    }
+
     /// `districts-price-the-improvement`: flood-exposure rank of a tile
     /// (0 dry, 1 = 3m lowland, 2 = 2m lowland, 3 = 1m lowland, 4 flooded,
     /// 5 submerged).
@@ -453,11 +491,9 @@ impl AdvancedAi {
 
     /// `districts-price-the-improvement`, interim guard for Indonesia's Great
     /// Nusantara (+1 Campus, Holy Site, Industrial Zone and Theater adjacency
-    /// per two adjacent Coast or Lake tiles on the host). The model's
-    /// adjacency does not carry that term until `nusantara-reads-the-coast`
-    /// adds it, so a re-site never moves one of those districts to a plot
-    /// with fewer Coast/Lake pairs than the one it leaves. Every other seat
-    /// and district passes.
+    /// per two adjacent Coast or Lake tiles on the host). A re-site never
+    /// moves one of those districts to a plot with fewer Coast/Lake pairs
+    /// than the one it leaves. Every other seat and district passes.
     pub(super) fn keeps_the_coast_credit(
         g: &Game,
         pid: usize,
@@ -619,7 +655,7 @@ impl AdvancedAi {
     /// treated as its completed family.  Live yield calculations intentionally
     /// ignore unfinished districts; this is a planning-only counterfactual so
     /// the Aqueduct placed first can pay the Industrial Zone it unlocks.
-    fn projected_district_yields(g: &Game, district: Name, pos: Pos) -> Yields {
+    pub(super) fn projected_district_yields(g: &Game, district: Name, pos: Pos) -> Yields {
         let mut yields = g.rules.districts[district].yields;
         yields.add(g.district_adjacency_assuming(
             district,
@@ -630,8 +666,6 @@ impl AdvancedAi {
             }),
             None,
         ));
-        // `nusantara-reads-the-coast`: see `Game::nusantara_site_term`.
-        yields.add(g.nusantara_site_term(district, pos));
         yields
     }
 
@@ -1155,7 +1189,10 @@ impl AdvancedAi {
             }
             let held_for = reserved.get(pos);
             let squatting = held_for.is_some_and(|family| *family != g.district_family(*district));
-            if squatting && remaining[district] > 1 {
+            let seals_pass =
+                self.encampment_seal_bonus(g, pid, g.district_family(*district).as_str(), *pos)
+                    > 0.0;
+            if squatting && !seals_pass && remaining[district] > 1 {
                 *remaining.get_mut(district).expect("counted above") -= 1;
                 return false;
             }
@@ -1286,6 +1323,13 @@ impl AdvancedAi {
         cost: f64,
         cache: &mut DistrictPlanCache,
     ) -> Option<f64> {
+        // Version 3 only funds the first district the coordinated plan would
+        // ask an idle city to start now. A purchased plot is useful only once
+        // its district can enter the next production decision, and this
+        // preserves the full ordinary reserve until then.
+        if self.district_planning_3 && !g.cities[&city].queue.is_empty() {
+            return None;
+        }
         let planned = cache
             .cities
             .entry(city)
@@ -1293,11 +1337,7 @@ impl AdvancedAi {
         let row_index = planned
             .iter()
             .position(|row| row.pos == pos && row.purchase.is_some())?;
-        // Version 3 only funds the first district the coordinated plan would
-        // ask an idle city to start now. A purchased plot is useful only once
-        // its district can enter the next production decision, and this
-        // preserves the full ordinary reserve until then.
-        if self.district_planning_3 && (row_index != 0 || !g.cities[&city].queue.is_empty()) {
+        if self.district_planning_3 && row_index != 0 {
             return None;
         }
         let row = &planned[row_index];

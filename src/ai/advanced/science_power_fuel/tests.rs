@@ -80,7 +80,9 @@ fn science_power_fuel_is_an_opt_in() {
 
 #[test]
 fn ready_research_power_names_a_bounded_coal_block() {
-    let (g, ai) = board();
+    let (mut g, ai) = board();
+    // Before Refining, only Coal is requested.
+    g.players[0].techs.remove(&crate::name!("refining"));
     assert!(g
         .player_city_ids(0)
         .iter()
@@ -89,6 +91,63 @@ fn ready_research_power_names_a_bounded_coal_block() {
     assert_eq!(wants.len(), 1);
     assert_eq!(wants[0].resource, "RESOURCE_COAL");
     assert_eq!((wants[0].amount, wants[0].minimum), (20, 10));
+}
+
+#[test]
+fn post_refining_buys_oil_when_coal_is_absent_or_oil_plant_is_dark() {
+    let (mut g, ai) = board();
+    // Post-Refining with Coal and Oil both absent and a Factory ready to build
+    // either plant: Coal is requested first and Oil second as fallback when
+    // Coal is unavailable on the market.
+    let wants = ai.science_power_fuel_wants(&g, 0);
+    assert_eq!(wants.len(), 2);
+    assert_eq!(wants[0].resource, "RESOURCE_COAL");
+    assert_eq!(wants[1].resource, "RESOURCE_OIL");
+    assert_eq!(wants[1].resource_id, "oil");
+    assert_eq!(wants[1].unit, "oil_power_plant");
+    assert_eq!((wants[1].amount, wants[1].minimum), (20, 10));
+
+    // When Coal is stocked, do not buy Oil for a buildable plant.
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 10.0);
+    assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
+
+    // Even when Coal is stocked, an existing dark Oil Power Plant cannot burn
+    // Coal and must request Oil post-Refining.
+    let first = g.player_city_ids(0)[0];
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .buildings
+        .push(crate::name!("oil_power_plant"));
+    let wants = ai.science_power_fuel_wants(&g, 0);
+    assert_eq!(wants.len(), 1);
+    assert_eq!(wants[0].resource, "RESOURCE_OIL");
+
+    // Once Oil is stocked or connected, the Oil want releases.
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 10.0);
+    assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
+
+    // Without an existing Oil Power Plant, a fueled Nuclear alternative
+    // suppresses Oil buying even when Coal is absent.
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "oil_power_plant");
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 0.0);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 0.0);
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("uranium"), 10.0);
+    assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
 
 #[test]

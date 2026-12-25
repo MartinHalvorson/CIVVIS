@@ -8,7 +8,6 @@
 // the map itself drew nearest the camera.
 function unitMapPoint(p, nearX = null, nearY = null) {
   const t = TMAP.get(key(p));
-  if (MOBIUS_H) return mobiusUnitMapPoint(p, nearX, nearY, t ? elev(t) : 0);
   const x = wrapX(S * SQ3 * (p[0] + p[1] / 2), nearX);
   const y = wrapY(S * 1.5 * p[1], nearY);
   return {x, y, lift:t ? elev(t) : 0};
@@ -74,8 +73,7 @@ function advanceCameraFollow(now = performance.now()) {
   const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
   if (!unit) { stopCameraFollow(); return false; }
   const subject = animatedUnitMapPoint(unit, now);
-  mobiusFollowCut(subject);
-  let gx = subject.x, gy = subject.y;
+  const gx = mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x, gy = subject.y;
   const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
   cameraFollowMotionLast = now;
   const ease = 1 - Math.pow(.025, dt / 1000);
@@ -88,6 +86,49 @@ function advanceCameraFollow(now = performance.now()) {
 // Automatic composition for the flat map and globe: whole-world views, the
 // Pangaea overview, and the watched civilization's territory or war front.
 // The renderer owns the camera and its manual inputs.
+
+// ---- The needle and the remembered bearing follow a moving map from a distance
+//
+// A picture in which only the map has moved costs the browser the map. One style
+// changed on the page beside it, and the page is styled, painted and put into
+// layers again for that picture. A zoom towards the pointer turns the globe by a
+// hair in every picture, and so the needle did that to nearly all of them
+// (docs/VIEWER_SMOOTHNESS.md, 2026-12-25). It is moved by the picture when it has
+// a turn to show: two degrees are a third of a pixel at its tip. Less than that is
+// shown when a quarter of a second has gone by, and the bearing is stored then
+// too, which was done twice a picture.
+const NEEDLE_STEP = Math.PI / 90, BEARING_SETTLES_MS = 250;
+let needleShown = null, bearingOwed = null, bearingTimer = 0;
+function turnCompassNeedle(r) {
+  if (!compassNeedle || r === needleShown) return;
+  if (needleShown !== null && Math.abs(r - needleShown) < NEEDLE_STEP) {
+    bearingTimer ||= setTimeout(settleBearing, BEARING_SETTLES_MS);
+    return;
+  }
+  needleShown = r;
+  compassNeedle.style.transform = `rotate(${r}rad)`;
+}
+// Stored against the world it belongs to. A remembered bearing is the one
+// you left this map at, not one inherited from the last map you watched.
+function rememberCameraBearing(r) {
+  bearingOwed = {r, world:HOME_ROT_WORLD};
+  bearingTimer ||= setTimeout(settleBearing, BEARING_SETTLES_MS);
+}
+function settleBearing() {
+  clearTimeout(bearingTimer); bearingTimer = 0;
+  if (compassNeedle && needleShown !== null && needleShown !== cam.rot) {
+    needleShown = cam.rot;
+    compassNeedle.style.transform = `rotate(${cam.rot}rad)`;
+  }
+  const owed = bearingOwed;
+  if (!owed) return;
+  bearingOwed = null;
+  try {
+    localStorage.setItem("civvis-rot", String(owed.r));
+    if (owed.world !== null) localStorage.setItem("civvis-rot-world", String(owed.world));
+  } catch (_) {}
+}
+addEventListener("pagehide", settleBearing);
 
 const EMPIRE_RECON_UNITS = new Set(["scout", "skirmisher", "ranger", "spec_ops"]);
 const EMPIRE_STRATEGIC_UNITS = new Set(["settler", "aircraft_carrier"]);
@@ -341,7 +382,12 @@ function planetWholeScale() {
 function keepWholePlanetInView() {
   if (planetWholeShot === null || !planetMap() || tetraNetIsOpen()) return;
   if (cam.scale !== planetWholeShot || cameraFlight || cameraZoom) return;
+  const before = cam.scale;
   cam.scale = planetWholeScale();
+  // The panels moved, not a hand. The painted ground serves until they are
+  // still, as it does through a zoom: a new one is not made inside a click.
+  if (cam.scale !== before && typeof PLANET_GPU !== "undefined" && PLANET_GPU?.map)
+    PLANET_GPU.map.cameraMovedAt = performance.now();
 }
 
 // Moving to a simpler display mode is also an explicit return to the atlas:
@@ -527,7 +573,7 @@ function fitFullWorldView(preservePresentation = false) {
   const halfWidth = S * SQ3 / 2, halfHeight = S;
   minX -= halfWidth; maxX += halfWidth;
   minY -= halfHeight; maxY += halfHeight;
-  const frame = observedFrameRect();
+  const frame = state.map.zones ? mapFocusBounds() : observedFrameRect();
   const padding = Math.min(32, (frame.right - frame.left) * .06,
                            (frame.bottom - frame.top) * .08);
   const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
@@ -620,7 +666,6 @@ function unwrapObservedPoints(anchors) {
     x:S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2),
     y:S * 1.5 * anchor.pos[1],
   }));
-  if (MOBIUS_H) return mobiusUnwrapPoints(points);
   points = unwrapPointAxis(points, "x", WW(), mapWrapsX());
   return unwrapPointAxis(points, "y", WH(), mapWrapsY());
 }
@@ -754,6 +799,7 @@ function setObservedPlayersView(smooth = false) {
   // of it is being watched. A seat has seen the ground it walked and nothing
   // else, so opening on the globe put a new single-player game on a stage with
   // none of that seat's own ground anywhere on it — a blank map on turn one.
+  if (state?.map?.zones && !watched) return fitFullWorldView();
   const landmass = isPangaeaOverview(state) ? mainLandmassTiles() : [];
   if (planetMap() && !watched && !landmass.length) { fitPlanetView(); return; }
   const anchors = landmass.length ? landmass : watched
@@ -872,4 +918,93 @@ function mainLandmassAnchor() {
     const score = dx * dx + (tile.pos[1] - centerRow) ** 2;
     return !best || score < best.score ? { tile, score } : best;
   }, null).tile;
+}
+
+function portalTrailSegments(path) {
+  const segments = [];
+  let first = 0;
+  for (let i = 1; i <= path.length; i++) {
+    if (i < path.length && hexDistUI(path[i - 1], path[i]) <= 1) continue;
+    if (i - first >= 2) segments.push(path.slice(first, i));
+    first = i;
+  }
+  return segments;
+}
+
+// Gates are public geometry, like a map edge. Terrain and units still come
+// only from the player's own chart. Leave the gaps between disks empty.
+function portalCell(q, r) {
+  for (const zone of state.map.zones) {
+    const x = q - zone.center[0], y = r - zone.center[1];
+    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(x+y)) > zone.radius) continue;
+    if (x*x + x*y + y*y <= (zone.radius - 1)**2) return true;
+    return zone.gates.some(gate => gate.tiles.some(([a, b]) => a === q && b === r));
+  }
+  return false;
+}
+
+// Paint the full threshold on the ground. Keep the numbers upright and
+// outside the playable tiles, even when zoomed out to the whole board.
+const portalBadges = [];
+function drawPortalZones() {
+  portalBadges.length = 0;
+  const zones = state.map.zones;
+  const pitch = cameraTiltProjection();
+  function screen(pos) {
+    const [x, y] = hexXY(...pos);
+    return [MAPW / 2 + x * cam.scale, MAPH / 2 + y * cam.scale * pitch];
+  }
+  const tileSize = S * cam.scale;
+  const badge = Math.min(14, Math.max(8, tileSize * 1.55));
+  cx.save();
+  cx.lineJoin = "round";
+  for (const zone of zones) {
+    for (const gate of zone.gates) {
+      for (const pos of gate.tiles) {
+        const [x, y] = hexXY(...pos);
+        const tile = TMAP.get(key(pos));
+        hexPath(x, y - (tile ? elev(tile) : 0), S * .92);
+        cx.fillStyle = "rgba(30,223,224,.2)"; cx.fill();
+        cx.lineWidth = Math.max(2.6 / cam.scale, S * .16);
+        cx.strokeStyle = "#082c3c"; cx.stroke();
+        cx.lineWidth = Math.max(1.2 / cam.scale, S * .085);
+        cx.strokeStyle = "#6ef9f2"; cx.stroke();
+      }
+    }
+  }
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  zones.forEach((zone, index) => {
+    const [x, y] = screen(zone.center);
+    const span = zone.radius * tileSize;
+    if (x < -2*span - 40 || x > MAPW + 2*span + 40 ||
+        y < -2*span - 40 || y > MAPH + 2*span + 40) return;
+    const [q, r] = zone.center;
+    const [left, top] = screen([q - zone.radius / 2, r - zone.radius]);
+    const title = span > 54 ? "ZONE " + (index + 1) : String(index + 1);
+    cx.font = "700 " + Math.round(badge * 1.23) + "px system-ui, sans-serif";
+    const w = cx.measureText(title).width + 14;
+    cx.beginPath();
+    cx.roundRect(left - 3, top - badge, w, badge * 2, 5);
+    cx.fillStyle = "#101b28"; cx.fill();
+    cx.lineWidth = 1.3; cx.strokeStyle = "#e6ba6a"; cx.stroke();
+    cx.fillStyle = "#ffdf9e"; cx.fillText(title, left - 3 + w / 2, top);
+    for (const gate of zone.gates) {
+      const lane = Math.floor(gate.tiles.length / 2);
+      const [gx, gy] = screen(gate.tiles[lane]);
+      const dx = gx - x, dy = gy - y;
+      const out = (tileSize + badge + 3) / Math.max(1, Math.hypot(dx, dy));
+      const bx = gx + dx * out, by = gy + dy * out;
+      if (bx < -badge || bx > MAPW + badge || by < -badge || by > MAPH + badge) continue;
+      const back = zones[gate.to - 1].gates.find(g => g.to === index + 1);
+      portalBadges.push({x:bx, y:by, radius:badge, dest:back.tiles[lane]});
+      cx.beginPath(); cx.moveTo(gx, gy); cx.lineTo(bx, by);
+      cx.strokeStyle = "#70f7ee"; cx.lineWidth = 1.6; cx.stroke();
+      cx.beginPath(); cx.arc(bx, by, badge, 0, 2 * Math.PI);
+      cx.fillStyle = "#073440"; cx.fill(); cx.stroke();
+      cx.fillStyle = "#eeffff";
+      cx.fillText(String(gate.to), bx, by, badge * 1.6);
+    }
+  });
+  cx.restore();
 }

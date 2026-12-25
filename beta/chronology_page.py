@@ -53,17 +53,22 @@ holds the committed file to the same shape, so a bad line fails there first.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import pathlib
 import re
 import sys
 
-SLOT = re.compile(r'(<script type="application/json" id="chronology-data">)(.*?)(</script>)', re.S)
+import page_slot
+
+SLOT = page_slot.named("chronology-data")
 DATA = pathlib.Path("data/chronology.json")
 REPO = "https://civvis.ai/github"
 #: The kinds of source a milestone may name, and what each `ref` must be.
 KINDS = ("pr", "commit", "ledger", "data", "video", "release")
-COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+#: A commit is named whole: `67c2dd9`, the project's first, came to be the start
+#: of a second one, and GitHub opens no page for a name two commits share.
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 VIDEO = re.compile(r"^https://www\.youtube\.com/watch\?v=[\w-]{11}$")
 #: What stands in a span between the days before and the days now.
 THEN = ", then "
@@ -112,7 +117,7 @@ def source_problems(entry, where: str) -> list[str]:
     elif not isinstance(ref, str):
         out.append(f"{where}: a {kind} source's `ref` is text")
     elif kind == "commit" and not COMMIT.match(ref):
-        out.append(f"{where}: a commit is seven or more hex digits")
+        out.append(f"{where}: a commit is its whole name, 40 hex digits")
     elif kind == "video" and not VIDEO.match(ref):
         out.append(f"{where}: a video is a YouTube watch address")
     elif kind == "video" and not says:
@@ -200,7 +205,8 @@ def problems(data) -> list[str]:
 def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
     """Our win rate against five Deity AIs as Home has it
     (`home_rankings.benchmark`): the thirty days to the newest such game,
-    with every victory allowed."""
+    with every victory allowed, plus the Diplomatic-off rate beside it when
+    enough games exist."""
     # Read here and not at the top of the file: only a publish needs it.
     import home_rankings
 
@@ -209,8 +215,13 @@ def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
     month = next(window for window in level["windows"] if window["days"] == 30)
     if month["games"] < 30:
         return None
-    return (f"{100 * month['wins'] / month['games']:.0f}%",
-            f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}")
+    span = f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}"
+    off_table = (rates.get("tables") or {}).get("off") or {}
+    off_lv = next((row for row in off_table.get("levels") or [] if row.get("level") == 8), None)
+    off_m = next((w for w in (off_lv or {}).get("windows") or [] if w.get("days") == 30), None)
+    if off_m and off_m.get("games", 0) >= 30:
+        span += f" ({100 * off_m['wins'] / off_m['games']:.0f}% Diplo off)"
+    return (f"{100 * month['wins'] / month['games']:.0f}%", span)
 
 
 def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
@@ -219,7 +230,10 @@ def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
     import performance_page
 
     hour = performance_page.newest_hour(source_tree)
-    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}") if hour else None
+    if not hour:
+        return None
+    workers = f", {hour['workers']} workers" if hour.get("workers") else ""
+    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}{workers}")
 
 
 #: What a progress figure may be read from: its reading now, and the days of
@@ -290,12 +304,8 @@ def record(source_tree: pathlib.Path) -> dict | None:
     }
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no title or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

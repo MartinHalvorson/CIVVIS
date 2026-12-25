@@ -31,17 +31,23 @@ simulator for their amounts, but apply the effects in the real game.
 
 | Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders at first city |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Prince | — | — | — | — | — | — |
-| 1 | King | +8% | +20% | +10% | 0 | 1 | 0, 1 |
-| 2 | Emperor | +16% | +40% | +20% | +1 | 2 | 1, 1 |
-| 3 | Immortal | +24% | +60% | +30% | +2 | 3 | 1, 2 |
-| 4 | Deity | +32% | +80% | +40% | +4 | 4 | 2, 2 |
-| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 2, 3 |
-| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3, 3 |
+| 0 | none | — | — | — | — | — | — |
+| 1 | King | +16% | +40% | +10% | +1 | 1 | 0, 1 |
+| 2 | Emperor | +24% | +60% | +20% | +2 | 2 | 1, 1 |
+| 3 | Immortal | +32% | +80% | +30% | +3 | 3 | 1, 2 |
+| 4 | Deity | +40% | +100% | +40% | +4 | 4 | 2, 2 |
+| 5 | Lv 9 | +48% | +120% | +50% | +5 | 5 | 2, 3 |
+| 6 | Lv 10 | +56% | +140% | +60% | +6 | 6 | 3, 3 |
 
-The live Deity combat value comes from the game's own preview, preserved
-in [the native combat readback](fidelity/native-deity-combat-2026-11-05.json).
-The other three combat values follow the projected stock ladder. Lv 9 and
+The yields are what the game pays its own AI at that level, read from real games
+([the readings](fidelity/native-difficulty-yields-2026-12-24.json)). Until
+2026-12-24 each was one step (8% and 20%) lower, so a CIVVIS seat given "Deity"
+made less than Civ VI's own Deity AI. Prince's AI gets +8% and +20% too; there
+is no level for that alone.
+
+The four combat values come from the game's own previews, preserved in the
+native readbacks for [Deity](fidelity/native-deity-combat-2026-11-05.json) and
+for [every rung](fidelity/native-difficulty-combat-2026-12-23.json). Lv 9 and
 Lv 10 are not in the game: each shipped per-step amount is carried one and two
 steps past Deity (`data/cheat_scale.json`, the same numbers the simulator
 plays by). The engine
@@ -111,13 +117,14 @@ difficulty's own is refused, and 0 leaves a row as it is. One level applies to
 every Firaxis row; a list follows row order.
 
 The SQL makes one set of clones per raise (`CIVVIS_HANDICAP_RAISE_4_TO_5_…`),
-each amount the difference of the two levels. The gameplay script reads the
+each amount the difference of the two levels. A Prince row takes
+`RAISE_0_TO_…`: the game already pays it Prince's yields. The gameplay script reads the
 row's own difficulty from the game (the harness's `--difficulty` is its
 fallback), attaches the raise on the row's first turn and stamps the level in
 the save, as for a CIVVIS seat. The read-back names the row as Civ VI's AI:
 
 ```text
-Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (8 effects over the game's own), Lv 9: +40% Science, Culture and Faith, +100% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers in its first city
+Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (8 effects over the game's own), Lv 9: +48% Science, Culture and Faith, +120% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers in its first city
 ```
 
 The summary after the level is the whole Lv 9 package: the game's own Deity
@@ -146,7 +153,7 @@ The harness says what became of each seat's bonuses, so a person never has
 to assume they are on:
 
 ```text
-CIVVIS JackOfAllTrades (seat 2): AI bonuses on (9 effects), Deity: +32% Science, Culture and Faith, +80% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers in its first city
+CIVVIS JackOfAllTrades (seat 2): AI bonuses on (9 effects), Deity: +40% Science, Culture and Faith, +100% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers in its first city
 CIVVIS JackOfAllTrades (seat 2): 4 extra Warriors placed
 ```
 

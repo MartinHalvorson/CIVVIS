@@ -146,6 +146,7 @@ FOLLOWED = {
         "chip": (run.get("machine") or {}).get("chip"),
         "turns": run.get("mean_turns"),
         "had": (run.get("conditions") or {}).get("workers_cpu_cores_sampled") or (run.get("conditions") or {}).get("workers_cpu_cores"),
+        "workers": run.get("workers"),
     },
 }
 
@@ -242,6 +243,12 @@ def day(stamp: str) -> str:
     return stamp[5:10]
 
 
+def named_day(stamp: str) -> str:
+    """The same day inside a sentence, `Nov 22`, as the page's own dates read:
+    `met 12-15` stood beside a column that said Dec 22."""
+    return f"{'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(stamp[5:7]) - 1]} {int(stamp[8:10])}"
+
+
 def records(runs: list[dict], reading) -> list[dict]:
     """The runs of a followed ledger that set a record, oldest first, as
     readings (`reading` gives a run's seconds and its `from`): a run slower
@@ -273,7 +280,7 @@ HOURS = {
         "turns": read["turns"],
         "cpu_seconds": read["cpu_a_game"],
         "from": f"The self-play benchmark hour of {read['taken'][:10]} {read['taken'][11:16]} UTC (docs/SELF_PLAY_HOUR.md), build {read['build']}:"
-        f" the middle of the {read['games']:,} games the self-play tournament finished in it, each on one core with a game on most of the others."
+        f" the median of the {read['games']:,} games the self-play tournament finished in it, each on one core with a game on most of the others."
         f" A tenth took under {clock(read['p'][0])} and a tenth over {clock(read['p'][2])}.",
     },
     "machine": lambda read: {
@@ -284,6 +291,7 @@ HOURS = {
         "chip": read["machine"],
         "turns": read["turns"],
         "had": read["cores"],
+        "workers": read["workers"],
     },
 }
 
@@ -317,13 +325,23 @@ def hourly(source: pathlib.Path, stop: dict) -> dict | None:
         return None
 
 
+@functools.lru_cache(maxsize=4)
+def _benchmark(read, control_read, source: pathlib.Path) -> dict | None:
+    """Cache `control_times.control(source)` across the ~20 calls in one page
+    build, keyed on the live reader functions so test monkeypatches bypass it."""
+    del control_read
+    return read(source)
+
+
 def benchmark(source: pathlib.Path, stop: dict) -> dict | None:
     """The record of the benchmark a stop reads (`"benchmark": "control"` is
     the computer control games of `beta/control_times.py`), or `None` for a
     stop without one, a clone without the record, or a record without a
     week of games."""
     try:
-        record = BENCHMARKS[stop["benchmark"]](source)
+        name = stop["benchmark"]
+        read = BENCHMARKS[name]
+        record = _benchmark(read, control_times.control if name == "control" else None, source)
         return record if record and record["week"]["p"][1] > 0 else None
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
@@ -342,8 +360,29 @@ def benchmarked(source: pathlib.Path, stop: dict) -> dict | None:
     return {
         "taken": week["to"],
         "seconds": middle,
-        "from": f"The computer control benchmark (`beta/control_times.py`, docs/CONTROL_GAME_TIME.md): the middle game of the {week['games']:,} games"
+        "from": f"The computer control benchmark (`beta/control_times.py`, docs/CONTROL_GAME_TIME.md): the median of the {week['games']:,} games"
         f" played to a victory from {week['from']} to {week['to']}, every level, each timed end to end. A tenth took under {clock(low)} and a tenth over {clock(high)}.",
+    }
+
+
+def beside(source: pathlib.Path, stop: dict) -> dict | None:
+    """The reading worked out for a stop that was timed next to another on one
+    build (`beside`: `of` that stop, `ratio` of the two times): the ratio of
+    the other's newest time. Both play the one engine, so what makes one
+    faster makes the other faster. Timed by hand, the game against Deity
+    rivals stood at its time of 2026-11-24 while self-play came to take a
+    seventh of its own, and the table had the quicker game as the slower."""
+    held = stop.get("beside")
+    if not held:
+        return None
+    ledger = json.loads((source / LEDGER).read_text(encoding="utf-8"))
+    other = readings(source, next(one for one in ledger["stops"] if one["key"] == held["of"]))[-1]
+    return {
+        "taken": other["taken"],
+        "seconds": held["ratio"] * other["seconds"],
+        "worked": True,
+        "sum": f"{held['ratio']:g} × {figure(other['seconds'])} s",
+        "from": f"Worked out, not timed: {held['ratio']:g} times a self-play game's {clock(other['seconds'])}, its newest reading. {held['from']}",
     }
 
 
@@ -354,11 +393,13 @@ def readings(source: pathlib.Path, stop: dict) -> list[dict]:
     than the stop's own. One that takes the best self-play hour (`hour`) has
     it the same way, where it is faster than the reading before it: a
     benchmark run by hand stood as the newest for twelve days while the
-    tournament on the same machine came to play six times as many games."""
+    tournament on the same machine came to play six times as many games. One
+    timed next to another stop has the time that comes to (`beside`) once the
+    other's newest reading is later than its own."""
     followed = stop.get("follows")
     if followed is None:
         own = sorted(stop["readings"], key=lambda reading: reading["taken"])
-        newest = benchmarked(source, stop)
+        newest = benchmarked(source, stop) or beside(source, stop)
         if newest and newest["taken"] >= own[-1]["taken"]:
             return own + [newest]
     else:
@@ -916,15 +957,18 @@ def rented(source: pathlib.Path, ledger: dict, measured: list[tuple[dict, list[d
         single = sorted(own["scores"], key=lambda reading: reading["read"])[-1]["single_thread"]
         cores, price, spot = entry["cores"], entry["dollars_an_hour"], entry.get("spot_dollars_an_hour")
         seconds = one["seconds"] * single / entry["single_thread"]
-        # The share of cores-times-one-core that busy cores deliver: the
-        # whole, or what the every-core run of the same game reached.
+        # The share of workers-times-one-core that busy cores deliver: the
+        # whole, or what the every-core run of the same game reached per worker
+        # it actually ran (not dividing by idle cores left free for the host).
         part, scaling = 1.0, None
         if entry.get("scaling") == "measured":
             run = next(taken[-1] for stop, taken in measured if "follows" in stop and stop.get("of") == entry["of"])
-            part = min(1.0, (one["seconds"] / run["seconds"]) / run["cores"])
+            used = run.get("workers") or run["cores"]
+            unit = "workers" if run.get("workers") and run["workers"] != run["cores"] else "cores"
+            part = min(1.0, (one["seconds"] / run["seconds"]) / used)
             scaling = {
                 "scaling": share(part),
-                "scaling_sum": f"{figure(60 / run['seconds'])} games a minute ÷ ({run['cores']} cores × 60 s ÷ {figure(one['seconds'])} s)",
+                "scaling_sum": f"{figure(60 / run['seconds'])} games a minute ÷ ({used} {unit} × 60 s ÷ {figure(one['seconds'])} s)",
             }
         a_second = part * cores / seconds
         each = a_second * base
@@ -1204,9 +1248,9 @@ def timeline(source: pathlib.Path) -> dict | None:
                 row["goal"] = f"goal {aim}, {times(base / stop['goal_seconds'])}"
                 met = passed(source, stop, taken)
                 if met:
-                    row["goal"] += f": met {day(met)}"
+                    row["goal"] += f": met {named_day(met)}"
             if times(base / first["seconds"]) != row["times"]:
-                row["was"] = f"{times(base / first['seconds'])} on {day(first['taken'])}"
+                row["was"] = f"{times(base / first['seconds'])} on {named_day(first['taken'])}"
             stops.append(row)
         goals = [
             {
@@ -1372,6 +1416,8 @@ def processors(source: pathlib.Path, measured: list[tuple[dict, list[dict]]], ba
             for stop, reading in one_core:
                 cell = {"key": stop["key"], "kind": "measured" if ours else "theory", "taken": reading["taken"][:10]}
                 seconds = reading["seconds"]
+                if ours and reading.get("worked"):
+                    cell.update(kind="worked", sum=reading.get("sum") or "")
                 if not ours:
                     cell["sum"] = f"{figure(seconds)} s × {figure(single)} ÷ {figure(scores['single_thread'])}"
                     seconds = seconds * single / scores["single_thread"]
@@ -1472,9 +1518,9 @@ def worked(source: pathlib.Path) -> dict | None:
                 row["goal"] = f"{clock(stop['goal_seconds'])}, {times(base / stop['goal_seconds'])}"
                 met = passed(source, stop, readings(source, stop))
                 if met:
-                    row["goal"] += f": met {day(met)}"
+                    row["goal"] += f": met {named_day(met)}"
             if times(base / first["seconds"]) != row["times"]:
-                row["was"] = f"{times(base / first['seconds'])} on {day(first['taken'])}"
+                row["was"] = f"{times(base / first['seconds'])} on {named_day(first['taken'])}"
             return row
 
         games = []
@@ -1623,6 +1669,11 @@ def worked(source: pathlib.Path) -> dict | None:
             if theories:
                 top = max(theories, key=lambda row: row["multiplier"])
                 answer.update(theory=top["times"], theory_basis=top["basis"], reaches=top["reaches"])
+            # The run leaves some of the cores to the rest of the machine: how
+            # many games it played at once, where that is not one a core.
+            ran = next(run for stop, run in runs if stop["key"] == held["key"])
+            if ran.get("workers") and ran["workers"] != ran["cores"]:
+                answer["workers"] = ran["workers"]
             shown["answer"] = answer
         return shown
     except (OSError, ValueError, KeyError, TypeError, IndexError, ZeroDivisionError, StopIteration):
@@ -1647,7 +1698,9 @@ def pace(points: list[dict]) -> dict:
     1 when it has slowed), `over` the span in words, and from a week's span
     up `halves`, the days in which a game's time halves at that pace
     (`doubles` when it has slowed). A pace within two parts in a hundred is
-    `steady`, and one that has slowed has `slower`, how many times slower."""
+    `steady`, and one that has slowed has `slower`, how many times slower.
+    A line whose time has stood still for weeks has `still` too, the day since
+    when it has got no faster (`control_times.still`): its halving is over."""
     shown: dict = {"readings": len(points)}
     if len(points) < 2:
         return shown
@@ -1690,6 +1743,9 @@ def weekly(points: list[dict]) -> dict:
 
     kept = pace([middle(first, first[-1]["taken"]), middle(last, last[-1]["taken"])])
     kept["readings"] = len(points)
+    still = control_times.still([(point["taken"][:10], point["seconds"]) for point in points])
+    if still:
+        kept["still"] = still["since"]
     return kept
 
 
@@ -1795,6 +1851,9 @@ def history(source: pathlib.Path) -> dict | None:
                 first, week = record["first"], record["week"]
                 kept = pace([{"taken": first["to"], "seconds": first["p"][1]}, {"taken": week["to"], "seconds": week["p"][1]}])
                 kept["readings"] = len(points)
+                still = (record.get("still") or {}).get("game")
+                if still:
+                    kept["still"] = still["since"]
                 lines = [{"kind": "days", "points": points, "pace": kept}]
             if stop.get("tournament"):
                 try:

@@ -200,7 +200,7 @@ fn world(shape: Shape, seed: u64, arm: Arm) -> WorldRow {
             if pid == 0 {
                 majors += 1;
                 measured_seat(arm)
-            } else if g.players[pid].is_minor || g.players[pid].is_barbarian {
+            } else if !g.players[pid].is_major() {
                 AdvancedAi::new()
             } else {
                 let target = shape.rivals[(majors - 1) % shape.rivals.len()];

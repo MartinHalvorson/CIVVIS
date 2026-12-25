@@ -3,6 +3,7 @@
 local memoryKey = "CivvisRivalsMemory1"
 local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
+local faultKey = "CivvisRivalsFault1"
 local cache, exclusions = {}, {}
 local settings
 -- Session only. A saved decision predating a reload cannot prove that the
@@ -42,17 +43,28 @@ local function getSettings()
             limit = row.MaxWorldInstances
         end
     end
-    local seats, order = 0, {}
-    local majors = PlayerManager.GetAliveMajors()
-    for _, p in ipairs(majors) do
-        if eligible(p) then order[#order+1] = p:GetID() end
+    local seats, order, duel = 0, {}
+    if mode == "strong" and (enabled.moonshot or enabled.tourist) then
+        -- The app can hand back a game after a rival has fallen. Count
+        -- its place in the Science and Culture rotation, as the app did.
+        local roster = originalMajors()
+        duel = #roster == 2
+        for _, p in ipairs(roster) do
+            local id = p:GetID()
+            if civvisSeat(id) and inTest(id) then order[#order+1] = id end
+        end
+    else
+        duel = duelTable()
+        for _, p in ipairs(PlayerManager.GetAliveMajors()) do
+            if inLineup(p) then order[#order+1] = p:GetID() end
+        end
     end
     table.sort(order)
     local seat = {}
     for _, id in ipairs(order) do seat[id], seats = seats, seats + 1 end
     local config = {
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
-        duel = duelTable(), seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
+        duel = duel, seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
         speed = speed and speed.CostMultiplier or 100,
         goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
     }
@@ -61,24 +73,28 @@ local function getSettings()
     return settings
 end
 
--- A Prophet can be taken turns before the corresponding religion is
--- founded. Only drop the race on a readable, populated recruitment list.
+-- A Prophet can be taken turns before the religion is founded. The
+-- ability to recruit now only matters when an offer has a real claimant.
 local function prophetAvailable(id)
     local people = Game.GetGreatPeople and Game.GetGreatPeople()
     local timeline = read(people, "GetTimeline")
     if not timeline or not GameInfo.GreatPersonIndividuals then return true end
-    local known = false
+    local known, reserved = false, false
     for _, entry in ipairs(timeline) do
         local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
         if person then
             known = true
-            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET"
-                and (entry.Claimant == nil or read(people, "CanRecruitPerson", true, id, entry.Individual)) then
-                return true
+            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" then
+                if entry.Claimant == nil or entry.Claimant == -1
+                    or read(people, "CanRecruitPerson", true, id, entry.Individual) then return true end
+                reserved = true
             end
         end
     end
-    return not known
+    -- A partial list during setup can already show other classes. Don't
+    -- permanently drop the opening on that evidence alone. On subsequent
+    -- turns a populated list with no Prophet closes the race as usual.
+    return not known or (not reserved and Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn())
 end
 
 local function founding(id, config)
@@ -108,7 +124,24 @@ local function remember(player, turn, choice)
     player:SetProperty(historyKey, table.concat(entries, ","))
 end
 
-local function assess(player, turn)
+-- Not every computer writes what a gameplay script prints to Lua.log, so the seat
+-- keeps the reason too, where a test game reads it (`CivvisSelfPlay.measure`).
+local function fault(player, turn, what, reason)
+    -- The first line: the game adds a list of the calls under way.
+    player:SetProperty(faultKey, turn .. ": could not " .. what .. ": " .. tostring(reason):match("^[^\n]*"))
+    print("CIVVIS AI fix could not " .. what, player:GetID(), tostring(reason))
+end
+
+-- One order that fails must not cost the seat the next one.
+local function order(player, turn, what, give, ...)
+    local ok, result = pcall(give, ...)
+    if ok then return result end
+    fault(player, turn, what, result)
+end
+
+-- `entry.fault` is what went wrong while planning. A plan may be asked for by a
+-- condition, which must not write to the game, so the start of the turn records it.
+local function assess(player, turn, entry)
     local id = player:GetID()
     local config = getSettings()
     local opening, lane, since, guardUntil = string.match(player:GetProperty(memoryKey) or "",
@@ -119,7 +152,7 @@ local function assess(player, turn)
     local s
     if ExposedMembers and ExposedMembers.CivvisRivalsObserve then
         local ok, result = pcall(ExposedMembers.CivvisRivalsObserve, id, religion)
-        if ok then s = result end
+        if ok then s = result else entry.fault = {"observe from the interface", result} end
     end
     s = s or observe(id, religion)
     s.age = math.floor(100 * math.max(0, turn - GameConfiguration.GetStartTurn()) / config.speed)
@@ -130,7 +163,14 @@ local function assess(player, turn)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
-    return plan(s, old)
+    local choice = plan(s, old)
+    -- A Temple lets a founder buy Apostles. World Rankings counts every
+    -- converted civilization, but the rival must have met the founder.
+    choice.needsTheology = s.enabled.holy and s.founded and s.sites > 0 and s.temples == 0
+        and s.faithId ~= nil and 3 * s.faithWon >= s.majors
+        and (s.mode == "holy" or not victories[s.mode]) and not s.rocketry and not s.launched
+        and choice.support ~= "GUARD" and not choice.lastPoint
+    return choice
 end
 
 local function current(id)
@@ -141,10 +181,9 @@ local function current(id)
     if not entry or entry.turn ~= turn then
         entry = {turn = turn}
         cache[id] = entry
-        local ok, choice = pcall(assess, player, turn)
+        local ok, choice = pcall(assess, player, turn, entry)
         if not ok then
-            failed = turn
-            print("CIVVIS AI fix could not plan", id, turn, tostring(choice))
+            failed, entry.fault = turn, {"plan", choice}
         else
             entry.choice = choice
         end
@@ -160,6 +199,8 @@ local function active(id, threshold)
     local choice = current(id)
     if not choice then return false end
     local yes = key == choice.support or (choice.support ~= "GUARD" and key == choice.job)
+        or (key == "SETTLE" and choice.settling) or key == "WORKS"
+        or (key == "WARY" and choice.fears ~= nil)
     if yes then answered = Game.GetCurrentGameTurn() end
     return yes
 end
@@ -174,8 +215,30 @@ if civvisGame then
     end
     GameEvents.CivvisRivalsActive.Add(active)
     GameEvents.PlayerTurnStartComplete.Add(function(id)
-        local choice = current(id)
-        if choice then remember(Players[id], Game.GetCurrentGameTurn(), choice) end
+        local choice, player, turn = current(id), Players[id], Game.GetCurrentGameTurn()
+        local entry = cache[id]
+        if entry and entry.fault then
+            fault(player, turn, entry.fault[1], entry.fault[2])
+            entry.fault = nil
+        end
+        if not choice then return end
+        remember(player, turn, choice)
+        local enabled = getSettings().enabled
+        order(player, turn, "direct research", directResearch, player, choice, enabled, getSettings().mode)
+        order(player, turn, "direct civics", directCivics, player, choice)
+        order(player, turn, "fear a winner", fear, player, choice, turn)
+        order(player, turn, "go to war", joinWar, player, choice)
+        -- Only the interface can change governments, cards or give a city an order, and only during that rival's turn.
+        -- RequestChangeGovernment is asynchronous: if a switch is pending, skip
+        -- card swaps on this tick so Cards.lua does not write against stale slot types.
+        local ui = ExposedMembers or {}
+        local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
+        if not govPending then
+            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
+        end
+        order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
+        order(player, turn, "favor yields", favorYields, player,
+            100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed)
     end)
     -- The completion of a world wonder is public. Its location and builder
     -- are irrelevant to this decision.

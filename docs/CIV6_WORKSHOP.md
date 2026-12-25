@@ -6,23 +6,38 @@ saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
 and executes the moves. The subscription contains everything those opponents
 need. The desktop Hot Seat controller is separate.
 
+From version 9 the item also carries the seats of the
+[full CIVVIS engine](#the-full-engine-in-single-player). They sleep unless the
+CIVVIS app runs beside the game.
+
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs entirely through Steam. Gathering Storm single-player on macOS
-has been tested in the game. Local Hot Seat is experimental. Internet,
-LAN and Play by Cloud games are outside this beta.
+installs entirely through Steam. We tested Single Player starts on macOS
+with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat is experimental. Internet,
+LAN and Play by Cloud games are outside this beta: opponents there keep the
+original AI. Civ VI still counts the mod as part of a game you host and asks
+everyone who joins to download it, so turn it off under **Additional Content →
+Mods** before hosting one, and on again before you continue a CIVVIS save.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI and open **Single Player → Create Game**.
 3. Leave **Choose AI** on **CIVVIS - Mixed AI Strategies**, choose your
    difficulty and start. Leave opponents set to **Computer**.
 
-No other setup is needed. If the picker is missing, check **Additional
-Content → Mods** and make sure CIVVIS AI fix is enabled. For all five
-specialties, try Gathering Storm with five computer opponents and all
-victories enabled. If a leader cannot recruit a Great Prophet, an eligible
-opponent can take the religion opening instead. Play Now also uses the default mix.
+In Gathering Storm, look for **Choose AI** below **Game Modes** on
+the regular Create Game screen or above difficulty in Advanced Setup.
+If it is missing, check **Additional Content → Mods** and make sure
+CIVVIS AI fix is enabled. For all five specialties, try Gathering Storm
+with five computer opponents and all victories enabled. If a leader
+cannot recruit a Great Prophet, an eligible opponent can take the
+religion opening instead. Play Now also uses the default mix.
+
+Version 8 gives rivals new ways to handle a shortage of gold or
+production. They can also protect their religion and contest a
+diplomatic victory. Existing games keep their opening strategies.
+Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
+without strategies even when **Choose AI** was set to the default.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -85,10 +100,44 @@ AI fix adapts the [CIVVIS roster](../src/strategies.rs) and decisions from
 [diplomatic wonders](../src/ai/advanced/diplo_wonder_claim.rs),
 [the first Spaceport](../src/ai/advanced/launch_pad_holds_its_queue.rs),
 [Spy training](../src/ai/advanced/science_denial_trains_spies.rs) and
-[victory defense](../src/ai/advanced/victory_heuristics.rs). These are native
-Civ VI preferences. They influence research, construction and force composition.
-Civ VI controls exact queues, movement, targeting and votes. The simulator's
-ratings describe the source strategies. AI fix needs its own in-game benchmarks.
+[victory defense](../src/ai/advanced/victory_heuristics.rs). The opening
+rankings and victory pace chart use tournament results at build time.
+Those ratings describe the source strategies. AI fix needs its own in-game
+benchmarks.
+
+Alongside native AI priorities, CIVVIS can issue specific orders for its
+computer opponents. It can put a Library or University ahead of other
+construction, choose an available district site or use a faster city for
+a space project. A founder can pursue Theology and build a Temple so it
+can buy Apostles. Civ VI handles unit movement and combat.
+
+A rival can choose an unlocked government when the switch would cause
+no anarchy. While a switch is pending it leaves policy cards alone.
+A free policy change needs a complete set of legal cards. The rival can
+weigh its districts, buildings, population and city-state bonuses. With
+paid units and at most eight turns of gold left at the current deficit,
+it can take Conscription or Levée en Masse. It can give up Limes for
+the discount when it sees no siege or wall construction.
+
+After 60 turns at Standard speed, a rival with less than eight turns of
+gold left can favor gold in cities of four or more citizens. It keeps
+saving until it has a positive income and at least 150 gold. From turn
+90 it can favor production in cities with at least five citizens and
+less than 20 production per turn. That preference ends at 25 production
+or when gold takes priority. The start turns scale with game speed.
+Both settings move citizens between jobs. Cities pay the usual costs.
+
+In Gathering Storm, the mod changes how computer opponents weigh the
+World Congress votes on Diplomatic Victory and World Religion. For
+example, they can favor taking victory points away. Civ VI casts the
+votes. The change applies only to all-CIVVIS lineups. **CIVVIS + Firaxis**
+and **Firaxis (original AI)** keep the usual voting preferences.
+
+When a civilization approaches victory, a rival can develop a negative
+opinion of its leader. Look for the fear of a winning civilization in
+diplomacy. A rival with a strong enough army can declare war if the game
+allows it. Friendships, alliances and peace treaties still apply. The
+opinion is skipped when two living players share the same leader.
 
 At build time the compiler reads ten [Elo tables](ELO.md) and their recorded
 pool games. Two-player games use the Pangaea duel reference. Other games use
@@ -126,8 +175,41 @@ usual checks on Spy capacity and current production still apply.
 Opponents check the recruitment list before chasing a Prophet and city
 production options before pursuing the Statue of Liberty. A science
 rival can favor research while the next project is locked, then work
-on launches or lasers as the technology becomes available. After
-the opening, a land unit on visible, unclaimed fresh water four to six tiles
+on launches or lasers as the technology becomes available.
+
+With **CIVVIS - Mixed AI Strategies** and Science Victory enabled,
+most rivals work toward Shipbuilding, Education, Machinery, Chemistry
+and Rocketry. A rival racing for a Prophet may take Astrology first.
+An opponent focused on conquest leaves research to Civ VI. Picking a
+specialist in **Choose AI** gives opponents goals for that specialty.
+
+After Rocketry, many rivals switch to science. A rival near a religious,
+cultural or diplomatic win can keep pursuing it. A science rival looks
+for Satellites and Nanotechnology. In the base game and Rise and Fall,
+it also needs Robotics and Nuclear Fusion for the Mars projects. In
+Gathering Storm, a rival uses the part of the Future Era tree it can
+see. It can research an available technology to reveal the next step.
+
+A rival can interrupt expensive research for an available prerequisite.
+It still pays the normal science cost. After Ideology, a rival can
+prioritize Class Struggle and, in a space race, Synthetic Technocracy.
+Civ VI chooses whether to adopt a government. Tech and Civic Shuffle
+leaves both research choices to the game.
+
+In Gathering Storm, Seasteads and Global Warming Mitigation each
+award one diplomatic victory point. When an adaptable rival or
+SwingVote is one point short of victory, it can prioritize either
+choice as soon as the game offers it. This requires Diplomatic
+Victory to be enabled.
+
+While one city handles a launch, others can run Campus or Industrial
+Zone projects to earn Great Scientists and Engineers. In Gathering
+Storm, a coastal city can build a Flood Barrier between launches to
+protect a Spaceport. A rival can order repairs to a pillaged
+Spaceport when the city can finish the program more than three turns
+sooner than the other available sites, or when it has no alternative.
+
+After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
 Saved player properties hold commitment, defense memory and recent decisions.
@@ -144,7 +226,7 @@ files. Check the proposed change note and description before submitting.
 
 ```sh
 python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Keep the usual difficulty bonuses."
-python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content
+python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 ```
@@ -159,6 +241,28 @@ databases to exercise the SQL on in-memory copies. The check substitutes
 unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
 
+`verify OUT --play` needs the game installed and `pip install lupa`. In about
+25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
+every civilization in the three rulesets, with and without the civilization
+packs, and each of the eight game modes alone and together. Half of the games
+are saved and loaded again on the way. A script error, a name a ruleset lacks,
+an order its rules refuse or a rival that forgets its opening stops the release.
+So does a CIVVIS rival without a strategy, or an order, a strategy or a note for a
+rival that belongs to the original AI: in an online game, in a game set to Firaxis
+and in every second slot of a mixed one. In every other game a city needs as long as
+its work costs. There, two rules that disagree show as a city sent back to what it was
+just taken off. The pace is invented, so it says nothing about strength.
+
+Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
+published build's `content` folder to save each of those games with that build
+and continue it with OUT. Step 3 below names the revision that builds it: check that
+out in a worktree of its own and run `workshop.py build BUILD` there.
+
+`verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
+merge. It plays every one of those games with both builds and stops at the first order they
+do not share: which technology, civic, government, cards, war, city focus or production, and
+on which tile. It reads the scripts only. `not_compared` names the other files that differ.
+
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
 2. Subscribe with no local copy or desktop controller.
@@ -166,7 +270,23 @@ relations. Verify in-game execution separately.
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. The command finds the manifest
+   from the revision that built the item. For version 8 (build
+   `a9829bfa8524`), use
+   [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
+   the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
+   Build `1a364a4ff708` of the version 8 pull request was never published.
+   For version 7 (build
+   `4c0ddfffedc8`), use the merged revision of
+   [the version 7 release](https://civvis.ai/github/pull/9005).
+   For version 6 (build
+   `bec9c8c8c981`), use a clean checkout of
+   [`1ac99b3108`](https://civvis.ai/github/commit/1ac99b3108b812ec62ae6480129219b54457289c).
+   The merge into the development branch already included a later Builder
+   change. Checking from that merge reports a file mismatch even if Steam
+   installed version 6 correctly. For version 5 (build `928ac38fd9dc`),
+   use [`edf7013974`](https://civvis.ai/github/commit/edf7013974535f7767c79426fd95c9b441949a9b).
+
+   The command finds the manifest
    or, on a cached launch, the active gameplay script in `Modding.log`.
    It compares the downloaded files, checks the applied components and
    matches `Following` records in `AI_Victories.csv`
@@ -200,7 +320,9 @@ some computer seats and the stock AI in the others, so both kinds share one
 map. The report compares the two sides inside each game (score, cities,
 science, culture and so on at turns 50, 100, 150 and the end, and who won) and
 counts only games where the mod planned for exactly the seats it was dealt.
-Builds are never pooled.
+Builds are never pooled. The website draws each finished series against the
+stock AI on Unreviewed Gen AI Charts: add its line to `SIDE_BY_SIDE` in
+`beta/ai_mods.py`.
 
 ```sh
 python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
@@ -222,6 +344,22 @@ first build that reads the seat list, those games keep it out. An older build
 plays; the run then prints a warning and `live_status.py` files the game
 against `civvis-ai-fix` instead of the stock AI.
 
+**What to change next** comes from `tools/civ6_ai_fix_screen.py`. Twenty
+Deity games of the build published on 2026-12-22 read no gain (10 wins where
+equal AIs take 10.0; cities -1% and science -4% at turn 100, both within the
+noise), and a test of one new idea takes 20 games. The screen
+tests twelve single levers of the game's own AI (`rivals/levers.py`) in the
+same games: each computer seat holds a random half of them, and the report fits
+all twelve together inside each game. A thirteenth lever is an
+order, not a list: it moves a seat's expensive research to what a launch needs.
+CIVVIS AI fix sits out. A lever that
+stands out there goes into the mod's priorities and then through `--trial`.
+
+```sh
+python3 tools/civ6_ai_fix_screen.py run --games 24
+python3 tools/civ6_ai_fix_screen.py report
+```
+
 **Why Strongest exists.** 260 of the ladder's six-player Deity games since
 2026-11-01 that an opponent won were drawn at random and 251 could be read
 (2026-12-22). In the 146 with stock opponents and every victory enabled:
@@ -230,6 +368,199 @@ science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
 paths by CIVVIS strategies in the simulator. The record shows what an unsteered
 AI wins with, not that steering it helps, so Mixed stays the default until the
 strength test says otherwise.
+
+### Mixed opponents against the original AI
+
+We ran 20 private Gathering Storm games on Deity at Online speed with
+development build `17dbde890240`. Each game used a Continents map
+at Small size with every victory enabled. A test controller put the human
+slot on autoplay. One game in each pair had three CIVVIS opponents and two
+Firaxis opponents. The next game reversed the assignments. We rotated
+the slots across pairs. Each side had 50 starts in total. In all 20 games,
+every computer opponent started with five land units and the autoplay
+slot had one.
+
+CIVVIS opponents won 16 games, all by science. Firaxis opponents won
+twice by science, once by diplomacy and once by culture. Of the 16
+CIVVIS winners, seven opened with religion, six with culture and three
+with science. At turn 125, 46 of the 50 CIVVIS opponents were pursuing
+science. We saw 20 religious, 20 cultural and 10 science openings. This
+comparison did not measure the other two openings or human win rates.
+
+The development games predate the Spaceport repair and policy card
+updates. In a separate six-game test with the version 6 subscription,
+CIVVIS opponents won all six games by science. That test used different
+maps and 15 computer starts per side. These samples cannot tell us which
+build is stronger.
+
+### Version 7 comparison
+
+We set the sample at six games before testing the Steam subscription
+(`4c0ddfffedc8`) on 2026-12-24 UTC. Each game used a fresh Small Continents
+map, Gathering Storm, Deity, Online speed and all victory types. Slot 0
+ran on autoplay and could win. Slots 1 through 5 used **CIVVIS - Mixed
+AI Strategies** or the original Firaxis AI. We swapped the two sides in
+each pair of games. Each side had 15 starts, three in each slot.
+
+| Game | CIVVIS slots | Winning slot | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | ---: |
+| 1 | 1, 3, 4 | 1 | Religion | Science | 166 |
+| 2 | 2, 5 | 5 | Culture | Diplomatic | 161 |
+| 3 | 1, 2, 4 | 1 | Religion | Science | 156 |
+| 4 | 3, 5 | 3 | Religion | Science | 143 |
+| 5 | 1, 2, 5 | 2 | Science | Science | 149 |
+| 6 | 3, 4 | 4 | Culture | Science | 163 |
+
+CIVVIS opponents won all six games. Only one of the five science winners
+opened with science. These games tested three of the five openings.
+The maps differed from the version 6 tests, and no human played.
+
+### Single Player checks for version 8
+
+Steam updated all seven files in an existing macOS subscription to build
+`a9829bfa8524`. We used **Single Player → Create Game** without a test
+controller and checked the starting units in the game log. These counts
+are per computer opponent and exclude Settlers.
+
+| Difficulty | Ruleset | Choose AI | Land units | CIVVIS slots |
+| --- | --- | --- | ---: | --- |
+| Prince | Gathering Storm | Mixed | 1 | 1 through 5 |
+| King | Standard Rules | Mixed | 2 | 1 through 5 |
+| Emperor | Rise and Fall | Mixed | 3 | 1 through 5 |
+| Immortal | Gathering Storm | Firaxis | 4 | None |
+| Deity | Gathering Storm | CIVVIS + Firaxis | 5 | 1, 3, 5 |
+
+On Prince the default mix gave the five opponents five different
+openings. On Deity both types of opponent received the same starting
+units. A separate Mixed start without religious or diplomatic victory
+used only culture, science and domination openings. A version 7 save
+continued from turn 4 to turn 8 with the same six civilizations and
+new CIVVIS decisions. In a local Hot Seat start with two human slots and four
+computer slots, both King opponents had two land units and both Deity
+opponents had five. Each pair included one CIVVIS and one Firaxis rival.
+
+### Comparing version 8 with Firaxis
+
+We set the sample and slot assignments before playing on the Steam
+subscription. Each game used a fresh Small Continents map, Gathering Storm,
+Online speed, a 250-turn limit and all victories. Slot 0 ran on autoplay
+and could win. The test controller rotated **CIVVIS - Mixed AI Strategies**
+and Firaxis between slots 1 to 5, giving each side 15 starts per difficulty,
+three in each slot. The **CIVVIS + Firaxis** menu option always alternates.
+Both setups keep the original World Congress voting rules.
+
+The maps and leaders differ across tests. These games measure neither
+the effect of changing difficulty nor the chance of beating a person.
+The [results chart](https://civvis.ai/charts/unreviewed-gen-ai-charts/#civ-fix)
+shows each difficulty separately. Update the results in
+`tools/civ6_control/rivals/Workshop.txt` when a newer build finishes its own series.
+
+### Version 8 comparison on Deity
+
+On 2026-12-24 UTC, CIVVIS and Firaxis each won three games. Twelve of the
+15 CIVVIS rivals changed strategy. Two of the three CIVVIS winners opened
+with religion and won by science. The side with more science per starting
+opponent at turn 100 won twice in six games.
+
+| Game | CIVVIS slots | Winning slot | Winner | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | --- | ---: |
+| 1 | 1, 3, 5 | 5 | Japan | Religion | Science | 192 |
+| 2 | 2, 4 | 1 | France | Firaxis | Culture | 183 |
+| 3 | 2, 4, 5 | 1 | Sweden | Firaxis | Science | 181 |
+| 4 | 1, 3 | 1 | Māori | Religion | Science | 180 |
+| 5 | 1, 2, 5 | 1 | Gran Colombia | Science | Science | 181 |
+| 6 | 3, 4 | 2 | Germany | Firaxis | Science | 183 |
+
+### Version 8 comparison on Prince
+
+On 2026-12-24 UTC, CIVVIS and Firaxis each won three games. Twelve of the
+15 CIVVIS opponents changed strategy. The Mapuche opened with culture
+and Nzinga Mbande’s Kongo opened with religion. Both won by science.
+The side with more science per starting opponent at turn 100 won four of
+the six games. Canada and Egypt won by score. Civ VI recorded both wins
+on turn 251, after 250 turns of play. Canada beat Vietnam by nine points.
+
+| Game | CIVVIS slots | Winning slot | Winner | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | --- | ---: |
+| 1 | 1, 3, 5 | 5 | Canada | Culture | Score | 251 |
+| 2 | 2, 4 | 5 | Georgia | Firaxis | Diplomacy | 242 |
+| 3 | 2, 4, 5 | 1 | Vietnam | Firaxis | Science | 235 |
+| 4 | 1, 3 | 5 | Egypt | Firaxis | Score | 251 |
+| 5 | 1, 2, 5 | 1 | Mapuche | Culture | Science | 226 |
+| 6 | 3, 4 | 3 | Kongo | Religion | Science | 218 |
+
+### Single Player check for version 6
+
+Steam updated all six files in an existing macOS subscription. We started
+a Gathering Storm game on Deity at Online speed with the default
+**CIVVIS - Mixed AI Strategies**. A test controller played the human slot.
+On turn one, that slot had one land unit and each computer had five.
+Civ VI recorded one opening each for religion, culture, science, diplomacy
+and domination.
+
+All five opponents reported current priorities at each of the 31 checks,
+five turns apart. Each changed priorities during the game. India opened
+with diplomacy and prioritized a Spaceport on turn 97. Delhi finished the
+Exoplanet Expedition on turn 146 and India won by science on turn 156.
+This Mac produced no separate `Lua.log`. We still need a full game with
+a human playing the first slot.
+
+### Three private comparisons
+
+We replayed three turn-four saves with two development builds. Each game
+ended in a science victory. The table shows the turn of the first victory
+on each map. The second build included the version 6 strategy changes.
+We ran all six games before the Steam release.
+
+| Development build | Map A | Map B | Map C |
+| --- | ---: | ---: | ---: |
+| Earlier (`8bee174a8e8a`) | 165 | 180 | 179 |
+| With strategy changes (`724c0e677ea1`) | 163 | 161 | 161 |
+
+On one map the Māori were absent from both endgame counts. The controller
+logged errors reading an unused comparison slot. We replayed those reads
+after a fix and confirmed the recorded choices stayed the same.
+
+Games ended 2, 19 and 18 turns earlier on these maps. The two builds
+played separate games, so these results cannot tell us how often CIVVIS
+would beat Firaxis or a human player.
+
+### Single Player checks for version 5
+
+We tested the Steam subscription in nine Gathering Storm games on macOS
+at Online speed. Each game used the default **CIVVIS - Mixed AI Strategies**
+with five computer opponents. In all nine games, Civ VI recorded one opening
+each for religion, culture, science, diplomacy and domination.
+
+On turn one, each computer opponent had one land unit in the eight Prince
+games and five in the Deity game. The human slot had one in every game.
+The game database retained the original starting units and bonus settings
+for all eight difficulties.
+
+A separate test controller played the human slot and won all nine games,
+four by religion, four by diplomacy and one by science. We resumed two games
+from saves after the controller stalled. These runs check setup and opening
+variety. They leave full games without the controller and playing strength
+against humans untested.
+
+### Version 4 comparison and the religious opening
+
+In 20 automated Gathering Storm games on Deity, the subscribed version 4
+and the original AI each won ten games. We used the Continents map,
+Small map size and Online speed. Each side had 50 computer slots across
+the series. The benchmark
+assigned those slots directly and put the human slot on autoplay. The
+Create Game screen showed **CIVVIS - Mixed AI Strategies** by default.
+The comparison measures computer opponents under those settings.
+It does not establish an advantage against human players.
+
+The games also exposed an opening bug. No CIVVIS opponent started on the
+religious path, even though the game offered a Great Prophet on turn one.
+In two private tests of the version 5 opening fix, Civ VI followed the
+founding priority for one eligible rival on each map. Those rivals founded
+religions on turns 18 and 34. The unchanged opponents won both games by
+science. This checked the starting strategies and left the question of
+playing strength open.
 
 ### In-game evidence for versions 2 and 3
 
@@ -244,6 +575,96 @@ the five computers used only culture, science and military openings. Both
 disabled paths appeared as **Disabled** in the report. These short checks
 establish installation and activation. They do not measure win rates.
 
+## The full engine in Single Player
+
+With the CIVVIS app open beside the game (**Single Player** in its window, or
+`python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
+own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
+players: they keep the bonuses of the chosen difficulty and get no others, the engine
+sees what that rival can see, and saves are ordinary Single Player saves.
+
+1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
+   database (`tools/civ6_control/solo.py`, `SETTINGS`). Without one nothing here does
+   anything, and the item's own AI plays as it always has. If the program stops, the
+   same happens from the next turn.
+2. Just before a rival's turn its seat is marked as a person's, so Civ VI opens the turn
+   and gives no orders of its own. The mark stays until the next player's turn has begun:
+   taken off sooner, Civ VI's own AI played the rival a second time, from its government
+   and policy cards to its units and Governors.
+3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) writes
+   what it sees to the game's log, and its engine answers with orders.
+4. The turn is ended for it, with the next rival's seat marked first.
+
+**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+choose, every engine at a Civ VI table took the others for strangers and opened on
+Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
+other's votes. Now one plays for Culture, one for Religion, one for Science, one for
+Diplomacy, one for conquest, and any others for Science. The game's seed decides who has which, so opponents differ from game
+to game and a loaded save goes on with the same ones. The mix skips disabled victories.
+With at least two engine rivals and both Culture and Religion open, the mix reserves
+the only eligible founder for Religion if just one rival can recruit a Great Prophet.
+Kongo can found a religion under Nzinga Mbande. Mvemba a Nzinga cannot.
+In **CIVVIS + Firaxis** the engine skips Religion. Choosing a specialty in **Choose AI**
+still gives every rival that one. In the simulator, six seats
+with Deity's bonuses on a small map with continents, Online speed (150 maps, default
+genome with the live lists):
+
+| Every seat's goal | First win, median turn | Won by |
+|---|---:|---|
+| Diplomacy, as before | 141 | Science 141, Diplomacy 9 |
+| Science | 128 | Science |
+| Culture | 121 | Culture |
+| One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
+
+The first row is the real game's too: engine rivals won there on Science at turns 138 and
+140.
+
+Only one seat plays for Culture, although the simulator likes several. That victory needs
+more visitors than any rival keeps tourists at home, and in the real game a second Culture
+seat raised that bar for the first from about 147 to 364 at turn 131
+(`single-20261224T214233Z`). In 1,200 further simulated games with goals drawn at random, a
+seat alone in its race won 44% of the time on Culture, 32% on Religion, 30% on Science and
+8% on Diplomacy. A second Religion seat left almost nothing for either (1% each); Science
+bears a second one best (24% each, 48% together).
+
+The conqueror is there for the wars. Without one, five rivals played 129 turns in the
+real game and fought none (`single-20261224T225040Z`). In 315 simulated games of six
+seats with Deity's bonuses and goals drawn from the same mix:
+
+| Conquerors at the table | Games | First win, median turn | Cities a conqueror took | Cities each other seat lost |
+|---:|---:|---:|---:|---:|
+| 0 | 65 | 126 | | 0.13 |
+| 1 | 118 | **125** | 2.9 | 0.55 |
+| 2 | 73 | 129 | 2.9 | 1.00 |
+| 3 or more | 59 | 136 or later | 3.2 | 2.2 |
+
+One makes the table no slower, two do. It rarely wins by conquest (3%) and changes over
+when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
+Online) it declared war on two rivals (t84, t91), took two city-states, had the most
+cities (14) and won the game on Science at turn 137.
+
+Release the app first and the item second: the Workshop page sends players to a download
+that must already have **Single Player** in it.
+
+**What stays on a player's disk.** Each session of the program has a folder of its own in
+`~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
+(`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
+every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
+
+Rivals played by the engine trade and make peace with each other through a mailbox: Civ
+VI answers no offer in their place, and a deal is made only after both engines agreed.
+They become friends and allies the same way: each engine says every turn whose friendship
+it would accept, and what another asks for is made when the game offers it (an alliance
+takes a friendship and Civil Service on both sides). What a rival offers you and its
+denouncements come up on the usual leader screen at the start of your next turn, one at a
+time.
+
+`python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
+with the engine in those seats and Civ VI's own AI in the others at the same
+difficulty. Such games measure the rivals and are never filed as results of ours.
+
 ## Desktop Hot Seat companion
 
 The [desktop game](CIV6_HOTSEAT_RELEASE.md) sends individual orders from
@@ -256,7 +677,8 @@ publishes per-seat settings to its shared SQLite file. The loader reads the
 settings at load. With no live controller it stays quiet. The helper commands
 `publish`, `where`, `sideload` and `unsideload` concern the companion alone.
 `sideload` writes the DLC directory and needs the game's install permissions.
-AI fix never needs these operations.
+AI fix never needs these operations; the full engine in Single Player has a database of
+its own.
 
 The companion ID is `97b8710f-3812-446d-b95c-c4dbb8543746`. Its scripts
 cover seats 0–5 and use `workshop_loader.lua` to load each seat's rows

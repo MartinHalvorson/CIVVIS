@@ -43,9 +43,12 @@ copy does not have.
 Its strategy scripts run inside Civ VI and guide regular computer opponents.
 It needs no desktop download. See the Workshop guide for release status.
 
-The desktop version described here plays human Hot Seat slots with the Rust
-engine. Civ VI's mod sandbox cannot start that program
-([control measurements](CIV6_COMPUTER_CONTROL.md)). The download includes the
+The desktop version described here plays with the Rust engine: human Hot Seat
+slots, or, with **Single Player** chosen in its window, the computer rivals of an
+ordinary Single Player game ([how](CIV6_WORKSHOP.md#the-full-engine-in-single-player)).
+A mod on its own cannot start that program: Civ VI's scripts have no way to run one
+([control measurements](CIV6_COMPUTER_CONTROL.md)), so it runs beside the game and the
+two talk through the game's log and a small database. The download includes the
 controller, its mod and the launcher. A separate Workshop companion can
 supply the mod for a manual lobby. The controller still makes each move.
 
@@ -633,6 +636,24 @@ checkout; the last three are not behind a platform check):
   `install.py` would fail on its first read. The bundle runs in Python's UTF-8
   mode; a run from a checkout on Windows needs `set PYTHONUTF8=1`. The Windows
   job records this as a finding step.
+- **CRLF (`\r\n`) log relay and byte offsets on Windows.** `watch.py`
+  (`LogTail`, `HotseatLogDemux`) and `civ6_hotseat.py` (`Journal`,
+  `ModdingLog`) now read logs in binary UTF-8 mode with exact byte offsets and
+  CRLF stripping so Windows `\r\n` lines, split `\r`/`\n` chunks, and early
+  delivered JSON lines never duplicate or drift on offset, and `events.jsonl`
+  always writes UTF-8 with LF endings.
+- **Non-admin Windows installs under `Program Files (x86)` fell into macOS
+  Finder AppleScript.** When a standard Windows user could not write to
+  `<install>\DLC\CivvisControl` without UAC elevation, `install.py` previously
+  attempted `_finder_replace` (`osascript`). On Windows it now never calls
+  Finder and instead falls back automatically to the user-writable
+  `Documents\My Games\Sid Meier's Civilization VI\Mods\CivvisControl` folder
+  for person-facing Hot Seat games (while refusing to create a duplicate mod if
+  an older locked copy still exists in `DLC`). `doctor` reports whether `DLC`
+  is writable, lists both watched Windows executables (`CivilizationVI.exe` and
+  `CivilizationVI_DX12.exe`), checks the runs folder for SQLite `ATTACH`
+  apostrophes (allowing spaces like `C:\Temp\civvis runs`), and reports runtime
+  signing state with platform first-run guidance.
 - **Every decision worker died on its first board** (measured: the first
   Windows run of the bundle job). `civ6_decision_trace.py` checks that the
   decider binary did not change while it hashed it by comparing `os.stat` of
@@ -1165,4 +1186,111 @@ decider and all.
   civvis.ai/download resolves `releases/latest/download/<asset>` for the
   engine, and a hot seat release that became latest would break those links.
   A `draft` is visible to the owner only until its Publish button is pressed.
+### Operator release checklist (external prerequisites)
+
+Everything verifiable without signing secrets or a Windows Civilization VI PC
+is automated in `tools/package_hotseat.py` (`--signing-preflight` and
+`--verify-signature`), `tools/hotseat_release_gate.py` (`check-secrets`,
+`audit-release`, `windows-checklist`, and `gate`), and
+`.github/workflows/hotseat-bundle.yml` (per-Mach-O signature + hardened-runtime
++ notarization verification on macOS, post-sign `Get-AuthenticodeSignature`
+`Status == Valid` verification across `CIVVIS.exe`, `civvis-hotseat.exe`, and
+`civvis_orders.exe` on Windows, and `SHA256SUMS.txt` integrity and
+asset-coverage verification including `windows-arm64` when built).
+
+Before promoting the `hotseat` release from unsigned prerelease to public
+signed release, configure these **6 GitHub Actions secrets** and complete the
+8-item Windows x86-64 live-game verification receipt:
+
+| Secret | Platform | Purpose |
+|---|---|---|
+| `APPLE_DEVELOPER_ID_P12` | macOS | Base64-encoded `.p12` containing the *Developer ID Application* certificate and private key |
+| `APPLE_DEVELOPER_ID_P12_PASSWORD` | macOS | Password protecting the `.p12` export |
+| `APPLE_NOTARY_KEY_P8` | macOS | App Store Connect API `.p8` private key text for `xcrun notarytool` |
+| `APPLE_NOTARY_KEY_ID` | macOS | Key ID for the App Store Connect API key |
+| `APPLE_NOTARY_ISSUER_ID` | macOS | Issuer UUID for the App Store Connect API key |
+| `WINDOWS_SIGN_COMMAND` | Windows | Publisher signing command with `{file}` placeholder (run on `CIVVIS.exe`, `civvis-hotseat.exe`, `civvis_orders.exe`, then verified with `Get-AuthenticodeSignature`) |
+
+#### Single-command release gate (`tools/hotseat_release_gate.py`)
+
+`tools/hotseat_release_gate.py` is read-only against GitHub Releases and
+repository secrets, supports `--json` on every subcommand, and returns strict
+exit codes (`0` = public-release ready, `1` = missing external prerequisites or
+release drift, `2` = invocation or environment error):
+
+```sh
+# 1. Check which of the 6 GitHub Actions signing secrets are installed vs missing
+#    (also emits exact non-sensitive `gh secret set` commands for any missing secrets):
+python3 tools/hotseat_release_gate.py check-secrets --local-preflight
+
+# 2. Audit the published `hotseat` GitHub Release read-only:
+#    verifies isPrerelease=true, never "latest", SHA256SUMS.txt coverage & digests
+#    (including windows-arm64 when present), commit lag vs main, critical Hot Seat
+#    fixes (#9048, #9307, #9331), release-note signing status, and (optionally)
+#    downloads & verifies every Mach-O signature inside the macOS zip:
+python3 tools/hotseat_release_gate.py audit-release --verify-macos-signature
+
+# 3. Export the executable 8-item Windows x86-64 Civ VI verification checklist
+#    and blank machine-readable JSON receipt template:
+python3 tools/hotseat_release_gate.py windows-checklist --format markdown
+python3 tools/hotseat_release_gate.py windows-checklist --format receipt --out windows-receipt.json
+
+# 4. Validate a filled-in Windows receipt (exits 0 only when all 8 proofs pass):
+python3 tools/hotseat_release_gate.py windows-checklist --validate-receipt windows-receipt.json
+
+# 5. Run all three checks together as one public-release gate:
+python3 tools/hotseat_release_gate.py gate --verify-macos-signature --windows-receipt windows-receipt.json --json
+```
+
+#### Operator signing & publish runbook
+
+1. **Install the 6 GitHub Actions secrets** (values entered interactively or
+   piped from local files so no secret lands in shell history):
+
+   ```sh
+   REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+   base64 -i /path/to/developer-id.p12 | tr -d '\n' | gh secret set APPLE_DEVELOPER_ID_P12 -R "$REPO"
+   gh secret set APPLE_DEVELOPER_ID_P12_PASSWORD -R "$REPO"
+   gh secret set APPLE_NOTARY_KEY_P8 -R "$REPO" < /path/to/AuthKey_XXXXXXXXXX.p8
+   gh secret set APPLE_NOTARY_KEY_ID -R "$REPO"
+   gh secret set APPLE_NOTARY_ISSUER_ID -R "$REPO"
+   gh secret set WINDOWS_SIGN_COMMAND -R "$REPO"
+   python3 tools/hotseat_release_gate.py check-secrets
+   ```
+
+2. **Cut a draft first, verify, then publish** (`hotseat-bundle.yml` keeps
+   `--prerelease --latest=false` so `releases/latest` stays on the engine
+   release for `civvis.ai/download`):
+
+   ```sh
+   gh workflow run hotseat-bundle.yml -R "$REPO" -f release=draft
+   # After the run turns green, audit the draft (or after publishing):
+   python3 tools/hotseat_release_gate.py audit-release --allow-draft --verify-macos-signature
+   gh workflow run hotseat-bundle.yml -R "$REPO" -f release=publish
+   python3 tools/hotseat_release_gate.py audit-release --verify-macos-signature
+   ```
+
+3. **Local bundle preflight & signature checks** (for local builds):
+
+   ```sh
+   python3 tools/package_hotseat.py --signing-preflight
+   python3 tools/package_hotseat.py --verify-signature /path/to/CIVVIS.app --require-hardened
+   # After real Developer ID signing + notarization:
+   python3 tools/package_hotseat.py --verify-signature /path/to/CIVVIS.app --require-developer-id --require-hardened --check-notarization
+   ```
+
+4. **Record the 8-item Windows x86-64 live-game verification receipt** on a
+   Windows x86-64 Civ VI PC (section 2 above, exported by
+   `python3 tools/hotseat_release_gate.py windows-checklist`):
+   1. `doctor_paths`: `doctor` and `doctor --json` Steam install, `%LOCALAPPDATA%` logs/options, and `Documents\My Games` / OneDrive `Mods` resolution.
+   2. `non_admin_mod_install`: non-admin `Program Files (x86)\...\DLC` refusal falling back cleanly to `Documents\My Games\Sid Meier's Civilization VI\Mods\CivvisControl`.
+   3. `automation_log_crlf`: Civ VI mod discovery (`"kind":"loaded"` in `Automation.log`), CRLF vs LF recording, and zero offset drift in `events.jsonl`.
+   4. `sqlite_attach_orders`: SQLite `ATTACH` (`"attached": true`, `"orders_source": "civvis"`) in default runs folder.
+   5. `sqlite_attach_spaces`: SQLite `ATTACH` with `CIVVIS_HOTSEAT_RUNS=C:\Temp\civvis runs`.
+   6. `dx11_dx12_detection`: `doctor --json` detecting both DirectX 11 (`CivilizationVI.exe`) and DirectX 12 (`CivilizationVI_DX12.exe`).
+   7. `hotseat_turns_and_cover`: native x86-64 Hot Seat game played past Turn 11 with cover, automatic hand-over, and `"applied": true` seat names.
+   8. `stop_and_ctrl_c`: clean shutdown via `--stop` and Ctrl-C with Civ VI staying open, workers exiting, and fresh restart without a stale game lock.
+   Plus: browser-downloaded signed archive through macOS Gatekeeper and Windows
+   SmartScreen, and a human playing through the window by hand.
+
 - An Intel macOS build, if Intel Macs are to be served (`macos-15-intel`).

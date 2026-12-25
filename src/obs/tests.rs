@@ -22,8 +22,8 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
     let source = include_str!("../obs.rs");
     for assignment in [
         "observation[\"map\"][\"tiles\"] = Value::Array(tiles);",
-        "observation[\"units\"] = Value::Array(units);",
-        "observation[\"cities\"] = Value::Array(cities);",
+        "observation[\"units\"] = units.answer(\"units\");",
+        "observation[\"cities\"] = cities.answer(\"cities\");",
         "observation[\"visible\"] = visible;",
         "observation[\"turn_visible\"] = if",
     ] {
@@ -834,7 +834,7 @@ fn player_standings_report_each_civilizations_age() {
     for (player, age) in game
         .players
         .iter_mut()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .zip(expected)
     {
         player.age = age.to_string();
@@ -2047,7 +2047,7 @@ fn score_meter_is_the_turn_clock_scaled_by_the_share_of_the_leader() {
     let leading = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| game.team_score_rank_key(player.id).0)
         .max()
         .unwrap();
@@ -2524,7 +2524,7 @@ fn observed_tile(observation: &Value, position: Pos) -> &Value {
 /// fired. The fireball, rings and fallout are what show a blast.
 #[test]
 fn a_detonation_glows_on_its_fireball_and_leaves_the_frame_alone() {
-    let app = include_str!("../../web/assets/app.js");
+    let app = include_str!("../../web/assets/app_launches.js");
     let flash = app
         .split_once("function drawNuclearFlash(now) {")
         .unwrap()
@@ -2788,6 +2788,16 @@ fn world_politics_is_silent_on_a_battlefield() {
     assert_eq!(politics["attitudes"]["rows"], json!([]));
 }
 
+/// What a page is sent of its tiles, and the key it comes under.
+fn sent_tiles(frame: &mut FrameTileMarks) -> (&'static str, Value) {
+    let tiles = frame.take_text().expect("the tiles came as text");
+    let document = json!({"map": {tiles.key(): null}});
+    let mut out = Vec::new();
+    write_document(&mut out, &document, Some(&tiles), &[]).unwrap();
+    let mut document: Value = serde_json::from_slice(&out).expect("the text is JSON");
+    (tiles.key(), document["map"][tiles.key()].take())
+}
+
 /// A frame that marks its tiles builds, for every tile it sends, the very tile
 /// the document carries; it builds every tile for a page that holds none, and
 /// only the tiles whose mark moved for a page that holds a frame. The rest of
@@ -2811,75 +2821,71 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     }
     let observers: [fn(&Game, usize) -> Value; 2] =
         [observation_spectator, observation_player_view];
-    let mut whole_maps = 0;
     for observe in observers {
         let plain = observe(&game, 0);
         let tiles = plain["map"]["tiles"].as_array().expect("tiles").clone();
 
-        // Holding nothing: every tile is built, as the document carries it.
-        let (document, marked) = with_tile_marks(None, || observe(&game, 0));
+        // Holding nothing: every tile is written, in the same bytes the tree
+        // would have written, where the document holds nothing. The other lists
+        // are read by `a_page_is_sent_all_but_what_no_page_reads`.
+        let (mut document, marked) =
+            with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("the observation marked its tiles");
         assert_eq!(marked.marks.len(), tiles.len());
         let marks = marked.marks.clone();
-        for (at, tile) in tiles.iter().enumerate() {
-            assert_eq!(&marked.take(at), tile, "tile {at}");
-        }
+        assert_eq!(document["map"]["tiles"], json!([]));
+        let text = marked.take_text().expect("text");
+        assert_eq!(text.key(), "tiles");
+        document["map"]["tiles"] = Value::Null;
         let mut expected = plain.clone();
-        expected["map"]["tiles"] = json!([]);
-        assert_eq!(document, expected, "the rest of the document is unchanged");
-
-        // Asked for as text, a spectator's whole map is the same bytes the
-        // tree would have written. A seated view's is still built as tiles.
-        let (mut document, marked) = with_whole_map_as_text(None, false, || observe(&game, 0));
-        let mut marked = marked.expect("marked");
-        assert_eq!(marked.marks, marks);
-        if let Some(text) = marked.take_text() {
-            document["map"]["tiles"] = Value::Null;
-            let mut out = Vec::new();
-            text.write_into(&document, &mut out).unwrap();
-            assert_eq!(out, serde_json::to_vec(&plain).unwrap());
-            whole_maps += 1;
-        } else {
-            assert_eq!(&marked.take(5), &tiles[5]);
+        let parts = marked.take_parts();
+        for (key, _) in &parts {
+            assert_eq!(document[*key], Value::Null, "{key} is not built twice");
         }
+        let parts: Vec<_> = parts
+            .into_iter()
+            .map(|(key, _)| (key, serde_json::to_vec(&plain[key]).unwrap()))
+            .collect();
+        let mut out = Vec::new();
+        write_document(&mut out, &document, Some(&text), &parts).unwrap();
+        assert_eq!(out, serde_json::to_vec(&expected).unwrap());
+        // A tile that is missing from a frame shows.
+        expected["map"]["tiles"][5] = Value::Null;
+        assert_ne!(out, serde_json::to_vec(&expected).unwrap());
 
         // Holding the same marks but two: only those two are built, and
         // nothing about an unchanged tile moves its mark.
         let mut held = marks.clone();
         held[3] ^= 1;
         held[9] ^= 1;
-        let (_, marked) = with_whole_map_as_text(Some(held), false, || observe(&game, 0));
+        let (_, marked) =
+            with_whole_map_as_text(Some(held), Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
-        assert!(marked.take_text().is_none(), "a patch is made of tiles");
         assert_eq!(marked.marks, marks);
-        for (at, tile) in tiles.iter().enumerate() {
-            let built = marked.take(at);
-            if at == 3 || at == 9 {
-                assert_eq!(&built, tile);
-            } else {
-                assert_eq!(built, Value::Null, "tile {at} was built though it is held");
-            }
-        }
+        let changed = json!([[3, tiles[3]], [9, tiles[9]]]);
+        assert_eq!(sent_tiles(&mut marked), ("tiles_changed", changed));
 
-        // Holding a different number of tiles: every tile is built.
-        let (_, marked) = with_tile_marks(Some(vec![0; 3]), || observe(&game, 0));
+        // Holding a different number of tiles: every tile is sent.
+        let (_, marked) =
+            with_whole_map_as_text(Some(vec![0; 3]), Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
-        assert_eq!(&marked.take(0), &tiles[0]);
+        assert_eq!(sent_tiles(&mut marked), ("tiles", Value::Array(tiles)));
     }
 
-    assert_eq!(whole_maps, 1, "the spectator's map came as text");
-
     // A tile that changes marks apart.
-    let (_, before) = with_tile_marks(None, || observation_spectator(&game, 0));
+    let spectate = |game: &Game, held: Option<Vec<u64>>| {
+        with_whole_map_as_text(held, Vec::new(), false, || observation_spectator(game, 0))
+    };
+    let (_, before) = spectate(&game, None);
     game.map.tiles.get_mut(&positions[12]).unwrap().road = 2;
-    let (_, after) = with_tile_marks(None, || observation_spectator(&game, 0));
+    let (_, after) = spectate(&game, None);
     let (before, after) = (before.unwrap().marks, after.unwrap().marks);
     let moved: Vec<usize> = (0..before.len())
         .filter(|at| before[*at] != after[*at])
         .collect();
     assert!(!moved.is_empty(), "a road moves its tile's mark");
 
-    let ((first, second), marked) = with_tile_marks(None, || {
+    let ((first, second), marked) = with_whole_map_as_text(None, Vec::new(), false, || {
         (
             observation_spectator(&game, 0),
             observation_spectator(&game, 0),
@@ -2895,29 +2901,39 @@ fn only_full_spectator_frames_can_derive_both_sight_lists_from_tiles() {
     let seed = crate::rng::fixture_seed("TILESIGHT", 77_003);
     let game = Game::new(3, 32, 20, seed, 60, 0);
     let plain = observation_spectator(&game, 0);
-    let (compact, marked) = with_frame_tiles(None, true, || observation_spectator(&game, 0));
+    let ask = |held: Option<Vec<u64>>, observe: fn(&Game, usize) -> Value| {
+        with_whole_map_as_text(held, Vec::new(), true, || observe(&game, 0))
+    };
+    let (compact, marked) = ask(None, observation_spectator);
     let mut marked = marked.unwrap();
     let held = marked.marks.clone();
-    let tiles: Vec<_> = (0..held.len()).map(|at| marked.take(at)).collect();
-    let (patch, _) = with_frame_tiles(Some(held), true, || observation_spectator(&game, 0));
-    for mut frame in [compact, patch] {
+    let (_, tiles) = sent_tiles(&mut marked);
+    let places = tiles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tile| tile["pos"].clone());
+    let sight = Value::Array(places.collect());
+    assert_eq!(
+        (&plain["visible"], &plain["turn_visible"]),
+        (&sight, &sight)
+    );
+    let (patch, _) = ask(Some(held), observation_spectator);
+    for frame in [compact, patch] {
         assert!(frame.get("visible").is_none() && frame.get("turn_visible").is_none());
-        let map = frame["map"].as_object_mut().unwrap();
-        assert_eq!(map.remove("sight_from_tiles"), Some(json!(true)));
-        let sight: Vec<_> = tiles.iter().map(|tile| tile["pos"].clone()).collect();
-        frame["map"]["tiles"] = Value::Array(tiles.clone());
-        frame["visible"] = Value::Array(sight.clone());
-        frame["turn_visible"] = Value::Array(sight);
-        assert_eq!(frame, plain);
+        assert_eq!(frame["map"]["sight_from_tiles"], json!(true));
     }
 
     let observers: [fn(&Game, usize) -> Value; 3] =
         [observation, observation_player_view, observation_revealed];
     for observe in observers {
-        let (ordinary, _) = with_tile_marks(None, || observe(&game, 0));
-        let (asked, _) = with_frame_tiles(None, true, || observe(&game, 0));
-        assert!(ordinary["visible"].is_array() && ordinary["turn_visible"].is_array());
-        assert_eq!(asked, ordinary);
+        let ordinary = observe(&game, 0);
+        let (asked, _) = ask(None, observe);
+        assert!(asked["map"].get("sight_from_tiles").is_none());
+        for list in ["visible", "turn_visible"] {
+            assert!(ordinary[list].is_array());
+            assert_eq!(asked[list], ordinary[list], "{list}");
+        }
     }
 }
 
@@ -2968,11 +2984,7 @@ fn a_finished_game_sends_every_civilization_s_history_on_one_turn_axis() {
     let players = stats["players"]
         .as_array()
         .expect("a series per civilization");
-    let majors = game
-        .players
-        .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
-        .count();
+    let majors = game.players.iter().filter(|p| p.is_major()).count();
     assert_eq!(players.len(), majors, "{stats}");
     for player in players {
         for key in [
@@ -3034,11 +3046,7 @@ fn every_civilization_reports_what_it_has_made_so_far() {
     advance(&mut game);
     for world in [&earlier, &game] {
         let frame = observation_spectator(world, 0);
-        for player in world
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-        {
+        for player in world.players.iter().filter(|p| p.is_major()) {
             let totals = &frame["players"][player.id]["totals"];
             for (key, figure) in figures {
                 let made: f64 = world
@@ -3293,19 +3301,94 @@ fn a_seats_standing_carries_what_the_standings_show() {
 fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
     let game = Game::new_full(2, 24, 16, 62_375, 40, 0, false);
     let plain = observation_spectator(&game, 0);
-    let (baseline, tiles) = with_tile_marks(None, || observation_spectator(&game, 0));
+    let ask = |held: Option<Vec<u64>>| {
+        with_whole_map_as_text(held, Vec::new(), false, || observation_spectator(&game, 0))
+    };
+    let (baseline, tiles) = ask(None);
     let marks = tiles.unwrap().marks;
     assert_eq!(marks.len(), game.map.tiles.len());
 
     let _scope = game.query_memo();
-    let (delta, tiles) = with_tile_marks(Some(marks.clone()), || observation_spectator(&game, 0));
+    let (delta, tiles) = ask(Some(marks.clone()));
     assert_eq!(baseline, delta);
     let mut tiles = tiles.unwrap();
     assert_eq!(marks, tiles.marks);
-    for i in 0..marks.len() {
-        assert_eq!(tiles.take(i), Value::Null, "unchanged tile {i}");
-    }
+    let nothing = ("tiles_changed", json!([]));
+    assert_eq!(sent_tiles(&mut tiles), nothing, "no tile changed");
     assert_eq!(observation_spectator(&game, 0), plain);
+}
+
+/// A seat's list grows on most turns. What is sent then is the tiles found
+/// since and the ones that changed, and a page that writes them round the list
+/// it holds has the whole list.
+#[test]
+fn a_seat_that_finds_land_is_sent_only_what_is_new_or_changed() {
+    let mut game = Game::new_full(2, 24, 16, 62_380, 40, 0, false);
+    // What it has in sight is in its list once it is explored. Known already:
+    // every fourth of those, so what is found falls between them, before the
+    // first and after the last.
+    let sight: Vec<Pos> = game.player_visibility(0).into_iter().collect();
+    let part = |of: usize| sight.iter().skip(of).step_by(4).copied();
+    game.players[0].explored = part(1).collect();
+    let whole = |game: &Game| -> Vec<Value> {
+        let document = observation_player_view(game, 0);
+        document["map"]["tiles"].as_array().unwrap().clone()
+    };
+    let ask = |game: &Game, held: Option<Vec<u64>>, places: Vec<Pos>| {
+        let view = || observation_player_view(game, 0);
+        let (_, marked) = with_whole_map_as_text(held, places, false, view);
+        marked.expect("marked")
+    };
+    let mut page = whole(&game);
+    let mut first = ask(&game, None, Vec::new());
+    assert_eq!(first.take_added(), None, "a page that holds nothing");
+    let (mut marks, mut places) = (first.marks.clone(), first.places.clone());
+    assert_eq!(places.len(), page.len());
+
+    for (turn, found) in [0, 2, 3].into_iter().enumerate() {
+        for place in part(found) {
+            game.players[0].explored.insert(place);
+        }
+        // A tile it knew changes as well.
+        game.map.tiles.get_mut(&places[2]).unwrap().road = 1 + turn as u8;
+        let now = whole(&game);
+        let mut answer = ask(&game, Some(marks.clone()), places.clone());
+        let added = answer.take_added().expect("the list grew");
+        let (key, built) = sent_tiles(&mut answer);
+        assert_eq!(key, "tiles_changed");
+        let built = built.as_array().unwrap();
+        assert_eq!(added.len(), now.len() - page.len());
+        assert!(!added.is_empty() && built.len() > added.len());
+        assert!(built.len() < now.len(), "{} of {}", built.len(), now.len());
+        // As `adoptTiles` puts it together.
+        let mut held = page.into_iter();
+        let mut next: Vec<Value> = (0..now.len())
+            .map(|at| match added.contains(&at) {
+                true => Value::Null,
+                false => held.next().unwrap(),
+            })
+            .collect();
+        for entry in built {
+            next[entry[0].as_u64().unwrap() as usize] = entry[1].clone();
+        }
+        assert_eq!(next, now);
+        (page, marks, places) = (next, answer.marks.clone(), answer.places.clone());
+    }
+
+    // A list that lost a tile, or holds one the page has not got in its order,
+    // is sent whole; so is one whose places nobody kept.
+    let mut fewer = places.clone();
+    let lost = fewer.remove(4);
+    assert_eq!(tiles_added(&places, places.len(), &fewer), None);
+    assert_eq!(tiles_added(&places, places.len(), &places), None);
+    assert_eq!(tiles_added(&fewer, fewer.len(), &places), Some(vec![4]));
+    assert_eq!(tiles_added(&[], fewer.len(), &places), None);
+    fewer[4] = lost;
+    fewer.swap(0, 1);
+    assert_eq!(tiles_added(&fewer, fewer.len(), &places), None);
+    let mut answer = ask(&game, Some(marks[1..].to_vec()), Vec::new());
+    assert_eq!(answer.take_added(), None);
+    assert_eq!(sent_tiles(&mut answer), ("tiles", json!(page)));
 }
 
 #[test]
@@ -3320,7 +3403,10 @@ fn streaming_tile_marks_reclaim_held_marks_and_emit_only_changed_tiles() {
     game.found_city_for(0, city_pos, None);
     game.remove_unit(settler);
 
-    let (first, marked) = with_frame_tiles(None, true, || observation_spectator(&game, 0));
+    let spectate = |game: &Game, held: Option<Vec<u64>>| {
+        with_whole_map_as_text(held, Vec::new(), true, || observation_spectator(game, 0))
+    };
+    let (first, marked) = spectate(&game, None);
     let mut marked = marked.expect("spectator marks");
     assert_eq!(marked.take_held(), None);
     let held = marked.marks.clone();
@@ -3333,27 +3419,27 @@ fn streaming_tile_marks_reclaim_held_marks_and_emit_only_changed_tiles() {
     let target_pos = *game.map.tiles.keys().nth(target_index).unwrap();
     game.map.tiles.get_mut(&target_pos).unwrap().road = 2;
 
-    let (_, patched) =
-        with_frame_tiles(Some(held.clone()), true, || observation_spectator(&game, 0));
+    let (_, patched) = spectate(&game, Some(held.clone()));
     let mut patched = patched.expect("patched marks");
     assert_eq!(patched.take_held(), Some(held.clone()));
     assert_ne!(patched.marks[target_index], held[target_index]);
     let full = observation_spectator(&game, 0);
-    let full_tiles = full["map"]["tiles"].as_array().unwrap();
-    for i in 0..patched.marks.len() {
-        let emitted = patched.take(i);
-        if patched.marks[i] != held[i] {
-            assert_eq!(emitted, full_tiles[i], "changed tile {i} matches full doc");
-        } else {
-            assert_eq!(emitted, Value::Null, "unchanged tile {i} is skipped");
-        }
-    }
+    let changed: Vec<Value> = (0..held.len())
+        .filter(|at| patched.marks[*at] != held[*at])
+        .map(|at| json!([at, full["map"]["tiles"][at]]))
+        .collect();
+    assert_eq!(
+        sent_tiles(&mut patched),
+        ("tiles_changed", Value::Array(changed))
+    );
 
     // Seated frames return their held vector through `take_held` as well.
-    let (_, seated_first) = with_frame_tiles(None, false, || observation(&game, 0));
+    let seated = |held: Option<Vec<u64>>| {
+        with_whole_map_as_text(held, Vec::new(), false, || observation(&game, 0))
+    };
+    let (_, seated_first) = seated(None);
     let seated_held = seated_first.expect("seated marks").marks;
-    let (_, seated_second) =
-        with_frame_tiles(Some(seated_held.clone()), false, || observation(&game, 0));
+    let (_, seated_second) = seated(Some(seated_held.clone()));
     assert_eq!(
         seated_second.expect("seated delta").take_held(),
         Some(seated_held)

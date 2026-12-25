@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import signal
+import statistics
 import hashlib
 import json
 import math
@@ -39,9 +40,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
 import civ6_env as env  # noqa: E402
+import civ6_switches  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import rival_mods  # noqa: E402
+from civ6_control.rivals import levers  # noqa: E402
 from civ6_control import intro_probe_artifacts  # noqa: E402
 from civ6_control import operator_presence  # noqa: E402
 from civ6_control import (capture_budget, gamelock, host_health, launcher,
@@ -60,6 +63,7 @@ from civ6_control import create_game_stall  # noqa: E402
 from civ6_ladder import UNREADABLE, with_diagnostic  # noqa: E402
 from civ6_control import game_speed  # noqa: E402
 import lane_force  # noqa: E402
+import live_screen  # noqa: E402
 
 RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
 
@@ -148,6 +152,11 @@ def apply_firaxis_self_play(args) -> str | None:
     if getattr(args, "ai_fix_rest", None) == "published" and rival_mods.own_subscribed() is None:
         return ("--ai-fix-rest published needs the copy Steam keeps of CIVVIS AI fix, "
                 "and this computer has none")
+    if getattr(args, "ai_fix_levers", None) is not None:
+        try:
+            args.ai_fix_levers = levers.exposed(levers.parse(args.ai_fix_levers))
+        except ValueError as wrong:
+            return f"--ai-fix-levers: {wrong}"
     # No seat is ours: no decider, and no board for one.
     args.civvis_decides = False
     args.export_state = False
@@ -217,8 +226,14 @@ def firaxis_self_play_note(reading: dict, event: dict) -> None:
         reading["autoplay"] = {key: event.get(key) for key in (
             "started", "turn", "turns", "seat", "observe", "manager", "error", "scale",
             "ai_fix_seats", "ai_fix_build", "ai_fix_trial", "ai_fix_rest",
-            "ai_fix_rest_build") if key in event or not key.startswith("ai_fix")}
+            "ai_fix_rest_build", "ai_fix_lineup", "ai_fix_levers", "ai_fix_levers_build") if key in event or not key.startswith("ai_fix")}
         reading["autoplay"]["utc"] = event.get("utc")
+        if wanted := reading.get("requested_lineup"):
+            handover = reading["autoplay"]
+            handover["requested_lineup"] = wanted
+            seen = event.get("ai_fix_lineup")
+            if wanted != seen:
+                handover["lineup_error"] = f"Choose AI requested {wanted}, game reported {seen!r}"
         if event.get("majors"):
             reading["majors"] = event["majors"]
     elif kind == "autoplay_start":
@@ -2039,17 +2054,32 @@ def utc_stamp() -> str:
 # A reading must never cost a run its summary: `run_timing` returns `None`
 # for anything it cannot work out, and a mark that was never reached is
 # simply absent.
-RUN_CLOCK: dict = {"t0": None, "started_utc": None, "marks": {}}
+RUN_CLOCK: dict = {"t0": None, "started_utc": None, "marks": {}, "loads": []}
 
 
 def run_clock_start() -> None:
-    RUN_CLOCK.update(t0=time.monotonic(), started_utc=utc_stamp(), marks={})
+    RUN_CLOCK.update(t0=time.monotonic(), started_utc=utc_stamp(), marks={}, loads=[])
 
 
 def run_clock_mark(step: str) -> None:
     """Note the first time `step` is reached; a second call changes nothing."""
     if RUN_CLOCK["t0"] is not None:
         RUN_CLOCK["marks"].setdefault(step, time.monotonic())
+
+
+def run_load() -> float | None:
+    """How busy the computer was while the run played: the median of the one
+    minute load averages noted (`host_load_row`), over its processors, so 1.0
+    is a computer with as much to do as it can. `None` when none was noted.
+
+    On 2026-12-16 twelve Deity games shared their computer with other work, at
+    2.7 to 5.8, and took 28 to 61 minutes. The day's other five took 9 to 14.
+    `beta/control_times.py` keeps such games out of the speed it reads.
+    """
+    loads, cores = RUN_CLOCK.get("loads"), os.cpu_count()
+    if not loads or not cores:
+        return None
+    return round(statistics.median(loads) / cores, 2)
 
 
 def run_timing(now: float | None = None) -> dict | None:
@@ -2060,7 +2090,8 @@ def run_timing(now: float | None = None) -> dict | None:
     being configured, `play_seconds` from there to the end of the watch loop
     and `end_seconds` the rest; a part whose mark was never reached is left
     out (a run stopped during setup has `seconds` alone), so the parts that
-    are there never add up to more than the whole.
+    are there never add up to more than the whole. `load` is `run_load`, for a
+    run that noted one.
     """
     try:
         t0 = RUN_CLOCK["t0"]
@@ -2075,6 +2106,9 @@ def run_timing(now: float | None = None) -> dict | None:
             if ended is not None and ended >= configured:
                 timing["play_seconds"] = round(ended - configured, 1)
                 timing["end_seconds"] = round(max(0.0, now - ended), 1)
+        load = run_load()
+        if load is not None:
+            timing["load"] = load
         return timing
     except Exception:  # noqa: BLE001 - a reading is never why a summary is lost
         return None
@@ -2513,11 +2547,18 @@ def build_config(args: argparse.Namespace) -> dict:
         # ALL the known ones are active (`RivalModIds`), so a stock-AI game
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
+        **({"SoloSeats": sorted({int(seat) for seat in args.solo_seats.split(",")}),
+            "SoloSettings": (json.loads(args.solo_settings.read_text())
+                             if getattr(args, "solo_settings", None) else {})}
+           if getattr(args, "solo_seats", None) else {}),
         "RivalModIds": rival_mods.known_ids(),
         # Our own Workshop mod, CIVVIS AI fix: which seats play with it. None
-        # in a game of ours, whatever this host's Steam account subscribes to.
+        # in a game of ours, whatever this host's Steam account subscribes to,
+        # unless the game asks for it (`--rival-mods civvis-ai-fix`): then every
+        # computer seat does, and our seat 0 is CIVVIS as in any other game.
+        # `--rival-mods civvis-ai-fix-trial` puts this checkout's build there.
         "AiFixId": rival_mods.OWN_MOD_ID,
-        "AiFixSeats": "",
+        **own_mod_config(args),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -2824,66 +2865,7 @@ def build_config(args: argparse.Namespace) -> dict:
         # `CivvisTrade.peaceQuarantinedUntil`.
         "DealSessionPeaceQuarantine": ",".join(
             getattr(args, "deal_session_peace_quarantine", None) or []),
-        # A peace or alliance question put on the next tick instead of inside
-        # the statement that opened its session (`CivvisTrade.askDeferred`):
-        # the lost counters behind every hung rival turn after a refused
-        # proposal were queued during that statement. Off unless set.
-        "DealAskOnTick": bool(getattr(args, "deal_ask_on_tick", False)),
-        # When a refused peace or alliance ask's counter hold runs out with the
-        # refusal left on the deal screen (no refusal dialogue), decline it with
-        # REJECTED and let the game close the session (`CivvisTrade.onHoldExpired`)
-        # instead of a bare close: every hung rival turn after such a refusal
-        # followed the bare close. Off unless set.
-        "DealCounterRefuse": bool(getattr(args, "deal_counter_refuse", False)),
-        # A luxury ask the rival answers REJECTED with its own price on our side
-        # is proposed back once, as a Great Work or Open Borders quote is
-        # (`CivvisTrade.luxuryQuote`): 140 such answers inside our ceiling were
-        # walked away from in 58 Lv 8 games on 2026-11-19. Off unless set.
-        "LuxuryQuoteProposals": bool(getattr(args, "luxury_quote_proposals", False)),
-        # An ask we sent whose session closed unanswered is withdrawn (REJECTED,
-        # open session closed, working deal cleared) when its turn hold releases,
-        # before the turn ends (`CivvisTrade.withdraw`): all three such asks on
-        # 2026-11-20 04:00-08:20Z hung that rival's turn. Off unless set.
-        "UnansweredProposalWithdraw": bool(getattr(args, "unanswered_proposal_withdraw", False)),
-        # The Diplomatic Victory ballot reads who takes the +2 from each rival's
-        # Favor spent this session (GetFavorEnteringCongress - GetFavor, always
-        # recorded as `wc_ballot_context.dv_prediction`); armed, a bank that
-        # cannot outvote that rival casts the free vote A on it instead of a
-        # token B or a losing claim (`CivvisDvJoinWinner`). Off unless set.
-        "DvJoinWinner": bool(getattr(args, "dv_join_winner", False)),
-        # A racer's Migration Treaty, World Ideology and Mercenary Companies
-        # vote with the block predicted to carry them: the free vote with the
-        # top self-voter when our claim is smaller than its block (each
-        # rival's Favor spent this session), the spend-weighted government,
-        # the last winning yield (`CivvisWcJoinPlurality`; the reading is
-        # always recorded as `wc_ballot_context.wc_prediction`). Off unless set.
-        "WcJoinPlurality": bool(getattr(args, "wc_join_plurality", False)),
-        # Every regular resolution: where the review already shows the rivals'
-        # cast votes, our vote moves onto the option and target they carry with
-        # it (same outcome, fewest of our votes), for the point a matching vote
-        # earns (`CivvisWcJoinCast`; the reading is always recorded as
-        # `wc_ballot_context.wc_cast_join`). Off unless set.
-        "WcJoinCast": bool(getattr(args, "wc_join_cast", False)),
-        # The Diplomatic Victory resolution joins the same way (its +/-2 left
-        # where it goes; `CivvisWcJoinCast` with `dv`). Off unless set.
-        "DvJoinCast": bool(getattr(args, "dv_join_cast", False)),
-        # A regular resolution our own target ties for the most votes buys the
-        # one vote that carries it (`CivvisWcJoinCast`, `carry`). Off unless set.
-        "WcCarryTie": bool(getattr(args, "wc_carry_tie", False)),
-        # A regular resolution our vote would miss buys the fewest votes that
-        # carry a target the ballot offers (`CivvisWcJoinCast`, `offer`).
-        "WcCarryOffered": bool(getattr(args, "wc_carry_offered", False)),
-        # A Science, Culture or Religious seat votes itself into every scored
-        # competition while the Diplomatic victory is on, and any other seat
-        # into the Aid Requests (`CivvisCongressJoin`).
-        "WcJoinCompetitions": bool(getattr(args, "wc_join_competitions", False)),
-        # The Diplomatic Victory resolution claims A on us with the fewest
-        # votes the rivals' cast votes leave winning, when the bank pays it
-        # (`CivvisWcJoinCast`, `claim`). Off unless set.
-        "DvClaimCast": bool(getattr(args, "dv_claim_cast", False)),
-        # In a two-major game, Military Advisory takes 5 from the rival's own
-        # class, or gives 5 to ours (`CivvisWcJoinCast`, `edge`). Off unless set.
-        "WcMilitaryEdge": bool(getattr(args, "wc_military_edge", False)),
+        **civ6_switches.config(args),
         # ⚠ The victory/defeat screen is the only one that states the OUTCOME, and
         # it had no clock of its own — so it took the general announcement one,
         # which the climb sets to 0.05s so popups never sit on the map the operator
@@ -2918,8 +2900,47 @@ def build_config(args: argparse.Namespace) -> dict:
             if getattr(args, "ai_fix_lineup", None):
                 config["GameValues"] = {**(config.get("GameValues") or {}),
                                         "CIVVIS_LINEUP": args.ai_fix_lineup}
+        # A lever screen: the mod sits out and each seat holds its own levers.
+        if getattr(args, "ai_fix_levers", None):
+            config["AiFixLevers"] = args.ai_fix_levers
         config["Play"] = False
     return config
+
+
+def mod_arms(args: argparse.Namespace) -> dict:
+    """The mod's switches a run played with, for its summary: a row that does
+    not say which were on cannot be compared with one that does. Add a switch
+    here when it becomes A/B-able (an opt-in one is a row of `civ6_switches`).
+    The whole of `build_config` is not embedded because most of it is the game
+    setup, which the summary already records field by field."""
+    return {
+        "PeaceDeterrence": getattr(args, "peace_deterrence", None),
+        "PeacetimeWarFloors": getattr(args, "peacetime_war_floors", None),
+        "CounterResolutions": getattr(args, "counter_resolutions", None),
+        "EnvoyPlace": getattr(args, "envoy_place", None),
+        "EnvoyLevy": getattr(args, "envoy_levy", None),
+        "EnvoyConsider": getattr(args, "envoy_consider", None),
+        "ProbeCitizens": getattr(args, "probe_citizens", None),
+        "CampusSpecialist": getattr(args, "campus_specialist", None),
+        # The live-tactics program's (docs/LIVE_TACTICS.md §9).
+        "OrderQueue": getattr(args, "order_queue", None),
+        "CapMovesToReach": getattr(args, "cap_moves_to_reach", None),
+        "SettlerEscortCapSync": getattr(args, "settler_escort_cap_sync", None),
+        "CancelQueuedPaths": getattr(args, "cancel_queued_paths", None),
+        "CombatFrames": getattr(args, "combat_frames", None),
+        "StrikePreview": getattr(args, "strike_preview", None),
+        "MoveFallback": args.move_fallback,
+        "StalledOperationRelease": getattr(args, "stalled_operation_release", False),
+        "DebugTimeScale": getattr(args, "debug_timescale", None),
+        "DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),
+        "OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,
+        "ReplanFrames": getattr(args, "replan_frames", None),
+        "ActionTransitions": getattr(args, "action_transitions", False),
+        "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
+        "TileDelta": getattr(args, "tile_delta", None),
+        **civ6_switches.config(args),
+        **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
+    }
 
 
 # Main-menu items as fractions of the *game window*, not the screen. The menu
@@ -6552,6 +6573,26 @@ def host_load() -> list[float] | None:
         return None
 
 
+def game_nice(pid: int | None = None) -> int | None:
+    """The nice level Civilization VI runs at, or None where unknown.
+
+    The game sets its own: when its window is deactivated `Civ6_Exe_Child`
+    calls `setpriority` with 6, and the 0 it asks for on the way back is
+    refused to an ordinary process, so one loss of focus lasts the game.
+
+    ⚠ This is not why a game crawls on a busy host. Its workers wait in
+    `sched_yield`, which macOS runs at priority 0 at any nice level: run
+    `civvis-t12-20261223T180020Z` was in front at nice 0 and still sat on the
+    loading screen at a host load of 100. Read `load` beside it first.
+    """
+    try:
+        if pid is None:
+            pid = next(iter(env.game_pids()), None)
+        return None if pid is None else os.getpriority(os.PRIO_PROCESS, pid)
+    except (AttributeError, OSError):
+        return None
+
+
 def host_load_row(events_path: Path, since_last_s: float, wall: float | None = None,
                   every_s: float = HOST_LOAD_EVERY_S,
                   beside_s: float = HOST_LOAD_BESIDE_S) -> dict | None:
@@ -7424,6 +7465,13 @@ def play(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    # A launch we cannot make must not take the lock, install a controller
+    # or enter the cleanup that quits a game. Attaching uses the path above.
+    blocker = launcher.launch_blocker()
+    if blocker:
+        reason = gamelock.operator_halt_description() or blocker
+        print(f"game start blocked: {reason}", file=sys.stderr)
+        return 6
     hold_macos_awake()
     wait_for_unlocked_session()
     if not gamelock.acquire(args.tag, wait_s=args.lock_wait,
@@ -7489,6 +7537,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
+    config.pop("AiFixTrial", None)
+    config.update(own_mod_config(args))
 
     binary = Path(args.civvis_bin).expanduser() if args.civvis_bin else (
         REPO_ROOT / "target" / "release" / "civvis_orders"
@@ -7778,6 +7828,24 @@ def requested_players(args: argparse.Namespace) -> int | None:
     return expected[0] if expected else None
 
 
+def own_mod_seats(args: argparse.Namespace) -> str:
+    """The computer seats that play CIVVIS AI fix in a game of ours ("1,2,3,4,5"),
+    or "": every one of them when the game asks for it as its opponent."""
+    if not {rival_mods.OWN_NAME, rival_mods.TRIAL_NAME} & set(getattr(args, "rival_mods", None) or []):
+        return ""
+    players = requested_players(args)
+    if players is None:
+        raise ValueError(f"no player count for {getattr(args, 'map_size', None)!r}")
+    return ",".join(str(seat) for seat in range(1, players))
+
+
+def own_mod_config(args: argparse.Namespace) -> dict:
+    """What the control mod is told about CIVVIS AI fix in a game of ours. The
+    key of a trial build is absent from every other game's, not false in it."""
+    trial = rival_mods.TRIAL_NAME in (getattr(args, "rival_mods", None) or [])
+    return {"AiFixSeats": own_mod_seats(args), **({"AiFixTrial": True} if trial else {})}
+
+
 def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
     """How the game's majors and city-states differ from the size's defaults.
 
@@ -7847,6 +7915,9 @@ def rival_ai_reading(record: dict, event: dict) -> None:
         refreshed = row.get("refreshed")
         if isinstance(refreshed, int) and not isinstance(refreshed, bool):
             mine["refreshed"] = refreshed
+        fault = row.get("fault")
+        if isinstance(fault, str) and fault not in mine.setdefault("faults", []):
+            mine["faults"].append(fault)
     record["readings"] = record.get("readings", 0) + 1
     record["turn"] = turn
     if isinstance(event.get("local_player"), int):
@@ -7879,6 +7950,8 @@ def rival_ai_summary(record: dict | None) -> dict | None:
 
 def ai_fix_builds(args: argparse.Namespace) -> list[str]:
     """The builds of CIVVIS AI fix that play in this game, as the seat names them."""
+    if getattr(args, "ai_fix_levers", None):
+        return [rival_mods.TRIAL_NAME]
     if not getattr(args, "ai_fix_seats", None):
         return []
     if not getattr(args, "ai_fix_trial", False):
@@ -8215,53 +8288,8 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         # The assigned lane's genes `apply_lane_force` added beside `forced`.
         "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
                          if getattr(args, "civvis_decides", False) else None),
-        "screen_gene": (getattr(args, "screen_gene", None)
-                         if getattr(args, "civvis_decides", False) else None),
-        "screen_arm": (getattr(args, "screen_arm", None)
-                        if getattr(args, "civvis_decides", False) else None),
-        "mod_arms": {
-            "PeaceDeterrence": getattr(args, "peace_deterrence", None),
-            "PeacetimeWarFloors": getattr(args, "peacetime_war_floors", None),
-            "CounterResolutions": getattr(args, "counter_resolutions", None),
-            "EnvoyPlace": getattr(args, "envoy_place", None),
-            "EnvoyLevy": getattr(args, "envoy_levy", None),
-            "EnvoyConsider": getattr(args, "envoy_consider", None),
-            "ProbeCitizens": getattr(args, "probe_citizens", None),
-            "CampusSpecialist": getattr(args, "campus_specialist", None),
-            "OrderQueue": getattr(args, "order_queue", None),
-            "CapMovesToReach": getattr(args, "cap_moves_to_reach", None),
-            "SettlerEscortCapSync": getattr(args, "settler_escort_cap_sync", None),
-            "CancelQueuedPaths": getattr(args, "cancel_queued_paths", None),
-            "CombatFrames": getattr(args, "combat_frames", None),
-            "StrikePreview": getattr(args, "strike_preview", None),
-            "MoveFallback": args.move_fallback,
-            "StalledOperationRelease": getattr(args, "stalled_operation_release", False),
-            "DebugTimeScale": getattr(args, "debug_timescale", None),
-            "DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),
-            "OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,
-            "ReplanFrames": getattr(args, "replan_frames", None),
-            "ActionTransitions": getattr(args, "action_transitions", False),
-            "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
-            "TileDelta": getattr(args, "tile_delta", None),
-            "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
-            "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
-            # The two deal switches the live policy turns on beside it
-            # (`deploy/live-policy.txt`): without them here a ledger summary
-            # cannot say which runs declined a refusal left on the deal screen
-            # or asked on the next tick, so neither can be measured.
-            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
-            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
-            "DvJoinWinner": getattr(args, "dv_join_winner", False),
-            "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
-            "WcJoinCast": getattr(args, "wc_join_cast", False),
-            "DvJoinCast": getattr(args, "dv_join_cast", False),
-            "WcCarryTie": getattr(args, "wc_carry_tie", False),
-            "WcCarryOffered": getattr(args, "wc_carry_offered", False),
-            "WcJoinCompetitions": getattr(args, "wc_join_competitions", False),
-            "DvClaimCast": getattr(args, "dv_claim_cast", False),
-            "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
-            **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
-        },
+        **screen_record(args),
+        "mod_arms": mod_arms(args),
         "city_two_turn": (sorted(state.get("founds") or [])[1]
                           if len(state.get("founds") or []) >= 2 else None),
         "cities_at_60": state.get("cities_at_60"),
@@ -8386,6 +8414,8 @@ def _play(args: argparse.Namespace) -> int:
     # A Firaxis self-play run (`FIRAXIS_SELF_PLAY_PREFIX`): its own folder, and
     # what its summary is built from. `None` for every game of ours.
     self_play = {"load_start": host_load()} if firaxis_self_play(args) else None
+    if self_play is not None and getattr(args, "ai_fix_lineup", None):
+        self_play["requested_lineup"] = args.ai_fix_lineup
     run_dir = run_root(args) / args.tag
     run_dir.mkdir(parents=True, exist_ok=True)
     # Bound the corpus before adding to it. See `prune_old_run_screenshots`.
@@ -8583,7 +8613,8 @@ def _play(args: argparse.Namespace) -> int:
         print("the game did not reach the main menu", file=sys.stderr)
         return 3
 
-    tail = watch.LogTail()
+    # The rivals' seat copies of a `--solo-seats` game write to the same log.
+    tail = watch.LogTail(needle=watch.run_needle(args.tag) if getattr(args, "solo_seats", None) else None)
     if handoff is not None:
         # The parked game keeps writing the same Automation.log: start after
         # everything the previous run left in it.
@@ -8907,6 +8938,7 @@ def _play(args: argparse.Namespace) -> int:
                                    if isinstance(reported_rivals, list) else None)
             rival_drift = rival_mods_drift(event, args)
             if (rival_mods.OWN_NAME in (state["rival_mods"] or [])
+                    and rival_mods.OWN_NAME not in (getattr(args, "rival_mods", None) or [])
                     and not getattr(args, "ai_fix_seats", None)):
                 print("[agent] the rivals also play with CIVVIS AI fix, which this "
                       "Steam account subscribes to: the game is filed against it, "
@@ -9091,6 +9123,7 @@ def _play(args: argparse.Namespace) -> int:
             # the run ends when the game does, or on a game that is not the
             # one asked for.
             return (firaxis_self_play_over(event)
+                    or bool((self_play.get("autoplay") or {}).get("lineup_error"))
                     or (kind == "seat" and not state["configured"]))
         if is_terminal_result(event):
             return True
@@ -9368,6 +9401,8 @@ def _play(args: argparse.Namespace) -> int:
         print("the autoplay manager did not take the seat; ending the run "
               f"({(self_play.get('autoplay') or {}).get('error')})", flush=True)
         refused_at_seat = True
+    if self_play is not None and (self_play.get("autoplay") or {}).get("lineup_error"):
+        refused_at_seat = True
 
     # Unattended upkeep is optional on a shared desktop. Keep processing
     # retirement and game events even when periodic GUI upkeep is disabled.
@@ -9441,6 +9476,10 @@ def _play(args: argparse.Namespace) -> int:
         row = host_load_row(events_path, now - load_noted[0])
         if row is not None:
             load_noted[0] = now
+            RUN_CLOCK["loads"].append(row["load"][0])
+            nice = game_nice()
+            if nice is not None:
+                row["game_nice"] = nice
             record(row)
 
     def keep_foreground() -> None:
@@ -9839,62 +9878,14 @@ def _play(args: argparse.Namespace) -> int:
         # ★★★ THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say
         # what words reached the decider; they cannot say that an unarmed run
         # was the default arm of a screened gene rather than an ordinary
-        # deployment row. `screen_gene` names the gene and `screen_arm` the
-        # arm the tag dealt (`civ6_civvis_climb.screen_arm`), so the ledger
-        # can split a screen's games without a rota to consult.
-        "screen_gene": args.screen_gene if args.civvis_decides else None,
-        "screen_arm": args.screen_arm if args.civvis_decides else None,
+        # deployment row. `screen_arms` names every gene and the arm the tag
+        # dealt it (`civ6_civvis_climb.screen_arm`), so the ledger can split a
+        # screen's games without a rota to consult.
+        **screen_record(args),
         # And the MOD side of the same question. The fallback ladder decides a
         # real share of production, so an arm is only fully described when both
-        # halves are recorded. Add a switch here when it becomes A/B-able —
-        # `config` itself is not embedded because most of it is the game setup,
-        # which the summary already records field by field.
-        "mod_arms": {
-            "PeaceDeterrence": args.peace_deterrence,
-            "PeacetimeWarFloors": args.peacetime_war_floors,
-            "CounterResolutions": args.counter_resolutions,
-            "EnvoyPlace": args.envoy_place,
-            "EnvoyLevy": args.envoy_levy,
-            "EnvoyConsider": args.envoy_consider,
-            "ProbeCitizens": args.probe_citizens,
-            "CampusSpecialist": args.campus_specialist,
-            # The live-tactics program's mod-side switches (docs/LIVE_TACTICS.md
-            # §9). Each is an A/B axis: a row that does not say which were on
-            # cannot be compared with one that does.
-            "OrderQueue": args.order_queue,
-            "CapMovesToReach": args.cap_moves_to_reach,
-            "SettlerEscortCapSync": args.settler_escort_cap_sync,
-            "CancelQueuedPaths": args.cancel_queued_paths,
-            "CombatFrames": args.combat_frames,
-            "StrikePreview": args.strike_preview,
-            "MoveFallback": args.move_fallback,
-            "StalledOperationRelease": getattr(args, "stalled_operation_release", False),
-            "DebugTimeScale": getattr(args, "debug_timescale", None),
-            "DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),
-            "OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,
-            "ReplanFrames": args.replan_frames,
-            "ActionTransitions": getattr(args, "action_transitions", False),
-            "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
-            "TileDelta": args.tile_delta,
-            "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
-            "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
-            # The two deal switches the live policy turns on beside it
-            # (`deploy/live-policy.txt`): without them here a ledger summary
-            # cannot say which runs declined a refusal left on the deal screen
-            # or asked on the next tick, so neither can be measured.
-            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
-            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
-            "DvJoinWinner": getattr(args, "dv_join_winner", False),
-            "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
-            "WcJoinCast": getattr(args, "wc_join_cast", False),
-            "DvJoinCast": getattr(args, "dv_join_cast", False),
-            "WcCarryTie": getattr(args, "wc_carry_tie", False),
-            "WcCarryOffered": getattr(args, "wc_carry_offered", False),
-            "WcJoinCompetitions": getattr(args, "wc_join_competitions", False),
-            "DvClaimCast": getattr(args, "dv_claim_cast", False),
-            "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
-            **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
-        },
+        # halves are recorded.
+        "mod_arms": mod_arms(args),
         # See `state["founds"]`: the opening tempo, recorded per run so the
         # ladder's strongest correlate is watched instead of reconstructed.
         # `None` on a run that never reached the turn or never founded twice.
@@ -10034,13 +10025,17 @@ def _play(args: argparse.Namespace) -> int:
         # Not a result of ours: no ladder row and no ledger publish. The run's
         # folder is the whole record.
         reading = summary["firaxis_self_play"]
+        if error := (reading.get("autoplay") or {}).get("lineup_error"):
+            print(error, file=sys.stderr, flush=True)
+            return 1
         print(f"[self-play] {reading['outcome'] or 'no outcome'} at turn "
               f"{reading['final_turn']}: {reading['play_seconds']} s from the first "
               f"turn, {reading['run_seconds']} s the whole run; "
               f"{run_dir / 'summary.json'}", flush=True)
         # A game some seats played with our own mod is not Firaxis's AI against
         # itself, which is all that record counts.
-        if reading["outcome"] and not getattr(args, "ai_fix_seats", None):
+        if (reading["outcome"] and not getattr(args, "ai_fix_seats", None)
+                and not getattr(args, "ai_fix_levers", None)):
             record_self_play_in_background(run_dir)
         return 0 if reading["outcome"] else 1
 
@@ -10294,8 +10289,8 @@ def apply_shipped_mod_genes(args, run=None) -> list[str]:
         return []
     own = set(getattr(args, "civvis_with", None) or [])
     withheld = set(getattr(args, "civvis_without", None) or [])
-    screen = getattr(args, "screen_gene", None)
-    ask = [tag for tag in MOD_KEY_GENES if tag not in own and tag not in withheld and tag != screen]
+    screened = live_screen.split(getattr(args, "screen_gene", None))
+    ask = [tag for tag in MOD_KEY_GENES if tag not in own and tag not in withheld and tag not in screened]
     if not ask:
         return []
     binary = (Path(args.civvis_bin).expanduser() if getattr(args, "civvis_bin", None)
@@ -10322,6 +10317,24 @@ def mod_gene_on(args, tag: str) -> bool:
         return False
     return (tag in (getattr(args, "civvis_with", None) or [])
             or tag in (getattr(args, "civvis_shipped_with", None) or []))
+
+
+def screen_record(args) -> dict:
+    """What the summary says of the live screen: `screen_arms`, every rule this
+    game was dealt with its arm; `screen_idle`, each rule in the slot that was
+    dealt to no game and why; and the first rule alone in `screen_gene` and
+    `screen_arm`, the fields a one-rule screen has always written."""
+    record = {"screen_gene": None, "screen_arm": None, "screen_arms": None, "screen_idle": None}
+    if not getattr(args, "civvis_decides", False):
+        return record
+    arms = live_screen.arms_of(getattr(args, "screen_gene", None), getattr(args, "screen_arm", None))
+    if arms:
+        first = next(iter(arms))
+        record.update(screen_gene=first, screen_arm=arms[first], screen_arms=arms)
+    idle = dict(word.split("=", 1) for word in getattr(args, "screen_idle", None) or [])
+    if idle:
+        record["screen_idle"] = idle
+    return record
 
 
 def run_forced(args) -> list[str]:
@@ -10351,6 +10364,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(raw_argv)
     apply_tree_mod_arms(args)
+    try:
+        live_screen.arms_of(args.screen_gene, args.screen_arm)
+    except ValueError as exc:
+        ap.error(str(exc))
     if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
     if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
@@ -10359,6 +10376,9 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--ai-fix-trial needs --ai-fix-seats")
     if getattr(args, "ai_fix_rest", None) == "published" and not getattr(args, "ai_fix_trial", False):
         ap.error("--ai-fix-rest published needs --ai-fix-trial")
+    if getattr(args, "ai_fix_levers", None) is not None and (
+            not firaxis_self_play(args) or getattr(args, "ai_fix_seats", None)):
+        ap.error("--ai-fix-levers is for a --firaxis-self-play game without --ai-fix-seats")
     if firaxis_self_play(args) and not args.status:
         refusal = apply_firaxis_self_play(args)
         if refusal is not None:
@@ -10369,7 +10389,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         ap.error(str(exc))
     try:
-        args.rival_mods = rival_mods.parse_names(args.rival_mods)
+        args.rival_mods = rival_mods.parse_opponents(args.rival_mods)
     except ValueError as exc:
         ap.error(str(exc))
     for name in args.rival_mods:
@@ -10431,10 +10451,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
     # Operator 2026-12-06: "we should test our top strategies against the
     # existing mods too. real strategy or whatever else is best."
+    ap.add_argument("--solo-seats", default=None, metavar="1,2,3",
+                    help="computer rivals' seats the CIVVIS engine plays in this Single Player "
+                         "game (tools/civ6_solo.py runs their engines)")
+    ap.add_argument("--solo-settings", type=Path, default=None, metavar="JSON",
+                    help="the mod settings those seats run with (tools/civ6_solo.py writes it)")
     ap.add_argument("--rival-mods", default=None,
                     help="comma-separated AI mods the rival civilizations play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
-                         "Firaxis' own AI); fetched first with civ6_control/rival_mods.py")
+                         "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
+                         f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
+                         f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "
@@ -10695,14 +10722,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "verification arm, repeatable; the decision worker "
                          "validates the name and keeps deployment unchanged by default")
     ap.add_argument("--screen-gene", default=None, metavar="TAG",
-                    help="the gene a live screen deals this run an arm of; "
-                         "recorded beside --screen-arm so the ledger can split "
-                         "the screen's games (docs/LIVE_SCREEN.md)")
-    ap.add_argument("--screen-arm", default=None, choices=("on", "off"),
-                    help="the dealt arm of --screen-gene: `on` or `off`, as "
-                         "realised by the --civvis-with/--civvis-without word "
-                         "the climb passed beside it, or by no word when the "
-                         "arm is the gene's live default")
+                    help="the genes a live screen deals this run an arm of, "
+                         "separated by commas; recorded with --screen-arm so the "
+                         "ledger can split the screen's games (docs/LIVE_SCREEN.md)")
+    ap.add_argument("--screen-arm", default=None, metavar="on|off",
+                    help="the dealt arm of each --screen-gene, in the same order: "
+                         "`on` or `off`, as realised by the --civvis-with/"
+                         "--civvis-without word the climb passed beside it, or by "
+                         "no word when the arm is the gene's live default")
+    ap.add_argument("--screen-idle", action="append", default=[], metavar="TAG=REASON",
+                    help="a gene in this host's screen slot that no game is dealt, "
+                         "and why; recorded so the ledger shows an idle slot")
     ap.add_argument("--civvis-refresh-seconds", type=float, default=None,
                     help="forwarded to the decision worker as "
                          "--github-refresh-seconds; 0 freezes the decider on its "
@@ -10829,49 +10859,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="send no peace ask to this rival through this game turn "
                          "(repeatable), in place of --deal-session-quarantine for "
                          "peace asks only")
-    ap.add_argument("--deal-ask-on-tick", dest="deal_ask_on_tick", action="store_true",
-                    help="put a peace or alliance question on the next tick, not "
-                         "inside the statement that opened its session (opt-in)")
-    ap.add_argument("--deal-counter-refuse", dest="deal_counter_refuse", action="store_true",
-                    help="decline a refused peace or alliance ask left on the deal "
-                         "screen with REJECTED when its counter hold runs out (opt-in)")
-    ap.add_argument("--luxury-quote-proposals", dest="luxury_quote_proposals",
-                    action="store_true",
-                    help="propose back, once, a luxury ask the rival refuses with "
-                         "its own price inside our ceiling (opt-in)")
-    ap.add_argument("--unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
-                    action="store_true",
-                    help="withdraw an ask whose session closed unanswered before the "
-                         "turn ends, when its turn hold releases (opt-in)")
-    ap.add_argument("--dv-join-winner", dest="dv_join_winner", action="store_true",
-                    help="on the Diplomatic Victory resolution, vote A on the rival "
-                         "predicted to take the +2 when our bank cannot outvote it (opt-in)")
-    ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", action="store_true",
-                    help="on the Migration Treaty, World Ideology and Mercenary Companies "
-                         "resolutions, vote with the block predicted to carry them (opt-in)")
-    ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", action="store_true",
-                    help="a regular resolution our own target ties for the most votes buys "
-                         "the one vote that carries it (opt-in)")
-    ap.add_argument("--wc-carry-offered", dest="wc_carry_offered", action="store_true",
-                    help="a regular resolution our vote would miss buys the fewest votes that "
-                         "carry a target the ballot offers (opt-in)")
-    ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", action="store_true",
-                    help="a Science, Culture or Religious seat votes itself into every scored "
-                         "competition while the Diplomatic victory is on, and any other seat "
-                         "into the Aid Requests (opt-in)")
-    ap.add_argument("--wc-military-edge", dest="wc_military_edge", action="store_true",
-                    help="in a two-major game, Military Advisory votes B on the rival's own "
-                         "class (or A on ours) with the votes that carry it (opt-in)")
-    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast", action="store_true",
-                    help="the Diplomatic Victory resolution claims option A on us with the "
-                         "fewest votes the rivals' cast votes leave winning, when the bank "
-                         "pays it (opt-in)")
-    ap.add_argument("--dv-join-cast", dest="dv_join_cast", action="store_true",
-                    help="the Diplomatic Victory resolution moves our vote onto the option "
-                         "and target the rivals' cast votes already carry (opt-in)")
-    ap.add_argument("--wc-join-cast", dest="wc_join_cast", action="store_true",
-                    help="on every regular resolution, move our vote onto the option and "
-                         "target the rivals' cast votes already carry (opt-in)")
+    civ6_switches.add_flags(ap)
     # Eligible wins finish the native movie regardless of this minimum.
     ap.add_argument("--end-game-seconds", type=float, default=10.0,
                     help="minimum end-of-game presentation time; wins normally finish "
@@ -10928,12 +10916,15 @@ def build_parser() -> argparse.ArgumentParser:
                          "with CIVVIS AI fix, our Workshop mod, against the stock "
                          "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
     ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
-                    choices=("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege"),
+                    choices=modinstall.AI_FIX_LINEUPS,
                     help="with --ai-fix-seats: the mod's lineup (its setup option); "
                          "without this the game's default")
     ap.add_argument("--ai-fix-trial", dest="ai_fix_trial", action="store_true",
                     help="with --ai-fix-seats: those seats play this checkout's "
                          "build of the mod, before it is published")
+    ap.add_argument("--ai-fix-levers", dest="ai_fix_levers", default=None, metavar="1=ac,2=,3=b",
+                    help="with --firaxis-self-play: levers of the game's own AI each "
+                         "computer seat holds (tools/civ6_ai_fix_screen.py deals them)")
     ap.add_argument("--ai-fix-rest", dest="ai_fix_rest", default=None,
                     choices=("stock", "published"),
                     help="with --ai-fix-trial: what the other computer seats play, "

@@ -88,10 +88,10 @@ impl AdvancedAi {
                     && plan.target_player == Some(city.owner)
                     && g.players
                         .get(city.original_owner)
-                        .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                        .is_some_and(|owner| owner.is_major())
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                        .is_some_and(|owner| owner.is_major())
                     && g.is_at_war(pid, city.owner)
                     && !g.same_team(pid, city.owner)
                     && (spy.city == Some(city.id)

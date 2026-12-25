@@ -189,6 +189,24 @@ def scanned_user_mods_dir() -> Path | None:
     return MACOS_DOCUMENTS_DIR / "Mods"
 
 
+def windows_fallback_mods_dir() -> Path | None:
+    """User-writable `Mods` folder on Windows for non-admin installs where
+    `Program Files (x86)\\...\\DLC` refuses writes without UAC elevation.
+
+    Returns None off Windows, when disabled via `CIV6_USER_MODS=""`, or when a
+    caller overrode `CIV6_INSTALL`/`CIV6_DIR` without `CIV6_USER_DIR` (so a
+    scratch install test never touches the real Documents folder).
+    """
+    if not on_windows():
+        return None
+    if USER_MODS_ENV in os.environ:
+        named = os.environ[USER_MODS_ENV]
+        return Path(named) if named else None
+    if any(os.environ.get(name) for name in INSTALL_ENV_VARS) and not os.environ.get("CIV6_USER_DIR"):
+        return None
+    return mods_dir()
+
+
 def saves_dir() -> Path:
     if sys.platform == "darwin" and not on_windows() and not os.environ.get("CIV6_USER_DIR"):
         return MACOS_DOCUMENTS_DIR / "Saves"
@@ -302,6 +320,23 @@ def _macos_game_pids_libproc() -> list[int] | None:
         return sorted(pids)
     except Exception:
         return None
+
+
+def game_processes(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[tuple[int, str]]:
+    """`(pid, executable_name)` for each running Civ VI game process.
+
+    On Windows, matches both DirectX 11 (`CivilizationVI.exe`) and DirectX 12
+    (`CivilizationVI_DX12.exe`) case-insensitively via the Toolhelp snapshot.
+    On macOS/POSIX, matches `Civ6_Exe` / `Civ6_Exe_Child`.
+    """
+    if on_windows():
+        wanted = {exe.lower() for exe in WINDOWS_GAME_EXES}
+        try:
+            return [(pid, name) for pid, name in windows_processes()
+                    if name.lower() in wanted]
+        except OSError:
+            return []
+    return [(pid, "Civ6_Exe_Child") for pid in game_pids(timeout_s=timeout_s)]
 
 
 def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
@@ -799,10 +834,10 @@ def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
     except SystemExit:
         dlc = None
     if on_windows():
-        return [("install DLC", dlc, "measured on Windows 2026-12-16: scanned; this is "
-                 "where install.py writes"),
-                ("user Mods", mods_dir(), "UNMEASURED on Windows; the folder hand-installed "
-                 "Windows mods conventionally use; install.py does not write here")]
+        return [("install DLC", dlc, "measured on Windows 2026-12-16: scanned; primary "
+                 "install.py target"),
+                ("user Mods", mods_dir(), "UNMEASURED on Windows; automatic non-admin fallback "
+                 "when install DLC refuses writes without UAC elevation")]
     return [("install DLC", dlc, "measured on macOS: scanned; this is where install.py writes "
              "an unattended run's mod (inside the signed app: App Management)"),
             ("documents Mods", scanned_user_mods_dir(),

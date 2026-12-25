@@ -72,11 +72,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && g.is_at_war(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && g.is_at_war(pid, rival.id)
             })
             .map(|rival| (rival.id, g.military_power(rival.id)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));

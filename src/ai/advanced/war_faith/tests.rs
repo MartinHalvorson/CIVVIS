@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::game::HostPurchaseEntry;
 
-/// Two majors at war, seat 0 in Theocracy with `bank` Faith and a host quote
+/// Two majors at war, seat 0 with the Chapel, `bank` Faith and a host quote
 /// of `price` Faith for an Archer in its capital; a Conquest plan on seat 1.
 fn war_bank(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan) {
     let mut game = Game::new_full(2, 24, 16, 600_433, 200, 0, false);
@@ -16,6 +16,7 @@ fn war_bank(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan) {
     let home = game.player_city_ids(0)[0];
     game.players[0].techs.insert(crate::name!("archery"));
     game.players[0].government = Some("theocracy".into());
+    game.raise_test_chapel(home);
     game.players[0].faith = bank;
     game.players[0].gold = 100.0;
     game.players[0].gold_per_turn = 20.0;
@@ -82,4 +83,22 @@ fn the_war_reserve_buys_what_the_ordinary_reserve_holds_back() {
     assert!(ai.military_faith_spending_above(&mut game, 0, &plan, reserve));
     assert_eq!(archers(&game), 1);
     assert_eq!(game.players[0].faith, 20.0);
+}
+
+/// A quiet duel turns to Score at a quarter of a normal game. A war after
+/// that is the same war, and its Faith must still reach the army first.
+#[test]
+fn a_duel_that_turned_to_the_tally_still_arms_with_faith() {
+    let (mut game, mut ai, plan) = war_bank(200.0, 180.0);
+    ai.enable_war_faith_buys_the_army();
+    ai.retarget(VictoryTarget::Score);
+    assert!(
+        !ai.war_faith_buys_the_army_now(&game, 0, &plan),
+        "another victory is open"
+    );
+    let lobby = &mut game.victory_conditions;
+    (lobby.domination, lobby.score) = (true, true);
+    (lobby.science, lobby.culture) = (false, false);
+    (lobby.religious, lobby.diplomatic) = (false, false);
+    assert!(ai.war_faith_buys_the_army_now(&game, 0, &plan));
 }

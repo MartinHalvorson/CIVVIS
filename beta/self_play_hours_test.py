@@ -70,7 +70,7 @@ class TheHours(unittest.TestCase):
         self.assertIs(read["thin"], True)
         for name in self_play_hours.OF_A_GAME:
             self.assertIsNone(read[name], name)
-        self.assertEqual(self_play_hours.OF_A_GAME, ("p", "cpu_a_turn", "cpu_a_game", "turns"))
+        self.assertEqual(self_play_hours.OF_A_GAME, ("p", "spans", "cpu_a_turn", "cpu_a_game", "turns"))
         # What is true of the hour stays: it was held, and one game finished.
         self.assertEqual((read["games"], read["games_an_hour"], read["running"], read["load"], read["civ6"]), (1, 1.0, 0.0, 17.3, 0.94))
         # The line is drawn at MIN_GAMES.
@@ -119,6 +119,16 @@ class TheFullHour(unittest.TestCase):
 
     def read(self, taken: str, games: int, running: float, **more) -> dict:
         return self_play_hours.hour(line(taken, games, running=running, machine=self.CHIP, machine_cores=18, **more))
+
+    def test_a_spread_is_taken_only_when_it_holds_every_game(self):
+        whole = {"13": 100, "14": 60}
+        read = lambda spans, **more: self_play_hours.hour(line("2026-12-23T10:00:00Z", games=160, spans=spans, **more))["spans"]
+        self.assertEqual(read(whole), whole)
+        self.assertEqual(read({"-2": 160}), {"-2": 160})
+        # A game short, a span that is no number, a count that is no count.
+        for odd in ({"13": 100}, {"13": 100, "x": 60}, {"13": 160.0}, {"13": 161, "14": -1}, {"13": True}, [160], None, "160"):
+            self.assertIsNone(read(odd), odd)
+        self.assertIsNone(self_play_hours.hour(line("2026-12-23T10:00:00Z", games=4, spans={"13": 4}))["spans"])
 
     def test_an_hour_is_full_when_the_workers_had_half_the_machine(self):
         self.assertEqual((self_play_hours.FULL_SHARE, self_play_hours.FULL_GAMES), (0.5, 100))

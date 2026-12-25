@@ -36,16 +36,16 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
         && stored.encampment_pillaged == city.encampment_pillaged
         && stored.buildings == city.buildings
         && stored.pillaged_buildings == city.pillaged_buildings
+        && stored.ruined == city.ruined
         && stored.districts.0 == city.districts.0
         && stored.wonders == city.wonders
         && stored.owned_tiles == city.owned_tiles
         && stored.pressure == city.pressure
         && stored.products == city.products
+        && stored.keepsakes == city.keepsakes
 }
 
 struct HousingNames {
-    oasis: Name,
-    lake: Name,
     coast: Name,
     ocean: Name,
     aqueduct: Name,
@@ -74,8 +74,6 @@ impl HousingNames {
     fn get() -> &'static Self {
         static NAMES: OnceLock<HousingNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
-            oasis: crate::name!("oasis"),
-            lake: crate::name!("lake"),
             coast: crate::name!("coast"),
             ocean: crate::name!("ocean"),
             aqueduct: crate::name!("aqueduct"),
@@ -130,12 +128,12 @@ impl Game {
         } else {
             self.observed_fresh_water.get(&pos).copied()
         };
-        let mut fresh = observed_fresh.unwrap_or_else(|| center.has_river() || mohenjo_daro);
+        // The host's answer is the plot's own. Mohenjo-Daro waters the city on
+        // top of it: `housing_from_water` 5 on plots that answer false.
+        let mut fresh = mohenjo_daro || observed_fresh.unwrap_or_else(|| center.has_river());
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let names = HousingNames::get();
-        let oasis = names.oasis;
-        let lake = names.lake;
         let coast = names.coast;
         let ocean = names.ocean;
         let fallback_nbrs;
@@ -148,7 +146,7 @@ impl Game {
         };
         for &n in nbrs {
             let t = &tiles[n as usize];
-            if need_fresh_nbr && !fresh && (t.terrain == lake || t.feature == Some(oasis)) {
+            if need_fresh_nbr && !fresh && self.rules.is_fresh_water_source(t) {
                 fresh = true;
             }
             if !coastal && (t.terrain == coast || t.terrain == ocean) {
@@ -168,11 +166,7 @@ impl Game {
             .index_of(pos)
             .expect("tile position outside the world map");
         let (mut fresh, coastal) = self.city_site_water_indexed(pos, index, false);
-        if !fresh
-            && (self.observed_fresh_water.is_empty()
-                || !self.observed_fresh_water.contains_key(&pos))
-            && self.mohenjo_daro_waters_every_city(pid)
-        {
+        if !fresh && self.mohenjo_daro_waters_every_city(pid) {
             fresh = true;
         }
         (fresh, coastal)
@@ -297,30 +291,31 @@ impl Game {
     pub(super) fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
         let names = HousingNames::get();
         let tables = amenity_rule_tables(&self.rules);
-        let mut s = HousingSources::default();
+        let mut s = HousingSources {
+            great_people: f64::from(city.keepsakes.housing),
+            ..HousingSources::default()
+        };
         let (fresh, coastal) = self.city_water(city);
         let owner = city.owner;
         let player = &self.players[owner];
-        let mut has_city_governor = false;
-        let mut has_enabled_city_governor = false;
-        if !player.governor_roster.is_empty() {
-            for state in player.governor_roster.values() {
-                if state.city == Some(city.id) {
-                    has_city_governor = true;
-                    if self.turn >= state.disabled_until {
-                        has_enabled_city_governor = true;
-                        break;
-                    }
-                }
-            }
-        }
+        // The Audience Chamber asks for an established Governor, and Civil
+        // Prestige for one with two titles: 19 of 19 live postings with two
+        // or more were paid on the turn established, 0 of 12 with one.
+        let has_city_governor = player
+            .governor_roster
+            .values()
+            .any(|state| state.city == Some(city.id));
+        let governor_titles = if has_city_governor {
+            self.city_governor_titles(city)
+        } else {
+            0
+        };
         // The specialty requirements for Classical Republic and the Housing
         // cards use functioning districts. Count them, detect an active
         // Aqueduct, and accumulate district Housing in one pass.
         let mut has_aqueduct = false;
         let mut specialty_districts = 0;
         let has_pillaged = !city.pillaged_buildings.is_empty();
-        let governor_active = has_enabled_city_governor && player.governors.contains(&city.id);
         let government = self.gov_effects(owner);
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
@@ -428,7 +423,7 @@ impl Game {
             }
         }
         s.water = Self::city_housing_floor(fresh, coastal, has_aqueduct);
-        if self.city_has_palace(city) {
+        if self.palace_works(city) {
             s.buildings += tables.palace_housing;
         }
         // Single pass over owned tiles: skip zero-housing improvements before
@@ -485,7 +480,7 @@ impl Game {
                         if coastal {
                             s.buildings += row.coastal;
                         }
-                        if governor_active {
+                        if governor_titles >= 1 {
                             s.buildings += row.governor;
                         }
                     }
@@ -509,10 +504,20 @@ impl Game {
                         s.buildings += self.religion_belief_effect(religion, names.temple_housing);
                     }
                 }
+                if self.gains_every_follower_belief(owner) {
+                    if has_active_shrine {
+                        s.buildings +=
+                            self.minority_follower_belief_effect(city, names.shrine_housing);
+                    }
+                    if has_active_temple {
+                        s.buildings +=
+                            self.minority_follower_belief_effect(city, names.temple_housing);
+                    }
+                }
             }
         }
         if !city.wonders.is_empty() {
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 s.buildings += tables.wonder_housing(*wonder);
             }
         }
@@ -532,7 +537,7 @@ impl Game {
                 if p_sums[3] != 0.0 && specialty_districts >= 1 {
                     s.civics += p_sums[3];
                 }
-                if governor_active {
+                if governor_titles >= 2 {
                     s.civics += p_sums[4];
                 }
             }
@@ -541,7 +546,7 @@ impl Game {
             || self.query_memo.policy_reads_on.get()
         {
             s.civics +=
-                self.city_policy_housing_slow(owner, specialty_districts, governor_active, names);
+                self.city_policy_housing_slow(owner, specialty_districts, governor_titles, names);
         }
         if !city.products.is_empty() || !self.game_modes.is_empty() {
             s.other += self.city_resource_industry_effects(city).housing;
@@ -553,6 +558,7 @@ impl Game {
         if count_walls {
             s.other += government.wall_level_housing * active_wall_levels;
         }
+        self.add_leader_housing(city, has_aqueduct, &mut s);
         s
     }
 
@@ -783,7 +789,7 @@ impl Game {
         &self,
         owner: usize,
         specialty_districts: usize,
-        governor_active: bool,
+        governor_titles: usize,
         names: &HousingNames,
     ) -> f64 {
         let mut civics = self.policy_effect(owner, names.city_housing);
@@ -797,7 +803,7 @@ impl Game {
         if legacy != 0.0 && specialty_districts >= 1 {
             civics += legacy;
         }
-        if governor_active {
+        if governor_titles >= 2 {
             civics += self.policy_effect(owner, names.governor_housing);
         }
         civics

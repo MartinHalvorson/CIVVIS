@@ -406,3 +406,51 @@ fn unfortified_first_temple_needs_a_close_screen_and_enough_power() {
         assert!(!ai.native_deterrence_spares_the_first_temple(&state, 0, cid));
     }
 }
+
+#[test]
+fn bankrupt_drain_skips_paid_deterrent_training() {
+    let (mut g, cid, _) = neighbours(DETERRENCE_NEAR_TILES).unwrap();
+    g.players[0].techs.insert(crate::name!("archery"));
+    // One standing melee unit makes `deterrence_unit` request a ranged
+    // deterrent (Archer, maintenance 1) instead of a free-upkeep Warrior.
+    let home = g.cities[&cid].pos;
+    g.spawn_test_unit("warrior", 0, home);
+    power(&mut g, 0, 100.0);
+    power(&mut g, 1, 250.0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_near_rival_deterrence();
+    ai.enable_bankruptcy_exits_the_drain();
+
+    let science_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 5,
+        assessed_turn: g.turn,
+    };
+
+    // Drained at negative GPT and low treasury: paid Archer deterrent is
+    // skipped so it does not feed the train-disband loop.
+    g.players[0].gold = 5.0;
+    g.players[0].gold_per_turn = -6.0;
+    let mut drained_game = g.clone();
+    ai.claim_deterrence_unit(&mut drained_game, 0, &science_plan);
+    assert!(
+        drained_game.cities[&cid].queue.is_empty(),
+        "paid deterrent must not train during a bankruptcy drain"
+    );
+
+    // Positive GPT trains the Archer deterrent normally.
+    g.players[0].gold = 5.0;
+    g.players[0].gold_per_turn = 4.0;
+    let mut solvent_game = g.clone();
+    ai.claim_deterrence_unit(&mut solvent_game, 0, &science_plan);
+    assert_eq!(
+        solvent_game.cities[&cid].queue.first(),
+        Some(&Item::Unit {
+            unit: crate::name!("archer")
+        }),
+        "solvent seat still trains its Archer deterrent"
+    );
+}

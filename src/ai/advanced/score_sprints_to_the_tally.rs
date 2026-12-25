@@ -83,11 +83,8 @@ pub(crate) const TALLY_SPRINT_FAITH_RESERVE: f64 = 50.0;
 /// times its points per Production: a switch that gains less churns.
 pub(crate) const TALLY_SPRINT_KEEP_SLACK: f64 = 1.25;
 
-/// A specialty district's own points before the unique district bonus.
-pub(crate) const TALLY_SPRINT_DISTRICT_POINTS: f64 = 2.0;
-
 /// A wonder's points before its Era Score moment.
-pub(crate) const TALLY_SPRINT_WONDER_POINTS: f64 = 15.0;
+pub(crate) const TALLY_SPRINT_WONDER_POINTS: f64 = super::WONDER_TALLY_SCORE_POINTS;
 
 /// A Settler founds a city (five points); its first citizen replaces the
 /// one it took from its city.
@@ -161,53 +158,18 @@ impl AdvancedAi {
         if left > g.standard_duration(TALLY_SPRINT_STANDARD_TURNS) + 1 {
             return None;
         }
-        let rival = g.players.iter().find(|other| {
-            other.id != pid && other.alive && !other.is_minor && !other.is_barbarian
-        })?;
+        let rival = g
+            .players
+            .iter()
+            .find(|other| other.id != pid && other.alive && other.is_major())?;
         let own = *g.observed_score.get(&pid)?;
         let other = *g.observed_score.get(&rival.id)?;
         (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
     }
 
-    /// Whether a major is at war with `pid`.
-    fn score_sprint_at_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        })
-    }
-
     /// Production a turn in `cid`, never zero.
     fn score_sprint_production(g: &Game, cid: u32) -> f64 {
         g.city_yields(cid).production.max(0.5)
-    }
-
-    /// The native tally in 20261216T014153Z rose by just one point after
-    /// six Neighborhood completions on turn 235. Across the recorded games
-    /// ordinary specialty districts pay two and unique ones four. A Bath
-    /// pays nothing, while a Thành still earns its Encampment's two points.
-    /// Keep the simulator's own prices outside the mirrored seat.
-    fn score_sprint_district_points(g: &Game, pid: usize, district: Name) -> f64 {
-        let family = g.district_family(district);
-        if family.as_str() == "spaceport" {
-            return 0.0;
-        }
-        let native = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
-        if native && g.rules.districts.get(family).is_some_and(|s| !s.specialty) {
-            return 0.0;
-        }
-        if g.rules
-            .districts
-            .get(district)
-            .is_some_and(|s| s.unique_to.is_some() && (!native || s.specialty))
-        {
-            2.0 * TALLY_SPRINT_DISTRICT_POINTS
-        } else {
-            TALLY_SPRINT_DISTRICT_POINTS
-        }
     }
 
     /// The cheapest first-tier building of `district`'s family that `pid`
@@ -263,7 +225,7 @@ impl AdvancedAi {
         if turns.ceil() > left {
             return None;
         }
-        // A wonder: 15 points and its Era Score moment, both times the chance
+        // A wonder: its points and its Era Score moment, both times the chance
         // of finishing first.
         let wonder = |name: &Name| {
             let era = Self::score_wonder_era(g, name);
@@ -279,7 +241,7 @@ impl AdvancedAi {
             },
             Item::Wonder { wonder: name, .. } => (wonder(name), cost),
             Item::District { district, .. } => {
-                let own = Self::score_sprint_district_points(g, pid, *district);
+                let own = g.district_score(*district) as f64;
                 // The first Neighborhood can open a point from a Food
                 // Market. Another one in the same city unlocks nothing.
                 let family = g.district_family(*district);
@@ -406,7 +368,7 @@ impl AdvancedAi {
         if left == 0 {
             return;
         }
-        let at_war = Self::score_sprint_at_war(g, pid);
+        let at_war = g.at_war_with_a_major(pid);
         let mut cities = g.player_city_ids(pid);
         let mut reserved_wonders = BTreeSet::new();
         if native.is_some() {
@@ -537,7 +499,7 @@ impl AdvancedAi {
                         currency: paid,
                         ..
                     } if paid.as_str() == currency => {
-                        let points = Self::score_sprint_district_points(g, pid, *district);
+                        let points = g.district_score(*district) as f64;
                         if points == 0.0 {
                             return None;
                         }

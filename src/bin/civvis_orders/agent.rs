@@ -1,0 +1,292 @@
+//! Which agent plays the seat: the victory it aims at and the genes it plays with.
+
+use civvis::ai::AdvancedAi;
+
+use super::*;
+
+/// Every value `--victory` accepts, for the usage line and for the launchers
+/// that mirror this list in Python.
+pub(super) const VICTORY_LANES: &str =
+    "civvis|science|culture|religious|diplomatic|domination|score";
+
+/// Direct invocations without `--victory` must agree with the high-level
+/// launchers' one central default. The launch chain aims at Science on the
+/// operator's 2026-08-30 instruction (see `civ6_play.DEFAULT_CIVVIS_VICTORY`
+/// for the evidence trail); keeping a named mirror here prevents a bare
+/// recovery or manual invocation from silently reviving an old lane.
+pub(super) const DEFAULT_VICTORY: &str = "science";
+
+/// The agent for a `--victory` lane, or `None` if the name is not one.
+///
+/// The names are those [`civvis::ai::VictoryTarget`] reads, aliases included. A target
+/// says what to win by; whom to fight, how large an army and what each city builds stay
+/// with CIVVIS. `civvis` names no target and leaves that choice to it as well.
+pub(super) fn victory_lane(victory: &str) -> Option<civvis::ai::AdvancedAi> {
+    if victory == "civvis" {
+        return Some(civvis::ai::AdvancedAi::new());
+    }
+    victory
+        .parse::<civvis::ai::VictoryTarget>()
+        .ok()
+        .map(civvis::ai::AdvancedAi::targeting)
+}
+
+/// The agent of a live game, with the names on the command line checked.
+///
+/// `decide` sets the genes again each turn, which changes nothing. They are set here as
+/// well so that [`genome_line`] names the agent that will answer.
+pub(super) fn live_agent(options: &Options) -> Result<AdvancedAi, String> {
+    let victory = &options.victory;
+    let mut ai = victory_lane(victory)
+        .ok_or_else(|| format!("unknown --victory {victory}; use {VICTORY_LANES}"))?;
+    configure_live_bridge(&mut ai, &options.forced_on, &options.withheld)?;
+    // Hold a Settler's site across a turn it could not move. The host stops our
+    // Settlers more often than the engine does, for a unit in the way or a step into a
+    // captor's reach. `SETTLER_STALL_LIMIT` lets go of a site it comes no closer to,
+    // and the second flag counts a linked escort that walks back and forth.
+    ai.settler_commit = true;
+    ai.linked_settler_progress = true;
+    // The host appoints a Governor on its own time. If the posting sent with it did not
+    // last, ask again on the next turn, not at the next Title.
+    ai.live_governor_assignment_adapter = true;
+    Ok(ai)
+}
+
+/// What this process plays with, on one line: a run that does not say so cannot be told
+/// from one whose decider was old. `treatments` names the genes that are really on, so
+/// a build from before a repair shows a shorter list.
+pub(super) fn genome_line(options: &Options, ai: &AdvancedAi) -> serde_json::Value {
+    let forced_on = &options.forced_on;
+    let (treatments, production_on) = configured_live_genome(forced_on, &options.withheld);
+    let ledger_withheld: Vec<&str> = civvis::ai::GENES
+        .iter()
+        .filter(|gene| gene.live())
+        .map(|gene| gene.tag)
+        .filter(|tag| civvis::ai::ledger_default_on(tag) == Some(false) && !forced_on.contains(tag))
+        .collect();
+    serde_json::json!({
+        "kind": "genome",
+        // The league's named genomes are retired (#2357). `civ6_ladder.decider_genome`
+        // still reads these keys.
+        "strategy": "stock",
+        "source": "AdvancedAi::new",
+        "civ": null,
+        "strength_bound": null,
+        "per_civ": null,
+        "lane": null,
+        "victory": options.victory,
+        "parallel_settlers": ai.parallel_settlers,
+        // The supervisor's label, `null` for a build made by hand.
+        "revision": civvis::server::runtime_commit_or_none(),
+        "treatments": treatments,
+        // On in self-play too, so not among the live treatments.
+        "production_on": production_on,
+        "ledger_withheld": ledger_withheld,
+        "forced": forced_on,
+    })
+}
+
+/// Turn one gene of the live bridge off, for a control arm in a real game.
+///
+/// Several of these genes can only act there: `closed_borders` and `host_observed`, for
+/// example, are filled by the mirror alone, so no headless screen can price them. An
+/// unknown name is an error, since a typo would play a control equal to the treatment
+/// and report that the gene does nothing.
+pub(super) fn withhold_live_treatment(
+    ai: &mut civvis::ai::AdvancedAi,
+    treatment: &str,
+) -> Result<(), String> {
+    // The registry holds each gene's switch. A list of our own once missed eleven.
+    match civvis::ai::GENES
+        .iter()
+        .find(|gene| withholdable(gene) && gene.tag == treatment)
+    {
+        Some(gene) => {
+            (gene.disable)(ai);
+            Ok(())
+        }
+        None => Err(format!(
+            "unknown --without treatment {treatment:?}; this binary can withhold: {}",
+            withholdable_treatments()
+        )),
+    }
+}
+
+/// Whether `--without` can form an off arm for this gene: every live gene
+/// (the repairs and the host-only adapters, which ship on), and every opt-in
+/// the ledger turns on. An opt-in the ledger leaves off is already off and a
+/// production gene has no live control at all, so neither is an arm; naming
+/// one stays the hard error above rather than a silent no-op control.
+/// `tools/genes.py arm` mirrors this rule in Python so the ladder can assign a
+/// screen's arm before a build (`docs/LIVE_SCREEN.md`).
+pub(super) fn withholdable(gene: &civvis::ai::Gene) -> bool {
+    gene.live()
+        || (gene.opt_in() && civvis::ai::gene_ledger::ledger_default_on(gene.tag) == Some(true))
+}
+
+/// Every treatment `--without` accepts, in table order, for the usage line.
+pub(super) fn withholdable_treatments() -> String {
+    civvis::ai::GENES
+        .iter()
+        .filter(|gene| withholdable(gene))
+        .map(|gene| gene.tag)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Resolve the genes an explicit `--with` arm may seat: a ledger-held live
+/// treatment to restore, or a held-off production opt-in to add.
+///
+/// The live universe already set the live flags before the ledger withheld
+/// them, so skipping just that withholding restores the exact named gene
+/// without a second hand-written enable table. An opt-in was never in that
+/// universe — seating one is an addition, and it is the only route a gene
+/// priced on the arena has to the live board before the whole-game screen
+/// answers (`docs/DOCTRINE_ARENA.md`, "The gate for a tactical gene").
+///
+/// A caller can also name a treatment that already ships in deployment. That
+/// is an idempotent part of a wider profile, not a reason to kill the live
+/// decider: retain only the rows that actually change the genome. A list made
+/// entirely of deployed rows remains an error, since it is a mislabeled
+/// no-op arm rather than a force-on experiment.
+pub(super) fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String> {
+    // A live bundle repeats hundreds of names that already ship. Resolve
+    // their common background once, only if it is needed. Selection and
+    // duplicate handling still follow the explicit caller order.
+    let mut deployment = None;
+    let mut selected = Vec::new();
+    let mut already_deployed = Vec::new();
+    for treatment in forced {
+        let tag = match civvis::ai::gene(treatment).map(|gene| gene.tag) {
+            Some(tag)
+                if civvis::ai::gene_ledger::ledger_held_live_treatment(tag)
+                    || civvis::ai::gene_ledger::ledger_held_opt_in(tag) =>
+            {
+                tag
+            }
+            Some(tag) => {
+                // A version the ledger turns on already ships, even when the
+                // version collapse runs another member of its family in its
+                // place: #8409 turned `settler-shelters-from-the-war-2` on
+                // beside `-3`, the collapse kept `-3`, and the compiled force
+                // bundle (which names `-2`) refused to start.
+                if civvis::ai::gene_ledger::ledger_default_on(tag) == Some(true)
+                    || deployment
+                        .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
+                        .contains(&tag)
+                {
+                    if !already_deployed.contains(&tag) {
+                        already_deployed.push(tag);
+                    }
+                    continue;
+                }
+                return Err(format!(
+                    "--with treatment {treatment:?} is not a ledger-held live treatment or \
+                     held-off opt-in (tag {tag:?}); this binary can force: {}",
+                    forceable_live_treatments()
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "unknown --with treatment {treatment:?}; this binary can force: {}",
+                    forceable_live_treatments()
+                ));
+            }
+        };
+        if !selected.contains(&tag) {
+            selected.push(tag);
+        }
+    }
+    if selected.is_empty() && !already_deployed.is_empty() {
+        return Err(format!(
+            "--with treatment(s) {} already ship in the deployment genome; name at least one \
+             ledger-held live treatment or held-off opt-in to form a distinct arm{}",
+            already_deployed
+                .iter()
+                .map(|tag| format!("{tag:?}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            host_only_already_on(&already_deployed)
+        ));
+    }
+    Ok(selected)
+}
+
+/// The clause a refused `--with` carries when a named row is host-only.
+///
+/// A `Kind::HostOnly` gene is on in every live seat: `enable_live_bridge_universe`
+/// turns on every `live()` gene, and `apply_gene_ledger` withholds only a tag
+/// the ledger reads as off, which an unscreened row never is. `genes.py list`
+/// printed such rows as `off` (the deployment genome holds only screenable
+/// tags), and that reading put host-only tags into `~/.civvis-live-force-on`
+/// twice (2026-08-30, 09-01). Say what the seat already plays and which flag
+/// moves it. Empty when no named row is host-only.
+pub(super) fn host_only_already_on(tags: &[&str]) -> String {
+    let host_only: Vec<String> = tags
+        .iter()
+        .filter(|tag| civvis::ai::gene(tag).is_some_and(|gene| gene.host_only()))
+        .map(|tag| format!("{tag:?}"))
+        .collect();
+    if host_only.is_empty() {
+        return String::new();
+    }
+    format!(
+        "; {} {} host-only and already on in every live seat (the live bridge turns on \
+         every host-only gene and no screen row can hold one off) — `--without <tag>` \
+         is what withholds one",
+        host_only.join(", "),
+        if host_only.len() == 1 { "is" } else { "are" }
+    )
+}
+
+/// Every name a live `--with` arm can seat, in canonical registry order.
+pub(super) fn forceable_live_treatments() -> String {
+    civvis::ai::gene_ledger::forceable_treatments().join(", ")
+}
+
+/// Reconstruct the exact live genome for each decision. The default retains
+/// `enable_live_bridge` verbatim; an explicit arm begins from the same
+/// universe and asks the ledger to leave only validated named rows on.
+pub(super) fn configure_live_bridge(
+    ai: &mut civvis::ai::AdvancedAi,
+    forced_on: &[&str],
+    withheld: &[String],
+) -> Result<(), String> {
+    if forced_on.is_empty() {
+        ai.enable_live_bridge();
+    } else {
+        ai.enable_live_bridge_universe();
+        ai.apply_gene_ledger_with_forced_live(forced_on);
+    }
+    for treatment in withheld {
+        withhold_live_treatment(ai, treatment)?;
+    }
+    Ok(())
+}
+
+/// The configured arm, after validated explicit withholds, recorded at startup.
+pub(super) fn configured_live_genome(
+    forced_on: &[&str],
+    withheld: &[String],
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let (mut treatments, production) =
+        civvis::ai::gene_ledger::deployment_genes_with_forced_live(forced_on);
+    treatments.retain(|tag| !withheld.iter().any(|treatment| treatment.as_str() == *tag));
+    (treatments, production)
+}
+
+/// `--strategy` named a league genome for this seat to play. The league is
+/// retired (#2357): the live seat plays the deployment genome — `AdvancedAi`
+/// with the gene ledger applied — and the gene screen prices everything else.
+/// A launcher that still passes the flag is told so rather than silently
+/// played stock, which is what the old resolver did when its roster was
+/// missing.
+pub(super) fn refuse_retired_strategy_flag(args: &[String]) -> Result<(), String> {
+    match arg_text(args, "--strategy") {
+        None => Ok(()),
+        Some(want) => Err(format!(
+            "--strategy {want} names a league genome, and the league is retired (#2357); the \
+             live seat plays the deployment genome. Drop the flag."
+        )),
+    }
+}

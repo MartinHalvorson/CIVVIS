@@ -301,30 +301,15 @@ impl AdvancedAi {
         self.score_take_version() > 0 && self.score_take_state.named.is_some()
     }
 
-    /// The city's score to its holder: 5, its citizens, 2 a district (4 a
-    /// unique one), 1 a building, 15 a wonder (`Game::score_parts`).
+    /// The city's score to its holder: 5, its citizens, its districts, 1 a
+    /// building, 15 a wonder besides (`Game::score_parts`).
     pub(crate) fn score_city_points(g: &Game, cid: u32) -> f64 {
         let Some(city) = g.cities.get(&cid) else {
             return 0.0;
         };
-        let districts: f64 = city
-            .districts
-            .keys()
-            .map(|d| {
-                if g.rules
-                    .districts
-                    .get(d)
-                    .is_some_and(|spec| spec.unique_to.is_some())
-                {
-                    4.0
-                } else {
-                    2.0
-                }
-            })
-            .sum();
         5.0 + f64::from(city.pop)
-            + districts
-            + city.buildings.len() as f64
+            + g.city_district_score(city) as f64
+            + Game::city_building_score(city) as f64
             + 15.0 * city.wonders.len() as f64
     }
 
@@ -332,7 +317,7 @@ impl AdvancedAi {
     fn score_take_leader(g: &Game, pid: usize) -> Option<usize> {
         g.players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
             .max_by_key(|p| (g.score(p.id), std::cmp::Reverse(p.id)))
             .map(|p| p.id)
     }

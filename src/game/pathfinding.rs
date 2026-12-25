@@ -23,8 +23,10 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -191,38 +193,11 @@ impl TravRuleFlags {
     }
 
     #[inline]
-    fn get(rules: &Arc<crate::rules::Rules>) -> Arc<Self> {
-        struct Entry {
-            ptr: usize,
-            _weak: std::sync::Weak<crate::rules::Rules>,
-            flags: Arc<TravRuleFlags>,
-        }
+    fn get(rules: &Arc<crate::rules::Rules>) -> Rc<Self> {
         thread_local! {
-            static CACHE: RefCell<[Option<Entry>; 4]> = const { RefCell::new([const { None }; 4]) };
+            static TABLES: PerRules<Rc<TravRuleFlags>> = const { PerRules::new() };
         }
-        let ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|s| {
-                // `rules` is live in this frame and `_weak` pins `ArcInner`
-                // until eviction, so matching `ptr` proves identity without
-                // an atomic `strong_count()` load on every hit.
-                s.as_ref().is_some_and(|e| e.ptr == ptr)
-            }) {
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                return Arc::clone(&slots[0].as_ref().expect("matched trav rule flags").flags);
-            }
-            let built = Arc::new(Self::build(rules));
-            slots.rotate_right(1);
-            slots[0] = Some(Entry {
-                ptr,
-                _weak: Arc::downgrade(rules),
-                flags: Arc::clone(&built),
-            });
-            built
-        })
+        TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
     }
 
     /// 14-bit exact traversability bitmask for one tile across all 16
@@ -3895,14 +3870,25 @@ impl Game {
                                 {
                                     continue;
                                 }
-                                let new_rem = match (fast_ordinary, destination.embarked) {
-                                    (Some(ord_max), false) => paid.min(ord_max),
+                                let dest_max = match (fast_ordinary, destination.embarked) {
+                                    (Some(ord_max), false) => ord_max,
                                     _ => {
                                         let f = allowance
                                             .get_or_insert_with(|| self.flood_allowance_for(unit));
-                                        paid.min(f(destination))
+                                        f(destination)
                                     }
                                 };
+                                let preclamp_embark = source.embarked != destination.embarked
+                                    && terms.amphibious <= 0.0
+                                    && !terms.ignores_shores;
+                                let new_rem = if preclamp_embark {
+                                    (rem.min(dest_max) - cost).max(0.0)
+                                } else {
+                                    paid.min(dest_max)
+                                };
+                                if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                                    continue;
+                                }
                                 let mut new_zoc = if seen {
                                     node.flags & MAX_FIRST_ZOC_MASK
                                 } else {
@@ -4138,14 +4124,25 @@ impl Game {
                             {
                                 continue;
                             }
-                            let new_rem = match (fast_ordinary, destination.embarked) {
-                                (Some(ord_max), false) => paid.min(ord_max),
+                            let dest_max = match (fast_ordinary, destination.embarked) {
+                                (Some(ord_max), false) => ord_max,
                                 _ => {
                                     let f = allowance
                                         .get_or_insert_with(|| self.flood_allowance_for(unit));
-                                    paid.min(f(destination))
+                                    f(destination)
                                 }
                             };
+                            let preclamp_embark = source.embarked != destination.embarked
+                                && terms.amphibious <= 0.0
+                                && !terms.ignores_shores;
+                            let new_rem = if preclamp_embark {
+                                (rem.min(dest_max) - cost).max(0.0)
+                            } else {
+                                paid.min(dest_max)
+                            };
+                            if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                                continue;
+                            }
                             let mut new_zoc = if seen { node.zoc } else { 0 };
                             let enters_zoc =
                                 if !zoc_active || (V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0) {
@@ -4383,18 +4380,28 @@ impl Game {
                         }
                     }
                     let n = dest_tile.pos;
-                    let new_rem = match (fast_ordinary, destination.embarked) {
+                    let dest_max = match (fast_ordinary, destination.embarked) {
                         (Some(ord_max), false) => {
-                            let fast_val = paid.min(ord_max);
                             let f = allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                            debug_assert_eq!(fast_val, paid.min(f(destination)));
-                            fast_val
+                            debug_assert_eq!(ord_max, f(destination));
+                            ord_max
                         }
                         _ => {
                             let f = allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                            paid.min(f(destination))
+                            f(destination)
                         }
                     };
+                    let preclamp_embark = source.embarked != destination.embarked
+                        && terms.amphibious <= 0.0
+                        && !terms.ignores_shores;
+                    let new_rem = if preclamp_embark {
+                        (rem.min(dest_max) - cost).max(0.0)
+                    } else {
+                        paid.min(dest_max)
+                    };
+                    if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                        continue;
+                    }
                     // Entry may be reconsidered from several neighbors, especially
                     // when ZOC zeroes an earlier arrival. Only the remaining
                     // movement depends on the route: this predicate reads the
@@ -6441,7 +6448,7 @@ impl Game {
     /// scanline Hoshen-Kopelman union-find on dense flat cylinder/rectangle
     /// maps to avoid random reads over the 95 KB neighbor table and BFS queue
     /// traffic, falling back to map-order flood on sparse/sphere/Möbius maps.
-    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+    pub(super) fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
         if len == 0 {
@@ -7037,14 +7044,25 @@ impl Game {
                 {
                     continue;
                 }
-                let new_rem = match (fast_ordinary, destination.embarked) {
-                    (Some(ord_max), false) => paid.min(ord_max),
+                let dest_max = match (fast_ordinary, destination.embarked) {
+                    (Some(ord_max), false) => ord_max,
                     _ => {
                         let f =
                             local_allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                        paid.min(f(destination))
+                        f(destination)
                     }
                 };
+                let preclamp_embark = source.embarked != destination.embarked
+                    && terms.amphibious <= 0.0
+                    && !terms.ignores_shores;
+                let new_rem = if preclamp_embark {
+                    (rem.min(dest_max) - cost).max(0.0)
+                } else {
+                    paid.min(dest_max)
+                };
+                if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                    continue;
+                }
                 let enters_zoc = if !zoc_active || (V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0) {
                     false
                 } else if let Some(cached) = s.movement_zoc[index] {
@@ -7099,21 +7117,6 @@ impl Game {
             }
             output.push_reached_indexed(index, map_tiles[index].pos, value);
         }
-    }
-
-    #[inline]
-    fn resolve_closed_borders_bits(&self) -> Option<Arc<Vec<u64>>> {
-        let grid = &self.map.tiles;
-        let tile_len = grid.values().as_slice().len();
-        if tile_len == 0 {
-            return None;
-        }
-        let mut words = vec![0u64; tile_len.div_ceil(64)];
-        for &pos in &self.closed_borders {
-            let idx = grid.index_of(pos)?;
-            words[idx >> 6] |= 1u64 << (idx & 63);
-        }
-        Some(Arc::new(words))
     }
 
     #[cold]
@@ -7267,24 +7270,15 @@ impl Game {
             || territory_access_fallback
                 .as_ref()
                 .is_some_and(|access| access.iter().any(|&ok| !ok));
-        let (closed_bits, closed_bounds) = if access_class == 0 && self.closed_borders_bind(u.owner)
-        {
-            if let Some(bits) = self.resolve_closed_borders_bits() {
-                (Some(bits), None)
-            } else {
-                (
-                    None,
-                    self.closed_borders
-                        .first()
-                        .copied()
-                        .zip(self.closed_borders.last().copied()),
-                )
-            }
+        let closed_bounds = if access_class == 0 && self.closed_borders_bind(u.owner) {
+            self.closed_borders
+                .first()
+                .copied()
+                .zip(self.closed_borders.last().copied())
         } else {
-            (None, None)
+            None
         };
-        let check_territory =
-            any_territory_denied || closed_bits.is_some() || closed_bounds.is_some();
+        let check_territory = any_territory_denied || closed_bounds.is_some();
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_owners = if has_foreign_cities {
             self.cities.dense_owners()
@@ -7359,14 +7353,7 @@ impl Game {
                         }
                     }
                     None => {
-                        if let Some(bits) = closed_bits.as_deref() {
-                            let blocked = (bits[to_index >> 6] & (1u64 << (to_index & 63))) != 0;
-                            #[cfg(debug_assertions)]
-                            debug_assert_eq!(blocked, self.closed_borders.contains(&pos));
-                            if blocked {
-                                return false;
-                            }
-                        } else if let Some((min_pos, max_pos)) = closed_bounds {
+                        if let Some((min_pos, max_pos)) = closed_bounds {
                             if pos >= min_pos
                                 && pos <= max_pos
                                 && self.closed_borders.contains(&pos)
@@ -7402,6 +7389,7 @@ impl Game {
                 return true;
             }
             if has_great_person_plots
+                && !unit_is_religious
                 && self
                     .great_person_plots
                     .get(&pos)

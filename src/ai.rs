@@ -1,5 +1,6 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
+pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
 use crate::game::{
@@ -216,11 +217,11 @@ pub(crate) const VETERAN_HP_MARGIN_CAP: i32 = 30;
 /// full health and break off early instead of trading down.
 pub(crate) const RANGED_HP_RESERVE: i32 = 20;
 
-/// `game::damage` rolls every blow at `uniform(0.8, 1.2)` around the centre
+/// `game::damage` rolls every blow from 24 to 35 around the centre of 29.5
 /// this controller prices with, so the average is not the number a survival
 /// question wants: a unit that lives through the mean still dies on the good
 /// rolls. `one_shot_recovery` reads the top of the roll instead.
-pub(crate) const COMBAT_ROLL_MAX: f64 = 1.2;
+pub(crate) const COMBAT_ROLL_MAX: f64 = crate::game::BLOW_HIGH_SHARE;
 
 /// Unlevied city-state forces defend the state and its immediate approaches;
 /// ownership transfers to the Suzerain while levied, so those units naturally
@@ -481,6 +482,7 @@ mod settlers;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
+mod trade_raids;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -502,10 +504,10 @@ pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
-    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant, Kind,
-    Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING,
-    LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY,
-    PRODUCTION_CITY_TARGET_FLOOR,
+    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
+    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
+    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -2820,6 +2822,14 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// Combat units plunder the enemy Trade Routes they can reach. See
+    /// `ai/trade_raids.rs`. On in every current controller; off on the frozen
+    /// anchor (`AdvancedAi::legacy`), as the religious hunt is.
+    pub(crate) plunders_trade_routes: bool,
+    /// A Settler is due only in a city that can train one. See
+    /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
+    /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
+    pub(crate) settler_due_asks_the_city: bool,
     /// The camp errand's claims for the current turn: camp -> (turn,
     /// claimant unit). One hunter per camp and two camps at a time, so the
     /// bounty never becomes an army diversion.
@@ -2881,6 +2891,10 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
+    /// The spare project that feeds the victory this seat plays for. Lent by
+    /// the Advanced seat for its delegated call; `None` by default. See
+    /// `AdvancedAi::goal_project`.
+    pub(crate) goal_project: Option<&'static str>,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -3161,6 +3175,9 @@ pub struct BasicAi {
     /// `AdvancedAi::take_turn_inner`; see
     /// `advanced/astrology_before_the_second_city.rs`.
     pub(crate) pantheon_for_the_prophet_race: bool,
+    /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
+    /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    pub(crate) fertility_rites_last: bool,
     /// The opening book's Settler waits for the host's population floor
     /// instead of burning its slot.
     ///
@@ -4216,6 +4233,8 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            plunders_trade_routes: true,
+            settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
             barbarian_bargain: false,
@@ -4234,6 +4253,7 @@ impl BasicAi {
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
+            goal_project: None,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
@@ -4273,6 +4293,7 @@ impl BasicAi {
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
+            fertility_rites_last: false,
             opening_settler_waits: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
@@ -4289,7 +4310,7 @@ impl BasicAi {
         g.players
             .iter()
             .map(|p| {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     BasicAi::new()
                 } else {
                     BasicAi::with_weights(w.clone())
@@ -4470,13 +4491,40 @@ impl BasicAi {
         {
             return true;
         }
-        let mut war = WarMemo::new(g, pid);
+        if g.cities.is_empty() {
+            return false;
+        }
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return false;
+        }
+        let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
         g.cities.values().any(|city| {
-            city.owner != pid
-                && (city.wall_hp > 0 || Self::may_fire_from_district(city))
-                && war.at_war_with(city.owner)
-                && (Self::centre_reaches(g, city, position)
-                    || Self::district_strikes(g, city, position) > 0)
+            if city.owner == pid {
+                return false;
+            }
+            let at_war = match war_mask {
+                Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                None => {
+                    let may_district = Self::may_fire_from_district(city);
+                    if city.wall_hp <= 0 && !may_district {
+                        return false;
+                    }
+                    if !may_district && g.wdist(city.pos, position) > 2 {
+                        return false;
+                    }
+                    war.as_mut().unwrap().at_war_with(city.owner)
+                }
+            };
+            if !at_war {
+                return false;
+            }
+            let may_district = Self::may_fire_from_district(city);
+            if city.wall_hp <= 0 && !may_district {
+                return false;
+            }
+            Self::centre_reaches(g, city, position)
+                || (may_district && Self::district_strikes(g, city, position) > 0)
         })
     }
 
@@ -4526,16 +4574,21 @@ impl BasicAi {
             return hazard;
         }
         let defense = std::cell::LazyCell::new(|| {
-            let mut defender = unit.clone();
-            defender.pos = position;
-            if position != unit.pos {
+            if position == unit.pos {
+                effective_strength(
+                    g.unit_strength(unit, true) + g.tile_defense_bonus(position),
+                    unit.hp,
+                )
+            } else {
+                let mut defender = unit.clone();
+                defender.pos = position;
                 defender.fortified = false;
                 defender.fortify_turns = 0;
+                effective_strength(
+                    g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
+                    defender.hp,
+                )
             }
-            effective_strength(
-                g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
-                defender.hp,
-            )
         });
         let unit_damage: IncomingDamage = {
             attackers
@@ -4557,9 +4610,7 @@ impl BasicAi {
                     };
                     let defender_strength =
                         *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
-                    (30.0
-                        * ((effective_strength(attack, enemy.hp) - defender_strength) / 25.0).exp())
-                    .clamp(1.0, 100.0)
+                    expected_damage(effective_strength(attack, enemy.hp), defender_strength)
                 })
                 .fold(IncomingDamage::default(), IncomingDamage::with)
         };
@@ -4569,26 +4620,53 @@ impl BasicAi {
         // preserve the exact floating-point result of the two old folds.
         let mut city_damage = IncomingDamage::default();
         let mut district_damage = IncomingDamage::default();
-        let mut war = WarMemo::new(g, pid);
-        for city in g.cities.values() {
-            if city.owner == pid
-                || (city.wall_hp <= 0 && !Self::may_fire_from_district(city))
-                || !war.at_war_with(city.owner)
-            {
-                continue;
-            }
-            let centre = Self::centre_reaches(g, city, position);
-            let districts = Self::district_strikes(g, city, position);
-            if !centre && districts == 0 {
-                continue;
-            }
-            let damage = (30.0 * ((g.city_ranged_strength(city.id) - *defense) / 25.0).exp())
-                .clamp(1.0, 100.0);
-            if centre {
-                city_damage = city_damage.with(damage);
-            }
-            for _ in 0..districts {
-                district_damage = district_damage.with(damage);
+        let war_mask = if g.cities.is_empty() {
+            Some(0)
+        } else {
+            g.war_mask_cached(pid)
+        };
+        if war_mask != Some(0) {
+            let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
+            for city in g.cities.values() {
+                if city.owner == pid {
+                    continue;
+                }
+                let at_war = match war_mask {
+                    Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                    None => {
+                        let may_district = Self::may_fire_from_district(city);
+                        if city.wall_hp <= 0 && !may_district {
+                            continue;
+                        }
+                        if !may_district && g.wdist(city.pos, position) > 2 {
+                            continue;
+                        }
+                        war.as_mut().unwrap().at_war_with(city.owner)
+                    }
+                };
+                if !at_war {
+                    continue;
+                }
+                let may_district = Self::may_fire_from_district(city);
+                if city.wall_hp <= 0 && !may_district {
+                    continue;
+                }
+                let centre = Self::centre_reaches(g, city, position);
+                let districts = if may_district {
+                    Self::district_strikes(g, city, position)
+                } else {
+                    0
+                };
+                if !centre && districts == 0 {
+                    continue;
+                }
+                let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
+                if centre {
+                    city_damage = city_damage.with(damage);
+                }
+                for _ in 0..districts {
+                    district_damage = district_damage.with(damage);
+                }
             }
         }
         unit_damage
@@ -4981,6 +5059,8 @@ impl BasicAi {
                 .get_mut()
                 .retain(|_, marked| *marked + 1 >= turn);
         }
+        // The watch is a hash map; the journal tells the units in one order.
+        blocked.sort_unstable_by_key_shared(|(uid, ..)| *uid);
         for (uid, from, step, kind) in blocked {
             think!(self.journal, Military, Detail,
                    "{kind} {uid} stops re-asking a move the host keeps refusing";
@@ -5297,7 +5377,9 @@ impl BasicAi {
             let diplomatic_liberation = can_liberate
                 && (prefer_diplomacy
                     || g.active_emergencies.iter().any(|emergency| {
-                        emergency.city == cid && emergency.members.contains(&pid)
+                        emergency.is_a_war()
+                            && emergency.city == cid
+                            && emergency.members.contains(&pid)
                     })
                     || g.players[founder].is_minor
                     || !g.players[founder].alive
@@ -5835,13 +5917,7 @@ impl BasicAi {
                 && g.cities[cid].is_capital
                 && self.book_pos < 4
             {
-                let opening_major_war = g.players.iter().any(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && g.is_at_war(pid, player.id)
-                });
+                let opening_major_war = g.at_war_with_a_major(pid);
                 if !opening_major_war {
                     let opening_item = self.pick_item(
                         g,
@@ -6638,6 +6714,17 @@ impl BasicAi {
     /// building. `producible_items` supplies fully validated sites; filtering
     /// globally queued names keeps two cities from entering the same race.
     fn cheapest_available_wonder(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
+    /// The Wonders this city can start that no city is building.
+    fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let queued: HashSet<Name> = g
             .cities
             .values()
@@ -6649,11 +6736,7 @@ impl BasicAi {
         g.producible_items(pid, cid)
             .into_iter()
             .filter(|item| matches!(item, Item::Wonder { wonder, .. } if !queued.contains(wonder)))
-            .min_by(|left, right| {
-                g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
-                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
-            })
+            .collect()
     }
 
     fn units(&mut self, g: &mut Game, pid: usize) {
@@ -7353,25 +7436,21 @@ impl BasicAi {
             has_sphere: bool,
             entries: Vec<(usize, crate::world::TileBits)>,
         }
-        struct DryRulesEntry {
-            rules: std::sync::Weak<crate::rules::Rules>,
-            dry_by_id: Vec<bool>,
-        }
         struct LandmassScratch {
             frontier: Vec<usize>,
             visited_gen: u32,
             visited: Vec<u32>,
-            dry_slots: [Option<DryRulesEntry>; 4],
             caches: [Option<LandmassBoardCache>; 4],
         }
         thread_local! {
+            static DRY_TERRAINS: crate::per_rules::PerRules<std::rc::Rc<Vec<bool>>> =
+                const { crate::per_rules::PerRules::new() };
             static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
                 const {
                     std::cell::RefCell::new(LandmassScratch {
                         frontier: Vec::new(),
                         visited_gen: 0,
                         visited: Vec::new(),
-                        dry_slots: [None, None, None, None],
                         caches: [None, None, None, None],
                     })
                 };
@@ -7402,43 +7481,23 @@ impl BasicAi {
                     }
                 }
             }
-            let dry_idx = if let Some(pos) = scratch.dry_slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|entry| {
-                    std::ptr::eq(entry.rules.as_ptr(), rules_ptr) && entry.rules.strong_count() > 0
+            let dry_by_id = DRY_TERRAINS.with(|kept| {
+                kept.get(&g.rules, |rules| {
+                    let ids = rules.terrains.iter().map(|(name, _)| name.id() as usize);
+                    let mut dry = vec![false; ids.max().unwrap_or(0) + 1];
+                    for (name, spec) in &rules.terrains {
+                        dry[name.id() as usize] = !spec.unknown && !spec.water;
+                    }
+                    std::rc::Rc::new(dry)
                 })
-            }) {
-                if pos != 0 {
-                    scratch.dry_slots[..=pos].rotate_right(1);
-                }
-                0
-            } else {
-                let mut max_id = 0usize;
-                for (name, _) in &g.rules.terrains {
-                    max_id = max_id.max(name.id() as usize);
-                }
-                let mut dry_by_id = vec![false; max_id + 1];
-                for (name, spec) in &g.rules.terrains {
-                    dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
-                }
-                scratch.dry_slots.rotate_right(1);
-                scratch.dry_slots[0] = Some(DryRulesEntry {
-                    rules: std::sync::Arc::downgrade(&g.rules),
-                    dry_by_id,
-                });
-                0
-            };
+            });
             let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
             let LandmassScratch {
                 frontier,
                 visited_gen,
                 visited,
-                dry_slots,
                 caches,
             } = &mut *scratch;
-            let dry_by_id = &dry_slots[dry_idx]
-                .as_ref()
-                .expect("dry_slots initialized")
-                .dry_by_id;
             if visited.len() < tiles.len() {
                 visited.resize(tiles.len(), 0);
             }
@@ -7735,11 +7794,12 @@ impl BasicAi {
     /// the stock tour).
     fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let ranked = self.rock_band_scored_venues(g, pid, uid);
-        if self.band_plays_at_level_three {
+        let ranked = if self.band_plays_at_level_three {
             Self::rock_band_level_three_first(g, pid, uid, ranked)
         } else {
             ranked
-        }
+        };
+        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
     }
 
     fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
@@ -8121,9 +8181,9 @@ impl BasicAi {
         }
         let sites = g.district_sites(cid, Name::new(dname.as_str()));
         let best = sites.iter().copied().max_by(|a, b| {
-            g.district_site_yields(dname, *a)
+            g.district_yields(dname, *a)
                 .total()
-                .partial_cmp(&g.district_site_yields(dname, *b).total())
+                .partial_cmp(&g.district_yields(dname, *b).total())
                 .unwrap()
                 .then(a.cmp(b))
         })?;
@@ -8319,7 +8379,7 @@ impl BasicAi {
     }
 
     /// Chess-style static exchange evaluation: expected damage traded if we
-    /// attack `pos` (combat model: 30·e^((att−def)/25), sans rng).
+    /// attack `pos` (combat model: 29.5·1.04^(att−def), sans rng).
     fn exchange_score(&self, g: &Game, uid: u32, pos: Pos, ranged: bool) -> f64 {
         let u = &g.units[&uid];
         let att = effective_strength(g.unit_strength(u, false), u.hp);
@@ -8349,7 +8409,7 @@ impl BasicAi {
             Some(o) => o,
         };
         let def = effective_strength(g.unit_strength(o, true), o.hp);
-        let deal = 30.0 * ((att - def) / 25.0).exp();
+        let deal = crate::game::blow_centre(att, def);
         let mut s = deal.min(o.hp as f64);
         if deal >= o.hp as f64 {
             s += self.w.kill_bonus;
@@ -8357,7 +8417,7 @@ impl BasicAi {
             let recv = {
                 let their_att = effective_strength(g.unit_strength(o, false), o.hp);
                 let my_def = effective_strength(g.unit_strength(u, true), u.hp);
-                30.0 * ((their_att - my_def) / 25.0).exp()
+                crate::game::blow_centre(their_att, my_def)
             };
             s -= self.w.trade_caution * recv.min(u.hp as f64);
             if recv >= u.hp as f64 {
@@ -8560,6 +8620,9 @@ impl BasicAi {
 
 #[cfg(test)]
 mod military_purchase_tests;
+
+#[cfg(test)]
+mod gold_buys_the_right_museum_tests;
 
 #[cfg(test)]
 mod gold_spending_quote_tests;

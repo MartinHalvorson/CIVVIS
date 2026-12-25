@@ -4,7 +4,8 @@
 //! from the engine's own arithmetic once; from then on a turn costs
 //! microseconds instead of a board clone.
 
-use super::dice::{effective_strength, mean_damage};
+use super::dice::{blow_scale, effective_strength, mean_damage};
+use crate::game::BLOW_FACES;
 
 pub const NO_TILE: u16 = u16::MAX;
 pub const NO_UNIT: u16 = u16::MAX;
@@ -327,44 +328,42 @@ impl<'b> Sim<'b> {
     /// leaves every other unit's rolls alone, so two variants compare on the
     /// same luck.
     #[inline]
-    fn roll(&mut self, unit: usize) -> f32 {
+    fn chance(&mut self, unit: usize) -> f32 {
         self.draws[unit] = self.draws[unit].wrapping_add(1);
         let key = self.seed ^ ((unit as u64) << 40) ^ (self.draws[unit] as u64 & 0xff_ffff);
-        0.8 + 0.4 * ((mix(key) >> 40) as f32 / 16_777_216.0)
+        (mix(key) >> 40) as f32 / 16_777_216.0
+    }
+
+    /// One face of the blow's die, 24 to 35 (`game::damage`).
+    #[inline]
+    fn roll(&mut self, unit: usize) -> f32 {
+        crate::game::BLOW_LOW as f32 + (self.chance(unit) * BLOW_FACES as f32).floor()
     }
 
     #[inline]
     fn damage(&mut self, att: f32, def: f32, unit: usize) -> i16 {
-        let rolled = 30.0 * ((att - def) / 25.0).exp() * self.roll(unit);
+        let rolled = blow_scale(att, def) * self.roll(unit);
         (rolled.round() as i32).clamp(1, 100) as i16
     }
 
     /// `damage_to_city`: a blow on a city runs to its whole health.
     #[inline]
     fn damage_to_city(&mut self, att: f32, def: f32, unit: usize) -> i16 {
-        let rolled = 30.0 * ((att - def) / 25.0).exp() * self.roll(unit);
+        let rolled = blow_scale(att, def) * self.roll(unit);
         (rolled.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP) as i16
     }
 
     #[inline]
-    fn adjacent_friends(&self, side: u8, tile: u16, exclude: usize, skip_river: bool) -> u32 {
+    fn adjacent_friends(&self, side: u8, tile: u16, exclude: usize) -> u32 {
         let mut count = 0;
-        for (d, n) in self.b.nbrs[tile as usize].iter().enumerate() {
+        for n in &self.b.nbrs[tile as usize] {
             if *n == NO_TILE {
                 continue;
             }
             let at = self.s.occ[*n as usize];
-            if at == NO_UNIT || at as usize == exclude {
-                continue;
+            if at != NO_UNIT && at as usize != exclude && self.s.units[at as usize].side == side {
+                count += 1;
             }
-            let other = &self.s.units[at as usize];
-            if other.side != side {
-                continue;
-            }
-            if skip_river && self.b.river[tile as usize] & (1 << d) != 0 {
-                continue;
-            }
-            count += 1;
         }
         count
     }
@@ -381,10 +380,9 @@ impl<'b> Sim<'b> {
             let target_idx = target as usize;
             let a_side = a.side;
             let d_side = d.side;
-            let river_mask = self.b.river[target_idx];
             let mut flank_count = 0u32;
             let mut support_count = 0u32;
-            for (dir, &nb) in self.b.nbrs[target_idx].iter().enumerate() {
+            for &nb in &self.b.nbrs[target_idx] {
                 if nb == NO_TILE {
                     continue;
                 }
@@ -394,7 +392,7 @@ impl<'b> Sim<'b> {
                 }
                 let at_idx = at as usize;
                 let side = self.s.units[at_idx].side;
-                if side == a_side && at_idx != i && (river_mask & (1 << dir)) == 0 {
+                if side == a_side && at_idx != i {
                     flank_count += 1;
                 } else if side == d_side && at_idx != j {
                     support_count += 1;
@@ -406,12 +404,12 @@ impl<'b> Sim<'b> {
             )
         } else {
             let flank = if flank_rate != 0.0 {
-                flank_rate * self.adjacent_friends(a.side, target, i, true) as f32
+                flank_rate * self.adjacent_friends(a.side, target, i) as f32
             } else {
                 0.0
             };
             let support = if support_rate != 0.0 {
-                support_rate * self.adjacent_friends(d.side, target, j, false) as f32
+                support_rate * self.adjacent_friends(d.side, target, j) as f32
             } else {
                 0.0
             };
@@ -558,8 +556,14 @@ impl<'b> Sim<'b> {
         let (att, def) = self.melee_strengths(i, j);
         let out = self.damage(att, def, i);
         let back = self.damage(def, att, i);
-        self.s.units[j].hp -= out;
-        self.s.units[i].hp -= back;
+        let (out, back) = crate::game::settle_melee(
+            i32::from(out),
+            i32::from(self.s.units[j].hp),
+            i32::from(back),
+            i32::from(self.s.units[i].hp),
+        );
+        self.s.units[j].hp -= out as i16;
+        self.s.units[i].hp -= back as i16;
         self.spend_attack(i);
         let target = self.s.units[j].tile;
         let dead = self.s.units[j].hp <= 0;
@@ -1182,7 +1186,7 @@ impl<'b> Sim<'b> {
         // same first roll even when there is nothing in reach.
         if me.side == THEIRS
             && self.w.enemy_aggression < 1.0
-            && (self.roll(i) - 0.8) / 0.4 >= self.w.enemy_aggression
+            && self.chance(i) >= self.w.enemy_aggression
         {
             return;
         }

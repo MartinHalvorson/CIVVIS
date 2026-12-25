@@ -104,16 +104,13 @@ def hex_distance(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 # -------------------------------------------------------------- combat math
 def effective_strength(base: float, hp: int) -> float:
-    """`dice::effective_strength`: the wound penalty, one point per ten hp
-    lost, rounded half away from zero as Rust's `f32::round` does (Python's
-    `round` would take 75 hp to a penalty of 2, the engine to 3)."""
-    wounded = math.floor(10.0 - max(0, min(100, hp)) / 10.0 + 0.5)
-    return max(0.0, base - wounded)
+    """`dice::effective_strength`: a tenth of a point per hit point lost."""
+    return max(0.0, base - (100 - max(0, min(100, hp))) / 10.0)
 
 
 def mean_damage(att: float, defence: float) -> float:
-    """`dice::mean_damage`: 30 * e^(delta / 25), clamped to [1, 100]."""
-    return max(1.0, min(100.0, 30.0 * math.exp((att - defence) / 25.0)))
+    """`dice::mean_damage`: 29.5 * 1.04^delta, clamped to [1, 100]."""
+    return max(1.0, min(100.0, 29.5 * 1.04 ** (att - defence)))
 
 
 # ------------------------------------------------------------------- units

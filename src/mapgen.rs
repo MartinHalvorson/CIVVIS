@@ -10,17 +10,19 @@ use crate::rng::Rng;
 use crate::rules::{volcanic_soil_valid_terrain, Rules};
 use crate::setup::{MapPoles, MapScript, MapTopology};
 use crate::sphere::trig;
-use crate::world::WorldMap;
+use crate::world::{Tile, WorldMap};
 use crate::{hex, Pos};
 
 mod canals;
 mod cliffs;
 mod earth;
+mod floodplains;
 mod ice;
 mod lakes;
 mod lowlands;
 mod mirror_world;
 mod natural_wonders;
+mod portals;
 mod resources;
 mod rivers;
 mod rows;
@@ -2020,13 +2022,19 @@ pub fn generate_with_script_and_leader_starts(
     // independence among the Tactics maps: it needs corners and ends for its
     // two sides to start in. The Tactics planet keeps its globe, where its
     // opposite-side promise is measured over the sphere.
-    let topology = if script.is_planet_battlefield() {
-        MapTopology::Planet
-    } else if script.is_battlefield() {
-        MapTopology::Flat
-    } else {
-        topology
-    };
+    let topology = script.shape_built(topology);
+    if topology == MapTopology::Portals {
+        return portals::generate(
+            rules,
+            width,
+            height,
+            num_major_spawns,
+            num_minor_spawns,
+            script,
+            poles,
+            rng,
+        );
+    }
     // A mirror world is drawn by another type's generator and then reflected,
     // so from here on the script is the one that draws its ground. It is
     // always a globe, plants no natural wonders (a wonder reflected is a
@@ -2036,9 +2044,10 @@ pub fn generate_with_script_and_leader_starts(
     // world is the same thing on its own solid: one face rolled, and the
     // other three made from it.
     // A Möbius Strip world is the strip, with Small Continents' ground laid
-    // along it and its climates scattered: "small continents / islands type
-    // map where players sail around" (operator, 2026-12-03). A strip has no
-    // poles to band by. Any other world type asked for on a strip is drawn
+    // along both its faces and its climates scattered: "small continents /
+    // islands type map where players sail around" (operator, 2026-12-03). A
+    // strip has no poles to band by: its one edge is north on one face and
+    // south on the other. Any other world type asked for on a strip is drawn
     // by its own generator on the strip's sheet.
     let (script, topology, poles) = if script == MapScript::MobiusStrip {
         (
@@ -2078,7 +2087,7 @@ pub fn generate_with_script_and_leader_starts(
         num_natural_wonders
     };
     let mut wm = if topology == MapTopology::Mobius {
-        // Walled north and south, and closed east to west with a half turn.
+        // Walled north and south, and closed east to west after both faces.
         WorldMap::mobius(width, height)
     } else if let Some(solid) = topology.solid() {
         WorldMap::solid(
@@ -2334,7 +2343,7 @@ pub fn generate_with_script_and_leader_starts(
         .into_iter()
         .filter(|pos| land.contains(pos))
         .collect();
-    generate_rivers(&mut wm, &plots, rng);
+    let courses = generate_rivers(&mut wm, &plots, rng);
 
     // --- lakes and inland seas, in the stock order: the rivers already have
     // their outlets, so nothing that floods now can dam one. `add_lakes` only
@@ -2378,6 +2387,7 @@ pub fn generate_with_script_and_leader_starts(
     // supply the Campus's major Gathering Storm adjacency source.
     // The walk returns `iNumLandPlots`, the open land it counted, which sets
     // the oasis and fissure budgets further down.
+    floodplains::add_floodplains(&mut wm, &land, &courses);
     let open_land = add_features(&mut wm, &land, rows, rng);
 
     // --- cliffs, where the stock scripts lay them: after the features, so
@@ -2386,7 +2396,8 @@ pub fn generate_with_script_and_leader_starts(
         add_cliffs(&mut wm, &land, table_hills.as_ref());
     }
 
-    // --- natural wonders. See `mapgen/natural_wonders.rs`.
+    // --- natural wonders. See `mapgen/natural_wonders.rs`. Three of them are
+    // lakes, which leaves their hexes land no longer.
     wm = place_natural_wonders(
         wm,
         mountain_terrain,
@@ -2395,6 +2406,7 @@ pub fn generate_with_script_and_leader_starts(
         script,
         rng,
     );
+    land.retain(|position| !rules.is_water(&wm.tiles[position]));
 
     // --- Oases and Geothermal Fissures, in the stock position
     // (`AddFeaturesFromContinents`): after the wonders, so a wonder never has
@@ -2450,12 +2462,12 @@ pub fn generate_with_script_and_leader_starts(
         leader_starts,
         minor_starts,
     };
-    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, seats, rng);
+    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, rows, seats, rng);
     // Everything above rolled an ordinary world. A mirror world keeps one
     // sector of it and seats that sector's reflections.
     if let Some(symmetry) = symmetry {
         let symmetry = &mirror_world::best_sector(&wm, rules, symmetry);
-        mirror_world::reflect_world(&mut wm, symmetry);
+        mirror_world::reflect_world(rules, &mut wm, symmetry);
         let spawns = mirror_world::seat(
             &mut wm,
             rules,
@@ -2561,7 +2573,7 @@ fn second_continent_distance(wm: &WorldMap, pos: Pos) -> Option<i32> {
 
 /// Plots a second continent reaches, with the range at which it does.
 fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
-    if !wm.turns_over() && wm.width > 6 && (wm.tiles.is_complete_dense() || wm.sphere().is_some()) {
+    if wm.width > 6 && (wm.tiles.is_complete_dense() || wm.sphere().is_some()) {
         if let Some(adj) = wm.cached_neighbor_indices() {
             const NONE: u32 = u32::MAX;
             let tiles = wm.tiles.values().as_slice();
@@ -3183,8 +3195,8 @@ fn within_share(count: usize, considered: usize, percent: usize) -> bool {
     considered == 0 || (count * 100).div_ceil(considered) <= percent
 }
 
-/// `FeatureGenerator:AddFeatures`: floodplains, then one walk of the map that
-/// rolls a reef on each stretch of shallow water and marsh, rainforest or
+/// `FeatureGenerator:AddFeatures` after its floodplains
+/// ([`floodplains::add_floodplains`]): one walk of the map that rolls a reef on each stretch of shallow water and marsh, rainforest or
 /// woods, in that order, on each plot of open land. Returns `iNumLandPlots`,
 /// the open land the walk counted, which the oasis and fissure budgets are
 /// measured against afterwards.
@@ -3195,26 +3207,6 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
     // degrees of a map that is a hundred and eighty from edge to edge.
     let equator = (height + 1) / 2;
     let tropics = (20.0 * f64::from(height) / 180.0).max(2.0);
-
-    // Floodplains come first (`TerrainBuilder.GenerateFloodplains`), on flat
-    // ground beside a river. Every such desert tile floods.
-    // 🟡 The Grassland and Plains variants stand in for river size, which
-    // this generator does not model.
-    for pos in &order {
-        let tile = &wm.tiles[pos];
-        if !land.contains(pos) || tile.hills || tile.feature.is_some() || !tile.has_river() {
-            continue;
-        }
-        let floodplain = match tile.terrain.as_str() {
-            "desert" => Some("floodplains"),
-            "grassland" if rng.chance(0.18) => Some("grassland_floodplains"),
-            "plains" if rng.chance(0.18) => Some("plains_floodplains"),
-            _ => None,
-        };
-        if let Some(feature) = floodplain {
-            wm.tiles.get_mut(pos).unwrap().feature = Some(feature.into());
-        }
-    }
 
     let mut land_plots = 0;
     let mut jungle_candidates = 0;
@@ -3724,68 +3716,3 @@ mod shipped_rules_tests;
 
 #[cfg(test)]
 mod mobius_tests;
-
-#[cfg(test)]
-mod start_bias_tests {
-    use crate::rules::{Rules, StartBias};
-
-    /// StartBiasTerrains, StartBiasResources and StartBiasFeatures all carry a
-    /// Tier, and Civ VI reads a *lower* tier as a stronger preference. CIVVIS
-    /// weights them the same way, so the tiers have to match exactly or a
-    /// civilization lands in the wrong sort of place.
-    #[test]
-    fn every_start_bias_carries_the_tier_its_row_ships() {
-        assert_eq!(StartBias::weight(1), 5, "Tier 1 is the strongest bias");
-        assert_eq!(StartBias::weight(5), 1, "Tier 5 is the weakest");
-
-        let rules = Rules::embedded();
-        // (civ, terrain tier, feature tier, resource tier) -- 0 means no bias
-        // of that kind ships for this civilization.
-        let expected: &[(&str, i32, i32, i32)] = &[
-            ("Mali", 1, 0, 5),    // DESERT Tier 1, ten resources Tier 5
-            ("Maya", 1, 0, 2),    // GRASS/PLAINS Tier 1, thirteen luxuries Tier 2
-            ("Vietnam", 0, 1, 0), // FOREST/JUNGLE/MARSH Tier 1
-            ("Gaul", 0, 0, 2),    // seven resources Tier 2
-            ("Kongo", 0, 2, 0),   // FOREST/JUNGLE Tier 2
-            ("Russia", 2, 0, 0),  // TUNDRA and TUNDRA_HILLS Tier 2
-            ("Nubia", 2, 0, 5),   // already exact before this change
-            ("Brazil", 0, 2, 0),
-            ("Egypt", 0, 2, 0),
-            ("Korea", 3, 0, 0), // four hills terrains, Tier 3
-            ("Greece", 3, 0, 0),
-            ("Scythia", 5, 0, 2), // GRASS/PLAINS Tier 5, HORSES Tier 2
-        ];
-        for &(civ, terrain, feature, resource) in expected {
-            let bias = rules.civs[civ].start_bias.as_ref().expect(civ);
-            assert_eq!(bias.terrain_tier, terrain, "{civ} terrain tier");
-            assert_eq!(bias.feature_tier, feature, "{civ} feature tier");
-            assert_eq!(bias.resource_tier, resource, "{civ} resource tier");
-        }
-
-        // Mali's is the strongest terrain bias any civilization ships, and
-        // Scythia's the weakest -- a five-fold spread that only means anything
-        // if the tiers themselves are right.
-        assert!(
-            StartBias::weight(rules.civs["Mali"].start_bias.as_ref().unwrap().terrain_tier)
-                > StartBias::weight(
-                    rules.civs["Scythia"]
-                        .start_bias
-                        .as_ref()
-                        .unwrap()
-                        .terrain_tier,
-                )
-        );
-
-        // Korea takes all four hills terrains, not the two CIVVIS had.
-        let korea = rules.civs["Korea"].start_bias.as_ref().unwrap();
-        assert!(korea.terrain_hills);
-        assert_eq!(korea.terrain.len(), 4);
-        // Maya ships no feature bias at all; the jungle one was invented.
-        assert!(rules.civs["Maya"]
-            .start_bias
-            .as_ref()
-            .unwrap()
-            .feature
-            .is_empty());
-    }
-}

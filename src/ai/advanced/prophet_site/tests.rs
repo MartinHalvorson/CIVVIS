@@ -1,5 +1,8 @@
 use super::*;
 use crate::ai::advanced::{GrandStrategy, VictoryTarget};
+use crate::game::HostResearchQuote;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 fn board() -> (Game, u32, StrategicPlan) {
     let mut g = Game::new_full(
@@ -8,7 +11,7 @@ fn board() -> (Game, u32, StrategicPlan) {
         16,
         // Both cities must meet the 15-turn deadline on visible yields.
         // At 62_088 the second city relied on still-hidden Uranium.
-        crate::rng::fixture_seed("PROPHETSITE", 62_110),
+        crate::rng::fixture_seed("PROPHETSITE", 62_134),
         250,
         0,
         false,
@@ -286,5 +289,87 @@ fn the_site_skips_a_held_or_threatened_city() {
         holy_site_first(&g, second),
         "queue: {:?}",
         g.cities[&second].queue
+    );
+}
+
+/// The host's own word on two researches: `current` under way, Astrology
+/// legal and untouched.
+fn host_quotes(g: &mut Game, current: &str) {
+    let current = Name::new(current);
+    let astrology = crate::name!("astrology");
+    let quote = |cost: f64, progress: f64| HostResearchQuote {
+        cost: Some(cost),
+        progress: Some(progress),
+    };
+    g.players[0].research = Some(current.to_string());
+    g.players[0].research_progress = 5.0;
+    g.host_research_quotes = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([(current, quote(40.0, 5.0)), (astrology, quote(20.0, 0.0))]),
+    )]));
+    g.host_research_eligibility =
+        Arc::new(BTreeMap::from([(0, BTreeMap::from([(astrology, true)]))]));
+}
+
+/// Live single-20261224T124449Z, seat 1: Exodus of the Evangelists earned a
+/// Prophet at turn 40, Castles, Machinery, Education and Buttress took the
+/// research slot, and Astrology came at turn 67 for a religion at 71. A held
+/// Prophet now takes an open slot and an occupied one.
+#[test]
+fn a_held_prophet_learns_astrology_first() {
+    let (mut g, _, plan) = board();
+    g.players[0].techs.remove(&crate::name!("astrology"));
+    g.players[0].research = None;
+    g.players[0].prophet_pending = true;
+    let mut ai = racer();
+    assert_eq!(ai.prophet_site_astrology(&g, 0), None, "off by default");
+
+    ai.enable_prophet_builds_its_site();
+    let mut open = g.clone();
+    ai.advanced_research(&mut open, 0, &plan);
+    assert_eq!(open.players[0].research.as_deref(), Some("astrology"));
+
+    let mut busy = g.clone();
+    host_quotes(&mut busy, "pottery");
+    ai.advanced_research(&mut busy, 0, &plan);
+    assert_eq!(
+        busy.players[0].research.as_deref(),
+        Some("astrology"),
+        "the host banks Pottery's work"
+    );
+
+    // Without the host's word that Astrology is legal the slot is kept.
+    let mut unsure = g.clone();
+    host_quotes(&mut unsure, "pottery");
+    unsure.host_research_eligibility = Arc::new(BTreeMap::new());
+    ai.advanced_research(&mut unsure, 0, &plan);
+    assert_eq!(unsure.players[0].research.as_deref(), Some("pottery"));
+}
+
+/// The arm ends with its purpose: Astrology known, the religion founded, or
+/// no Prophet held or near.
+#[test]
+fn astrology_is_asked_for_only_while_a_prophet_waits_on_it() {
+    let (mut g, _, _) = board();
+    let mut ai = racer();
+    ai.enable_prophet_builds_its_site();
+    g.players[0].prophet_pending = true;
+    assert_eq!(ai.prophet_site_astrology(&g, 0), None, "already known");
+
+    g.players[0].techs.remove(&crate::name!("astrology"));
+    let astrology = Some(crate::name!("astrology"));
+    assert_eq!(ai.prophet_site_astrology(&g, 0), astrology);
+    host_quotes(&mut g, "astrology");
+    assert_eq!(ai.prophet_site_research_switch(&g, 0), None, "under way");
+
+    let mut founded = g.clone();
+    founded.players[0].religion = Some("RELIGION_BUDDHISM".to_string());
+    assert_eq!(ai.prophet_site_astrology(&founded, 0), None);
+
+    g.players[0].prophet_pending = false;
+    assert_eq!(
+        ai.prophet_site_astrology(&g, 0),
+        None,
+        "no Prophet and no points on the way"
     );
 }

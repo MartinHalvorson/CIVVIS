@@ -706,6 +706,10 @@ def report(profile: Profile, top: int = 40, parents: Optional[str] = None,
 # Running the thing
 # --------------------------------------------------------------------------
 
+#: Where `gene_screen` sets the `GameOptions` of the world a batch plays.
+SCREEN_WORLD = Path("src", "bin", "gene_screen", "one_game.rs")
+
+
 def screen_topology(repo: Path = REPO) -> str:
     """The map TOPOLOGY `gene_screen` plays: `flat` or `planet`.
 
@@ -730,15 +734,15 @@ def screen_topology(repo: Path = REPO) -> str:
     for, and when it asks for nothing that is the enum's own `#[default]`. If
     the screen ever starts naming one, this reads that instead.
     """
-    screen = (repo / "src" / "bin" / "gene_screen.rs").read_text(encoding="utf-8")
+    screen = (repo / SCREEN_WORLD).read_text(encoding="utf-8")
     named = re.search(r"map_topology:\s*MapTopology::(\w+)", screen)
     if named:
         return named.group(1).lower()
-    setup = (repo / "src" / "setup.rs").read_text(encoding="utf-8")
+    setup = (repo / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
     body = re.search(r"pub enum MapTopology\s*\{(.*?)\n\}", setup, re.S)
     if not body:
         raise SystemExit(
-            "src/setup.rs no longer declares `pub enum MapTopology`. This tool "
+            "crates/civvis-rules/src/setup.rs no longer declares `pub enum MapTopology`. This tool "
             "derives the screen's topology from that enum's #[default] on "
             "purpose; update the pattern rather than pinning a copy here.")
     default = re.search(r"#\[default\]\s*\n\s*(\w+)", body.group(1))

@@ -19,7 +19,11 @@ fn at(col: i32, row: i32) -> Pos {
 /// away at (30, 16) and two of their Warriors at (12, 8) and (13, 8), in
 /// sight of ours.
 fn world() -> Game {
-    let mut g = Game::new_full(2, 36, 22, 7_511, 1_000, 0, false);
+    world_with_majors(2)
+}
+
+fn world_with_majors(majors: usize) -> Game {
+    let mut g = Game::new_full(majors, 36, 22, 7_511, 1_000, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -239,4 +243,135 @@ fn one_shooter_is_bought_once_per_window() {
     let mut poor = seat(true);
     declared_on(&mut poor, &mut g);
     assert!(!poor.fresh_war_defender_purchase(&mut g, 0), "no Gold");
+}
+
+/// Both lines of ranged units are on sale. Military power still favours
+/// the declarer and neither cost is out of reach.
+fn defenders(medieval: bool) -> (Game, AdvancedAi, u32) {
+    let mut g = world_with_majors(3);
+    g.found_city_for(2, at(25, 4), None);
+    g.players[0].met.insert(2);
+    g.players[2].met.insert(0);
+    let city = g.city_at(at(6, 8)).unwrap();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    g.players[0].gold = 1200.0;
+    g.players[1].gold = 1200.0;
+    for tech in ["archery", "engineering"] {
+        g.players[0].techs.insert(Name::from(tech));
+    }
+    if medieval {
+        for tech in ["machinery", "military_engineering"] {
+            g.players[0].techs.insert(Name::from(tech));
+        }
+    }
+    for unit in if medieval {
+        ["crossbowman", "trebuchet"]
+    } else {
+        ["archer", "catapult"]
+    } {
+        let unit = Name::from(unit);
+        assert!(g.can_produce(0, city, &Item::Unit { unit }), "{unit}");
+        assert!(g.unit_purchase_cost(0, city, &unit, "gold").unwrap() <= g.players[0].gold);
+    }
+    (g, seat(true), city)
+}
+
+fn buy(g: &mut Game, ai: &mut AdvancedAi, city: u32, expected: &str) {
+    let before = g.players[0].gold;
+    let price = g.unit_purchase_cost(0, city, expected, "gold").unwrap();
+    assert!(ai.fresh_war_defender_purchase(g, 0));
+    assert!(
+        g.unit_ids_at(g.cities[&city].pos)
+            .iter()
+            .any(|uid| g.units[uid].owner == 0 && g.units[uid].kind.as_str() == expected),
+        "expected {expected}"
+    );
+    assert!((before - g.players[0].gold - price).abs() < 1e-9);
+    assert!(!ai.fresh_war_defender_purchase(g, 0));
+}
+
+#[test]
+fn the_stronger_field_shot_costs_less_than_the_siege_unit() {
+    for (medieval, expected) in [(false, "archer"), (true, "crossbowman")] {
+        let (mut g, mut ai, city) = defenders(medieval);
+        declared_on(&mut ai, &mut g);
+        buy(&mut g, &mut ai, city, expected);
+    }
+}
+
+#[test]
+fn a_nearer_ship_or_a_tie_keeps_the_trebuchet() {
+    for (distance, expected) in [(5, "trebuchet"), (6, "trebuchet"), (7, "crossbowman")] {
+        let (mut g, mut ai, city) = defenders(true);
+        let pos = at(6 + distance - 1, 9);
+        assert_eq!(g.wdist(g.cities[&city].pos, pos), distance);
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+        g.spawn_test_unit("galley", 1, pos);
+        declared_on(&mut ai, &mut g);
+        assert!(ai.fresh_war_seen.contains_key(&(1, pos)));
+        buy(&mut g, &mut ai, city, expected);
+    }
+}
+
+#[test]
+fn a_past_sighting_cannot_identify_a_current_target() {
+    let (mut g, mut ai, city) = defenders(false);
+    declared_on(&mut ai, &mut g);
+    assert!(!ai.fresh_war_seen.is_empty());
+    for uid in g.player_unit_ids(1) {
+        g.remove_unit(uid);
+    }
+    g.spawn_test_unit("warrior", 1, at(29, 16));
+    g.spawn_test_unit("warrior", 1, at(29, 15));
+    g.host_observed = std::sync::Arc::new([at(6, 8)].into_iter().collect());
+    assert!(!ai.fresh_war_faces_land(&g, 0, g.cities[&city].pos));
+    buy(&mut g, &mut ai, city, "catapult");
+}
+
+#[test]
+fn the_unobserved_board_still_compares_the_base_shot() {
+    let (mut g, mut ai, city) = defenders(false);
+    g.host_observed = Default::default();
+    declared_on(&mut ai, &mut g);
+    buy(&mut g, &mut ai, city, "catapult");
+}
+
+#[test]
+fn a_ship_from_an_earlier_war_matters_but_a_neutral_ship_does_not() {
+    for (war, expected) in [(true, "trebuchet"), (false, "crossbowman")] {
+        let (mut g, mut ai, city) = defenders(true);
+        let pos = at(10, 8);
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+        g.spawn_test_unit("galley", 2, pos);
+        if war {
+            g.at_war.insert((0, 2));
+        }
+        declared_on(&mut ai, &mut g);
+        assert_eq!(ai.fresh_war_window(&g, 0), Some((1, g.turn)));
+        buy(&mut g, &mut ai, city, expected);
+    }
+}
+
+#[test]
+fn a_shorter_skirmisher_cannot_replace_the_only_two_tile_shot() {
+    let (mut g, mut ai, city) = defenders(true);
+    declared_on(&mut ai, &mut g);
+    let crossbow = Item::Unit {
+        unit: crate::name!("crossbowman"),
+    };
+    g.replace_blocked_purchases(
+        [(
+            city,
+            [Game::production_block_key(&crossbow)]
+                .into_iter()
+                .collect(),
+        )]
+        .into_iter()
+        .collect(),
+    );
+    assert!(g.purchase_is_blocked(city, &crossbow));
+    let recon = crate::name!("skirmisher");
+    assert!(g.can_produce(0, city, &Item::Unit { unit: recon }));
+    assert!(g.unit_purchase_cost(0, city, "skirmisher", "gold").unwrap() <= g.players[0].gold);
+    buy(&mut g, &mut ai, city, "trebuchet");
 }

@@ -258,13 +258,7 @@ impl AdvancedAi {
             || self.culture_trade_district_follows_the_theater
             || self.trade_district_before_the_library)
             && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
-            && !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && g.is_at_war(pid, other.id)
-            })
+            && !g.at_war_with_a_major(pid)
     }
 
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of
@@ -410,7 +404,7 @@ impl AdvancedAi {
             let Item::District { district, pos } = &item else {
                 return None;
             };
-            let gold = g.district_site_yields(*district, *pos).gold;
+            let gold = g.district_yields(*district, *pos).gold;
             Some((item, gold))
         };
         match (offer("commercial_hub"), offer("harbor")) {
@@ -607,12 +601,7 @@ impl AdvancedAi {
             .players
             .iter()
             .find(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && !other.is_free_city
-                    && g.has_met(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.has_met(pid, other.id)
             })?
             .id;
         if !g.observed_yield_adjustments.contains_key(&rival) {

@@ -1,9 +1,9 @@
 //! Start placement: dividing the land among the seats and choosing where
 //! each one begins.
 //!
-//! How good a start is and how it scores against a civilization's biases
-//! (`start_quality`, `start_bias_score`, `assign_starts_by_bias`), how a
-//! whole layout scores (`spawn_layout_score`); the separation rules
+//! How good a start is (`start_quality`), which seat is given which
+//! (`starts/bias.rs`), the tests a site has to pass (`starts/sites.rs`), how
+//! a whole layout scores (`spawn_layout_score`); the separation rules
 //! (`START_DISTANCE_*`, `MIN_START_SEPARATION` and the buffers); dividing
 //! the land into regions and apportioning them to seats
 //! (`divide_into_regions`, `apportion`, `regions_for_seats`,
@@ -18,6 +18,17 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+
+mod bias;
+mod sites;
+#[cfg(test)]
+pub(crate) use bias::start_answers_bias;
+pub use bias::{assign_city_states_by_bias, assign_starts_by_bias};
+use sites::{SiteTests, MAJOR_TESTS, MINOR_TESTS};
+#[cfg(test)]
+mod bias_tests;
+#[cfg(test)]
+mod site_tests;
 
 /// How even a finished layout came out. Nothing in the generator consults it —
 /// region division is what produces the spread — but it is the vocabulary the
@@ -45,12 +56,11 @@ pub(super) struct SpawnLayoutScore {
 /// only the best nearby tiles count so a large empty desert is not rewarded.
 pub(super) fn start_quality(rules: &Rules, wm: &WorldMap, pos: Pos) -> i32 {
     let center = &wm.tiles[&pos];
-    let oasis = crate::name!("oasis");
     let mut fresh_water = center.has_river();
     let mut coastal = false;
     for neighbor in wm.neighbors(pos) {
         if let Some(tile) = wm.get(neighbor) {
-            if !fresh_water && tile.feature == Some(oasis) {
+            if !fresh_water && rules.is_fresh_water_source(tile) {
                 fresh_water = true;
             }
             if !coastal && rules.is_water(tile) {
@@ -133,123 +143,6 @@ fn cached_start_quality(
     *cache
         .entry(pos)
         .or_insert_with(|| start_quality(rules, wm, pos))
-}
-
-/// How well a start site satisfies a civilization's shipped `StartBias*` rows.
-/// Each satisfied bias scores `6 - Tier`, so a Tier 2 pull outweighs a Tier 5
-/// one, and a site that matches nothing scores zero.
-///
-/// Terrain, feature and resource biases are looked for across the tiles a city
-/// actually works — radius 3 — because the game places a civilization *near*
-/// what it wants rather than exactly on it. A river bias asks the start tile
-/// itself, which is what "starts on a river" means.
-pub fn start_bias_score(rules: &Rules, wm: &WorldMap, pos: Pos, civ: &str) -> i32 {
-    // Bias rows are part of Civilization VI civilization content.  A neutral
-    // historical or contemporary identity keeps the fair generic site on
-    // rolled maps; True Start Earth has already used its own explicit point.
-    if !leader_roster::uses_civ6_mechanics(civ) {
-        return 0;
-    }
-    let Some(bias) = rules
-        .civs
-        .get(civ)
-        .and_then(|spec| spec.start_bias.as_ref())
-    else {
-        return 0;
-    };
-    let mut score = 0;
-    let nearby: Vec<&crate::world::Tile> = wm
-        .disk(pos, 3)
-        .into_iter()
-        .filter_map(|tile| wm.get(tile))
-        .collect();
-
-    if !bias.terrain.is_empty() {
-        let matched = nearby.iter().any(|tile| {
-            bias.terrain.contains(&tile.terrain) && (!bias.terrain_hills || tile.hills)
-        });
-        if matched {
-            score += crate::rules::StartBias::weight(bias.terrain_tier);
-        }
-    }
-    if !bias.feature.is_empty() {
-        let matched = nearby.iter().any(|tile| {
-            tile.feature
-                .as_deref()
-                .is_some_and(|feature| bias.feature.iter().any(|wanted| wanted == feature))
-        });
-        if matched {
-            score += crate::rules::StartBias::weight(bias.feature_tier);
-        }
-    }
-    if !bias.resource.is_empty() {
-        let matched = nearby.iter().any(|tile| {
-            tile.resource
-                .as_deref()
-                .is_some_and(|resource| bias.resource.iter().any(|wanted| wanted == resource))
-        });
-        if matched {
-            score += crate::rules::StartBias::weight(bias.resource_tier);
-        }
-    }
-    if bias.river_tier > 0 && wm.get(pos).is_some_and(|tile| tile.has_river()) {
-        score += crate::rules::StartBias::weight(bias.river_tier);
-    }
-    score
-}
-
-/// Hand each seat the start its civilization is biased toward. Civilization VI
-/// decides *which* start a civilization gets from its `StartBias*` rows; CIVVIS
-/// generated the layout well and then handed seat `i` `spawns[i]`, so an Egypt
-/// on a river was luck.
-///
-/// Greedy over the strongest (seat, site) pull first, which is deterministic
-/// and cheap; an optimal assignment is not worth the cost at eight to twelve
-/// seats, and the strong Tier 2 pulls are what actually matter.
-pub fn assign_starts_by_bias(rules: &Rules, wm: &WorldMap, sites: &mut [Pos], civs: &[String]) {
-    let seats = sites.len().min(civs.len());
-    if seats < 2 {
-        return;
-    }
-    let mut pairs: Vec<(i32, usize, usize)> = Vec::new();
-    for (seat, civ) in civs.iter().enumerate().take(seats) {
-        for (site, pos) in sites.iter().enumerate().take(seats) {
-            let score = start_bias_score(rules, wm, *pos, civ);
-            if score > 0 {
-                pairs.push((score, seat, site));
-            }
-        }
-    }
-    // Strongest pull first; ties resolve by seat then site so a given map and
-    // roster always produce the same assignment.
-    pairs.sort_by_shared(|left, right| {
-        right
-            .0
-            .cmp(&left.0)
-            .then_with(|| left.1.cmp(&right.1))
-            .then_with(|| left.2.cmp(&right.2))
-    });
-    let mut seat_site: Vec<Option<usize>> = vec![None; seats];
-    let mut taken = vec![false; seats];
-    for (_, seat, site) in pairs {
-        if seat_site[seat].is_none() && !taken[site] {
-            seat_site[seat] = Some(site);
-            taken[site] = true;
-        }
-    }
-    // Seats with no satisfied bias keep whatever is left, in order.
-    let mut spare = (0..seats).filter(|site| !taken[*site]);
-    for slot in seat_site.iter_mut() {
-        if slot.is_none() {
-            *slot = spare.next();
-        }
-    }
-    let original: Vec<Pos> = sites[..seats].to_vec();
-    for (seat, slot) in seat_site.iter().enumerate() {
-        if let Some(site) = slot {
-            sites[seat] = original[*site];
-        }
-    }
 }
 
 #[cfg(test)]
@@ -460,12 +353,6 @@ pub(super) enum MapDistanceRow<'a> {
         from: Pos,
         width: i32,
     },
-    /// A Möbius strip, which closes east to west upside down.
-    Strip {
-        from: Pos,
-        width: i32,
-        height: i32,
-    },
     Planet {
         sphere: &'a crate::sphere::Sphere,
         row: Arc<[u16]>,
@@ -485,17 +372,9 @@ impl<'a> MapDistanceRow<'a> {
     }
 
     fn flat(wm: &WorldMap, from: Pos) -> Self {
-        if wm.turns_over() {
-            Self::Strip {
-                from,
-                width: wm.width,
-                height: wm.height,
-            }
-        } else {
-            Self::Flat {
-                from,
-                width: wm.width,
-            }
+        Self::Flat {
+            from,
+            width: wm.width,
         }
     }
 
@@ -514,29 +393,8 @@ impl<'a> MapDistanceRow<'a> {
     pub(super) fn distance(&self, to: Pos) -> i32 {
         match self {
             Self::Flat { from, width } => hex::wdistance(*from, to, *width),
-            Self::Strip {
-                from,
-                width,
-                height,
-            } => hex::mobius_distance(*from, to, *width, *height),
             Self::Planet { sphere, row } => sphere.row_distance(row, to),
         }
-    }
-}
-
-fn map_distances_to(wm: &WorldMap, from: Pos, targets: &[Pos]) -> Vec<i32> {
-    if let Some(sphere) = wm.sphere() {
-        sphere.distances_to(from, targets)
-    } else if wm.turns_over() {
-        targets
-            .iter()
-            .map(|target| wm.distance(from, *target))
-            .collect()
-    } else {
-        targets
-            .iter()
-            .map(|target| hex::wdistance(from, *target, wm.width))
-            .collect()
     }
 }
 
@@ -549,27 +407,20 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
         return None;
     }
     let stride = region.len().div_ceil(REGION_SAMPLE).max(1);
-    if wm.sphere().is_none() {
-        let sample: Vec<(Pos, i64)> = region
-            .iter()
-            .copied()
-            .step_by(stride)
-            .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
-            .collect();
-        let turns_over = wm.turns_over();
+    let sample: Vec<(Pos, i64)> = region
+        .iter()
+        .copied()
+        .step_by(stride)
+        .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
+        .collect();
+    let Some(sphere) = wm.sphere() else {
         let width = wm.width;
         let mut best_pos = region[0];
         let mut best_cost = i64::MAX;
         for &pos in region {
             let mut cost = 0i64;
-            if turns_over {
-                for &(other, weight) in &sample {
-                    cost += wm.distance(other, pos) as i64 * weight;
-                }
-            } else {
-                for &(other, weight) in &sample {
-                    cost += hex::wdistance(other, pos, width) as i64 * weight;
-                }
+            for &(other, weight) in &sample {
+                cost += hex::wdistance(other, pos, width) as i64 * weight;
             }
             if cost < best_cost || (cost == best_cost && pos < best_pos) {
                 best_cost = cost;
@@ -577,21 +428,8 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
             }
         }
         return Some(best_pos);
-    }
-    let sample: Vec<Pos> = region.iter().copied().step_by(stride).collect();
-    let mut costs = vec![0_i64; region.len()];
-    for other in sample {
-        let weight = fertility.get(&other).copied().unwrap_or(1) as i64;
-        for (cost, distance) in costs.iter_mut().zip(map_distances_to(wm, other, region)) {
-            *cost += distance as i64 * weight;
-        }
-    }
-    region
-        .iter()
-        .copied()
-        .zip(costs)
-        .min_by_key(|(position, cost)| (*cost, *position))
-        .map(|(position, _)| position)
+    };
+    sphere.nearest_to_all(&sample, region)
 }
 
 /// Divide the viable land into `count` regions of roughly equal fertility, one
@@ -1047,18 +885,21 @@ pub(super) struct StartBuffers<'a> {
 /// clear is left to the caller's fallback rather than handed a start the game
 /// would silently move somewhere else.
 ///
-/// `clear_land` is the ground outside the shipped standoff from every Natural
-/// Wonder. The candidate pool keeps that standoff already; when a region has
-/// no candidate with the room, its other ground is searched clear of the
-/// wonders first and beside them only after.
+/// `standing` is how far each site gets through the tests a start has to pass
+/// ([`SiteTests`]). The sites that get furthest are the only ones weighed, so
+/// a region with no site that passes them all falls back the way the script
+/// does.
+///
+/// With `draw` the choice among those is the game's: by the ground of the site
+/// itself, wherever in the region it lies ([`sites::draw_by_appeal`]).
 pub(super) fn regional_starts(
     rules: &Rules,
     wm: &WorldMap,
     regions: &[Vec<Pos>],
-    candidates: &BTreeSet<Pos>,
-    clear_land: &BTreeSet<Pos>,
+    standing: &BTreeMap<Pos, u8>,
     fertility: &BTreeMap<Pos, i32>,
     buffers: StartBuffers<'_>,
+    mut draw: Option<&mut Rng>,
 ) -> Vec<(usize, Pos)> {
     let mut seated: Vec<(usize, Pos)> = Vec::with_capacity(regions.len());
     let mut placed: Vec<Pos> = Vec::with_capacity(regions.len());
@@ -1080,40 +921,43 @@ pub(super) fn regional_starts(
             continue;
         };
         let center_distances = MapDistanceRow::new(wm, center);
-        let preferred: Vec<Pos> = region
-            .iter()
-            .copied()
-            .filter(|position| candidates.contains(position))
-            .collect();
-        let cleared: Vec<Pos> = region
-            .iter()
-            .copied()
-            .filter(|position| clear_land.contains(position))
-            .collect();
+        let stands = |position: &Pos| standing.get(position).copied().unwrap_or(0);
         let mut worth = |position: &Pos| {
             cached_start_quality(&mut quality_cache, rules, wm, *position)
                 - REGION_CENTRALITY_PULL * center_distances.distance(*position)
         };
         let mut chosen = None;
-        'search: for relaxed in 0..=relax_limit {
+        for relaxed in 0..=relax_limit {
             let foreign_want = (buffers.foreign_buffer - relaxed).max(MIN_START_SEPARATION - 1);
             let own_want = (buffers.own_buffer - relaxed).max(MIN_START_SEPARATION - 1);
             let blocked_by_placed: BTreeSet<Pos> = placed
                 .iter()
                 .flat_map(|start| wm.disk(*start, own_want))
                 .collect();
-            for pool in [preferred.as_slice(), cleared.as_slice(), region.as_slice()] {
-                chosen = pool
-                    .iter()
-                    .filter(|position| {
-                        !foreign_blocked[&foreign_want].contains(position)
-                            && !blocked_by_placed.contains(position)
-                    })
-                    .max_by_key(|position| (worth(position), **position))
-                    .copied();
-                if chosen.is_some() {
-                    break 'search;
+            let open: Vec<Pos> = region
+                .iter()
+                .copied()
+                .filter(|position| {
+                    !foreign_blocked[&foreign_want].contains(position)
+                        && !blocked_by_placed.contains(position)
+                })
+                .collect();
+            let furthest = open.iter().map(stands).max();
+            let mut best = open
+                .iter()
+                .copied()
+                .filter(|position| Some(stands(position)) == furthest);
+            chosen = match draw.as_deref_mut() {
+                Some(rng) => {
+                    let best: Vec<Pos> = best.collect();
+                    sites::draw_by_appeal(wm, &best, rng)
                 }
+                None => best
+                    .by_ref()
+                    .max_by_key(|position| (worth(position), *position)),
+            };
+            if chosen.is_some() {
+                break;
             }
         }
         if let Some(position) = chosen {
@@ -1505,6 +1349,7 @@ pub(super) fn place_starts_and_finish(
     land: BTreeSet<Pos>,
     rules: &Rules,
     script: MapScript,
+    rows: Rows,
     seats: SeatRequest<'_>,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
@@ -1630,7 +1475,35 @@ pub(super) fn place_starts_and_finish(
     let major_clear = land_clear_of_wonders(START_DISTANCE_MAJOR_NATURAL_WONDER);
     let minor_clear = land_clear_of_wonders(START_DISTANCE_MINOR_NATURAL_WONDER);
 
-    let major_pool = pool_clear_of_wonders(START_DISTANCE_MAJOR_NATURAL_WONDER, num_major_spawns);
+    // On a map the game makes, a site is judged by the script's own tests, and
+    // the pool is every site that passes them all. An arena and a board under
+    // Duel keep the open-ground pool, which their fixtures are built on.
+    let by_the_script = board_the_game_makes && !script.is_battlefield();
+    let tests = SiteTests::new(rules, &wm, rows, script, num_major_spawns, num_minor_spawns);
+    let judged = |test: &dyn Fn(Pos) -> u8| -> BTreeMap<Pos, u8> {
+        passable.iter().map(|site| (*site, test(*site))).collect()
+    };
+    let passing = |standing: &BTreeMap<Pos, u8>, all: u8| -> BTreeSet<Pos> {
+        let passes = standing.iter().filter(|(_, passed)| **passed == all);
+        passes.map(|(site, _)| *site).collect()
+    };
+    let open_ground = |pool: &BTreeSet<Pos>, clear: &BTreeSet<Pos>| -> BTreeMap<Pos, u8> {
+        judged(&|site| {
+            if pool.contains(&site) {
+                2
+            } else {
+                u8::from(clear.contains(&site))
+            }
+        })
+    };
+    let (major_pool, major_standing) = if by_the_script {
+        let standing = judged(&|site| tests.major(site));
+        (passing(&standing, MAJOR_TESTS), standing)
+    } else {
+        let pool = pool_clear_of_wonders(START_DISTANCE_MAJOR_NATURAL_WONDER, num_major_spawns);
+        let standing = open_ground(&pool, &major_clear);
+        (pool, standing)
+    };
     let major_regions = if script == MapScript::Islands {
         // An archipelago's fair share is a slice of the whole island field,
         // not simply one of its largest rocks. `regions_for_seats` apportions
@@ -1775,33 +1648,36 @@ pub(super) fn place_starts_and_finish(
             rules,
             &wm,
             &major_regions,
-            &major_pool,
-            &major_clear,
+            &major_standing,
             &fertility,
             StartBuffers {
                 foreign: &[],
                 foreign_buffer: MAJOR_START_BUFFER,
                 own_buffer: MAJOR_START_BUFFER,
             },
+            by_the_script.then_some(&mut *rng),
         );
-        equalize_start_quality(
-            rules,
-            &wm,
-            &major_regions,
-            &major_pool,
-            &fertility,
-            &mut seated,
-            &[],
-        );
-        let reachable: Vec<Pos> = major_regions.iter().flatten().copied().collect();
-        balance_territory(
-            rules,
-            &wm,
-            &reachable,
-            &major_regions,
-            &major_pool,
-            &mut seated,
-        );
+        // The game evens nothing out once the sites are chosen.
+        if !by_the_script {
+            equalize_start_quality(
+                rules,
+                &wm,
+                &major_regions,
+                &major_pool,
+                &fertility,
+                &mut seated,
+                &[],
+            );
+            let reachable: Vec<Pos> = major_regions.iter().flatten().copied().collect();
+            balance_territory(
+                rules,
+                &wm,
+                &reachable,
+                &major_regions,
+                &major_pool,
+                &mut seated,
+            );
+        }
         let mut starts: Vec<Pos> = seated.into_iter().map(|(_, start)| start).collect();
         // Seat order should not correlate with the order the regions were cut.
         for index in (1..starts.len()).rev() {
@@ -1831,7 +1707,14 @@ pub(super) fn place_starts_and_finish(
     // around whichever civilization had the best ground: measured over 72
     // worlds, every stock profile left at least one civilization with none
     // within ten hexes while another had eighteen.
-    let minor_pool = pool_clear_of_wonders(START_DISTANCE_MINOR_NATURAL_WONDER, num_minor_spawns);
+    let (minor_pool, minor_standing) = if by_the_script {
+        let standing = judged(&|site| tests.minor(site));
+        (passing(&standing, MINOR_TESTS), standing)
+    } else {
+        let pool = pool_clear_of_wonders(START_DISTANCE_MINOR_NATURAL_WONDER, num_minor_spawns);
+        let standing = open_ground(&pool, &minor_clear);
+        (pool, standing)
+    };
     let minor_regions = if script == MapScript::Islands && !spawns.is_empty() {
         archipelago_minor_regions(&wm, &passable, &fertility, &spawns, num_minor_spawns)
     } else if major_regions.is_empty() || spawns.is_empty() {
@@ -1975,14 +1858,14 @@ pub(super) fn place_starts_and_finish(
             rules,
             &wm,
             &minor_regions,
-            &minor_pool,
-            &minor_clear,
+            &minor_standing,
             &fertility,
             StartBuffers {
                 foreign: &majors,
                 foreign_buffer: MINOR_MAJOR_BUFFER,
                 own_buffer: MINOR_MINOR_BUFFER,
             },
+            by_the_script.then_some(&mut *rng),
         );
         spawns.extend(minors.into_iter().map(|(_, start)| start));
     }
@@ -1999,10 +1882,34 @@ pub(super) fn place_starts_and_finish(
         );
     }
     let occupied: BTreeSet<Pos> = spawns.iter().copied().collect();
-    for s in &occupied {
-        let t = wm.tiles.get_mut(s).unwrap();
-        t.feature = None;
-        t.resource = None;
+    if by_the_script {
+        // `__TryToRemoveBonusResource`. Whatever grows on the site stays until
+        // the city is founded, and so does a luxury or strategic resource
+        // under a start that had nowhere better.
+        for site in &occupied {
+            let tile = wm.tiles.get_mut(site).unwrap();
+            if tile
+                .resource
+                .is_some_and(|resource| rules.resources[resource].class == "bonus")
+            {
+                tile.resource = None;
+            }
+        }
+        // `__AddBonusFoodProduction`, which only a site that passed every
+        // test is given. A true start is where history put it, as found.
+        if !script.is_true_start() {
+            for site in &spawns[..num_major_spawns.min(spawns.len())] {
+                if major_standing.get(site) == Some(&MAJOR_TESTS) {
+                    resources::top_up_production(&mut wm, rules, *site, rng);
+                }
+            }
+        }
+    } else {
+        for site in &occupied {
+            let tile = wm.tiles.get_mut(site).unwrap();
+            tile.feature = None;
+            tile.resource = None;
+        }
     }
     // Antiquity Sites and Shipwrecks are counted out per civilization once
     // the seats are known. Nothing after this draws from the stream.
@@ -2069,18 +1976,7 @@ fn offset_walk_reaches(
     range: i32,
 ) -> bool {
     if wm.sphere().is_some() {
-        return wm.distance(centre, other) <= GOODY_RANGE;
-    }
-    if wm.turns_over() {
-        // A strip closes where a cylinder does, upside down: the same walk,
-        // to the tile and to its two copies over the seam.
-        let [west, east] = hex::mobius_images(other, wm.width, wm.height);
-        return [other, west, east].into_iter().any(|other| {
-            let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
-            (low..=high).contains(&dq)
-                && (low..=high).contains(&dr)
-                && hex::distance((0, 0), (dq, dr)) <= range
-        });
+        return wm.distance(centre, other) <= range.min(high.max(-low));
     }
     let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
     let wrap = if wm.wraps_east_west() { wm.width } else { 0 };
@@ -2120,7 +2016,7 @@ fn can_place_goody_at(
 /// `AddGoodies`: walk the map a column at a time, and on each legal plot flip
 /// a coin if the villages so far are fewer than one per `TILES_PER_GOODY`
 /// plots walked.
-fn add_goodies(rules: &Rules, wm: &mut WorldMap, starts: &[Pos], rng: &mut Rng) {
+pub(super) fn add_goodies(rules: &Rules, wm: &mut WorldMap, starts: &[Pos], rng: &mut Rng) {
     let Some(village) = rules.improvements.get(&crate::name!("goody_hut")) else {
         return;
     };

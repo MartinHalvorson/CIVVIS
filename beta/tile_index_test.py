@@ -156,6 +156,50 @@ for(let turn=2;turn<202;turn++) {
 }
 """)
 
+    def test_a_list_that_grew_is_the_old_one_with_the_new_tiles_in_their_places(self):
+        self.check_js("""
+let seed=11;
+function rand() {seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;}
+// The engine's list: every known tile in the order of its position.
+let known=new Map(Array.from({length:40},(_,i)=>[i*5,tile(i*5)]));
+const list=()=>[...known.values()].sort((a,b)=>a.pos[0]-b.pos[0]);
+let before=list();
+draw(frame(1,{tiles:before.slice()},1,0));
+for(let turn=2;turn<120;turn++) {
+  const held=state.map.tiles, had=new Set(known.keys());
+  for(const [at,t] of [...known]) if(rand()<.05) known.set(at,tile(at,rand()<.5?null:turn%4));
+  if(turn%3) for(let k=0;k<1+turn%5;k++) { const at=Math.floor(rand()*230); if(!known.has(at)) known.set(at,tile(at,rand()<.3?2:null)); }
+  const now=list(), added=[], changed=[];
+  now.forEach((t,i)=>{ if(!had.has(t.pos[0])) added.push(i); if(!had.has(t.pos[0])||before.indexOf(t)<0) changed.push([i,t]); });
+  const map=added.length ? {tiles_known:before.length,tiles_added:added,tiles_changed:changed} : {tiles_changed:changed};
+  const st=frame(turn,map,1,0), tiles=st.map.tiles;
+  assert.deepEqual(tiles,now);
+  tiles.forEach((t,i)=>assert.equal(t,now[i])); // an unchanged tile is the same object
+  const lined=tilesBefore(held,tiles);
+  assert.equal(lined.length,tiles.length);
+  lined.forEach((t,i)=>{
+    if(added.includes(i)) assert.equal(t,undefined);
+    else { assert.equal(t.pos[0],tiles[i].pos[0]); if(t!==tiles[i]) assert.ok(tiles._changedIndices.includes(i)); }
+  });
+  assert.equal(held.length,before.length); // what was drawn keeps its own list
+  assert.deepEqual(territoryChanges(held,tiles,turn),territoryChanges(before,now,turn));
+  assert.equal(tilesBefore(before.slice(),tiles),null);
+  draw(st);
+  before=now;
+}
+assert.throws(()=>frame(120,{tiles_known:before.length-1,tiles_added:[0],tiles_changed:[[0,tile(-1)]]}),/not holding/);
+""")
+
+    def test_sight_that_moved_is_what_came_and_what_went(self):
+        self.check_js("""
+const a=new Set(["1","2","3"]), b=new Set(["2","3","4"]);
+assert.deepEqual(sightMoved(a,b),["4","1"]);
+assert.equal(sightMoved(a,b),sightMoved(a,b)); // worked out once a turn
+assert.deepEqual(sightMoved(b,a),["1","4"]);
+assert.deepEqual(sightMoved(a,a),[]);
+assert.deepEqual(sightMoved(undefined,b),["2","3","4"]);
+""")
+
     def test_one_index_precedes_both_animation_and_search(self):
         self.assertLess(RENDER.index(SYNC), RENDER.index("animateDiff("))
         self.assertLess(RENDER.index(SYNC), RENDER.index("syncMapSearchCivilizations(st)"))

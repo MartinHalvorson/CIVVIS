@@ -208,31 +208,34 @@ fn intensity_zero_leaves_every_volcano_dormant_and_fires_nothing() {
     );
 }
 
-/// A player who actually loses population to a random disaster receives the
-/// aid target; other majors, never the target, may score the 200-point project.
+/// A player who actually loses population to a random disaster asks for
+/// aid; other majors, never the target, may score the 200-point project.
 #[test]
 fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     let mut game = game_with_capitals();
+    game.record_contact(0, 1);
     let target = 0;
     let member = 1;
     let target_city = game.player_city_ids(target)[0];
     let member_city = game.player_city_ids(member)[0];
-    let target_pos = game.cities[&target_city].pos;
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-
-    // The staged mechanism leaves an ordinary board alone.
-    game.disaster_population_loss(target_pos, 1);
-    assert!(game.competition.is_none());
-
-    game.native_competitions = true;
-    game.disaster_population_loss(target_pos, 1);
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a disaster casualty seats the shipped Send Aid request");
+    game.disaster_population_loss(target_city, 1);
+    assert!(
+        game.pending_emergencies.is_empty(),
+        "no World Congress sits before the Medieval era"
+    );
+    game.world_era = 2;
+    game.cities.get_mut(&target_city).unwrap().pop = 3;
+    game.disaster_population_loss(target_city, 1);
+    assert!(
+        game.aid_requests.is_empty(),
+        "the Congress votes on it first"
+    );
+    game.pass_every_request();
+    let running = &game.aid_requests[0];
     assert_eq!(running.kind, "EMERGENCY_SEND_AID");
     assert_eq!(running.target, Some(target));
     assert_eq!(
@@ -255,7 +258,7 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     assert!(!game.can_produce(target, target_city, &aid));
 
     assert!(game.complete_item(member, member_city, &aid));
-    let score = game.competition.as_ref().unwrap().scores[&member];
+    let score = game.aid_requests[0].scores[&member];
     assert_eq!(
         score, game.rules.projects["send_aid"].competition_score,
         "the request uses the shipped 200-point Send Aid project"
@@ -265,31 +268,72 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
         "the low-level completion path remains harmless when called directly"
     );
     assert_eq!(
-        game.competition.as_ref().unwrap().scores[&member],
-        score,
+        game.aid_requests[0].scores[&member], score,
         "the aid target cannot manufacture a score through that direct path"
     );
 
     let before = game.players[member].dvp;
-    game.turn = game.competition.as_ref().unwrap().ends;
+    game.turn = game.aid_requests[0].ends;
     game.close_native_competition();
     assert_eq!(
         game.players[member].dvp - before,
         2,
         "Gathering Storm pays an Aid Request's first-place member two Diplomatic Victory Points"
     );
+}
+
+/// `GameOptions::ai_leaves_the_statue` (`gene_screen`'s calibrated rival
+/// chairs): a handicapped AI major leaves most Aid Requests alone and never
+/// sends the finishing gift. A request it leaves is not on its menu at all;
+/// the measured seat and every seat of an ordinary game keep it.
+#[test]
+fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
+    let aid = Item::Project {
+        project: crate::name!("send_aid"),
+    };
+    let mut game = game_with_capitals();
+    game.record_contact(0, 1);
+    game.native_competitions = true;
+    game.world_era = 2;
+    let member_city = game.player_city_ids(1)[0];
+    let target_city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&target_city).unwrap().pop = 3;
+    game.turn = 60;
+    game.disaster_population_loss(target_city, 1);
+    game.pass_every_request();
+    assert_eq!(game.aid_requests.len(), 1);
+    assert!(!game.sends_no_aid_gift(1));
+
+    let answers = |game: &Game, opened: u32| {
+        (0..600u64)
+            .filter(|seed| {
+                let mut one = game.clone();
+                one.seed = *seed;
+                one.turn = opened;
+                one.aid_requests[0].ends = opened + one.standard_duration(30);
+                let answered = one.host_competition(1, "EMERGENCY_SEND_AID").is_some();
+                assert_eq!(one.can_produce(1, member_city, &aid), answered, "{seed}");
+                answered
+            })
+            .count() as f64
+            / 6.0
+    };
+    let late = game.standard_duration(172);
     assert_eq!(
-        game.competition_lockout_until["EMERGENCY_SEND_AID"],
-        game.turn + game.standard_duration(30),
-        "Send Aid carries its own 30-turn lockout"
+        answers(&game, 60),
+        100.0,
+        "an ordinary game changes nothing"
     );
 
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_pos, 1);
-    assert!(
-        game.competition.is_none(),
-        "a second casualty cannot bypass the request's own lockout"
-    );
+    game.ai_leaves_the_statue = true;
+    assert!(game.sends_no_aid_gift(1));
+    assert!((answers(&game, late - 1) - 19.0).abs() < 6.0);
+    assert!((answers(&game, late) - 45.0).abs() < 7.0);
+
+    // The measured seat is exempt from the handicap and keeps every request.
+    game.handicap_exempt.insert(1);
+    assert!(!game.sends_no_aid_gift(1));
+    assert_eq!(answers(&game, 60), 100.0);
 }
 
 #[test]
@@ -622,13 +666,13 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
 
 /// The shipped rates, read out of `Expansion2_RandomEvents.xml` rather than
 /// guessed: every class the table gives a fertility row has one here, and the
-/// two it gives none — Tornado and Drought — stay at zero.
+/// two it gives none — Tornado and Drought — stay at zero. A flood's rows are
+/// per floodplain; `disasters/flood_fertility_tests.rs` reads them.
 #[test]
 fn the_shipped_fertility_table_is_what_the_ruleset_carries() {
     let game = quiet_game();
     for (id, food, production) in [
         ("volcanic_eruption", true, true),
-        ("river_flood", true, true),
         ("hurricane", true, true),
         ("blizzard", true, false),
         ("dust_storm", true, true),
@@ -1187,10 +1231,10 @@ fn the_census_counts_what_disasters_took_from_a_civilization() {
     let capital = game.player_city_ids(0)[0];
     let center = game.cities[&capital].pos;
     game.cities.get_mut(&capital).unwrap().pop = 5;
-    game.disaster_population_loss(center, 2);
+    game.disaster_population_loss(capital, 2);
     assert_eq!(game.chronicle.disasters.losses[&0].citizens, 2);
     // A city never falls below one citizen, and only those lost are counted.
-    game.disaster_population_loss(center, 9);
+    game.disaster_population_loss(capital, 9);
     assert_eq!(game.cities[&capital].pop, 1);
     assert_eq!(game.chronicle.disasters.losses[&0].citizens, 4);
 

@@ -283,7 +283,7 @@ impl AdvancedAi {
             return true;
         }
         let owner = &g.players[city.owner];
-        if !owner.alive || owner.is_minor || owner.is_barbarian {
+        if !owner.alive || !owner.is_major() {
             return false;
         }
         let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
@@ -339,12 +339,7 @@ impl AdvancedAi {
             return false;
         }
         let target = &g.players[owner];
-        if !target.alive
-            || target.is_minor
-            || target.is_barbarian
-            || target.is_free_city
-            || g.same_team(pid, owner)
-        {
+        if !target.alive || !target.is_major() || g.same_team(pid, owner) {
             return false;
         }
         !g.cities.values().any(|city| {
@@ -353,9 +348,7 @@ impl AdvancedAi {
                 && !g.is_at_war(pid, city.owner)
                 && !g.same_team(pid, city.owner)
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && g.city_religion(city) != Some(religion)
                 && !self.religion_campaign_releases_civ(g, city.owner, religion)
         })

@@ -23,27 +23,12 @@ use super::*;
 ///
 /// This evaluates each condition separately on the reconstructed board and
 /// prints them, so the answer is a measurement rather than an inference.
-pub(super) fn explain_settler(
-    args: Vec<String>,
-    players: usize,
-    max_turns: u32,
-    frontier: u32,
-    load: &impl Fn(Option<u32>) -> Option<(civvis::mirror::Snapshot, civvis::mirror::StateSnapshot)>,
-) {
-    let want_turn: Option<u32> = arg_text(&args, "--turn").and_then(|v| v.parse().ok());
-    let Some((snapshot, state)) = load(want_turn) else {
+pub(super) fn explain_settler(options: &Options) {
+    let Some((snapshot, state)) = options.recording.load(options.turn) else {
         println!("no revealed terrain or no state yet");
         return;
     };
-    let (mirror_players, mirror_turns) = mirror_setup(&state, players, max_turns);
-    let live = civvis::mirror::LiveMirror::new(
-        &snapshot,
-        &state,
-        mirror_players,
-        1,
-        mirror_turns,
-        frontier,
-    );
+    let live = options.recording.board(&snapshot, &state);
     let g = &live.game;
     // ⚠⚠ THE PROBE MUST PLAY THE GENOME THE LIVE RUN PLAYED.
     //
@@ -54,7 +39,6 @@ pub(super) fn explain_settler(
     // itself, so the probe and the deployment are the same agent again; the
     // header line still names it so nobody has to take that on trust.
     let advanced = civvis::ai::AdvancedAi::new();
-    refuse_retired_strategy_flag(&args);
     println!("genome: stock AdvancedAi::new — the deployment genome");
     let w = advanced.weights().clone();
     let mut ai = civvis::ai::BasicAi::with_weights(w.clone());
@@ -180,6 +164,14 @@ pub(super) fn explain_settler(
         let mut foreign = 0;
         let mut wonder = 0;
         let mut ok = 0;
+        let beside_a_city = |pos: civvis::Pos| {
+            if w.min_city_dist == 4.0 {
+                return g.within_city_range(pos);
+            }
+            g.cities
+                .values()
+                .any(|city| f64::from(g.wdist(city.pos, pos)) < w.min_city_dist)
+        };
         for (pos, tile) in g.map.tiles.iter() {
             if g.rules.is_water(tile) {
                 water += 1;
@@ -187,11 +179,7 @@ pub(super) fn explain_settler(
                 impassable += 1;
             } else if g.tile_is_natural_wonder(tile) {
                 wonder += 1;
-            } else if g
-                .cities
-                .values()
-                .any(|city| (g.wdist(city.pos, *pos) as f64) < w.min_city_dist)
-            {
+            } else if beside_a_city(*pos) {
                 too_close += 1;
             } else if tile
                 .owner_city
@@ -239,27 +227,12 @@ pub(super) fn explain_settler(
 ///   res  whether the name resolved at all. An unresolved name does not error: the
 ///        tile silently keeps whatever `Game::new` generated, which is a wrong
 ///        terrain wearing a right one's clothes.
-pub(super) fn dump_mirror(
-    args: Vec<String>,
-    players: usize,
-    max_turns: u32,
-    frontier: u32,
-    load: &impl Fn(Option<u32>) -> Option<(civvis::mirror::Snapshot, civvis::mirror::StateSnapshot)>,
-) {
-    let want_turn: Option<u32> = arg_text(&args, "--turn").and_then(|v| v.parse().ok());
-    let Some((snapshot, state)) = load(want_turn) else {
+pub(super) fn dump_mirror(options: &Options) {
+    let Some((snapshot, state)) = options.recording.load(options.turn) else {
         println!("{{\"plots\":[],\"note\":\"no revealed terrain or no state yet\"}}");
         return;
     };
-    let (mirror_players, mirror_turns) = mirror_setup(&state, players, max_turns);
-    let live = civvis::mirror::LiveMirror::new(
-        &snapshot,
-        &state,
-        mirror_players,
-        1,
-        mirror_turns,
-        frontier,
-    );
+    let live = options.recording.board(&snapshot, &state);
     let game = &live.game;
     let vocab = civvis::mirror::Vocabulary::embedded();
     let width = snapshot.width.max(1);
@@ -490,7 +463,7 @@ pub(super) fn dump_mirror(
                 .rules
                 .governors
                 .get(name)
-                .map(|spec| game.standard_duration(spec.establish_turns))
+                .map(|spec| game.governor_establishment_turns(spec.establish_turns))
                 .unwrap_or(0);
             let mut promotions = governor
                 .promotions
@@ -563,6 +536,7 @@ pub(super) fn dump_mirror(
          \"great_works\":{},\"governors\":{},\"governor_points\":{},\
          \"governor_points_spent\":{},\"governor_points_available\":{},\
          \"empire_yields\":{},\"model_empire_yields\":{},\
+         \"strategic_income_host_minus_model\":{},\
          \"player_extras\":{},\"unused_great_person_faith\":{},\
          \"great_person_points_per_turn\":{},\"unused_great_person_classes\":{},\
          \"host_faith_per_turn\":{},\"climate_phase\":{},\"climate\":{},\
@@ -582,6 +556,8 @@ pub(super) fn dump_mirror(
         game.governor_titles_available(0),
         serde_json::to_string(&empire_yields).unwrap(),
         serde_json::to_string(&model_empire_yields).unwrap(),
+        // How far the host's income of each strategic resource is from ours.
+        serde_json::to_string(&game.observed_strategic_income_adjustments.get(&0)).unwrap(),
         serde_json::to_string(&player_extras).unwrap(),
         game.unused_great_person_faith(0),
         serde_json::to_string(&great_person_points_per_turn).unwrap(),
@@ -607,25 +583,14 @@ pub(super) fn dump_mirror(
 /// 12 turns of a war that began this turn, with the land soldiers the seat
 /// holds and again with the recruits added. One tab-separated line a city,
 /// best first; it decides nothing. See `ai/advanced/assault_census.rs`.
-pub(super) fn explain_assault(
-    args: Vec<String>,
-    players: usize,
-    max_turns: u32,
-    frontier: u32,
-    load: &impl Fn(Option<u32>) -> Option<(civvis::mirror::Snapshot, civvis::mirror::StateSnapshot)>,
-) {
-    let want_turn: Option<u32> = arg_text(&args, "--turn").and_then(|v| v.parse().ok());
-    let Some((snapshot, state)) = load(want_turn) else {
+pub(super) fn explain_assault(options: &Options) {
+    let Some((snapshot, state)) = options.recording.load(options.turn) else {
         println!("no revealed terrain or no state yet");
         return;
     };
-    let reach: i32 = arg_text(&args, "--reach")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(12);
-    let arrive: u32 = arg_text(&args, "--arrive")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(4);
-    let recruits: Vec<(String, u32, u32)> = arg_text(&args, "--explain-assault")
+    let reach: i32 = arg_number(&options.args, "--reach").unwrap_or(12);
+    let arrive: u32 = arg_number(&options.args, "--arrive").unwrap_or(4);
+    let recruits: Vec<(String, u32, u32)> = arg_text(&options.args, "--explain-assault")
         .unwrap_or_default()
         .split(',')
         .filter_map(|part| {
@@ -633,15 +598,7 @@ pub(super) fn explain_assault(
             Some((kind.trim().to_string(), count.trim().parse().ok()?, arrive))
         })
         .collect();
-    let (mirror_players, mirror_turns) = mirror_setup(&state, players, max_turns);
-    let live = civvis::mirror::LiveMirror::new(
-        &snapshot,
-        &state,
-        mirror_players,
-        1,
-        mirror_turns,
-        frontier,
-    );
+    let live = options.recording.board(&snapshot, &state);
     let g = &live.game;
     let pid = 0usize;
     let ai = civvis::ai::AdvancedAi::new();

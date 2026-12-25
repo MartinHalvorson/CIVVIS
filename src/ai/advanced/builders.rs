@@ -115,6 +115,9 @@ impl BuilderTreeYieldsCache {
     }
 }
 
+// A second decision on a later native frame of the same turn.
+mod held_steps;
+
 impl AdvancedAi {
     pub(super) fn improvement_value(
         &self,
@@ -230,6 +233,23 @@ impl AdvancedAi {
         }
         if self.improvement_upgrades_count && owner.is_some() {
             yields.add(tree_yields);
+        }
+        // A unique improvement's neighbours, river, civics and Appeal, which
+        // its printed yields leave out: a Terrace Farm is 1 Food there and 5
+        // beside four Mountains.
+        if self.unique_improvements_at_their_pay && spec.unique_to.is_some() {
+            yields.add(g.unique_improvement_clauses(
+                owner.unwrap_or(pid),
+                pos,
+                Name::new(improvement),
+            ));
+        }
+        // Canada's 2 more on Tundra and Snow, as the tile will pay it.
+        if let Some(owner) = owner {
+            yields.add(g.last_best_west_yields(owner, tile.terrain, Name::new(improvement)));
+            // Nubia's Mines, the Khmer's and the Maya's Farms, and what a Maori
+            // wood stops paying once it is improved.
+            yields.add(g.leader_land_job_yields(owner, pos, Name::new(improvement)));
         }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
@@ -811,6 +831,11 @@ impl AdvancedAi {
                 return acted;
             }
         }
+        // A City Center under fallout builds nothing until it is cleaned. See
+        // `advanced/clean_the_city_center.rs`.
+        if let Some(acted) = self.clean_the_city_center_step(g, pid, uid) {
+            return acted;
+        }
         // Keep a native Science launch's consumable crew for its space
         // projects. A vacant pad does not turn a festival into a launch.
         let reserves_space_crew = self.native_science_reserves_project_builders(g, pid)
@@ -902,6 +927,11 @@ impl AdvancedAi {
                 .apply(pid, &Action::RepairImprovement { unit: uid })
                 .is_ok();
         }
+        // `production-first`: the opening's own round of jobs. `None` with the
+        // gene off. See `advanced/production_first/crews.rs`.
+        if let Some(acted) = self.production_first_builder_step(g, pid, uid) {
+            return acted;
+        }
         let mut here = self.worthwhile_improvements(g, pid, current, strategy);
         let here_shortfall =
             if here.len() > 1 || (!here.is_empty() && self.journal().is_recording()) {
@@ -988,6 +1018,11 @@ impl AdvancedAi {
             if g.turn < *until {
                 reserved.insert(*tile);
             }
+        }
+        if !self.held_builder_steps.is_empty()
+            && self.work_after_held_step(g, pid, uid, strategy, &reserved)
+        {
+            return true;
         }
         // Reading every tile the empire owns: one memo scope so the
         // empire-wide questions each tile asks are answered once for the whole
@@ -1152,10 +1187,37 @@ impl AdvancedAi {
             Ok(pos) => Some(pos),
             Err(found) => found,
         };
-        target.is_some_and(|pos| {
-            self.builder_targets.insert(uid, pos);
-            self.builder_step_toward_job(g, pid, uid, pos)
-        })
+        let Some(target) = target else {
+            return false;
+        };
+        self.builder_targets.insert(uid, target);
+        if self.builder_step_toward_job(g, pid, uid, target) {
+            return true;
+        }
+        // The way to that job runs through a hostile's reach: work another one
+        // today instead of standing still. With none, the Builder keeps its job.
+        let Some(reach) = reach.filter(|reach| !reach.is_empty()) else {
+            return false;
+        };
+        reserved.insert(target);
+        let others: Vec<Pos> = self
+            .builder_jobs_ranked(g, pid, uid, strategy, &reserved)
+            .into_iter()
+            .filter(|pos| self.builder_job_out_of_reach(g, pid, uid, *pos, &reach))
+            .take(BUILDER_ROUTE_ATTEMPTS)
+            .collect();
+        for pos in others {
+            if g.can_stop(uid, pos)
+                && g.route_step(uid, pos, 0).is_some()
+                && self.builder_step_toward_job(g, pid, uid, pos)
+            {
+                think!(self.journal(), Expansion, Detail, "Builder takes a job it can reach";
+                       "the way to {target:?} runs through a hostile's reach; it works at {pos:?} instead"; pos);
+                return true;
+            }
+        }
+        self.builder_targets.insert(uid, target);
+        false
     }
 
     pub(super) fn builder_step_toward_job(

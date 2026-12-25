@@ -72,6 +72,7 @@ sys.path.insert(0, str(HERE))
 
 import changed_paths  # noqa: E402
 import verify  # noqa: E402
+from headless import Chrome  # noqa: E402
 
 #: The lane the world is taken from: head's, the newest engine there is.
 LIVE = "https://civvis.ai/test/"
@@ -80,9 +81,9 @@ LIVE = "https://civvis.ai/test/"
 #: what it may not change for a throw to be held against it.
 VIEWER = (
     "web/", "beta/shim.js", "beta/worker.js", "beta/publish.sh",
-    "beta/verify.py", "beta/changed_paths.py", "beta/first_frame_test.py",
+    "beta/verify.py", "beta/headless.py", "beta/changed_paths.py", "beta/first_frame_test.py",
 )
-ENGINE = ("src/", "Cargo.toml", "Cargo.lock", "build.rs")
+ENGINE = ("src/", "crates/", "Cargo.toml", "Cargo.lock", "build.rs")
 
 #: The lines of `beta/publish.sh` that make the viewer's page a lane's: from
 #: this line to the `PY` that closes it. They are run here as they are there.
@@ -275,29 +276,11 @@ class Visits:
         port = verify.free_port()
         self.httpd = verify.serve(lane, port)
         self.url = f"http://127.0.0.1:{port}/"
-        self.profile = verify.fresh_profile("civvis-first-frame-")
-        debug_port = verify.free_port()
-        self.chrome = subprocess.Popen(
-            [verify.find_chrome(), "--headless=new", f"--remote-debugging-port={debug_port}",
-             f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
-             "--disable-gpu", "--window-size=1600,1000", "--hide-scrollbars",
-             # The browser the publish opens a lane in, flag for flag (`verify.main`).
-             "--autoplay-policy=no-user-gesture-required", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.watchdog = verify.tether(self.chrome)
+        self.chrome = None
         try:
-            target = None
-            deadline = time.time() + 30
-            while time.time() < deadline and target is None:
-                try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json/list", timeout=2) as listing:
-                        target = next((one for one in json.loads(listing.read())
-                                       if one.get("type") == "page" and one.get("webSocketDebuggerUrl")), None)
-                except (OSError, ValueError):
-                    time.sleep(0.25)
-            if target is None:
-                raise AssertionError("Chrome never offered a page to drive")
-            self.dev = verify.Devtools(target["webSocketDebuggerUrl"])
+            # The browser the publish opens a lane in, flag for flag.
+            self.chrome = Chrome("first-frame", *verify.BROWSER_FLAGS)
+            self.dev = self.chrome.dev
             self.dev.call("Runtime.enable")
             self.dev.call("Page.enable")
             self.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": COUNTING_JS})
@@ -335,14 +318,10 @@ class Visits:
 
     def close(self) -> None:
         verify.Handler.engine_seconds = self.held
-        try:
-            self.chrome.terminate()
-            self.chrome.wait(timeout=10)
-        except Exception:
-            self.chrome.kill()
+        if self.chrome:
+            self.chrome.close()
         self.httpd.shutdown()
         self.httpd.server_close()
-        shutil.rmtree(self.profile, ignore_errors=True)
 
 
 class Drawn(unittest.TestCase):
@@ -456,13 +435,15 @@ class WhenItStandsDown(unittest.TestCase):
 
     def test_one_that_changes_any_of_it_is_drawn_for(self):
         for path in ("web/assets/app.js", "web/index.html", "web/assets/terrain-atlas.png", "beta/shim.js",
-                     "beta/worker.js", "beta/publish.sh", "beta/verify.py", "beta/first_frame_test.py"):
+                     "beta/worker.js", "beta/publish.sh", "beta/verify.py", "beta/headless.py",
+                     "beta/first_frame_test.py"):
             self.assertIsNone(standing_down(["README.md", path]), path)
 
     def test_a_throw_is_held_against_scripts_and_not_against_an_engine_change(self):
         self.assertFalse(engine_changed(["web/assets/app.js", "beta/shim.js"]))
         self.assertFalse(engine_changed([]))
-        for path in ("src/ai/mod.rs", "src/server/state.rs", "Cargo.toml", "Cargo.lock", "build.rs"):
+        for path in ("src/ai/mod.rs", "src/server/state.rs", "crates/civvis-foundation/src/hex.rs",
+                     "Cargo.toml", "Cargo.lock", "build.rs"):
             self.assertTrue(engine_changed(["web/assets/app.js", path]), path)
         self.assertFalse(engine_changed(["web/assets/app.js", "tests/fixtures/src/x.rs", "beta/src.html"]))
 

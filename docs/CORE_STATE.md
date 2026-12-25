@@ -100,12 +100,12 @@ log is 54 KB gzipped.
   `governor_titles_spent`), `culture_lifetime`, `tourism_lifetime`,
   `explored`, `discovered_natural_wonders`, `alive`, and `counters` (mixed:
   see the leaks).
-- **Cities** (26): `id`, `pos`, `owner`, `original_owner`, `is_capital`,
+- **Cities** (27): `id`, `pos`, `owner`, `original_owner`, `is_capital`,
   `occupied_from`, `occupation_grievance`, `pop`, `food`, `production`,
   `production_progress`, `queue`, `strategic_resource_commitments`,
   `buildings`, `pillaged_buildings`, `districts`, `wonders`, `owned_tiles`,
-  `border_culture`, `hp`, `wall_hp`, `encampment_wall_hp`, `loyalty`,
-  `pressure`, `atheist_pressure`, `great_person_foreign_route_gold`.
+  `border_culture`, `border_tiles_grown`, `hp`, `wall_hp`,
+  `encampment_wall_hp`, `loyalty`, `pressure`, `atheist_pressure`, `great_person_foreign_route_gold`.
 - **Units** (21): `id`, `type`, `owner`, `pos`, `hp`, `moves_left`,
   `attacks_left`, `acted`, `charges`, `xp`, `level`, `promotions`,
   `xp_bonus_pct`, `formation`, `linked_to`, `religion`, `fortified`,
@@ -116,7 +116,7 @@ log is 54 KB gzipped.
   fires.
 
 **Presumed core** (84): never exercised by a tested window, read by rule code,
-so kept. Among them `current`, `winner`, `peace_treaties`, `war_weariness`,
+so kept. Among them `current`, `winner`, `peace_treaties`, `war_weariness_by_enemy`,
 the age thresholds, `past_governments`, `tourism_pressure`,
 `great_work_pieces`, the space-race and mass-driver state, citizen locks and
 focus, defensive pacts, promises, anarchy, competitions, flood and fallout

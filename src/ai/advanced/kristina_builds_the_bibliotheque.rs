@@ -41,6 +41,11 @@
 //! or Archaeological Museum, Broadcast Center); never in the plan's threatened
 //! city or one attacked in the last four turns. Every other seat, and Sweden
 //! with the gene off, is unchanged.
+//!
+//! Sweden aiming at the Diplomatic Victory leaves this claim to
+//! `plaza-serves-the-scientist-3`, whose Diplomatic tiers end in the Foreign
+//! Ministry. The Ministry and the Bibliotheque exclude each other, and two
+//! claims for one slot would swap the queue's head every frame.
 
 use super::{AdvancedAi, StrategicPlan};
 use crate::ai::BasicAi;
@@ -131,7 +136,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if self.base.minor || self.base.barb || !self.base.kristina_builds_here(g, pid) {
+        if self.base.minor
+            || self.base.barb
+            || !self.base.kristina_builds_here(g, pid)
+            || self.plaza_serves_the_diplomat_on()
+        {
             return;
         }
         let city_ids = g.player_city_ids(pid);

@@ -13,12 +13,93 @@
 use super::*;
 
 #[cfg(test)]
+mod ballot_tests;
+#[cfg(test)]
+mod competition_win_tests;
+#[cfg(test)]
 mod join_the_cast_tests;
 mod online;
 
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
 const HOST_CLAIM_VOTE_LIMIT: u32 = 40;
+
+/// The targets below are the lists of `DLC/Expansion2/Scripts/WorldCongress.lua`,
+/// in the order the live ballots show them (2,770 ballots of 256 games match).
+///
+/// `WC_Validate_UrbanDevelopment`, less what the world's era has not reached.
+const URBAN_DEVELOPMENT_DISTRICTS: [&str; 14] = [
+    "city_center",
+    "holy_site",
+    "campus",
+    "encampment",
+    "harbor",
+    "aerodrome",
+    "commercial_hub",
+    "entertainment_complex",
+    "theater_square",
+    "industrial_zone",
+    "government_plaza",
+    "water_park",
+    "preserve",
+    "diplomatic_quarter",
+];
+/// `WC_Validate_MILITARY_ADVISORY`: no ship, aircraft or religious unit.
+const MILITARY_ADVISORY_CLASSES: [&str; 7] = [
+    "recon",
+    "melee",
+    "ranged",
+    "siege",
+    "anti_cavalry",
+    "light_cavalry",
+    "heavy_cavalry",
+];
+/// `WC_Validate_Patronage`, less the classes nobody is left in.
+const PATRONAGE_CLASSES: [&str; 9] = [
+    "general",
+    "admiral",
+    "engineer",
+    "merchant",
+    "prophet",
+    "scientist",
+    "writer",
+    "artist",
+    "musician",
+];
+/// `WC_Validate_GreatWorkObjects` takes out nothing: all eight
+/// `GreatWorkObjectTypes`.
+const GREAT_WORK_OBJECTS: [&str; 8] = [
+    "sculpture",
+    "portrait",
+    "landscape",
+    "religious",
+    "artifact",
+    "writing",
+    "music",
+    "relic",
+];
+/// `WC_Validate_PublicWorks`: the space race and the nuclear programme.
+const PUBLIC_WORKS_PROJECTS: [&str; 10] = [
+    "launch_earth_satellite",
+    "launch_moon_landing",
+    "manhattan_project",
+    "operation_ivy",
+    "build_nuclear_device",
+    "build_thermonuclear_device",
+    "launch_mars_colony",
+    "exoplanet_expedition",
+    "lagrange_laser_station",
+    "terrestrial_laser_station",
+];
+/// The resolutions that name a civilization.
+const CIVILIZATION_RESOLUTIONS: [&str; 6] = [
+    "trade_policy",
+    "border_control_treaty",
+    "migration_treaty",
+    "public_relations",
+    "arms_control",
+    "world_leader",
+];
 
 impl Game {
     /// Count `points` Diplomatic Victory Points won (or, negative, lost) to
@@ -37,20 +118,37 @@ impl Game {
         }
     }
 
+    /// Drop cards until the rest fit the player's slots. A card goes only if
+    /// that frees a place: a wildcard card first, then one of a kind that is
+    /// over its own slots. An Economic card stays when a Military slot is lost.
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
+        let slots = self.gov_slots(pid);
         let mut cards = self.players[pid].policies.clone();
         while !self.policies_fit(pid, &cards) {
+            let own_slots = |card: &Name| {
+                let kind = self.rules.policies.get(card).map(|p| p.slot.as_str());
+                match kind {
+                    Some("military") => Some(("military", slots.military)),
+                    Some("economic") => Some(("economic", slots.economic)),
+                    Some("diplomatic") => Some(("diplomatic", slots.diplomatic)),
+                    _ => None,
+                }
+            };
+            let over = |card: &Name| {
+                own_slots(card).is_some_and(|(kind, room)| {
+                    let held = cards
+                        .iter()
+                        .filter(|other| own_slots(other).is_some_and(|(k, _)| k == kind))
+                        .count();
+                    held as i64 > room
+                })
+            };
             let removable = cards
                 .iter()
                 .rev()
-                .find(|card| {
-                    self.rules
-                        .policies
-                        .get(card)
-                        .is_none_or(|policy| policy.slot == "wildcard")
-                })
-                .cloned()
-                .or_else(|| cards.iter().next_back().cloned());
+                .find(|card| own_slots(card).is_none())
+                .or_else(|| cards.iter().rev().find(|card| over(card)))
+                .copied();
             let Some(removable) = removable else {
                 break;
             };
@@ -176,6 +274,52 @@ impl Game {
         })
     }
 
+    /// Whether `pid` may cast `choice`. A ballot names the voter and the
+    /// civilizations it has met (`WC_Validate_TradeTreaty` and its five likes),
+    /// so two voters can face different lists.
+    pub(crate) fn congress_choice_open_to(
+        &self,
+        pid: usize,
+        resolution: &str,
+        choice: &str,
+    ) -> bool {
+        if !CIVILIZATION_RESOLUTIONS.contains(&resolution) {
+            return true;
+        }
+        let (_, target) = Self::congress_choice_parts(choice);
+        target
+            .parse::<usize>()
+            .is_ok_and(|target| target == pid || self.has_met(pid, target))
+    }
+
+    /// The open session with the choices `pid` may cast.
+    pub(crate) fn congress_session_for(&self, pid: usize) -> Option<CongressSession> {
+        let mut session = self.congress.clone()?;
+        for resolution in &mut session.resolutions {
+            let id = resolution.id.as_str();
+            resolution
+                .choices
+                .retain(|choice| self.congress_choice_open_to(pid, id, choice));
+        }
+        Some(session)
+    }
+
+    /// The era a district's technology or civic belongs to.
+    fn district_era(&self, district: &str) -> usize {
+        let Some(spec) = self.rules.districts.get(district) else {
+            return usize::MAX;
+        };
+        let tech = spec
+            .tech
+            .as_deref()
+            .and_then(|tech| Some(self.rules.techs.get(tech)?.era));
+        let civic = spec
+            .civic
+            .as_deref()
+            .and_then(|civic| Some(self.rules.civics.get(civic)?.era));
+        tech.max(civic).unwrap_or(0)
+    }
+
     pub(super) fn regular_congress_candidates(&self) -> Vec<CongressResolution> {
         let player_targets = || {
             self.players
@@ -227,52 +371,37 @@ impl Game {
             ));
         }
         if self.world_era <= 5 {
-            // The Online ballot offers the MinorCivBonuses roster in
-            // database order, including types with no known city-state.
-            // Preserve the established draw pool at other speeds.
-            if self.game_speed == GameSpeed::Online {
-                push(Self::congress_resolution(
-                    "sovereignty",
-                    "Sovereignty",
-                    [
-                        "scientific",
-                        "religious",
-                        "trade",
-                        "cultural",
-                        "militaristic",
-                        "industrial",
-                    ]
-                    .map(str::to_string),
-                ));
-            }
-            let mut districts: BTreeSet<String> = self
-                .rules
-                .districts
-                .iter()
-                .filter(|(_, district)| district.buildable)
-                .map(|(name, _)| self.district_family(*name).to_string())
-                .collect();
-            districts.insert("city_center".to_string());
+            // The ballot offers the MinorCivBonuses roster in database order,
+            // including types with no known city-state. Its row names a last
+            // era and no speed.
+            push(Self::congress_resolution(
+                "sovereignty",
+                "Sovereignty",
+                [
+                    "scientific",
+                    "religious",
+                    "trade",
+                    "cultural",
+                    "militaristic",
+                    "industrial",
+                ]
+                .map(str::to_string),
+            ));
             push(Self::congress_resolution(
                 "urban_development_treaty",
                 "Urban Development Treaty",
-                districts,
+                URBAN_DEVELOPMENT_DISTRICTS
+                    .into_iter()
+                    .filter(|district| self.district_era(district) <= self.world_era)
+                    .map(str::to_string),
             ));
             push(Self::congress_resolution(
                 "patronage",
                 "Patronage",
-                [
-                    "general",
-                    "admiral",
-                    "scientist",
-                    "prophet",
-                    "writer",
-                    "artist",
-                    "engineer",
-                    "merchant",
-                    "musician",
-                ]
-                .map(str::to_string),
+                PATRONAGE_CLASSES
+                    .into_iter()
+                    .filter(|class| self.current_great_person(class).is_some())
+                    .map(str::to_string),
             ));
             push(Self::congress_resolution(
                 "border_control_treaty",
@@ -284,12 +413,7 @@ impl Game {
             push(Self::congress_resolution(
                 "military_advisory",
                 "Military Advisory",
-                self.rules
-                    .units
-                    .values()
-                    .filter(|unit| unit.class == "military" && !unit.promotion_class.is_empty())
-                    .map(|unit| unit.promotion_class.clone())
-                    .collect::<BTreeSet<_>>(),
+                MILITARY_ADVISORY_CLASSES.map(str::to_string),
             ));
             push(Self::congress_resolution(
                 "public_relations",
@@ -327,17 +451,21 @@ impl Game {
             push(Self::congress_resolution(
                 "heritage_organization",
                 "Heritage Organization",
-                ["writing", "art", "artifact", "music", "relic"].map(str::to_string),
+                GREAT_WORK_OBJECTS.map(str::to_string),
             ));
             push(Self::congress_resolution(
                 "world_ideology",
                 "World Ideology",
-                self.players
+                // Every government with a Wildcard place, in use or not.
+                self.rules
+                    .governments
                     .iter()
-                    .filter(|player| self.victory_eligible(player.id))
-                    .filter_map(|player| player.government.clone())
-                    .collect::<BTreeSet<_>>(),
+                    .filter(|(_, government)| government.slots.wildcard > 0)
+                    .map(|(name, _)| name.to_string()),
             ));
+            // Here and in the Deforestation Treaty A is the ban and B the
+            // bonus, against the habit of the others (`ResolutionEffects`,
+            // `WhichEffect` 1 is `WC_RES_BUILDING_PRODUCTION_BAN`).
             push(Self::congress_resolution(
                 "global_energy_treaty",
                 "Global Energy Treaty",
@@ -355,25 +483,12 @@ impl Game {
             push(Self::congress_resolution(
                 "public_works_program",
                 "Public Works Program",
-                self.rules
-                    .projects
-                    .keys()
-                    .filter(|project| !project.starts_with("repair_"))
-                    .map(|project| project.to_string()),
+                PUBLIC_WORKS_PROJECTS.map(str::to_string),
             ));
             push(Self::congress_resolution(
                 "deforestation_treaty",
                 "Deforestation Treaty",
-                ["forest", "jungle", "marsh"]
-                    .into_iter()
-                    .filter(|feature| {
-                        self.map.tiles.values().any(|tile| {
-                            tile.feature.as_deref() == Some(*feature)
-                                && tile.district.is_none()
-                                && tile.wonder.is_none()
-                        })
-                    })
-                    .map(str::to_string),
+                ["jungle", "forest", "marsh"].map(str::to_string),
             ));
         }
         candidates
@@ -390,9 +505,10 @@ impl Game {
             return Err("at least one vote is required".into());
         }
         let favor_cost = self.congress_vote_cost(votes);
-        let emergency_voters = self
+        let emergency_vote = self
             .emergency_proposal_for_resolution(resolution)
-            .map(|proposal| (proposal.target, proposal.eligible.clone()));
+            .map(|proposal| self.emergency_vote_open_to(pid, proposal, choice));
+        let open = self.congress_choice_open_to(pid, resolution, choice);
         let congress = self
             .congress
             .as_mut()
@@ -408,17 +524,11 @@ impl Game {
         if !ballot.choices.iter().any(|candidate| candidate == choice) {
             return Err("invalid resolution choice".into());
         }
-        if let Some((emergency_target, eligible)) = emergency_voters {
-            let (outcome, target) = Self::congress_choice_parts(choice);
-            let eligible_member = eligible.contains(&pid);
-            let target_vote = emergency_target == pid;
-            if target != "support" && target != "oppose"
-                || (outcome == "A" && (target != "support" || !eligible_member))
-                || (outcome == "B" && (target != "oppose" || (!eligible_member && !target_vote)))
-                || !matches!(outcome, "A" | "B")
-            {
-                return Err("civilization is not eligible for that Emergency vote".into());
-            }
+        if !open {
+            return Err("this civilization has not met that one".into());
+        }
+        if emergency_vote == Some(false) {
+            return Err("civilization is not eligible for that Emergency vote".into());
         }
         if ballot.ballots.contains_key(&pid) {
             return Err("this civilization has already voted on that resolution".into());
@@ -438,10 +548,14 @@ impl Game {
         let Some(mut session) = self.congress.take() else {
             return;
         };
-        if session.resolutions.len() == 1
-            && Self::emergency_id_from_resolution(&session.resolutions[0].id).is_some()
+        if session
+            .resolutions
+            .iter()
+            .all(|resolution| Self::emergency_id_from_resolution(&resolution.id).is_some())
         {
-            self.resolve_emergency_session(&session.resolutions[0]);
+            for resolution in &session.resolutions {
+                self.resolve_emergency_session(resolution);
+            }
             return;
         }
         self.join_the_cast(&mut session);
@@ -462,6 +576,10 @@ impl Game {
             })
             .collect();
         for resolution in session.resolutions {
+            if let Some(kind) = Self::competition_voted_on(&resolution.id) {
+                self.resolve_competition_vote(kind, &resolution, session.convened);
+                continue;
+            }
             let tie_break_share = |outcome: &str, target: Option<&str>| {
                 resolution
                     .ballots
@@ -608,11 +726,9 @@ impl Game {
                 resolution: resolution.id,
                 outcome: winning_outcome,
                 target: winning_target,
-                // Online laws take effect at the result, one turn after
-                // opening. They still apply on the next voting turn.
-                expires: session.convened
-                    + self.standard_duration(30)
-                    + u32::from(self.online_congress()),
+                // Laws take effect at the result, one turn after opening. They
+                // still apply on the next voting turn.
+                expires: session.convened + self.standard_duration(30) + 1,
             });
             if let Some(government) = world_ideology_target {
                 let affected: Vec<usize> = self
@@ -626,16 +742,19 @@ impl Game {
                 }
             }
         }
-        let contenders: Vec<(usize, i64)> = self
+        self.award_diplomatic_victory();
+    }
+
+    /// End the game for a seat that holds the points a Diplomatic victory
+    /// takes.
+    fn award_diplomatic_victory(&mut self) {
+        let winner = self
             .players
             .iter()
-            .map(|player| (player.id, player.dvp))
-            .collect();
-        if let Some(winner) = contenders
-            .into_iter()
-            .find(|(id, dvp)| self.victory_eligible(*id) && *dvp >= DIPLOMATIC_VICTORY_POINTS)
-            .map(|(id, _)| id)
-        {
+            .filter(|player| player.dvp >= DIPLOMATIC_VICTORY_POINTS)
+            .map(|player| player.id)
+            .find(|id| self.victory_eligible(*id));
+        if let Some(winner) = winner {
             self.set_winner(winner, "diplomatic");
         }
     }
@@ -694,7 +813,9 @@ impl Game {
         let start = self.turn as usize % joiners.len();
         joiners.rotate_left(start);
         for resolution in &mut session.resolutions {
-            if Self::emergency_id_from_resolution(&resolution.id).is_some() {
+            if Self::emergency_id_from_resolution(&resolution.id).is_some()
+                || Self::competition_voted_on(&resolution.id).is_some()
+            {
                 continue;
             }
             for &pid in &joiners {
@@ -799,7 +920,10 @@ impl Game {
                 }
                 let first_tied = resolution.choices.iter().find_map(|c| {
                     let (o, t) = Self::congress_choice_parts(c);
-                    (o == won && tally.get(t) == Some(&top)).then(|| t.to_string())
+                    (o == won
+                        && tally.get(t) == Some(&top)
+                        && self.congress_choice_open_to(pid, &resolution.id, c))
+                    .then(|| t.to_string())
                 });
                 if let Some((t, n)) =
                     first_tied.and_then(|t| fewest_carry(&won, &t).map(|n| (t, n)))
@@ -811,7 +935,9 @@ impl Game {
             // 4. The join.
             (Some(won), Some(carried)) => {
                 let joined = Self::congress_choice_key(&won, &carried);
-                if !resolution.choices.contains(&joined) {
+                if !resolution.choices.contains(&joined)
+                    || !self.congress_choice_open_to(pid, &resolution.id, &joined)
+                {
                     return;
                 }
                 if let Some(n) = fewest_carry(&won, &carried) {
@@ -870,23 +996,58 @@ impl Game {
         (strict, tally)
     }
 
-    pub(super) fn convene_congress(&mut self) {
+    /// Drop the resolutions that have run out. A World Ideology's extra place
+    /// goes with it, and so does the card in it.
+    pub(super) fn expire_congress_effects(&mut self) {
+        let turn = self.turn;
+        let ideology = self
+            .active_congress_effects
+            .iter()
+            .find(|effect| effect.expires <= turn && effect.resolution == "world_ideology")
+            .map(|effect| effect.target.clone());
         self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+            .retain(|effect| effect.expires > turn);
+        if let Some(government) = ideology {
+            for pid in 0..self.players.len() {
+                if self.players[pid].government.as_deref() == Some(&government) {
+                    self.trim_policies_to_slots(pid);
+                }
+            }
+        }
+    }
+
+    pub(super) fn convene_congress(&mut self) {
+        self.expire_congress_effects();
         let mut candidates = self.regular_congress_candidates();
         if candidates.is_empty() {
             return;
         }
+        // The first is one the last session did not have; the second is any
+        // other. So two sessions running can share one resolution and never
+        // both: 1,380 of 7,481 pairs of live sessions share one.
+        let fresh: Vec<usize> = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| {
+                !self
+                    .active_congress_effects
+                    .iter()
+                    .any(|effect| effect.resolution == candidate.id)
+            })
+            .map(|(index, _)| index)
+            .collect();
         let mut resolutions = Vec::new();
+        if !fresh.is_empty() {
+            let index = fresh[self.rng.below(fresh.len())];
+            resolutions.push(candidates.swap_remove(index));
+        }
         while !candidates.is_empty() && resolutions.len() < 2 {
             let index = self.rng.below(candidates.len());
             resolutions.push(candidates.swap_remove(index));
         }
         // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
         // Disabling this victory leaves the pool and draw order intact.
-        if self.world_era >= 5
-            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
-        {
+        if self.world_era >= 5 && self.victory_conditions.diplomatic {
             let players = self
                 .players
                 .iter()
@@ -898,21 +1059,19 @@ impl Game {
                 resolutions.push(resolution);
             }
         }
+        // `EMERGENCY_TRIGGER_WORLD_CONGRESS`: a scored competition has no
+        // clock of its own, a regular session votes on one.
+        resolutions.extend(self.competition_vote());
         self.congress = Some(CongressSession {
             convened: self.turn,
             closes: self.congress_vote_deadline(),
             resolutions,
         });
-        if self.online_congress() {
-            self.next_regular_congress = Some(self.turn + self.standard_duration(30));
-        }
-        // Gathering Storm seats a scored competition from the congress
-        // (`EMERGENCY_TRIGGER_WORLD_CONGRESS`), not on its own clock.
-        self.open_native_competition();
+        self.next_regular_congress = Some(self.turn + self.standard_duration(30));
     }
 
-    /// Process the results before opening another vote. Online uses one
-    /// full player round. Other speeds keep the scaled five-turn window.
+    /// Process the results before opening another vote, which is one full
+    /// round of the players at every speed.
     pub(super) fn process_congress(&mut self) {
         if self.is_finished() {
             return;
@@ -925,18 +1084,22 @@ impl Game {
             return;
         }
         self.close_native_competition();
-        if self.online_congress() {
-            self.initialize_online_congress();
+        // A competition's points count at once, as a wonder's do. They used to
+        // wait for the next Congress, up to a whole interval later, and a
+        // rival could win in between.
+        self.award_diplomatic_victory();
+        if self.is_finished() {
+            return;
         }
-        self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+        self.initialize_congress_calendar();
+        self.expire_congress_effects();
         if self
             .congress
             .as_ref()
             .is_some_and(|session| self.turn >= session.closes)
         {
             self.resolve_congress();
-            if self.online_congress() && self.is_finished() {
+            if self.is_finished() {
                 return;
             }
         }
@@ -949,14 +1112,7 @@ impl Game {
         // queue that emptied without seating anybody has displaced nothing.
         // Testing the queue instead cost the world its Congress for a full
         // thirty turns over an emergency that never happened.
-        if self.online_congress() {
-            self.open_online_congress_if_due();
-        } else if self.congress.is_none()
-            && self.world_era >= 2
-            && self.turn.is_multiple_of(self.standard_duration(30))
-        {
-            self.convene_congress();
-        }
+        self.open_congress_if_due();
     }
 
     fn resolve_emergency_session(&mut self, resolution: &CongressResolution) {
@@ -990,14 +1146,11 @@ impl Game {
                 self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
             }
         }
-        if !passed
-            || !self
-                .cities
-                .get(&proposal.city)
-                .is_some_and(|city| city.owner == proposal.target)
-        {
+        if !passed || !self.emergency_still_stands(&proposal) {
             return;
         }
+        let is_a_war = emergency_is_a_war(&proposal.kind);
+        let is_aid = emergency_is_aid(&proposal.kind);
         let members: BTreeSet<usize> = resolution
             .ballots
             .iter()
@@ -1009,33 +1162,74 @@ impl Game {
                     // open. A supporter can sign peace with the target before
                     // the result resolves; the binding treaty must keep that
                     // civilization out of the resulting coalition.
-                    && self
-                        .peace_treaty_until(**voter, proposal.target)
-                        .is_none()
+                    && (!is_a_war
+                        || self
+                            .peace_treaty_until(**voter, proposal.target)
+                            .is_none())
             })
             .map(|(voter, _)| *voter)
             .collect();
         if members.is_empty() {
             return;
         }
-        let ends = self.turn + self.standard_duration(30);
+        if is_aid {
+            self.open_aid_request(&proposal.kind, proposal.target, members);
+            return;
+        }
+        let ends =
+            self.turn + self.standard_duration(super::emergencies::emergency_turns(&proposal.kind));
+        if is_a_war {
+            self.send_coalition_to_war(id, proposal.target, &members, ends);
+        } else {
+            // `KillFriendship`: a member and the target may have become
+            // friends since the proposal.
+            for member in &members {
+                self.players[*member].friends_until.remove(&proposal.target);
+                self.players[proposal.target].friends_until.remove(member);
+            }
+        }
+        self.active_emergencies.push(Emergency {
+            id,
+            kind: proposal.kind,
+            target: proposal.target,
+            city: proposal.city,
+            original_owner: proposal.original_owner,
+            members,
+            contributions: BTreeMap::new(),
+            started: self.turn,
+            ends,
+            religion: proposal.religion,
+            turns_held: 0,
+        });
+        self.share_emergency_visibility();
+    }
+
+    /// `WarOnTarget`, `RemovesWarState` and `OpenBorders`: every member is at
+    /// war with the target, and at peace with open borders among themselves.
+    fn send_coalition_to_war(
+        &mut self,
+        id: u32,
+        target: usize,
+        members: &BTreeSet<usize>,
+        ends: u32,
+    ) {
         let coalition_leader = *members.iter().next().unwrap();
-        for member in &members {
+        for member in members {
             // Emergency wars sever every bilateral relationship, including
             // the newer mission, pact, and promise ledgers. Keep this on the
             // same boundary as an ordinary declaration so a Congress result
             // cannot leave an Embassy or Defensive Pact active across war.
-            self.end_bilateral_relations_for_war(*member, proposal.target);
+            self.end_bilateral_relations_for_war(*member, target);
             // A congress that names a target names it to everyone it enlists.
-            self.record_contact(*member, proposal.target);
-            self.at_war.insert(pair(*member, proposal.target));
+            self.record_contact(*member, target);
+            self.at_war.insert(pair(*member, target));
             self.open_war_front(
                 *member,
-                proposal.target,
+                target,
                 WarDeclaration {
                     conflict: id,
                     declarer: coalition_leader,
-                    target: proposal.target,
+                    target,
                     declared_front: *member == coalition_leader,
                     casus_belli: None,
                     joint_war_until: None,
@@ -1053,17 +1247,5 @@ impl Game {
                 self.players[*peer].open_borders_until.insert(*member, ends);
             }
         }
-        self.active_emergencies.push(Emergency {
-            id,
-            kind: proposal.kind,
-            target: proposal.target,
-            city: proposal.city,
-            original_owner: proposal.original_owner,
-            members,
-            contributions: BTreeMap::new(),
-            started: self.turn,
-            ends,
-        });
-        self.share_emergency_visibility();
     }
 }

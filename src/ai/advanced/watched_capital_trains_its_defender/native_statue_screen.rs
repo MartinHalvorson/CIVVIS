@@ -87,9 +87,7 @@ impl AdvancedAi {
             .filter(|r| {
                 r.id != pid
                     && r.alive
-                    && !r.is_minor
-                    && !r.is_barbarian
-                    && !r.is_free_city
+                    && r.is_major()
                     && g.has_met(pid, r.id)
                     && !g.same_team(pid, r.id)
                     && !g.is_at_war(pid, r.id)

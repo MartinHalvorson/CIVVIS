@@ -571,8 +571,7 @@ fn a_merged_census_sums_every_gate_counter() {
     );
 }
 
-#[test]
-fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
+fn two_cities_at_peace() -> Game {
     let seed = crate::rng::fixture_seed("SIEGETRAIN", 7);
     let mut g = Game::new_full(2, 30, 18, seed, 300, 0, false);
     for pid in 0..2 {
@@ -586,6 +585,13 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
     }
     g.record_contact(0, 1);
     g.current = 1;
+    assert!(!g.is_at_war(0, 1));
+    g
+}
+
+#[test]
+fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
+    let mut g = two_cities_at_peace();
     g.apply(1, &Action::DeclareWar { player: 0 }).expect("war");
     for tech in ["engineering", "military_engineering"] {
         g.players[1].techs.insert(crate::name::Name::new(tech));
@@ -626,4 +632,139 @@ fn a_chair_at_war_without_siege_queues_its_strongest_siege_unit() {
     g.cities.get_mut(&city).expect("city").queue.clear();
     train_siege(&mut g, 1, &host_elsewhere, &mut peace);
     assert_eq!(peace.siege_queued, 0);
+}
+
+#[test]
+fn the_census_counts_city_attacks_by_ships_even_if_a_ship_sinks() {
+    let mut g = field();
+    let city = at(9, 6);
+    g.found_city_for(0, city, None);
+    let ship = g.spawn_unit("galley", 1, at(10, 6));
+    let soldier = g.spawn_unit("warrior", 1, at(8, 6));
+    let host = HostTactics {
+        seed: 7,
+        victims: vec![0],
+        gate: false,
+        rates: RHAI_RATES,
+    };
+    g.turn = 100;
+    let watch = Watch::begin(&g, 1, &host);
+    assert!(watch.rows.iter().all(|row| row.uid != ship));
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: ship,
+            target: city,
+        },
+    );
+    g.remove_unit(ship);
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: soldier,
+            target: city,
+        },
+    );
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: soldier,
+            target: at(7, 6),
+        },
+    );
+    let mut census = TacticsCensus::default();
+    watch.finish(&g, 1, &mut census);
+    g.turn = 101;
+    let watch = Watch::begin(&g, 1, &host);
+    let plane = g.spawn_unit("bomber", 1, at(10, 6));
+    g.log.push(
+        1,
+        Action::AirStrike {
+            unit: plane,
+            target: city,
+        },
+    );
+    let frigate = g.spawn_unit("frigate", 1, at(10, 7));
+    for _ in 0..2 {
+        g.log.push(
+            1,
+            Action::Ranged {
+                unit: frigate,
+                target: city,
+            },
+        );
+    }
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: soldier,
+            target: city,
+        },
+    );
+    watch.finish(&g, 1, &mut census);
+    let report = census.report();
+    assert_eq!(report["city strikes with known domain"], [6.0, 6.0]);
+    assert_eq!(report["naval share of city strikes"], [3.0, 6.0]);
+    assert_eq!(
+        report["naval share of city strikes through turn 100"],
+        [1.0, 2.0]
+    );
+    assert!(!report.contains_key("naval share of city strikes through turn 60"));
+}
+
+#[test]
+fn the_city_census_counts_a_declaration_turn_and_flags_unseen_attackers() {
+    let mut g = two_cities_at_peace();
+    let city = g.cities[&g.player_city_ids(0)[0]].pos;
+    let host = HostTactics {
+        seed: 8,
+        victims: vec![0],
+        gate: false,
+        rates: RHAI_RATES,
+    };
+    let mut census = TacticsCensus::default();
+    g.turn = 60;
+    let watch = Watch::begin(&g, 1, &host);
+    assert!(watch.rows.is_empty());
+    g.apply(1, &Action::DeclareWar { player: 0 }).expect("war");
+    let ship = g.spawn_unit("frigate", 1, at(10, 7));
+    g.log.push(
+        1,
+        Action::Ranged {
+            unit: ship,
+            target: city,
+        },
+    );
+    // Bought and lost before the watch closes. The domain is unknown.
+    let lost = g.spawn_unit("galley", 1, at(11, 7));
+    g.log.push(
+        1,
+        Action::Attack {
+            unit: lost,
+            target: city,
+        },
+    );
+    g.remove_unit(lost);
+    watch.finish(&g, 1, &mut census);
+    g.turn = 61;
+    let watch = Watch::begin(&g, 1, &host);
+    g.log.push(
+        1,
+        Action::Ranged {
+            unit: ship,
+            target: city,
+        },
+    );
+    watch.finish(&g, 1, &mut census);
+    let report = census.report();
+    assert_eq!(report["city strikes with known domain"], [2.0, 3.0]);
+    assert_eq!(
+        report["naval share of city strikes through turn 60"],
+        [1.0, 1.0]
+    );
+    assert_eq!(
+        report["naval share of city strikes through turn 100"],
+        [2.0, 2.0]
+    );
+    assert_eq!(report["naval share of city strikes"], [2.0, 2.0]);
 }

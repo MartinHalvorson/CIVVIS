@@ -472,10 +472,10 @@ impl MovementRiskFrame {
             g.unit_strength(&attacker, false)
         };
         let defense = g.unit_strength(enemy, true) + g.tile_defense_bonus(enemy.pos);
-        let damage = (30.0
-            * ((effective_strength(attack, attacker.hp) - effective_strength(defense, enemy.hp))
-                / 25.0)
-                .exp())
+        let damage = crate::game::blow_centre(
+            effective_strength(attack, attacker.hp),
+            effective_strength(defense, enemy.hp),
+        )
         .clamp(1.0, f64::from(enemy.hp.max(1)));
         // Contact and the approach that opens it both have objective value.
         // This never reduces the independent loss-of-unit penalty below.
@@ -528,8 +528,8 @@ impl MovementRiskFrame {
                         g.unit_strength(&standing, true) + g.tile_defense_bonus(position),
                         standing.hp,
                     );
-                    let shot = (30.0 * ((g.city_ranged_strength(city.id) - defense) / 25.0).exp())
-                        .clamp(1.0, 100.0);
+                    let shot =
+                        crate::game::expected_damage(g.city_ranged_strength(city.id), defense);
                     // Only the objective city's one shot is shared. Another
                     // city and its encampment keep their independent budgets.
                     charged -= shot * (1.0 - 1.0 / self.ready.min(6) as f64);

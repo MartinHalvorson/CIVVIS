@@ -87,6 +87,9 @@ class RegistryTest(unittest.TestCase):
             with self.subTest(mod.name):
                 version = mod.release.split(" (")[0] if mod.release.startswith("v") else \
                     "(" + mod.release.removeprefix("Workshop ") + ")"
+                if mod.base:            # the same release, and what we took out
+                    self.assertEqual(mod.label, labels[mod.base].removesuffix(" Beta") + " Fair")
+                    version = version.removesuffix(" Beta") + " Fair"
                 self.assertTrue(mod.label.endswith(version), (mod.label, mod.release))
 
     def test_the_pages_name_each_mod_as_the_registry_does(self) -> None:
@@ -96,6 +99,8 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(elo_page.MODS, {name: rival_mods.REGISTRY[name].label for name in elo_page.MODS})
         self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS))
         self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS_LISTED))
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table".
+        self.assertEqual(list(elo_page.MODS_AT_PRINCE), [mod.name for mod in rival_mods.FAIR_MODS])
 
     def test_real_strategy_is_registered_at_its_last_release(self) -> None:
         mod = rival_mods.REGISTRY["real-strategy"]
@@ -113,6 +118,26 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(rival_mods.parse_names(["real-strategy"]), ["real-strategy"])
         with self.assertRaisesRegex(ValueError, "realstrategy"):
             rival_mods.parse_names("realstrategy")
+
+    def test_our_own_mod_is_an_opponent_that_plays_alone(self) -> None:
+        own = rival_mods.OWN_NAME
+        self.assertEqual(rival_mods.parse_opponents(f" {own},{own}"), [own])
+        self.assertEqual(rival_mods.parse_opponents([own]), [own])
+        self.assertEqual(rival_mods.parse_opponents(None), [])
+        self.assertEqual(rival_mods.parse_opponents("real-strategy"), ["real-strategy"])
+        self.assertIsNone(rival_mods.problem(own), "there is nothing to fetch")
+        with self.assertRaisesRegex(ValueError, "plays alone"):
+            rival_mods.parse_opponents(f"real-strategy,{own}")
+        with self.assertRaisesRegex(ValueError, "realstrategy"):
+            rival_mods.parse_opponents(f"realstrategy,{own}")
+        with self.assertRaisesRegex(ValueError, own):
+            rival_mods.parse_names(own)  # the hot seat's list stays the fetched mods
+        trial = rival_mods.TRIAL_NAME
+        self.assertEqual(rival_mods.parse_opponents(trial), [trial])
+        self.assertIsNone(rival_mods.problem(trial))
+        for both in (f"{own},{trial}", f"{trial},real-strategy"):
+            with self.assertRaisesRegex(ValueError, "plays alone"):
+                rival_mods.parse_opponents(both)
 
     def test_reported_ids_map_back_to_names_whatever_their_case(self) -> None:
         rs = rival_mods.REGISTRY["real-strategy"].mod_id
@@ -274,7 +299,7 @@ class WorkshopTest(unittest.TestCase):
 
     def test_every_registered_mod_names_one_source(self) -> None:
         for mod in rival_mods.REGISTRY.values():
-            self.assertNotEqual(bool(mod.workshop_id), bool(mod.repository), mod.name)
+            self.assertEqual([bool(mod.workshop_id), bool(mod.repository), bool(mod.base)].count(True), 1, mod.name)
             self.assertIn(mod.kind, ("ai", "difficulty"), mod.name)
             self.assertRegex(mod.digest, r"^[0-9a-f]{64}$", mod.name)
 
@@ -317,6 +342,29 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(target, self.dlc / install.MOD_NAME)
         self.assertEqual(rival_mods.installed_names(self.dlc), ["fake-ai"])
         self.assertGreaterEqual(self.drops.call_count, 1, "the DLC tree's index must go")
+
+    def test_our_own_mod_is_built_unless_steam_keeps_it(self) -> None:
+        folder = self.dlc / rival_mods.installed_folder(rival_mods.OWN_NAME)
+        asked = {**self.UNATTENDED, "RivalMods": [rival_mods.OWN_NAME], "AiFixSeats": "1,2,3,4,5"}
+        with patch.object(rival_mods, "own_subscribed", return_value=None):
+            install.install(asked)
+            self.assertTrue(folder.is_dir())
+        with patch.object(rival_mods, "own_subscribed", return_value=self.root):
+            install.install(asked)
+            self.assertFalse(folder.exists(), "Steam's copy plays; a second is the same mod twice")
+        with self.assertRaises(SystemExit):
+            install.install({**self.PERSON, "RivalMods": [rival_mods.OWN_NAME]})
+
+    def test_a_trial_build_is_installed_whatever_steam_keeps_and_leaves_with_the_game(self) -> None:
+        folder = self.dlc / rival_mods.installed_folder(rival_mods.TRIAL_NAME)
+        asked = {**self.UNATTENDED, "RivalMods": [rival_mods.TRIAL_NAME],
+                 "AiFixSeats": "1,2,3,4,5", "AiFixTrial": True}
+        with patch.object(rival_mods, "own_subscribed", return_value=self.root):
+            install.install(asked)
+            self.assertTrue(folder.is_dir())
+            self.assertFalse((self.dlc / rival_mods.installed_folder(rival_mods.OWN_NAME)).exists())
+            install.install(self.UNATTENDED)
+            self.assertFalse(folder.exists(), "the next game is not played against it")
 
     def test_the_next_run_without_one_takes_it_away(self) -> None:
         install.install({**self.UNATTENDED, "RivalMods": ["fake-ai"]})
@@ -368,6 +416,31 @@ class PlayTest(unittest.TestCase):
                         "a game filed under Real Strategy that did not load it")
         self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [self.RS]}, stock),
                         "a stock-AI game with Real Strategy left on")
+
+    def test_our_own_mod_plays_every_computer_seat_and_never_ours(self) -> None:
+        own = self.args(rival_mods=[rival_mods.OWN_NAME])
+        self.assertEqual(civ6_play.own_mod_seats(own), "1,2,3,4,5")
+        own.players = 4
+        self.assertEqual(civ6_play.own_mod_seats(own), "1,2,3")
+        self.assertEqual(civ6_play.own_mod_seats(self.args()), "", "out of every other game")
+        self.assertEqual(civ6_play.own_mod_seats(self.args(rival_mods=["real-strategy"])), "")
+        self.assertEqual(civ6_play.rival_mods_drift({"rival_mods": [rival_mods.OWN_MOD_ID]}, own), [])
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": []}, own),
+                        "a game filed against our mod that did not load it")
+
+    def test_the_command_line_reaches_the_control_mod(self) -> None:
+        parsed = civ6_play.build_parser().parse_args(["--rival-mods", rival_mods.OWN_NAME])
+        parsed.rival_mods = rival_mods.parse_opponents(parsed.rival_mods)
+        config = civ6_play.build_config(parsed)
+        self.assertEqual((config["RivalMods"], config["AiFixSeats"]), ([rival_mods.OWN_NAME], "1,2,3,4,5"))
+        self.assertNotIn("AiFixTrial", config)
+        parsed.rival_mods = rival_mods.parse_opponents(rival_mods.TRIAL_NAME)
+        config = civ6_play.build_config(parsed)
+        self.assertEqual((config["RivalMods"], config["AiFixSeats"], config["AiFixTrial"]),
+                         ([rival_mods.TRIAL_NAME], "1,2,3,4,5", True))
+        self.assertEqual(civ6_play.rival_mods_drift({"rival_mods": [rival_mods.TRIAL_MOD_ID]}, parsed), [])
+        self.assertTrue(civ6_play.rival_mods_drift({"rival_mods": [rival_mods.OWN_MOD_ID]}, parsed),
+                        "the published build is not the trial build")
 
     def test_an_older_mod_that_reports_nothing_is_unverified_not_wrong(self) -> None:
         modded = self.args(rival_mods=["real-strategy"])

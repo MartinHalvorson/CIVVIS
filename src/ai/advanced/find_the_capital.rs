@@ -28,7 +28,7 @@
 //! majors' and city-states' cities only, the Free Cities' only as owned
 //! plots — so it reads as unseen here too. The row then still points at the
 //! fog beside that rival's ground, which is where such a city would stand.
-use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind, RowState};
+use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind};
 use super::{AdvancedAi, Game, VictoryTarget};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
@@ -76,9 +76,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
             })
@@ -274,7 +272,7 @@ impl AdvancedAi {
     fn domination_capitals_needed(g: &Game, pid: usize) -> Option<Vec<u32>> {
         if g.players
             .get(pid)
-            .is_none_or(|player| !player.alive || player.is_minor || player.is_barbarian)
+            .is_none_or(|player| !player.alive || !player.is_major())
             || g.players[pid].team.is_some()
             || !g.effective_victory_conditions().domination
             || g.effective_required_victories() > 1
@@ -286,7 +284,7 @@ impl AdvancedAi {
         let majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect();
         if majors.len() < 2 {
@@ -447,24 +445,17 @@ impl AdvancedAi {
 
     fn capital_recon_row(key: ObjectiveKey, goal: Pos, label: String) -> Objective {
         Objective {
-            kind: ObjectiveKind::Recon,
-            key,
-            at: goal,
-            value: FIND_CAPITAL_ROW_VALUE,
             requirement: ForceNeed {
-                strength: 0.0,
-                melee: 0,
-                ranged: 0,
-                siege: 0,
                 bodies: 1,
+                ..ForceNeed::default()
             },
-            deadline: None,
-            state: RowState::Open,
-            depends_on: None,
-            land: true,
-            sea: false,
-            label,
-            urgent: false,
+            ..Objective::new(
+                ObjectiveKind::Recon,
+                key,
+                goal,
+                FIND_CAPITAL_ROW_VALUE,
+                label,
+            )
         }
     }
 }

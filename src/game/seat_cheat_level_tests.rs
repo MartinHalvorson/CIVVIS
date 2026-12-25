@@ -21,10 +21,11 @@ fn units(g: &Game, pid: usize, kind: &str) -> usize {
 }
 
 /// The scale is the ladder's own steps over Prince, 0 to 4, and then two
-/// steps past Deity that carry each shipped per-step amount on: the yields,
-/// experience, era boosts and Warriors by one King step a level, Combat
-/// Strength by one a level from Deity's measured 4, and the Builders and
-/// Settlers on the half-step pattern the shipped start table truncates to.
+/// steps past Deity that carry each shipped per-step amount on: the yields by
+/// Prince's one step a level, experience, era boosts and Warriors by one King
+/// step a level, Combat Strength by one a level from Deity's measured 4, and
+/// the Builders and Settlers on the half-step pattern the shipped start table
+/// truncates to.
 #[test]
 fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
     let rules = Rules::embedded();
@@ -45,22 +46,22 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
     assert!(!rules.difficulties.contains_key("lv9"));
     let step = &rules.difficulties["king"];
     let deity = &rules.difficulties["deity"];
+    let yields = rules.difficulties["prince"].ai_yield_pct;
     for (level, name) in [(5usize, "Lv 9"), (6, "Lv 10")] {
         let rung = rules.cheat_rung(level).unwrap();
         let steps = level as f64;
         assert_eq!(rung.name, name);
         assert_eq!(rung.order, rules.difficulties["prince"].order + level);
-        assert_eq!(rung.ai_yield_pct.science, steps * step.ai_yield_pct.science);
-        assert_eq!(rung.ai_yield_pct.culture, steps * step.ai_yield_pct.culture);
-        assert_eq!(rung.ai_yield_pct.faith, steps * step.ai_yield_pct.faith);
-        assert_eq!(
-            rung.ai_yield_pct.production,
-            steps * step.ai_yield_pct.production
-        );
-        assert_eq!(rung.ai_yield_pct.gold, steps * step.ai_yield_pct.gold);
+        // Prince's AI already has one step of yields.
+        let paid = steps + 1.0;
+        assert_eq!(rung.ai_yield_pct.science, paid * yields.science);
+        assert_eq!(rung.ai_yield_pct.culture, paid * yields.culture);
+        assert_eq!(rung.ai_yield_pct.faith, paid * yields.faith);
+        assert_eq!(rung.ai_yield_pct.production, paid * yields.production);
+        assert_eq!(rung.ai_yield_pct.gold, paid * yields.gold);
         assert_eq!(rung.ai_yield_pct.food, 0.0, "food is never handicapped");
         assert_eq!(rung.ai_xp_pct, steps * step.ai_xp_pct);
-        assert_eq!(rung.ai_era_boosts, level * step.ai_era_boosts);
+        assert_eq!(rung.ai_era_boosts, 0);
         assert_eq!(
             rung.ai_combat_strength,
             deity.ai_combat_strength + (level - 4) as f64
@@ -72,6 +73,7 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
         // those are the game's rung to say.
         assert_eq!(rung.human_combat_strength, 0.0);
         assert_eq!(rung.human_camp_gold, 0.0);
+        assert_eq!(rung.human_garrison_loyalty, 0.0);
         assert!(rung.starting_buildings.is_empty());
     }
     // The same half-step pattern is what the shipped rungs already carry.
@@ -87,14 +89,15 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
 }
 
 /// Any seat can be dealt any level, whatever the game's rung: at Prince,
-/// where the game hands nobody anything, seat 1 plays as a Deity AI, seat 2
+/// on a table with no person at it, seat 1 plays as a Deity AI, seat 2
 /// as a Lv 9 AI and seat 3 as a Lv 10 AI, in yields, Combat Strength,
 /// experience and start units alike, and seat 0 plays with nothing.
 #[test]
 fn any_seat_plays_its_own_cheat_level_whatever_the_games_rung() {
     let g = table("prince", &[(1, 4), (2, 5), (3, 6)]);
     assert_eq!(g.seat_cheat_level(0), None);
-    // An undealt seat reads the game's rung, and Prince's hands out nothing.
+    // An undealt seat reads the game's rung, and Prince's hands out nothing
+    // where every seat is an AI's (`Game::rung_yield_pct`).
     assert_eq!(g.ai_handicap_spec(0).unwrap().name, "Prince");
     assert_eq!(g.handicap_yield_pct(0), Default::default());
     assert_eq!(g.handicap_combat_strength(0), 0.0);
@@ -109,14 +112,21 @@ fn any_seat_plays_its_own_cheat_level_whatever_the_games_rung() {
             units(&g, seat, "warrior"),
             1 + rung.ai_bonus_units["warrior"]
         );
-        assert_eq!(
-            units(&g, seat, "settler"),
-            1 + rung.ai_bonus_units["settler"]
-        );
-        assert_eq!(units(&g, seat, "builder"), rung.ai_bonus_units["builder"]);
+        // The Settlers and Builders come with its cities (`start_units`).
+        assert_eq!(units(&g, seat, "settler"), 1);
+        assert_eq!(units(&g, seat, "builder"), 0);
+        for (counter, kind) in [
+            ("start_settlers_owed", "settler"),
+            ("start_builders_owed", "builder"),
+        ] {
+            assert_eq!(
+                g.players[seat].counters.get(counter).copied(),
+                Some(rung.ai_bonus_units[kind] as i64)
+            );
+        }
     }
-    assert_eq!(g.handicap_yield_pct(2).production, 100.0);
-    assert_eq!(g.handicap_yield_pct(3).science, 48.0);
+    assert_eq!(g.handicap_yield_pct(2).production, 120.0);
+    assert_eq!(g.handicap_yield_pct(3).science, 56.0);
     assert_eq!(g.handicap_combat_strength(3), 6.0);
     assert_eq!((units(&g, 0, "warrior"), units(&g, 0, "settler")), (1, 1));
     // The pregame odds price each seat on its own level.
@@ -155,6 +165,7 @@ fn a_dealt_level_replaces_the_rung_for_that_seat_alone() {
     assert_eq!(g.handicap_combat_strength(0), lv10.ai_combat_strength);
     assert_eq!(g.handicap_xp_pct(0), lv10.ai_xp_pct);
     assert_eq!(g.human_camp_gold(0), 0.0);
+    assert_eq!(g.extra_martial_law(0), 0.0);
     assert_eq!(units(&g, 0, "warrior"), 1 + lv10.ai_bonus_units["warrior"]);
     // Level 0 at Deity: nothing at all.
     assert_eq!(g.handicap_yield_pct(1), Default::default());
@@ -183,21 +194,44 @@ fn a_dealt_level_replaces_the_rung_for_that_seat_alone() {
     assert!(plain.seat_cheat_levels.is_empty());
 }
 
-/// A new world era hands each AI its own level's count of free Eurekas and
-/// Inspirations: six to the Lv 10 seat at a Prince table, none to the rest.
+/// How many technologies and civics a seat holds boosted.
+fn boosted(g: &Game, pid: usize) -> (usize, usize) {
+    let player = &g.players[pid];
+    (player.boosted_techs.len(), player.boosted_civics.len())
+}
+
+/// Gathering Storm gives no AI free Eurekas or Inspirations at a new world
+/// era: `Expansion1_Leaders.xml:136-137` deletes the base game's
+/// `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` from every major civilization.
+/// Neither the game's own rungs nor the two past Deity hand any out.
 #[test]
-fn era_boosts_follow_the_seats_own_level() {
-    let mut g = table("prince", &[(1, 6), (2, 0)]);
-    let boosted = |g: &Game, pid: usize| {
-        let player = &g.players[pid];
-        (player.boosted_techs.len(), player.boosted_civics.len())
-    };
+fn a_new_era_gives_no_free_boosts_at_any_rung() {
+    let mut g = table("deity", &[(1, 6), (2, 5)]);
+    assert!(g.rules.difficulties.values().all(|r| r.ai_era_boosts == 0));
     let before: Vec<_> = (0..4).map(|pid| boosted(&g, pid)).collect();
     g.world_era_countdown_end = Some(g.turn);
     g.process_eras();
     assert_eq!(g.world_era, 1);
-    let top = g.rules.cheat_rung(6).unwrap().ai_era_boosts;
-    assert_eq!(top, 6);
+    let after: Vec<_> = (0..4).map(|pid| boosted(&g, pid)).collect();
+    assert_eq!(after, before);
+}
+
+/// A mod can bring the base game's rule back, and then a new era hands each AI
+/// its own level's count: six to the Lv 10 seat at a Prince table, none to the
+/// rest.
+#[test]
+fn a_mods_era_boosts_follow_the_seats_own_level() {
+    let mut g = table("prince", &[(1, 6), (2, 0)]);
+    let top = 6;
+    std::sync::Arc::make_mut(&mut g.rules)
+        .cheat_scale
+        .get_mut("lv10")
+        .unwrap()
+        .ai_era_boosts = top;
+    let before: Vec<_> = (0..4).map(|pid| boosted(&g, pid)).collect();
+    g.world_era_countdown_end = Some(g.turn);
+    g.process_eras();
+    assert_eq!(g.world_era, 1);
     assert_eq!(
         boosted(&g, 1),
         (before[1].0 + top, before[1].1 + top),

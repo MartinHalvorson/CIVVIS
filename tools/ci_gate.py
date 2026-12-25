@@ -27,10 +27,12 @@ else: it is the job that decides for a pull request what a push never has
 to ask, and the jobs it decides about are held to a pass there regardless.
 `tools/test_ci_gate.py` holds the workflow to the names passed here.
 
-A `--site-lane` job is the site's own check, `published-build`. With
+A `--site-lane` job is the site's own check, `published-build`. On a pull
+request without Rust its tests run in this job instead, which then reads what
+they left (`--site-here`, `with_the_site_read`) as that job's verdict. With
 `--site-gate true` it is waited for and held to a pass like any other job,
 with one way out: a failure that `main` has too. The run names the commit of
-`main` it was merged with (`--tested-main`), that commit has a run of its own,
+`main` it was merged with (`--tested-main`), a run on `main` tested that commit,
 and if the same job failed there the failure is not this pull request's and
 is not held against it (`conclusion_on_main`). That is what lets the job bind
 without stopping every pull request on a day `main` itself is red. With
@@ -62,6 +64,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 
 PASSED = "passed"
 PENDING = "pending"
@@ -202,8 +205,8 @@ def conclusion_on_main(
     token: str,
     fetch: Callable[[str, str], dict] = api_json,
 ) -> str:
-    """What `job` concluded in `main`'s own run of this workflow at `sha`:
-    `job_on_main`, without the job."""
+    """What `job` concluded in the run of this workflow that tested `sha` on
+    `main`: `job_on_main`, without the job."""
     return job_on_main(job, api=api, repository=repository, workflow=workflow, sha=sha, token=token, fetch=fetch)[0]
 
 
@@ -217,21 +220,26 @@ def job_on_main(
     token: str,
     fetch: Callable[[str, str], dict] = api_json,
 ) -> tuple[str, dict]:
-    """What `job` concluded in `main`'s own run of this workflow at `sha`,
-    and the job as GitHub lists it there (empty when it is not known).
+    """What `job` concluded in the run of this workflow that tested `sha` on
+    `main`, and the job as GitHub lists it there (empty when it is not known).
 
     ★ A FAILURE `main` HAS TOO IS NOT THE PULL REQUEST'S. A pull request is
-    tested as its head merged into one commit of `main`, and every commit of
-    `main` gets a run of this workflow when it is pushed. So "did this change
-    break it" has an exact answer that needs no judgement: the same job, on
-    the same `main`, without the change. If it failed there, the failure
-    came with `main`; holding the change to it would stop every pull request
-    for as long as `main` is red, which is what the README did on 2026-12-13.
+    tested as its head merged into one commit of `main`, and `main` is tested
+    without it. So "did this change break it" has an answer that needs no
+    judgement: the same job, on `main`, without the change. If it failed
+    there, the failure came with `main`; holding the change to it would stop
+    every pull request for as long as `main` is red, which is what the README
+    did on 2026-12-13.
 
-    `ON_MAIN_FAILED` only for that: the newest push run of the workflow at
-    that commit has the job, finished, concluded `failure`. `ON_MAIN_PENDING`
-    while that job has not finished (the caller waits; the run began before
-    this one did). Anything else answers the job's own conclusion, or `""`
+    ★ THE RUN THAT TESTED A COMMIT MAY BE A LATER COMMIT'S. `main` runs its
+    gate once at a time, on the newest commit (`concurrency` in `tests.yml`),
+    so the run of a commit that was merged while another ran is cancelled
+    without having started a job. The next run that was not is the one that
+    had this commit in it (`run_after`).
+
+    `ON_MAIN_FAILED` only for that: that run has the job, finished, concluded
+    `failure`. `ON_MAIN_PENDING` while that job has not finished (the caller
+    waits). Anything else answers the job's own conclusion, or `""`
     when there is no such run or job, no commit was named, or GitHub could
     not be read: none of those is evidence that `main` is at fault, so the
     failure here stands, and a re-run asks again.
@@ -245,7 +253,11 @@ def job_on_main(
         mine = [run for run in runs if str(run.get("name") or "") == workflow]
         if not mine:
             return "", {}
-        newest = max(mine, key=lambda run: (str(run.get("created_at") or ""), int(run.get("id") or 0)))
+        newest = max(mine, key=pushed)
+        if replaced(newest):
+            newest = run_after(newest, api=api, repository=repository, token=token, fetch=fetch)
+            if not newest:
+                return "", {}
         jobs = fetch(
             f"{api}/repos/{repository}/actions/runs/{newest.get('id')}/jobs"
             "?filter=latest&per_page=100", token).get("jobs") or []
@@ -263,10 +275,70 @@ def job_on_main(
     return "", {}
 
 
+def pushed(run: dict) -> tuple[str, int]:
+    """Where a run stands among `main`'s, by when it was made."""
+    return str(run.get("created_at") or ""), int(run.get("id") or 0)
+
+
+def replaced(run: dict) -> bool:
+    """Whether a run ended without a verdict: a later commit's took its place
+    while it waited, or somebody stopped it."""
+    return str(run.get("conclusion") or "").lower() == "cancelled"
+
+
+def run_after(run: dict, *, api: str, repository: str, token: str, fetch: Callable[[str, str], dict]) -> dict:
+    """The first run on `main` made after `run` that was not replaced in its
+    turn, finished or not; empty when there is none.
+
+    Any later run had the commit in it. The first is the nearest to it, and
+    is the one found unless a hundred merges have been made since: GitHub
+    lists the newest first, and that many at most.
+    """
+    listed = fetch(
+        f"{api}/repos/{repository}/actions/workflows/{run.get('workflow_id')}/runs"
+        f"?branch=main&event=push&per_page=100&created=%3E%3D{run.get('created_at')}", token).get("workflow_runs") or []
+    return min((other for other in listed if pushed(other) > pushed(run) and not replaced(other)),
+               key=pushed, default={})
+
+
 #: The title of the annotation `beta/run_tests.py` leaves on a job whose
 #: site tests failed. Its message is the scripts that failed, a space
 #: between them. `tools/test_ci_gate.py` holds the two files to one spelling.
 SITE_TESTS_FAILED = "site tests failed"
+
+
+#: The step that runs the site's tests, under one name in both jobs that have
+#: it, so that a failure here can be set beside one on `main`.
+SITE_STEP = "The publish pipeline's own tests"
+
+
+def with_the_site_read(jobs: Iterable[dict], site_lane: Sequence[str], here: str) -> list[dict]:
+    """`jobs`, with what the site's tests said wherever they ran.
+
+    On a pull request without Rust they run in this job, which would otherwise
+    hold a runner to wait for them, and the site's job stands down. `here` is
+    then the file they left (`beta/run_tests.py --said`), and it is read as the
+    site job's verdict, so that everything said of that job holds: a failure
+    `main` has too is not the change's. No file, or one that cannot be read, is
+    a run that ended before its verdict, which is a failure.
+
+    With no `here` the site's job must have run them. One that passed because
+    it stood down, in a run where this job did not take them on, has checked
+    nothing, and is not a pass.
+    """
+    if here:
+        try:
+            scripts = json.loads(Path(here).read_text(encoding="utf-8"))["failed"]
+        except (OSError, ValueError, KeyError, TypeError):
+            scripts = None
+        said = "success" if scripts == [] else "failure"
+        return [*(job for job in jobs if job.get("name") not in site_lane),
+                *({"name": name, "status": "completed", "conclusion": said, "scripts": scripts,
+                   "steps": [{"name": SITE_STEP, "conclusion": said}]} for name in site_lane)]
+    return [{**job, "conclusion": "it stood down, and no job ran the site's tests"}
+            if job.get("name") in site_lane and str(job.get("conclusion") or "").lower() == "success"
+            and any(step.get("name") == SITE_STEP and step.get("conclusion") == "skipped" for step in job.get("steps") or [])
+            else job for job in jobs]
 
 
 def failed_steps(job: dict) -> set[str]:
@@ -281,6 +353,8 @@ def failed_site_tests(job: dict, token: str, fetch: Callable[[str, str], object]
     from before the scripts were named, or GitHub will not show its
     annotations to this token. A read that fails some other way (the API is
     briefly down) is raised, for `wait` to ask again."""
+    if job.get("scripts"):
+        return set(job["scripts"])
     url = str(job.get("check_run_url") or "")
     if not url:
         return None
@@ -406,6 +480,9 @@ def main(argv: list[str] | None = None) -> int:
                              "tested main too; not read otherwise")
     parser.add_argument("--site-gate", choices=("true", "false"), default="true",
                         help="whether this change is held to the `--site-lane` jobs")
+    parser.add_argument("--site-here", default="", metavar="FILE",
+                        help="what the site's tests said when this job ran them "
+                             "itself, in place of the `--site-lane` job")
     parser.add_argument("--tested-main", default="", metavar="SHA",
                         help="the commit of main this run was merged with")
     parser.add_argument("--timeout-minutes", type=float, default=40.0)
@@ -437,7 +514,9 @@ def main(argv: list[str] | None = None) -> int:
         return beyond_main(here, seen_on_main.get(name, ("", {}))[1], token)
 
     passed = wait(
-        lambda: run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], token),
+        lambda: with_the_site_read(
+            run_jobs(api, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], token),
+            args.site_lane if args.site_gate == "true" else (), args.site_here),
         lambda jobs: verdict(
             jobs,
             own=env["GITHUB_JOB"],

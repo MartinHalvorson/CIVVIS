@@ -28,7 +28,8 @@
 //! `culture-gold-buys-the-shrines` pays for the buildings behind a finished
 //! Holy Site: while the sources are open, the purchase pass buys one Shrine
 //! (else Temple) a turn with Gold in a safe Holy Site city, cheapest first,
-//! keeping the upkeep floor plus `CULTURE_SHRINE_GOLD_RESERVE`.
+//! keeping the upkeep floor plus `CULTURE_SHRINE_GOLD_RESERVE`. A siege
+//! at the capital can hold these purchases even in a safe second city.
 //! The production the city would have spent (35 and 60 on Online) goes to its
 //! next claim instead.
 //!
@@ -655,13 +656,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| Self::culture_faith_site_held(g, **cid))
             .count();
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         let mut best: Option<(u32, Item, f64)> = None;
         for cid in cities {
             let city = &g.cities[&cid];
@@ -801,9 +796,9 @@ impl AdvancedAi {
                 seat != pid
                     && g.has_met(pid, seat)
                     && !g.same_team(pid, seat)
-                    && g.players.get(seat).is_some_and(|rival| {
-                        rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
-                    })
+                    && g.players
+                        .get(seat)
+                        .is_some_and(|rival| rival.alive && rival.is_major())
                     && public.techs.is_some_and(|techs| techs >= ours + 8)
             })
     }
@@ -959,7 +954,13 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Name, f64)> {
-        if !self.culture_gold_buys_the_shrines || g.players[pid].gold_per_turn < 0.0 {
+        // The capital's defence can claim the treasury before this pass.
+        // With Pasargadae at 20 health, Hagmatana still bought a Shrine
+        // for 140 of 270 Gold. Keep the fund for the next free turn.
+        if self.base.civil_purchases_held
+            || !self.culture_gold_buys_the_shrines
+            || g.players[pid].gold_per_turn < 0.0
+        {
             return None;
         }
         self.culture_faith_source_budget(g, pid)?;

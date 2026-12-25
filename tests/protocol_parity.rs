@@ -1,6 +1,6 @@
 //! The two front ends serve one protocol, and divergence has to be deliberate.
 //!
-//! `server.rs` (native) and `wasm.rs` (civvis.ai) each dispatch the same JSON
+//! `server/router.rs` (native) and `wasm.rs` (civvis.ai) each dispatch the same JSON
 //! protocol. Nothing compared their route tables, so they drifted quietly:
 //! `/next-game` reached only the browser, `/adjacency` and
 //! `/saves` only the native server. The roadmap records the consequence as a
@@ -44,6 +44,9 @@ const NATIVE_ONLY: &[(&str, &str)] = &[
          into the page's own storage, which is what `autosave_due` is for.",
     ),
 ];
+
+/// Where the native server's routes are listed.
+const NATIVE_ROUTER: &str = "server/router.rs";
 
 fn source(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(name);
@@ -90,7 +93,7 @@ fn named(list: &[(&str, &str)]) -> BTreeSet<String> {
 
 #[test]
 fn every_route_is_served_by_both_builds_or_explained() {
-    let native: BTreeSet<String> = routes(&source("server.rs"))
+    let native: BTreeSet<String> = routes(&source(NATIVE_ROUTER))
         .into_iter()
         .filter(|path| is_protocol_route(path))
         .collect();
@@ -113,7 +116,7 @@ fn every_route_is_served_by_both_builds_or_explained() {
     assert!(
         unexplained_wasm.is_empty(),
         "these routes reach civvis.ai and not the native server: {unexplained_wasm:?}\n\
-         Add them to server.rs, or list them in WASM_ONLY with the reason only \
+         Add them to {NATIVE_ROUTER}, or list them in WASM_ONLY with the reason only \
          the browser can serve them."
     );
 
@@ -132,7 +135,7 @@ fn every_route_is_served_by_both_builds_or_explained() {
 
 #[test]
 fn the_exception_lists_describe_routes_that_exist() {
-    let native = routes(&source("server.rs"));
+    let native = routes(&source(NATIVE_ROUTER));
     let wasm = routes(&source("wasm.rs"));
     for (path, _) in WASM_ONLY {
         assert!(
@@ -141,13 +144,13 @@ fn the_exception_lists_describe_routes_that_exist() {
         );
         assert!(
             !native.contains(*path),
-            "WASM_ONLY lists {path}, but server.rs serves it now; drop the entry"
+            "WASM_ONLY lists {path}, but {NATIVE_ROUTER} serves it now; drop the entry"
         );
     }
     for (path, _) in NATIVE_ONLY {
         assert!(
             native.contains(*path),
-            "NATIVE_ONLY lists {path}, which server.rs no longer serves; drop the entry"
+            "NATIVE_ONLY lists {path}, which {NATIVE_ROUTER} no longer serves; drop the entry"
         );
         assert!(
             !wasm.contains(*path),
@@ -171,12 +174,15 @@ fn every_exception_carries_a_reason() {
 fn the_shared_handlers_are_called_by_both_front_ends() {
     // The point of `routes.rs` is that both sides call it. A handler only one
     // side uses is a handler that has been quietly re-duplicated in the other.
-    let native = source("server.rs");
+    // The native server calls one of them, `next_game_settings`, from the state
+    // it keeps beside the world rather than from its router.
+    let native = source(NATIVE_ROUTER) + &source("server.rs");
     let wasm = source("wasm.rs");
     for handler in [
         "route_step",
         "view",
         "action",
+        "travel",
         "rules",
         "pedia",
         "save",
@@ -190,10 +196,10 @@ fn the_shared_handlers_are_called_by_both_front_ends() {
         "new_game",
         "load_uploaded",
     ] {
-        let call = format!("crate::routes::{handler}(");
+        let call = format!("routes::{handler}(");
         assert!(
             native.contains(&call),
-            "server.rs no longer calls routes::{handler}; the native copy is back"
+            "the native server no longer calls routes::{handler}; its copy is back"
         );
         assert!(
             wasm.contains(&call),

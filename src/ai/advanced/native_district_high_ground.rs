@@ -1,23 +1,43 @@
-//! Keep new native specialty districts off flood-prone plots when an equally
-//! productive, observed site is on the host's placement menu.
+//! Keep new native districts off flood-prone plots when a dry, observed site
+//! about as good is on the host's placement menu.
+//!
+//! A coastal lowland floods and then sinks as the climate warms. The district
+//! on it stops working when it floods, the host offers no repair, and a few
+//! turns later the district and its buildings are gone. In four long Single
+//! Player games of 2026-12-24 the engine's three seats put 25 of 629 districts
+//! on lowland, 22 of them with a dry site on the same menu; 20 flooded or sank
+//! from turn 90 on, eight Campuses among them. In 60 ladder games of
+//! 2026-12-22 it was 43 of 1,169 (33 with a dry site), and 25 went under.
 
 use super::*;
-use crate::rules::Yields;
 
-fn keeps_every_yield(site: Yields, old: Yields) -> bool {
-    site.food >= old.food
-        && site.production >= old.production
-        && site.gold >= old.gold
-        && site.science >= old.science
-        && site.culture >= old.culture
-        && site.faith >= old.faith
-}
+/// Adjacency a dry site may give up. A sunken district loses its adjacency,
+/// its buildings and the Production paid for them, so a point or two of
+/// adjacency until then does not pay for it.
+const DRY_GROUND_SLACK: f64 = 2.0;
 
 impl AdvancedAi {
-    /// The proposed unbuilt Holy Site, Theater Square or Industrial Zone
-    /// has a better or equally productive dry site. Keep the type and city,
-    /// any placed foundation, all paid work, and all active flood protection.
-    /// Campuses and Spaceports retain their separately controlled rules.
+    /// The land districts whose plot matters only for yields. An Encampment's
+    /// plot is a matter of defence, a Neighborhood's and a Preserve's of
+    /// appeal, an Aqueduct, Dam or Canal has few plots to choose from, and a
+    /// Spaceport has its own rule.
+    pub const HIGH_GROUND_FAMILIES: [&'static str; 9] = [
+        "campus",
+        "holy_site",
+        "theater_square",
+        "industrial_zone",
+        "commercial_hub",
+        "entertainment_complex",
+        "aerodrome",
+        "government_plaza",
+        "diplomatic_quarter",
+    ];
+
+    /// A dry site for a proposed, unbuilt district on coastal lowland: the
+    /// best on this city's menu that gives up no more than `DRY_GROUND_SLACK`.
+    /// Keep the type and city, any placed foundation, all paid work, and all
+    /// active flood protection. `campus-above-the-sea` has moved a Science
+    /// seat's Campus before this is asked.
     pub fn native_district_high_ground_position(
         &self,
         g: &Game,
@@ -31,10 +51,7 @@ impl AdvancedAi {
             return None;
         }
         let family = g.district_family(district);
-        if !matches!(
-            family.as_str(),
-            "holy_site" | "theater_square" | "industrial_zone"
-        ) {
+        if !Self::HIGH_GROUND_FAMILIES.contains(&family.as_str()) {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -69,20 +86,8 @@ impl AdvancedAi {
             return None;
         }
 
-        // The bridge consults the fresh observed board, where the optional
-        // Indonesia site planner has not run. Price its normal special
-        // adjacency without modifying that board.
-        let nusantara =
-            (self.nusantara_reads_the_coast && g.players[pid].civ == "Indonesia").then(|| {
-                let mut board = g.clone();
-                self.seat_nusantara_site_planner(&mut board, pid);
-                board
-            });
-        let price = |pos| match &nusantara {
-            Some(board) => board.district_site_yields(district, pos),
-            None => g.district_yields(district, pos),
-        };
-        let previous = price(proposed);
+        let floor = Self::placed_district_worth(g, cid, district, proposed) - DRY_GROUND_SLACK;
+        let ground = |pos| g.workable_tile_yields(pos).total();
         menu.iter()
             .copied()
             .filter(|pos| {
@@ -90,13 +95,17 @@ impl AdvancedAi {
                     && g.map.get(*pos).is_some_and(|site| {
                         site.coastal_lowland == 0 && !site.flooded && !site.submerged
                     })
+                    && !BasicAi::exposed_to_eruption(g, *pos)
                     && g.can_produce(pid, cid, &item(*pos))
             })
-            .filter_map(|pos| {
-                let yields = price(pos);
-                keeps_every_yield(yields, previous).then_some((pos, yields.total()))
+            .map(|pos| (pos, Self::placed_district_worth(g, cid, district, pos)))
+            .filter(|(_, worth)| *worth >= floor)
+            // Equal sites: the one that covers the poorer ground.
+            .max_by(|a, b| {
+                a.1.total_cmp(&b.1)
+                    .then_with(|| ground(b.0).total_cmp(&ground(a.0)))
+                    .then(a.0.cmp(&b.0))
             })
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
             .map(|(pos, _)| pos)
     }
 }

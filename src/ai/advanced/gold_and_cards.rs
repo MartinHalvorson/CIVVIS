@@ -298,7 +298,8 @@ impl AdvancedAi {
         // `advanced/capital_archers_before_the_surprise.rs`.
         let held = self
             .edge_upgrade_gold_held(g, pid)
-            .max(self.capital_archers_gold_held(g, pid));
+            .max(self.capital_archers_gold_held(g, pid))
+            .max(self.city_lift_upgrade_gold_held(g, pid));
         if held > 0.0 {
             stock.max(held)
         } else {
@@ -388,26 +389,27 @@ impl AdvancedAi {
     /// purchase-slot rule: the reserve is for the city that will be
     /// attacked, not the one whose garrison stands on the centre today.
     pub(super) fn emergency_defender_price(&self, g: &Game, pid: usize) -> Option<f64> {
+        let mut defenders: Vec<(bool, f64, Item)> = g
+            .rules
+            .units
+            .iter()
+            .filter(|(_, spec)| {
+                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            })
+            .map(|(name, spec)| {
+                let item = Item::Unit { unit: *name };
+                let price = g.item_cost_for(pid, &item) * GOLD_PER_PRODUCTION;
+                (spec.has_ranged_attack(), price, item)
+            })
+            .collect();
+        // Whether a city can build it is the dear question, so the first yes
+        // is the answer.
+        defenders.sort_by_shared(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
         let cities = g.player_city_ids(pid);
-        let mut ranged: Option<f64> = None;
-        let mut melee: Option<f64> = None;
-        for (name, spec) in g.rules.units.iter() {
-            if spec.class != "military" || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-                continue;
-            }
-            let item = Item::Unit { unit: *name };
-            if !cities.iter().any(|cid| g.can_produce(pid, *cid, &item)) {
-                continue;
-            }
-            let price = g.item_cost_for(pid, &item) * GOLD_PER_PRODUCTION;
-            let best = if spec.has_ranged_attack() {
-                &mut ranged
-            } else {
-                &mut melee
-            };
-            *best = Some(best.map_or(price, |dearest| dearest.max(price)));
-        }
-        ranged.or(melee)
+        defenders
+            .into_iter()
+            .find(|(_, _, item)| cities.iter().any(|cid| g.can_produce(pid, *cid, item)))
+            .map(|(_, price, _)| price)
     }
 
     /// `treasury-at-work-2`: buy one under-bought compounding asset ahead of
@@ -417,42 +419,33 @@ impl AdvancedAi {
     /// leaving `reserve` in the bank. At most one purchase a turn; false when
     /// nothing qualifies or clears the reserve.
     pub(super) fn young_empire_purchase(&self, g: &mut Game, pid: usize, reserve: f64) -> bool {
-        let counts = self.counts(g, pid);
-        // Cities by Production, least first. Each yield is read once, under
-        // one memo, rather than twice per comparison.
-        let cities: Vec<u32> = {
-            let _memo = g.query_memo();
-            let mut production: Vec<_> = g
+        let bank = g.players[pid].gold;
+        // The cities that can pay for `item`, the least Production first.
+        let offers = |g: &Game, item: &Item, price: &dyn Fn(u32) -> Option<f64>| {
+            let mut offers: Vec<(f64, u32, f64)> = g
                 .player_city_ids(pid)
                 .into_iter()
-                .map(|cid| (cid, g.city_yields(cid).production))
+                .filter_map(|cid| Some((0.0, cid, price(cid)?)))
+                .filter(|&(_, cid, price)| {
+                    bank + f64::EPSILON >= reserve + price && !g.purchase_is_blocked(cid, item)
+                })
                 .collect();
-            production.sort_by_shared(|left, right| {
-                left.1.total_cmp(&right.1).then(left.0.cmp(&right.0))
-            });
-            production.into_iter().map(|(cid, _)| cid).collect()
-        };
-        let bank = g.players[pid].gold;
-        let city_name = |g: &Game, cid: u32| {
-            g.cities
-                .get(&cid)
-                .map(|city| city.name.clone())
-                .unwrap_or_else(|| "the empire".to_string())
-        };
-        if counts.builders == 0 && BasicAi::has_builder_work(g, pid) {
-            let builder = Item::Unit {
-                unit: crate::name!("builder"),
-            };
-            for cid in &cities {
-                let Some(price) = g.unit_purchase_cost(pid, *cid, "builder", "gold") else {
-                    continue;
-                };
-                if bank + f64::EPSILON < reserve + price || g.purchase_is_blocked(*cid, &builder) {
-                    continue;
+            if offers.len() > 1 {
+                let _memo = g.query_memo();
+                for (production, cid, _) in &mut offers {
+                    *production = g.city_yields(*cid).production;
                 }
+                offers.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            }
+            offers
+        };
+        if self.counts(g, pid).builders == 0 && BasicAi::has_builder_work(g, pid) {
+            let unit = crate::name!("builder");
+            let price = |cid| g.unit_purchase_cost(pid, cid, "builder", "gold");
+            for (_, city, price) in offers(g, &Item::Unit { unit }, &price) {
                 let action = Action::Buy {
-                    city: *cid,
-                    unit: crate::name!("builder"),
+                    city,
+                    unit,
                     formation: 0,
                     currency: "gold".to_string(),
                 };
@@ -460,7 +453,7 @@ impl AdvancedAi {
                     continue;
                 }
                 if self.journal().wants(crate::reasoning::Level::Decision) {
-                    let name = city_name(g, *cid);
+                    let name = &g.cities[&city].name;
                     let left = g.players[pid].gold - reserve;
                     let placement = "in the city producing the least";
                     think!(self.journal(), Economy, Decision,
@@ -471,35 +464,26 @@ impl AdvancedAi {
                 return true;
             }
         }
-        let monument = Item::Building {
-            building: crate::name!("monument"),
+        let building = crate::name!("monument");
+        let price = |cid| {
+            let city = &g.cities[&cid];
+            let has_one = city.buildings.iter().any(|owned| owned == "monument");
+            if has_one {
+                return None;
+            }
+            g.building_purchase_cost(pid, cid, "monument", "gold")
         };
-        for cid in &cities {
-            let city = &g.cities[cid];
-            if city.buildings.iter().any(|building| building == "monument")
-                || matches!(
-                    city.queue.first(),
-                    Some(Item::Building { building }) if building == "monument"
-                )
-            {
-                continue;
-            }
-            let Some(price) = g.building_purchase_cost(pid, *cid, "monument", "gold") else {
-                continue;
-            };
-            if bank + f64::EPSILON < reserve + price || g.purchase_is_blocked(*cid, &monument) {
-                continue;
-            }
+        for (_, city, price) in offers(g, &Item::Building { building }, &price) {
             let action = Action::BuyBuilding {
-                city: *cid,
-                building: crate::name!("monument"),
+                city,
+                building,
                 currency: "gold".to_string(),
             };
             if g.apply(pid, &action).is_err() {
                 continue;
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
-                let name = city_name(g, *cid);
+                let name = &g.cities[&city].name;
                 let left = g.players[pid].gold - reserve;
                 think!(self.journal(), Economy, Decision,
                     "Buying a monument for {name}";
@@ -511,6 +495,3 @@ impl AdvancedAi {
         false
     }
 }
-
-#[cfg(test)]
-mod tests;

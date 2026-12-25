@@ -59,6 +59,7 @@ One JSON object on one line.
 | `asked` | The minutes it was asked to watch. Readings from before 2026-11-25 have none. |
 | `games`, `games_an_hour` | The games finished, and that count scaled to an hour. |
 | `p` | A game's wall-clock seconds at the 10th, 50th and 90th percentile, nearest rank. They include time a worker was held by the governor, so they are long on a busy machine. |
+| `spans` | From 2026-12-23: the same games counted by how long they took, forty spans of time to a tenfold: span `i` is 10^(i/40) seconds up to 10^((i+1)/40). |
 | `cpu_a_turn`, `cpu_a_game` | The middle game's processor seconds for one turn and for the whole game, by the game thread's own clock (`cpu_secs`). The machine's load does not stretch these. |
 | `turns` | The middle game's length. |
 | `workers`, `running`, `cores` | The tournament's workers, how many were running, and the cores they were given. |
@@ -67,7 +68,7 @@ One JSON object on one line.
 | `reserved` | Whether the hour was set aside for self-play. `false` for an hour taken beside the machine's other work. |
 | `build`, `batch` | The tournament's source commit and batch. |
 | `host`, `machine`, `machine_cores` | The machine. |
-| `charts` | From 2026-12-09: the hour's games as the self-play charts read them. `seats` is the seats counted; `city2` and `city3` (the turn of a seat's second and third cities, 0 for never), `religion` (`1` founded, `0` not) and `civs` each give `[seats, wins]`; `endings` gives, per victory, the games that ended on each turn. Only batches of the charts' table (`SETUP`: six players, Continents, Online speed, 250 turns, every seat an agent) count. Civ Analytics reads the seats past its snapshot, a batch a week (`beta/civs_page.py` `hour_batches`). |
+| `charts` | From 2026-12-09: the hour's games as the self-play charts read them. `seats` is the seats counted; `city2` and `city3` (the turn of a seat's second and third cities, 0 for never), `religion` (`1` founded, `0` not) and `civs` each give `[seats, wins]`; `endings` gives, per victory, the games that ended on each turn. `endings_allowed` gives the same for each set of victories the games allowed, under the ones that were off (`none`, `diplomatic`, `diplomatic+religious`), in an hour that had a game with one off. Win Analytics draws the sets apart from them (`beta/research_page.py` `allowed_windows`). Only batches of the charts' table (`SETUP`: six players, Continents, Online speed, 250 turns, every seat an agent) count. Civ Analytics reads the seats past its snapshot, a batch a week (`beta/civs_page.py` `hour_batches`). |
 
 `running`, `cores`, `host_busy`, `load`, `civ6` and `battery` are means over
 samples taken every thirty seconds, from the scheduler's own `status.json`
@@ -116,7 +117,7 @@ Three rules follow.
 - **The page takes no game time from an hour with fewer than five games.**
   `beta/self_play_hours.py` calls such an hour `thin` (`MIN_GAMES`). It keeps
   the hour, its count, its rate and its conditions, and leaves `p`,
-  `cpu_a_turn`, `cpu_a_game` and `turns` empty. The 20:00Z line stays on the
+  `spans`, `cpu_a_turn`, `cpu_a_game` and `turns` empty. The 20:00Z line stays on the
   ledger as it was written and is read this way.
 - **The page leads with the best `full` hour.** An hour is full when the
   workers kept at least half of the processors busy and finished a hundred
@@ -130,8 +131,17 @@ Three rules follow.
 # One hour now, with its reading on the ledger:
 python3 tools/self_play_hour.py run --state-dir ~/civvis-runs/<state> --record
 
+# One RESERVED hour now (holds verification between games, waits for any
+# in-flight Civilization VI game to finish, records reserved=true, always
+# releases the hold on exit):
+python3 tools/self_play_hour.py run --state-dir ~/civvis-runs/<state> --reserved --record
+
+# Check whether a reserved-hour hold is currently active (exit 0 active, 1 idle):
+python3 tools/self_play_hour.py hold-status
+
 # Every six hours, by launchd, at 02:00, 08:00, 14:00 and 20:00 local time,
-# each hour running on to twenty games within four hours:
+# each hour running on to twenty games within four hours (add --reserved to
+# hold the verification lane between games for each scheduled hour):
 python3 tools/self_play_hour.py install --state-dir ~/civvis-runs/<state> --host <fleet name>
 
 python3 tools/self_play_hour.py show        # the readings on the ledger
@@ -145,25 +155,46 @@ is `~/Library/Logs/civvis-self-play-hour.log`. Run it from the checkout that
 the synchronization service keeps at `origin/main`, so the job follows the
 tool as it changes.
 
-## Not done yet: an hour set aside
+## An hour set aside (`--reserved`)
 
-The readings so far are hours taken beside the machine's other work. An hour
-in which self-play has the machine to itself would be a cleaner benchmark,
-and it would finish many times the games. Running an hour on until it has
-games (above) makes every reading say how fast a game is. It does not make
-`games_an_hour` a figure of the machine: that still follows how busy the
-machine was.
+`tools/self_play_hour.py run --reserved` automates the between-game hold
+handshake so self-play can be benchmarked without Civilization VI competing
+for the machine and without interrupting a game in play:
 
-That needs two things this tool does not do, and both are the project
-owner's decisions:
+1. **Atomic between-game hold with TTL + PID fail-safe.** `--reserved`
+   atomically writes `~/.civvis-self-play-reserved.json` (overridable via
+   `CIVVIS_SELF_PLAY_RESERVED_FILE` or `--hold-file`) carrying its PID and
+   expiry timestamp (`expires_epoch`). Both `tools/ops/civvis-game-supervisor.sh`
+   and `tools/civ6_civvis_climb.py` check `self_play_hour.py hold-status`
+   strictly **between games** — never interrupting a game in progress. When a
+   hold is active, the supervisor stops any background next-head prebuild and
+   waits cleanly without triggering stall escalation. If the holder crashes or
+   its TTL expires, `hold-status` fails open (exits 1) so verification can never
+   be wedged permanently.
+2. **Wait for in-flight games and lift governor ceiling.** Before starting the
+   benchmark stopwatch, `--reserved` polls until Civilization VI exits (up to
+   `--wait-civ6-minutes`, default 90 min, aborting cleanly if exceeded) and
+   then waits for `continuous_batch_scheduler.py`'s Civ VI `--beside-linger`
+   foreground throttle to clear (`--wait-governor-minutes`, default 6 min).
+   `continuous_batch_scheduler.py`'s `CpuGovernor` watches the same
+   `~/.civvis-self-play-reserved.json` file (verifying schema, unexpired TTL,
+   and live PID): while Civilization VI is still finishing its in-flight game,
+   the Civ VI `--beside` cap still protects it; as soon as Civilization VI
+   exits, the governor clears the stale Civ VI linger immediately, raises its
+   CPU ceiling to `--reserved-cpu-ceiling` (default `95%`) and lifts its base
+   `--machine-load-ceiling` (or applies `--reserved-load-ceiling`), and drops
+   cleanly back to the normal background ceiling as soon as the reservation
+   expires or clears (use `--no-reserved-boost` to opt out).
+3. **Always release and record.** The hold is released in `finally:` (verifying
+   PID ownership so a concurrent holder is never clobbered), and the reading is
+   recorded with `"reserved": true`.
 
-- **Holding the verification games for the hour.** Civilization VI fails
-  rather than slows under load, so the lane has to be idle. Nothing today
-  holds it between games without stopping the game in play.
-- **Letting the tournament's workers run.** The governor's ceilings are fixed
-  when the scheduler starts, and its launchd class gives the workers about
-  five cores however many run
-  ([measured](CONTINUOUS_BATCH_OPERATIONS.md)).
+What remains an operator decision on the continuous batch service plist itself:
 
-`reserved` is in every reading so that such hours can be told from these
-when they exist.
+- **Launchd scheduling class.** The tournament service's launchd `ProcessType`
+  (`Standard` vs `Interactive`, [measured](CONTINUOUS_BATCH_OPERATIONS.md)) is
+  fixed when that service starts. Dedicated peak-throughput hosts use
+  `ProcessType Interactive`; shared live-game hosts opt into scheduled reserved
+  hours via `self_play_hour.py install --reserved`, while
+  `continuous_batch_scheduler.py` dynamically lifts and restores its CPU/load
+  ceiling across each reserved window automatically.

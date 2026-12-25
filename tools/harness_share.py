@@ -9,7 +9,8 @@ name, or the files your branch changed.
     python3 tools/harness_share.py --undo
     python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast
 
-The last form is the gate's: its unit-test jobs run one share each. The
+The last form is the gate's: on a pull request its unit-test jobs run one
+share each. The
 others are for your own machine, while you work.
 
 ON YOUR OWN MACHINE: THE TESTS OF THE FILES YOU NAME. `cargo test` builds
@@ -41,13 +42,13 @@ settings); it is safe to delete.
 * With no command after `--`, the command is the gate's:
   `cargo test --profile ci --locked --lib --no-fail-fast`. Give your own to
   add a test filter or `--nocapture`.
-* The build settings are the gate's where you have not set them:
-  `CARGO_PROFILE_CI_LTO=off`, and `--cap-lints allow` added to `RUSTFLAGS`
+* The build settings are a pull request's in the gate where you have not set
+  them: `CARGO_PROFILE_CI_LTO=off`, `CARGO_PROFILE_CI_OPT_LEVEL=1` with a
+  short list of LLVM's passes, and `--cap-lints allow` added to `RUSTFLAGS`
   (a helper that only a switched-off test calls is unused in this build;
   `cargo check --all-targets` is where warnings are read).
-* This is for the loop while you work. What a pull request's checklist asks
-  for is still the whole suite, and the gate runs every test whatever you
-  ran.
+* The gate runs every test whatever you ran, so a pull request's checklist
+  asks for `--changed` and not for the whole suite.
 
 THE TESTS OF WHAT YOUR BRANCH CHANGED. `--changed` is `--only` with the
 paths worked out for you: every file of the library that differs from where
@@ -101,6 +102,24 @@ More codegen units (256) changed none of these. And `--changed` itself, from
 nothing, with a line changed in `src/game/victory_conditions.rs` and in
 `src/rules/tests.rs`: 136 tests, 56 s, 5.1 GB.
 
+LIGHT SETTINGS. Those figures are at opt-level 3. Since 2026-12-25 `--only`
+and `--changed` build at 1, with a short list of LLVM's passes, where the
+compiler takes it (it is asked first). On one runner, the tool used as on
+one's own machine, both settings twice in turn (#9588), seconds from the
+command to its end:
+
+    the tests of                                    before       now
+    settling_tests.rs   from nothing               149, 146   115, 114
+                        after a changed test        43, 41     24, 22
+                        after a changed function    33, 34     25, 24
+    game/city/tests.rs  from nothing                37, 37     25, 25
+                        after a changed test        20, 19     16, 16
+                        after a changed function    28, 27     21, 22
+
+The tests take 1.4 s where they took 1.1. For a test that plays long games,
+or to time something, set `CARGO_PROFILE_CI_OPT_LEVEL=3`: a level of your
+own is kept, and the list goes only with the tool's.
+
 TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, any form.
 
 * It builds into `target/harness-share`, and nowhere else. The tool puts the
@@ -141,11 +160,24 @@ the halves 373 and 386 s to build and 57 and 76 s to run, the thirds 334 to
 ignored ones between their shares, as the one binary does, and every second
 build found the first one fresh (`Finished` in 0.02 s).
 
-Two shares and not three, for now: `paired-cost` is required of the same
-pull requests and takes a median 509 s, so a third share would shorten these
-jobs and not the gate, and the account runs forty jobs at a time (the step
-in `tests.yml` has the count). The number is the `N` the workflow's jobs give
-this tool, and a third job is all a third share needs.
+TWO SHARES. FOUR WERE TRIED FOR AN HOUR ON 2026-12-24 AND TAKEN BACK (#9311).
+These jobs do decide what a pull request with Rust waits for: they ended last
+in 13 of 15 runs. Four of them, each a run of neighbouring tests, took the
+gate from a median 553 s to 468 while runners were free. But they held runners
+for 1,500 to 1,600 s a run where two hold them for 1,000, the account runs
+forty jobs at a time, and that day a job waited more than a minute for a
+runner in 14 hours of 24: then every pull request pays for them, those without
+Rust too. What helps in every hour is a build that costs less. Of ways to cut,
+on one runner each from nothing (#9287, #9321): every third test and halves
+of neighbours save nothing over every second (348, 365 and 376 s against
+352), quarters of neighbours save a fifth to a third of a job, and the
+engine's own tests alone still compile the AI (7.1 GB). The number is the `N`
+the workflow's jobs give this tool.
+
+`main` HAS NO SHARES. Nobody waits for its run, and its jobs are most of the
+queue when runners are short, so what counts there is what a run costs: every
+test in one build took 713 and 720 s on the runner where the two shares took
+517 s each (#9388, 2026-12-24), at 10.2 GB of its 15.6.
 
 HOW. Every `#[test]` of the library stands alone on its line
 (`tools/test_harness_share.py` holds the tree to that). The tests are
@@ -207,6 +239,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -227,6 +260,13 @@ LEAST_RUN = 0.95
 RESULT = re.compile(
     rb"test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured"
 )
+#: The passes of LLVM a build at opt-level 1 runs, in place of all of that
+#: level's: inlining, and the cleaning after it. The gate's list, which
+#: `tools/rustc_threads.sh` explains and a test holds this one to. Both are
+#: stable options, and neither has a space in it, which RUSTFLAGS could not say.
+SHORT_LIST = ("-Cno-prepopulate-passes",
+              "-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg,"
+              "instcombine<no-verify-fixpoint>))),globaldce")
 #: What `--only` runs when it is given no command: the gate's.
 THE_GATES_COMMAND = ("cargo", "test", "--profile", "ci", "--locked", "--lib", "--no-fail-fast")
 #: Where a run that is not on a gate runner builds, under the repository's
@@ -367,6 +407,23 @@ def what_changed(root: Path) -> tuple[str, list[Path]]:
 
 #: What is between two double quotes on one line of Rust.
 QUOTED = re.compile(rb'"([^"\\\n]+)"')
+#: `[package]` `name = "..."` inside a workspace member's `Cargo.toml`.
+PACKAGE_NAME = re.compile(r'^\s*name\s*=\s*"([^"]+)"', re.MULTILINE)
+
+
+def workspace_crates(root: Path) -> list[tuple[str, Path]]:
+    """Every workspace member crate under `crates/*/Cargo.toml`, sorted by path."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[tuple[str, Path]] = []
+    for manifest in sorted(crates_dir.glob("*/Cargo.toml")):
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+        package_section = text.split("[dependencies]", 1)[0].split("[dev-dependencies]", 1)[0]
+        matched = PACKAGE_NAME.search(package_section)
+        if matched:
+            found.append((matched.group(1), manifest.parent))
+    return found
 
 
 def changed_outside(root: Path, base: str) -> list[str]:
@@ -377,22 +434,14 @@ def changed_outside(root: Path, base: str) -> list[str]:
     return sorted(name for name in names if name and not name.startswith("src/"))
 
 
-def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dict[Path, list[str]]:
-    """The library's files that read one of `outside` (files of the tree by
-    their paths from the root), each with the ones it reads; `but` are left
-    out. A file reads another when a string in it is that file's path: from
-    the directory the Rust file is in, which is how `include_str!` and
-    `include_bytes!` name a file, or from the root (with or without a
-    leading `/`), which is how a test that opens a file names it.
-
-    A file that is gone still counts: what took it in no longer builds, and
-    that is worth a minute to learn."""
+def _files_reading(root: Path, paths: Sequence[Path], outside: Sequence[str],
+                   but: Sequence[Path] = ()) -> dict[Path, list[str]]:
     last = {name: name.rsplit("/", 1)[-1].encode() for name in outside}
     if not last:
         return {}
     endings = tuple(set(last.values()))
     found: dict[Path, list[str]] = {}
-    for path in library_sources(root):
+    for path in paths:
         if path in but:
             continue
         data = path.read_bytes()
@@ -410,6 +459,40 @@ def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dic
         if read:
             found[path] = read
     return found
+
+
+def reading(root: Path, outside: Sequence[str], but: Sequence[Path] = ()) -> dict[Path, list[str]]:
+    """The library's files that read one of `outside` (files of the tree by
+    their paths from the root), each with the ones it reads; `but` are left
+    out. A file reads another when a string in it is that file's path: from
+    the directory the Rust file is in, which is how `include_str!` and
+    `include_bytes!` name a file, or from the root (with or without a
+    leading `/`), which is how a test that opens a file names it.
+
+    A file that is gone still counts: what took it in no longer builds, and
+    that is worth a minute to learn."""
+    return _files_reading(root, library_sources(root), outside, but=but)
+
+
+def changed_workspace_crates(root: Path, outside: Sequence[str]) -> list[tuple[str, list[str]]]:
+    """Workspace crates under `crates/` whose own files changed, or whose
+    Rust sources read a file changed outside `src/` (such as `data/*.json`,
+    `mods/`, `web/`, or `beta/`)."""
+    selected: list[tuple[str, list[str]]] = []
+    for pkg, crate_dir in workspace_crates(root):
+        prefix = crate_dir.relative_to(root).as_posix() + "/"
+        own_changed = [name for name in outside if name.startswith(prefix)]
+        other_outside = [name for name in outside if not name.startswith(prefix)]
+        sources = sorted(
+            path for sub in ("src", "tests") if (crate_dir / sub).is_dir()
+            for path in (crate_dir / sub).rglob("*.rs")
+        )
+        read_map = _files_reading(root, sources, other_outside)
+        read_outside = sorted({name for names in read_map.values() for name in names})
+        reasons = own_changed + read_outside
+        if reasons:
+            selected.append((pkg, reasons))
+    return selected
 
 
 def with_their_tests(readers: Sequence[Path]) -> list[Path]:
@@ -586,6 +669,21 @@ def on_a_gate_runner(env: dict[str, str]) -> bool:
     return env.get("GITHUB_ACTIONS") == "true"
 
 
+def takes_the_short_list(env: dict[str, str]) -> bool:
+    """Whether the compiler cargo will run builds with `SHORT_LIST`. It is
+    asked, with a crate of one function: a pass's name is LLVM's to change."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            tried = subprocess.run(
+                [env.get("RUSTC") or "rustc", "--crate-name", "probe", "--crate-type", "lib", "-Copt-level=1",
+                 *SHORT_LIST, "--emit", "obj", "-o", str(Path(folder) / "probe.o"), "-"],
+                input=b"pub fn probe(a: &[u8]) -> usize { a.iter().filter(|b| **b > 1).count() }",
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return tried.returncode == 0
+
+
 def environment(env: dict[str, str], root: Path, only: bool) -> dict[str, str]:
     """What the build and the run are given. On a gate runner, what the job
     set and nothing more. Anywhere else the build goes to this tool's own
@@ -599,6 +697,9 @@ def environment(env: dict[str, str], root: Path, only: bool) -> dict[str, str]:
         env.setdefault("CARGO_PROFILE_CI_LTO", "off")
         if "--cap-lints" not in env.get("RUSTFLAGS", ""):
             env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cap-lints allow").strip()
+        if "CARGO_PROFILE_CI_OPT_LEVEL" not in env and takes_the_short_list(env):
+            env["CARGO_PROFILE_CI_OPT_LEVEL"] = "1"
+            env["RUSTFLAGS"] += " " + " ".join(SHORT_LIST)
     return env
 
 
@@ -617,6 +718,29 @@ USAGE = """usage: harness_share.py --changed [-- COMMAND [ARGUMENT ...]]
        harness_share.py --only PATH [PATH ...] [-- COMMAND [ARGUMENT ...]]
        harness_share.py --undo
        harness_share.py K/N -- COMMAND [ARGUMENT ...]"""
+
+
+def run_workspace_crate_tests(
+    crates: Sequence[tuple[str, list[str]]],
+    command: Sequence[str],
+    out: BinaryIO,
+    env: dict[str, str],
+) -> int:
+    """Run unit tests for workspace member crates affected by `--changed`."""
+    cargo = command[0] if command else the_gates_command(env)[0]
+    worst = 0
+    for pkg, reasons in crates:
+        preview = ", ".join(reasons[:4]) + (", ..." if len(reasons) > 4 else "")
+        say(f"changed: workspace crate {pkg} ({preview})")
+        cmd = [cargo, "test", "-p", pkg, "--profile", "ci", "--locked", "--no-fail-fast"]
+        try:
+            status, _reports, _ran = run_and_count(cmd, out, env)
+        except FileNotFoundError:
+            print(f"harness_share: there is no {cargo!r} to run", file=sys.stderr)
+            return 2
+        if status and not worst:
+            worst = status
+    return worst
 
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
@@ -641,15 +765,22 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     def stop(signum, _frame):
         raise Stopped(signum)
 
+    ws_status = 0
     try:
         if by_change:
             what = "changed"
             base, changed_files = what_changed(root)
-            readers = reading(root, changed_outside(root, base), but=changed_files)
-            if not changed_files and not readers:
+            outside = changed_outside(root, base)
+            readers = reading(root, outside, but=changed_files)
+            ws_crates = changed_workspace_crates(root, outside)
+            if not changed_files and not readers and not ws_crates:
                 say(f"changed: no file of the library differs from where this branch left "
                     f"main ({base[:10]}): there is nothing to build")
                 return 0
+            if ws_crates:
+                ws_status = run_workspace_crate_tests(ws_crates, command, out, env)
+            if not changed_files and not readers:
+                return ws_status
             near = beside(root, changed_files)
             here = changed_files + near  # built already, or under a directory that is
             also = [path for path in with_their_tests(list(readers))
@@ -671,9 +802,10 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
                     f"({', '.join(read[:4])}{', ...' if len(read) > 4 else ''}), with its tests: "
                     + " ".join(str(path.relative_to(root)) for path in also))
             if not sum(tests_in(path) for path in changed_files + near + also):
-                say("changed: no test is in those files: there is nothing to build. Name "
-                    "what to run with --only.")
-                return 0
+                if not ws_crates:
+                    say("changed: no test is in those files: there is nothing to build. Name "
+                        "what to run with --only.")
+                return ws_status
         if only:
             what = what if by_change else "only " + ", ".join(asked[1:])
             applied = plan(root, the_files(root, asked[1:]))
@@ -695,6 +827,9 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         f"in {len(applied.files)} rewritten files")
     if env.get("CARGO_TARGET_DIR") == str(root / OWN_TARGET):
         say(f"{what}: building into {OWN_TARGET}, which nothing else uses")
+    if SHORT_LIST[0] in env.get("RUSTFLAGS", ""):
+        say(f"{what}: at opt-level 1 with a short list of LLVM's passes, the quickest build "
+            "(CARGO_PROFILE_CI_OPT_LEVEL=3 builds what the release does)")
     earlier = {number: signal.signal(number, stop)
                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     began = time.monotonic()
@@ -735,7 +870,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     say(f"{what}: ran {ran} of the {kept} tests it kept in {run_seconds:.0f} s "
         f"(exit {status})")
     if only:
-        return status
+        return status or ws_status
     if status == 0 and not reports:
         say(f"::error::{what}: the command passed and the test harness reported "
             "nothing, so nothing is known to have run.")

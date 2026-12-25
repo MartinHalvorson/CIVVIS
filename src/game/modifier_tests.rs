@@ -334,6 +334,7 @@ fn theocracy_faith_purchase_quote_applies_its_discount_once() {
     let (mut game, city) = game_with_city(86_104);
     vacate_land_combat_purchase_slot(&mut game, 0, city);
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     let base = game.item_cost_for(
         0,
         &Item::Unit {
@@ -711,4 +712,530 @@ fn the_tourism_rows_multiply_the_empire_total() {
     assert_eq!(game.tree_effect(0, "tourism_pct"), 50.0);
     game.players[0].government = Some("synthetic_technocracy".to_string());
     assert_eq!(game.gov_effects(0).tourism_pct, -10.0);
+}
+
+/// Phoenicia's MEDITERRANEAN_COLONIES_EXTRA_SIGHT (+2 sight while embarked on
+/// CLASS_SETTLER) is imported directly into data/modifiers.json and evaluated
+/// through ModifierRequirement unit predicates in unit_sight and vision.
+#[test]
+fn phoenicia_embarked_settler_gains_sight_only_while_embarked() {
+    let mut game = Game::new_full(2, 26, 16, 86_110, 100, 0, false);
+    game.players[0].civ = "Phoenicia".to_string();
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .expect("a starting settler");
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .expect("a starting warrior");
+
+    let base_settler_sight = game.rules.units["settler"].sight;
+    let base_warrior_sight = game.rules.units["warrior"].sight;
+    assert_eq!(
+        game.unit_sight(settler),
+        base_settler_sight,
+        "settler ashore must not receive embarked sight"
+    );
+
+    let coast = game
+        .map
+        .tiles
+        .iter()
+        .find(|(_, tile)| tile.terrain == "coast")
+        .map(|(&pos, _)| pos)
+        .expect("a coast tile");
+    game.units.get_mut(&settler).unwrap().pos = coast;
+    assert!(game.is_embarked(&game.units[&settler]));
+    assert_eq!(
+        game.unit_sight(settler),
+        base_settler_sight + 2,
+        "embarked Phoenician settler receives +2 sight from MEDITERRANEAN_COLONIES_EXTRA_SIGHT"
+    );
+
+    // Same coast tile for a Phoenician warrior: CLASS_SETTLER tag refuses it.
+    game.units.get_mut(&warrior).unwrap().pos = coast;
+    assert!(game.is_embarked(&game.units[&warrior]));
+    assert_eq!(
+        game.unit_sight(warrior),
+        base_warrior_sight,
+        "CLASS_SETTLER gate must not apply to warriors"
+    );
+
+    // Vision rays agree with unit_sight on the embarked coast tile.
+    let visible = game.unit_visible_tiles(settler);
+    assert!(
+        visible
+            .iter()
+            .any(|&pos| game.wdist(coast, pos) > base_settler_sight),
+        "embarked Phoenician settler vision must extend past its base sight radius"
+    );
+}
+
+/// Portugal's PORTA_DO_CERCO_EXTRA_SIGHT (+1 sight, CLASS_ALL_UNITS) arrives
+/// from data/modifiers.json for every unit type, while Rome stays at base.
+#[test]
+fn portugal_porta_do_cerco_grants_sight_to_every_unit() {
+    let mut game = Game::new_full(2, 26, 16, 86_111, 100, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .unwrap();
+    game.players[0].civ = "Rome".to_string();
+    let rome_settler = game.unit_sight(settler);
+    let rome_warrior = game.unit_sight(warrior);
+
+    game.players[0].civ = "Portugal".to_string();
+    assert_eq!(game.unit_sight(settler), rome_settler + 1);
+    assert_eq!(game.unit_sight(warrior), rome_warrior + 1);
+}
+
+/// Runtime player_units modifiers evaluate unit_wounded dynamically and clear
+/// vision caches on attach/detach.
+#[test]
+fn runtime_unit_wounded_sight_modifier_tracks_health_and_cache() {
+    let mut game = Game::new_full(2, 26, 16, 86_112, 100, 0, false);
+    let files = Rules::shipped_values_with(json!({
+        "wounded_lookout": {
+            "collection": "player_units",
+            "effects": {"sight": 2},
+            "requirements": {"all": [{"unit_wounded": true}]}
+        }
+    }));
+    let mut rules = (*game.rules).clone();
+    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
+    game.rules = Arc::new(rules);
+
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .unwrap();
+    let base = game.unit_sight(warrior);
+    game.attach_modifier_to_player(0, "wounded_lookout")
+        .unwrap();
+    assert_eq!(game.unit_sight(warrior), base);
+
+    game.units.get_mut(&warrior).unwrap().hp = 60;
+    assert_eq!(game.unit_sight(warrior), base + 2);
+
+    game.detach_modifier_from_player(0, "wounded_lookout");
+    assert_eq!(game.unit_sight(warrior), base);
+}
+
+/// Imported Rock Band district and improvement selectors power venues, unique
+/// replacements (without double-counting), and performance level bonuses.
+#[test]
+fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
+    let (mut game, host_city) = game_with_city(86_113);
+    // Give player 1 the city so player 0's Rock Band can play foreign venues.
+    let city_pos = game.cities[&host_city].pos;
+    game.cities.get_mut(&host_city).unwrap().owner = 1;
+    let plots: Vec<Pos> = game.cities[&host_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|&pos| pos != city_pos)
+        .collect();
+    assert!(plots.len() >= 4, "need owned tiles for test venues");
+
+    let band_id = game.spawn_unit("rock_band", 0, city_pos);
+    let mut band = game.units[&band_id].clone();
+
+    // Arena Rock on a Hippodrome (unique Entertainment Complex replacement):
+    // +2 levels (never 2 + 2 = 4!).
+    let hippo_pos = plots[0];
+    game.map.tiles.get_mut(&hippo_pos).unwrap().district = Some(crate::name!("hippodrome"));
+    game.map.tiles.get_mut(&hippo_pos).unwrap().improvement = None;
+    game.map.tiles.get_mut(&hippo_pos).unwrap().pillaged = false;
+    game.cities
+        .get_mut(&host_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("hippodrome"), hippo_pos);
+    game.cities
+        .get_mut(&host_city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("arena"));
+    band.promotions = BTreeSet::from([crate::name!("arena_rock")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), hippo_pos)
+        .expect("hippodrome with arena is a venue");
+    assert!(tourism > 0.0);
+    assert_eq!(
+        levels, 2,
+        "unique district must not double-count base family"
+    );
+
+    // Space Rock on a Seowon (unique Campus replacement, no buildings):
+    // unlocked by tourism_bomb_district = 500 with level bonus 1.
+    let seowon_pos = plots[1];
+    game.map.tiles.get_mut(&seowon_pos).unwrap().district = Some(crate::name!("seowon"));
+    game.map.tiles.get_mut(&seowon_pos).unwrap().improvement = None;
+    game.map.tiles.get_mut(&seowon_pos).unwrap().pillaged = false;
+    band.promotions = BTreeSet::from([crate::name!("space_rock")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), seowon_pos)
+        .expect("space_rock unlocks seowon");
+    assert_eq!(tourism, 500.0);
+    assert_eq!(levels, 1);
+
+    // Surf Rock on a Seaside Resort (improvement selector): +500 bomb, +1 level.
+    let resort_pos = plots[2];
+    game.map.tiles.get_mut(&resort_pos).unwrap().district = None;
+    game.map.tiles.get_mut(&resort_pos).unwrap().wonder = None;
+    game.map.tiles.get_mut(&resort_pos).unwrap().improvement = Some(crate::name!("seaside_resort"));
+    game.map.tiles.get_mut(&resort_pos).unwrap().pillaged = false;
+    band.promotions = BTreeSet::from([crate::name!("surf_band")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), resort_pos)
+        .expect("surf_band unlocks seaside_resort");
+    assert_eq!(tourism, 500.0);
+    assert_eq!(levels, 1);
+
+    // Album Cover Art on a World Wonder: DISTRICT_WONDER -> "wonder" (+1 level).
+    let wonder_pos = plots[3];
+    game.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(crate::name!("pyramids"));
+    band.promotions = BTreeSet::from([crate::name!("album_cover_art")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), wonder_pos)
+        .expect("world wonder is a venue");
+    assert_eq!(tourism, 1_000.0);
+    assert_eq!(levels, 1);
+}
+
+/// `Building_TourismBombs_XP2`, whole. Museums, Zoos, Aquariums and Thermal
+/// Baths have no row: a band there plays for the Amphitheater, Arena or Ferris
+/// Wheel they stand on. Each was worth 500 here until 2026-12-24.
+#[test]
+fn only_the_shipped_thirteen_buildings_are_concert_venues() {
+    let rules = crate::rules::Rules::embedded();
+    let venues: BTreeMap<&str, f64> = rules
+        .buildings
+        .iter()
+        .filter_map(|(name, spec)| {
+            Some((name.as_str(), *spec.effects.get("rock_concert_tourism")?))
+        })
+        .collect();
+    let shipped = BTreeMap::from([
+        ("amphitheater", 250.0),
+        ("aquatics_center", 750.0),
+        ("arena", 250.0),
+        ("broadcast_center", 750.0),
+        ("ferris_wheel", 250.0),
+        ("film_studio", 750.0),
+        ("madrasa", 500.0),
+        ("marae", 250.0),
+        ("navigation_school", 500.0),
+        ("shipyard", 500.0),
+        ("stadium", 750.0),
+        ("tlachtli", 250.0),
+        ("university", 500.0),
+    ]);
+    assert_eq!(venues, shipped);
+}
+
+/// GRANT_SPY rows on Computers, the four spy civics, Intelligence Agency, and
+/// France's Castles-gated Flying Squadron all land in spy_capacity.
+#[test]
+fn grant_spy_rows_and_france_castles_capacity_flow_from_modifiers() {
+    let (mut game, city) = game_with_city(86_114);
+    game.players[0].civ = "France".to_string();
+    assert_eq!(game.spy_capacity(0), 0);
+
+    // France gains +1 Spy capacity when researching Castles (Flying Squadron).
+    game.players[0].techs.insert(crate::name!("castles"));
+    assert_eq!(game.spy_capacity(0), 1);
+
+    // Rome with Castles gets 0.
+    game.players[0].civ = "Rome".to_string();
+    assert_eq!(game.spy_capacity(0), 0);
+
+    // Tree and building GRANT_SPY bundles stack cleanly.
+    game.players[0].techs.insert(crate::name!("computers"));
+    assert_eq!(game.spy_capacity(0), 1);
+    for (idx, civic) in ["diplomatic_service", "nationalism", "ideology", "cold_war"]
+        .into_iter()
+        .enumerate()
+    {
+        game.players[0].civics.insert(Name::new(civic));
+        assert_eq!(game.spy_capacity(0), 2 + idx as i64, "{civic}");
+    }
+    install_test_district(&mut game, city, "government_plaza");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("intelligence_agency"));
+    assert_eq!(game.spy_capacity(0), 6);
+}
+
+/// Completing Near Future Governance or Future Civic awards exactly 1 Governor
+/// title per completion, without double-counting civics.json and tree_effects.json.
+#[test]
+fn near_future_governance_and_future_civic_do_not_double_award_governor_titles() {
+    let (mut game, _) = game_with_city(86_115);
+    assert_eq!(game.governor_titles(0), 0);
+
+    let first = game.players[0]
+        .civics
+        .insert(crate::name!("near_future_governance"));
+    game.apply_tree_completion(0, false, "near_future_governance", first);
+    assert_eq!(game.governor_titles(0), 1);
+
+    let first_fc = game.players[0].civics.insert(crate::name!("future_civic"));
+    game.apply_tree_completion(0, false, "future_civic", first_fc);
+    assert_eq!(game.governor_titles(0), 2);
+
+    // Second (repeat) completion of Future Civic adds one more title.
+    let second_fc = game.players[0].civics.insert(crate::name!("future_civic"));
+    assert!(!second_fc);
+    game.apply_tree_completion(0, false, "future_civic", second_fc);
+    assert_eq!(game.governor_titles(0), 3);
+}
+
+/// All four GDR GRANT_PROMOTION technology upgrades (`advanced_ai`,
+/// `advanced_power_cells`, `cybernetics`, `smart_materials`) evaluate their
+/// imported `UNIT_TAG_MATCHES(class_giant_death_robot)` requirements dynamically
+/// from `data/modifiers.json`, both via tech unlocks and runtime attachments.
+#[test]
+fn grant_promotion_gdr_upgrades_respect_unit_tag_and_drive_runtime_consumers() {
+    let (mut game, city) = game_with_city(86_116);
+    let pos = game.cities[&city].pos;
+    let gdr = game.spawn_unit("giant_death_robot", 0, pos);
+    let armor = game.spawn_unit("modern_armor", 0, pos);
+
+    // Before unlocking techs or attaching bundles, no GDR upgrade is active.
+    assert!(!game.unit_modifier_grants_promotion(&game.units[&gdr], "gdr_aa_defense"));
+    assert!(!game.unit_modifier_grants_promotion(&game.units[&gdr], "gdr_armor_upgrade"));
+    assert!(!game.unit_modifier_grants_promotion(&game.units[&gdr], "gdr_bonus_movement"));
+    assert!(!game.unit_modifier_grants_promotion(&game.units[&gdr], "gdr_siege_laser"));
+
+    let base_moves = game.unit_max_moves(gdr);
+    let base_aa = game.unit_anti_air_strength(&game.units[&gdr]);
+    let base_def = game.unit_strength(&game.units[&gdr], true);
+    let armor_moves = game.unit_max_moves(armor);
+    let armor_def = game.unit_strength(&game.units[&armor], true);
+
+    // Runtime attachment of `gdr_bonus_movement_upgrade` boosts GDR by +3 moves
+    // and refuses Modern Armor via `UNIT_TAG_MATCHES(class_giant_death_robot)`.
+    game.attach_modifier_to_player(0, "gdr_bonus_movement_upgrade")
+        .unwrap();
+    assert!(game.unit_modifier_grants_promotion(&game.units[&gdr], "gdr_bonus_movement"));
+    assert!(!game.unit_modifier_grants_promotion(&game.units[&armor], "gdr_bonus_movement"));
+    assert_eq!(game.unit_max_moves(gdr), base_moves + 3.0);
+    assert_eq!(game.unit_max_moves(armor), armor_moves);
+    game.detach_modifier_from_player(0, "gdr_bonus_movement_upgrade");
+    assert_eq!(game.unit_max_moves(gdr), base_moves);
+
+    // Unlocking the four shipped technologies activates all four GDR promotions
+    // exclusively for CLASS_GIANT_DEATH_ROBOT.
+    for tech in [
+        "robotics",
+        "advanced_ai",
+        "advanced_power_cells",
+        "cybernetics",
+        "smart_materials",
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(game.unit_max_moves(gdr), base_moves + 3.0);
+    assert_eq!(
+        game.unit_anti_air_strength(&game.units[&gdr]),
+        base_aa + 40.0
+    );
+    assert_eq!(game.unit_strength(&game.units[&gdr], true), base_def + 10.0);
+    assert_eq!(game.gdr_siege_bonus(&game.units[&gdr]), 30.0);
+    assert!(game.gdr_full_wall_damage(&game.units[&gdr]));
+
+    // Modern Armor never receives any GDR promotion.
+    assert_eq!(game.unit_max_moves(armor), armor_moves);
+    assert_eq!(game.unit_strength(&game.units[&armor], true), armor_def);
+    assert_eq!(game.gdr_siege_bonus(&game.units[&armor]), 0.0);
+    assert!(!game.gdr_full_wall_damage(&game.units[&armor]));
+}
+
+/// Mont St. Michel's `mont_st_michel_grant_martyr` (`GRANT_PROMOTION`) grants
+/// `martyr` to both existing and newly created Apostles via `PROMOTION_CLASS_APOSTLE`
+/// matching, and never to Missionaries or Warriors.
+#[test]
+fn mont_st_michel_grant_martyr_applies_to_existing_and_new_apostles_only() {
+    let (mut game, city) = game_with_city(86_117);
+    let pos = game.cities[&city].pos;
+    let existing_apostle = game.spawn_unit("apostle", 0, pos);
+    let missionary = game.spawn_unit("missionary", 0, pos);
+    let warrior = game.spawn_unit("warrior", 0, pos);
+    assert!(!game.units[&existing_apostle]
+        .promotions
+        .contains(&crate::name!("martyr")));
+
+    let spec = game.rules.wonders["mont_st_michel"].clone();
+    assert!(game.wonder_grants_promotion(&spec, "martyr"));
+    assert!(!game.wonder_grants_promotion(&spec, "debater"));
+
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("mont_st_michel"), pos);
+    game.apply_wonder_completion_effects(0, city, "mont_st_michel", pos, &spec);
+
+    // Existing Apostle receives Martyr on completion; Missionary & Warrior do not.
+    assert!(game.units[&existing_apostle]
+        .promotions
+        .contains(&crate::name!("martyr")));
+    assert!(!game.units[&missionary]
+        .promotions
+        .contains(&crate::name!("martyr")));
+    assert!(!game.units[&warrior]
+        .promotions
+        .contains(&crate::name!("martyr")));
+
+    // Newly spawned Apostles also receive Martyr from the imported modifier.
+    let new_apostle = game.spawn_unit("apostle", 0, pos);
+    assert!(game.units[&new_apostle]
+        .promotions
+        .contains(&crate::name!("martyr")));
+}
+
+/// `ADJUST_UNIT_IGNORE_TERRAIN_COST` (6 imported bundles across promotions &
+/// innate unit abilities) drives Hills, Woods/Rainforest, and ALL terrain costs.
+#[test]
+fn ignore_terrain_cost_modifiers_apply_to_promotions_and_innate_units() {
+    let mut game = Game::new_full(2, 20, 14, 86_118, 100, 0, false);
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.road = 0;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    let origin = *game
+        .map
+        .tiles
+        .keys()
+        .find(|pos| game.nbrs(**pos).len() >= 3)
+        .unwrap();
+    let nbrs = game.nbrs(origin);
+    let hill = nbrs[0];
+    let woods = nbrs[1];
+    let wooded_hill = nbrs[2];
+    game.map.tiles.get_mut(&hill).unwrap().hills = true;
+    game.map.tiles.get_mut(&woods).unwrap().feature = Some(crate::name!("forest"));
+    game.map.tiles.get_mut(&wooded_hill).unwrap().hills = true;
+    game.map.tiles.get_mut(&wooded_hill).unwrap().feature = Some(crate::name!("jungle"));
+
+    let warrior = game.spawn_unit("warrior", 0, origin);
+    assert_eq!(game.unit_step_cost(warrior, origin, hill), 2.0);
+    assert_eq!(game.unit_step_cost(warrior, origin, woods), 2.0);
+    assert_eq!(game.unit_step_cost(warrior, origin, wooded_hill), 3.0);
+
+    // Alpine -> hills cost 1; Ranger -> forest/jungle cost 1.
+    let scout = game.spawn_unit("scout", 0, origin);
+    game.units
+        .get_mut(&scout)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("alpine"));
+    assert_eq!(game.unit_step_cost(scout, origin, hill), 1.0);
+    assert_eq!(game.unit_step_cost(scout, origin, woods), 2.0);
+    game.units
+        .get_mut(&scout)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("ranger"));
+    assert_eq!(game.unit_step_cost(scout, origin, woods), 1.0);
+
+    // Innate unit abilities imported via TypeTags + UnitAbilities.Inactive=false.
+    let oromo = game.spawn_unit("oromo_cavalry", 0, origin);
+    let khevsureti = game.spawn_unit("khevsureti", 0, origin);
+    let ngao = game.spawn_unit("kongo_shield_bearer", 0, origin);
+    let heli = game.spawn_unit("helicopter", 0, origin);
+    assert_eq!(game.unit_step_cost(oromo, origin, hill), 1.0);
+    assert_eq!(game.unit_step_cost(khevsureti, origin, hill), 1.0);
+    assert_eq!(game.unit_step_cost(ngao, origin, woods), 1.0);
+    assert_eq!(game.unit_step_cost(heli, origin, wooded_hill), 1.0);
+}
+
+/// All five `ADJUST_UNIT_IGNORE_SHORES` rows (Amphibious promotion, England's
+/// Redcoat, Norway's Knarr, Phoenicia's Mediterranean Colonies Settlers, and
+/// Indonesia's Gitarja religious units) flow from `data/modifiers.json`.
+#[test]
+fn ignore_shores_modifiers_apply_to_amphibious_redcoat_norway_phoenicia_and_indonesia() {
+    let mut game = Game::new_full(2, 20, 14, 86_119, 100, 0, false);
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.road = 0;
+        tile.district = None;
+        tile.wonder = None;
+    }
+    let land = *game
+        .map
+        .tiles
+        .keys()
+        .find(|pos| !game.nbrs(**pos).is_empty())
+        .unwrap();
+    let coast = game.nbrs(land)[0];
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    game.players[0].civ = "Rome".to_string();
+
+    // Baseline: Line Infantry pays 1 (terrain) + 2 (embark surcharge) = 3.0.
+    let line = game.spawn_unit("line_infantry", 0, land);
+    assert_eq!(game.unit_step_cost(line, land, coast), 3.0);
+    assert!(!game.unit_ignores_embark_disembark_cost(&game.units[&line]));
+
+    // Amphibious promotion waives shore cost.
+    game.units
+        .get_mut(&line)
+        .unwrap()
+        .promotions
+        .insert(crate::name!("amphibious"));
+    assert_eq!(game.unit_step_cost(line, land, coast), 1.0);
+    assert!(game.unit_ignores_embark_disembark_cost(&game.units[&line]));
+
+    // Redcoat innate `redcoat_disembark` waives shore cost.
+    let redcoat = game.spawn_unit("redcoat", 0, land);
+    assert_eq!(game.unit_step_cost(redcoat, land, coast), 1.0);
+    assert!(game.unit_ignores_embark_disembark_cost(&game.units[&redcoat]));
+
+    // Phoenicia: Settler waives shore cost (`class_settler`), Warrior still pays 3.0.
+    game.players[0].civ = "Phoenicia".to_string();
+    let settler = game.spawn_unit("settler", 0, land);
+    let warrior = game.spawn_unit("warrior", 0, land);
+    assert_eq!(game.unit_step_cost(settler, land, coast), 1.0);
+    assert!(game.unit_ignores_embark_disembark_cost(&game.units[&settler]));
+    assert_eq!(game.unit_step_cost(warrior, land, coast), 3.0);
+    assert!(!game.unit_ignores_embark_disembark_cost(&game.units[&warrior]));
+
+    // Indonesia (Gitarja): Missionary & Apostle waive shore cost (`class_religious_all`),
+    // Warrior still pays 3.0.
+    game.players[0].civ = "Indonesia".to_string();
+    let missionary = game.spawn_unit("missionary", 0, land);
+    let apostle = game.spawn_unit("apostle", 0, land);
+    assert_eq!(game.unit_step_cost(missionary, land, coast), 1.0);
+    assert_eq!(game.unit_step_cost(apostle, land, coast), 1.0);
+    assert_eq!(game.unit_step_cost(warrior, land, coast), 3.0);
+
+    // Norway (Knarr): Warrior, Settler, and Battering Ram all waive shore cost.
+    game.players[0].civ = "Norway".to_string();
+    let ram = game.spawn_unit("battering_ram", 0, land);
+    assert_eq!(game.unit_step_cost(warrior, land, coast), 1.0);
+    assert_eq!(game.unit_step_cost(settler, land, coast), 1.0);
+    assert_eq!(game.unit_step_cost(ram, land, coast), 1.0);
 }

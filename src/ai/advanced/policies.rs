@@ -14,21 +14,19 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
-use std::cell::RefCell;
-use std::sync::{Arc, Weak};
+use std::rc::Rc;
+use std::sync::Arc;
 
 const SLOT_OTHER: u8 = 0;
 const SLOT_MILITARY: u8 = 1;
 const SLOT_ECONOMIC: u8 = 2;
 const SLOT_DIPLOMATIC: u8 = 3;
 
-/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, keyed in a
-/// 4-slot MRU TLS ring by `Weak<Rules>` so alternating live and redacted views
-/// never thrash or rescan all 150+ policies on every turn.
+/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, which would
+/// otherwise scan all 150+ policies every turn.
 struct PolicyRulesTable {
-    rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
     /// Indexed by `policy_name.id()`: civic requirements (`None` = always
     /// unlocked) of successor policies that replace this card.
     replaced_by: Vec<Vec<Option<Name>>>,
@@ -43,7 +41,7 @@ struct PolicyRulesTable {
 }
 
 impl PolicyRulesTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for (&name, spec) in &rules.policies {
             max_id = max_id.max(name.id() as usize + 1);
@@ -91,8 +89,6 @@ impl PolicyRulesTable {
         }
 
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             replaced_by,
             direct_favor_policies: direct_favor_policies.into_boxed_slice(),
             slot_code,
@@ -103,29 +99,9 @@ impl PolicyRulesTable {
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static CACHE: RefCell<[Option<PolicyRulesTable>; 4]> =
-                const { RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<PolicyRulesTable>> = const { PerRules::new() };
         }
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0].as_ref().expect("policy rules table initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -477,8 +453,127 @@ impl AdvancedAi {
         pct("urban_planning", "city_production") * city_ids.len() as f64 > ilkum_gain
     }
 
+    /// In 6P (or any non-duel) games with `walls-for-the-war-front` armed,
+    /// slot Limes (+100% defensive buildings) when at war with a major or
+    /// facing a live border/capital wall threat and at least one city is
+    /// building walls (or about to start them on the war front this turn).
+    pub(super) fn wartime_limes_window(
+        &self,
+        g: &Game,
+        pid: usize,
+        at_major_war: bool,
+    ) -> Option<usize> {
+        if !self.walls_for_the_war_front {
+            return None;
+        }
+        let limes = crate::name!("limes");
+        let held = g.players[pid].policies.contains(&limes);
+        if !held && !g.policy_available(pid, limes) {
+            return None;
+        }
+        if !g.host_observed.is_empty() && g.host_policy_change_window(pid) != Some(true) {
+            return None;
+        }
+        // Only activate for a real major-civ war or a stronger major neighbor
+        // massing at our capital; peacetime barbarian raids must not evict
+        // Discipline (+5 CS vs barbarians) for Limes.
+        let under_threat = at_major_war || self.capital_walls_research_threat(g, pid).is_some();
+        if !under_threat {
+            return None;
+        }
+        let walls_item = Item::Building {
+            building: crate::name!("walls"),
+        };
+        let wall_cities = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|&cid| {
+                let city = &g.cities[&cid];
+                let queued_wall = city.queue.first().is_some_and(|item| {
+                    matches!(
+                        item,
+                        Item::Building { building }
+                            if g.rules.buildings.get(building).is_some_and(|b| b.outer_defense > 0)
+                    ) && (held || {
+                        let prod = g.city_yields(cid).production.max(0.1);
+                        let rem = g.item_remaining_cost_for_city(pid, cid, item);
+                        rem > prod + f64::EPSILON
+                    })
+                });
+                let pending_war_front_wall = at_major_war
+                    && self.war_front_walls_threat(g, pid, cid).is_some()
+                    && g.can_produce(pid, cid, &walls_item);
+                queued_wall || pending_war_front_wall
+            })
+            .count();
+        (wall_cities > 0).then_some(wall_cities)
+    }
+
+    /// Military cards 6P wartime Limes may displace: routine combat/filler
+    /// military cards, or unit-production cards whose boosted queue output is
+    /// smaller than Limes's +100% wall production boost. Never displaces
+    /// upkeep relief, loyalty, upgrade discounts, Bastions, or Retainers.
+    pub(super) fn wartime_limes_can_replace(
+        g: &Game,
+        pid: usize,
+        card: &Name,
+        at_major_war: bool,
+    ) -> bool {
+        if g.rules.policies[card].slot != "military" {
+            return false;
+        }
+        match card.as_str() {
+            "discipline" => at_major_war,
+            "survey"
+            | "strategos"
+            | "logistics"
+            | "raid"
+            | "total_war"
+            | "military_research"
+            | "press_gangs"
+            | "after_action_reports"
+            | "wars_of_religion" => true,
+            "agoge" | "feudal_contract" | "grande_armee" | "military_first" | "maneuver"
+            | "chivalry" => {
+                let is_cav_card = matches!(card.as_str(), "maneuver" | "chivalry");
+                let mut wall_gain = 0.0;
+                let mut unit_gain = 0.0;
+                for cid in g.player_city_ids(pid) {
+                    let prod = g.city_yields(cid).production;
+                    match g.cities[&cid].queue.first() {
+                        Some(Item::Building { building })
+                            if g.rules
+                                .buildings
+                                .get(building)
+                                .is_some_and(|b| b.outer_defense > 0) =>
+                        {
+                            wall_gain += prod;
+                        }
+                        Some(Item::Unit { unit }) => {
+                            if let Some(spec) = g.rules.units.get(unit) {
+                                let matches_card = if is_cav_card {
+                                    spec.cavalry
+                                } else {
+                                    spec.class == "military"
+                                        && !spec.cavalry
+                                        && matches!(spec.domain.as_deref(), None | Some("land"))
+                                };
+                                if matches_card {
+                                    unit_gain += prod * 0.5;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                wall_gain >= unit_gain
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn strategic_policies(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
-        if g.host_policy_change_blocked(pid) {
+        if g.policy_deck_closed(pid) {
             return;
         }
         let objective = self.decision_objective(strategy);
@@ -741,6 +836,38 @@ impl AdvancedAi {
                 if g.gov_slots(pid).economic.max(0) as usize > committed_slots {
                     timed.push("urban_planning");
                 }
+                // On a Science seat, keep Five-Year Plan (and paying
+                // Rationalism) ahead of routine queued Builder cards
+                // (`builder_window_card` still claims rank 0 when a Builder
+                // finishes within 3 turns, and active Settler cards stay ahead
+                // of both).
+                if objective == GrandStrategy::Science {
+                    let insert_at = if expansion_active { 2 } else { 0 };
+                    let mut promo = Vec::new();
+                    if desired.contains(&"five_year_plan")
+                        && (g.players[pid]
+                            .policies
+                            .contains(&crate::name!("five_year_plan"))
+                            || g.policy_available(pid, crate::name!("five_year_plan")))
+                    {
+                        desired.retain(|card| *card != "five_year_plan");
+                        promo.push("five_year_plan");
+                    }
+                    if desired.contains(&"rationalism")
+                        && (g.players[pid]
+                            .policies
+                            .contains(&crate::name!("rationalism"))
+                            || g.policy_available(pid, crate::name!("rationalism")))
+                        && city_ids
+                            .iter()
+                            .any(|cid| g.city_qualifies_for_rationalism(&g.cities[cid]))
+                    {
+                        desired.retain(|card| *card != "rationalism");
+                        promo.push("rationalism");
+                    }
+                    let pos = insert_at.min(timed.len());
+                    timed.splice(pos..pos, promo);
+                }
                 timed.extend(desired);
                 desired = timed;
             }
@@ -753,14 +880,7 @@ impl AdvancedAi {
                 .iter()
                 .any(|(first, second)| *first == pid || *second == pid),
         };
-        let at_major_war = at_war
-            && g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            });
+        let at_major_war = at_war && g.at_war_with_a_major(pid);
         // A zero treasury turns a negative cash flow into an immediate
         // empire-wide Amenity penalty before recovery production can finish a
         // Commercial Hub. The live war governor already knows it must keep
@@ -784,9 +904,9 @@ impl AdvancedAi {
         let staged_conquest = objective == GrandStrategy::Conquest
             && self.plan.as_ref().is_some_and(|plan| {
                 plan.target_player.is_some_and(|target| {
-                    g.players.get(target).is_some_and(|player| {
-                        player.alive && !player.is_minor && !player.is_barbarian
-                    })
+                    g.players
+                        .get(target)
+                        .is_some_and(|player| player.alive && player.is_major())
                 })
             });
         // Explicit domination already shares the production recovery guard.
@@ -808,6 +928,13 @@ impl AdvancedAi {
                 || (domination_target && self.relief_outruns_income(g, pid, military)))
             && (g.players[pid].gold_per_turn < -0.5 || retained_domination_relief)
             || upgrade_funding_relief;
+        // A walled city can need the first stronger ranged unit before
+        // the empire runs a deficit. Keep the existing emergencies first.
+        // Bastions may still be waiting for its slot later in this pass.
+        let fund_strike = !maintenance_emergency
+            && self.city_strike_needs_income(g, pid)
+            && (!self.walls_for_the_war_front || Self::bastions_window(g, pid).is_none());
+        let maintenance_emergency = maintenance_emergency || fund_strike;
         if maintenance_emergency {
             desired.retain(|card| !matches!(*card, "conscription" | "levee_en_masse"));
             desired.splice(0..0, ["levee_en_masse", "conscription"]);
@@ -1140,6 +1267,34 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Rationalism waits";
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
+        // On a Science seat, defer zero-yield Military Research when the
+        // empire holds zero active Military Academies, Seaports, or
+        // Renaissance Walls (otherwise it evicts Craftsmen on Monarchy).
+        if objective == GrandStrategy::Science {
+            let has_campus = city_ids
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("campus")));
+            if !has_campus && desired.contains(&"natural_philosophy") {
+                desired.retain(|card| *card != "natural_philosophy");
+                unproductive_economic_cards.insert("natural_philosophy".to_string());
+            }
+            let has_mil_research_building = city_ids.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.buildings.iter().any(|b| {
+                    !city.pillaged_buildings.contains(b)
+                        && matches!(
+                            b.as_str(),
+                            "military_academy" | "seaport" | "renaissance_walls"
+                        )
+                })
+            });
+            if !has_mil_research_building && desired.contains(&"military_research") {
+                desired.retain(|card| *card != "military_research");
+                unproductive_economic_cards.insert("military_research".to_string());
+            }
+        }
+        let science_core_upgrade = self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && objective == GrandStrategy::Science;
         // `settler-card-needs-a-settler`: drop dead Expropriation/Colonization
         // when no city is training a Settler (e.g. after Urban Planning
         // obsoletes or under an Expansion strategy fallback).
@@ -1150,6 +1305,36 @@ impl AdvancedAi {
             &mut desired,
             &mut unproductive_economic_cards,
         );
+        // When deferring zero-yield `military_research` leaves fewer desired
+        // cards than newly retired slots plus a dead Settler card, offer one
+        // more available productive card so the idle Settler card is still
+        // evicted without slotting dead `military_research`.
+        if objective == GrandStrategy::Science
+            && unproductive_economic_cards.contains("military_research")
+            && g.players[pid].policies.iter().any(|card| {
+                matches!(card.as_str(), "expropriation" | "colonization")
+                    && unproductive_economic_cards.contains(card.as_str())
+            })
+        {
+            if let Some(&fallback) = [
+                "liberalism",
+                "civil_prestige",
+                "triangular_trade",
+                "town_charters",
+                "free_market",
+                "craftsmen",
+                "gunboat_diplomacy",
+            ]
+            .iter()
+            .find(|&&card| {
+                let policy = Name::new(card);
+                !desired.contains(&card)
+                    && !g.players[pid].policies.contains(&policy)
+                    && g.policy_available(pid, policy)
+            }) {
+                desired.push(fallback);
+            }
+        }
         let craftsmen_production = if desired.contains(&"logistics") {
             self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
         } else {
@@ -1254,11 +1439,22 @@ impl AdvancedAi {
                        .collect::<Vec<_>>().join(", "));
         }
         let capital_limes = Self::native_duel_limes_window(g, pid);
+        let wartime_limes = if capital_limes.is_none() {
+            self.wartime_limes_window(g, pid, at_major_war)
+        } else {
+            None
+        };
         if let Some((capital, turns)) = capital_limes {
             desired.retain(|card| *card != "limes");
             desired.insert(0, "limes");
             think!(self.journal(), Policies, Detail, "Limes hastens the walls of {}", g.cities[&capital].name;
                    "a free native policy window while the capital has a paid wall with a {turns:.0}-turn host quote and a dry rival approach");
+        } else if let Some(wall_cities) = wartime_limes {
+            desired.retain(|card| *card != "limes");
+            desired.insert(0, "limes");
+            think!(self.journal(), Policies, Detail, "Limes hastens wartime walls";
+                   "{wall_cities} {} building or starting defensive buildings under war or threat (+100% wall Production)",
+                   if wall_cities == 1 { "city is" } else { "cities are" });
         }
         // `policy-swap-keeps-the-army-paid`: income is projected against the
         // deck the turn began with. While the deck the base review (or a
@@ -1426,6 +1622,9 @@ impl AdvancedAi {
                         // buy the wall tempo with disbanding or lost upgrades.
                         return Self::native_duel_limes_can_replace(g, current);
                     }
+                    if wartime_limes.is_some() && card == "limes" {
+                        return Self::wartime_limes_can_replace(g, pid, current, at_major_war);
+                    }
                     // A surplus slot can still hold Logistics. Otherwise it
                     // must not take a second donor after Craftsmen kept its
                     // seat, as on native t106 where that cost Retainers.
@@ -1482,6 +1681,11 @@ impl AdvancedAi {
                     let drain_borrows_a_wildcard =
                         drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
                             && g.rules.policies[current].slot != "military";
+                    if fund_strike && matches!(card, "conscription" | "levee_en_masse") {
+                        return !culture_defense_cards.contains(&current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && Self::may_fund_city_strike_with(g, pid, current.as_str());
+                    }
                     if (upgrade_funding_relief
                         || (self.policy_deck_hysteresis_2 && maintenance_emergency))
                         && matches!(card, "conscription" | "levee_en_masse")
@@ -1521,6 +1725,36 @@ impl AdvancedAi {
                         && upgrade_card != Some(current.as_str())
                     {
                         return true;
+                    }
+                    // On a Science seat, Rationalism stacks with Natural
+                    // Philosophy and Craftsmen rather than replacing them
+                    // (Five-Year Plan retires both at Ideology), and neither
+                    // Five-Year Plan nor Rationalism should evict active
+                    // upkeep, Amenity, Republican Legacy, or timed
+                    // Settler/Builder cards merely because they sit outside
+                    // the static desired list.
+                    if science_core_upgrade
+                        && matches!(card, "five_year_plan" | "rationalism")
+                        && !unproductive_economic_cards.contains(current.as_str())
+                        && (matches!(
+                            current.as_str(),
+                            "conscription"
+                                | "levee_en_masse"
+                                | "new_deal"
+                                | "liberalism"
+                                | "retainers"
+                                | "gov_classical_republic"
+                                | "colonization"
+                                | "expropriation"
+                                | "serfdom"
+                                | "ilkum"
+                        ) || (card == "rationalism"
+                            && matches!(
+                                current.as_str(),
+                                "natural_philosophy" | "craftsmen"
+                            )))
+                    {
+                        return false;
                     }
                     !desired_set.contains(current.as_str())
                         // `expansion-pantheon`: the base review drops God-King
@@ -1635,6 +1869,53 @@ impl AdvancedAi {
                             && !(liberalism_repair && current.as_str() == "liberalism")
                             && !(maintenance_emergency
                                 && matches!(current.as_str(), "conscription" | "levee_en_masse")))
+                        // Late core Science multipliers (`five_year_plan`,
+                        // `rationalism`) may displace a lower-ranked ordinary
+                        // Economic filler card (such as Ecommerce, Market
+                        // Economy, Triangular Trade, or a routine Public Works
+                        // outside a 3-turn Builder window) on a Science seat,
+                        // while never touching early Urban Planning, sibling
+                        // Science/IZ multipliers, Amenity/Housing cards,
+                        // upkeep cards, or active Settler/Builder cards.
+                        || (science_core_upgrade
+                            && matches!(card, "five_year_plan" | "rationalism")
+                            && g.rules.policies[current].slot == "economic"
+                            && desired
+                                .iter()
+                                .position(|wanted| *wanted == current.as_str())
+                                .is_none_or(|theirs| theirs > rank)
+                            && race_card != Some(current.as_str())
+                            && wonder_card != Some(current.as_str())
+                            && !culture_defense_cards.contains(&current.as_str())
+                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
+                            && upgrade_card != Some(current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && !matches!(
+                                current.as_str(),
+                                "five_year_plan"
+                                    | "rationalism"
+                                    | "natural_philosophy"
+                                    | "craftsmen"
+                                    | "integrated_space_cell"
+                                    | "future_victory_science"
+                                    | "urban_planning"
+                                    | "new_deal"
+                                    | "liberalism"
+                                    | "civil_prestige"
+                                    | "medina_quarter"
+                                    | "insulae"
+                                    | "colonization"
+                                    | "expropriation"
+                                    | "serfdom"
+                                    | "ilkum"
+                                    | "conscription"
+                                    | "levee_en_masse"
+                                    | "limitanei"
+                                    | "praetorium"
+                            )
+                            && !drain_cards
+                                .iter()
+                                .any(|(gold_card, _)| *gold_card == current.as_str()))
                 })
                 .filter(|current| Self::policy_swap_fits(g, pid, current, card))
                 .cloned()
@@ -1687,6 +1968,42 @@ impl AdvancedAi {
             });
             if medina_quarter.is_some() && card == "medina_quarter" {
                 Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
+            } else if science_core_upgrade && matches!(card, "five_year_plan" | "rationalism") {
+                PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                    let desired_rank = |name: &str| {
+                        desired
+                            .iter()
+                            .position(|wanted| *wanted == name)
+                            .unwrap_or(usize::MAX)
+                    };
+                    replaceable.sort_by_shared(|first, second| {
+                        let key = |current: &Name| {
+                            (
+                                usize::from(tbl.slot_of(*current, &g.rules) != slot_code),
+                                usize::from(
+                                    !unproductive_economic_cards.contains(current.as_str()),
+                                ),
+                                usize::from(matches!(
+                                    current.as_str(),
+                                    "natural_philosophy"
+                                        | "urban_planning"
+                                        | "conscription"
+                                        | "levee_en_masse"
+                                        | "new_deal"
+                                        | "liberalism"
+                                        | "civil_prestige"
+                                        | "retainers"
+                                        | "gov_classical_republic"
+                                        | "medina_quarter"
+                                        | "insulae"
+                                )),
+                                std::cmp::Reverse(desired_rank(current.as_str())),
+                                tbl.era_of(*current, &g.rules),
+                            )
+                        };
+                        key(first).cmp(&key(second)).then(first.cmp(second))
+                    });
+                });
             }
             // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
             // reading misses least, not the oldest card's.
@@ -1916,10 +2233,7 @@ impl AdvancedAi {
                 g.players
                     .iter()
                     .filter(|player| {
-                        player.alive
-                            && player.is_minor
-                            && !player.is_barbarian
-                            && !g.is_at_war(pid, player.id)
+                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
                     })
                     .flat_map(|player| g.player_city_ids(player.id))
                     .filter(|city| !occupied.contains(city)),

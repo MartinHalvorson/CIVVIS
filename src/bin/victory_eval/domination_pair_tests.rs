@@ -66,7 +66,7 @@ fn macedon_continents_profile_matches_the_level_eight_verification_seat() {
     assert_eq!(game.barbarian_difficulty, "deity");
     assert_eq!(game.handicap_yield_pct(0).science, 0.0);
     for pid in 1..6 {
-        assert_eq!(game.handicap_yield_pct(pid).science, 32.0);
+        assert_eq!(game.handicap_yield_pct(pid).science, 40.0);
         assert_eq!(game.handicap_combat_strength(pid), 4.0);
     }
     assert_eq!(
@@ -122,7 +122,7 @@ fn duel_profiles_match_the_tournament_nine_table() {
         assert_eq!(game.players[0].civ, "Gran Colombia");
         assert_eq!(game.handicap_yield_pct(0).science, 0.0, "{name}");
         for pid in 1..players {
-            assert_eq!(game.handicap_yield_pct(pid).science, 32.0, "{name}");
+            assert_eq!(game.handicap_yield_pct(pid).science, 40.0, "{name}");
         }
         let report = profile(
             91_200_000,
@@ -259,12 +259,12 @@ fn advanced_handicap(difficulty: &str, science: f64, production: f64, strength: 
 
 #[test]
 fn immortal_probe_records_and_applies_asymmetric_level_seven_handicaps() {
-    advanced_handicap("immortal", 24.0, 60.0, 2.0, 4);
+    advanced_handicap("immortal", 32.0, 80.0, 3.0, 4);
 }
 
 #[test]
 fn deity_probe_records_and_applies_asymmetric_level_eight_handicaps() {
-    advanced_handicap("deity", 32.0, 80.0, 4.0, 5);
+    advanced_handicap("deity", 40.0, 100.0, 4.0, 5);
 }
 
 #[test]
@@ -337,12 +337,7 @@ fn an_existing_result_file_is_preserved_before_any_game_runs() {
 #[test]
 fn conquest_observer_separates_defense_major_attacks_and_minor_attacks() {
     let mut game = Game::new_with(options(37140004, None, 250, ProbeProfile::default()));
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     let mut progress = ConquestProgress::default();
     progress.observe(&game);
     assert_eq!(progress.first_major_war_observed_turn, None);
@@ -460,10 +455,7 @@ fn explicit_native_rung_reaches_player_and_barbarian_rules_and_provenance() {
         assert_eq!(game.players[0].civ, "Gran Colombia");
         assert_eq!(game.handicap_yield_pct(0).science, 0.0);
         for pid in 1..4 {
-            assert_eq!(
-                game.handicap_yield_pct(pid).science > 0.0,
-                difficulty != "prince"
-            );
+            assert!(game.handicap_yield_pct(pid).science > 0.0, "{difficulty}");
         }
     }
 }

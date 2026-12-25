@@ -63,8 +63,16 @@ run_is_live_in() {
   # One `ps` and two greps, on purpose: a `while read` over pgrep output runs in a
   # subshell, so a `return` inside it cannot set this function's exit status --
   # the guard would silently never fire, which is worse than not having it.
+  #
+  # ⚠ A shell given its script with `-c` carries the whole text as its command
+  # line. On 2026-12-23 one that waited in a queue to build `civvis_orders`, and
+  # named a file of this checkout, read as a live game: the checkout stood 38
+  # commits behind with no game on the Mac. What such a shell runs has a line of
+  # its own here, so the shell's is dropped, and a program must be named whole:
+  # `src/bin/civvis_orders.rs` is no decider.
   ps -axo command= 2>/dev/null \
-    | grep -E 'civ6_play\.py|civ6_brain\.py|civvis_orders' \
+    | grep -vE '^-?([^ ]*/)?(ba|z|da)?sh( -[[:alnum:]]+)* -[[:alnum:]]*c ' \
+    | grep -E '(^|[ /])(civ6_play\.py|civ6_brain\.py|civvis_orders)( |$)' \
     | grep -q -- "$dir"
 }
 
@@ -89,47 +97,72 @@ if ! git -C $REPO -c gc.auto=0 -c 'remote.origin.fetch=^refs/heads/ledger' fetch
   say "FETCH FAILED -- cannot say anything about sync state"
   exit 1
 fi
-tip=$(git -C $REPO rev-parse --short origin/main)
 
 # --- 1. the checkouts that should track main ---------------------------------
-for wt in $TIP_CHECKOUTS; do
-  name=${wt:t}
-  [[ -d $wt ]] || { say "$name MISSING at $wt"; problems=$((problems+1)); continue; }
+# Moves each to the commit `tip` names, read once: another fetch can move
+# origin/main meanwhile, and a checkout that landed on the newer commit used to
+# be reported as FAILED for not being at the older one (2026-12-23T18:42Z).
+follow_main() {
+  local wt name behind ahead dirty
+  tip=$(git -C $REPO rev-parse origin/main)
+  for wt in $TIP_CHECKOUTS; do
+    name=${wt:t}
+    [[ -d $wt ]] || { say "$name MISSING at $wt"; problems=$((problems+1)); continue; }
 
-  behind=$(git -C $wt rev-list --count HEAD..origin/main 2>/dev/null)
-  ahead=$(git -C $wt rev-list --count origin/main..HEAD 2>/dev/null)
-  dirty=$(git -C $wt status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+    behind=$(git -C $wt rev-list --count HEAD..$tip 2>/dev/null)
+    ahead=$(git -C $wt rev-list --count $tip..HEAD 2>/dev/null)
+    dirty=$(git -C $wt status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 
-  if [[ $ahead != 0 ]]; then
-    say "$name is $ahead COMMIT(S) AHEAD of origin/main -- not fast-forwarding, a person must look"
-    problems=$((problems+1)); continue
-  fi
-  if [[ $behind == 0 ]]; then
-    [[ $dirty != 0 ]] && { say "$name at tip but $dirty uncommitted file(s)"; problems=$((problems+1)); }
-    continue
-  fi
-  if [[ $dirty != 0 ]]; then
-    say "$name is $behind behind but has $dirty uncommitted file(s) -- left alone"
-    problems=$((problems+1)); continue
-  fi
-  if run_is_live_in $wt; then
-    say "$name is $behind behind but a live Civ 6 run is executing from it -- left alone"
-    continue
-  fi
+    if [[ $ahead != 0 ]]; then
+      say "$name is $ahead COMMIT(S) AHEAD of origin/main -- not fast-forwarding, a person must look"
+      problems=$((problems+1)); continue
+    fi
+    if [[ $behind == 0 ]]; then
+      [[ $dirty != 0 ]] && { say "$name at tip but $dirty uncommitted file(s)"; problems=$((problems+1)); }
+      continue
+    fi
+    if [[ $dirty != 0 ]]; then
+      say "$name is $behind behind but has $dirty uncommitted file(s) -- left alone"
+      problems=$((problems+1)); continue
+    fi
+    if run_is_live_in $wt; then
+      say "$name is $behind behind but a live Civ 6 run is executing from it -- left alone"
+      continue
+    fi
 
-  # The root checkout sits on `main`; spectator-src is kept detached at the tip.
-  if [[ $(git -C $wt rev-parse --abbrev-ref HEAD) == "main" ]]; then
-    git -C $wt merge --ff-only origin/main >/dev/null 2>>$LOG
-  else
-    git -C $wt checkout -q --detach origin/main 2>>$LOG
-  fi
-  if [[ $(git -C $wt rev-parse --short HEAD) == $tip ]]; then
-    say "$name fast-forwarded $behind commit(s) -> $tip"
-  else
-    say "$name FAILED to fast-forward to $tip"
-    problems=$((problems+1))
-  fi
-done
+    # The root checkout sits on `main`; spectator-src is kept detached at the tip.
+    if [[ $(git -C $wt rev-parse --abbrev-ref HEAD) == "main" ]]; then
+      git -C $wt merge --ff-only $tip >/dev/null 2>>$LOG
+    else
+      git -C $wt checkout -q --detach $tip 2>>$LOG
+    fi
+    if [[ $(git -C $wt rev-parse HEAD) == $tip ]]; then
+      say "$name fast-forwarded $behind commit(s) -> ${tip[1,10]}"
+    else
+      say "$name FAILED to fast-forward to ${tip[1,10]}"
+      problems=$((problems+1))
+    fi
+  done
+}
+follow_main
+
+# The checks below only report, and on a busy Mac they take 20 to 50 minutes.
+# launchd starts no second sweep beside a running one, so until 2026-12-23 both
+# checkouts stood still for as long. They go on following main meanwhile. Only
+# main is fetched: the checks read the other refs, and pruning them is theirs.
+{
+  trap 'kill $nap 2>/dev/null; exit 0' TERM
+  while true; do
+    sleep ${CIVVIS_SYNC_FOLLOW_SECONDS:-900} & nap=$!
+    wait $nap
+    git -C $REPO -c gc.auto=0 fetch -q --no-prune --no-tags origin \
+      '+refs/heads/main:refs/remotes/origin/main' 2>>$LOG && follow_main
+  done
+} &
+follower=$!
+# The shell takes the signal once the git command it is running has ended, so
+# the end of a sweep never leaves a checkout half made.
+trap 'kill $follower 2>/dev/null; wait $follower 2>/dev/null' EXIT
 
 # --- 2. local content GitHub does not have -----------------------------------
 # The expensive question asked cheaply: does the object store have this file's
@@ -230,6 +263,31 @@ git -C $REPO for-each-ref --format='%(refname:short)' refs/heads \
       [[ $n != 0 ]] && print -r -- "NOREMOTE $n $b"
     fi
   done > /tmp/civvis-sync-branches.$$
+
+# The pull refs, which the default refspec does not bring down, and then one
+# question for every branch: which of these tips can no GitHub ref reach?
+#
+# ⚠ BOTH USED TO RUN ONCE PER BRANCH, inside the loop below. With 192 branches
+# and 8,798 pull refs that was 192 fetches: 16 to 40 minutes of every sweep on
+# 2026-12-22, and 5 h 38 min of the one that began 2026-12-23T06:27Z. launchd
+# starts no second sweep beside a running one, so both checkouts above sat still
+# for it: 120 commits behind.
+#
+# `--ignore-missing`: a branch closed out since the list was made is nobody's
+# loss, and one of them stopped the question for all (2026-12-23T19:07Z).
+lost=/tmp/civvis-sync-lost.$$
+: > $lost
+reach_known=1
+if grep -q '^NOREMOTE ' /tmp/civvis-sync-branches.$$; then
+  git -C $REPO -c gc.auto=0 fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' 2>>$LOG
+  if ! { awk '$1 == "NOREMOTE" { print "refs/heads/" $3 }' /tmp/civvis-sync-branches.$$
+         print -r -- "--not"; print -r -- "--remotes" } \
+       | git -C $REPO rev-list --ignore-missing --stdin > $lost 2>>$LOG; then
+    say "could not ask which branches are on GitHub -- skipping that check rather than guessing"
+    problems=$((problems+1))
+    reach_known=0
+  fi
+fi
 while read -r kind n b; do
   if [[ $kind == UNPUSHED ]]; then
     say "UNPUSHED: $b has $n commit(s) not on GitHub"
@@ -244,11 +302,9 @@ while read -r kind n b; do
     # as "never opened as a PR"), and a PR head branch that GitHub deleted after
     # merge keeps its content at refs/pull/N/head forever. What decides whether
     # anything is at risk is whether the COMMIT is on GitHub, not what it is
-    # called. The pull refs are fetched here because the default refspec does
-    # not bring them down.
-    git -C $REPO -c gc.auto=0 fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' 2>>$LOG
-    if [[ -n $(git -C $REPO for-each-ref --contains "$b" --count=1 \
-                 --format='%(refname)' refs/remotes 2>/dev/null) ]]; then
+    # called.
+    [[ $reach_known == 1 ]] || continue
+    if ! grep -qxF "$(git -C $REPO rev-parse "refs/heads/$b" 2>/dev/null)" $lost; then
       continue          # the commits are on GitHub under some ref; nothing at risk
     fi
     [[ $prs_known == 1 ]] || continue
@@ -258,7 +314,7 @@ while read -r kind n b; do
     fi
   fi
 done < /tmp/civvis-sync-branches.$$
-rm -f /tmp/civvis-sync-branches.$$ /tmp/civvis-sync-prs.$$
+rm -f /tmp/civvis-sync-branches.$$ /tmp/civvis-sync-prs.$$ $lost
 
 # --- 3b. the operational scripts that drive the fleet ------------------------
 # ⚠⚠ ELEVEN OF THESE EXISTED ON EXACTLY ONE DISK — 1,794 lines including
@@ -342,7 +398,7 @@ if [[ -f $ladder ]]; then
 fi
 
 if [[ $problems == 0 ]]; then
-  say "in sync with GitHub at $tip"
+  say "in sync with GitHub at ${tip[1,10]}"
   exit 0
 fi
 say "$problems item(s) need a person"

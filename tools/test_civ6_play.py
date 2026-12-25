@@ -952,22 +952,6 @@ class AttachSummaryTests(unittest.TestCase):
         self.assertIs(off["DealAskOnTick"], False)
         self.assertIs(off["DealCounterRefuse"], False)
 
-    def test_both_summaries_carry_the_deal_switches(self):
-        # `attached_summary` and the launched game's own summary each build a
-        # `mod_arms`; a switch recorded in only one goes missing from the other.
-        source = Path(civ6_play.__file__).read_text(encoding="utf-8")
-        for key in ('"DealAskOnTick": getattr(args, "deal_ask_on_tick", False)',
-                    '"DealCounterRefuse": getattr(args, "deal_counter_refuse", False)'):
-            self.assertEqual(source.count(key), 2, key)
-        # And the mod's own `loaded` row, which every run's events carry.
-        mod = (Path(civ6_play.__file__).resolve().parent / "civ6_control" / "mod"
-               / "CivvisControlAgent.lua").read_text(encoding="utf-8")
-        loaded = mod[mod.index('emit("loaded", {'):]
-        loaded = loaded[:loaded.index("});")]
-        self.assertIn("deal_ask_on_tick = cfg.DealAskOnTick == true", loaded)
-        self.assertIn("deal_counter_refuse = cfg.DealCounterRefuse == true", loaded)
-
-
 class TermTakesTheBrainWithIt(unittest.TestCase):
     """A TERMed harness must not leak the brain that blocks the next game.
 
@@ -1620,7 +1604,8 @@ class Civ6PlayTest(unittest.TestCase):
 
     def test_play_waits_for_unlock_then_launches(self) -> None:
         cleanup_order = []
-        with patch.object(civ6_play.vision, "available", return_value=True), \
+        with patch.object(civ6_play.launcher, "launch_blocker", return_value=None), \
+             patch.object(civ6_play.vision, "available", return_value=True), \
              patch.object(civ6_play, "hold_macos_awake") as hold_awake, \
              patch.object(civ6_play, "screen_locked",
                           side_effect=[True, True, False]), \
@@ -1666,6 +1651,25 @@ class Civ6PlayTest(unittest.TestCase):
             civ6_play._uninstall_owned_mod("own-game")
             uninstall.assert_called_once_with()
 
+    def test_no_desktop_blocks_before_taking_ownership_of_civ(self) -> None:
+        error = io.StringIO()
+        with patch.object(civ6_play.vision, "available", return_value=True), \
+             patch.object(civ6_play.launcher, "launch_blocker", return_value="no desktop"), \
+             patch.object(civ6_play, "hold_macos_awake"), \
+             patch.object(civ6_play, "wait_for_unlocked_session"), \
+             patch.object(civ6_play.gamelock, "operator_halt_description", return_value=None), \
+             patch.object(civ6_play.gamelock, "acquire", return_value=False) as acquire, \
+             patch.object(civ6_play.gamelock, "foreign_run", return_value="other"), \
+             patch.object(civ6_play, "_play") as play, \
+             patch.object(civ6_play.launcher, "stop") as stop, \
+             patch.object(civ6_play.sys, "stderr", error):
+            code = civ6_play.play(args(tag="no-desktop", lock_wait=0.0))
+        self.assertEqual(code, 6)
+        self.assertIn("game start blocked: no desktop", error.getvalue())
+        acquire.assert_not_called()
+        play.assert_not_called()
+        stop.assert_not_called()
+
     def test_play_reports_an_explicit_operator_halt_instead_of_free_lock(self) -> None:
         halt = ("the game is explicitly halted since 2026-08-31T23:16:59Z "
                 "(reason: protected run); run gamelock.py --resume before "
@@ -1675,6 +1679,7 @@ class Civ6PlayTest(unittest.TestCase):
              patch.object(civ6_play, "hold_macos_awake"), \
              patch.object(civ6_play, "wait_for_unlocked_session"), \
              patch.object(civ6_play, "wait_for_safe_screen_capture"), \
+             patch.object(civ6_play.launcher, "launch_blocker", return_value=None), \
              patch.object(civ6_play.gamelock, "acquire", return_value=False), \
              patch.object(civ6_play.gamelock, "operator_halt_description",
                           return_value=halt), \
@@ -2846,6 +2851,24 @@ class NativeCrashRowTest(unittest.TestCase):
         with patch.object(civ6_play.os, "getloadavg", side_effect=OSError("unavailable")):
             self.assertIsNone(civ6_play.host_load())
 
+    def test_the_games_own_nice_level_is_read_from_the_process(self) -> None:
+        # A real process that lowered itself, as Civ VI does when its window is
+        # deactivated, not a stubbed reading.
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import os,sys; os.nice(6); print(os.nice(0), flush=True); sys.stdin.read()"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            level = int(child.stdout.readline())
+            self.assertEqual(civ6_play.game_nice(child.pid), level)
+            with patch.object(civ6_play.env, "game_pids", return_value=[child.pid]):
+                self.assertEqual(civ6_play.game_nice(), level)
+        finally:
+            child.communicate("")
+        # No game, or one that has just gone: unknown, never "nice 0".
+        with patch.object(civ6_play.env, "game_pids", return_value=[]):
+            self.assertIsNone(civ6_play.game_nice())
+        self.assertIsNone(civ6_play.game_nice(child.pid))
+
     def test_the_load_is_noted_only_beside_a_row_of_the_games(self) -> None:
         # The wedge watchdog reads the event file's mtime as the game's own
         # voice; a load row on a timer would keep a parked game looking alive.
@@ -3701,125 +3724,6 @@ class DealSessionConfigTests(unittest.TestCase):
         self.assertIn('ap.add_argument("--deal-session-quarantine", '
                       'dest="deal_session_quarantine",', source)
 
-    def test_the_deferred_deal_question_is_opt_in(self):
-        self.assertIs(self._config()["DealAskOnTick"], False)
-        self.assertIs(self._config(deal_ask_on_tick=True)["DealAskOnTick"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--deal-ask-on-tick", dest="deal_ask_on_tick",', source)
-
-    def test_declining_a_refusal_left_on_the_deal_screen_is_opt_in(self):
-        self.assertIs(self._config()["DealCounterRefuse"], False)
-        self.assertIs(self._config(deal_counter_refuse=True)["DealCounterRefuse"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--deal-counter-refuse", dest="deal_counter_refuse",',
-                      source)
-
-    def test_proposing_a_priced_luxury_refusal_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["LuxuryQuoteProposals"], False)
-        self.assertIs(self._config(luxury_quote_proposals=True)["LuxuryQuoteProposals"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--luxury-quote-proposals", dest="luxury_quote_proposals",',
-                      source)
-        # Each game's summary says which arm it played, in both summary writers.
-        self.assertEqual(source.count(
-            '"LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),'), 2)
-
-    def test_withdrawing_an_unanswered_proposal_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["UnansweredProposalWithdraw"], False)
-        self.assertIs(self._config(unanswered_proposal_withdraw=True)
-                      ["UnansweredProposalWithdraw"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--unanswered-proposal-withdraw", '
-                      'dest="unanswered_proposal_withdraw",', source)
-        # Each game's summary says which arm it played, in both summary writers.
-        self.assertEqual(source.count(
-            '"UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),'),
-            2)
-
-    def test_joining_the_diplomatic_victory_winner_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["DvJoinWinner"], False)
-        self.assertIs(self._config(dv_join_winner=True)["DvJoinWinner"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--dv-join-winner", dest="dv_join_winner", '
-                      'action="store_true",', source)
-        # Each game's summary says which arm it played, in both summary writers.
-        self.assertEqual(source.count(
-            '"DvJoinWinner": getattr(args, "dv_join_winner", False),'), 2)
-
-    def test_joining_the_congress_plurality_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["WcJoinPlurality"], False)
-        self.assertIs(self._config(wc_join_plurality=True)["WcJoinPlurality"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", '
-                      'action="store_true",', source)
-        # Each game's summary says which arm it played, in both summary writers.
-        self.assertEqual(source.count(
-            '"WcJoinPlurality": getattr(args, "wc_join_plurality", False),'), 2)
-
-    def test_carrying_the_tie_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["WcCarryTie"], False)
-        self.assertIs(self._config(wc_carry_tie=True)["WcCarryTie"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", '
-                      'action="store_true",', source)
-        self.assertEqual(source.count(
-            '"WcCarryTie": getattr(args, "wc_carry_tie", False),'), 2)
-
-    def test_carrying_an_offered_target_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["WcCarryOffered"], False)
-        self.assertIs(self._config(wc_carry_offered=True)["WcCarryOffered"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--wc-carry-offered", dest="wc_carry_offered", '
-                      'action="store_true",', source)
-        self.assertEqual(source.count(
-            '"WcCarryOffered": getattr(args, "wc_carry_offered", False),'), 2)
-
-    def test_joining_the_competitions_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["WcJoinCompetitions"], False)
-        self.assertIs(self._config(wc_join_competitions=True)["WcJoinCompetitions"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", '
-                      'action="store_true",', source)
-        self.assertEqual(source.count(
-            '"WcJoinCompetitions": getattr(args, "wc_join_competitions", False),'), 2)
-
-    def test_the_military_edge_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["WcMilitaryEdge"], False)
-        self.assertIs(self._config(wc_military_edge=True)["WcMilitaryEdge"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--wc-military-edge", dest="wc_military_edge", '
-                      'action="store_true",', source)
-        self.assertEqual(source.count(
-            '"WcMilitaryEdge": getattr(args, "wc_military_edge", False),'), 2)
-
-    def test_the_cast_priced_claim_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["DvClaimCast"], False)
-        self.assertIs(self._config(dv_claim_cast=True)["DvClaimCast"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--dv-claim-cast", dest="dv_claim_cast", '
-                      'action="store_true",', source)
-        self.assertEqual(source.count(
-            '"DvClaimCast": getattr(args, "dv_claim_cast", False),'), 2)
-
-    def test_the_diplomatic_victory_join_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["DvJoinCast"], False)
-        self.assertIs(self._config(dv_join_cast=True)["DvJoinCast"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--dv-join-cast", dest="dv_join_cast", '
-                      'action="store_true",', source)
-        self.assertEqual(source.count(
-            '"DvJoinCast": getattr(args, "dv_join_cast", False),'), 2)
-
-    def test_joining_the_cast_votes_is_opt_in_and_recorded(self):
-        self.assertIs(self._config()["WcJoinCast"], False)
-        self.assertIs(self._config(wc_join_cast=True)["WcJoinCast"], True)
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('ap.add_argument("--wc-join-cast", dest="wc_join_cast", '
-                      'action="store_true",', source)
-        # Each game's summary says which arm it played, in both summary writers.
-        self.assertEqual(source.count(
-            '"WcJoinCast": getattr(args, "wc_join_cast", False),'), 2)
-
     def test_civvis_decider_keeps_non_modal_deals_by_default(self):
         self.assertIs(self._config(civvis_decides=True)["DealSessions"], False)
 
@@ -4254,12 +4158,21 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         """`withheld`/`forced` say which words reached the decider; they cannot
         say that an unarmed run was the default arm of a screened gene. The
         climb passes `--screen-gene`/`--screen-arm` beside the arm's word and
-        the summary keeps both, plus the PLAYED treatment lists lifted from the
-        decider's genome line (docs/LIVE_SCREEN.md)."""
+        the summary keeps both (`screen_arms` for every rule dealt), plus the
+        PLAYED treatment lists lifted from the decider's genome line
+        (docs/LIVE_SCREEN.md)."""
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('"screen_gene": args.screen_gene if args.civvis_decides else None', source)
-        self.assertIn('"screen_arm": args.screen_arm if args.civvis_decides else None', source)
-        self.assertIn('ap.add_argument("--screen-arm", default=None, choices=("on", "off")', source)
+        self.assertEqual(source.count("**screen_record(args),"), 2, "the diagnostic summary and the played one")
+        args = civ6_play.build_parser().parse_args(
+            ["--civvis-decides", "--screen-gene", "a-rule,b-rule", "--screen-arm", "off,on",
+             "--screen-idle", "c-rule=it is on this host's force list, so = every game"])
+        self.assertEqual(civ6_play.screen_record(args), {
+            "screen_gene": "a-rule", "screen_arm": "off", "screen_arms": {"a-rule": "off", "b-rule": "on"},
+            "screen_idle": {"c-rule": "it is on this host's force list, so = every game"}})
+        args.civvis_decides = False
+        self.assertEqual(set(civ6_play.screen_record(args).values()), {None})
+        plain = civ6_play.build_parser().parse_args(["--civvis-decides"])
+        self.assertEqual(set(civ6_play.screen_record(plain).values()), {None})
         self.assertIn('summary["genome_treatments"] = {', source)
         for key in ("treatments", "production_on", "ledger_withheld", "forced"):
             self.assertIn(f'"{key}"', source[source.index('summary["genome_treatments"]'):
@@ -4439,9 +4352,9 @@ class VictoryLaneListTests(unittest.TestCase):
         return (self.REPO / relative).read_text(encoding="utf-8")
 
     def test_the_launcher_list_matches_the_orders_binary(self):
-        source = self._rust_source("src/bin/civvis_orders.rs")
-        match = re.search(r'const VICTORY_LANES: &str = "([^"]+)";', source)
-        self.assertIsNotNone(match, "civvis_orders.rs no longer names its lanes")
+        source = self._rust_source("src/bin/civvis_orders/agent.rs")
+        match = re.search(r'const VICTORY_LANES: &str =\s+"([^"]+)";', source)
+        self.assertIsNotNone(match, "agent.rs no longer names its lanes")
         self.assertEqual(match.group(1).split("|"), civ6_play.VICTORY_LANES)
 
     def test_every_direct_or_high_level_default_uses_one_launcher_value(self):
@@ -4449,14 +4362,14 @@ class VictoryLaneListTests(unittest.TestCase):
         central default. The direct fallback is reachable from manual and
         recovery paths, so it is part of the live controller contract rather
         than merely a CLI convenience."""
-        binary = self._rust_source("src/bin/civvis_orders.rs")
-        match = re.search(r'const DEFAULT_VICTORY: &str = "([^"]+)";', binary)
-        self.assertIsNotNone(match, "civvis_orders.rs has no named default")
+        agent = self._rust_source("src/bin/civvis_orders/agent.rs")
+        match = re.search(r'const DEFAULT_VICTORY: &str =\s+"([^"]+)";', agent)
+        self.assertIsNotNone(match, "agent.rs has no named default")
         self.assertEqual(match.group(1), civ6_play.DEFAULT_CIVVIS_VICTORY)
         self.assertEqual(match.group(1), "science")
         self.assertIn(
             "unwrap_or_else(|| DEFAULT_VICTORY.to_string())",
-            binary,
+            self._rust_source("src/bin/civvis_orders/options.rs"),
             "the direct invocation must use its named default rather than a detached literal",
         )
 

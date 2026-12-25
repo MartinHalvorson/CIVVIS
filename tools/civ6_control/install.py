@@ -32,6 +32,7 @@ Where the mod goes is established by measurement, and there are two places:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -101,26 +102,24 @@ def lua_value(value) -> str:
 # bytes (G85) loaded; 1,049,809 was never played. The ceiling therefore lies
 # in (1,046,538, 1,049,809] and is presumably 1 MiB. The installer refuses
 # anything above the largest size known to load, and the installed copy
-# drops blank and comment-only lines: about half the agent is commentary the
-# game never reads.
+# drops blank lines, comment-only lines and indentation. In December the
+# agent had only 390 bytes left before the test limit. Indentation alone
+# took up about 70 KiB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 
 
 def installed_lua(source: str) -> str:
-    """The script as installed: blank and comment-only lines dropped.
+    """Omit blank lines, full-line comments and indentation from the installed copy.
 
-    A file with any Lua long bracket (`[[`, `[=[`) is left whole, because a
-    line inside a long string or long comment is not what it looks like. So
-    is a file with any line ending in a backslash: a quoted string continued
-    onto a line that starts with `--` would lose that line.
-    Every other line is kept byte-for-byte, so the code is unchanged; only
-    line numbers move, and nothing in the mod reads its own line numbers.
+    A long bracket, an escaped newline or a whitespace escape can put the
+    start of a line inside a string. Leave such files whole. Read CR and LF
+    as written, since splitlines() also splits at characters that can be
+    ordinary text inside Lua strings. Keep all bytes after the indentation.
     """
-    if _LONG_BRACKET.search(source) or any(
-            line.rstrip("\r\n").endswith("\\") for line in source.splitlines()):
+    if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
-    return "".join(line for line in source.splitlines(keepends=True)
+    return "".join(line.lstrip(" \t") for line in io.StringIO(source, newline="")
                    if line.strip() and not line.lstrip().startswith("--"))
 
 
@@ -258,36 +257,55 @@ def user_install_dir() -> Path | None:
     return None if mods is None else mods / MOD_NAME
 
 
+def windows_user_install_dir() -> Path | None:
+    """Windows non-admin fallback folder (`Documents\\My Games\\...\\Mods\\CivvisControl`)
+    used when Steam's `Program Files (x86)\\...\\DLC` refuses writes without UAC."""
+    mods = env.windows_fallback_mods_dir()
+    return None if mods is None else mods / MOD_NAME
+
+
+def _use_finder() -> bool:
+    """macOS Finder AppleScript fallback must never run on Windows."""
+    return not env.on_windows()
+
+
 def install_dir(config: dict | None = None) -> Path:
     """Where an install of `config` goes; with no config, where the mod IS.
 
     The user folder for a person's game on a Mac that has one, the install's
     `DLC` tree for everything else. Asked without a config (status, uninstall,
     the installed settings) the answer is the user folder while the mod sits
-    there and the `DLC` tree otherwise, so the question "is it installed, and
-    as what" needs no memory of which kind of run installed it.
+    there (including the Windows non-admin fallback folder) and the `DLC` tree
+    otherwise, so the question "is it installed, and as what" needs no memory
+    of which kind of run installed it.
     """
     user = user_install_dir()
     if user is not None and (person_facing(config) if config is not None
                              else mod_present(user)):
         return user
+    if config is None:
+        win_user = windows_user_install_dir()
+        if win_user is not None and mod_present(win_user):
+            return win_user
     return env.assets_dir() / "DLC" / MOD_NAME
 
 
 def _copies(target: Path) -> list[Path]:
-    """`target` and, when it is one of the two real locations, the other one.
+    """`target` and, when it is one of the real locations, the other one(s).
 
     One mod id in two scanned folders is two mods to the game, so an install
-    removes the other location's copy and an uninstall removes both. A target
+    removes the other location's copy and an uninstall removes all. A target
     that is neither (a test's scratch folder, a caller's own tree) stands
     alone: nothing outside it is looked at, let alone removed.
     """
     places: list[Path] = []
-    user = user_install_dir()
-    if user is not None:
-        places.append(user)
+    for candidate in (user_install_dir(), windows_user_install_dir()):
+        if candidate is not None and candidate not in places:
+            places.append(candidate)
     try:
-        places.append(env.assets_dir() / "DLC" / MOD_NAME)
+        dlc = env.assets_dir() / "DLC" / MOD_NAME
+        if dlc not in places:
+            places.append(dlc)
     except SystemExit:
         pass  # no install found: there is no DLC copy to speak of
     return [target] + ([place for place in places if place != target]
@@ -388,6 +406,18 @@ HOTSEAT_EXPANSION_INTRO = """		<!-- Hotseat only (install.py): Gathering Storm's
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
 		</ReplaceUIScript>
+"""
+
+
+#: Hotseat only: the repair of Civ VI's notification list, which writes into
+#: freed memory after a change of the local player (the file says how). The
+#: shipped panel loads it by its name (NotificationPanel.lua:1896), and
+#: `ImportFiles` puts it where that include looks.
+HOTSEAT_NOTIFICATIONS = "NotificationPanel_Civvis"
+HOTSEAT_NOTIFICATIONS_ACTION = f"""		<!-- Hotseat only (install.py): Civ VI's notification list, emptied whole. -->
+		<ImportFiles id="CivvisHotseatNotifications">
+			<File>{HOTSEAT_NOTIFICATIONS}.lua</File>
+		</ImportFiles>
 """
 
 
@@ -667,6 +697,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                      for name in names + ([HOTSEAT_COVER] if cover else [])
                      + ([HOTSEAT_WATCH] if watch else [])
                      + ([HOTSEAT_PERSON_BOARD] if person_board else []))
+    listed += f"\t\t<File>{HOTSEAT_NOTIFICATIONS}.lua</File>\n"
     if see_through:
         listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n\t\t<File>{HOTSEAT_VIEW}.lua</File>\n"
     if handicap:
@@ -677,6 +708,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     text = hotseat_load_order(text)
     view_actions = hotseat_view_actions(city_banner_high_order=city_banner_high_order)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
+               + HOTSEAT_NOTIFICATIONS_ACTION
                + (HOTSEAT_COVER_ACTION if cover else "")
                + (HOTSEAT_OBSERVER_ACTION + view_actions if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
@@ -944,10 +976,172 @@ def without_unseated_row_bonuses(config: dict) -> dict:
     return config
 
 
+AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege")
+
+
+def _bench_database(target: Path, section: str, action_id: str, order: int, sql: str) -> None:
+    """Register one generated SQL file in the matching configuration or gameplay database."""
+    name = action_id + ".sql"
+    manifest = target / "CivvisControl.modinfo"
+    text = manifest.read_text()
+    end = f"</{section}>"
+    if text.count(end) != 1 or text.count("</Files>") != 1:
+        raise ValueError(f"missing CivvisControl {section} or files")
+    action = (f'<UpdateDatabase id="{action_id}">\n'
+              f'\t\t\t<Properties><LoadOrder>{order}</LoadOrder></Properties>\n'
+              f'\t\t\t<File>{name}</File>\n\t\t</UpdateDatabase>\n\t')
+    text = text.replace(end, action + end)
+    manifest.write_text(text.replace("</Files>", f"<File>{name}</File>\n\t</Files>"))
+    (target / name).write_text(sql)
+
+
+def _bench_votes(target: Path, config: dict) -> None:
+    """Keep a subscription's leader-wide vote off original Firaxis opponents."""
+    seats = config.get("AiFixSeats")
+    if not isinstance(seats, str):
+        return  # No controller seat mask. The Workshop mod follows Choose AI.
+
+    # CivvisVotes.sql attaches to TRAIT_LEADER_MAJOR_CIV before the Lua seat
+    # mask can act. Only --rival-mods assigns every opponent to one build.
+    # Even in a five-seat autoplay test the engine still plays seat zero.
+    published, trial = "CIVVIS_LEADER_VOTES", "CIVTRY_LEADER_VOTES"
+    blocked = (published, trial)
+    if seats and not config.get("FiraxisSelfPlay"):
+        testing = config.get("AiFixTrial")
+        opponent = rival_mods.TRIAL_NAME if testing else rival_mods.OWN_NAME
+        if rival_mods.parse_opponents(config.get("RivalMods")) == [opponent]:
+            blocked = (published,) if testing else (trial,)
+
+    # Run after the two possible builds (order 900). Name only our own lists,
+    # children first, whether or not this database enforces cascading deletes.
+    names = ", ".join(f"'{name}'" for name in blocked)
+    sql = "".join(f"DELETE FROM {table} WHERE ListType IN ({names});\n"
+                  for table in ("AiFavoredItems", "AiLists", "AiListTypes"))
+    _bench_database(target, "InGameActions", "CivvisBenchVotes", 1000, sql)
+
+
+def _bench_lineup(target: Path, config: dict) -> None:
+    """Set Choose AI for a strength test through the active Create Game database."""
+    if not config.get("FiraxisSelfPlay") or not config.get("AiFixSeats"):
+        return
+    mode = (config.get("GameValues") or {}).get("CIVVIS_LINEUP")
+    if mode is None or mode == "mixed":
+        return  # Exercise the subscriber default in the ordinary comparison.
+    if mode not in AI_FIX_LINEUPS:
+        raise ValueError(f"unknown CIVVIS AI lineup {mode!r}")
+
+    # CivvisControlSetup.lua is not loaded by the front end. Run after
+    # CivvisSetup.sql, without moving the other defaults to a different order.
+    # A private trial without a subscription has no picker. Give only that
+    # case a hidden one-value parameter with the same configuration key.
+    key = "ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_LINEUP'"
+    _bench_database(target, "FrontEndActions", "CivvisBenchLineup", 900, f"""
+UPDATE Parameters SET DefaultValue = '{mode}' WHERE {key};
+INSERT INTO DomainValues (Domain, Value, Name)
+    SELECT 'CivvisBenchModes', '{mode}', '{mode}'
+    WHERE NOT EXISTS (SELECT 1 FROM Parameters WHERE {key});
+INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGroup,
+                        ConfigurationId, GroupId, Visible)
+    SELECT 'CivvisBenchLineup', 'Choose AI', 'CivvisBenchModes', '{mode}', 'Game',
+           'CIVVIS_LINEUP', 'AdvancedOptions', 0
+    WHERE NOT EXISTS (SELECT 1 FROM Parameters WHERE {key});
+""")
+
+
+#: CIVVIS in the computer rivals' seats of a Single Player game (`SoloSeats`):
+#: the adapter put in front of each seat's agent copy, the gameplay script that
+#: opens and closes those seats' turns, and its interface half.
+SOLO_SEAT, SOLO_TURNS, SOLO_MARK = "CivvisSoloSeat", "CivvisSolo", "CivvisSoloMark"
+SOLO_LIVE = "CivvisSoloLive"
+#: The repair of Civ VI's notification list, which our End Turn breaks: the Hot
+#: Seat one, so in every install and not among `SOLO_FILES`.
+SOLO_NOTIFICATIONS = HOTSEAT_NOTIFICATIONS
+SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK, SOLO_LIVE)
+SOLO_AGENT = "CivvisSoloAgent{seat}"
+#: What a rival's seat plays by: a Hot Seat seat's settings, in a game where
+#: every CIVVIS seat is out for itself and only seat 0 is a person's.
+SOLO_SETTINGS = {
+    "Hotseat": True, "SoloSeat": True, "CivvisDecides": True, "HotseatFreeForAll": True,
+    "HotseatHumanSeats": [0], "HotseatSeatsNeverWar": False, "HotseatFellowSeats": False,
+    "HotseatSpiesSpareSeats": False, "HotseatSparesSeatFaith": False, "HotseatBuysSeatFaith": False,
+    "HotseatName": None, "HotseatCover": False,
+    # As in a Hot Seat game (civ6_hotseat.py `HOTSEAT_ANSWER_POLLS`,
+    # `HOTSEAT_ORDER_QUEUE_MAX_TICKS`): a person is waiting for this turn.
+    # The seat is ticked ten times a second, and polls every second tick.
+    "CombatFramePolls": 100, "OrdersWaitPolls": 100, "OrdersFallbackPolls": 150,
+    "OrderQueueMaxTicks": 45, "HotseatFastTurns": True,
+}
+
+
+def solo_seats(config: dict) -> list[int]:
+    """The computer rivals' seats CIVVIS plays, in turn order."""
+    return sorted({int(seat) for seat in config.get("SoloSeats") or []})
+
+
+def solo_seat_config(config: dict, seat: int, settings: dict) -> dict:
+    """One rival seat's agent settings, under a run tag of its own.
+
+    `settings` (`SoloSettings`) is what a seat the engine plays runs with, where
+    that differs from the game's own seat 0 (`civ6_solo.seat_settings`)."""
+    settings = {key: value for key, value in settings.items() if key != "SoloExtraLua"}
+    return {**config, **settings, **SOLO_SETTINGS, "HotseatSeats": solo_seats(config), "HotseatSeat": int(seat),
+            "RunTag": hotseat_seat_tag(config.get("RunTag"), seat)}
+
+
+def solo_modinfo(text: str, seats: list[int]) -> str:
+    """The modinfo with one agent context per rival seat and the turn scripts."""
+    names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
+    listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + (
+        f"\t\t<File>{SOLO_TURNS}.sql</File>\n") + "".join(
+        f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n" for name in names)
+    contexts = "".join(f"\t\t\t<File>{name}.xml</File>\n" for name in names)
+    actions = (f'\t\t<ImportFiles id="CivvisSoloNotifications">\n\t\t\t<File>{SOLO_NOTIFICATIONS}.lua</File>\n'
+               f'\t\t</ImportFiles>\n\t\t<UpdateDatabase id="CivvisSoloRest">\n\t\t\t<Properties>\n'
+               f'\t\t\t\t<LoadOrder>950</LoadOrder>\n\t\t\t</Properties>\n\t\t\t<File>{SOLO_TURNS}.sql</File>\n'
+               f'\t\t</UpdateDatabase>\n\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
+               f'\t\t</AddGameplayScripts>\n\t\t<AddUserInterfaces id="CivvisSoloSeats">\n'
+               f'\t\t\t<Properties>\n\t\t\t\t<Context>InGame</Context>\n\t\t\t</Properties>\n'
+               f'{contexts}\t\t</AddUserInterfaces>\n')
+    return (text.replace("\t</Files>", listed + "\t</Files>", 1)
+            .replace("\t</InGameActions>", actions + "\t</InGameActions>", 1))
+
+
+def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, settings: dict) -> None:
+    """Everything a `SoloSeats` game adds; nothing at all without it."""
+    seats = solo_seats(config)
+    if not seats:
+        return
+    if config.get("Hotseat"):
+        raise SystemExit("SoloSeats is a Single Player game's; a Hot Seat game has HotseatSeats")
+    context = (MOD_SOURCE / f"{SOLO_MARK}.xml").read_text()
+    adapter = installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text())
+    for seat in seats:
+        name = SOLO_AGENT.format(seat=seat)
+        _write_script(target / f"{name}.lua",
+                      prelude(solo_seat_config(agent_config, seat, settings)) + adapter + agent)
+        (target / f"{name}.xml").write_text(context)
+    own = prelude({"SoloSeats": seats, "SoloTurnSeconds": config.get("SoloTurnSeconds") or 45,
+                   "SoloDiag": bool(settings.get("SoloDiag"))})
+    # `civ6_solo.py --extra-lua`: a developer's own lines after both scripts.
+    extra = Path(settings["SoloExtraLua"]).read_text() if settings.get("SoloExtraLua") else ""
+    live = installed_lua((MOD_SOURCE / f"{SOLO_LIVE}.lua").read_text())
+    for name in (SOLO_TURNS, SOLO_MARK):
+        _write_script(target / f"{name}.lua", own + (live if name == SOLO_MARK else "")
+                      + installed_lua((MOD_SOURCE / f"{name}.lua").read_text()) + extra)
+    (target / f"{SOLO_MARK}.xml").write_text(context)
+    _write_script(target / f"{SOLO_NOTIFICATIONS}.lua",
+                  installed_lua((MOD_SOURCE / f"{SOLO_NOTIFICATIONS}.lua").read_text()))
+    shutil.copy2(MOD_SOURCE / f"{SOLO_TURNS}.sql", target / f"{SOLO_TURNS}.sql")
+    modinfo = target / "CivvisControl.modinfo"
+    modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
     config = without_unseated_row_bonuses(config)
+    solo_settings = config.get("SoloSettings") or {}
+    config = {key: value for key, value in config.items() if key != "SoloSettings"}
     text = prelude(config)
     # Each playable agent reports the body it was installed with. Hash the
     # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
@@ -983,6 +1177,9 @@ def _write_mod(target: Path, config: dict) -> None:
                 _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
         elif src.stem == FRONT_LOBBY:
             # Never a file of its own: `front_menu` appends it to the menu script.
+            continue
+        elif src.stem in SOLO_FILES:
+            # Only a `SoloSeats` game carries them (`_write_solo`).
             continue
         elif src.stem in (HOTSEAT_OBSERVER, HOTSEAT_VIEW):
             # In no install but a see-through game's. Neither reads settings.
@@ -1035,6 +1232,7 @@ def _write_mod(target: Path, config: dict) -> None:
             (target / src.name).write_text(text_xml)
         else:
             shutil.copy2(src, target / src.name)
+    _write_solo(target, config, agent_config, agent, solo_settings)
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
@@ -1069,6 +1267,9 @@ def _write_mod(target: Path, config: dict) -> None:
             for name, script in scripts.items():
                 (target / name).write_bytes(script)
         modinfo.write_text(text)
+    else:
+        _bench_lineup(target, config)
+        _bench_votes(target, config)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.
     # ⚠⚠ THE RUN TAG IN THIS FILE IS THE GAME LOCK'S IDENTITY. `gamelock.foreign_run`
@@ -1186,6 +1387,8 @@ def clear_run_tag() -> bool:
     try:
         config.write_text(text)
     except PermissionError:
+        if not _use_finder():
+            raise
         staging = Path(tempfile.mkdtemp(prefix="civvis-tagclear-"))
         try:
             staged = staging / config.name
@@ -1202,6 +1405,8 @@ def _drop_mod_index() -> None:
         if mod_db.exists():
             mod_db.unlink()
     except PermissionError:
+        if not _use_finder():
+            raise
         _finder_delete(mod_db)
 
 
@@ -1231,6 +1436,8 @@ def _remove(path: Path) -> None:
     try:
         shutil.rmtree(path)
     except PermissionError:
+        if not _use_finder():
+            raise
         _finder_delete(path)
 
 
@@ -1247,10 +1454,12 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     leave the game two mods with one id.
     """
     target = install_dir(config)
-    rivals = rival_mods.parse_names(config.get("RivalMods"))
+    rivals = rival_mods.parse_opponents(config.get("RivalMods"))
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
-    trial = bool(config.get("AiFixTrial"))
+    # Our own mod is built or subscribed, not fetched: `own` below installs it.
+    rivals = [name for name in rivals if name not in (rival_mods.OWN_NAME, rival_mods.TRIAL_NAME)]
+    trial = "levers" if config.get("AiFixLevers") else bool(config.get("AiFixTrial"))
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):
         raise SystemExit("AiFixSeats is for a strength test, not a game a person plays")
@@ -1265,25 +1474,52 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     try:
         _write_mod(target, config)
     except PermissionError as direct_error:
-        # The Steam application tree can be under a macOS privacy rule that
-        # grants Finder access while denying a child of Terminal. Build first in
-        # /tmp, then have Finder replace only this mod's directory.
         _drop_empty(target)
-        staging = Path(tempfile.mkdtemp(prefix="civvis-control-"))
-        try:
-            _write_mod(staging, config)
-            _finder_replace(staging, target)
-        except Exception as fallback_error:
-            _drop_empty(target)
-            # One line, the reason first and the long path last: the ladder
-            # keeps the first two hundred characters of a blocked launch.
-            reason = " ".join(str(fallback_error).split())
-            raise PermissionError(
-                f"cannot install the control mod directly or through Finder: "
-                f"{reason}. {BUNDLE_WRITE_HELP}. Target: {target}"
-            ) from direct_error
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
+        if env.on_windows():
+            win_fallback = windows_user_install_dir() if person_facing(config) else None
+            if win_fallback is not None and win_fallback != target:
+                if mod_present(target):
+                    raise PermissionError(
+                        f"an existing {MOD_NAME} copy in {target} could not be replaced without "
+                        "administrator rights; remove it once (Run as administrator) to avoid "
+                        f"duplicate mods with {win_fallback}"
+                    ) from direct_error
+                try:
+                    _write_mod(win_fallback, config)
+                    target = win_fallback
+                except PermissionError as fallback_error:
+                    _drop_empty(win_fallback)
+                    raise PermissionError(
+                        f"Windows refused writes to both {target} and user Mods fallback "
+                        f"{win_fallback} ({fallback_error}). Allow CIVVIS through Controlled "
+                        "Folder Access or run CIVVIS as administrator."
+                    ) from direct_error
+            else:
+                raise PermissionError(
+                    f"Windows refused writes to {target} ({direct_error}). Run CIVVIS as "
+                    "administrator or move your Steam library outside Program Files (x86)."
+                ) from direct_error
+        elif _use_finder():
+            # The Steam application tree can be under a macOS privacy rule that
+            # grants Finder access while denying a child of Terminal. Build first in
+            # /tmp, then have Finder replace only this mod's directory.
+            staging = Path(tempfile.mkdtemp(prefix="civvis-control-"))
+            try:
+                _write_mod(staging, config)
+                _finder_replace(staging, target)
+            except Exception as fallback_error:
+                _drop_empty(target)
+                # One line, the reason first and the long path last: the ladder
+                # keeps the first two hundred characters of a blocked launch.
+                reason = " ".join(str(fallback_error).split())
+                raise PermissionError(
+                    f"cannot install the control mod directly or through Finder: "
+                    f"{reason}. {BUNDLE_WRITE_HELP}. Target: {target}"
+                ) from direct_error
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+        else:
+            raise
     rivals_reindex = sync_rival_mods(target, rivals, own, trial)
     companion_reindex = sync_player_mods(target, companion)
     if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex):
@@ -1299,6 +1535,8 @@ def _replace_dir(source: Path, target: Path) -> None:
             shutil.rmtree(target)
         shutil.copytree(source, target)
     except PermissionError:
+        if not _use_finder():
+            raise
         _finder_replace(source, target)
 
 
@@ -1317,7 +1555,7 @@ def sync_player_mods(target: Path, names: list[str]) -> bool:
 
 
 def sync_rival_mods(target: Path, names: list[str], own: bool = False,
-                    trial: bool = False) -> bool:
+                    trial: "bool | str" = False) -> bool:
     """The rival AI mods (`rival_mods.py`) beside `target`: exactly `names`.
 
     A copy sits beside CIVVIS Control with `EnabledByDefault`, so it is in every
@@ -1328,7 +1566,7 @@ def sync_rival_mods(target: Path, names: list[str], own: bool = False,
     reindex = False
     for place in _copies(target):
         changed = rival_mods.sync(place.parent, names if place == target else [],
-                                  own and place == target, trial and place == target)
+                                  own and place == target, trial if place == target else False)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 

@@ -60,7 +60,7 @@ fn the_reading_names_only_walls_nothing_we_can_field_opens() {
     assert_eq!((read.walls, read.city), (300, target));
     let hit = read.hit.expect("a buildable catapult");
     assert!(
-        (hit - 30.0 * (-35.0_f64 / 25.0).exp()).abs() < 1e-9,
+        (hit - crate::game::blow_centre(35.0, 70.0)).abs() < 1e-9,
         "{hit}"
     );
 

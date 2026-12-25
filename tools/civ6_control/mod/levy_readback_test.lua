@@ -41,4 +41,27 @@ assert(CivvisK.unitLevy(unit(0, 42, { LEVY_TURN = 86, LEVY_DURATION = 15 }), 102
 	"do not make an expired lease permanent")
 elapsed, limit = 8, math.huge
 assert(CivvisK.unitLevy(unit(0, 42), 102) == nil, "invalid countdown never enters the export")
+-- The city-state's own answer: a price, a refusal, or nothing readable.
+local allowed, price = true, 610
+local seat = { GetInfluence = function()
+	return {
+		CanLevyMilitary = function(_, target) assert(target == 42); return allowed end,
+		GetLevyMilitaryCost = function(_, target) assert(target == 42); return price end,
+	}
+end }
+local quote = CivvisK.levyQuote(seat, 42)
+assert(quote.can == true and quote.cost == 610, "the host's price crosses")
+allowed = false
+quote = CivvisK.levyQuote(seat, 42)
+assert(quote.can == false and quote.cost == nil, "a refusal carries no price")
+allowed, price = true, -1
+quote = CivvisK.levyQuote(seat, 42)
+assert(quote.can == true and quote.cost == nil, "a price below zero is not a price")
+allowed = "yes"
+assert(CivvisK.levyQuote(seat, 42).can == nil, "an unreadable answer is left out")
+assert(CivvisK.levyQuote({}, 42).can == nil)
+local source = assert(io.open(here .. "/CivvisControlAgent.lua")):read("*a")
+local export = assert(source:find("minors[#minors + 1] = {", 1, true))
+assert(source:find("can_levy = levy.can", export, true) and source:find("levy_cost = levy.cost", export, true),
+	"the answer must be inside the minor export")
 print("PASS: native levy source and lifetime, explicit lease, counter, old and invalid units")

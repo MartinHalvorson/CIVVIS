@@ -185,7 +185,7 @@ fn a_requested_city_state_campaign_preserves_its_suzerain() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.record_contact(0, 1);
@@ -308,6 +308,8 @@ fn live_campaign_holds_a_major_war_city_until_capture_or_emergency() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
     assert_eq!(
         live.assess(&game, 0).target_city,

@@ -9,35 +9,41 @@
 -- and Lv 10, the two steps past Deity the game has no difficulty for: each
 -- shipped per-step amount carried on (data/cheat_scale.json holds the same
 -- numbers for the simulator; HandicapSQLTest holds this file to both).
+-- Yields alone count one step more: the game pays its AI +8% and +20% at
+-- Prince already, and +40% and +100% at Deity
+-- (docs/fidelity/native-difficulty-yields-2026-12-24.json).
 CREATE TEMP TABLE CivvisHandicapLadder
     (Level INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
 INSERT INTO CivvisHandicapLadder VALUES
-    (0, 0, 0, 0), (1, 0, 1, 0), (2, 1, 1, 1), (3, 2, 2, 1), (4, 4, 2, 2),
+    (0, 0, 0, 0), (1, 1, 1, 0), (2, 2, 1, 1), (3, 3, 2, 1), (4, 4, 2, 2),
     (5, 5, 3, 2), (6, 6, 3, 3);
 
 -- A family is one set of clones. `4` is a level's whole package, for a seat
--- the game gives nothing (a Hot Seat human, or Civ VI's AI at Prince).
+-- the game gives nothing (a Hot Seat human), Prince's step of yields included.
 -- `RAISE_4_TO_5` is only the steps from the level Civ VI already gives its
--- own AI at its row's Difficulty (Deity is 4) up to a higher level: what
--- makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the base
--- stops at 4.
+-- own AI at its row's Difficulty (Prince is 0, Deity 4) up to a higher level:
+-- what makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the
+-- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
-    (Family TEXT, Steps INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
+    (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
 INSERT INTO CivvisHandicapFamilies
-SELECT CASE WHEN Base.Level = 0 THEN '' || Top.Level
-        ELSE 'RAISE_' || Base.Level || '_TO_' || Top.Level END,
-    Top.Level - Base.Level, Top.Combat - Base.Combat,
+SELECT '' || Level, Level + 1, Level, Combat, Builders, Settlers
+FROM CivvisHandicapLadder WHERE Level > 0;
+INSERT INTO CivvisHandicapFamilies
+SELECT 'RAISE_' || Base.Level || '_TO_' || Top.Level,
+    Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat,
     Top.Builders - Base.Builders, Top.Settlers - Base.Settlers
 FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
     ON Base.Level < Top.Level AND Base.Level <= 4;
 
 CREATE TEMP TABLE CivvisHandicapEffects (Family TEXT, StockId TEXT, Amount INTEGER);
-WITH Effects(Suffix, PerStep) AS (VALUES
-    ('SCIENCE_SCALING', 8), ('CULTURE_SCALING', 8), ('FAITH_SCALING', 8),
-    ('PRODUCTION_SCALING', 20), ('GOLD_SCALING', 20), ('UNIT_XP_SCALING', 10),
-    ('FREE_TECH_BOOSTS', 1), ('FREE_CIVIC_BOOSTS', 1), ('COMBAT_SCALING', 0))
+WITH Effects(Suffix, PerYieldStep, PerStep) AS (VALUES
+    ('SCIENCE_SCALING', 8, 0), ('CULTURE_SCALING', 8, 0), ('FAITH_SCALING', 8, 0),
+    ('PRODUCTION_SCALING', 20, 0), ('GOLD_SCALING', 20, 0), ('UNIT_XP_SCALING', 0, 10),
+    ('FREE_TECH_BOOSTS', 0, 1), ('FREE_CIVIC_BOOSTS', 0, 1), ('COMBAT_SCALING', 0, 0))
 INSERT INTO CivvisHandicapEffects
-SELECT Family, ModifierId, CASE WHEN PerStep = 0 THEN Combat ELSE Steps * PerStep END
+SELECT Family, ModifierId, CASE WHEN PerYieldStep = 0 AND PerStep = 0 THEN Combat
+    ELSE YieldSteps * PerYieldStep + Steps * PerStep END
 FROM CivvisHandicapFamilies CROSS JOIN Effects
 JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
     AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;

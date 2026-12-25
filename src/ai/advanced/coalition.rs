@@ -147,8 +147,7 @@ impl AdvancedAi {
         let other = g.players.get(target)?;
         (target != pid
             && other.alive
-            && !other.is_minor
-            && !other.is_barbarian
+            && other.is_major()
             && g.has_met(pid, target)
             && !g.is_at_war(pid, target)
             && !g.are_friends(pid, target)
@@ -199,7 +198,7 @@ impl AdvancedAi {
         }
         g.players
             .iter()
-            .filter(|p| p.id != pid && p.id != target && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.id != target && p.alive && p.is_major())
             .filter(|p| {
                 g.player_city_ids(p.id).into_iter().any(|cid| {
                     g.cities.get(&cid).is_some_and(|city| {
@@ -245,20 +244,12 @@ impl AdvancedAi {
                 .and_then(|c| c.alliance_asked.get(&partner))
                 .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS)
         };
-        let kind_taken = |who: usize, kind: &str| {
-            g.players[who]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > turn && alliance.kind == kind)
-        };
+        let kind_taken = |who: usize, kind: &str| g.alliance_kind_taken(pid, who, kind);
         let free_kind = |partner: usize| {
             COALITION_ALLIANCE_KINDS.iter().copied().find(|kind| {
                 (!self.coalition_before_war_2 || *kind == "military")
                     && !kind_taken(pid, kind)
                     && !kind_taken(partner, kind)
-                    && (*kind != "research"
-                        || (g.tree_effect(pid, "research_agreements") > 0.0
-                            && g.tree_effect(partner, "research_agreements") > 0.0))
             })
         };
         let grievance = |holder: usize, against: usize| {
@@ -291,9 +282,7 @@ impl AdvancedAi {
             .filter(|partner| {
                 g.has_met(pid, *partner)
                     && !g.is_at_war(pid, *partner)
-                    && g.players[*partner]
-                        .civics
-                        .contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, *partner)
                     && g.alliance_with(pid, *partner).is_none()
                     && !pending_with(*partner)
                     && !asked_recently(*partner)
@@ -317,6 +306,7 @@ impl AdvancedAi {
         let proposal = Action::ProposeDeal {
             player: partner,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
             open_borders: g.players[pid]
@@ -393,7 +383,7 @@ impl AdvancedAi {
             let rival = g
                 .players
                 .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
+                .filter(|p| p.is_major() && p.id != pid)
                 .map(|p| g.envoys_at(p.id, minor))
                 .max()
                 .unwrap_or(0);

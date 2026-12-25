@@ -9,12 +9,17 @@ What that rests on, held here so a later change cannot quietly undo it:
   game for a move (`UI.Request...`, `...Manager.Request...`); the game's own
   rules accept or refuse each one. Only a gameplay script can change the
   game, and the mod as written runs none.
-* The installer can add two, and no third. The observer says whose fog the
+* The installer can add three, and no fourth. The observer says whose fog the
   screen draws while a person waits (a picture, no game state). The handicap
   gives a seat the AI bonuses Civilization VI gives its own AI, only in a
   game that asked for them by name (`--agent-cheat-level`,
   `--firaxis-cheat-level`), and such a seat is a starred row of its own on
-  the scoreboard (`beta/elo_page.py`, `side`).
+  the scoreboard (`beta/elo_page.py`, `side`). The turn script opens and ends
+  the turns of the computer rivals the engine plays in a Single Player game
+  (`tools/civ6_solo.py`), and declares a war its agent asked for once the game
+  has said that war may be declared. Those rivals keep the bonuses the chosen
+  difficulty gives every computer player and get nothing else; their games are
+  never filed as results of ours.
 * Nothing else the mod ships gives a seat anything: no gold, unit, boost,
   sight, movement or healing.
 * The live seat's AI plans on what its civilization can see, not on the
@@ -84,14 +89,69 @@ class FairPlay(unittest.TestCase):
         self.assertEqual(tree.findall(".//AddGameplayScripts"), [])
         source = Path(install.__file__).read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'<AddGameplayScripts id="(\w+)"', source),
-                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript"],
+                         ["CivvisHotseatObserverScript", "CivvisHotseatHandicapScript", "CivvisSoloTurns"],
                          "the installer adds a gameplay script this test has not read")
 
-    def test_the_two_gameplay_scripts_change_only_what_they_say(self):
+    def test_the_gameplay_scripts_change_only_what_they_say(self):
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatObserver.lua")))),
                          ["PlayerManager.SetLocalObserverTo"])
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatHandicap.lua")))),
                          ["UnitManager.InitUnitValidAdjacentHex", "player:AttachModifierByID", "player:SetProperty"])
+        turns = code(MOD / "CivvisSolo.lua")
+        # Moves are only ever taken away, at the end of the seat's turn. For friends and
+        # allies see test_rivals_become_friends_only_as_a_person_could.
+        self.assertEqual(sorted(set(CHANGES.findall(turns))),
+                         ["PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
+                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship"])
+
+    def test_a_rival_declares_only_a_war_the_game_allows(self):
+        turns = code(MOD / "CivvisSolo.lua")
+        self.assertEqual(turns.count("DeclareWarOn("), 2, "the question and the declaration")
+        self.assertIn("if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then "
+                      "diplomacy:DeclareWarOn(order.Target, war, true)", turns)
+
+    def test_a_rival_makes_a_deal_alone_only_with_a_rival_whose_engine_agreed(self):
+        # ACCEPTED settles a deal whatever the other side says, so it answers the mailbox
+        # alone; what a rival wants from the person is PROPOSED, for them to answer.
+        mark = code(MOD / "CivvisSoloMark.lua")
+        self.assertEqual(re.findall(r"DealProposalAction\.(\w+), ([\w.]+)", mark),
+                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "seat"),
+                          # Asks what a rival thinks of the person's own waiting offer; it settles nothing.
+                          ("INSPECT", "me")])
+        # Never one meant for the person: `trade` alone settles, and only what `nextAsk` hands it.
+        self.assertEqual(mark.count("nextAsk("), 2, "its definition and `trade`")
+        self.assertIn("local ask = nextAsk(open);", mark)
+        self.assertIn("if ask.to ~= Game.GetLocalPlayer() then return table.remove(list, i); end", mark)
+
+    def test_a_rival_does_to_another_only_what_the_game_allows(self):
+        # `SendAction` carries out what it is given, so the shipped screen's own question
+        # comes first.
+        seat = code(MOD / "CivvisSoloSeat.lua")
+        self.assertEqual(seat.count("SendAction("), 1)
+        asked = seat.index("local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true)")
+        refused = seat.index("if valid ~= true then", asked)
+        self.assertRegex(seat[refused:seat.index("SendAction(")],
+                         r"return false;\s+end\s+local function send\(\)\s+CivvisSolo\.shipped\.DiplomacyManager\.$")
+        self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
+                         ["DIPLOACTION_DENOUNCE"])
+
+    def test_rivals_become_friends_only_as_a_person_could(self):
+        # The other engine has said yes, and the game offers it (an alliance takes a
+        # friendship and Civil Service on both sides); nobody asks the person this way.
+        seat = code(MOD / "CivvisSoloSeat.lua")
+        pact = seat[seat.index("function CivvisSolo.pact("):seat.index("function CivvisSolo.court(")]
+        order = [pact.index(step) for step in (
+            "or not word.from[CivvisSolo.seat] then", 'return false, "pact_not_welcome";',
+            'IsDiplomaticActionValid("DIPLOACTION_" .. action, to, true) ~= true then', "return false;",
+            'OnStart = "CivvisSoloPact"')]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(seat.count('"CivvisSoloPact"'), 1)
+        turns = code(MOD / "CivvisSolo.lua")
+        made = turns[turns.index("GameEvents.CivvisSoloPact.Add("):]
+        self.assertLess(made.index("diplomacy:IsAtWarWith(order.Target) then return; end"), made.index("SetHas"))
+        agent = code(MOD / "CivvisControlAgent.lua")
+        self.assertIn('(kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true '
+                      "and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then", agent)
 
     def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
         tables = {
@@ -140,14 +200,18 @@ class FairPlay(unittest.TestCase):
         helper = re.search(r"fn through_fog\(mut ai: AdvancedAi\) -> AdvancedAi \{\n(.*?)\n\}\n", roster, re.S)
         self.assertIsNotNone(helper, "through_fog moved")
         self.assertIn("Ai::set_fog_honest(&mut ai, true);", helper.group(1))
+        seated = re.search(r"fn seated\(mut ai: AdvancedAi\) -> AdvancedAi \{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(seated, "seated moved")
+        self.assertEqual([line.strip() for line in seated.group(1).splitlines()], ["ai.enable_tournament_ballots();", "through_fog(ai)"],
+                         "a planner is seated some other way; say how it reads the board")
         build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(build, "PlayerStrategy::build moved")
         made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
-        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "through_fog(ai)"],
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "seated(ai)"],
                          "a roster row is built some other way; say how it reads the board")
         planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(planner, "Named::planner moved")
-        self.assertIn("Ok(through_fog(ai))", planner.group(1))
+        self.assertIn("Ok(seated(ai))", planner.group(1))
         seat = (ROOT / "src" / "ai" / "player" / "scripted.rs").read_text(encoding="utf-8")
         self.assertIn("fog_honest: true,", seat, "the scripted player is no longer seated through fog")
         elo = (ROOT / "src" / "bin" / "strategy_elo.rs").read_text(encoding="utf-8")

@@ -2,7 +2,9 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI chooses the moves and uses your normal difficulty settings.
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves and uses your normal difficulty settings.
+
+[b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
 
 [h2]Start playing[/h2]
 [list]
@@ -10,25 +12,36 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [*]Launch Civ VI and open [b]Single Player → Create Game[/b].
 [*]Leave [b]Choose AI[/b] on [b]CIVVIS - Mixed AI Strategies[/b]. Pick your difficulty and start with Computer opponents.
 [/list]
+In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
+
 Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. The mod adds no extra bonuses.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
 For local multiplayer, choose Multiplayer → Hot Seat and leave at least one player set to Computer. Pass the game between human players as usual.
 
-No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
+No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 4[/h2]
-If a leader cannot recruit a Great Prophet, an eligible opponent can take the religion opening instead.
+[h2]What changed in version 8[/h2]
+[list]
+[*]Fixed a Hot Seat issue that kept computer opponents from using their CIVVIS strategies.
+[*]A rival running low on gold can put citizens to work earning more. During a free policy change, it can also cut unit upkeep with Conscription or Levée en Masse.
+[*]Growing cities can favor production when construction is slow. Rivals can switch to a new government without anarchy and weigh science or culture from city-states when choosing policies.
+[*]Rivals that founded a religion can prioritize a Temple to unlock Apostles.
+[*]In Gathering Storm, rivals can vote to take diplomatic victory points away. This voting change applies only when all computer opponents use CIVVIS.
+[/list]
+Existing games keep their opening strategies. Start a new game to change the AI lineup.
 
-Computer opponents react to visible ranged attackers near their cities. Once at peace, they can resume their main plan as soon as the threat clears. They count Traders and Spies in production, check for a Great Prophet and adjust space priorities as they unlock projects.
-
-When another civilization reaches the Moon, rivals check whether a city can train a Spy. If none can, they can respond to another threat and check again next turn.
-
-In team games, computer players recognize their teammates' contributions to a shared victory. In a culture race they watch which opponent is closest to the required number of tourists.
+[h2]Want the strongest opponents? Add the full engine[/h2]
+The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It is a program, and Civ VI mods cannot start programs, so it runs in the free CIVVIS app beside the game.
+[list]
+[*]Get the app for Windows or Mac at civvis.ai/battle-civvis-ai-in-civ-6
+[*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
+[/list]
+The engine plays the opponents Choose AI gives to CIVVIS. They follow the same rules as before: the bonuses of your difficulty and no others, and they see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
 [h2]Choose your opponents[/h2]
-Choose AI is on the regular Create Game screen. Play Now also uses the default mix.
+In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.
 [list]
 [*][b]CIVVIS - Mixed AI Strategies[/b] gives computer opponents different openings, starting with the top-rated strategies for the victories in play.
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
@@ -49,6 +62,6 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-The Steam subscription was tested in Gathering Storm single-player on macOS. Local Hot Seat with computer opponents is experimental. Online and LAN games are left unchanged. CIVVIS AI fix adds no yields, units or difficulty bonuses.
+We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or difficulty bonuses.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

@@ -188,6 +188,40 @@ fn install_spy_district(game: &mut Game, city: u32, district: &str) -> Pos {
     position
 }
 
+/// Units.xml:769 has no PrereqCivic on UNIT_SPY. The Agency's
+/// GOV_GRANT_SPY and GOV_ADD_SPY_UNIT (Expansion1_Buildings.xml:187-188)
+/// give it its own slot. In civvis-t12-20261222T081858Z at turn 88 the
+/// host offered a replacement in eight cities before Diplomatic Service.
+#[test]
+fn the_agency_can_replace_a_lost_spy_before_diplomatic_service() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_272);
+    install_spy_district(&mut game, home, "government_plaza");
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(game.spy_capacity(0), 0);
+    assert!(!game.can_produce(0, home, &spy));
+
+    let agency = Item::Building {
+        building: crate::name!("intelligence_agency"),
+    };
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(game.spy_capacity(0), 1);
+    assert_eq!(game.spy_agents(0), 1);
+    assert!(!game.can_produce(0, home, &spy));
+
+    let agent = *game.spies.keys().next().unwrap();
+    game.spies.remove(&agent);
+    assert!(!game.players[0]
+        .civics
+        .contains(&crate::name!("diplomatic_service")));
+    assert!(game.can_produce(0, home, &spy));
+    assert!(game.producible_items(0, home).contains(&spy));
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.spy_agents(0), 1);
+    assert!(!game.can_produce(0, home, &spy));
+}
+
 #[test]
 fn the_agency_grants_one_spy_in_its_city_and_counts_toward_the_next_quote() {
     let (mut game, home, _, _) = game_with_spy_cities(774_272);
@@ -311,6 +345,9 @@ fn spy_production_purchase_maintenance_and_promotion_rules_execute() {
 #[test]
 fn every_targeted_spy_operation_has_an_executable_effect() {
     let (mut game, _, target, commercial) = game_with_spy_cities(774_263);
+    // The second seat is Egypt, whose land takes no damage from a flood: a
+    // breached dam would leave the Farm below standing.
+    game.players[1].civ = "Greece".to_string();
     game.turn = 20;
     game.world_era = 6;
     let campus = install_spy_district(&mut game, target, "campus");
@@ -449,17 +486,19 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
     game.apply_spy_mission_effect(spy_id, &mission("neutralize_governor", target_center), true);
     // Shipped ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS is a flat 6; unlike
     // Foment Unrest and Fabricate Scandal it ships no per-level row.
-    assert_eq!(
-        game.players[1].governor_roster["pingala"].disabled_until,
-        game.turn + game.standard_duration(6)
-    );
+    let pingala = &game.players[1].governor_roster["pingala"];
+    assert_eq!(pingala.disabled_until, game.turn + 6);
+    assert_eq!(pingala.city, None, "he has to be sent back");
     game.cities.get_mut(&target).unwrap().queue = vec![Item::Project {
         project: crate::name!("launch_earth_satellite"),
     }];
     game.cities.get_mut(&target).unwrap().production = 100.0;
     game.apply_spy_mission_effect(spy_id, &mission("disrupt_rocketry", spaceport), true);
     assert!(game.map.tiles[&spaceport].pillaged);
-    assert_eq!(game.cities[&target].production, 0.0);
+    assert_eq!(
+        game.cities[&target].production, 100.0,
+        "the mission pillages; the project keeps its Production"
+    );
     game.apply_spy_mission_effect(spy_id, &mission("breach_dam", dam), true);
     assert!(game.map.tiles[&dam].pillaged);
     // The flood is the worst one: what it reaches is pillaged or destroyed.
@@ -483,7 +522,7 @@ fn listening_posts_and_city_state_scandals_change_diplomatic_information() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let spy_id = game.next_id;
@@ -791,6 +830,46 @@ fn operation_turns_follow_game_speed_and_counterspies_keep_their_full_posting() 
             spy: guard,
             mission: "counterspy".into(),
             target: game.cities[&home].pos,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        game.spies[&guard].mission.as_ref().unwrap().ends,
+        game.turn + 8
+    );
+}
+
+#[test]
+fn counterspy_dispatch_ignores_a_discounted_linguist_menu_quote() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_283);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let guard = spy_with(&mut game, 0, home, "linguist");
+    let target = game.cities[&home].pos;
+    let offer = HostSpyTarget {
+        observed_turn: Some(game.turn),
+        turns: Some(6),
+        pos: target,
+        success: None,
+        fail: None,
+    };
+    Arc::make_mut(&mut game.host_unit_facts).insert(
+        guard,
+        HostUnitFacts {
+            spy_missions: Some(["counterspy".to_string()].into()),
+            spy_targets: Some([("counterspy".to_string(), offer)].into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        game.spy_mission_duration(&game.spies[&guard], "counterspy"),
+        Some(8)
+    );
+    game.apply(
+        0,
+        &Action::SpyMission {
+            spy: guard,
+            mission: "counterspy".into(),
+            target,
         },
     )
     .unwrap();
@@ -1179,4 +1258,106 @@ fn a_city_may_keep_the_spy_it_queued_in_the_last_free_slot() {
         !game.can_produce(0, second, &spy),
         "the only free slot is already claimed by the first city's queue"
     );
+}
+
+/// 1,246 live Online trips: 3 turns to a city with no way in but its City
+/// Center, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+#[test]
+fn a_spy_travels_by_the_destinations_best_way_in() {
+    let (mut game, home, target, hub) = game_with_spy_cities(774_290);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let turns = |game: &mut Game, promotion: &str, from: u32, to: u32| {
+        let spy = spy_with(game, 0, from, promotion);
+        game.apply(0, &Action::AssignSpy { spy, city: to }).unwrap();
+        let turns = game.spies[&spy].ready_turn - game.turn;
+        game.spies.remove(&spy);
+        turns
+    };
+    assert_eq!(turns(&mut game, "", home, target), 2);
+    game.map.tiles.get_mut(&hub).unwrap().pillaged = true;
+    assert_eq!(turns(&mut game, "", home, target), 3);
+    assert_eq!(turns(&mut game, "disguise", home, target), 1);
+    install_spy_district(&mut game, target, "aerodrome");
+    assert_eq!(turns(&mut game, "", home, target), 1);
+    // The way back to one's own city needs no settling in.
+    assert_eq!(turns(&mut game, "", target, home), 2);
+}
+
+#[test]
+fn siphoned_gold_is_the_citys_income_over_the_missions_turns() {
+    let (mut game, _, target, district) = game_with_spy_cities(774_291);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[1].gold = 10_000.0;
+    let income = game.city_yields(target).gold.floor();
+    assert!(income > 0.0);
+    let spy = spy_with(&mut game, 0, target, "");
+    for turns in [4, 3] {
+        let before = game.players[0].gold;
+        let mission = SpyMission {
+            kind: "siphon_funds".to_string(),
+            city: target,
+            target: district,
+            started: game.turn,
+            ends: game.turn + turns,
+        };
+        game.apply_spy_mission_effect(spy, &mission, true);
+        assert_eq!(game.players[0].gold - before, income * f64::from(turns));
+    }
+}
+
+/// Every way a mission can end, with what it leaves behind. Here the owner has
+/// refused to promise that it would stop.
+#[test]
+fn only_a_spy_lost_in_peacetime_brings_grievances() {
+    for war in [false, true] {
+        let (mut game, home, target, district) = game_with_spy_cities(774_292);
+        if war {
+            game.at_war.insert((0, 1));
+        }
+        let (mut kept, mut home_again, mut captured, mut killed) = (0, 0, 0, 0);
+        for _ in 0..400 {
+            let spy = spy_with(&mut game, 0, target, "");
+            game.players[1].grievances.clear();
+            let refusal = DiplomaticIncident {
+                occurred: 0,
+                requestable_at: 0,
+                refused_until: game.turn + 30,
+            };
+            game.players[1]
+                .diplomatic_incidents
+                .insert(0, [("no_spying".to_string(), refusal)].into());
+            game.spies.get_mut(&spy).unwrap().mission = Some(SpyMission {
+                kind: "sabotage_production".to_string(),
+                city: target,
+                target: district,
+                started: game.turn,
+                ends: game.turn,
+            });
+            game.resolve_spy_mission(spy);
+            let lost = match game.spies.get(&spy) {
+                None => {
+                    killed += 1;
+                    true
+                }
+                Some(agent) if agent.captured_by == Some(1) => {
+                    captured += 1;
+                    true
+                }
+                Some(agent) if agent.city == Some(home) => {
+                    assert_eq!(agent.ready_turn, game.turn + 4);
+                    home_again += 1;
+                    false
+                }
+                Some(agent) => {
+                    assert_eq!(agent.city, Some(target));
+                    kept += 1;
+                    false
+                }
+            };
+            let held = game.players[1].grievances.get(&0).copied().unwrap_or(0.0);
+            assert_eq!(held, if lost && !war { 25.0 } else { 0.0 });
+            game.spies.remove(&spy);
+        }
+        assert!(kept > 0 && home_again > 0 && captured > 0 && killed > 0);
+    }
 }
