@@ -91,6 +91,8 @@ fn naturalists_are_progressive_faith_only_purchases() {
         .is_err());
 
     game.players[0].faith = 600.0;
+    // A Naturalist needs the City Center clear of civilians.
+    empty_the_center(&mut game, city);
     game.apply(
         0,
         &Action::Buy {

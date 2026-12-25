@@ -155,6 +155,9 @@ impl MovementTreeEffect {
     }
 }
 
+/// A Trader's entry in [`MovementTables::unit_class_id`]: it shares a tile with anybody.
+const TRADER_CLASS: u8 = u8::MAX;
+
 pub(crate) struct MovementTables {
     terrain_flags: Vec<u8>,
     terrain_move_cost: Vec<f64>,
@@ -315,6 +318,7 @@ impl MovementTables {
 
         let mut unit_class_flags = Vec::new();
         let mut unit_class_id = Vec::new();
+        let trader = Name::new("trader");
         let mut unit_moves = Vec::new();
         let mut unit_clear_terrain_start_movement = Vec::new();
         let mut unit_woods_move_cost = Vec::new();
@@ -390,8 +394,9 @@ impl MovementTables {
                 flags |= MOV_U16_NAVAL_RAIDER;
             }
             unit_class_flags[id] = flags;
-            let cid = if let Some(pos) = class_names.iter().position(|&c| c == spec.class.as_str())
-            {
+            let cid = if name == trader {
+                TRADER_CLASS
+            } else if let Some(pos) = class_names.iter().position(|&c| c == spec.class.as_str()) {
                 (pos + 1) as u8
             } else if class_names.len() < 250 {
                 class_names.push(spec.class.as_str());
@@ -810,6 +815,9 @@ impl MovementTables {
             .unwrap_or(0);
         if ca == 0 || cb == 0 {
             return None;
+        }
+        if ca == TRADER_CLASS || cb == TRADER_CLASS {
+            return Some(false);
         }
         let bf = self.unit_flags(b);
         if (bf & MOV_U_AIR) != 0 {
@@ -3897,12 +3905,14 @@ impl Game {
     }
 
     /// Whether two units belonging to one player contend for a single
-    /// stacking layer, and so may not end a turn on the same tile.
-    pub(super) fn shares_stacking_layer(
-        &self,
-        spec: &crate::rules::UnitSpec,
-        ospec: &crate::rules::UnitSpec,
-    ) -> bool {
+    /// stacking layer, and so may not end a turn on the same tile. A Trader
+    /// stands with anybody, another Trader included.
+    pub(super) fn shares_stacking_layer(&self, kind: Name, other: Name) -> bool {
+        let trader = crate::name!("trader");
+        if kind == trader || other == trader {
+            return false;
+        }
+        let (spec, ospec) = (&self.rules.units[kind], &self.rules.units[other]);
         // Based aircraft occupy a slot, not the land/naval stacking layer.
         if ospec.domain.as_deref() == Some("air") {
             return false;
@@ -3923,7 +3933,7 @@ impl Game {
         let (Some(a), Some(b)) = (self.units.get(&unit), self.units.get(&other)) else {
             return false;
         };
-        self.shares_stacking_layer(&self.rules.units[a.kind], &self.rules.units[b.kind])
+        self.shares_stacking_layer(a.kind, b.kind)
     }
 
     /// Whether this unit may **end its movement** on `pos`.
@@ -3980,9 +3990,7 @@ impl Game {
             }
             let stacked = tables
                 .shares_stacking_layer_kinds(u.kind, o.kind)
-                .unwrap_or_else(|| {
-                    self.shares_stacking_layer(&self.rules.units[u.kind], &self.rules.units[o.kind])
-                });
+                .unwrap_or_else(|| self.shares_stacking_layer(u.kind, o.kind));
             if stacked {
                 return false;
             }
@@ -3994,7 +4002,6 @@ impl Game {
     pub(super) fn can_stop_indexed_for(
         &self,
         u: &Unit,
-        spec: &crate::rules::UnitSpec,
         war_mask: Option<u64>,
         has_gp_plots: bool,
         index: usize,
@@ -4003,7 +4010,6 @@ impl Game {
         let tables = movement_tables(&self.rules);
         self.can_stop_indexed_with_tables(
             u,
-            Some(spec),
             tables,
             tables.unit_flags(u.kind),
             war_mask,
@@ -4018,7 +4024,6 @@ impl Game {
     pub(super) fn can_stop_indexed_with_tables(
         &self,
         u: &Unit,
-        spec: Option<&crate::rules::UnitSpec>,
         tables: &MovementTables,
         uflags: u8,
         war_mask: Option<u64>,
@@ -4061,10 +4066,7 @@ impl Game {
             }
             let stacked = tables
                 .shares_stacking_layer_kinds(u.kind, o.kind)
-                .unwrap_or_else(|| {
-                    let uspec = spec.unwrap_or_else(|| &self.rules.units[u.kind]);
-                    self.shares_stacking_layer(uspec, &self.rules.units[o.kind])
-                });
+                .unwrap_or_else(|| self.shares_stacking_layer(u.kind, o.kind));
             if stacked {
                 return false;
             }
@@ -4312,9 +4314,7 @@ impl Game {
                 }
             } else if tables
                 .shares_stacking_layer_kinds(u.kind, o.kind)
-                .unwrap_or_else(|| {
-                    self.shares_stacking_layer(&self.rules.units[u.kind], &self.rules.units[o.kind])
-                })
+                .unwrap_or_else(|| self.shares_stacking_layer(u.kind, o.kind))
             {
                 // ⚠ Keep scanning. A tile holding one of ours can also hold a
                 // foreign religious unit, which blocks the step outright.

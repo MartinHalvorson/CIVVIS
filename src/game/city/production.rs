@@ -2029,7 +2029,7 @@ impl Game {
         unit: Name,
         check_obsolete: bool,
         resource_credit: f64,
-        coastal_hint: Option<bool>,
+        ships_hint: Option<bool>,
         bits_hint: Option<Option<(u128, u128)>>,
     ) -> bool {
         let t = ProductionRuleTables::get(&self.rules);
@@ -2112,9 +2112,12 @@ impl Game {
         {
             return false;
         }
+        if city.center_pillaged && !self.has_training_place(city, unit) {
+            return false;
+        }
         if (m.flags & U_SEA) != 0 {
-            let coastal = coastal_hint.unwrap_or_else(|| self.city_is_coastal(city));
-            if !coastal {
+            let launches = ships_hint.unwrap_or_else(|| self.city_launches_ships(city));
+            if !launches {
                 return false;
             }
         }
@@ -2637,7 +2640,9 @@ impl Game {
         {
             return false;
         }
-        if !self.has_formation_infrastructure(city, (meta.flags & U_SEA) != 0) {
+        if !self.has_formation_infrastructure(city, (meta.flags & U_SEA) != 0)
+            || !self.has_training_place(city, unit)
+        {
             return false;
         }
         let committed = !city.strategic_resource_commitments.is_empty()

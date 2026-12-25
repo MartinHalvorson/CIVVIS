@@ -2294,7 +2294,6 @@ impl Game {
                 start_passer(start_index, index, start_tile, dest_tile)
                     && self.can_stop_indexed_with_tables(
                         unit,
-                        None,
                         tables,
                         uflags,
                         war_mask,
@@ -4823,7 +4822,6 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tables = movement::movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
-        let spec = &self.rules.units[unit.kind];
         let war_mask = self.war_mask_cached(unit.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         self.relax_movement_indexed_core::<(f64, bool), _, _, _, true>(
@@ -4838,7 +4836,6 @@ impl Game {
             &mut StrikeStands {
                 game: self,
                 unit,
-                spec,
                 tables,
                 uflags,
                 war_mask,
@@ -4867,13 +4864,11 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tables = movement::movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
-        let spec = &self.rules.units[unit.kind];
         let war_mask = self.war_mask_cached(unit.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let mut sink = ApproachWithFloodSink {
             game: self,
             unit,
-            spec,
             tables,
             uflags,
             war_mask,
@@ -4918,13 +4913,11 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tables = movement::movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
-        let spec = &self.rules.units[unit.kind];
         let war_mask = self.war_mask_cached(unit.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let mut sink = ApproachStopsSink {
             game: self,
             unit,
-            spec,
             tables,
             uflags,
             war_mask,
@@ -5341,7 +5334,6 @@ impl Game {
             if position != start
                 && self.can_stop_indexed_with_tables(
                     u,
-                    None,
                     tables,
                     uflags,
                     war_mask,
@@ -5375,7 +5367,6 @@ impl Game {
         let Some(u) = self.units.get(&uid) else {
             return Vec::new();
         };
-        let spec = &self.rules.units[u.kind];
         let war_mask = self.war_mask_cached(u.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let grid = &self.map.tiles;
@@ -5384,7 +5375,7 @@ impl Game {
                 p != start
                     && match grid.index_of(p) {
                         Some(index) => {
-                            self.can_stop_indexed_for(u, spec, war_mask, has_gp_plots, index, p)
+                            self.can_stop_indexed_for(u, war_mask, has_gp_plots, index, p)
                         }
                         None => self.can_stop(uid, p),
                     }
@@ -7512,7 +7503,6 @@ impl Game {
 struct StrikeStands<'a> {
     game: &'a Game,
     unit: &'a Unit,
-    spec: &'a crate::rules::UnitSpec,
     tables: &'a movement::MovementTables,
     uflags: u8,
     war_mask: Option<u64>,
@@ -7540,7 +7530,6 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
             && kept > 0.0
             && self.game.can_stop_indexed_with_tables(
                 self.unit,
-                Some(self.spec),
                 self.tables,
                 self.uflags,
                 self.war_mask,
@@ -7558,7 +7547,6 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
 struct ApproachWithFloodSink<'a> {
     game: &'a Game,
     unit: &'a Unit,
-    spec: &'a crate::rules::UnitSpec,
     tables: &'a movement::MovementTables,
     uflags: u8,
     war_mask: Option<u64>,
@@ -7588,7 +7576,6 @@ impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
         if pos != self.start
             && self.game.can_stop_indexed_with_tables(
                 self.unit,
-                Some(self.spec),
                 self.tables,
                 self.uflags,
                 self.war_mask,
@@ -7605,7 +7592,6 @@ impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
 struct ApproachStopsSink<'a> {
     game: &'a Game,
     unit: &'a Unit,
-    spec: &'a crate::rules::UnitSpec,
     tables: &'a movement::MovementTables,
     uflags: u8,
     war_mask: Option<u64>,
@@ -7630,7 +7616,6 @@ impl MovementFloodOutput<(f64, bool)> for ApproachStopsSink<'_> {
         if pos != self.start
             && self.game.can_stop_indexed_with_tables(
                 self.unit,
-                Some(self.spec),
                 self.tables,
                 self.uflags,
                 self.war_mask,

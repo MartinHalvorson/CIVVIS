@@ -3686,3 +3686,17 @@ The engine before this change measures **16,345 decisions /
 the six-player one parts at its 4,716th, a move of Greece's. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v126 (2026-12-25) — units start, and are sold, where Civ VI has them
+
+A rules correction (`src/game/completion/training.rs`). A ship starts in the Harbor and
+a land soldier in the Encampment, each before the City Center; an inland city with a
+working Harbor builds ships; a purchase needs a tile free of the unit's own kind,
+whatever the city is working on; and a Trader shares its tile with anybody.
+
+The engine before this change measures **16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. The corrected engine measures
+**16,427 decisions /
+`0xd1be_4a92_c9ad_5b59`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
