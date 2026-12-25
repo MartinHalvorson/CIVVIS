@@ -6357,10 +6357,30 @@ single surcharge for each game is exact on 686 against 593 with none, which
 flatters it, since it is picked after the fact. The bridge now exports the
 host's own figure (`GetCO2FootprintModifier`), so nothing has to be guessed.
 
-Still open: how the host averages forest lost into a surcharge. A game with 29%
-of the forest in our sight gone paid 0% and one with 20% gone paid 50%. The
-bridge also exports `GetDeforestationType` each turn, to settle it. Until then a
-simulated world pays no surcharge, so its climate warms too slowly.
+**How the surcharge is reckoned (2026-12-24).** The bridge's readings of two
+whole games settle it:
+
+- From the first CO2 on, each turn is given points for the forest gone by then
+  (`DeforestationLevels`): -1 below 10%, 1 below 25%, 3 below 40%, 5 above.
+- The average of all those turns picks the percentage (`DeforestationEffects`):
+  -20% below 0, none below 1, 10% below 2, 30% below 3, 50% from there on. That
+  is the host's figure on all 144 turns that had one.
+- The percentage is on the whole total, not on each turn's emissions. In one
+  game it went from 30% to 50% on turn 106: that turn 64 points were emitted and
+  the total rose by 490. Read so, the total is right within 4.4% on all 59 turns
+  of 100 points or more. With each turn at its own percentage the worst is
+  14.4% off.
+- Climate points are counted from the raised total (3,064 on a Small map is
+  level 4; what was emitted, 2,050, would be 2).
+
+A simulated world is now charged the same way (`src/game/deforestation.rs`).
+The bridge took every jump of the percentage for the rivals' smoke: about 290
+points instead of 27 on that turn 106. It now frees each total of its own.
+
+Not settled: the exact count of forest. The text names Marsh, Woods and
+Rainforest, and that is what we count, against the start. The five seats' joint
+view had 29% and 31% of it gone when the host said 40%, and 21% when it said
+25%. They do not see what falls in the fog or fell before they came.
 
 ## How often Influence earns Envoys (2026-12-24)
 
@@ -6630,6 +6650,52 @@ to the friends and allies it was shared with: the rows do not say.
 Not modelled: Alexander's and Gorgo's Grievances fade twice as fast
 (`TRAIT_SHORT_LIFE_GRIEVANCE_DECAY`, `TRAIT_WITH_SHIELD_GRIEVANCE_DECAY`). The two
 rows hang on agendas, which only a computer player has.
+
+
+
+## What the World Congress offers (2026-12-24)
+
+`DLC/Expansion2/Scripts/WorldCongress.lua` has a validator for each resolution,
+and the live log keeps what each of our ballots offered. All 2,770 ballots of 256
+games match the validators. The engine differed in eight lists
+(`src/game/congress.rs`):
+
+| Resolution | The game offers | The engine offered |
+|---|---|---|
+| Military Advisory | seven land classes | ships, aircraft and religious units too |
+| Public Works Program | the ten space race and nuclear projects | every project but repairs |
+| Urban Development Treaty | fourteen districts, less those of a later era than the world's | every district, at any time |
+| World Ideology | the twelve governments with a Wildcard place, in use or not | only those in use |
+| Heritage Organization | eight types of Great Work | five, with all art as one |
+| Patronage | the classes with somebody left | all nine, so Great Prophets after the last |
+| Deforestation Treaty | all three features | those still on the map |
+| the six that name a civilization | the voter and those it has met | every civilization |
+
+The Heritage Organization now doubles or ends the Tourism of one type of art, piece
+by piece (`src/game/art_museum.rs`).
+
+**The draw.** Two resolutions come up in a session. In 7,481 pairs of sessions, one
+right after the other, 1,380 share one resolution and none share both. A free draw
+from 8 to 14 candidates would share in about a third. So the engine takes the first from those the last session did not have, and
+the second from all the others, which gives 439 repeats over 2,377 pairs whose era
+is known, where the game shows 429. 🟡 The game's own rule is in compiled code. In
+the first session after an era has taken one of the two out of the pool, the other
+comes back less often than this gives.
+
+**Special Sessions** stand 17 turns apart at every speed.
+`WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, with no row in
+`GameSpeed_Durations`. In 1,500 Online games 956 pairs of sessions are exactly 17
+turns apart and none are closer. (A resumed run logs its last session once more when
+it starts, which looks closer.) The engine scaled the 15, so Online could have one
+every 10 turns.
+
+**A Military Emergency is won by taking the city** (`GoalTrigger`
+`EMERGENCY_TRIGGER_TAKE_CITY`). The engine asked its members to liberate it, which
+is the City-State Emergency's goal, and paid the target when a member kept or razed
+the city.
+
+Still missing: the Religious, Nuclear and Betrayal Emergencies, more than one
+request in a Special Session, and the 30 Favor it costs to call one.
 
 ## Four leaders' missing rows (2026-12-24)
 

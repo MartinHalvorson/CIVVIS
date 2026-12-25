@@ -165,10 +165,13 @@ def uninstall(argv: list[str]) -> int:
     import civ6_env as env  # noqa: PLC0415
     from civ6_control import install as modinstall  # noqa: PLC0415
     from civ6_control import solo  # noqa: PLC0415
+    import start_with_civ  # noqa: PLC0415
 
     if env.game_pids():
         print("Civilization VI is running; quit it first (the mod is in use)", file=sys.stderr)
         return 1
+    # Left on, it would put the mod back the next time Civ VI starts.
+    start_with_civ.turn_off()
     if solo.remove():
         print(f"removed {solo.own_folder()}")
     target = modinstall.install_dir()

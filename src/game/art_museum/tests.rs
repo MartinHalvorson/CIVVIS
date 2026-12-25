@@ -159,3 +159,47 @@ fn an_archaeological_museum_wants_one_era_and_three_origins() {
     pieces[2].creator = "rome".to_string();
     assert_eq!(game.great_work_extras(0, city, &pieces), paid(0, 0.0, 0.0));
 }
+
+/// `WC_Validate_GreatWorkObjects` offers all eight types, so the Heritage
+/// Organization can double sculptures and leave portraits alone.
+#[test]
+fn the_heritage_organization_names_one_type_of_art() {
+    let law = |game: &Game, outcome: &str, target: &str| CongressEffect {
+        resolution: "heritage_organization".to_string(),
+        outcome: outcome.to_string(),
+        target: target.to_string(),
+        expires: game.turn + 20,
+    };
+    let (mut game, city) = museum_city();
+    // In the museum: two sculptures, the second a repeat, and a landscape.
+    for creator in ["Donatello", "Donatello", "Claude Monet"] {
+        game.grant_great_work(0, "art", 3, creator);
+    }
+    let pieces = game.players[0].great_work_pieces.clone();
+    let paid = |game: &Game, pct: f64| game.heritage_art_tourism(0, city, &pieces, pct);
+    assert_eq!(paid(&game, 0.0), 0.0);
+    for (target, tourism) in [
+        ("sculpture", 3.0),
+        ("landscape", 2.0),
+        ("portrait", 0.0),
+        ("writing", 0.0),
+    ] {
+        for (outcome, sign) in [("A", 1.0), ("B", -1.0)] {
+            game.active_congress_effects = vec![law(&game, outcome, target)];
+            assert_eq!(paid(&game, 0.0), sign * tourism, "{outcome} {target}");
+            assert_eq!(game.great_work_tourism(0, "art"), 2.0);
+        }
+    }
+    // A Governor who doubles the flat rate has that doubled as well.
+    game.active_congress_effects = vec![law(&game, "A", "landscape")];
+    assert_eq!(paid(&game, 100.0), 4.0);
+
+    // Three sculptures by three artists are themed and pay 12.
+    let (mut game, city) = museum_city();
+    for creator in ["Donatello", "Edmonia Lewis", "Boris Orlovsky"] {
+        game.grant_great_work(0, "art", 3, creator);
+    }
+    let pieces = game.players[0].great_work_pieces.clone();
+    game.active_congress_effects = vec![law(&game, "B", "sculpture")];
+    assert_eq!(game.heritage_art_tourism(0, city, &pieces, 0.0), -12.0);
+}

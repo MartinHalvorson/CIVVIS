@@ -609,6 +609,9 @@ pub use combat_ledger::{
 /// Completion: finishing a city's item, wonder effects, and placing new
 /// units. See `game/completion.rs`.
 mod completion;
+/// The surcharge on the world's CO2 for the forest it has lost. See
+/// `game/deforestation.rs`.
+mod deforestation;
 /// Disasters and climate: natural disasters and their damage, climate
 /// change and sea level, reactor accidents. See `game/disasters.rs`.
 mod disasters;
@@ -1081,6 +1084,12 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
+/// Turns from one Special Session to the next, at every speed.
+/// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
+/// `GameSpeed_Durations`. It runs from the results, the turn after the session,
+/// and the next request takes a turn to convene: 956 pairs of sessions in 1,500
+/// live Online games are exactly 17 turns apart, and none are closer.
+const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
 /// Measured: 8 of 8 razed in live games cost exactly this with every major
 /// that had met the city-state.
 const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
@@ -12376,6 +12385,13 @@ pub struct Game {
     pub world_era_countdown_end: Option<u32>,
     /// Irreversible Gathering Storm climate phase, from 0 (pre-warming) to 7.
     pub climate_phase: u8,
+    /// Tiles of Woods, Rainforest and Marsh the world began with
+    /// (`deforestation.rs`). Zero in a save from before they were counted.
+    pub forest_at_start: u32,
+    /// The points given so far for the forest lost, and the turns they were
+    /// given on.
+    pub deforestation_points: i32,
+    pub deforestation_turns: u32,
     /// Meteor showers landed so far - the Apocalypse pack budgets a fixed
     /// number per game.
     #[serde(default)]
@@ -12836,6 +12852,12 @@ struct GameSer {
     #[serde(default)]
     climate_phase: u8,
     #[serde(default)]
+    forest_at_start: u32,
+    #[serde(default)]
+    deforestation_points: i32,
+    #[serde(default)]
+    deforestation_turns: u32,
+    #[serde(default)]
     meteor_strikes: u32,
     #[serde(default = "default_disaster_intensity")]
     disaster_intensity: u8,
@@ -13022,6 +13044,9 @@ impl From<GameSer> for Game {
             world_era_since: s.world_era_since,
             world_era_countdown_end: s.world_era_countdown_end,
             climate_phase: s.climate_phase,
+            forest_at_start: s.forest_at_start,
+            deforestation_points: s.deforestation_points,
+            deforestation_turns: s.deforestation_turns,
             meteor_strikes: s.meteor_strikes,
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
@@ -13406,6 +13431,9 @@ impl From<Game> for GameSer {
             world_era_since: g.world_era_since,
             world_era_countdown_end: g.world_era_countdown_end,
             climate_phase: g.climate_phase,
+            forest_at_start: g.forest_at_start,
+            deforestation_points: g.deforestation_points,
+            deforestation_turns: g.deforestation_turns,
             meteor_strikes: g.meteor_strikes,
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
@@ -13894,6 +13922,9 @@ impl Game {
             world_era_since: 0,
             world_era_countdown_end: None,
             climate_phase: 0,
+            forest_at_start: 0,
+            deforestation_points: 0,
+            deforestation_turns: 0,
             meteor_strikes: 0,
             disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
@@ -14014,6 +14045,7 @@ impl Game {
                 host_gate: None,
             }),
         };
+        g.forest_at_start = g.forest_tiles();
         // Civilization VI decides *which* start a civilization is given from
         // its shipped StartBias rows. Reorder the major sites to honour them
         // before any seat is handed one; True Start Earth is already ordered
@@ -19070,13 +19102,11 @@ impl Game {
     }
 
     /// Seat the oldest still-valid queued Emergency, if a Special Session is
-    /// allowed to open at all. Shipped
-    /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, so Sessions
-    /// cannot chain: a queued proposal simply waits its turn rather than
-    /// being dropped, because the crisis has not gone away.
+    /// allowed to open at all. A queued proposal simply waits its turn rather
+    /// than being dropped, because the crisis has not gone away.
     fn convene_pending_emergency(&mut self) {
         if self.last_special_session > 0
-            && self.turn < self.last_special_session + self.standard_duration(15)
+            && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
         {
             return;
         }
@@ -19910,6 +19940,7 @@ impl Game {
             }
             self.turn += 1;
             self.follow_live_yields();
+            self.process_deforestation();
             self.process_climate();
             self.process_disasters();
             self.process_meteors();
