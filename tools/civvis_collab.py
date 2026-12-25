@@ -4814,8 +4814,8 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"draft PR: {result.stdout.strip()}")
     if shared:
         print(shared)
-    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(),
-                 *site_near_budget(), *disk_low_space(root)):
+    for line in (*red_on_main(), *site_not_publishing(), *site_published_without(),
+                 *site_behind_pace(), *site_near_budget(), *disk_low_space(root)):
         print(line)
     return 0
 
@@ -5122,6 +5122,47 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
         ]
     except Exception:  # whatever GitHub answered, a task still starts
         return []
+
+
+#: The publish's job that makes the site, how many of its finished runs are
+#: opened to find the newest one in which that job ran (one that had nothing to
+#: deploy leaves it out), and how the warnings begin that GitHub writes there
+#: about its own machinery.
+PUBLISH_JOB = "publish"
+PUBLISH_RUNS_OPENED = 3
+GITHUBS_OWN_WARNING = "Node.js "
+
+
+def site_published_without() -> List[str]:
+    """A line for each warning of civvis.ai's newest publish.
+
+    A step of the publish that may be left out says so with a warning and the
+    run stays green, which is right for the site and tells nobody. From
+    2026-12-24 to the 25th, 21 publishes of 22 left out the engine's branch
+    hints, 5% of its speed, because a tool had a fault (#9868). Each run
+    said it, in words, on a page nobody opens.
+
+    Empty when there was none, and when GitHub could not be asked.
+    """
+    try:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{PUBLISH_WORKFLOW}/runs"
+            f"?status=success&per_page={PUBLISH_RUNS_OPENED}"
+        )
+        for run in [] if status else (listed or {}).get("workflow_runs") or []:
+            status, jobs = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run['id']}/jobs?per_page=50")
+            made = [job for job in ([] if status else (jobs or {}).get("jobs") or [])
+                    if job.get("name") == PUBLISH_JOB and job.get("conclusion") == "success"]
+            if not made:
+                continue
+            status, notes = gh_api_optional(f"repos/{REPOSITORY}/check-runs/{made[0]['id']}/annotations")
+            said = [" ".join(str(note.get("message") or "").split()) for note in ([] if status else notes or [])
+                    if note.get("annotation_level") == "warning"]
+            return [f"note: civvis.ai's newest publish (run {run['id']}) went out with a warning: {words}"
+                    for words in dict.fromkeys(said) if words and not words.startswith(GITHUBS_OWN_WARNING)]
+    except Exception:  # whatever GitHub answered, a task still starts
+        pass
+    return []
 
 
 #: The publish's first job, and what it prints of the month's deploys on every
