@@ -20,7 +20,7 @@ fn frame() -> (Snapshot, StateSnapshot) {
     let state = state_from_json(
         &serde_json::json!({
             "kind": "state", "turn": 8, "gold": 10, "faith": 0,
-            "science": 1.0, "culture": 1.0, "units": [], "rivals": [],
+            "science": 9.0, "culture": 9.0, "faith_per_turn": 9.0, "units": [], "rivals": [],
             "trade_capacity": 9,
             "cities": [{
                 "id": 7, "name": "Rome", "x": 3, "y": 3, "pop": 3, "loyalty": 100.0,
@@ -61,6 +61,9 @@ fn a_number_is_ours_and_not_the_one_the_game_reported() {
         ("board_amenities_without_luxuries", "Rome", 31.0),
         ("board_city_strength", "Rome", 90.0),
         ("board_trade_capacity", "seat", 9.0),
+        ("board_empire_science", "seat", 9.0),
+        ("board_empire_culture", "seat", 9.0),
+        ("board_empire_faith", "seat", 9.0),
         ("board_item_cost", "unit:warrior", 77.0),
         ("board_item_cost", "building:monument", 79.0),
     ] {

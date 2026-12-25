@@ -8147,6 +8147,38 @@ simulated seat takes the job from a tile away, when the share is worth more than
 charge and than a turn of the city's own Production, as an Aztec one does for a
 district.
 
+## Four percentages belong to the empire, not to its cities (2026-12-25)
+
+`game/empire_percent.rs`. International Space Agency, Collective Activism and Pericles's
+Surrounded by Glory (5% for each city-state under us) and Antananarivo (2% Culture for
+each Great Person, up to 30%) are `EFFECT_ADJUST_PLAYER_YIELD_MODIFIER_PER_TRIBUTARY` and
+`..._PER_EARNED_GREAT_PERSON`: effects on the player. We added them to each city's sum of
+percentages, so they did not multiply the cities' other bonuses, nor Raj's income.
+
+The game shows (cities + Raj) x (1 + percent). From 110 logged games, on every turn with
+one of the four:
+
+| Percentage | Turns | Exact |
+|---|---:|---:|
+| Antananarivo | 387 | 386 |
+| Pericles | 173 | 173 |
+| International Space Agency | 30 | 30 |
+| Collective Activism | 19 | 19 |
+
+The one miss is the turn a Raj was slotted, before it pays. `civvis-20261223T054123Z`,
+turn 142: 130.1 Culture from cities and 10 from Raj came to 182.137 at 30%.
+
+`live_divergence` now compares the seat's own Science, Culture and Faith
+(`board_empire_*`), taking each city's figure from the game. Before, it compared only
+cities, so a rule of this kind could not show. In the 24 games of the 110 with the most
+such turns, city Culture that agrees to 0.05 went from 93.5% to 98.7% of 28,905
+city-turns, and Science from 95.3% to 96.2%. A mirrored board still misses Antananarivo's
+share: the game does not export how many Great People we have earned. The live seat plans
+on the game's own total, so its income is right.
+
+**From the rows alone:** that two of the four add up and do not chain, and that they
+count a founder belief's Science and Culture as they count Raj's.
+
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 
 From a comparison of every building, Wonder, unit promotion and city-state row in
