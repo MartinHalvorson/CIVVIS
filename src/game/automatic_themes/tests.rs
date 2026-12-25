@@ -23,7 +23,7 @@ fn capital(halls: &[&str]) -> (Game, u32) {
 fn add(game: &mut Game, city: u32, hall: &str) {
     let hall = Name::new(hall);
     let built = game.cities.get_mut(&city).unwrap();
-    if game.rules.wonders.contains_key(&hall) {
+    if game.rules.wonders.contains_key(hall) {
         built.wonders.insert(hall, built.pos);
     } else {
         built.buildings.push(hall);
