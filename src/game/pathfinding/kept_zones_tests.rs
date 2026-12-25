@@ -7,14 +7,12 @@ const LAND: TraversalClass = TraversalClass {
     sea: false,
     embark: false,
     ocean: false,
-    mountain: false,
 };
 
 const SEA: TraversalClass = TraversalClass {
     sea: true,
     embark: false,
     ocean: false,
-    mountain: false,
 };
 
 /// An all-plains map and an interior tile of it.
