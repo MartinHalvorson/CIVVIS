@@ -58,14 +58,15 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         }
         // A ship has a check of its own, and an aircraft lands where it may.
         // Barbarians hold the Builders they take at sea there, live games too. A
-        // levied unit stands where its city-state sent it, over an ocean the new
-        // owner cannot cross yet.
+        // levied unit stands where the last owner sent it, over an ocean the new
+        // one cannot cross yet, when the levy begins and when it ends.
         let spec = &g.rules.units[unit.kind];
         let prize = g.players[unit.owner].is_barbarian && spec.class == "civilian";
         if !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && unit.kind != "trader"
             && !prize
             && unit.levied_from.is_none()
+            && !(g.players[unit.owner].is_city_state() && g.is_embarked(unit))
             && g.city_at(unit.pos).is_none()
             && !g.unit_can_traverse(*id, unit.pos)
         {

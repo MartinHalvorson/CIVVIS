@@ -1249,6 +1249,12 @@ impl Game {
         if self.current != pid {
             return Err("not your turn".into());
         }
+        // Its last city can revolt as its own turn begins. What is left of that
+        // turn is nobody's: one such civilization offered an Alliance, and a
+        // rival signed it.
+        if !self.players[pid].alive && *action != Action::EndTurn {
+            return Err("this civilization is out of the game".into());
+        }
         // ⭐ `--rival-host-tactics` (`host_tactics.rs`): set only while a
         // harness-governed rival chair plays its turn; never otherwise.
         if self.host_gate.is_some() {

@@ -2544,6 +2544,9 @@ impl Game {
         if self.is_finished() || self.current != pid {
             return vec![];
         }
+        if !self.players[pid].alive {
+            return vec![Action::EndTurn];
+        }
         // Enumerating what a civilization may do asks the same questions of
         // the same cities many times over — what each produces, what each is
         // worth, how content each is. One memo scope over the whole
