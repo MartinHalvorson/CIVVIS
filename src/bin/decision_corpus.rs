@@ -99,7 +99,7 @@ impl DeityProfile {
     /// Calibrated `--rival-war-pace` percentage matching `tools/deity_gene_screen.py`.
     fn default_war_pace_pct(self) -> u32 {
         match self {
-            Self::Rhai5Live => 525,
+            Self::Rhai5Live => 560,
             Self::DeityNoDiploReligion => 100,
             Self::DeityDuelDomination => 1500,
         }
@@ -1729,7 +1729,7 @@ mod tests {
             DeityProfile::parse("rhai-5-live").unwrap(),
             DeityProfile::Rhai5Live
         );
-        assert_eq!(DeityProfile::Rhai5Live.default_war_pace_pct(), 525);
+        assert_eq!(DeityProfile::Rhai5Live.default_war_pace_pct(), 560);
         assert_eq!(
             DeityProfile::DeityNoDiploReligion.default_war_pace_pct(),
             100

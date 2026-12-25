@@ -2615,6 +2615,8 @@ fn watching_a_civilization_frames_its_empire() {
     assert!(EMBEDDED_INDEX.contains("Number(unit.level) >= 3"));
     assert!(EMBEDDED_INDEX.contains("player log"));
     assert!(EMBEDDED_INDEX.contains("Spectator · combined summary"));
+    // The heading itself has no room for that, and showed "S…" at every width.
+    assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
 }
 
 #[test]

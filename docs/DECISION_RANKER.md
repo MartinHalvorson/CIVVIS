@@ -39,7 +39,7 @@ The pipeline has four cleanly decoupled layers:
      `src/bin/gene_screen.rs` (bit-for-bit identical) and
      `src/bin/decision_corpus.rs`.
    - Applies the exact calibrated `--rival-war-pace` settings from
-     `tools/deity_gene_screen.py` (`525` + `live_army` + `RHAI_RATES` for
+     `tools/deity_gene_screen.py` (`560` + `live_army` + `RHAI_RATES` for
      `rhai-5-live`, `100` + `FIRAXIS_RATES` for `deity-no-diplo-religion`,
      `1500` + `FIRAXIS_RATES` for `deity-duel-domination`).
 
