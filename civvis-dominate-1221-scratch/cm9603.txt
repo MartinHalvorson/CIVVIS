@@ -1,0 +1,10 @@
+Barbarian camps and their soldiers, as the game logs them
+
+The world wants three camps a full civilization times the share of land
+none of them sees, and gets one every turn it is short. A new camp stands
+as far as it can from every camp so far. Spare soldiers follow the game's
+speed, one in four is ranged, and five alive is the most. A raid gathers
+at the game's speed. A Scout walks its whole movement.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
