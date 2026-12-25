@@ -1,0 +1,157 @@
+//! Focused tests for `lane-takes-the-weak-neighbour`.
+
+use super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use std::sync::Arc;
+
+/// Three majors at peace on the rule's first turn. Player 1 has a city six
+/// tiles from our capital; we have 300 power against its 100 and player 2's 400.
+fn board(lane: VictoryTarget) -> (Game, AdvancedAi) {
+    let mut g = Game::new_full(3, 60, 40, 936_511, 650, 0, false);
+    for pid in 0..3 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| g.units[unit].kind == "settler")
+            .unwrap();
+        let pos = g.units[&settler].pos;
+        g.found_city_for(pid, pos, None);
+    }
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let near = g
+        .map
+        .tiles
+        .iter()
+        .map(|(pos, _)| *pos)
+        .find(|pos| g.wdist(home, *pos) == 6 && g.city_at(*pos).is_none())
+        .unwrap();
+    g.found_city_for(1, near, None);
+    g.turn = g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN);
+    power(&mut g, [300.0, 100.0, 400.0]);
+    let mut ai = AdvancedAi::targeting(lane);
+    ai.enable_lane_takes_the_weak_neighbour();
+    (g, ai)
+}
+
+fn power(g: &mut Game, of: [f64; 3]) {
+    Arc::make_mut(&mut g.observed_military_power).extend(of.into_iter().enumerate());
+}
+
+fn aim(ai: &AdvancedAi) -> (Option<VictoryTarget>, Option<usize>) {
+    (ai.victory_target, ai.forced_target_player)
+}
+
+const CAMPAIGN: (Option<VictoryTarget>, Option<usize>) = (Some(VictoryTarget::Domination), Some(1));
+
+#[test]
+fn it_is_opt_in() {
+    opt_in_off_in_both_controllers("lane-takes-the-weak-neighbour", |ai| {
+        ai.lane_takes_the_weak_neighbour
+    });
+}
+
+#[test]
+fn a_culture_or_religion_seat_turns_on_a_neighbour_with_half_its_army() {
+    for lane in [VictoryTarget::Culture, VictoryTarget::Religion] {
+        let (g, mut ai) = board(lane);
+        ai.take_the_weak_neighbour(&g, 0);
+        assert_eq!(aim(&ai), CAMPAIGN, "{}", lane.as_str());
+    }
+    let (g, mut ai) = board(VictoryTarget::Culture);
+    ai.disable_lane_takes_the_weak_neighbour();
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "gene off");
+}
+
+#[test]
+fn every_other_seat_keeps_its_lane() {
+    let stays = |what: &str, lane: VictoryTarget, change: fn(&mut Game)| {
+        let (mut g, mut ai) = board(lane);
+        change(&mut g);
+        ai.take_the_weak_neighbour(&g, 0);
+        assert_eq!(aim(&ai), (Some(lane), None), "{what}");
+    };
+    stays("a Science seat", VictoryTarget::Science, |_| {});
+    stays("too early", VictoryTarget::Culture, |g| g.turn -= 1);
+    stays("under twice its army", VictoryTarget::Culture, |g| {
+        power(g, [199.0, 100.0, 400.0]);
+    });
+    stays("a friend", VictoryTarget::Culture, |g| {
+        let until = g.turn + 30;
+        g.players[0].friends_until.insert(1, until);
+        g.players[1].friends_until.insert(0, until);
+    });
+    stays("a war elsewhere", VictoryTarget::Culture, |g| {
+        g.at_war.insert((0, 2));
+    });
+}
+
+#[test]
+fn it_goes_back_to_its_lane_when_the_war_is_over_and_rests() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    ai.take_the_weak_neighbour(&g, 0);
+    g.at_war.insert((0, 1));
+    g.turn += 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    g.at_war.remove(&(0, 1));
+    g.turn += 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "it rests");
+    g.turn += g.standard_duration(WEAK_NEIGHBOUR_REST);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN, "and may leave again");
+}
+
+#[test]
+fn it_goes_back_when_the_campaign_goes_nowhere() {
+    let back = |what: &str, change: fn(&mut Game)| {
+        let (mut g, mut ai) = board(VictoryTarget::Religion);
+        ai.take_the_weak_neighbour(&g, 0);
+        change(&mut g);
+        ai.take_the_weak_neighbour(&g, 0);
+        assert_eq!(aim(&ai), (Some(VictoryTarget::Religion), None), "{what}");
+    };
+    back("no war in time", |g| {
+        g.turn += g.standard_duration(WEAK_NEIGHBOUR_PATIENCE);
+    });
+    back("another major at war with us", |g| {
+        g.at_war.insert((0, 2));
+    });
+    back("its army caught up", |g| power(g, [300.0, 301.0, 400.0]));
+}
+
+#[test]
+fn a_city_taken_restarts_the_clock() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    ai.take_the_weak_neighbour(&g, 0);
+    g.at_war.insert((0, 1));
+    let patience = g.standard_duration(WEAK_NEIGHBOUR_PATIENCE);
+    g.turn += patience - 1;
+    let taken = g.player_city_ids(1)[1];
+    g.cities.get_mut(&taken).unwrap().owner = 0;
+    ai.take_the_weak_neighbour(&g, 0);
+    g.turn += patience - 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    g.turn += 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
+}
+
+#[test]
+fn the_stalled_conquest_clock_leaves_it_alone() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    ai.enable_stalled_conquest_takes_science();
+    ai.take_the_weak_neighbour(&g, 0);
+    g.turn = g.max_turns.min(g.game_speed.turn_limit()) - 1;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    ai.neighbour_campaign = None;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_ne!(ai.victory_target, Some(VictoryTarget::Domination));
+}

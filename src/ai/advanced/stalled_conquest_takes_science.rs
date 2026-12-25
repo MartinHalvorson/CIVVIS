@@ -251,6 +251,7 @@ impl AdvancedAi {
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
         if !self.stalled_conquest_takes_science
             || self.victory_target != Some(VictoryTarget::Domination)
+            || self.on_a_neighbour_campaign()
         {
             return;
         }

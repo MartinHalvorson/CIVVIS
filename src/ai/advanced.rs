@@ -8080,6 +8080,13 @@ pub struct AdvancedAi {
     /// has not landed, the best pad city keeps the Satellite at its head. See
     /// `advanced/satellite_holds_the_pad.rs`. Off by default.
     satellite_holds_the_pad: bool,
+    /// `lane-takes-the-weak-neighbour`: see
+    /// `advanced/lane_takes_the_weak_neighbour.rs`. Off by default.
+    lane_takes_the_weak_neighbour: bool,
+    /// The neighbour's cities the seat has left its own victory for.
+    neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
+    /// The turn from which it may leave again.
+    neighbour_campaign_rests_until: u32,
     /// `stalled-conquest-takes-science`: a Domination seat that holds no rival
     /// capital at standard turn 180 retargets to Science. See
     /// `advanced/stalled_conquest_takes_science.rs`. Off by default.
@@ -10027,6 +10034,9 @@ mod apostle_evasion;
 mod friendship_asks_the_neutral;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
+/// `lane-takes-the-weak-neighbour`: see
+/// `advanced/lane_takes_the_weak_neighbour.rs`.
+mod lane_takes_the_weak_neighbour;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
 mod losing_war_skips_expansion;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
@@ -23922,6 +23932,9 @@ impl AdvancedAi {
         // `domination-charts-every-capital`: the same read for a lane charting
         // gene's own gap.
         self.base.lane_charting_gap = self.lane_charts_the_water(g, pid);
+        // `lane-takes-the-weak-neighbour`: see
+        // `advanced/lane_takes_the_weak_neighbour.rs`.
+        self.take_the_weak_neighbour(g, pid);
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
