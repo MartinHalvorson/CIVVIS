@@ -1574,6 +1574,27 @@ In half of the games at King, Emperor and Deity Diplomacy was closed as well, an
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
+### A Diplomacy seat leaves a duel without Religion for Culture (2026-12-25)
+
+SwingVote won more than half of its duels at Prince with every victory open, and 37
+of 139 with Religion closed. There the rival plays Culture and wins around turn 146
+of an Online game, some 16 turns before the World Congress is won. Three ways of
+leaving for Culture were dealt at random among the seats assigned Diplomacy. Duels
+on Pangaea (44x26, three city-states, random civilizations), Religion closed:
+
+| Difficulty | Stays | From turn 75 unless it leads | At turn 75, always | At turn 50, always |
+|---|---:|---:|---:|---:|
+| Prince | 7 of 82 | **30 of 70** | 41 of 83 | 48 of 80 |
+| Immortal | 7 of 82 | **39 of 85** | 34 of 91 | 49 of 81 |
+
+"Leads" is more Diplomatic points than the rival. Bold is the rule now, at every
+difficulty: from turn 75 to turn 125 the seat leaves on the first turn it does not
+lead. 24 of its 69 wins were still by Diplomacy. Leaving at turn 50 won most and was
+not taken, because it leaves no strategy that plays Diplomacy there.
+
+With Religion open, at larger tables, in teams and on a live Civilization VI board
+nothing changes.
+
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a

@@ -10668,6 +10668,9 @@ mod congress_cartography_leads_the_beeline;
 /// `congress-cartography-outranks-the-plan`: see
 /// `advanced/congress_cartography_outranks_the_plan.rs`.
 mod congress_cartography_outranks_the_plan;
+/// A trailing Diplomacy seat leaves a duel without Religion for Culture: see
+/// `advanced/congress_leaves_for_culture.rs`.
+mod congress_leaves_for_culture;
 /// `congress-seat-charts-the-rivals`: see
 /// `advanced/congress_seat_charts_the_rivals.rs`.
 mod congress_seat_charts_the_rivals;
@@ -12027,10 +12030,11 @@ impl AdvancedAi {
         self.seat_city_pace = true;
     }
 
-    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion or Science
-    /// never leaves it for a race that looks better, which a live board already
-    /// rules out (`advanced/adaptive_early_victory.rs`,
-    /// `advanced/science_leaves_for_culture.rs`), and one assigned Domination
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science or
+    /// Diplomacy never leaves it for a race that looks better, which a live board
+    /// already rules out (`advanced/adaptive_early_victory.rs`,
+    /// `advanced/science_leaves_for_culture.rs`,
+    /// `advanced/congress_leaves_for_culture.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
