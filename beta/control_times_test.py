@@ -421,7 +421,7 @@ class ThePage(unittest.TestCase):
         # A chart is drawn to the width it has, and a hidden page has none.
         tail = PAGE[PAGE.index('document.getElementById("perf-empty").hidden = true;'):]
         shown = tail.index('document.getElementById("perf-record").hidden = false;')
-        self.assertLess(shown, tail.index("if (drawControl) drawControl();"))
+        self.assertLess(shown, tail.index("if (drawControl) later(drawControl);"))
         self.assertIn("if (drawControl) charts.push(drawControl);", tail)
         self.assertIn("for (const chart of charts) chart();", tail)
         self.assertIn("drawControl = drawControlPlot;", SCRIPT)

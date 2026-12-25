@@ -11753,17 +11753,20 @@ fn host_missions_promises_visibility_and_our_grant_cross_both_ways() {
         "their Delegation at ours"
     );
     assert!(
-        game.players[0]
+        game.players[1]
             .promises
-            .get(&1)
+            .get(&0)
             .is_some_and(|book| book.contains_key("no_settling")),
-        "a promise WE made sits on our ledger under their seat, as the engine kind"
+        "what we asked of them sits on their ledger under our seat, as the engine kind"
     );
-    let theirs = game.players[1]
-        .promises
-        .get(&0)
-        .expect("their promises to us");
-    assert!(theirs.contains_key("no_spying") && theirs.contains_key("no_conversion"));
+    let asked = &game.players[1].diplomatic_incidents[&0];
+    for kind in ["no_spying", "no_conversion"] {
+        assert!(
+            asked[kind].refused_until > 50,
+            "what they asked and we refused"
+        );
+    }
+    assert!(game.players[0].promises.is_empty());
     assert_eq!(
         game.diplomatic_visibility(0, 1),
         2.0,
@@ -11795,8 +11798,8 @@ fn host_missions_promises_visibility_and_our_grant_cross_both_ways() {
     let game = &mirror.game;
     assert!(game.diplomatic_mission_to(0, 1).is_none());
     assert!(game.diplomatic_mission_to(1, 0).is_none());
-    assert!(!game.players[0].promises.contains_key(&1));
     assert!(!game.players[1].promises.contains_key(&0));
+    assert!(!game.players[1].diplomatic_incidents.contains_key(&0));
     assert!(
         !game.players[0].observed_visibility.contains_key(&1),
         "a reading the host would not give falls back to the derivation"

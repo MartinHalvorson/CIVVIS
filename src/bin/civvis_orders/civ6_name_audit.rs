@@ -240,3 +240,22 @@ fn every_name_the_order_channel_can_emit_exists_in_civilization_vi() {
             .join("\n")
     );
 }
+
+/// Buying a district is the fourth way to put its name on the wire, and it spelled
+/// the name for itself: a Water Park went out as `DISTRICT_WATER_PARK`.
+#[test]
+fn buying_a_district_uses_the_same_spelling_as_building_one() {
+    let (snapshot, state) = tests::local_barbarian_defense_board();
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let city = *mirror.cid_of.values().next().expect("a city of ours");
+    for name in Rules::embedded().districts.keys() {
+        let buy = Action::BuyDistrict {
+            city,
+            district: *name,
+            pos: (3, 3),
+            currency: "gold".into(),
+        };
+        let order = translate(&buy, &mirror, &state).expect("a purchase in gold crosses");
+        assert_eq!(order.verb, Some(civ6_district_type(name)));
+    }
+}

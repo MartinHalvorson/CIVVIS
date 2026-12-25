@@ -1596,13 +1596,20 @@ def main() -> int:
     wake_event = threading.Event()
     if args.wake_stdin:
         def _watch_stdin() -> None:
+            nonlocal stop_requested
+            heard = False
             try:
-                for _line in sys.stdin:
+                for _line in sys.stdin or ():
+                    heard = True
                     wake_event.set()
             except (OSError, ValueError):
                 pass
-            finally:
-                wake_event.set()
+            # The pipe closes when the program at its other end is gone, however it went.
+            # Nobody is left to relay a board or stop this worker, which would otherwise
+            # sit there with its engine for `--seconds`, two weeks. A worker that never
+            # heard a wake line may have had no pipe to begin with: it polls on.
+            stop_requested = stop_requested or heard
+            wake_event.set()
 
         threading.Thread(target=_watch_stdin, name="brain-wake", daemon=True).start()
 

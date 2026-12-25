@@ -61,14 +61,18 @@ class Command(unittest.TestCase):
     def test_the_rivals_share_the_races_out(self) -> None:
         def goals(seats, **event):
             return sorted(solo.share_out(list(seats), {"seed": "7", **event}).values())
-        self.assertEqual(goals(range(1, 6)), ["culture", "diplomatic", "religious", "science", "science"],
+        self.assertEqual(goals(range(1, 6)), ["culture", "diplomatic", "domination", "religious", "science"],
+                         "five rivals, five victories")
+        self.assertEqual(goals(range(1, 8)), ["culture", "diplomatic", "domination", "religious", *["science"] * 3],
                          "two Culture seats hold each other up")
+        self.assertNotIn("domination", goals(range(1, 5)), "it comes once every race is run")
         self.assertEqual(goals([1, 2]), ["culture", "religious"])
         self.assertEqual(goals([1]), ["civvis"], "alone it takes the race that one seat wins most often")
         self.assertEqual(goals([1, 3, 5], lineup="split"), ["culture", "diplomatic", "science"],
                          "Firaxis' own players found religions of their own")
         self.assertEqual(goals(range(1, 6), open=["technology", "religious"]),
                          ["religious", "science", "science", "science", "science"])
+        self.assertEqual(goals([1, 2, 3], open=["technology", "conquest"]), ["domination", "science", "science"])
         self.assertEqual(goals(range(1, 4), open=[]), ["civvis"] * 3)
 
     def test_the_goals_change_with_the_game_and_not_with_a_reload(self) -> None:
@@ -77,12 +81,24 @@ class Command(unittest.TestCase):
         self.assertEqual(solo.share_out([1, 2, 3, 4, 5], {"seed": "3", "turn": 90}),
                          solo.share_out([5, 4, 3, 2, 1], {"seed": "3", "turn": 1}))
 
-    def test_kongo_never_races_for_a_religion(self) -> None:
+    def test_a_rival_barred_from_prophets_never_races_for_a_religion(self) -> None:
         for seed in range(40):
             goals = solo.share_out([1, 2, 3, 4], {"seed": str(seed), "no_religion": [2]})
             self.assertNotEqual(goals[2], "religious")
             self.assertIn("religious", goals.values())
         self.assertNotIn("religious", solo.share_out([1, 2], {"seed": "1", "no_religion": [1, 2]}).values())
+
+    def test_culture_leaves_the_only_possible_founder_free(self) -> None:
+        for seed in range(40):
+            event = {"seed": str(seed), "no_religion": [2]}
+            self.assertEqual(solo.share_out([1, 2], event), {1: "religious", 2: "culture"})
+            self.assertEqual(solo.share_out([2, 1], event), {1: "religious", 2: "culture"})
+            self.assertEqual(solo.share_out([2, 4, 1], dict(event, no_religion=[1, 2]))[4], "religious")
+            # Neither a mixed table with Firaxis nor a closed victory reserves a founder.
+            split = solo.share_out([1, 2], dict(event, lineup="split"))
+            self.assertEqual(split, solo.share_out([1, 2], dict(event, lineup="split", no_religion=[])))
+            closed = dict(event, open=["culture", "technology"])
+            self.assertEqual(solo.share_out([1, 2], closed), solo.share_out([1, 2], dict(closed, no_religion=[])))
 
     def test_further_arguments_go_to_the_game(self) -> None:
         self.assertEqual(self.command("--seats", "1", "--", "--speed", "x")[-2:], ["--speed", "x"])

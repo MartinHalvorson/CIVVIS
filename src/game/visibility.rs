@@ -6447,7 +6447,11 @@ impl Game {
 
     pub(super) fn share_emergency_visibility(&mut self) {
         for emergency in self.active_emergencies.clone() {
-            self.share_visibility_memories(&emergency.members.iter().copied().collect::<Vec<_>>());
+            if emergency.is_a_war() {
+                self.share_visibility_memories(
+                    &emergency.members.iter().copied().collect::<Vec<_>>(),
+                );
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 #!/bin/sh
-# The compiler, reading the crate on every core of a gate runner.
+# The compiler as a pull request's jobs run it: reading the crate on every core
+# of the runner, and for the unit tests with a short list of LLVM's passes.
 #
 #   RUSTC_WORKSPACE_WRAPPER=tools/rustc_threads.sh cargo test ...
 #
@@ -24,11 +25,38 @@
 # That variable would also let the crate use unstable language features;
 # `-Zallow-features=` with an empty list goes on refusing them.
 #
-# Only a pull request's jobs use it: `.github/actions/rustc-on-every-core`
+# THE SHORT LIST. The unit tests are built at opt-level 1, and two thirds of
+# such a build was LLVM's optimiser. Most of what makes these tests quick is
+# inlining and tidying up after it, so that is the list: each function has its
+# callees inlined and is then cleaned (`sroa`, `early-cse`, `simplifycfg`,
+# `instcombine`), once, callees first. On one runner on 2026-12-24 (#9514,
+# Rust 1.101), half of the unit tests, from nothing, the same 5,103 passing:
+#
+#                                       build   run
+#   opt-level 1 (first and last)        263 s   63 s
+#                                       259 s   62 s
+#   the short list                      183 s   67 s
+#   without `instcombine`               186 s   75 s
+#   without inlining                    147 s   245 s
+#
+# No optimisation at all is no way to have it: every unit test built in 127 s
+# and ran for 687, against 403 and 142 at level 1. The list goes with
+# `opt-level=1` and with nothing else, and only where CIVVIS_SHORT_PASSES says
+# that this compiler takes it: names of passes are LLVM's to change. The two
+# options are stable ones. `main` runs every unit test at the release level, so
+# a test that could tell the difference is found there.
+#
+# Only a pull request's jobs use this file: `.github/actions/rustc-on-every-core`
 # sets it there, once the installed compiler has shown that it takes the
 # options. `main` compiles as what ships is compiled.
 case "${RUSTC_WRAPPER:+$1}" in
     "" | *clippy-driver) ;;
     *) exec "$@" ;;
+esac
+case "${CIVVIS_SHORT_PASSES:+ $* }" in
+    *" opt-level=1 "*)
+        clean='sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>'
+        set -- "$@" -Cno-prepopulate-passes "-Cpasses=cgscc(devirt<1>(inline,function($clean))),globaldce"
+        ;;
 esac
 exec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features=

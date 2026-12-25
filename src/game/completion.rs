@@ -506,9 +506,7 @@ impl Game {
                 }
                 let spec = self.rules.buildings[building].clone();
                 if spec.wonder && self.wonder_built(building) {
-                    // wonder race lost: drop the item, keep banked production
-                    let city = self.cities.get_mut(&cid).unwrap();
-                    city.queue.clear();
+                    self.give_up_a_lost_wonder(cid);
                     return false;
                 }
                 let city = self.cities.get_mut(&cid).unwrap();
@@ -738,7 +736,7 @@ impl Game {
             }
             Item::Wonder { wonder, pos } => {
                 if self.wonder_built(wonder) {
-                    self.cities.get_mut(&cid).unwrap().queue.clear();
+                    self.give_up_a_lost_wonder(cid);
                     return false;
                 }
                 if !self.wonder_sites(cid, wonder).contains(pos) {
@@ -837,18 +835,7 @@ impl Game {
                 // The score the project declares only means something while a
                 // competition CIVVIS runs itself is open; a mirrored one is
                 // counted by the host and must not be counted twice.
-                if spec.competition_score > 0.0 && self.victory_eligible(pid) {
-                    if let Some(running) = self.competition.as_mut() {
-                        if running.ends > self.turn
-                            && running.target != Some(pid)
-                            && spec
-                                .host_competition_kinds()
-                                .any(|kind| kind == running.kind)
-                        {
-                            *running.scores.entry(pid).or_insert(0.0) += spec.competition_score;
-                        }
-                    }
-                }
+                self.score_competition_project(pid, &spec);
                 if !spec.repeatable
                     && self.players[pid]
                         .science_projects

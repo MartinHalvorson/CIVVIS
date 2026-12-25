@@ -1606,10 +1606,12 @@ pub struct StateRival {
     pub their_delegation: Option<bool>,
     #[serde(default)]
     pub their_embassy: Option<bool>,
-    /// `PromiseTypes` member names (`DONT_SETTLE_NEAR_ME`, …) for promises we
-    /// made to them and they made to us (`IsPromiseMade`,
-    /// `DiplomacyActionView_AllianceRow.lua:61-70`). `Some(vec![])` is the
-    /// host's "none"; `None` an older export.
+    /// `PromiseTypes` member names (`DONT_SETTLE_NEAR_ME`, …) standing with
+    /// this rival (`IsPromiseMade`, `DiplomacyActionView_AllianceRow.lua:61-70`).
+    /// The names are the export's and say the opposite of what the host means:
+    /// `promises_made` is what we asked of them, `promises_received` what they
+    /// asked of us and we refused. `Some(vec![])` is the host's "none"; `None`
+    /// an older export.
     #[serde(default)]
     pub promises_made: Option<Vec<String>>,
     #[serde(default)]
