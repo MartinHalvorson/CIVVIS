@@ -2938,6 +2938,7 @@ fn a_stale_emergency_queue_does_not_cost_the_world_its_regular_session() {
         original_owner: 2,
         eligible: BTreeSet::from([0, 2]),
         requested: 30,
+        religion: None,
     });
     g.process_congress();
     assert!(
@@ -3411,6 +3412,7 @@ fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
         original_owner: 1,
         eligible: BTreeSet::from([0, 2]),
         requested: 0,
+        religion: None,
     };
     g.turn = 40;
     g.pending_emergencies = vec![proposal(1), proposal(2)];

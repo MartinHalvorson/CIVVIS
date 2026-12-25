@@ -23545,10 +23545,11 @@ impl AdvancedAi {
             _ => return value,
         };
         if let Some(city) = before.cities.get(&city_id) {
-            let emergency_objective = before
-                .active_emergencies
-                .iter()
-                .any(|emergency| emergency.city == city_id && emergency.members.contains(&pid));
+            let emergency_objective = before.active_emergencies.iter().any(|emergency| {
+                emergency.is_a_war()
+                    && emergency.city == city_id
+                    && emergency.members.contains(&pid)
+            });
             if emergency_objective {
                 value += if matches!(action, Action::LiberateCity { .. }) {
                     100_000.0

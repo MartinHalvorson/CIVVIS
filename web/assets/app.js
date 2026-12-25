@@ -31108,7 +31108,7 @@ function dealWords(action) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
   }
-  if (action.promise) parts.push(`a promise of ${titleCase(action.promise)}`);
+  if (action.promise) parts.push(`"${PROMISE_WORDS[action.promise] || titleCase(action.promise)}"`);
   if (action.demand) parts.push("a Gold demand");
   if (action.open_borders) parts.push("open borders");
   if (action.give_gold > 0) parts.push(`${Math.round(action.give_gold)} Gold from you`);
@@ -31205,11 +31205,12 @@ function drawDiplomacy() {
             "If accepted, both signatories declare on the named target for 30 turns");
         }))
         .concat((promises.get(player.id) || []).map(action =>
-          diploButton(action, `⌁ Request ${titleCase(action.promise)} promise`, "",
-            "A refusal or breach creates grievances and can support a Retribution War")))
+          diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
+            "Costs 30 Diplomatic Favor, returned if they refuse. Refusing costs them 25 Grievances, " +
+            "doing it again 25 more, and breaking the promise 100")))
         .concat((demands.get(player.id) || []).map(action =>
           diploButton(action, `💰 Demand ${Math.round(action.gold)} Gold`, "",
-            "They may reject the demand; refusing creates grievances")))
+            "They may refuse")))
         .concat((peace.get(player.id) || []).map(action =>
           diploButton(action, "🕊 Make peace", "primary", "End the war on the current terms")))
         .concat((proposals.get(player.id) || []).map(action =>
@@ -32383,6 +32384,13 @@ function governorStatus(governor) {
     return `Establishing${turns ? ` · ${turns} turn${turns === 1 ? "" : "s"}` : ""}`;
   return "Established";
 }
+// `LOC_DIPLO_CHOICE_DEMAND_PROMISE_*`.
+const PROMISE_WORDS = {
+  no_spying: "Promise Not to Spy on Me",
+  no_settling: "Promise Not to Settle Too Near My Cities",
+  no_conversion: "Promise Not to Convert My Cities",
+  no_excavating: "Promise Not to Dig Up My Artifacts",
+};
 function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // How a finished game's result is denoted. An ordinary result is named by its
 // victory type — a "Science victory". A Mercy Rule ending is denoted by the
@@ -34288,10 +34296,9 @@ function drawSide(force = true) {
         const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
         const turns = Math.max(0, emergency.ends - state.turn);
         const contribution = emergency.contributions?.[me.id] ?? 0;
-        const progress = emergency.kind === "religious"
-          ? ` · ${emergency.member_progress || 0}/16 vs ${emergency.target_progress || 0}/16 turns`
-          : ((emergency.kind === "aid" || emergency.kind === "military_aid")
-            ? ` · your score ${compactStat(contribution)}` : "");
+        const progress = (emergency.kind === "religious"
+          ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+          (emergency.members?.includes(me.id) ? ` · your score ${compactStat(contribution)}` : "");
         return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
           `<b>${target} · ${turns}t${progress}</b></div>`;
       }).join("");
