@@ -821,6 +821,9 @@ impl Game {
             || ((friendship || open_borders || alliance.is_some() || (give_gpt > 0.0 && !peace))
                 && self.is_at_war(pid, other))
             || (open_borders && !self.can_open_borders(pid, other))
+            || ((friendship || alliance.is_some())
+                && self.seats_without_pacts.contains(&pid)
+                && self.seats_without_pacts.contains(&other))
             || (friendship
                 && (self.players[pid]
                     .denounced_until
