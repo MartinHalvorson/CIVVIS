@@ -1,5 +1,5 @@
 -- Exercise the shipped gameplay script against host-shaped Lua APIs. The
--- SQLite test independently checks each modifier's values and first-city gate.
+-- SQLite test independently checks each modifier's values.
 local function eq(actual, expected)
 	assert(actual == expected, tostring(actual) .. " ~= " .. tostring(expected))
 end
@@ -8,7 +8,7 @@ local start = { GetX = function() return 21 end, GetY = function() return 18 end
 local function human(isHuman)
 	local player = { properties = {}, mods = {}, count = 2 };
 	function player:IsHuman() return isHuman end
-	function player:GetProperty(key) return self.properties[key] end
+	function player:GetProperty(key) if self.properties[key] ~= nil then return self.properties[key] end end
 	function player:SetProperty(key, value) self.properties[key] = value end
 	function player:AttachModifierByID(id) self.mods[#self.mods + 1] = id end
 	function player:GetStartingPlot() return start end
@@ -60,15 +60,15 @@ activate(1);
 activate(3);
 eq(#Players[0].mods, 0);
 eq(#Players[3].mods, 0);
-eq(#Players[1].mods, 9);
-eq(Players[1].mods[9], "CIVVIS_HANDICAP_4_RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER");
+eq(#Players[1].mods, 7);
+eq(Players[1].mods[7], "CIVVIS_HANDICAP_4_HIGH_DIFFICULTY_COMBAT_SCALING");
 eq(Players[1].count, 6);
 eq(Players[1]:GetProperty("CivvisHandicapLevel"), 4);
 
 -- A failed sea placement is postponed, not lost or duplicated after reload.
 ocean = true;
 activate(2);
-eq(#Players[2].mods, 8);
+eq(#Players[2].mods, 7);
 eq(Players[2].count, 2);
 eq(Players[2]:GetProperty("CivvisHandicapOpeningWarriors"), 1);
 
@@ -76,14 +76,14 @@ eq(Players[2]:GetProperty("CivvisHandicapOpeningWarriors"), 1);
 load(false);
 activate(1);
 activate(4);
-eq(#Players[1].mods, 9);
+eq(#Players[1].mods, 7);
 eq(Players[1].count, 6);
 eq(#Players[4].mods, 0);
 turn, ocean = 2, false;
 activate(2);
 activate(2);
 eq(Players[2].count, 3);
-eq(#Players[2].mods, 8);
+eq(#Players[2].mods, 7);
 
 load(true);
 turn, era = 1, "ERA_MODERN";
@@ -135,12 +135,12 @@ activate = nil;
 dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 for pid = 0, 5 do activate(pid) end
 eq(#Players[0].mods, 0);
-eq(#Players[1].mods, 9);
+eq(#Players[1].mods, 7);
 eq(Players[1]:GetProperty("CivvisHandicapLevel"), 4);
 eq(Players[1].mods[1], "CIVVIS_HANDICAP_4_HIGH_DIFFICULTY_SCIENCE_SCALING");
 eq(#Players[2].mods, 0);
 eq(Players[2]:GetProperty("CivvisHandicapLevel"), nil);
-eq(#Players[3].mods, 9);
+eq(#Players[3].mods, 7);
 eq(Players[3]:GetProperty("CivvisHandicapLevel"), 3);
 eq(#Players[4].mods, 0);
 eq(#Players[5].mods, 0);
@@ -165,7 +165,7 @@ dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 turn = 2;
 activate(1);
 activate(2);
-eq(#Players[1].mods, 9);
+eq(#Players[1].mods, 7);
 eq(#Players[2].mods, 0);
 eq(ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports - 1].status, "carried");
 eq(ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports].status, "none");
@@ -188,7 +188,7 @@ dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 assert(activate ~= nil, "without IsHotseat the turn is still hooked");
 eq(ExposedMembers.CivvisHandicapReports[1].status, "loaded");
 activate(1);
-eq(#Players[1].mods, 9);
+eq(#Players[1].mods, 7);
 eq(ExposedMembers.CivvisHandicapReports[2].status, "applied");
 -- One that raises is a probe too.
 GameConfiguration.IsHotseat = function() error("not in this context") end;

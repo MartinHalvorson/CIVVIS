@@ -1707,6 +1707,55 @@ posts in our own cities allow, and none further than posts anywhere do.
 **Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
 yet.
 
+
+## What a route's way adds to its Gold (2026-12-25)
+
+`src/game/trade_routes/range.rs`. CIVVIS doubled a route's Gold from a Commercial
+Hub, a Harbor and a Government Plaza when it passed the Golden Gate Bridge or the
+Panama Canal, and paid nothing for any other way. The game pays a part of a
+route's Gold again for every water and Railroad tile it crosses, and the two
+Wonders count as such tiles, only worth more.
+
+A route abroad gets, on top of the Gold its destination's City Center and
+districts pay, that Gold x score / tiles, at the most as much again and cut to a
+256th:
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
+| 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
+| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
+| Both ends count as tiles | no row | the counts above |
+| Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
+
+**The way** is the one of the fewest tiles within the Trader's range; of two as
+short the one past more Trading Posts, then the one with more water and Railroads.
+Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
+post passed abroad:
+
+| | Offers exact | Mean miss |
+|---|---|---|
+| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
+| this rule | 5,527 of 6,455 | 0.19 Gold |
+
+Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
+way.
+
+**A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
+its owner holds: of 1,452 changes between land and water in logged walks, 1,415
+were at one.
+
+**Not settled.** About one logged walk abroad in five has a stretch one to three
+tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
+hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
+85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
+way, as Railroads are laid under it. Here it is what it was when the Trader left,
+as only the ends of a route are kept and not its way. For the same reason the
+turns a route takes, the tile it is plundered on and the posts it is paid for
+still follow a straight walk.
+
+
 ## Leaders' own trade routes (2026-12-23)
 
 `src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
@@ -7534,6 +7583,85 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
+
+## Historic Moments that come once (2026-12-25)
+
+`src/game/actions.rs`, `src/game/visibility.rs`, `src/game/disasters.rs`. The
+exports of 330 logged games list the player's Historic Moments with their count
+and their Era Score. All 137 kinds that turned up pay what
+`data/historic_moments.json` says, 1 more for those of 2 or more with the Taj
+Mahal. Seven came too often or too seldom in CIVVIS. Five of them:
+
+| Moment | CIVVIS | Live games |
+|---|---|---|
+| `CITY_BUILT_NEAR_FLOODABLE_RIVER` | every such city | the first: 228 of 231. After it: 1 of 494 |
+| `CITY_BUILT_NEAR_VOLCANO` | every such city | the first: 102 of 111. After it: 2 of 49 |
+| `CITY_BUILT_NEAR_NATURAL_WONDER` | every such city | the first by each Wonder: 147 of 148. By one that has paid: 0 of 54 |
+| `MITIGATED_RIVER_FLOOD` | every flood | 43 games in 1,871 turns with a Dam or the Great Bath, and no second one in the 3,131 turns after it |
+| `FIND_NEW_CONTINENT_FIRST_IN_WORLD` | rivals' homelands paid, and nothing counted before the first city | below |
+
+**A new continent** pays 4 Era Score to the first who sees it. CIVVIS never noted
+the continent a player starts on, so the first rival to sight it was its finder.
+After the first turn the logged players sighted 259 continents that were some
+rival's homeland and none paid; of 79 with no known capital 3 did, as rivals had
+mostly seen them before. Of 15 games with a second continent in sight on the
+first turn, 12 paid for it on that turn; the other three have no export of the
+Moments before turns 2, 7 and 10. CIVVIS now does the same: the continent under a
+player's Settler is theirs, any other is a find, and players look in their
+seating order.
+
+**A hostile Suzerain toppled** pays 2, and so does ending its levy. CIVVIS asked
+that the player become Suzerain in its place. As many Envoys as the Suzerain are
+enough, though the city-state then follows nobody. In 586 logged turns the player
+sent Envoys to one city-state whose Suzerain they were at war with: reaching its
+count paid 282 times of 285, 8 of them on a tie, and stopping short never did (0
+of 301). A levy ended on 74 of the 998 turns that passed another Suzerain, and on
+4 of the 82 that tied one.
+
+A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
+129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
+here.
+
+The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
+city within 5 tiles of another civilization's each time (180 of 186), the first
+city on each new continent (43 of 43).
+
+**Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
+had it. That is too few to prove, and it follows the river's rule here. No game
+founded a city beside two Natural Wonders at once; here both pay.
+
+## Ground shown all at once (2026-12-25)
+
+`src/game/visibility.rs`, `show_ground`. Two things show a player ground that no
+unit of theirs has seen. Both find its Natural Wonders, meet the owners of its
+land and leave nothing in sight afterwards.
+
+**An Earth Satellite** "reveals the geography of any unexplored corner of the
+world". CIVVIS uncovered the tiles and stopped there. In 33 logged launches the
+player had found every Natural Wonder of the map once the satellite was up, and 22
+of them were paid for finding the last ones. The launch introduced rivals not yet
+met in 2 games and city-states in 17. It is no voyage around the world: where the
+launch uncovered the last columns of the map no `WORLD_CIRCUMNAVIGATED` came, then
+or later (0 of 9), and in every other game that saw all columns it did (158 of
+158).
+
+**A new Suzerain** gets the city-state's map, all it has ever explored. CIVVIS
+showed only what the city-state sees now. New tiles in the turn, in games logged
+from the start:
+
+| Turn | Turns | Median | Most | 150 or more |
+|---|---:|---:|---:|---:|
+| becomes Suzerain of a city-state for the first time | 512 | 57 | 969 | 9.4% |
+| becomes its Suzerain again | 990 | 4 | 431 | 0.9% |
+| any other, from turn 30 | 26,059 | 2 | 1,105 | under 0.05% |
+
+Most city-states never leave home, so most maps are small. The large ones are far
+more than a city-state's land and units can have in sight. That they are its
+explored map is our reading, as the log does not hold that map. They are not its
+last Suzerain's, or nearly all that had one would be large, and 84% are not. They
+pay for Wonders and complete a voyage around the world as any other ground does.
+A city-state first met at war shares no sight ("What is in sight"), and here it
+keeps its map too, which no log settles.
 
 ## Four leaders' missing rows (2026-12-24)
 

@@ -519,24 +519,18 @@ impl AdvancedAi {
                 })
             })
             .collect();
-        let classes: std::collections::BTreeSet<String> = g
-            .rules
-            .great_people
-            .values()
-            .map(|person| person.kind.clone())
-            .collect();
-        for kind in classes {
-            if !g.great_person_class_offered_now(pid, &kind) {
+        for kind in g.rules.great_people_by_kind.keys() {
+            if !g.great_person_class_offered_now(pid, kind) {
                 continue;
             }
-            let Some(price) = g.great_person_patronage_price(pid, &kind, currency) else {
+            let Some(price) = g.great_person_patronage_price(pid, kind, currency) else {
                 continue;
             };
             if price.is_finite() && price > 0.0 {
                 buys.push(SprintBuy {
-                    label: format!("the Great {}", plain(&kind)),
+                    label: format!("the Great {}", plain(kind)),
                     action: Action::PatronizeGreatPerson {
-                        kind,
+                        kind: kind.to_string(),
                         currency: currency.to_string(),
                     },
                     points: TALLY_SPRINT_GREAT_PERSON_POINTS,

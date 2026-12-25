@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_bonuses  # noqa: E402
 from civ6_control import install, rivals, solo, workshop  # noqa: E402
 from civ6_control.rivals import priorities, verify  # noqa: E402
 
@@ -163,10 +164,24 @@ class RivalsBuild(unittest.TestCase):
             self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
-            rule, = mod.findall("./ActionCriteria/Criteria")
+            rule, picked = mod.findall("./ActionCriteria/Criteria")
             self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
             self.assertEqual({tuple(x.text for x in match) for match in rule},
                              {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
+            # Bonuses past the difficulty's own are the player's choice. Unasked, neither
+            # their rows nor their script is in the game.
+            self.assertEqual({tuple(x.text for x in match) for match in picked},
+                             {("Game", "CIVVIS_BONUSES", level) for level in rivals.BONUS_LEVELS})
+            self.assertEqual({a.findtext("File") for a in mod.findall("./InGameActions/*")
+                              if a.get("criteria") == picked.get("id")}, {"CivvisBonuses.sql", "CivvisBonuses.lua"})
+            level, = db.execute("""SELECT Domain, DefaultValue FROM Parameters WHERE ConfigurationId='CIVVIS_BONUSES'
+                AND SupportsSinglePlayer AND SupportsHotSeat
+                AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)""")
+            offered = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex", level[:1]))
+            self.assertEqual((level[1], list(offered)), ("difficulty", ["difficulty", *rivals.BONUS_LEVELS]))
+            self.assertEqual(list(offered.values())[1:], list(ai_bonuses.NAMES[1:]))
+            self.assertIn(("CivvisBonuses", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
+                          list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
 
@@ -529,7 +544,9 @@ class RivalsBuild(unittest.TestCase):
         shared = {name for payload in (published,) for text in payload.values()
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK"}, "one lineup setting reaches both")
+        # The bonus script marks its seats, and both reports only read that.
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel"},
+                         "one lineup setting reaches both")
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")
 
