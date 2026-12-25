@@ -181,14 +181,27 @@ END_JS = """(async () => {
   const box = part => { const at = part.getBoundingClientRect(); return [at.left, at.top, at.right, at.bottom].map(Math.round); };
   const card = document.getElementById('winner'), table = card.querySelector('.final-standings');
   const closest = shows(card.querySelector('thead .final-closest'), table);
-  // The longest a road's name and its turns come to, beside a score of four digits.
-  const whole = [...table.querySelectorAll('tbody tr')].map((row, at) => {
+  // The longest a road's name and its turns come to, beside a score of four
+  // digits, a long civilization, and a typeface as wide as any phone's.
+  const face = document.documentElement.style;
+  face.setProperty('--font-ui', 'Verdana, "DejaVu Sans", sans-serif');
+  table.querySelector('tbody .final-jersey').textContent = 'Gran Colombia';
+  const written = [...table.querySelectorAll('tbody tr')].map((row, at) => {
     const words = row.querySelector('td.final-closest'), score = row.lastElementChild, range = document.createRange();
     words.textContent = ['Domination -113', 'Diplomatic -213'][at % 2];
     score.querySelector('b').textContent = '1096';
     range.selectNodeContents(words);
     return [range, score];
-  }).map(([range, score]) => Math.round(score.getBoundingClientRect().left - range.getBoundingClientRect().right));
+  });
+  // The room between the two, on this phone and, upright, on each narrower: a card
+  // leaves its table 274 pixels of 320, 312 of 360, 327 of 375 and 340 of 390.
+  const whole = Object.fromEntries([...(innerWidth > 760 ? [] : [274, 312, 327, 340]), table.clientWidth].filter(room => room <= table.clientWidth).map(room => {
+    table.style.width = `${room}px`;
+    return [room, Math.min(...written.map(([range, score]) =>
+      Math.round(score.getBoundingClientRect().left - range.getBoundingClientRect().right)))];
+  }));
+  table.style.removeProperty('width');
+  face.removeProperty('--font-ui');
   // A long game's figures run to five digits, and scroll the table at every size.
   for (const figure of table.querySelectorAll('.final-stat b')) figure.textContent = '12345';
   const rows = [...table.querySelectorAll('tbody tr')], heads = [...table.querySelectorAll('thead th')];
@@ -352,7 +365,7 @@ class OnAPhone(first_frame.Drawn):
             self.assertTrue(end["closest"], f"the closest victory's heading is cut: {end}")
         # Until 2026-12-25 the held score covered the end of "Diplomatic -13",
         # which read "Diplomatic -1".
-        self.assertGreaterEqual(min(end["whole"]), 0, f"a closest victory is cut by the score: {end}")
+        self.assertGreaterEqual(min(end["whole"].values()), 0, f"a closest victory is cut by the score: {end}")
         self.assertGreaterEqual(end["card"][1], end["map"][1], "the card starts on the screen")
         self.assertLessEqual(end["card"][3], end["map"][3], "and ends on it")
         self.assertLessEqual(end["down"], 1, "one thing to scroll down, not two")
