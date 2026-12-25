@@ -4666,6 +4666,33 @@ browser, or another graphics processor.
 `beta/minimap_look_test.py` and `beta/city_badge_sheet_test.py` hold the canvas, and all
 that is laid on it, to be in memory.
 
+### A slow page never had the map of directions (2026-12-25)
+
+The map of directions was drawn up in idle moments, a slice of 4 ms at a time, or one every
+two seconds if there were none. A page an eighth as fast has none while a game runs. After
+14 seconds and 102 turns the map was still not there, and each of those minimaps had been
+painted, at 25 ms, where a looked-up one takes 11: the computers it was made for were the
+ones that did not get it. A slice waits for 50 ms at most now (`PLANET_MINI_LOOK_WAIT_MS`).
+All of it takes 33 ms at that speed, which two or three turns with it win back.
+
+Watching, slowed from the load on, before and after:
+
+| | map there after | pictures a second | turns a second |
+|---|---|---|---|
+| lean page, an eighth of full speed | more than 14 s, 2.0 s | 23.6, 25.7 (5 of 5 pairs) | 7.9, 8.6 |
+| every effect, an eighth | more than 8 s, less than 8 s | 21.4, 22.3 (4 of 4) | 7.0, 7.4 |
+| lean page, a quarter | 1.5 s, .5 s | | |
+
+With the whole browser on the slow cores no difference was seen in 7 s (7.0 and 7.0).
+
+- **Slow the page before it loads.** The benches here slowed it from turn 20 or 45 on, when
+  the map had long been drawn up at full speed. That is a computer nobody has, and it hid this.
+- **Tried and taken out: the minimap's ground filled in the lean page's ground worker.** With
+  the page alone slowed it drew 5 to 8 pictures in a hundred more. But that leaves the worker
+  at full speed. With the whole browser on the slow cores the globe had turned by 2 degrees
+  when an answer came. Held to a pixel, nearly every answer was thrown away and the page was
+  slower (0 of 5 pairs better); held to six, it was no better than without (3 of 6).
+
 ## A flat world's minimap was 3,404 shapes (2026-12-25)
 
 With its ground kept from turn to turn ("A flat world was painted whole for thirty changed tiles"), the
