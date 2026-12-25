@@ -97,7 +97,7 @@ fn disabled_assignment_yields_to_a_live_race_and_no_disabled_race_is_chosen() {
 }
 
 #[test]
-fn a_duel_opens_on_culture_beside_science_on_level_terms_only() {
+fn culture_opens_beside_science_at_any_size_and_level() {
     for players in [2, 3, 4, 6, 8] {
         let mut g = opening(players);
         lobby(&mut g, "science,culture,domination,score");
@@ -106,7 +106,7 @@ fn a_duel_opens_on_culture_beside_science_on_level_terms_only() {
             g.difficulty = rung.to_string();
             assert_eq!(
                 choice(&g),
-                (players > 2).then_some(VictoryTarget::Culture),
+                Some(VictoryTarget::Culture),
                 "{rung}, {players} players"
             );
         }
@@ -556,15 +556,27 @@ fn a_duel_opens_on_diplomacy_and_a_live_one_only_once_its_congress_is_near() {
 }
 
 #[test]
-fn a_duel_without_religion_opens_on_culture_and_above_level_terms_on_diplomacy() {
+fn a_duel_without_religion_opens_on_culture_and_a_live_one_on_level_terms_only() {
+    use VictoryTarget::{Culture, Diplomacy};
     let mut g = opening(2);
-    lobby(&mut g, "science,culture,diplomatic,domination,score");
-    assert_eq!(choice(&g), Some(VictoryTarget::Culture));
-    g.difficulty = "deity".to_string();
-    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
-    g.difficulty = "prince".to_string();
-    lobby(&mut g, "science,diplomatic,domination,score");
-    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
+    let mut live = g.clone();
+    Arc::make_mut(&mut live.host_observed).insert((4, 8));
+    for (rung, open_to_us, beside_us) in [
+        ("prince", Culture, Culture),
+        ("king", Culture, Diplomacy),
+        ("deity", Culture, Diplomacy),
+    ] {
+        for board in [&mut g, &mut live] {
+            board.difficulty = rung.to_string();
+            lobby(board, "science,culture,diplomatic,domination,score");
+        }
+        assert_eq!(choice(&g), Some(open_to_us), "{rung}");
+        assert_eq!(choice(&live), Some(beside_us), "{rung}, live");
+        lobby(&mut g, "science,culture,domination,score");
+        assert_eq!(choice(&g), Some(Culture), "{rung}, no Diplomacy");
+        lobby(&mut g, "science,diplomatic,domination,score");
+        assert_eq!(choice(&g), Some(Diplomacy), "{rung}, no Culture");
+    }
 }
 
 /// `sides` equal teams, seats dealt round the table.
