@@ -8040,6 +8040,7 @@ some movement left, as before, and no zone of control stops it.
   exactly 4 and the other needed 5.5.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
