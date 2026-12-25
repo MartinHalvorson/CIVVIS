@@ -293,6 +293,30 @@ def observe_cities(state: dict, event: dict) -> None:
                 seen.add(city["id"])
 
 
+def _package(base: int | None) -> str:
+    return "the full package" if base is None else f"an increase from Lv {base + 4}"
+
+
+def _effect_counts(settings: dict, level: int) -> tuple[int, ...]:
+    """Seven core effects. Only Standard keeps the two starting boosts."""
+    if level < 0:
+        return (0,)
+    rules = settings.get("RuleSet")
+    if not set(settings.get("RivalMods") or ()) - {OWN_MOD}:
+        if rules == "RULESET_STANDARD":
+            return (9,)
+        if rules in ("RULESET_EXPANSION_1", "RULESET_EXPANSION_2"):
+            return (7,)
+    # Older settings may lack the ruleset. Other mods can change TraitModifiers.
+    return (7, 8, 9)
+
+
+def _city_units(base: int, level: int, city: int) -> tuple[int, int]:
+    """Extra Settler, extra Builder due here after the game's own supply."""
+    return (int(base // 2 < city <= level // 2),
+            int((base + 1) // 2 < city <= (level + 1) // 2))
+
+
 def readback(events, settings: dict, *, founded: int | None = None) -> dict | None:
     """What was asked for and what the game took, for the summary."""
     levels = asked(settings)
@@ -309,6 +333,10 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     grants = {}
     waiting = {}
     bases = {}
+    # An exact picker replaces the start for every computer, including
+    # restored Firaxis seats. An increase keeps the game's own start.
+    exact = settings.get("HandicapExact") or settings.get("AiFixExactDifficulty")
+    stock_base = None if exact else stock_level(settings.get("Difficulty", ""))
     for event in events:
         if event.get("status") in ("applied", "carried") and event.get("level") is not None:
             seat, level = event["seat"], int(event["level"])
@@ -318,12 +346,21 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
             if event["status"] == "applied":
                 if seat in bases:
                     problems.append(f"duplicate effects for seat {seat}")
-                bases[seat] = int(event.get("base") or 0)
-                # Seven core modifiers and up to two optional era boosts.
-                # Earlier logs and saves may only report the saved level.
+                # Do not let a wrong base also set the expected unit count.
+                # Zero means an increase over Prince. None means the whole package.
+                reported = int(event["base"]) if event.get("base") is not None else None
+                base = stock_base if seat else None
+                if "Difficulty" not in settings:
+                    base = reported
+                if reported != base:
+                    problems.append(f"seat {seat} got {_package(reported)}, expected {_package(base)}")
+                bases[seat] = base or 0
+                # Earlier logs may only report the saved level.
                 count = event.get("attachments")
-                if count is not None and count not in ((0,) if level < 0 else (7, 8, 9)):
-                    problems.append(f"seat {seat} reported {count} effects at level {level + 4}")
+                allowed = _effect_counts(settings, level)
+                if count is not None and count not in allowed:
+                    expected = " or ".join(map(str, allowed))
+                    problems.append(f"seat {seat} reported {count} effects at Lv {level + 4}, expected {expected}")
         elif event.get("status") == "city_pending":
             waiting[event["seat"], event["city"]] = event
         elif event.get("status") == "city_units":
@@ -340,28 +377,33 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
             problems.append(said(event))
     problems.extend(said(event) for event in warriors.values() if event.get("pending"))
     problems.extend(said(event) for event in waiting.values())
+    # We see our own foundations directly. For an opponent a later grant
+    # proves it also founded the preceding cities, even across retries.
+    observed = {}
+    for seat, city in grants:
+        observed[seat] = max(observed.get(seat, 0), city)
+    for seat in sorted((set(placed) | set(observed)) - levels.keys()):
+        problems.append(f"unexpected bonus units for seat {seat}")
+    if founded is not None:
+        observed[0] = founded
     for seat, base in bases.items():
-        expected = max(levels.get(seat, 0), 0) - base
+        level = max(levels.get(seat, 0), 0)
+        expected = level - base
         if placed.get(seat, 0) != expected:
             problems.append(f"seat {seat} got {placed.get(seat, 0)} extra Warriors, expected {expected}")
-    # The game gives one of each per foundation until the supply runs out.
-    # A raise only supplies the difference. A carried save can start at any
-    # city count, so never infer missing grants from the cities it opens with.
-    if founded is not None and 0 in bases:
-        for city in range(1, min(founded, (levels.get(0, 0) + 1) // 2) + 1):
-            if (0, city) not in grants and (0, city) not in waiting:
-                problems.append(f"no unit report for our city {city}")
+        # Only freshly applied seats owe a history of opening grants.
+        for city in range(1, min(observed.get(seat, 0), (level + 1) // 2) + 1):
+            if ((seat, city) not in grants and (seat, city) not in waiting
+                    and any(_city_units(base, level, city))):
+                problems.append(f"no unit report for seat {seat}, city {city}")
     for (seat, city), actual in grants.items():
         if seat not in bases:
             continue
-        base, level = bases[seat], levels.get(seat, 0)
-        settlers = int(base // 2 < city <= level // 2)
-        builders = int((base + 1) // 2 < city <= (level + 1) // 2)
+        due = _city_units(bases[seat], levels.get(seat, 0), city)
         if seat == 0 and founded is not None and city > founded:
             problems.append(f"units reported for our city {city} after only {founded} foundations")
-        if actual != (settlers, builders):
-            problems.append(f"seat {seat}, city {city} got {actual}, expected {(settlers, builders)} "
-                            "(Settlers, Builders)")
+        if actual != due:
+            problems.append(f"seat {seat}, city {city} got {actual}, expected {due} (Settlers, Builders)")
     wanted = {str(seat): level for seat, level in levels.items()}
     return {"asked": wanted, "given": given, "took": given == wanted and not problems,
             **({"firaxis": stock} if stock else {}),

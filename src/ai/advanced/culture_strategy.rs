@@ -435,9 +435,6 @@ impl AdvancedAi {
         let (culture, chain) = match item {
             Item::Building { building } => {
                 let spec = &g.rules.buildings[building];
-                if spec.wonder {
-                    return 0.0;
-                }
                 let theater = spec
                     .district
                     .is_some_and(|d| g.district_family(d) == "theater_square");

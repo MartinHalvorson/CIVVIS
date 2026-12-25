@@ -12,16 +12,13 @@
 //!
 //! ## The engine facts the gene rests on
 //!
-//! 1. **A foreign unit blocks its tile at peace.** `Game::can_enter_past`
-//!    refuses any tile a foreign unit stands on unless the mover is military,
-//!    the occupant a civilian, and the two at war — a capture. Nothing is
-//!    declared: no war, no zone of control (`in_enemy_zoc_for` is war-only
-//!    for military units), no blow. A unit on the one tile of a pass is a
-//!    wall.
-//! 2. **Mountains are the only impassable terrain** (`data/terrains.json`),
-//!    so a pass is a tile whose occupation disconnects the land walk between
-//!    two places — an articulation point of the walkable graph, read exactly
-//!    by flooding the walk again with the tile removed.
+//! 1. At peace, a Settler can **cross** a soldier, but cannot end its
+//!    move on one (`Game::can_pass`, `Game::can_stop`). A rough pass may
+//!    take all its movement. On a flat pass it can walk straight through
+//!    unless we also cover the next landing. See `intercept`.
+//! 2. A pass is a tile whose removal cuts a known land route. The post
+//!    watches that route. Only a visible Settler justifies taking a Scout
+//!    away from a live exploration order to deny an arrival.
 //! 3. **General units are planned in parallel** on clones of the controller
 //!    (`advanced_units`), so anything two units must agree on has to be
 //!    decided before the batch from the start-of-turn board. The gene draws
@@ -37,8 +34,10 @@
 //!   no single tile that cuts it, the post is the first tile of the walk
 //!   outside their borders — a border watch that sees what comes out. A
 //!   recon unit with nothing left to explore walks to its post and holds it.
-//!   Exploration and the upgrade walk still come first; the post replaces
-//!   only the patrol and the fortify the idle Scout took before.
+//!   On the way there, a Scout can chart a nearby approach if it reveals new
+//!   ground. Ordinary watches yield to exploration. Only an immediate
+//!   interception of a visible Settler on a narrow approach or a disputed
+//!   city site takes priority over distant scouting.
 //!
 //! The gene holds no ground in a war: the step sits on the peacetime tail
 //! alone, and a post is held only by a unit whose alternative was a patrol.
@@ -53,7 +52,7 @@
 //!   `BasicAi::military_step` — after every raider, camp, village, staging
 //!   and home-return order, so only a unit nothing else wanted gets here.
 //!
-//! Both are off in `AdvancedAi::new()` and `legacy()`, a `Kind::OptIn` row in
+//! Both hooks are off in `AdvancedAi::new()` and `legacy()`, a `Kind::OptIn` row in
 //! `genes.rs`, and byte-identical when off (the plan returns before reading
 //! the board). Fires probe under `docs/gene_screens/fires/`.
 
@@ -63,6 +62,8 @@ use super::AdvancedAi;
 use crate::game::Game;
 use crate::think;
 use crate::Pos;
+
+mod intercept;
 
 /// A neighbour is a met major at peace whose nearest city is within this of
 /// ours.
@@ -97,6 +98,10 @@ pub(super) struct ReconPlan {
     pickets: BTreeMap<u32, Pos>,
     /// Peacetime Settler/frontier body-block assignments by unit (`pass-picket-2`).
     blocks: BTreeMap<u32, Pos>,
+    /// Units covering our planned site, every forward stop, or every
+    /// forward landing far enough from known cities to found on.
+    /// A speculative block in open country never interrupts exploration.
+    urgent: BTreeSet<u32>,
 }
 
 impl ReconPlan {
@@ -147,9 +152,7 @@ impl AdvancedAi {
             ..ReconPlan::default()
         };
         self.plan_pickets(g, pid, &mut plan);
-        if self.pass_picket_2 {
-            self.plan_settler_blocks(g, pid, &mut plan);
-        }
+        self.plan_settler_blocks(g, pid, &mut plan);
         self.recon_disruption = plan;
     }
 
@@ -189,6 +192,20 @@ impl AdvancedAi {
     // ------------------------------------------------------------------
     // pass-picket-2
     // ------------------------------------------------------------------
+
+    /// Unknown exits may still be open. A path through fog alone is
+    /// insufficient reason to tie down a second soldier.
+    fn pass_width(g: &Game, pid: usize, at: Pos) -> usize {
+        g.nbrs(at)
+            .into_iter()
+            .filter(|p| {
+                !g.players[pid].explored.contains(p)
+                    || g.map
+                        .get(*p)
+                        .is_some_and(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
+            })
+            .count()
+    }
 
     /// One post per neighbour, and a recon unit for each.
     fn plan_pickets(&self, g: &Game, pid: usize, plan: &mut ReconPlan) {
@@ -246,6 +263,9 @@ impl AdvancedAi {
             .collect();
         let mut covered: BTreeSet<Pos> = BTreeSet::new();
         for post in plan.posts.values() {
+            if covered.contains(&post.at) {
+                continue;
+            }
             let Some(index) = recon
                 .iter()
                 .enumerate()
@@ -258,46 +278,77 @@ impl AdvancedAi {
             plan.pickets.insert(uid, post.at);
             covered.insert(post.at);
         }
-        // Under `pass-picket-2`, when we are at peace with all majors/minors
-        // and hold surplus non-garrison land soldiers, assign the nearest one
-        // within range to seal any uncovered 1-tile mountain pass.
-        if self.pass_picket_2 && !Self::at_non_barbarian_war(g, pid) {
-            let land_military_count = g
-                .player_unit_ids(pid)
-                .into_iter()
-                .filter(|uid| {
-                    let spec = &g.rules.units[g.units[uid].kind];
-                    spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                })
-                .count();
-            if land_military_count >= 2 {
-                let mut surplus: Vec<u32> = g
-                    .player_unit_ids(pid)
-                    .into_iter()
-                    .filter(|uid| self.disruption_unit(g, pid, *uid) == Some(false))
-                    .collect();
-                for post in plan.posts.values() {
-                    if !post.pass || covered.contains(&post.at) {
-                        continue;
-                    }
-                    let Some(index) = surplus
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, uid)| {
-                            g.wdist(g.units[uid].pos, post.at) <= SURPLUS_PICKET_RANGE
-                        })
-                        .min_by_key(|(_, uid)| (g.wdist(g.units[uid].pos, post.at), **uid))
-                        .map(|(index, _)| index)
-                    else {
-                        continue;
-                    };
-                    let uid = surplus.swap_remove(index);
-                    plan.pickets.insert(uid, post.at);
-                    covered.insert(post.at);
-                }
-            }
+        // A spare soldier can hold an uncovered pass or take over from
+        // a distant Scout. Never draw the last soldier away from home.
+        if plan.posts.is_empty() || Self::at_non_barbarian_war(g, pid) {
+            return;
         }
+        let units = g.player_unit_ids(pid);
+        let land = units.iter().filter(|uid| {
+            let spec = &g.rules.units[g.units[uid].kind];
+            spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+        });
+        if land.take(2).count() < 2 {
+            return;
+        }
+        let mut surplus: Vec<u32> = units
+            .into_iter()
+            .filter(|uid| self.disruption_unit(g, pid, *uid) == Some(false))
+            .collect();
+        for (&rival, post) in &plan.posts {
+            if !post.pass || g.are_allied(pid, rival) || surplus.is_empty() {
+                continue;
+            }
+            let index = if covered.contains(&post.at) {
+                let Some((&scout, _)) = plan.pickets.iter().find(|&(&uid, &tile)| {
+                    tile == post.at && self.disruption_unit(g, pid, uid) == Some(true)
+                }) else {
+                    continue;
+                };
+                if g.wdist(g.units[&scout].pos, post.at) <= SETTLER_BLOCK_REACH {
+                    continue;
+                }
+                let Some(index) = self.local_pass_guard(g, pid, post.at, &surplus) else {
+                    continue;
+                };
+                plan.pickets.remove(&scout);
+                index
+            } else {
+                let Some(index) = surplus
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, uid)| g.wdist(g.units[uid].pos, post.at) <= SURPLUS_PICKET_RANGE)
+                    .min_by_key(|(_, uid)| (g.wdist(g.units[uid].pos, post.at), **uid))
+                    .map(|(index, _)| index)
+                else {
+                    continue;
+                };
+                index
+            };
+            plan.pickets.insert(surplus.swap_remove(index), post.at);
+            covered.insert(post.at);
+        }
+    }
+
+    /// A distant Scout can keep exploring if a healthy, uncommitted
+    /// soldier can occupy the narrow pass in one safe step.
+    fn local_pass_guard(&self, g: &Game, pid: usize, at: Pos, surplus: &[u32]) -> Option<usize> {
+        if Self::pass_width(g, pid, at) > 3 || g.fallout_at(at) {
+            return None;
+        }
+        let (_, _, index) = surplus
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &uid)| {
+                let here = g.units[&uid].pos;
+                let distance = g.wdist(here, at);
+                (distance <= 1
+                    && self.ready_to_intercept(g, pid, uid)
+                    && (here == at || g.path_to(uid, at).is_some()))
+                .then_some((distance, uid, index))
+            })
+            .min()?;
+        (!self.danger_field(g, pid, true).reaches_tile(at)).then_some(index)
     }
 
     /// Whether `pid` is currently at war with any living major or city-state.
@@ -310,9 +361,8 @@ impl AdvancedAi {
         })
     }
 
-    /// Under `pass-picket-2`, use at most one nearby idle unit per visible
-    /// peaceful rival Settler to physically block our planned city site or
-    /// step onto the choke tile directly between the Settler and our frontier.
+    /// Reserve immediate arrivals against visible peaceful Settlers, nearest
+    /// to home first. All units read the same assignments during their turn.
     fn plan_settler_blocks(&self, g: &Game, pid: usize, plan: &mut ReconPlan) {
         if Self::at_non_barbarian_war(g, pid) {
             return;
@@ -326,7 +376,6 @@ impl AdvancedAi {
             return;
         }
         let visible = self.battlefront_visibility(g, pid);
-        let planned_sites: Vec<Pos> = self.settler_targets.values().copied().collect();
         let mut rival_settlers: Vec<(i32, Pos, u32, Pos)> = Vec::new();
         for rival in 0..g.players.len() {
             if !Self::disruption_rival(g, pid, rival) {
@@ -335,6 +384,8 @@ impl AdvancedAi {
             for uid in g.player_unit_ids(rival) {
                 let unit = &g.units[&uid];
                 if unit.kind != "settler"
+                    || g.is_embarked(unit)
+                    || g.are_allied(pid, rival)
                     || !g.sees(&visible, unit.pos)
                     || !self.battlefront_unit_visible(g, pid, uid)
                 {
@@ -354,84 +405,108 @@ impl AdvancedAi {
         if rival_settlers.is_empty() {
             return;
         }
-        let mut available: Vec<u32> = g
+        let available: Vec<u32> = g
             .player_unit_ids(pid)
             .into_iter()
-            .filter(|uid| self.disruption_unit(g, pid, *uid).is_some())
+            .filter(|&uid| self.ready_to_intercept(g, pid, uid))
             .collect();
-        let mut reserved_tiles: BTreeSet<Pos> = BTreeSet::new();
-        for (home_dist, settler_pos, _, home) in rival_settlers {
-            let can_hold_tile = |pos: Pos| -> bool {
-                Self::post_stands(g, pid, pos)
-                    && !reserved_tiles.contains(&pos)
-                    && g.unit_ids_at(pos).iter().all(|id| g.units[id].owner == pid)
-            };
-            // Priority 1: step onto a planned city site of ours that the rival
-            // Settler is closing on, physically denying the founding spot.
-            let site_block = planned_sites
-                .iter()
-                .copied()
-                .filter(|site| {
-                    g.wdist(settler_pos, *site) <= SETTLER_BLOCK_REACH && can_hold_tile(*site)
-                })
-                .min_by_key(|site| (g.wdist(settler_pos, *site), *site));
-            // Priority 2: step directly between a frontier-approaching rival
-            // Settler and our nearest city, preferring narrow choke tiles.
-            let frontier_block = if site_block.is_none() && home_dist <= FRONTIER_SETTLER_RANGE {
-                g.nbrs(settler_pos)
-                    .into_iter()
-                    .filter(|nbr| g.wdist(*nbr, home) < home_dist && can_hold_tile(*nbr))
-                    .min_by_key(|nbr| {
-                        let open_nbrs = g
-                            .nbrs(*nbr)
-                            .into_iter()
-                            .filter(|n| {
-                                g.map
-                                    .get(*n)
-                                    .is_some_and(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
-                            })
-                            .count();
-                        (open_nbrs, g.wdist(*nbr, home), *nbr)
-                    })
-            } else {
-                None
-            };
-            let Some(block_tile) = site_block.or(frontier_block) else {
+        for (distance, pos, settler, home) in rival_settlers {
+            if distance > FRONTIER_SETTLER_RANGE
+                && !plan
+                    .posts
+                    .get(&g.units[&settler].owner)
+                    .is_some_and(|post| post.pass && g.wdist(post.at, pos) <= SETTLER_BLOCK_REACH)
+                && !self
+                    .settler_targets
+                    .values()
+                    .any(|&site| g.wdist(pos, site) <= SETTLER_BLOCK_REACH)
+            {
                 continue;
-            };
-            // Find the nearest available unit within SETTLER_BLOCK_REACH that is
-            // not already sealing a live pass against a rival Settler.
-            let Some(index) = available
-                .iter()
-                .enumerate()
-                .filter(|(_, uid)| {
-                    let pos = g.units[uid].pos;
-                    let dist = g.wdist(pos, block_tile);
-                    if dist > SETTLER_BLOCK_REACH {
-                        return false;
-                    }
-                    // Never pull a unit off an active pass that is itself blocking a Settler.
-                    let holding_live_pass = plan.pickets.get(uid).is_some_and(|post_pos| {
-                        plan.posts.values().any(|p| p.at == *post_pos && p.pass) && pos == *post_pos
-                    });
-                    if holding_live_pass {
-                        return false;
-                    }
-                    // Avoid stacking onto a tile already held by another of our military units.
-                    pos == block_tile
-                        || g.unit_ids_at(block_tile)
-                            .iter()
-                            .all(|other| g.rules.units[g.units[other].kind].class != "military")
-                })
-                .min_by_key(|(_, uid)| (g.wdist(g.units[uid].pos, block_tile), **uid))
-                .map(|(index, _)| index)
-            else {
-                continue;
-            };
-            let uid = available.swap_remove(index);
-            plan.blocks.insert(uid, block_tile);
-            reserved_tiles.insert(block_tile);
+            }
+            self.intercept_settler(g, pid, plan, &available, settler, home);
         }
+    }
+
+    /// Let an assigned Scout reach the peacetime step before routine
+    /// exploration. Recovery, escorts, defence and urgent orders still win.
+    pub(super) fn scout_intercepts(&self, g: &Game, uid: u32) -> bool {
+        self.pass_picket_2
+            && self.recon_disruption.turn == Some(g.turn)
+            && self.recon_disruption.urgent.contains(&uid)
+    }
+
+    /// Explore a nearby pass before continuing a distant sweep. The Scout
+    /// must be able to see fresh ground from there today. Knowing only one
+    /// path through fog is a reason to look for alternatives, never to camp
+    /// indefinitely at the expense of discovering more rivals.
+    pub(super) fn scout_pass_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
+        if !self.pass_picket_2 || self.recon_disruption.turn != Some(g.turn) {
+            return None;
+        }
+        let post = *self.recon_disruption.pickets.get(&uid)?;
+        let here = g.units.get(&uid)?.pos;
+        let distance = g.wdist(here, post);
+        if here == post
+            || distance > SETTLER_BLOCK_REACH
+            || !self.distance_scout_available(g, pid, uid)
+            || !self.ready_to_intercept(g, pid, uid)
+            || Self::at_non_barbarian_war(g, pid)
+            || !Self::post_stands(g, pid, post)
+        {
+            return None;
+        }
+        let watch = self
+            .recon_disruption
+            .posts
+            .iter()
+            .find_map(|(&rival, p)| (p.at == post && !g.are_allied(pid, rival)).then_some(p))?;
+        let explored = &g.players[pid].explored;
+        let sight = g.unit_sight(uid);
+        let mut danger = None;
+        // A hill next to the pass can see past the ridge even when the
+        // pass itself cannot. Only approach along known, safe ground.
+        let (_, _, vantage) = g
+            .wdisk(post, 1)
+            .into_iter()
+            .filter_map(|tile| {
+                if g.wdist(tile, post) >= distance
+                    || !explored.contains(&tile)
+                    || !Self::post_stands(g, pid, tile)
+                    || g.fallout_at(tile)
+                    || self.recon_disruption.blocks.values().any(|&at| at == tile)
+                {
+                    return None;
+                }
+                let gain = g
+                    .wdisk(tile, sight)
+                    .into_iter()
+                    .filter(|&at| !explored.contains(&at) && g.unit_would_see_from(uid, tile, at))
+                    .count();
+                // An open border needs a real exploration payoff. A single new
+                // tile at a bottleneck could reveal an entire alternate route.
+                if gain < if watch.pass { 1 } else { 3 }
+                    || danger
+                        .get_or_insert_with(|| self.danger_field(g, pid, true))
+                        .reaches_tile(tile)
+                    || g.path_to(uid, tile).is_none()
+                {
+                    return None;
+                }
+                Some((std::cmp::Reverse(gain), g.wdist(tile, post), tile))
+            })
+            .min()?;
+        // A last-turn capital spotter still outranks an exploratory look.
+        if let Some(acted) = self.native_capital_observer_step(g, pid, uid) {
+            return Some(acted);
+        }
+        if self.base.path_walk_to(g, pid, uid, vantage) {
+            think!(self.journal(), Military, Detail,
+                "Scout {uid} surveys the approach at {vantage:?}";
+                "the route from a neighbour reveals unexplored ground near {post:?} this turn";
+                vantage);
+            return Some(true);
+        }
+        None
     }
 
     /// Whether a post can still be held: land we may stand on, no city.
@@ -544,7 +619,7 @@ impl AdvancedAi {
         else {
             return false;
         };
-        if !Self::disruption_rival(g, pid, rival) {
+        if !Self::disruption_rival(g, pid, rival) || g.are_allied(pid, rival) {
             return false;
         }
         let Some(home) = g
@@ -583,72 +658,65 @@ impl AdvancedAi {
             return None;
         }
         let here = g.units.get(&uid)?.pos;
-        if self.pass_picket_2 {
-            if let Some(block) = self.recon_disruption.blocks.get(&uid).copied() {
-                if here == block {
-                    return Some(false);
-                }
-                if g.path_to(uid, block).is_some() && self.base.path_walk_to(g, pid, uid, block) {
-                    think!(self.journal(), Military, Decision,
-                           "{} {uid} body-blocks rival Settler at {block:?}", g.units[&uid].kind;
-                           "a visible peaceful rival Settler is approaching our frontier or planned city site";
-                           block);
-                    return Some(true);
-                }
-                if let Some(next) = g
-                    .route_step(uid, block, 0)
-                    .filter(|next| g.can_move(uid, *next))
-                {
-                    if self.base.path_move(g, pid, uid, next) {
-                        think!(self.journal(), Military, Detail,
-                               "{} {uid} moves to block rival Settler toward {block:?}", g.units[&uid].kind;
-                               "closing on the peacetime blocking tile ahead of a visible rival Settler";
-                               block);
-                        return Some(true);
-                    }
-                }
+        if let Some(block) = self.recon_disruption.blocks.get(&uid).copied() {
+            if here == block {
+                return Some(false);
             }
+            if g.path_to(uid, block).is_some() && self.base.path_walk_to(g, pid, uid, block) {
+                think!(self.journal(), Military, Decision,
+                       "{} {uid} body-blocks rival Settler at {block:?}", g.units[&uid].kind;
+                       "deny a frontier landing or contested city site this turn";
+                       block);
+                return Some(true);
+            }
+            // Another order closed the landing. Never chase yesterday's
+            // interception tile on a route we cannot finish this turn.
+            return None;
         }
-        if self.pass_picket_2 {
-            if let Some(post) = self.recon_disruption.pickets.get(&uid).copied() {
-                if self.pass_picket_2 && self.settler_at_picket(g, pid, post) {
-                    if here == post {
-                        return Some(false);
-                    }
-                    if g.path_to(uid, post).is_some() && self.base.path_walk_to(g, pid, uid, post) {
-                        think!(self.journal(), Military, Decision,
-                               "Scout {uid} blocks a Settler's pass at {post:?}";
-                               "a visible rival Settler is approaching this choke point; \
-                                the assigned Scout can occupy it this turn";
-                               post);
-                        return Some(true);
-                    }
-                }
-                // Exploration and the upgrade walk still come first; the
-                // post replaces the patrol.
-                if self.base.should_explore(g, pid, uid, false)
-                    && self.base.explore_step(g, pid, uid)
-                {
-                    return Some(true);
-                }
-                if self.base.modernization_step(g, pid, uid) {
-                    return Some(true);
-                }
+        if let Some(post) = self.recon_disruption.pickets.get(&uid).copied() {
+            if self.recon_disruption.blocks.values().any(|at| *at == post) {
+                return None;
+            }
+            if self.settler_at_picket(g, pid, post)
+                && self.ready_to_intercept(g, pid, uid)
+                && !Self::at_non_barbarian_war(g, pid)
+                && !g.fallout_at(post)
+                && !self.danger_field(g, pid, true).reaches_tile(post)
+            {
                 if here == post {
                     return Some(false);
                 }
-                if let Some(next) = g
-                    .route_step(uid, post, 0)
-                    .filter(|next| g.can_move(uid, *next))
-                {
-                    if self.base.path_move(g, pid, uid, next) {
-                        think!(self.journal(), Military, Detail,
+                if g.path_to(uid, post).is_some() && self.base.path_walk_to(g, pid, uid, post) {
+                    think!(self.journal(), Military, Decision,
+                               "Unit {uid} blocks a Settler's pass at {post:?}";
+                               "a visible rival Settler is approaching this choke point; \
+                                the assigned unit can occupy it this turn";
+                               post);
+                    return Some(true);
+                }
+            }
+            // Exploration and the upgrade walk still come first; the
+            // post replaces the patrol.
+            if self.base.should_explore(g, pid, uid, false) && self.base.explore_step(g, pid, uid) {
+                return Some(true);
+            }
+            if self.base.modernization_step(g, pid, uid) {
+                return Some(true);
+            }
+            if here == post {
+                return Some(false);
+            }
+            if let Some(next) = g
+                .route_step(uid, post, 0)
+                .filter(|next| g.can_move(uid, *next))
+            {
+                if self.base.path_move(g, pid, uid, next) {
+                    think!(self.journal(), Military, Detail,
                                "{} {uid} walks to its picket post {post:?}", g.units[&uid].kind;
                                "nothing is left to explore; the post is the pass toward a \
                                 neighbour, or the border tile that sees what comes out of it";
                                post);
-                        return Some(true);
-                    }
+                    return Some(true);
                 }
             }
         }

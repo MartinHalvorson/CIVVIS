@@ -528,6 +528,23 @@ def kinds(series: list[tuple], said: dict, modded: frozenset | set = frozenset()
     return out
 
 
+def unplaced(whole: list[tuple], drawn: list[dict], modded: frozenset | set = frozenset()) -> list[dict]:
+    """The games at `KIND_LEVEL` that no kind in `drawn` (`kinds`) has, by
+    whose they are. `whole` is each tournament that is dealt in kinds,
+    `(games played, whose they are)`.
+
+    A run's switches tell its kind, and some runs left none: 15 of Tournament
+    8's games, so its line at Lv 8 was 42-299 and its kinds came to 42-284."""
+    out = []
+    for played, name in whole:
+        keys = {key for key, result in played if ranks.level(result.get("difficulty")) == KIND_LEVEL
+                and (result.get("tag") or key) not in modded and key not in modded}
+        missing = len(keys) - sum(row["games"] for kind in drawn for row in kind["periods"] if row["of"] == name)
+        if missing > 0:
+            out.append({"of": name, "games": missing})
+    return out
+
+
 #: How far behind the ledger's newest game a series' last game is once the
 #: series is not being played. A day: a series dealt in turn with others is
 #: never this far behind, and one night's stop reads the same for all.
@@ -671,6 +688,9 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     drawn = [(row["played"], "Benchmark", None) for row in series if benched(row) and row["category"] is None][:1]
     drawn += [(row["played"], whose.get(row["definition"], "Benchmark"), place) for place, row in enumerate(listed_kinds)]
     told = sorted({tag for played, _, _ in drawn for key, result in played for tag in (result.get("tag") or key, key)})
+    by_kind = kinds(drawn, switches(told) if told else {}, modded)
+    dealt = [(row["played"], whose[row["definition"]]) for row in series
+             if not benched(row) and specs[row["definition"]].get("categories")]
     number = len(numbers)
     scheduled = []
     for place, spec in enumerate(specs):
@@ -711,7 +731,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
         "benchmark": bench,
         "mod_test": ours,
         "categories": categories,
-        "kinds": {"level": KIND_LEVEL, "kinds": kinds(drawn, switches(told) if told else {}, modded)},
+        "kinds": {"level": KIND_LEVEL, "kinds": by_kind, "unplaced": unplaced(dealt, by_kind, modded)},
         "totals": {
             "tournaments": len(views),
             "games": sum(view["games"] for view in views),

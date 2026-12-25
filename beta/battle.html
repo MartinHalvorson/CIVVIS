@@ -691,7 +691,7 @@
         <p>In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. We tested Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm.</p>
         <p>For the widest mix in Gathering Storm, use at least <b>five Computer opponents</b> and enable <b>all victory types</b>. Rivals can change plans as the game unfolds.</p>
         <p>To face both AIs, choose <b>CIVVIS + Firaxis</b> and use at least two <b>Computer</b> opponents. They alternate in slot order, starting with CIVVIS.</p>
-        <p>From Prince up, Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. In a new Ancient Era game, <b>CIVVIS bonuses</b> in Advanced Setup can give the CIVVIS opponents those of any level from Lv 1 to Lv 10.</p>
+        <p>From Prince up, Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. In a new Ancient Era game, <b>CIVVIS bonuses</b> in Advanced Setup can give the CIVVIS opponents another level’s, up to Lv 10: two steps we added past Deity, Lv 8.</p>
         <p>Choose <b>Firaxis (original AI)</b> to turn off CIVVIS strategies and the report for this game.</p>
         <p><b>Local Hot Seat</b> with Computer players is experimental. In Internet, LAN and Play by Cloud games, opponents keep the original AI. Turn the mod off before you host one, or everyone who joins must download it.</p>
         <p>If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</p>
@@ -765,7 +765,7 @@
           </div>
           <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
           <div class="bt-code">
-            <pre id="bt-win-line">$d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"</pre>
+            <pre id="bt-win-line">&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }</pre>
             <button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>
           </div>
           <div class="bt-actions">
@@ -773,7 +773,7 @@
           </div>
           <ul class="bt-list">
             <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
-            <li>Windows on ARM (Snapdragon)? <a href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip">This zip</a> is built for it and runs faster there.</li>
+            <li>The PowerShell line picks the build for your computer. For the zip on Windows on ARM (Snapdragon), <a href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip">take this one</a>: it is built for it and runs faster there.</li>
           </ul>
           <p class="bt-meta"><span class="bt-chip is-warn">Early preview</span> Built and self-checked; early turns tested on Windows 11, full games not yet verified. <a href="https://civvis.ai/github/issues" target="_blank" rel="noopener">Tell us how it went</a>.</p>
         </li>

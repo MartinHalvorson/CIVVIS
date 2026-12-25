@@ -3840,3 +3840,17 @@ The engine before this change measures **16,637 decisions /
 `0xce3f_7e65_109b_cded`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v136 (2026-12-25) — a Barbarian camp acts on what its Scout reports
+
+A Scout reports land that a full civilization's city works, and its camp raids that
+city with the party the shipped table names, brings it home, and assaults the city
+once it is bold enough. The engine raided whatever the Scout had seen first, with
+every soldier the camp had, and never assaulted. The rules are in `FIDELITY.md`,
+"What a Barbarian camp does with a report".
+
+The engine before this change measures **16,910 decisions /
+`0xce3f_7e65_109b_cded`**. The corrected engine measures **16,604 decisions /
+`0xa1c7_a862_9f9b_01ba`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
