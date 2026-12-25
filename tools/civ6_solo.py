@@ -63,21 +63,17 @@ OWN_NAME = re.compile(r"(?:single|hotseat)-\d{8}T\d{6}Z")
 SESSIONS_KEPT = 5
 #: Between two looks at the process table.
 GAME_LOOK_S = 3.0
-#: "Choose AI" (rivals/CivvisSetup.sql) -> the lane every CIVVIS seat plays; any
-#: other choice plays `--victory`, by default a goal for each seat (`share_out`).
-LINEUP_LANES = {"holy": "religious", "tourist": "culture", "moonshot": "science",
-                "siege": "domination", "swing": "diplomatic"}
 #: The game's names of the victories a rival can race for -> their lanes.
 RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
-         "technology": "science"}
+         "technology": "science", "conquest": "domination"}
 
 
 def share_out(seats: list[int], event: dict) -> dict[int, str]:
     """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
     others for strangers and opens on Diplomacy, where several only take each other's
-    votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion and
-    Diplomacy and the others for Science, the one race where a second seat takes nothing
-    from the first: two Culture seats held each other up for ten turns and more, for each
+    votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion, Science,
+    Diplomacy and conquest, and the others for Science, the one race where a second seat
+    takes nothing from the first: two Culture seats held each other up for ten turns and more, for each
     needs more visitors than the other keeps tourists at home (single-20261224T214233Z
     t121-t131). Which seat has which is drawn from the game's seed: another game differs,
     a loaded save does not."""
@@ -96,7 +92,9 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
         left[0], left[1] = left[1], left[0]
     goals: dict[int, str] = {}
     # By how often a seat alone in its race won, so a short table has the strongest.
-    for lane in ("culture", "religious", "science", "diplomatic"):
+    # A conqueror wins rarely, but it takes cities where the others take none, and the
+    # race is won no later for it: it comes once every race is run.
+    for lane in ("culture", "religious", "science", "diplomatic", "domination"):
         if lane not in races:
             continue
         able = [seat for seat in left if lane != "religious" or seat in founders]
@@ -260,6 +258,40 @@ class Table:
         self.brains: hotseat.Brains | None = None
         self.games = 0
 
+    def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
+        """Translate Choose AI into the victory target each decision worker receives."""
+        choice = str(event.get("lineup"))
+        if choice == "jack":
+            # --victory civvis leaves each worker free to choose its own path.
+            return self.victory
+
+        enabled = {RACES[name] for name in event.get("open", RACES) if name in RACES}
+        lane = hotseat_options.AGENT_LANES.get(choice)
+        if lane:
+            if lane not in enabled:
+                return "civvis"
+            barred = event.get("no_religion")
+            if lane == "religious" and barred:
+                return {seat: "civvis" if seat in barred else lane for seat in seats}
+            return lane
+
+        if self.victory != "civvis":
+            return self.victory
+        if choice == "strong" and len(seats) > 1 and enabled & {"science", "culture"}:
+            # Plan.lua counts from zero in original computer order, including
+            # defeated rivals. The game's seed keeps the same deal on reload.
+            if "science" not in enabled:
+                return "culture"
+            if "culture" not in enabled:
+                return "science"
+            try:
+                seed = int(event.get("seed", 0))
+            except (TypeError, ValueError):
+                seed = 0
+            return {seat: "culture" if (i + seed) % 5 == 0 else "science"
+                    for i, seat in enumerate(sorted(seats))}
+        return share_out(seats, event)
+
     def seat(self, event: dict, relay) -> list[int]:
         """A game was loaded (`solo_game`): new workers for its seats. The boards of
         the game before it, or of the turns a reload undid, are put away first."""
@@ -274,8 +306,7 @@ class Table:
             self.log("this game has no computer player for CIVVIS (Choose AI: "
                      f"{event.get('lineup') or 'not set'})")
             return seats
-        lane = LINEUP_LANES.get(str(event.get("lineup")), self.victory)
-        goals = share_out(seats, event) if lane == "civvis" else lane
+        goals = self.goals(seats, event)
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)

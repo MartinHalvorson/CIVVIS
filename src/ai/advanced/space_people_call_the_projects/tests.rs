@@ -423,7 +423,7 @@ fn mature_science_idle_queues_run_campus_research_grants_and_dark_lab_logistics(
 
 #[test]
 fn mature_science_idle_queues_catch_up_culture_and_protect_pop10_amenities_before_crg() {
-    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICAM", 94_207, 4);
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICAM", 94_208, 4);
     g.turn = 120;
     g.players[0].techs.insert(crate::name!("industrialization"));
     g.players[0].techs.insert(crate::name!("education"));
