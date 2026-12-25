@@ -11316,6 +11316,7 @@ impl AdvancedAi {
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();
         self.spreader_hold_streaks.get_mut().clear();
+        *self.corps_errands.get_mut() = Default::default();
         self.force_groups.clear();
         self.force_groups_dirty = true;
     }
@@ -11402,6 +11403,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, goal)| map.get(uid).map(|new| (*new, *goal)))
             .collect();
+        self.corps_errands.get_mut().remap(map);
         // A hold belongs to the same spreader across native frames. A new
         // unit at a departed Missionary's board id must start at zero.
         let holds = self.spreader_hold_streaks.get_mut();

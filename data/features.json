@@ -63,6 +63,7 @@
     "defense": 3
   },
   "geothermal_fissure": {
+    "blocks_district": true,
     "yields": {
       "science": 1
     }
@@ -81,6 +82,7 @@
     "impassable": true
   },
   "burning_forest": {
+    "blocks_district": true,
     "appeal": -1,
     "yields": {},
     "move_cost": 1,
@@ -88,6 +90,7 @@
     "defense": 3
   },
   "burnt_forest": {
+    "blocks_district": true,
     "appeal": -1,
     "yields": {},
     "move_cost": 1,
@@ -95,6 +98,7 @@
     "defense": 3
   },
   "burning_jungle": {
+    "blocks_district": true,
     "appeal": -1,
     "yields": {},
     "move_cost": 1,
@@ -102,6 +106,7 @@
     "defense": 3
   },
   "burnt_jungle": {
+    "blocks_district": true,
     "appeal": -1,
     "yields": {},
     "move_cost": 1,
