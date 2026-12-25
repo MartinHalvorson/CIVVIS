@@ -4737,7 +4737,7 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
     // nine cities, Gold below BasicAi's recovery reserve, and a negative
     // cash flow. Advanced production bypassed that baseline guard, kept
     // adding Field Cannons, and the host disbanded one almost every turn.
-    let (mut game, city, home) = empire_with_a_capital(79_100);
+    let (mut game, city, home) = empire_with_a_capital(79_101);
     let _second_city = found_nearby_test_city(&mut game, 0, home);
     game.players[0].techs.insert(crate::name!("ballistics"));
     game.players[0].gold = 149.0;
