@@ -8626,7 +8626,9 @@ They stay their owner's. Most of the "gone" are rivals' units, which can also ha
 walked out of sight: of our own 128 soldiers one was gone. A soldier goes to the
 nearest tile it fits on, in the order the starting Warriors take, on whoever's
 ground: 115 of 127 passed no tile that looked free beside the city, and 25 passed
-over water. It keeps its hit points.
+over water. It keeps its hit points. The 19 aircraft are all ours: the game flew
+each one to another base at the start of the turn, and most struck from there in
+that same turn.
 
 Nobody's soldier or ship stood in a foreign City Center in 200 games, against
 148,554 readings of units in their own. So the liberator's leaves too when a city

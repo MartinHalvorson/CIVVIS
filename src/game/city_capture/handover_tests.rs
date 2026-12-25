@@ -26,7 +26,7 @@ fn world() -> (Game, u32) {
 #[test]
 fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     let (mut game, city) = world();
-    // West is water and a rival holds the north-west: the south-west is next.
+    // West is water and a rival stands to the north-west: the south-west is next.
     let sea = game.map.tiles.get_mut(&(11, 8)).unwrap();
     sea.terrain = crate::name!("coast");
     game.players[0].techs.insert(crate::name!("shipbuilding"));
@@ -71,6 +71,8 @@ fn the_liberator_leaves_the_city_it_gives_back() {
     let (mut game, city) = world();
     let third = game.players.len();
     game.players.push(Player::new(third, "Rome", false));
+    game.capture_city(city, 1);
+    game.do_keep_city(1, city).unwrap();
     game.capture_city(city, third);
     let soldier = game.spawn_unit("warrior", third, CENTER);
     game.do_liberate_city(third, city).unwrap();

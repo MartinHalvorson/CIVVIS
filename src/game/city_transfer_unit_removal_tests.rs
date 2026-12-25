@@ -21,6 +21,19 @@ fn transfer_city_with_carried_aircraft(carrier_first: bool, conquest: bool) {
         .map(|(position, _)| *position)
         .expect("fixture has a coastal city site");
     let city = game.found_city_for(0, center, None);
+    // With its last city a player loses every unit it has.
+    let elsewhere = game
+        .map
+        .tiles
+        .iter()
+        .find(|(position, tile)| {
+            game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.wdist(**position, center) >= 6
+        })
+        .map(|(position, _)| *position)
+        .expect("fixture has a second city site");
+    game.place_city(0, elsewhere, None);
     let (carrier, aircraft) = if carrier_first {
         let carrier = game.spawn_unit("aircraft_carrier", 0, center);
         let aircraft = game.spawn_unit("fighter", 0, center);
