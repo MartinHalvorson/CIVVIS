@@ -3593,6 +3593,34 @@ layer passes come at every picture of a page that stands still.
 (`content-visibility: hidden`) took 5% more off the paused page, and has the
 browser skip work those pages may be waiting on.
 
+## The type fitter measured what it knew (2026-12-25)
+
+Watching at an eighth of full speed, the fitter of the masthead's type took 12.5
+ms of a turn, and in 38 turns not one size it measured came out other than it was.
+With no fitter at all the page drew 4 to 6 pictures in a hundred more: that is all
+there was to win. Why it measured, and what became of it:
+
+| why | now |
+|---|---|
+| The stopwatch's row was new words every second, and the whole turn plate was measured with it | Its figures are as wide as each other, as the turn count's are: a tick holds |
+| A figure was measured for each number of digits and each look of its cell | One alone in its cell fits where a longer one stood at full size (`hudFigureShape`), and the wash behind a column's leader takes no room |
+| A column of names knew its last set of cells only, and a mark that came and went had it measured twice | It knows the last 24 sets, and takes one back if that set had the size the column wears now |
+| A cell that came to lead its column lost the hairline at its left: a pixel wider inside, so its box had changed and every box was gone over a second time | The parent's width is part of a box only for the rule that measures against it |
+| After words of a known size all 140 boxes were read, and the first had the page laid out ahead of the layout its picture needs | Words in a cell move nothing outside it: a turn whose sizes are all known reads nothing |
+
+Three turns in four now measure and read nothing; the fitter takes 4.2 ms of a turn.
+
+| watching, before and after | an eighth of full speed | a quarter |
+|---|---|---|
+| pictures a second | 21.6, 22.0 (5 of 6 pairs) | 52.3, 53.0 (5 of 6) |
+| nine waits in ten under | 66 ms, 59 ms | 30 ms, 29 ms |
+
+As no box is read, a change of the table's own width has to say so:
+`noteStandingsWidth`, from the watcher the table had. Its width did not change in
+any game looked at. The sizes were checked through 12 games in windows 860 to 1440
+pixels wide: every ten turns or so all of them were fitted again from nothing, and
+of 18,522 none was another.
+
 ## The needle and the clock dirtied every picture of a zoom (2026-12-25)
 
 A zoom towards the pointer turns the globe by a hair in every picture, so that the
