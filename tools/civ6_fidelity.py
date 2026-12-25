@@ -3576,6 +3576,46 @@ def skip_notice() -> str:
     return f"::notice title=civ6_fidelity skipped::{SKIP_NOTICE} (looked in {looked})\n{SKIP_NOTICE}"
 
 
+def audits(database: Database) -> list[tuple[str, dict, dict]]:
+    """Every audited table: its name, CIVVIS's rows and the reference's."""
+    return [
+        ("Units", ours_units(), project_units(database)),
+        ("Technologies", ours_tree("techs", "tech"), project_techs(database)),
+        ("Civics", ours_tree("civics", "civic"), project_civics(database)),
+        ("Buildings", ours_buildings(), project_buildings(database)),
+        ("Districts", ours_districts(), project_districts(database)),
+        ("Adjacency", ours_adjacency(), project_adjacency(database)),
+        ("Boosts", ours_boosts(), project_boosts(database)),
+        ("GoodyHuts", ours_goody_huts(), project_goody_huts(database)),
+        ("Eras", ours_eras(), project_eras(database)),
+        ("GreatPeople", ours_great_people(), project_great_people(database)),
+        ("GlobalParameters", ours_parameters(), project_parameters(database)),
+        ("EngineConstants", *audit_engine_constants(database)),
+        ("Difficulties", ours_difficulties(), project_difficulties(database)),
+        ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
+        ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
+        ("Happinesses", dict(ENGINE_HAPPINESS), project_happiness(database)),
+        ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
+        ("WMDs", ours_wmds(), project_wmds(database)),
+        ("RandomEvents", ours_random_events(), project_random_events(database)),
+        ("Terrains", ours_terrains(), project_terrains(database)),
+        ("Features", ours_features(), project_features(database)),
+        ("Resources", ours_resources(), project_resources(database)),
+        ("Improvements", ours_improvements(), project_improvements(database)),
+        (
+            "ImprovementUpgrades",
+            ours_improvement_upgrades(),
+            project_improvement_upgrades(database),
+        ),
+        ("Wonders", ours_wonders(), project_wonders(database)),
+        ("Policies", ours_policies(), project_policies(database)),
+        ("Governments", ours_governments(), project_governments(database)),
+        ("Beliefs", ours_beliefs(), project_beliefs(database)),
+        ("Promotions", ours_promotions(), project_promotions(database)),
+        ("Projects", ours_projects(), project_projects(database)),
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--civ6", help="path to the Civilization VI install")
@@ -3633,42 +3673,7 @@ def main() -> int:
         if (code := refuse_a_reference_from_another_ruleset(database, install)) != 0:
             return code
 
-    audits = [
-        ("Units", ours_units(), project_units(database)),
-        ("Technologies", ours_tree("techs", "tech"), project_techs(database)),
-        ("Civics", ours_tree("civics", "civic"), project_civics(database)),
-        ("Buildings", ours_buildings(), project_buildings(database)),
-        ("Districts", ours_districts(), project_districts(database)),
-        ("Adjacency", ours_adjacency(), project_adjacency(database)),
-        ("Boosts", ours_boosts(), project_boosts(database)),
-        ("GoodyHuts", ours_goody_huts(), project_goody_huts(database)),
-        ("Eras", ours_eras(), project_eras(database)),
-        ("GreatPeople", ours_great_people(), project_great_people(database)),
-        ("GlobalParameters", ours_parameters(), project_parameters(database)),
-        ("EngineConstants", *audit_engine_constants(database)),
-        ("Difficulties", ours_difficulties(), project_difficulties(database)),
-        ("Maps", dict(ENGINE_MAP_SIZES), project_maps(database)),
-        ("GreatWorkValues", dict(ENGINE_GREAT_WORKS), project_great_works(database)),
-        ("Happinesses", dict(ENGINE_HAPPINESS), project_happiness(database)),
-        ("Routes", dict(ENGINE_ROUTES), project_routes(database)),
-        ("WMDs", ours_wmds(), project_wmds(database)),
-        ("RandomEvents", ours_random_events(), project_random_events(database)),
-        ("Terrains", ours_terrains(), project_terrains(database)),
-        ("Features", ours_features(), project_features(database)),
-        ("Resources", ours_resources(), project_resources(database)),
-        ("Improvements", ours_improvements(), project_improvements(database)),
-        (
-            "ImprovementUpgrades",
-            ours_improvement_upgrades(),
-            project_improvement_upgrades(database),
-        ),
-        ("Wonders", ours_wonders(), project_wonders(database)),
-        ("Policies", ours_policies(), project_policies(database)),
-        ("Governments", ours_governments(), project_governments(database)),
-        ("Beliefs", ours_beliefs(), project_beliefs(database)),
-        ("Promotions", ours_promotions(), project_promotions(database)),
-        ("Projects", ours_projects(), project_projects(database)),
-    ]
+    pairs = audits(database)
     unaccounted = unaccounted_unit_columns(database.rows("Units"))
     if unaccounted:
         print(f"Units columns with no recorded answer: {unaccounted}", file=sys.stderr)
@@ -3676,9 +3681,9 @@ def main() -> int:
 
     if args.table:
         wanted = {name.lower() for name in args.table}
-        audits = [audit for audit in audits if audit[0].lower() in wanted]
+        pairs = [pair for pair in pairs if pair[0].lower() in wanted]
 
-    results = [compare(*audit) for audit in audits]
+    results = [compare(*pair) for pair in pairs]
     total = sum(len(result["divergences"]) for result in results)
 
     text = report(results, install)

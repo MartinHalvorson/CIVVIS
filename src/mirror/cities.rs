@@ -764,20 +764,13 @@ pub(super) fn apply_observed_city_economy(
                         );
                         if let Some(piece) = game.players[0].great_work_pieces.last_mut() {
                             piece.object = art_object(&work.object);
-                            piece.kept_in = matches!(kind, "art" | "religious_art")
-                                .then(|| {
-                                    let named = &work.building;
-                                    civvis_node_name(&game.rules.buildings, named, "BUILDING_")
-                                        .or_else(|| {
-                                            civvis_node_name(
-                                                &game.rules.wonders,
-                                                named,
-                                                "BUILDING_",
-                                            )
-                                        })
-                                })
-                                .flatten()
-                                .map(|hall| crate::name::Name::new(&hall));
+                            let named = &work.building;
+                            piece.kept_in =
+                                civvis_node_name(&game.rules.buildings, named, "BUILDING_")
+                                    .or_else(|| {
+                                        civvis_node_name(&game.rules.wonders, named, "BUILDING_")
+                                    })
+                                    .map(|hall| crate::name::Name::new(&hall));
                         }
                         if let Some(cid) = cid {
                             *housing
