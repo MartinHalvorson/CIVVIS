@@ -34,7 +34,7 @@ fn the_same_inspiration_funds_tourism_then_the_civic_across_a_save_and_era_chang
     later.grant_civic_inspiration(0, node);
     assert_eq!(later.players[0].civic_progress, 72.25);
     assert_eq!(later.players[0].civic_overflow, 0.0);
-    assert_eq!(later.players[0].culture_lifetime, 105.0);
+    assert_eq!(later.players[0].culture_lifetime, 106.25);
     assert!(later.players[0].banked_inspirations.is_empty());
 }
 
@@ -86,7 +86,11 @@ fn a_free_civic_spends_a_random_inspiration_even_if_never_selected() {
     game.complete_random_nodes(0, 1, false);
     assert!(game.players[0].civics.contains(&node));
     game.grant_civic_inspiration(0, node);
-    assert_eq!(game.players[0].culture_lifetime, 71.0);
+    assert_eq!(
+        game.players[0].culture_lifetime,
+        game.civic_cost("feudalism"),
+        "a free civic counts at its price"
+    );
     assert!(game.players[0].banked_inspirations.is_empty());
 }
 

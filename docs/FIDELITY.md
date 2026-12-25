@@ -7630,6 +7630,50 @@ city on each new continent (43 of 43).
 had it. That is too few to prove, and it follows the river's rule here. No game
 founded a city beside two Natural Wonders at once; here both pay.
 
+## Home tourists count Culture spent, not earned (2026-12-25)
+
+`src/game/study.rs`. A Culture Victory needs more visitors than any rival has
+tourists at home. A player's home tourists are one for every 100 Culture put into
+civics (`TOURISM_CULTURE_PER_CITIZEN`), less those abroad. CIVVIS counted Culture as
+it was earned, and a Moon Landing's bonus all at once.
+
+In a logged duel the count can be read whole: our tourists at home plus the rival's
+visitors, who are ours. 87 duels logged from the start, until the tree is finished:
+
+| Count | exact before turn 120 | exact from turn 120 |
+|---|---:|---:|
+| turns | 6,628 | 5,231 |
+| Culture earned, Inspirations included | 74.8% | 34.5% |
+| Culture put into civics | 99.8% | 97.7% |
+
+The second is within one tourist on all but 12 turns. What "put into civics" means:
+
+- **A civic counts at its price as it finishes**, which is the new era's when an era
+  begins that turn. Progress counts as it is made, an Inspiration as it is awarded.
+- **What is left over waits uncounted.** A civic finished on the turn of all 26
+  logged Moon Landings, which pay ten turns of Science. The rest went into later
+  civics, about one a turn, and the tourists came with them.
+- **A free civic counts at its price too.** The 15 turns that finished a Bolshoi
+  Theatre in those duels all fit, some with 20 tourists more from its two civics.
+- **What a civic holds stays counted when its price falls.** The part over the price
+  is handed to the next civic: Medieval Faires held 202 when its price fell to 168,
+  and the next civic had 112 a turn later, 34 of them from it and 78 from two turns'
+  Culture.
+
+Two rules of both trees came out of the same turns:
+
+- **A boost pays no more than the study still asks.** CIVVIS kept the rest for the
+  next one. In 148 finishes where that would show (92 Inspirations, 56 Eurekas), 81
+  brought nothing over, 29 at most that turn's yield, and one fits a boost kept whole.
+  The other 37 brought some other amount.
+- **A windfall goes into what is under study.** Progress rose by more than the yield
+  and 12 points on 342 turns for civics and 241 for technologies, with no new boost.
+  CIVVIS left pillaged Science and Culture lying until the next choice.
+
+With the tree finished the game's count goes on rising as `CIVIC_FUTURE_CIVIC`
+repeats, and so does ours. The logs do not show what the free civics of a later
+start count for, and CIVVIS counts nothing for them.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

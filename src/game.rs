@@ -694,6 +694,11 @@ mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
+/// Science and Culture going into the technology and civic under study. See
+/// `game/study.rs`.
+mod study;
+#[cfg(test)]
+mod study_tests;
 /// Villages and Barbarian Outposts that borders reach. See
 /// `game/swallowed_sites.rs`.
 mod swallowed_sites;
@@ -9893,6 +9898,7 @@ pub struct Player {
     pub dvp: i64, // diplomatic victory points
     #[serde(default = "normal_age")]
     pub age: String,
+    /// Culture put into civics, however it was paid: a home tourist per 100.
     #[serde(default)]
     pub culture_lifetime: f64,
     #[serde(default)]
