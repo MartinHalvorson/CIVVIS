@@ -440,3 +440,42 @@ fn a_kept_loyalty_rate_follows_lincolns_zones_and_a_loyal_colony() {
         assert_eq!(kept_is_fresh(&phoenicia, colony), 100.0 - loyalty);
     }
 }
+
+/// Seat 0 as `civ`, with a Settler and no city.
+fn at_sea(civ: &str) -> (Game, u32) {
+    let (mut g, home) = board(civ, None);
+    g.cities.remove(&home);
+    let settler = g.place_new_unit("settler", 0, (18, 12)).unwrap();
+    g.units.get_mut(&settler).unwrap().moves_left = 2.0;
+    (g, settler)
+}
+
+#[test]
+fn kupe_learns_until_he_lands_and_lands_with_two_citizens_and_a_builder() {
+    let landed = |civ: &str| {
+        let (mut g, settler) = at_sea(civ);
+        let voyage = g.player_policy_yields(0);
+        g.current = 0;
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let city = g.player_city_ids(0)[0];
+        let builders = |g: &Game| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 0 && unit.kind == crate::name!("builder"))
+                .count()
+        };
+        let after = g.player_policy_yields(0);
+        assert_eq!((after.science, after.culture), (0.0, 0.0));
+        let first = (g.cities[&city].pop, builders(&g));
+        // The second city is like anybody's.
+        let settler = g.place_new_unit("settler", 0, (18, 18)).unwrap();
+        g.units.get_mut(&settler).unwrap().moves_left = 2.0;
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let second = *g.player_city_ids(0).last().unwrap();
+        assert_ne!(second, city);
+        assert_eq!((g.cities[&second].pop, builders(&g)), (1, first.1));
+        (voyage.science, voyage.culture, first.0, first.1)
+    };
+    assert_eq!(landed("Maori"), (2.0, 2.0, 2, 1));
+    assert_eq!(landed("Rome"), (0.0, 0.0, 1, 0));
+}

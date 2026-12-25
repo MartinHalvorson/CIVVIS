@@ -564,6 +564,8 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// Bolívar's Comandante Generals. See `game/comandantes.rs`.
+mod comandantes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
 mod combat;
@@ -5571,7 +5573,8 @@ pub struct Unit {
     /// the Royal Navy Dockyard).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub bonus_moves: f64,
-    /// What Natural Wonders taught the unit: bits of `game/wonder_visits.rs`.
+    /// What Natural Wonders and Comandante Generals taught the unit: bits of
+    /// `game/wonder_visits.rs` and `game/comandantes.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub wonder_lore: u8,
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
@@ -15146,7 +15149,12 @@ impl Game {
             3 => 75.0,
             _ => return None,
         };
-        Some(self.tile_purchase_cost(pid, base))
+        let price = self.tile_purchase_cost(pid, base);
+        Some(if self.has_last_best_west(pid) {
+            Self::last_best_west_plot_price(price, tile.terrain)
+        } else {
+            price
+        })
     }
 
     /// Sum global abilities from every researched technology and civic.
@@ -16540,6 +16548,9 @@ impl Game {
             yields.culture += raj;
             yields.faith += raj;
         }
+        let voyage = self.kupes_voyage_yield(pid);
+        yields.science += voyage;
+        yields.culture += voyage;
         yields
     }
 
@@ -18872,6 +18883,7 @@ impl Game {
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");
         for pid in majors.clone() {
             self.note(pid, "General", format!("entered the {era_name} era"), None);
+            self.a_comandante_joins(pid);
         }
         // Above Prince every AI civilization enters the new era holding a
         // handful of free Eurekas and Inspirations: its own rung's count, the

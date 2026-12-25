@@ -21,8 +21,11 @@
 //!   and a promotion for every new Spy.
 //! - **Canada**, `TRAIT_EMERGENCY_FAVOR_MODIFIER`: twice the Favor of an
 //!   Emergency or a scored competition.
+//! - **Kupe**, `TRAIT_LEADER_KUPES_VOYAGE`: 2 Science and 2 Culture a turn while
+//!   he has no city, and a second citizen and a Builder in his first.
 //!
-//! `docs/FIDELITY.md`, "What five more civilizations are given".
+//! `docs/FIDELITY.md`, "What five more civilizations are given" and "What Kupe,
+//! Bolívar and Laurier were never given".
 
 use super::*;
 
@@ -33,6 +36,8 @@ const INDUSTRIAL_ZONE_LOYALTY: f64 = 3.0;
 /// `LINCOLN_MELEE_BUFF`.
 const EMANCIPATED_STRENGTH: f64 = 5.0;
 
+/// `SCIENCE_PRESETTLEMENT` and `CULTURE_PRESETTLEMENT`.
+const KUPES_VOYAGE: f64 = 2.0;
 /// `REQUIRES_OBJECT_6_TILES_FROM_CAPITAL_NOT_CAPITAL`.
 const SIX_SKY_TILES: i32 = 6;
 
@@ -120,6 +125,7 @@ impl Game {
             return;
         }
         let at = self.cities[&cid].pos;
+        self.kupe_makes_landfall(pid, cid);
         let Some(capital) = self.home_capital(pid).map(|city| city.pos) else {
             return;
         };
@@ -141,6 +147,33 @@ impl Game {
             for pos in std::iter::once(at).chain(way.tiles.iter().copied()) {
                 self.lay_road(pos, level);
             }
+        }
+    }
+
+    fn led_by_kupe_with_cities(&self, pid: usize, cities: usize) -> bool {
+        self.cities
+            .with_ids_for_owner(pid, |held| held.len() == cities)
+            && self.led_by_default(pid, "Maori", "LEADER_KUPE")
+    }
+
+    /// `SCIENCE_PRESETTLEMENT` and `CULTURE_PRESETTLEMENT`: what Kupe has of
+    /// each a turn while he holds no city.
+    pub(super) fn kupes_voyage_yield(&self, pid: usize) -> f64 {
+        if self.led_by_kupe_with_cities(pid, 0) {
+            KUPES_VOYAGE
+        } else {
+            0.0
+        }
+    }
+
+    /// `POPULATION_PRESETTLEMENT` and `BUILDER_PRESETTLEMENT`: a second citizen
+    /// and a Builder in the city that is his only one.
+    fn kupe_makes_landfall(&mut self, pid: usize, cid: u32) {
+        if self.led_by_kupe_with_cities(pid, 1) {
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.pop += 1;
+            let at = city.pos;
+            self.place_new_unit("builder", pid, at);
         }
     }
 

@@ -22,7 +22,8 @@ use std::sync::OnceLock;
 
 use super::*;
 
-/// The bits of [`Unit::wonder_lore`].
+/// The bits of [`Unit::wonder_lore`]. The upper three are Comandante Generals'
+/// (`game/comandantes.rs`).
 const ALPINE: u8 = 1 << 0;
 const ALTITUDE: u8 = 1 << 1;
 const FIONN: u8 = 1 << 2;
@@ -126,13 +127,19 @@ impl Game {
         }
     }
 
-    /// What `u` has of the Giant's Causeway, wherever it fights.
+    /// What `u` has of the Giant's Causeway, and of a Comandante General,
+    /// wherever it fights.
     #[inline]
     pub(super) fn wonder_strength(&self, u: &Unit) -> f64 {
-        if u.wonder_lore & FIONN != 0 {
+        let fionn = if u.wonder_lore & FIONN != 0 {
             FIONN_STRENGTH
         } else {
             0.0
+        };
+        if u.wonder_lore & comandantes::ANYWHERE != 0 {
+            fionn + Self::comandante_strength(u)
+        } else {
+            fionn
         }
     }
 
