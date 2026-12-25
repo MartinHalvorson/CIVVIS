@@ -27,7 +27,7 @@ fn the_waited_out_engineer_is_passed_and_never_recruited() {
     let decisions = vec![(
         "GREAT_PERSON_CLASS_ENGINEER",
         "GREAT_PERSON_INDIVIDUAL_KENZO_TANGE".to_string(),
-        true,
+        UnwantedPerson::Pass,
     )];
     assert_eq!(apply(decisions, &mut orders), (1, 1));
     assert_eq!(
@@ -49,7 +49,7 @@ fn patronage_spends_the_points_so_both_currencies_wait_only_for_that_class() {
         let decisions = vec![(
             "GREAT_PERSON_CLASS_ENGINEER",
             "GREAT_PERSON_INDIVIDUAL_JOSEPH_PAXTON".to_string(),
-            false,
+            UnwantedPerson::Hold,
         )];
         assert_eq!(apply(decisions, &mut orders), (1, 0));
         assert_eq!(
@@ -67,7 +67,7 @@ fn a_pass_waits_for_the_claim_and_no_decision_changes_nothing() {
     let early = vec![(
         "GREAT_PERSON_CLASS_SCIENTIST",
         "GREAT_PERSON_INDIVIDUAL_ABDUS_SALAM".to_string(),
-        false,
+        UnwantedPerson::Hold,
     )];
     assert_eq!(apply(early, &mut orders), (1, 0));
     assert!(orders.is_empty());
@@ -84,8 +84,24 @@ fn a_pass_the_stranded_gene_queued_is_not_repeated() {
     let decisions = vec![(
         "GREAT_PERSON_CLASS_SCIENTIST",
         "GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(),
-        true,
+        UnwantedPerson::Pass,
     )];
     assert_eq!(apply(decisions, &mut orders), (0, 0));
     assert_eq!(orders.len(), 1);
+}
+
+/// Nobody else can take her: the class's recruit replaces the pass.
+#[test]
+fn a_person_nobody_else_can_take_is_recruited() {
+    let mut orders = vec![gp("gp_patronize", "GREAT_PERSON_CLASS_SCIENTIST")];
+    let decisions = vec![(
+        "GREAT_PERSON_CLASS_SCIENTIST",
+        "GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(),
+        UnwantedPerson::Claim,
+    )];
+    assert_eq!(apply(decisions, &mut orders), (1, 0));
+    assert_eq!(
+        kinds(&orders),
+        vec![("gp_recruit", "GREAT_PERSON_CLASS_SCIENTIST".to_string())]
+    );
 }

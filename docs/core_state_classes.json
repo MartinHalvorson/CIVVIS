@@ -310,6 +310,7 @@
 "players[*].live_great_person_offer_blockers": "mirror",
 "players[*].live_great_person_offer_individuals": "mirror",
 "players[*].live_great_person_offers": "mirror",
+"players[*].live_great_person_rival_points": "mirror",
 "players[*].live_living_majors": "mirror",
 "players[*].live_open_great_work_slots": "mirror",
 "players[*].mass_driver_ore": "presumed core",

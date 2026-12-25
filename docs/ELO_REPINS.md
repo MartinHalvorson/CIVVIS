@@ -3672,7 +3672,22 @@ The engine before this change measures **16,443 decisions /
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v125 (2026-12-25) — a religion starts with 200 pressure a Citizen
+## v125 (2026-12-25) — four percentages belong to the empire, not to its cities
+
+A rules correction (`src/game/empire_percent.rs`). International Space Agency,
+Collective Activism, Pericles's Surrounded by Glory and Antananarivo multiply the
+empire's whole Science and Culture, with the income paid to the player in it, where
+they were added to each city's own percentages.
+
+The engine before this change measures **16,345 decisions /
+`0x3ad8_cd7c_4a04_ba56`**. The corrected engine measures
+**16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. Four of the five games are the same to the last action;
+the six-player one parts at its 4,716th, a move of Greece's. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v126 (2026-12-25) — a religion starts with 200 pressure a Citizen
 
 A founding put 1,000 pressure of the new religion in each city that could found
 it and left the other religions' there. The game puts 200 for each Citizen and

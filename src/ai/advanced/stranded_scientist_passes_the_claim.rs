@@ -37,7 +37,8 @@
 //!
 //! the bridge drops any recruit or patronage order for the class and, once
 //! the banked points meet the live cost, sends `gp_pass` naming that exact
-//! individual. The mod passes only if the host's current offer is that
+//! individual, or claims them when no rival can
+//! (`advanced/passed_person_needs_a_taker.rs`). The mod passes only if the host's current offer is that
 //! individual and `CanRejectPerson` agrees. Anyone else, or either person
 //! with a use, is untouched. Headless games never fire it: the mirror's live
 //! offer individual is empty there. Off, nothing changes.
@@ -65,6 +66,7 @@
 //!   while the technology victory is disabled.
 //! Charles Darwin (on or beside a natural wonder) is left alone: 051452Z did
 //! use him, once passage opened.
+use super::passed_person_needs_a_taker::UnwantedPerson;
 use super::AdvancedAi;
 use crate::game::{Game, Item};
 
@@ -73,10 +75,14 @@ const KIND: &str = "scientist";
 
 impl AdvancedAi {
     /// The individual the seat should pass on now, when the gene is on: the
-    /// offered scientist's host type (`GREAT_PERSON_INDIVIDUAL_*`), and
-    /// whether the claim is due (banked points at or above the live cost).
+    /// offered scientist's host type (`GREAT_PERSON_INDIVIDUAL_*`), and what
+    /// to do about them.
     /// `None` when the offer is anyone the seat can use.
-    pub fn stranded_scientist_to_pass(&self, g: &Game, pid: usize) -> Option<(String, bool)> {
+    pub fn stranded_scientist_to_pass(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<(String, UnwantedPerson)> {
         self.stranded_person_to_pass(g, pid, KIND)
     }
 
@@ -88,7 +94,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         kind: &str,
-    ) -> Option<(String, bool)> {
+    ) -> Option<(String, UnwantedPerson)> {
         if !self.stranded_scientist_passes_the_claim_2 {
             return None;
         }
@@ -98,14 +104,12 @@ impl AdvancedAi {
         if !stranded {
             return None;
         }
-        let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
-        let due = points + f64::EPSILON >= g.gp_cost(pid, kind);
         Some((
             format!(
                 "GREAT_PERSON_INDIVIDUAL_{}",
                 individual.to_ascii_uppercase()
             ),
-            due,
+            Self::unwanted_person(g, pid, kind),
         ))
     }
 

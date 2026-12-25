@@ -893,11 +893,7 @@ impl BasicAi {
             Some(mask) => city.owner < 64 && (mask & (1u64 << city.owner)) != 0,
             None => city.owner == pid || g.suzerain_of(city.owner) == Some(pid),
         });
-        if !any_friendly_city
-            && !self.envelope_cache_across_own_moves
-            && g.map.sphere().is_none()
-            && g.map.topology == crate::world::Topology::Cylinder
-        {
+        if !any_friendly_city && !self.envelope_cache_across_own_moves && Self::measures_reach(g) {
             let first_depth = max_r.clamp(4, 12);
             let depths: &[i32] = if first_depth < 12 {
                 &[first_depth, 12]

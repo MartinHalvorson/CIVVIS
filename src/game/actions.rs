@@ -8517,7 +8517,7 @@ impl Game {
     ) {
         for (kind, amount) in &items.great_works {
             for _ in 0..*amount {
-                self.move_great_work(payer, receiver, kind);
+                self.move_great_work(payer, receiver, kind, None);
             }
         }
     }

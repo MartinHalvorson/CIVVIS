@@ -2488,7 +2488,7 @@ impl Game {
         //
         // A city's modelled yields read only that city's own correction
         // (`city_yields_inner`), and each met rival's public science/culture
-        // reads only that rival's cities (`player_yield_extras_inner(..., false)`),
+        // reads only that rival's cities (`player_income_yields(..., false)`),
         // so both the own-city readings and every met rival's public rates can
         // share one memo on `view` (and one on `self`) before any correction is
         // written. That computes luxury allocations, national parks, regional
@@ -2786,16 +2786,16 @@ impl Game {
 
     /// A met rival's two public rates. Keep the same order on both boards
     /// and return only the two columns that the observer can read.
-    fn public_science_and_culture(&self, pid: usize) -> (f64, f64) {
+    pub(super) fn public_science_and_culture(&self, pid: usize) -> (f64, f64) {
         let _memo = self.query_memo();
-        let extras = self.player_yield_extras_inner(pid, false);
+        let extras = self.player_income_yields(pid, false);
         let (mut science, mut culture) = (extras.science, extras.culture);
         for cid in self.player_city_ids(pid) {
             let yields = self.city_yields(cid);
             science += yields.science;
             culture += yields.culture;
         }
-        (science, culture)
+        self.with_empire_percent(pid, science, culture)
     }
 
     #[inline]
@@ -4110,8 +4110,8 @@ impl Game {
         ctx: &ViewRatesContext,
     ) -> (f64, f64) {
         if self.cities.with_ids_for_owner(other, <[u32]>::is_empty) {
-            let extras = self.player_yield_extras_inner(other, false);
-            return (extras.science, extras.culture);
+            let extras = self.player_income_yields(other, false);
+            return self.with_empire_percent(other, extras.science, extras.culture);
         }
         let mut city_sigs: Vec<(u32, u64)> = Vec::new();
         let (stamps, full_hit, shared_hit) =
@@ -4125,7 +4125,7 @@ impl Game {
                     .and_then(Option::as_ref)
                     .filter(|entry| entry.stamps.stamp == stamps.stamp)
                     .map(|entry| {
-                        let extras = self.player_yield_extras_inner(other, false);
+                        let extras = self.player_income_yields(other, false);
                         let (mut science, mut culture) = (extras.science, extras.culture);
                         for &(_, _, _, y) in &entry.per_city {
                             science += y.science;
@@ -4135,7 +4135,7 @@ impl Game {
                             other,
                             entry.per_city.iter().map(|&(cid, _, _, _)| cid),
                         );
-                        (science, culture)
+                        self.with_empire_percent(other, science, culture)
                     })
             };
             if let Some(cached) = cached {
@@ -4237,12 +4237,13 @@ impl Game {
                             )
                         })
                         .collect();
-                    let extras = self.player_yield_extras_inner(other, false);
+                    let extras = self.player_income_yields(other, false);
                     let (mut science, mut culture) = (extras.science, extras.culture);
                     for &(_, _, _, y) in &per_city {
                         science += y.science;
                         culture += y.culture;
                     }
+                    (science, culture) = self.with_empire_percent(other, science, culture);
                     let cids: Vec<u32> = per_city.iter().map(|&(cid, _, _, _)| cid).collect();
                     let amenities = self.capture_memo_amenities(other, &cids);
                     let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
@@ -4294,12 +4295,13 @@ impl Game {
         let cids: Vec<u32> = self.cities.with_ids_for_owner(other, |ids| ids.to_vec());
         let yields_vec: Vec<crate::rules::Yields> =
             cids.iter().map(|&cid| self.city_yields(cid)).collect();
-        let extras = self.player_yield_extras_inner(other, false);
+        let extras = self.player_income_yields(other, false);
         let (mut science, mut culture) = (extras.science, extras.culture);
         for &y in &yields_vec {
             science += y.science;
             culture += y.culture;
         }
+        (science, culture) = self.with_empire_percent(other, science, culture);
         let amenities = self.capture_memo_amenities(other, &cids);
         let lux_from_memo = self
             .query_memo
@@ -6507,8 +6509,8 @@ impl Game {
                     let rate = if has_view_city[other] {
                         view.public_science_and_culture(other)
                     } else {
-                        let extras = view.player_yield_extras_inner(other, false);
-                        (extras.science, extras.culture)
+                        let extras = view.player_income_yields(other, false);
+                        view.with_empire_percent(other, extras.science, extras.culture)
                     };
                     (other, rate)
                 })
@@ -7040,7 +7042,7 @@ impl Game {
                     && view.founder_belief_has_science_or_culture(other)
                 {
                     let extras = view.founder_belief_yields(other);
-                    (extras.science, extras.culture)
+                    view.with_empire_percent(other, extras.science, extras.culture)
                 } else {
                     (0.0, 0.0)
                 };
@@ -7073,7 +7075,7 @@ impl Game {
                     })
                     .map(|e| {
                         // Rivals in `view` have empty `policies`/`attached_modifiers`,
-                        // so `player_yield_extras_inner` can only be non-zero for
+                        // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
                         // Science or Culture.
                         let rate = if view.players[other].religion.is_some()
@@ -7085,7 +7087,7 @@ impl Game {
                                 science += s;
                                 culture += c;
                             }
-                            (science, culture)
+                            view.with_empire_percent(other, science, culture)
                         } else {
                             e.rate
                         };
@@ -7148,7 +7150,8 @@ impl Game {
                         science += yields.science;
                         culture += yields.culture;
                     }
-                    ((science, culture), city_rates)
+                    let rate = view.with_empire_percent(other, science, culture);
+                    (rate, city_rates)
                 } else {
                     (view.public_science_and_culture(other), Vec::new())
                 };

@@ -43,6 +43,7 @@ use agent::*;
 use board_changes::*;
 use board_note::Note;
 use civvis::ai::Ai;
+use civvis::ai::UnwantedPerson;
 use civvis::game::Action;
 use civvis::mirror;
 use decision::*;
