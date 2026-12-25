@@ -249,7 +249,7 @@ fn equals_come_out_of_the_scripts_sort_in_an_order_of_its_own() {
         assert!(items.windows(2).all(|pair| pair[0].0 >= pair[1].0));
         items.into_iter().map(|(_, at)| at).collect()
     };
-    assert_eq!(order(&[]), []);
+    assert!(order(&[]).is_empty());
     assert_eq!(order(&[4]), [0]);
     assert_eq!(order(&[4, 4]), [0, 1]);
     assert_eq!(order(&[4, 4, 4]), [1, 0, 2]);

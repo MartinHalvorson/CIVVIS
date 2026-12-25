@@ -1184,7 +1184,7 @@ class WhatIsBesideAFileOfTheRealTree(unittest.TestCase):
         self.assertEqual(share.beside(ROOT, [ROOT / "src" / "lib.rs"]), [])
 
     def test_counting_a_file_and_a_directory(self):
-        mapgen = ROOT / "src" / "mapgen"
+        mapgen = ROOT / "crates" / "civvis-mapgen" / "src" / "mapgen"
         self.assertEqual(share.tests_in(mapgen), sum(share.tests_in(path) for path in mapgen.rglob("*.rs")))
         self.assertGreater(share.tests_in(mapgen / "river_tests.rs"), 0)
         self.assertEqual(share.tests_in(ROOT / "src" / "no_such_file.rs"), 0)
@@ -1219,7 +1219,8 @@ class WhereItIsSaid(unittest.TestCase):
                      "    python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast\n"):
             self.assertIn(line, text)
         self.assertIn(str(share.OWN_TARGET), text.split('"""', 2)[1])
-        for path in ("src/game/city/tests.rs", "src/ai/advanced/tests/settling_tests.rs", "src/mapgen",
+        for path in ("src/game/city/tests.rs", "src/ai/advanced/tests/settling_tests.rs",
+                     "crates/civvis-mapgen/src/mapgen",
                      "src/game/city", "crates/civvis-rules/src/rules/tests.rs", "src/server/tests.rs",
                      "src/game/victory_conditions.rs"):
             self.assertTrue((ROOT / path).exists(), f"the tool's examples name {path}")

@@ -2,13 +2,13 @@
 """Draw the worlds Civilization VI's own map scripts draw, for the Rust port
 to be held to.
 
-``src/mapgen/shipped`` is a port of eleven shipped map scripts (Continents,
+``crates/civvis-mapgen/src/mapgen/shipped`` is a port of eleven shipped map scripts (Continents,
 Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas,
 Continents & Islands, Primordial, Tilted Axis and Highlands) and of the three
 utilities they share. A port is a claim, and this is the check: it loads the
 game's own Lua, unmodified, from the install on this machine, runs each script
 as far as ``ApplyBaseTerrain`` under Lua 5.1, and writes down the world it
-drew. ``src/mapgen/shipped/tests.rs`` then requires the port to draw the same
+drew. ``crates/civvis-mapgen/src/mapgen/shipped/tests.rs`` then requires the port to draw the same
 world from the same seed, plot for plot.
 
 Inland Sea and Highlands lay their rivers with functions of their own, so those
@@ -64,7 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-GOLDEN = REPO / "src" / "mapgen" / "shipped" / "golden"
+GOLDEN = REPO / "crates" / "civvis-mapgen" / "src" / "mapgen" / "shipped" / "golden"
 
 #: The shipped script behind each fixture name. Gathering Storm's copies: they
 #: are the ones a game with both expansions runs.

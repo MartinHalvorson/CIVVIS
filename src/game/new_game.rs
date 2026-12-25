@@ -292,6 +292,7 @@ impl GameOptions {
             decided: None,
             victory_conditions: self.victory_conditions,
             mercy_rule: self.mercy_rule,
+            mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: Vec::new(),
             required_victory_types: self.required_victory_types,
             tactics: self.tactics,
