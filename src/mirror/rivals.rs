@@ -86,6 +86,44 @@ pub(crate) fn apply_person_rivals(
     }
 }
 
+/// Mirror the AI bonuses the control mod handed out itself
+/// ([`StateSnapshot::cheat_level`], [`StateRival::cheat_level`]) into
+/// [`Game::seat_cheat_levels`], ours and the met rivals'. Without it a seat paid
+/// Deity's bonuses plans as if it made half of what it makes.
+///
+/// Level 0 is the one step of yields Civ VI pays its AI at Prince, which no
+/// level of the scale names: the seat is then no person's, and reads the rung's
+/// own. So does a computer player's seat ([`Seat::computer`]) at Prince, where
+/// `Game::rung_yield_pct` pays nobody until a person is at the table, and the
+/// person may not have been met yet.
+pub(crate) fn apply_cheat_levels(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let top = game.rules.top_cheat_level();
+    let ours = state.cheat_level.map(|level| (0, level));
+    let theirs = state.rivals.iter().filter_map(|rival| {
+        let seat = *seat_of_host.get(&rival.player)?;
+        (seat != 0 && seat < game.players.len()).then_some((seat, rival.cheat_level?))
+    });
+    let levels: BTreeMap<usize, usize> = ours
+        .into_iter()
+        .chain(theirs)
+        .filter(|(_, level)| *level > 0)
+        .map(|(seat, level)| (seat, level.min(top)))
+        .collect();
+    if game.seat_cheat_levels != levels {
+        game.seat_cheat_levels = levels;
+    }
+    if state.cheat_level == Some(0) {
+        game.human_seats.remove(&0);
+    }
+    if (state.seat.computer || state.cheat_level == Some(0)) && game.difficulty == "prince" {
+        game.ai_yield_rung = Some("prince".to_string());
+    }
+}
+
 /// Mirror the met rivals another CIVVIS seat of this hotseat table plays
 /// into [`Game::observed_fellow_seats`].
 ///

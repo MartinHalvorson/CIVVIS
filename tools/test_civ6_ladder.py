@@ -15,7 +15,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -502,14 +502,11 @@ class TheRowCarriesTheResearchGap(unittest.TestCase):
     def test_the_row_and_the_summary_both_carry_it(self):
         ladder = (Path(__file__).resolve().parent / "civ6_ladder.py").read_text(
             encoding="utf-8")
-        play = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
         self.assertIn("**tech_mark_columns(summary)", ladder)
         self.assertIn('columns[f"techs_at_{mark}"]', ladder)
-        # Both finished paths and the stopped-run fallback join the marks: a
-        # killed run is most of the record and must measure its research too.
-        self.assertEqual(play.count('summary["tech_marks"] = marks'), 2)
-        self.assertIn('partial["tech_marks"] = marks', play)
+        # Finished and stopped runs alike join these: a killed run is most of
+        # the record and must measure its research too.
+        self.assertIs(dict(civ6_ladder.GAME_MARKS)["tech_marks"], civ6_ladder.tech_marks)
 
     def test_the_table_shows_ours_against_the_rival(self):
         self.assertEqual(
@@ -3543,11 +3540,11 @@ class TheRowSaysWhoDroveTheSeat(unittest.TestCase):
     def test_the_row_and_the_summary_both_carry_it(self):
         ladder = (Path(__file__).resolve().parent / "civ6_ladder.py").read_text(
             encoding="utf-8")
-        play = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
         self.assertIn('"seat_autonomy": summary.get("seat_autonomy")', ladder)
         self.assertIn('"civvis_unit_share"', ladder)
-        self.assertIn('summary["seat_autonomy"] = autonomy', play)
+        with patch.object(civ6_ladder, "seat_autonomy", return_value={"civvis_unit_share": 1.0}):
+            self.assertEqual(civ6_ladder.run_facts(Path("no-such-run"))["seat_autonomy"],
+                             {"civvis_unit_share": 1.0})
 
 
 class AStoppedRunIsMarkedOnTheLedgerRow(unittest.TestCase):
@@ -3715,12 +3712,9 @@ class TheRowCarriesTheCultureClock(unittest.TestCase):
         the record."""
         ladder = (Path(__file__).resolve().parent / "civ6_ladder.py").read_text(
             encoding="utf-8")
-        play = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
         self.assertIn("**culture_mark_columns(summary)", ladder)
         self.assertIn('columns[f"rival_culture_at_{mark}"]', ladder)
-        self.assertEqual(play.count('summary["culture_marks"] = culture'), 2)
-        self.assertIn('partial["culture_marks"] = culture', play)
+        self.assertIs(dict(civ6_ladder.GAME_MARKS)["culture_marks"], civ6_ladder.culture_marks)
 
     def test_the_marks_share_a_frame_with_the_tech_marks(self):
         """One board, three readings: `boost_totals`, `tech_marks` and this
@@ -3971,11 +3965,8 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
         that ran deep enough to be worth ending that way."""
         ladder = (Path(__file__).resolve().parent / "civ6_ladder.py").read_text(
             encoding="utf-8")
-        play = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
         self.assertIn("**launch_mark_columns(summary)", ladder)
-        self.assertEqual(play.count('summary["launch_marks"] = launches'), 2)
-        self.assertIn('partial["launch_marks"] = launches', play)
+        self.assertIs(dict(civ6_ladder.GAME_MARKS)["launch_marks"], civ6_ladder.launch_marks)
 
 
 class TheRowCarriesTheSpacePeople(unittest.TestCase):
@@ -4556,12 +4547,11 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
 
     def test_every_path_that_writes_a_summary_carries_them(self):
         """Including the shutdown hook, which ends most Emperor games."""
-        play = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
-        self.assertEqual(play.count(
-            'summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))'), 2)
-        self.assertEqual(play.count(
-            'partial.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))'), 1)
+        log = Path("no-such-run/events.jsonl")
+        with patch.object(civ6_ladder, "progress_marks", return_value={"economy_marks": 1}) as read:
+            self.assertEqual(civ6_ladder.game_marks(log), {"economy_marks": 1})
+            self.assertEqual(civ6_ladder.run_facts(log.parent), {"economy_marks": 1})
+        self.assertEqual(read.call_args_list, [call(log), call(log)])
 
 
 # ⚠⚠ AT THE END, AND IT HAS TO STAY THERE. This guard used to sit two thirds

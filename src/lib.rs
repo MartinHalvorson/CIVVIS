@@ -55,6 +55,56 @@ pub use civvis_rules::{
     city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, validate,
 };
 
+/// Whether every crate of the engine was compiled in `checkout`, the
+/// `CARGO_MANIFEST_DIR` of the program that asks.
+///
+/// ⚠ Two worktrees that build into one `--target-dir` can swap engines. Cargo
+/// names a workspace's artifacts alike in every worktree and tells a stale one
+/// by its files' times alone, so when the second worktree's files are older
+/// than the first one's build, the second program links the first one's engine
+/// (2026-12-24). An A/B built that way plays one engine twice.
+pub fn engine_compiled_in(checkout: &str) -> bool {
+    all_compiled_in(
+        checkout,
+        env!("CARGO_MANIFEST_DIR"),
+        [civvis_rules::COMPILED_IN, civvis_foundation::COMPILED_IN],
+    )
+}
+
+/// `parts` are the crates under `crates/`, two directories below the checkout.
+fn all_compiled_in(checkout: &str, engine: &str, parts: [&str; 2]) -> bool {
+    let checkout = std::path::Path::new(checkout);
+    std::path::Path::new(engine) == checkout
+        && parts
+            .iter()
+            .all(|part| std::path::Path::new(part).ancestors().nth(2) == Some(checkout))
+}
+
+#[cfg(test)]
+mod compiled_in_tests {
+    use super::*;
+
+    #[test]
+    fn one_crate_from_another_checkout_is_enough_to_say_no() {
+        let parts = |rules, foundation| [rules, foundation];
+        let (rules, foundation) = ("/b/crates/civvis-rules", "/b/crates/civvis-foundation");
+        assert!(all_compiled_in("/b", "/b", parts(rules, foundation)));
+        assert!(!all_compiled_in("/b", "/a", parts(rules, foundation)));
+        let borrowed = "/a/crates/civvis-rules";
+        assert!(!all_compiled_in("/b", "/b", parts(borrowed, foundation)));
+        let borrowed = "/a/crates/civvis-foundation";
+        assert!(!all_compiled_in("/b", "/b", parts(rules, borrowed)));
+    }
+
+    #[test]
+    fn these_tests_run_on_this_checkouts_own_engine() {
+        assert!(
+            engine_compiled_in(env!("CARGO_MANIFEST_DIR")),
+            "part of the engine was compiled in another checkout: use a --target-dir of its own"
+        );
+    }
+}
+
 impl civvis_rules::rules::RuleTile for crate::world::Tile {
     #[inline(always)]
     fn terrain(&self) -> crate::name::Name {

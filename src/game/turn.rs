@@ -654,6 +654,7 @@ impl Game {
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
+        self.show_city_state_maps(pid);
         self.process_spies(pid);
         self.advance_exoplanet(pid);
         if self.is_finished() {

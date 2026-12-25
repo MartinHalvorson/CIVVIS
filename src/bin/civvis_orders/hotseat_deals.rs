@@ -411,7 +411,14 @@ pub(super) fn drop_human_seat_asks(
     before - orders.len()
 }
 
-fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
+/// Whether `player` can answer a `sell` or `buy` ask: everyone away from a Hot
+/// Seat table, the computer players at one ([`drop_human_seat_asks`]).
+pub(super) fn answers_asks(state: &civvis::mirror::StateSnapshot, player: usize) -> bool {
+    let board = state.deals.as_ref().and_then(DealBoard::from_json);
+    !board.is_some_and(|board| human_counterpart(&board, Some(player as i64)))
+}
+
+pub(super) fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
     subject
         .and_then(|player| usize::try_from(player).ok())
         .and_then(|player| board.counterparts.get(&player))

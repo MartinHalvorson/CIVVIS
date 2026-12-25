@@ -120,11 +120,12 @@ pub struct HostRates {
     pub assault: [f64; 6],
     /// A unit's strike in an assault, `[melee, shooter][must move, still]`.
     pub strike: [[f64; 2]; 2],
-    /// An assault on the city struck last turn, at least.
+    /// An assault on the city struck last turn, at least. `assault_factor` does
+    /// not touch it.
     pub siege_holds: f64,
     /// Read "in reach" as the rates were: open ground. See [`RHAI_RATES`].
     pub open_reach: bool,
-    /// The factor on the assault odds.
+    /// The factor on the odds that an assault starts.
     pub assault_factor: f64,
     /// The factor on the fitted chance to step toward us.
     pub close_factor: f64,
@@ -151,16 +152,24 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
 /// 0.43 by land units (0.55 including ships), so the draw counts open
 /// reach and divides by the share that was exact.
 ///
-/// The two factors are dials. `close_factor` puts as many of a chair's soldiers
-/// within three tiles of our cities as live (2.06 a rival on a war turn);
-/// `assault_factor` adjusts how often they strike. `docs/CHEAT_SCALE.md`
-/// compares the resulting attacks, including the gap at sea.
+/// Three of the numbers are dials. `close_factor` puts as many of a chair's
+/// soldiers within three tiles of our cities as live (2.06 a rival on a war
+/// turn). `assault_factor` and `siege_holds` set how often they strike.
+///
+/// **They start rarely and go on (2026-12-24).** Live, a city struck on one turn
+/// was struck again on the next 65% to 68% of the time (34 Deity games). The
+/// factor used to multiply that rate as well, so nearly every turn in reach
+/// became an assault, twice as many from turn 60 as live. Now it touches the
+/// start alone, and is below 1: anything higher gave more blows than live.
+/// `siege_holds` is above the live 427/627: drawn at 0.9, a struck city was
+/// struck again 54% to 65% of the time. `docs/CHEAT_SCALE.md` compares the
+/// resulting attacks, including the gap at sea.
 pub const RHAI_RATES: HostRates = HostRates {
     assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
     strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
-    siege_holds: 0.6810,
+    siege_holds: 0.9,
     open_reach: true,
-    assault_factor: 2.5,
+    assault_factor: 0.2,
     close_factor: 1.6,
 };
 
@@ -845,21 +854,21 @@ fn assault(
     let holds = share.siege.is_some_and(|(turn, city)| {
         turn + 1 == g.turn && in_reach.iter().any(|&(_, _, _, c)| c == city)
     });
-    if holds {
-        counts.siege_chances += 1;
-        if crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0) == 0.0 {
-            odds = odds.max(rates.siege_holds);
-        }
+    let old = rates.open_reach && crate::rival_war_pace::scratch_dial("CIVVIS_OLD", 0.0) > 0.0;
+    if old && holds {
+        odds = odds.max(0.6810);
     }
     if rates.open_reach {
         // Turns with a unit in open reach and none in exact reach draw
         // nothing: half the missing share is made up here.
         let exact = in_reach.len() as f64 / counted as f64;
-        odds = (odds * crate::rival_war_pace::scratch_dial("CIVVIS_ASSAULT", rates.assault_factor) / (0.5 + 0.5 * exact)).min(1.0);
+        odds = (odds * if old { 1.6 } else { rates.assault_factor } / (0.5 + 0.5 * exact)).min(1.0);
     }
-    if holds && crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0) > 0.0 {
-        let hold = crate::rival_war_pace::scratch_dial("CIVVIS_HOLDS", 0.0);
-        odds = odds.max(if hold >= 1.0 { rates.siege_holds } else { hold });
+    if holds && old {
+        counts.siege_chances += 1;
+    } else if holds {
+        counts.siege_chances += 1;
+        odds = odds.max(rates.siege_holds);
     }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
@@ -1278,7 +1287,7 @@ fn govern(
             row[1] += u32::from(can_close);
         }
         let share = ReachShare::share(*row, CLOSE_SHARE_PRIOR[col]);
-        let close = (crate::rival_war_pace::scratch_dial("CIVVIS_CLOSE", host.rates.close_factor) * fitted_close / share).min(1.0);
+        let close = (host.rates.close_factor * fitted_close / share).min(1.0);
         let away = LIVE_AWAY[usize::from(unit.hp > 25)] / (1.0 - fitted_close).max(0.05);
         if can_close && draw(host.seed, turn, uid, 3) < close {
             if step(g, pid, uid, &victim_plots, true) {

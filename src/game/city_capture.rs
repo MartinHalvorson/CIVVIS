@@ -261,7 +261,9 @@ impl Game {
             city.production_progress
                 .retain(|item, _| !item.starts_with("district:"));
             city.captured_from = conquest.then_some(old);
+            city.held_before = conquest.then(|| city.occupied_from.unwrap_or(old));
             city.occupied_from = conquest.then_some(old);
+            city.freed_by = None;
             // A new owner begins a new occupation ledger. This also clears
             // any prior capture amount when a city defects or is peacefully
             // returned, so a later peace cannot cede an already-resolved war.
@@ -655,7 +657,9 @@ impl Game {
         if self.players[pid].is_minor && self.city_can_be_razed_by(pid, &self.cities[&cid]) {
             return Err("city-states must raze captured cities when possible".into());
         }
-        self.cities.get_mut(&cid).unwrap().captured_from = None;
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.captured_from = None;
+        city.held_before = None;
         let grievances = self.capture_rewards(pid, defeated, cid, false);
         self.cities.get_mut(&cid).unwrap().occupation_grievance = Some(grievances);
         self.request_city_capture_emergency(pid, cid, defeated);
@@ -742,22 +746,54 @@ impl Game {
         }
     }
 
+    /// Whether the capture screen offers `pid` to give `city` back to `owner`.
+    fn can_liberate_to(&self, pid: usize, city: &City, owner: usize) -> bool {
+        !self.players[pid].is_minor
+            && owner != pid
+            && city.captured_from != Some(owner)
+            && self
+                .players
+                .get(owner)
+                .is_some_and(|owner| !owner.is_barbarian)
+            && !self.stays_out(owner)
+    }
+
+    /// Whom each Liberate button would give `city` to: its founder, and whoever
+    /// held it before the war if that is somebody else.
+    pub(super) fn liberation_offers(&self, pid: usize, city: &City) -> [Option<usize>; 2] {
+        let founder = city.original_owner;
+        let holder = city.held_before.filter(|holder| *holder != founder);
+        [Some(founder), holder]
+            .map(|owner| owner.filter(|owner| self.can_liberate_to(pid, city, *owner)))
+    }
+
     pub(super) fn do_liberate_city(&mut self, pid: usize, cid: u32) -> Result<(), String> {
-        if self.players[pid].is_minor {
-            return Err("city-states do not liberate captured cities".into());
-        }
+        self.pending_city_capture(pid, cid)?;
+        let [founder, _] = self.liberation_offers(pid, &self.cities[&cid]);
+        let founder = founder.ok_or("this city cannot be liberated")?;
+        self.give_city_back(pid, cid, founder)
+    }
+
+    pub(super) fn do_restore_city(&mut self, pid: usize, cid: u32) -> Result<(), String> {
+        self.pending_city_capture(pid, cid)?;
+        let [_, holder] = self.liberation_offers(pid, &self.cities[&cid]);
+        let holder = holder.ok_or("nobody else held this city before the war")?;
+        self.give_city_back(pid, cid, holder)
+    }
+
+    fn give_city_back(
+        &mut self,
+        pid: usize,
+        cid: u32,
+        original_owner: usize,
+    ) -> Result<(), String> {
         let defeated = self.pending_city_capture(pid, cid)?;
-        let original_owner = self.cities[&cid].original_owner;
-        if original_owner == pid || original_owner == defeated {
-            return Err("this city cannot be liberated".into());
-        }
-        if self.stays_out(original_owner) {
-            return Err("a civilization out of the last war stays out".into());
-        }
         let relief = if self.players[original_owner].is_minor {
-            CITY_STATE_CONQUEST_GRIEVANCES
+            CITY_STATE_LIBERATION_RELIEF
+        } else if self.players[defeated].is_free_city {
+            0.0
         } else {
-            self.city_capture_base_grievances(cid)
+            LIBERATION_RELIEF
         };
         let emergency_ids: Vec<u32> = self
             .active_emergencies
@@ -780,6 +816,8 @@ impl Game {
             // Its Palace went with the old owner; one that comes back is new.
             city.ruined.remove(&crate::name!("palace"));
             city.captured_from = None;
+            city.held_before = None;
+            city.freed_by = Some(pid);
             city.occupied_from = None;
             city.occupation_grievance = None;
             city.won_in_war = false;
@@ -803,13 +841,14 @@ impl Game {
         self.relieve_liberation_grievances(pid, relief);
         // Gathering Storm's `FAVOR_FOR_LIBERATE_CITY_STATE` and
         // `FAVOR_FOR_LIBERATE_PLAYER_CITY` are 100, and
-        // `FAVOR_FOR_REVIVE_PLAYER` adds 200 when the liberation brings a major
-        // back into the game (`RazeCity_Expansion2.lua:42`).
-        let favor = if restored_to_game && !self.players[original_owner].is_minor {
-            100.0 + 200.0
-        } else {
-            100.0
+        // `FAVOR_FOR_REVIVE_PLAYER` adds 200 the first time it brings that major
+        // back into the game (`GetHasRevivedPlayer`, `RazeCity_Expansion2.lua:41`).
+        let revives = restored_to_game && !self.players[original_owner].is_minor;
+        let first_revival = revives && {
+            let revived = format!("revived:{original_owner}");
+            self.players[pid].counters.insert(revived, 1).is_none()
         };
+        let favor = if first_revival { 100.0 + 200.0 } else { 100.0 };
         self.players[pid].diplomatic_favor += favor;
         self.players[pid]
             .counters
@@ -846,5 +885,7 @@ impl Game {
     }
 }
 
+#[cfg(test)]
+mod liberation_tests;
 #[cfg(test)]
 mod lost_slot_tests;

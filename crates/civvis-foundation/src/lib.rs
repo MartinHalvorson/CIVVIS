@@ -4,6 +4,9 @@
 //! reasoning journal.
 #![allow(rustdoc::private_intra_doc_links)]
 
+/// The directory this crate was compiled in. See `civvis::engine_compiled_in`.
+pub const COMPILED_IN: &str = env!("CARGO_MANIFEST_DIR");
+
 pub mod effect_map;
 pub mod explored_set;
 pub mod fast_map;

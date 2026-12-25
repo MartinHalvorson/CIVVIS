@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""Play `gene_screen` games on GitHub's runners instead of on this machine.
+"""Play a study's games on GitHub's runners instead of on this machine.
 
     python3 tools/hosted_games.py play -- --difficulty deity --turns 120 \\
         --deployment-genome --live-genome genome.txt --games 96 --out arm.jsonl
     python3 tools/deity_gene_screen.py run --hosted --profile rhai-5-live ...
+    python3 tools/hosted_games.py play --program clock_export --runs shapes.txt
 
-`play` takes the arguments of one `gene_screen` run and leaves the file its
-`--out` names, with the rows that run would have written here. Several runs go
-together from Python (`play_all`), which is what `deity_gene_screen.py run
---hosted` does with the arms of a test.
+`play` takes the arguments of one run of `gene_screen`, or of the program that
+`--program` names (`PROGRAMS`), and leaves the file its `--out` names, with the
+rows that run would have written here. Several runs go together with `--runs
+FILE`, one run's arguments on a line, or from Python (`play_all`), which is what
+`deity_gene_screen.py run --hosted` does with the arms of a test.
 
 What happens: the arguments, and the files they name, go to
-`.github/workflows/games-manual-only.yml`. One job builds `gene_screen` at the
-commit asked for (HEAD, which has to be on GitHub), a few jobs play a slice of
-every run each (`gene_screen --slice I/N`), and this tool fetches their rows
-and joins them. A game is the same game there as here: 200 Deity games played
-on a Mac and on runners on 2026-12-25 agreed on every row
-(docs/FLOAT_DETERMINISM.md). The times on the rows are the runner's, so never
-compare those between machines.
+`.github/workflows/games-manual-only.yml`. One job builds the program at the
+commit asked for (HEAD, which has to be on GitHub), a few jobs play a part of
+every run each (`gene_screen --slice I/N`, or a range of the run's seeds), and
+this tool fetches their rows and joins them. A game is nearly always the same
+game there as on a Mac: on 2026-12-25 all of 200 Deity games agreed, and 119 of
+120 clock games (docs/FLOAT_DETERMINISM.md). So play both arms of a paired test
+on one kind of machine. The times on the rows are the runner's: never compare
+those between machines.
 
 The runners are the ones pull requests are checked on, forty at a time for
 everybody. So a batch asks for few of them (`runners_for`), waits its turn
@@ -30,12 +33,14 @@ from __future__ import annotations
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 import datetime as dt
 import json
 import math
 import os
 from pathlib import Path
 import secrets
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -65,9 +70,36 @@ LEFT_FREE = 10
 #: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
 #: may run to turn 250, take as long.
 SECONDS_A_GAME = 3.5
+CLOCK_SECONDS_A_GAME = 6.0
 #: What a runner is asked to play for, and the most it can before its job ends.
 SECONDS_A_RUNNER = 180
 MOST_SECONDS_A_RUNNER = 40 * 60
+
+
+@dataclass(frozen=True)
+class Program:
+    """A program whose games can be played in parts."""
+
+    #: Where the flags it reads stand, each as a quoted word.
+    source: tuple[str, ...]
+    #: Flags that ask for something other than a batch of games.
+    not_a_batch: tuple[str, ...]
+    seconds_a_game: float
+    #: Whether a game is its seed's alone: game K of a run is the first game of
+    #: a run that starts K seeds later, and a row names its game by the seed.
+    #: Such a program writes its rows to standard output, without a header; its
+    #: `--out` is this tool's.
+    by_seed: bool = False
+
+
+PROGRAMS = {
+    # Not by seed: a game's index decides its rivals, its seat and its draw.
+    "gene_screen": Program(("src/bin/gene_screen.rs", "src/bin/gene_screen"), NOT_A_BATCH,
+                           SECONDS_A_GAME),
+    # What a clock costs is a question for one machine.
+    "clock_export": Program(("src/bin/clock_export.rs",), ("--time-clocks",), CLOCK_SECONDS_A_GAME,
+                            by_seed=True),
+}
 
 
 class Refused(Exception):
@@ -90,15 +122,26 @@ def games_of(args: Sequence[str]) -> int:
     return int(games)
 
 
-def plan_of(runs: Sequence[Sequence[str]]) -> dict[str, Any]:
+def first_seed_of(args: Sequence[str], program: str) -> int | None:
+    """The seed of a run's first game, where its rows are told apart by seed."""
+    if not PROGRAMS[program].by_seed:
+        return None
+    seed = value_of(args, "--start-seed")
+    if seed is None or not seed.isdigit():
+        raise Refused("say which games: --start-seed N")
+    return int(seed)
+
+
+def plan_of(runs: Sequence[Sequence[str]], program: str = "gene_screen") -> dict[str, Any]:
     """The runs without what is set on the runner, their files inside."""
     files: list[str] = []
     planned = []
     for args in runs:
-        for flag in NOT_A_BATCH:
+        for flag in PROGRAMS[program].not_a_batch:
             if flag in args:
                 raise Refused(f"{flag} is not a batch of games: run it here")
         games_of(args)
+        first_seed_of(args, program)
         if not value_of(args, "--out"):
             raise Refused("say where the rows go: --out FILE")
         kept: list[Any] = []
@@ -116,7 +159,7 @@ def plan_of(runs: Sequence[Sequence[str]]) -> dict[str, Any]:
             else:
                 kept.append(word)
         planned.append(kept)
-    return {"runs": planned, "files": files}
+    return {"program": program, "runs": planned, "files": files}
 
 
 def packed(plan: dict[str, Any]) -> str:
@@ -131,13 +174,13 @@ def unpacked(text: str) -> dict[str, Any]:
     return json.loads(zlib.decompress(base64.b64decode(text)))
 
 
-def runners_for(games: int) -> tuple[int, int]:
+def runners_for(games: int, seconds_a_game: float = SECONDS_A_GAME) -> tuple[int, int]:
     """How many runners a batch of `games` asks for, and how many it needs to
     be done before its jobs run out of time."""
-    seconds = games * SECONDS_A_GAME
+    seconds = games * seconds_a_game
     needed = math.ceil(seconds / MOST_SECONDS_A_RUNNER)
     if needed > MOST_RUNNERS:
-        most = int(MOST_RUNNERS * MOST_SECONDS_A_RUNNER / SECONDS_A_GAME)
+        most = int(MOST_RUNNERS * MOST_SECONDS_A_RUNNER / seconds_a_game)
         raise Refused(f"{games:,} games are too many for one batch: at most {most:,}")
     return max(needed, min(math.ceil(seconds / SECONDS_A_RUNNER), MOST_RUNNERS)), needed
 
@@ -147,14 +190,16 @@ def runners_for(games: int) -> tuple[int, int]:
 
 def share(asked: int, least: int, busy: int) -> int:
     """How many of the runners a batch asked for it gets, with `busy` jobs
-    running or waiting: what is free beyond the gate's part, and a fifth of
-    them in any case, so that a busy hour makes a batch slow and not endless.
+    running or waiting: what is free beyond the gate's part, and never fewer
+    than it needs to be done in time, so that a busy hour makes a batch slow
+    and not endless.
 
-    A fifth and not a third: from 04:00 to 04:15Z on 2026-12-25 pull requests
-    alone asked for more than the forty, and one gate job in ten waited ten
-    minutes while games held ten runners."""
-    free = ALL_RUNNERS - LEFT_FREE - busy
-    return min(asked, max(free, least, math.ceil(asked / 5)))
+    Not a fifth of them either, which was two for a large batch and so six for
+    `BATCHES` of them. A burst of pull requests fills the forty by itself: with
+    two real ones (2026-12-24 21:20Z, 2026-12-25 04:00Z) played again, 38% and
+    20% of the gate's jobs waited over five minutes while games held six
+    runners, 2% and 9% while they held three."""
+    return min(asked, max(ALL_RUNNERS - LEFT_FREE - busy, least))
 
 
 def busy_runners(now: dt.datetime) -> int:
@@ -168,10 +213,24 @@ def busy_runners(now: dt.datetime) -> int:
         return sum(job["status"] in ("in_progress", "queued") for some in jobs for job in some)
 
 
+def part_by_seed(args: Sequence[str], slice_: int, of: int) -> list[str]:
+    """The run that is slice `slice_` of `of` of a run whose games are their
+    seeds': a range of them, or nothing."""
+    games, seed = games_of(args), int(value_of(args, "--start-seed") or 0)
+    first, end = games * slice_ // of, games * (slice_ + 1) // of
+    if first == end:
+        return []
+    part = list(args)
+    part[part.index("--games") + 1] = str(end - first)
+    part[part.index("--start-seed") + 1] = str(seed + first)
+    return part
+
+
 def play_slice(plan: dict[str, Any], index: int, of: int, binary: str, out: Path,
                run: Callable[..., Any] = subprocess.run) -> None:
     """Play this runner's games of every run, the rows of run K to `K.jsonl`."""
     out.mkdir(parents=True, exist_ok=True)
+    by_seed = PROGRAMS[plan.get("program", "gene_screen")].by_seed
     names = []
     for number, text in enumerate(plan["files"]):
         path = out.parent / f"{out.name}-file-{number}.txt"
@@ -182,40 +241,53 @@ def play_slice(plan: dict[str, Any], index: int, of: int, binary: str, out: Path
         # Turned by one for each run, so that the runs which do not divide
         # evenly leave their longer slices on different runners.
         slice_ = (index + number) % of
-        if slice_ >= games_of(args):
-            continue
-        run([binary, *args, "--slice", f"{slice_}/{of}", "--jobs", str(os.cpu_count() or 4),
-             "--out", str(out / f"{number}.jsonl"), "--quiet"],
-            check=True, stdout=subprocess.DEVNULL)
+        jobs, rows = str(os.cpu_count() or 4), out / f"{number}.jsonl"
+        if by_seed:
+            args = part_by_seed(args, slice_, of)
+            if not args:
+                continue
+            with rows.open("w", encoding="utf-8") as file:
+                run([binary, *args, "--jobs", jobs], check=True, stdout=file)
+        else:
+            if slice_ >= games_of(args):
+                continue
+            run([binary, *args, "--slice", f"{slice_}/{of}", "--jobs", jobs,
+                 "--out", str(rows), "--quiet"], check=True, stdout=subprocess.DEVNULL)
         print(f"run {number}: slice {slice_}/{of} played", flush=True)
 
 
 # --- the rows back -----------------------------------------------------------
 
 
-def joined(parts: Sequence[Path], games: int, name: str) -> str:
-    """The rows of one run from its slices, in the order of its games."""
+def joined(parts: Sequence[Path], games: int, name: str, first_seed: int | None = None) -> str:
+    """The rows of one run from its slices, in the order of its games. With a
+    `first_seed` a row's game is told by its seed, and there is no header."""
     header: str | None = None
     rows: dict[int, list[str]] = {}
     for part in parts:
         lines = part.read_text(encoding="utf-8").splitlines()
         if not lines:
             raise Refused(f"{name}: a runner sent an empty file")
-        if header is None:
-            header = lines[0]
-        elif lines[0] != header:
-            raise Refused(f"{name}: the runners' headers differ, so they did not play one batch")
+        if first_seed is None:
+            top = lines.pop(0)
+            if header is None:
+                header = top
+            elif top != header:
+                raise Refused(f"{name}: the runners' headers differ, so they did not play one batch")
         mine: dict[int, list[str]] = {}
-        for line in lines[1:]:
-            mine.setdefault(int(json.loads(line)["game"]), []).append(line)
+        for line in lines:
+            row = json.loads(line)
+            game = row["game"] if first_seed is None else row["seed"] - first_seed
+            mine.setdefault(int(game), []).append(line)
         twice = rows.keys() & mine.keys()
         if twice:
             raise Refused(f"{name}: game {min(twice)} was played twice")
         rows.update(mine)
     missing = sorted(set(range(games)) - rows.keys())
-    if missing or header is None:
+    if missing:
         raise Refused(f"{name}: {len(missing)} of {games} games did not come back")
-    return "\n".join([header, *(line for game in sorted(rows) for line in rows[game])]) + "\n"
+    top_line = [] if header is None else [header]
+    return "\n".join([*top_line, *(line for game in sorted(rows) for line in rows[game])]) + "\n"
 
 
 # --- GitHub ------------------------------------------------------------------
@@ -242,16 +314,17 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
 
 
-def commit_to_play(asked: str | None) -> str:
-    """The commit to build: one GitHub has, that knows `--slice`."""
+def commit_to_play(asked: str | None, program: str = "gene_screen") -> str:
+    """The commit to build: one GitHub has, whose program can play a part."""
     if asked is None and git("status", "--porcelain", "--untracked-files=no").stdout.strip():
         raise Refused("this checkout has changes that are not committed, and the runners would "
                       "play without them: commit and push, or name a --commit")
     commit = git("rev-parse", "--verify", f"{asked or 'HEAD'}^{{commit}}").stdout.strip()
     if not commit:
         raise Refused(f"no such commit here: {asked}")
-    if git("grep", "-q", '"--slice"', commit, "--", "src/bin/gene_screen/options.rs").returncode:
-        raise Refused(f"gene_screen at {commit[:10]} cannot play a slice yet: merge main into it")
+    part, where = ('"--start-seed"' if PROGRAMS[program].by_seed else '"--slice"'), PROGRAMS[program].source
+    if git("grep", "-q", part, commit, "--", *where).returncode:
+        raise Refused(f"{program} at {commit[:10]} cannot play a slice yet: merge main into it")
     try:
         api(f"commits/{commit}", "--jq", "{sha}")
     except Refused as why:
@@ -259,19 +332,19 @@ def commit_to_play(asked: str | None) -> str:
     return commit
 
 
-def check_flags(runs: Sequence[Sequence[str]], commit: str) -> None:
-    """Refuse a flag that `gene_screen` does not read at `commit`.
+def check_flags(runs: Sequence[Sequence[str]], commit: str, program: str = "gene_screen") -> None:
+    """Refuse a flag that the program does not read at `commit`.
 
     It refuses one itself, but when its turn comes: on 2026-12-25 a second arm
     with a flag of another branch cost the build, the first arm and five
     runners. `gene_screen` takes the flags it knows from the same words in its
     source (`unknown_flags`), and leaves out its tests, which this does not."""
     known = set(git("grep", "-hoE", '"--[a-z0-9-]+', commit, "--",
-                    "src/bin/gene_screen.rs", "src/bin/gene_screen").stdout.split())
+                    *PROGRAMS[program].source).stdout.split())
     unknown = sorted({word for args in runs for word in args
-                      if word.startswith("--") and f'"{word}' not in known})
+                      if word.startswith("--") and word not in SET_THERE and f'"{word}' not in known})
     if unknown:
-        raise Refused(f"gene_screen at {commit[:10]} does not read {' '.join(unknown)}")
+        raise Refused(f"{program} at {commit[:10]} does not read {' '.join(unknown)}")
 
 
 def age(run: dict[str, Any], now: dt.datetime) -> float:
@@ -295,11 +368,11 @@ def my_turn() -> None:
         time.sleep(30)
 
 
-def start(plan: str, commit: str, runners: int, least: int) -> int:
+def start(plan: str, commit: str, runners: int, least: int, program: str) -> int:
     """Start the workflow and say which run it is."""
     batch = f"{commit[:10]}-{secrets.token_hex(4)}"
-    inputs = {"batch": batch, "commit": commit, "runners": json.dumps(list(range(runners))),
-              "least": str(least), "plan": plan}
+    inputs = {"batch": batch, "commit": commit, "program": program, "least": str(least),
+              "runners": json.dumps(list(range(runners))), "plan": plan}
     api(f"actions/workflows/{WORKFLOW}/dispatches", "--method", "POST", "--input", "-",
         stdin=json.dumps({"ref": "main", "inputs": inputs}))
     for _ in range(24):
@@ -325,7 +398,7 @@ def finish(state: dict[str, Any]) -> None:
     with tempfile.TemporaryDirectory(prefix="hosted-games-") as folder:
         gh("run", "download", str(run), "--dir", folder, "--pattern", "games-*")
         texts = [joined(sorted(Path(folder).glob(f"games-*/{number}.jsonl")), wanted["games"],
-                        Path(wanted["out"]).name)
+                        Path(wanted["out"]).name, wanted.get("first_seed"))
                  for number, wanted in enumerate(state["runs"])]
     for wanted, text in zip(state["runs"], texts):
         out = Path(wanted["out"])
@@ -334,25 +407,26 @@ def finish(state: dict[str, Any]) -> None:
 
 
 def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
-             runners: int | None = None) -> None:
-    """Play every `gene_screen` run of `runs` (its arguments, without the
-    program) on GitHub's runners and leave the files their `--out` name."""
+             runners: int | None = None, program: str = "gene_screen") -> None:
+    """Play every run of `runs` (its arguments, without the program) on
+    GitHub's runners and leave the files their `--out` name."""
     if not runs:
         return
-    plan = packed(plan_of(runs))
+    plan = packed(plan_of(runs, program))
     games = sum(games_of(args) for args in runs)
-    commit = commit_to_play(commit)
-    check_flags(runs, commit)
+    commit = commit_to_play(commit, program)
+    check_flags(runs, commit, program)
     my_turn()
-    count, least = runners_for(games)
+    count, least = runners_for(games, PROGRAMS[program].seconds_a_game)
     if runners:
         count = max(1, min(runners, MOST_RUNNERS))
     # Each runner then has a game of the longest run, so none sends nothing.
     count = min(count, max(games_of(args) for args in runs))
     began = time.monotonic()
-    run = start(plan, commit, count, min(least, count))
+    run = start(plan, commit, count, min(least, count), program)
     state = {"run": run, "runs": [{"out": str(Path(value_of(args, "--out") or "").resolve()),
-                                   "games": games_of(args)} for args in runs]}
+                                   "games": games_of(args),
+                                   "first_seed": first_seed_of(args, program)} for args in runs]}
     kept = Path(state["runs"][0]["out"]).parent / f"hosted-run-{run}.json"
     kept.parent.mkdir(parents=True, exist_ok=True)
     kept.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
@@ -366,10 +440,12 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    play = sub.add_parser("play", help="play one gene_screen run on GitHub's runners")
+    play = sub.add_parser("play", help="play one run, or a list of them, on GitHub's runners")
+    play.add_argument("--program", choices=PROGRAMS, default="gene_screen")
+    play.add_argument("--runs", type=Path, help="a file with one run's arguments on each line")
     play.add_argument("--commit", help="the commit to build (default: HEAD, which must be pushed)")
     play.add_argument("--runners", type=int, help=f"at most {MOST_RUNNERS} (default: by the games)")
-    play.add_argument("args", nargs=argparse.REMAINDER, help="-- and gene_screen's arguments")
+    play.add_argument("args", nargs=argparse.REMAINDER, help="-- and the program's arguments")
     fetch = sub.add_parser("fetch", help="bring the rows of a run that was started before")
     fetch.add_argument("state", type=Path, help="the hosted-run-*.json that `play` wrote")
     slice_ = sub.add_parser("slice", help="on a runner: play its part of the plan in $PLAN")
@@ -386,14 +462,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             play_slice(unpacked(os.environ["PLAN"]), args.index, args.of, args.binary, args.out)
         elif args.command == "share":
             asked = len(json.loads(args.asked))
-            busy = busy_runners(dt.datetime.now(dt.timezone.utc))
+            try:
+                busy = busy_runners(dt.datetime.now(dt.timezone.utc))
+            except Refused as error:
+                # Most likely in a busy hour, so it is taken for one.
+                say(f"the jobs cannot be counted, so no runner counts as free: {error}")
+                busy = ALL_RUNNERS
             got = share(asked, args.least, busy)
             say(f"{busy} jobs run or wait for a runner: {got} of {asked} for this batch")
             print(json.dumps(list(range(got))))
         elif args.command == "fetch":
             finish(json.loads(args.state.read_text(encoding="utf-8")))
         else:
-            play_all([[word for word in args.args if word != "--"]], args.commit, args.runners)
+            alone = [word for word in args.args if word != "--"]
+            listed = args.runs.read_text(encoding="utf-8").splitlines() if args.runs else []
+            runs = [alone] if alone else []
+            runs += filter(None, (shlex.split(line, comments=True) for line in listed))
+            if not runs:
+                raise Refused("say what to play: -- and a run's arguments, or --runs FILE")
+            play_all(runs, args.commit, args.runners, args.program)
     except Refused as why:
         print(f"hosted_games: {why}", file=sys.stderr)
         return 1

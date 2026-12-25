@@ -149,7 +149,9 @@ fn audit_citizens(g: &Game, before: &Before, reported: &mut Reported, found: &mu
     let turn = before.turn;
     for id in g.player_unit_ids(before.pid) {
         let unit = &g.units[&id];
-        if unit.promotions.len() as i32 > unit.level {
+        // A Corps keeps the promotions of both its units and the higher level, as
+        // four of four did in live games where the two differed.
+        if unit.formation == 0 && unit.promotions.len() as i32 > unit.level {
             reported.violation(
                 found,
                 "more promotions than levels",
@@ -211,7 +213,12 @@ fn may_stand(g: &Game, improvement: Name, tile: &Tile) -> bool {
     let on_feature = tile.feature.is_some_and(|feature| {
         spec.feature.contains(&feature) || spec.feature_after_civic.contains_key(feature.as_str())
     });
-    (spec.terrain.is_empty() && spec.feature.is_empty() && spec.resources.is_empty())
+    // Canada farms Tundra, and whoever takes its city keeps the Farm.
+    let canadian = improvement == "farm"
+        && tile.terrain == "tundra"
+        && g.players.iter().any(|player| player.civ == "Canada");
+    canadian
+        || (spec.terrain.is_empty() && spec.feature.is_empty() && spec.resources.is_empty())
         || spec.terrain.contains(&tile.terrain)
         || on_feature
         || on_resource

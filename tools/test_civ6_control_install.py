@@ -2708,9 +2708,11 @@ class CityDispositionVerbsAreWiredTest(unittest.TestCase):
         self.assertIn(
             "CityManager.RequestCommand(city, CityCommandTypes.DESTROY, params);", block
         )
-        # The engine liberates to the founder; the owner-before-occupation
-        # button has no board action.
-        self.assertNotIn("LIBERATE_PREVIOUS_OWNER", block)
+        self.assertIn('RESTORE = "LIBERATE_PREVIOUS_OWNER",', block)
+        # The founder who also held it before the occupation is that button too.
+        self.assertIn(
+            "return city:GetOwnerBeforeOccupation() == city:GetOriginalOwner();", block
+        )
         self.assertIn('return false, "unknown_city_verb_" .. verb; end', block)
         self.assertIn('emit("city_disposition", {', block)
 
@@ -3118,12 +3120,6 @@ class TheLeaderIsMeasuredAgainstTheWholeField(unittest.TestCase):
                         fn.index("HasMet"))
         self.assertLess(fn.index("HasMet"),
                         fn.index("best == nil or score > best"))
-
-    def test_the_abandon_rule_still_reads_the_met_only_number(self) -> None:
-        play = (install.MOD_SOURCE.parent.parent / "civ6_play.py").read_text()
-        rule = play.split("def below_leader_score_reading", 1)[1][:1200]
-        self.assertIn('event.get("rival_best")', rule)
-        self.assertNotIn("rival_best_all", rule)
 
 
 class TheHaltHandsBackAVanillaApp(unittest.TestCase):

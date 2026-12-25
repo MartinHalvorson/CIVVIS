@@ -11,10 +11,11 @@
 //! barbarians, Congress). What those can explain is not charged to the player.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use civvis::game::{Game, Unit};
+use civvis::game::{Action, Game, Unit};
 use civvis::name::Name;
 use civvis::Pos;
 
+use super::pieces::audit_pieces;
 use super::Findings;
 
 struct UnitBefore {
@@ -41,12 +42,15 @@ pub(super) struct Before {
     /// A player that was a city-state's Suzerain for part of the turn may have
     /// moved in then.
     suzerains: BTreeMap<usize, Option<usize>>,
+    /// Orders given so far, to tell this turn's from the rest.
+    orders: usize,
     stockpile: BTreeMap<Name, f64>,
     techs: BTreeSet<Name>,
     civics: BTreeSet<Name>,
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,
+    pub(super) spies: usize,
 }
 
 fn suzerains(g: &Game) -> BTreeMap<usize, Option<usize>> {
@@ -101,6 +105,7 @@ impl Before {
                 .filter(|host| g.has_open_borders(pid, *host))
                 .collect(),
             suzerains: suzerains(g),
+            orders: g.log.len(),
             stockpile: g.players[pid].strategic_resources.clone(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
@@ -110,6 +115,7 @@ impl Before {
                 .map(|id| (id, g.city_specialty_district_count(&g.cities[&id])))
                 .collect(),
             routes: g.active_routes(pid),
+            spies: g.spy_agents(pid),
         }
     }
 
@@ -240,6 +246,7 @@ pub(super) fn audit_player_turn(
     audit_growth(g, before, found);
     audit_holdings(g, before, reported, found);
     audit_board(g, before, reported, found);
+    audit_pieces(g, before, reported, found);
     super::standing::audit_standing(g, before, reported, found);
 }
 
@@ -247,6 +254,16 @@ pub(super) fn audit_player_turn(
 fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
     let now = suzerains(g);
+    // The Envoys sent this turn may have made the player Suzerain until a rival's
+    // turn, or its Spy's Fabricate Scandal, took that away again.
+    let sent: BTreeSet<usize> = g
+        .log
+        .since(before.orders)
+        .filter_map(|(seat, order)| match order {
+            Action::SendEnvoy { player } if *seat == pid => Some(*player),
+            _ => None,
+        })
+        .collect();
     for id in g.player_unit_ids(pid) {
         let unit = &g.units[&id];
         let Some(was) = before.units.get(&id).filter(|was| was.owner == pid) else {
@@ -278,6 +295,7 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
             || before.open.contains(&host)
             || g.has_open_borders(pid, host)
             || before.suzerains.get(&host) != now.get(&host)
+            || sent.contains(&host)
             || before.land.get(&unit.pos) != Some(&host)
             || before
                 .units
@@ -691,7 +709,7 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
 
 #[cfg(test)]
 mod tests {
-    use civvis::game::{Game, GameOptions};
+    use civvis::game::{Action, Game, GameOptions};
 
     use super::{audit_player_turn, Before, Findings, Reported};
 
@@ -734,6 +752,26 @@ mod tests {
             let before = Before::read(&g, 0);
             g.units.get_mut(&ours).unwrap().owner = to;
             assert!(!violations(&g, &before).contains(&shared));
+        }
+    }
+
+    #[test]
+    fn closed_borders_are_crossed_only_by_one_that_sent_envoys() {
+        let crossed = "a unit entered closed borders at peace".to_string();
+        for sent in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
+            let city = g.cities.values().next().expect("a city-state's city");
+            let (minor, inside) = (city.owner, city.pos);
+            g.players[minor].borders_enforced = Some(true);
+            g.players[0].envoys_free = 1;
+            g.players[0].met.insert(minor);
+            let before = Before::read(&g, 0);
+            if sent {
+                g.apply(0, &Action::SendEnvoy { player: minor }).unwrap();
+            }
+            let ours = g.player_unit_ids(0)[0];
+            g.units.get_mut(&ours).unwrap().pos = inside;
+            assert_eq!(violations(&g, &before).contains(&crossed), !sent);
         }
     }
 

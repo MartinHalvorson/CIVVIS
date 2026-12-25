@@ -936,8 +936,6 @@ pub struct BuildingSpec {
     #[serde(default)]
     pub builder_charges: i32,
     #[serde(default)]
-    pub unit_levels: i32,
-    #[serde(default)]
     pub unique_to: Option<String>,
     #[serde(default)]
     pub replaces: Option<Name>,
@@ -2499,6 +2497,9 @@ pub struct Rules {
     /// Rocketry and every technology it depends on. The victory planner
     /// counts how many of them each civilization holds, many times a turn.
     pub rocketry_path: Vec<Name>,
+    /// For each technology, in the order of `techs`: the places in `techs` of
+    /// itself and of every technology it depends on.
+    pub tech_paths: Vec<Vec<u16>>,
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
@@ -3254,12 +3255,11 @@ impl DisasterDamage {
 
 /// One Gathering Storm random-disaster class.
 ///
-/// The shipped `Expansion2_RandomEvents.xml` rates are not published outside an
-/// installation, so the tuning lives here as data rather than in the engine:
-/// `per_game` is the expected number of occurrences over a full Standard-speed
-/// game at Moderate disaster intensity, and every per-severity list is indexed
-/// by severity tier minus one. Civ VI rolls three tiers for floods, droughts and
-/// eruptions and two for storms.
+/// The numbers are the shipped `Expansion2_RandomEvents.xml` rows; how the engine
+/// counts them is `Game::disaster_wheel`. `per_game` is for a ruleset without
+/// those rows. Every per-severity list is indexed by severity tier minus one.
+/// Civ VI rolls three tiers for floods and eruptions and two for droughts and
+/// storms.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct DisasterSpec {
     pub per_game: f64,
@@ -3279,6 +3279,16 @@ pub struct DisasterSpec {
     /// Category 4 hurricanes to 3 Category 5, not 2 to 1.
     #[serde(default)]
     pub per_intensity_tiers: Vec<Vec<f64>>,
+    /// The same table for a volcano that is a Natural Wonder, by its feature.
+    /// The game gives each of the three its own rows: Vesuvius only ever has
+    /// the worst eruption.
+    #[serde(default)]
+    pub natural_wonders: BTreeMap<Name, Vec<Vec<f64>>>,
+    /// How much likelier each severity grows with every degree the world has
+    /// warmed (`RandomEvents.ChanceIncreasePerDegree`), as a share: 0.5 is
+    /// half as likely again. An absent list is a class that does not care.
+    #[serde(default)]
+    pub warming: Vec<f64>,
     #[serde(default = "one_u8")]
     pub severities: u8,
     /// What each severity does to a tile it reaches, mildest first: the
@@ -3316,10 +3326,19 @@ pub struct DisasterSpec {
     /// Turns the effect persists — droughts linger, storms drift.
     #[serde(default)]
     pub duration: Vec<u32>,
+    /// Movement a storm spends on each turn after its first
+    /// (`RandomEvents.Movement`): one at sea, two on land.
+    #[serde(default)]
+    pub movement: u32,
+    /// Tiles a storm covers at once (`RandomEvents.Hexes`), by severity. In
+    /// place of `radius`, because 3 is no disc.
+    #[serde(default)]
+    pub hexes: Vec<u32>,
     /// Tile radius of the affected area.
     #[serde(default)]
     pub radius: Vec<i32>,
-    /// Terrains a storm of this class forms over.
+    /// Terrains a storm or drought of this class starts on
+    /// (`RandomEvent_Terrains`, whose hills are the same terrain here).
     #[serde(default)]
     pub terrains: Vec<Name>,
 }
@@ -3377,6 +3396,15 @@ impl DisasterSpec {
 
     pub fn radius(&self, severity: u8) -> i32 {
         Self::tier(&self.radius, severity)
+    }
+
+    pub fn hexes(&self, severity: u8) -> u32 {
+        Self::tier(&self.hexes, severity)
+    }
+
+    /// See [`Self::warming`].
+    pub fn warming(&self, severity: u8) -> f64 {
+        Self::tier(&self.warming, severity)
     }
 }
 
@@ -4154,6 +4182,7 @@ impl Rules {
             city_states: take(&mut files, "city_states")?,
             tree_effects: SpecMap::default(),
             tech_ancestors: SpecMap::default(),
+            tech_paths: Vec::new(),
             rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
@@ -4510,6 +4539,18 @@ impl Rules {
             .into_iter()
             .filter(|tech| self.techs.contains_key(*tech))
             .map(Name::new)
+            .collect();
+        self.tech_paths = self
+            .techs
+            .keys()
+            .map(|tech| {
+                let before = self.tech_ancestors.get(tech).into_iter().flatten();
+                before
+                    .filter_map(|tech| self.techs.position_str(tech))
+                    .chain(self.techs.position_of(*tech))
+                    .map(|at| at as u16)
+                    .collect()
+            })
             .collect();
     }
 

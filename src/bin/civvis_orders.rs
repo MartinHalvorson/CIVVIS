@@ -162,6 +162,10 @@ mod host_refusals;
 mod host_trade_route_receipts;
 #[path = "civvis_orders/hotseat_deals.rs"]
 mod hotseat_deals;
+#[path = "civvis_orders/hotseat_favor.rs"]
+mod hotseat_favor;
+#[path = "civvis_orders/hotseat_spares.rs"]
+mod hotseat_spares;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
@@ -2237,7 +2241,7 @@ fn append_luxury_buy_order(
     let mut sellers: Vec<&civvis::mirror::StateRival> = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war)
+        .filter(|rival| !rival.at_war && hotseat_deals::answers_asks(state, rival.player))
         .filter(|rival| {
             rival
                 .tradeable_luxuries
@@ -3206,8 +3210,9 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
 }
 
 /// Whether the bank is held for the World Congress: a met rival, or the seat
-/// itself, has reached [`FAVOR_HOLD_DVP`], on a table where those points can
-/// win ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
+/// itself, has reached [`FAVOR_HOLD_DVP`] (ten points at a Hot Seat table,
+/// [`hotseat_favor`]), on a table where those points can win
+/// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
 /// old sale.
 ///
 /// ★ THE SEAT LEADING THE RACE SOLD ITS OWN CLAIMS. The hold read only the
@@ -3238,11 +3243,11 @@ fn favor_banked_for_votes(state: &civvis::mirror::StateSnapshot) -> bool {
         .is_ok_and(|value| !value.is_empty() && value != "0");
     !sell_anyway
         && !diplomatic_victory_off(state)
-        && (state.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP
+        && (state.dvp.unwrap_or(0) >= hotseat_favor::hold_dvp(state)
             || state
                 .rivals
                 .iter()
-                .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP))
+                .any(|rival| rival.dvp.unwrap_or(0) >= hotseat_favor::hold_dvp(state)))
 }
 /// Turns of negative income the treasury must cover before the favor bank is
 /// let go for it. Ten: the planner starts disbanding units inside one to
@@ -3561,7 +3566,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || victory_off {
+        - if drained || victory_off || state.deals.is_some() {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
@@ -3580,25 +3585,12 @@ fn append_favor_sale_order(
     }) {
         return Some("favor_hold:planner_sale");
     }
-    let buyer = state
-        .rivals
-        .iter()
-        .filter(|rival| {
+    let buyer = hotseat_favor::buyer(
+        state,
+        state.rivals.iter().filter(|rival| {
             !rival.at_war && (victory_off || rival.dvp.unwrap_or(0) < FAVOR_BUYER_DVP_MAX)
-        })
-        .max_by(|left, right| {
-            let gold = |rival: &civvis::mirror::StateRival| {
-                if rival.gold.is_finite() {
-                    rival.gold
-                } else {
-                    0.0
-                }
-            };
-            gold(left)
-                .partial_cmp(&gold(right))
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| right.player.cmp(&left.player))
-        });
+        }),
+    );
     let Some(buyer) = buyer else {
         return Some("favor_hold:no_buyer");
     };

@@ -1,0 +1,523 @@
+//! A finished item goes on the board: one method for each kind of [`Item`].
+
+use super::*;
+
+/// The three plants of which a city holds one at a time.
+const POWER_PLANTS: [&str; 3] = ["coal_power_plant", "oil_power_plant", "nuclear_power_plant"];
+
+/// Take every building that `gone` names out of `city`.
+fn remove_buildings(city: &mut City, gone: impl Fn(&Name) -> bool) {
+    city.buildings.retain(|building| !gone(building));
+    city.pillaged_buildings.retain(|building| !gone(building));
+    city.building_eras.retain(|building, _| !gone(building));
+}
+
+impl Game {
+    /// Put the finished `item` on the board. `false` when it cannot stand there now.
+    pub(in crate::game) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
+        match item {
+            Item::Formation { unit, formation } => {
+                self.complete_formation(pid, cid, item, *unit, *formation)
+            }
+            Item::Unit { unit } => self.complete_unit(pid, cid, item, *unit),
+            Item::Building { building } => self.complete_building(pid, cid, *building),
+            Item::District { district, pos } => self.complete_district(pid, cid, *district, *pos),
+            Item::Wonder { wonder, pos } => self.complete_wonder(pid, cid, *wonder, *pos),
+            Item::Repair { repair, pos } => self.complete_repair(cid, *repair, *pos),
+            Item::Project { project } => self.complete_project(pid, cid, item, *project),
+            Item::Product { product } => self.complete_product(pid, cid, *product),
+        }
+    }
+
+    // ---- units
+
+    fn complete_formation(
+        &mut self,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        unit: Name,
+        formation: u8,
+    ) -> bool {
+        if !self.commit_unit_resource(pid, cid, item) {
+            return false;
+        }
+        let Some(placed) = self.place_trained_unit(pid, cid, unit, Some(formation)) else {
+            return false;
+        };
+        self.settle_resource_commitment(cid, item);
+        self.janissary_takes_a_citizen(pid, cid, &unit);
+        self.pay_for_a_trained_unit(pid, cid, item);
+        if self.arsenal_copies(pid, unit) {
+            self.place_trained_unit(pid, cid, unit, Some(formation));
+        }
+        if formation == 1 {
+            bump(&mut self.players[pid], "corps");
+        }
+        self.note_formation_moment(pid, placed);
+        true
+    }
+
+    fn complete_unit(&mut self, pid: usize, cid: u32, item: &Item, unit: Name) -> bool {
+        if !self.commit_unit_resource(pid, cid, item) {
+            return false;
+        }
+        if unit == "spy" {
+            self.grant_spy(pid, cid);
+            return true;
+        }
+        let Some(placed) = self.place_trained_unit(pid, cid, unit, None) else {
+            return false;
+        };
+        self.settle_resource_commitment(cid, item);
+        if unit == "builder" {
+            let charges = self.governor_effect(pid, cid, crate::name!("builder_charges")) as i32;
+            self.units.get_mut(&placed).unwrap().charges += charges;
+        }
+        if unit == "settler" && self.settler_consumes_population(pid, cid) {
+            self.cities.get_mut(&cid).unwrap().pop -= 1;
+        }
+        self.janissary_takes_a_citizen(pid, cid, &unit);
+        bump(&mut self.players[pid], &format!("trained:{unit}"));
+        let class = self.rules.units[unit].class.as_str();
+        if matches!(class, "military" | "support") {
+            self.pay_for_a_trained_unit(pid, cid, item);
+        }
+        if self.has_scythian_training_copy(pid, unit) || self.arsenal_copies(pid, unit) {
+            self.place_trained_unit(pid, cid, unit, None);
+        }
+        true
+    }
+
+    /// Place a unit at the city that trained it, with what the city's buildings teach.
+    fn place_trained_unit(
+        &mut self,
+        pid: usize,
+        cid: u32,
+        unit: Name,
+        formation: Option<u8>,
+    ) -> Option<u32> {
+        let home = self.cities[&cid].pos;
+        let placed = self.place_new_unit(&unit, pid, home)?;
+        if let Some(formation) = formation {
+            self.set_unit_formation(placed, formation);
+        }
+        self.apply_training_district_effects(cid, placed);
+        Some(placed)
+    }
+
+    /// The strategic resource held back for `item` is spent.
+    fn settle_resource_commitment(&mut self, cid: u32, item: &Item) {
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.strategic_resource_commitments
+            .remove(&Self::item_progress_key(item));
+    }
+
+    /// Every soldier of `pid` has the experience for its next promotion.
+    fn promote_all_soldiers(&mut self, pid: usize) {
+        for uid in self.player_unit_ids(pid) {
+            if self.rules.units[self.units[&uid].kind].class == "military" {
+                let unit = self.units.get_mut(&uid).unwrap();
+                unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
+            }
+        }
+    }
+
+    // ---- buildings
+
+    fn complete_building(&mut self, pid: usize, cid: u32, building: Name) -> bool {
+        // An old save can hold a bought building in the queue as well. That entry is
+        // finished, and its one-time effects have been paid.
+        if self.cities[&cid].buildings.contains(&building) {
+            return true;
+        }
+        let spec = self.rules.buildings[building].clone();
+        if spec.wonder && self.wonder_built(&building) {
+            self.give_up_a_lost_wonder(cid);
+            return false;
+        }
+        let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
+        let stands_in = |g: &Game, family: Name| {
+            spec.district
+                .is_some_and(|district| g.district_is_family(district, family))
+        };
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.buildings.push(building);
+        city.building_eras.insert(building, self.world_era);
+        if effect("reactor_accident_risk") > 0.0 {
+            city.reactor_age = 0;
+        }
+        self.drop_work_excluded_by(cid, building);
+        self.note_dedicated_building(pid, &building, &spec);
+        self.note_building_completed_moments(pid, &building);
+        // `GOV_ADD_SPY_UNIT`: once, in this city, beside the capacity of `GOV_GRANT_SPY`.
+        if building == "intelligence_agency" {
+            self.grant_spy(pid, cid);
+        }
+        if stands_in(self, crate::name!("government_plaza")) {
+            self.earn_government_legacy(pid, spec.government_tier);
+            bump(&mut self.players[pid], "district_governor_titles");
+        }
+        if spec.outer_defense > 0 {
+            self.raise_walls(cid, spec.outer_defense);
+        }
+        if spec.wonder {
+            self.add_historic_moment(pid, self.wonder_historic_moment(&building));
+        }
+        if let Some(district) = spec.district {
+            self.emancipation_raises_a_unit(pid, cid, district);
+        }
+        if stands_in(self, crate::name!("entertainment_complex"))
+            && self.city_district_effect(&self.cities[&cid], "free_heavy_cavalry") > 0.0
+        {
+            self.grant_heavy_cavalry(pid, cid);
+        }
+        if effect("protect_coastal_lowlands") > 0.0 {
+            self.reclaim_coastal_lowlands(cid);
+        }
+        let faith_pct =
+            self.governor_effect(pid, cid, crate::name!("building_completion_faith_pct"));
+        self.players[pid].faith += spec.cost * faith_pct / 100.0;
+        true
+    }
+
+    /// Add a new tier of walls to the City Center and to every district that defends itself.
+    ///
+    /// The pool counts the new tier already, and it is the limit: Urban Defenses hold it at
+    /// 400 whatever is built.
+    fn raise_walls(&mut self, cid: u32, tier: i32) {
+        let city = &self.cities[&cid];
+        let has_encampment = self.city_has_district_family(city, crate::name!("encampment"));
+        let pool = self.city_max_wall_hp(city);
+        let city = self.cities.get_mut(&cid).unwrap();
+        let raised = |wall_hp: i32| (wall_hp + tier).min(pool);
+        city.wall_hp = raised(city.wall_hp);
+        for district in &mut city.defending_districts {
+            if !district.pillaged {
+                district.wall_hp = raised(district.wall_hp);
+            }
+        }
+        if has_encampment && !city.encampment_pillaged {
+            city.encampment_wall_hp = raised(city.encampment_wall_hp);
+        }
+    }
+
+    /// The Flood Barrier dries the city's lowlands and repairs all that stands on them.
+    fn reclaim_coastal_lowlands(&mut self, cid: u32) {
+        let mut dried = Vec::new();
+        for position in self.coastal_lowland_tiles(&self.cities[&cid]) {
+            let tile = self.map.tiles.get_mut(&position).unwrap();
+            tile.flooded = false;
+            tile.pillaged = false;
+            dried.extend(tile.district);
+        }
+        let repaired: Vec<Name> = self.cities[&cid]
+            .pillaged_buildings
+            .iter()
+            .filter(|building| self.cities[&cid].buildings.contains(building))
+            .filter(|building| {
+                let home = self.rules.buildings[**building].district;
+                home.is_some_and(|family| dried.iter().any(|d| self.district_is_family(*d, family)))
+            })
+            .copied()
+            .collect();
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.pillaged_buildings
+            .retain(|building| !repaired.contains(building));
+    }
+
+    // ---- districts
+
+    fn complete_district(&mut self, pid: usize, cid: u32, district: Name, pos: Pos) -> bool {
+        if !self.district_sites(cid, district).contains(&pos) {
+            return false;
+        }
+        let spec = self.rules.districts[district].clone();
+        let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
+        let keeps_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
+            || self.feature_stays_under_districts(pos);
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.district = Some(district);
+        tile.district_foundation = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+        if !keeps_feature {
+            tile.feature = None;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.districts.insert(district, pos);
+        // `PER_DISTRICT_CONSTRUCTED` counts every district, not the specialty ones alone. The
+        // City Center comes with the founding and never passes here.
+        self.dedication_trigger(pid, "district", 1);
+        if spec.specialty {
+            self.players[pid].districts_finished_now += 1;
+        }
+        self.note_district_completed_moments(pid, &district, pos);
+        self.launch_from_dockyard(pid, &district, pos);
+        if self.district_has_defenses(district) {
+            let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
+            let walls = DefendingDistrict::healthy(district, pos, max_wall);
+            self.set_defending_district_state(cid, walls);
+        }
+        if let Some(titles) = spec.effects.get("governor_titles") {
+            let titles = *titles as i64;
+            let counters = &mut self.players[pid].counters;
+            *counters
+                .entry("district_governor_titles".to_string())
+                .or_insert(0) += titles;
+        }
+        self.players[pid].envoys_free += effect("envoys") as i64;
+        if self.nbrs(pos).contains(&self.cities[&cid].pos) {
+            self.players[pid].envoys_free += effect("envoy_if_adjacent_city_center") as i64;
+        }
+        if effect("unlock_apprenticeship") > 0.0 {
+            self.teach_apprenticeship(pid);
+        }
+        self.send_convert_apostle(pid, cid, district);
+        self.emancipation_raises_a_unit(pid, cid, district);
+        if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
+            self.culture_bomb(cid, pos, true);
+        }
+        if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
+            self.culture_bomb(cid, pos, true);
+        }
+        if effect("free_heavy_cavalry") > 0.0 {
+            self.grant_heavy_cavalry(pid, cid);
+        }
+        self.first_district_gift(pid, cid, district, spec.specialty);
+        true
+    }
+
+    /// Whether a belief, a Great Person or a leader has this district claim the land around.
+    fn district_claims_land(&self, pid: usize, district: Name) -> bool {
+        let believes = |religion: &str| {
+            let bomb = crate::name!("holy_site_culture_bomb");
+            self.religion_belief_effect(religion, bomb) > 0.0
+        };
+        let warrior_monks = self.district_is_family(district, crate::name!("holy_site"))
+            && self.players[pid].religion.as_deref().is_some_and(believes);
+        // Mimar Sinan, for as long as the game lasts.
+        let sinan = self.district_is_family(district, crate::name!("industrial_zone"))
+            && self.great_person_bonus(pid, "great_person:industrial_zone_culture_bomb") > 0.0;
+        warrior_monks || sinan || self.leader_claims_land_around(pid, &district)
+    }
+
+    fn teach_apprenticeship(&mut self, pid: usize) {
+        let player = &mut self.players[pid];
+        let learned = player.techs.insert(crate::name!("apprenticeship"));
+        if player.research.as_deref() == Some("apprenticeship") {
+            player.research = None;
+            player.research_progress = 0.0;
+        }
+        if learned {
+            self.apply_tree_completion(pid, true, "apprenticeship", true);
+            self.share_team_technology_boost(pid, "apprenticeship");
+        }
+    }
+
+    // ---- wonders and repairs
+
+    fn complete_wonder(&mut self, pid: usize, cid: u32, wonder: Name, pos: Pos) -> bool {
+        if self.wonder_built(&wonder) {
+            self.give_up_a_lost_wonder(cid);
+            return false;
+        }
+        if !self.wonder_sites(cid, &wonder).contains(&pos) {
+            return false;
+        }
+        let spec = self.rules.wonders[wonder].clone();
+        let news = format!("completed {}", pretty(&wonder));
+        self.note(pid, "Cities", news, Some(pos));
+        let keeps_feature = self.feature_stays_under_districts(pos);
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.wonder = Some(wonder);
+        tile.improvement = None;
+        tile.pillaged = false;
+        if !keeps_feature {
+            tile.feature = None;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.wonders.insert(wonder, pos);
+        self.add_historic_moment(pid, self.wonder_historic_moment(&wonder));
+        let promotes = spec.effects.get("promote_all_current_units");
+        if promotes.copied().unwrap_or(0.0) > 0.0 {
+            self.promote_all_soldiers(pid);
+        }
+        self.apply_wonder_completion_effects(pid, cid, &wonder, pos, &spec);
+        self.wonder_teaches_china(pid, &wonder);
+        for _ in 0..WONDER_FREE_TILES {
+            self.expand_borders(cid);
+        }
+        true
+    }
+
+    fn complete_repair(&mut self, cid: u32, repair: Name, pos: Pos) -> bool {
+        let city = self.cities.get_mut(&cid).unwrap();
+        if repair != "district" {
+            if !city.ruined.remove(&repair) {
+                city.pillaged_buildings.remove(&repair);
+                city.building_eras.insert(repair, self.world_era);
+            }
+            return true;
+        }
+        if pos == city.pos {
+            // A ruined Palace stays one: no menu offers its repair.
+            city.center_pillaged = false;
+            return true;
+        }
+        self.map.tiles.get_mut(&pos).unwrap().pillaged = false;
+        if let Some(mut state) = self.defending_district_state(cid, pos) {
+            state.hp = 100;
+            state.wall_hp = self.city_max_wall_hp(&self.cities[&cid]);
+            state.pillaged = false;
+            self.set_defending_district_state(cid, state);
+        }
+        true
+    }
+
+    // ---- projects
+
+    fn complete_project(&mut self, pid: usize, cid: u32, item: &Item, project: Name) -> bool {
+        match project.as_str() {
+            "repair_outer_defenses" => return true,
+            "repair_encampment" => {
+                self.repair_encampment(cid);
+                return true;
+            }
+            _ => {}
+        }
+        let spec = self.rules.projects[project].clone();
+        let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
+        if spec.resource_cost > 0.0 {
+            // Paid when the project was opened. The next one of a repeatable project pays again.
+            self.settle_resource_commitment(cid, item);
+        }
+        // Counts in a competition that CIVVIS runs. The host counts its own.
+        self.score_competition_project(pid, &spec);
+        if spec.repeatable {
+            bump(&mut self.players[pid], &format!("project:{project}"));
+            // The station draws its Power from this city, and works only while it has it: see
+            // `Game::terrestrial_laser_stations_in`.
+            if project == "terrestrial_laser_station" {
+                bump(&mut self.players[pid], &terrestrial_laser_key(cid));
+            }
+        } else {
+            let player = &mut self.players[pid];
+            if !player.science_projects.insert(project.to_string()) {
+                // Another of our cities was first.
+                return true;
+            }
+            self.note_project_founded_moment(pid, &project);
+        }
+        for (kind, points) in self.project_completion_gpp_awards(pid, cid, &project) {
+            *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
+        }
+        for (name, amount) in &spec.effects {
+            let key = format!("project_effect:{name}");
+            *self.players[pid].counters.entry(key).or_insert(0) += *amount as i64;
+        }
+        if let Some(loyalty) = spec.effects.get("completion_loyalty") {
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.loyalty = (city.loyalty + loyalty).min(100.0);
+        }
+        if effect("reactor_age_reset") > 0.0 {
+            self.cities.get_mut(&cid).unwrap().reactor_age = 0;
+        }
+        self.consume_project_buildings(cid, &spec);
+        if let Some(plant) = Self::converted_power_plant(&project) {
+            self.convert_power_plant(cid, Name::new(plant));
+        }
+        match project.as_str() {
+            "carbon_recapture" => {
+                // The total is over the whole game and may fall below zero, so that one
+                // civilization can make up for the others.
+                let player = &mut self.players[pid];
+                player.co2_emissions -= 1_000.0 * effect("co2_recaptured");
+                player.diplomatic_favor += effect("diplomatic_favor");
+            }
+            "launch_earth_satellite" => self.show_the_world(pid),
+            "launch_moon_landing" => self.moon_landing_inspires(pid),
+            "exoplanet_expedition" => {
+                // The best planet known on the day. A later survey does not turn the ship.
+                let chosen = self.exoplanet_choice(pid).to_string();
+                let player = &mut self.players[pid];
+                player.exoplanet_distance = 0.0;
+                player.exoplanet_target = Some(chosen);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    fn repair_encampment(&mut self, cid: u32) {
+        let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.encampment_hp = 100;
+        city.encampment_wall_hp = max_wall;
+        city.encampment_pillaged = false;
+        let position =
+            self.city_district_family_position(&self.cities[&cid], crate::name!("encampment"));
+        if let Some(tile) = position.and_then(|pos| self.map.tiles.get_mut(&pos)) {
+            tile.pillaged = false;
+        }
+    }
+
+    /// Take out the buildings that the project uses up.
+    fn consume_project_buildings(&mut self, cid: u32, spec: &crate::rules::ProjectSpec) {
+        let used_up = |building: &Name| {
+            let mut families = spec.consumes_buildings.iter();
+            families.any(|family| self.building_is_family(*building, Name::new(family)))
+        };
+        let buildings = self.cities[&cid].buildings.iter().copied();
+        let consumed: Vec<Name> = buildings.filter(used_up).collect();
+        if consumed.is_empty() {
+            return;
+        }
+        let nuclear = crate::name!("nuclear_power_plant");
+        let reactor = consumed
+            .iter()
+            .any(|b| self.building_is_family(*b, nuclear));
+        let city = self.cities.get_mut(&cid).unwrap();
+        remove_buildings(city, |building| consumed.contains(building));
+        if reactor {
+            city.reactor_age = 0;
+        }
+    }
+
+    fn convert_power_plant(&mut self, cid: u32, plant: Name) {
+        let city = self.cities.get_mut(&cid).unwrap();
+        remove_buildings(city, |building| POWER_PLANTS.contains(&building.as_str()));
+        city.buildings.push(plant);
+        city.building_eras.insert(plant, self.world_era);
+        city.reactor_age = 0;
+    }
+
+    /// The Moon Landing pays ten turns of the empire's Science as Culture.
+    fn moon_landing_inspires(&mut self, pid: usize) {
+        let cities = self.player_city_ids(pid).into_iter();
+        let science: f64 = cities.map(|city| self.city_yields(city).science).sum();
+        let bonus = 10.0 * science;
+        let player = &mut self.players[pid];
+        player.culture_lifetime += bonus;
+        if player.civic.is_some() {
+            player.civic_progress += bonus;
+        } else {
+            player.civic_overflow += bonus;
+        }
+    }
+
+    fn complete_product(&mut self, pid: usize, cid: u32, product: Name) -> bool {
+        // Two cities can race for the last slot. The loser's Product waits, paid for, until a
+        // Stock Exchange or a Seaport has room.
+        let Some(target) = self.product_slot_city(pid, cid) else {
+            return false;
+        };
+        if self.world_product_count(&product) >= 5 {
+            return true;
+        }
+        let city = self.cities.get_mut(&target).unwrap();
+        city.products.push(product.to_string());
+        bump(&mut self.players[pid], "products");
+        true
+    }
+}

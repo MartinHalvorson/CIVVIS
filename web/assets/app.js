@@ -2437,7 +2437,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS Science").
+// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username));
 }
@@ -3016,6 +3016,16 @@ function syncPlayerHudEloFloor() {
 // costs the table no column it kept before.
 const HUD_PLAYER_MIN_TYPE_SIZE = 10;
 let ratedPlayerFloorKey = "";
+// What the two come out at for the names and ratings of CIVVIS's own tables. The
+// first table is seated by these: without them it was built with two columns too
+// many and built again as soon as it was measured, on every visit (2026-12-25).
+// Where the names are wider, or the system's own face is, it still is.
+const RATED_PLAYER_FLOORS_OPEN = {"--hud-player-min":"143px", "--hud-elo-min":"48px"};
+function openRatedPlayerFloors(hud) {
+  if (ratedPlayerFloorKey || !namedTableInPlay()) return;
+  ratedPlayerFloorKey = "to be measured";
+  for (const [property, floor] of Object.entries(RATED_PLAYER_FLOORS_OPEN)) hud.style.setProperty(property, floor);
+}
 function syncRatedPlayerFloors(hud) {
   if (!namedTableInPlay()) {
     if (!ratedPlayerFloorKey) return false;
@@ -3556,7 +3566,9 @@ const RESPONSIVE_TEXT_RULES = [
   // ceiling and retires a stale fitted size left when the deck changes band.
   {selector:"#side:not([data-type-size=compact]) .tagline span", min:12, max:16, together:true},
   {selector:"#side[data-type-size=compact] .tagline span", min:10, max:12, together:true},
-  {selector:"#side .section-title > span:last-child", min:10, max:13},
+  // `exact`, because the browser cuts a title with "…" for a fraction of a
+  // pixel, which a whole-pixel measure passes: "Display Settin…" at 1280px.
+  {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
   {selector:"#specpause", min:11, max:15},
@@ -3637,7 +3649,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:".dossier-window .dossier-row > span, .dossier-window .dossier-row > b", min:10, max:14},
   {selector:".dossier-window .dossier-track-line > span, .dossier-window .dossier-track-line > b", min:9, max:13},
   {selector:".dossier-window .force-chip", min:9, max:12},
-  {selector:".minimap-frame .minimap-label > span", min:9, max:13},
+  {selector:".minimap-frame .minimap-label > span", min:9, max:13, exact:true},
   {selector:"#pediahead b, #treetitle", min:14, max:22},
   {selector:"#pedialist button, #treecols .tnode", min:10, max:15},
   {selector:".empire-title, .diplo-title, .city-head-name, .trade-title, .capture-title", min:17, max:28},
@@ -7377,7 +7389,12 @@ async function boot() {
     // already be selected by the time it lands.
     syncSetupMode();
     fillStrategies(RULES);
+    await openingRead;
+    const drawnFrom = performance.now();
     render(adoptTiles(adoptPlanetGeometry(await openingRead)));
+    // As after any other new world: the turn after it is drawn in as many pictures as
+    // this computer needs, and not in one because no turn has been timed yet.
+    turnCost = performance.now() - drawnFrom;
     if (bootAttempts) { bootAttempts = 0; clearBootRetrying(); }
     if (firstLoad) {
       firstLoad = false;
@@ -9503,7 +9520,7 @@ function paintTurnPanels(st) {
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
   const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city"].includes(action.type)) : [];
+    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9516,15 +9533,19 @@ function drawCaptureChoice() {
   const city = state.cities.find(candidate => candidate.id === actions[0].city) || {name:"Captured city", pop:"?"};
   const founder = state.players[city.original_owner];
   const founderName = founder ? founder.civ : "its founder";
+  const holder = state.players[city.held_before];
+  const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
+    .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
-      action.type === "raze_city" ? "🔥 Raze city" : `🕊 Liberate to ${founderName}`;
+      action.type === "raze_city" ? "🔥 Raze city" :
+      `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
   panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold, destroy it at severe diplomatic cost, or restore it to ${founderName} for Diplomatic Favor. Capitals can never be razed.</div>
+    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -25912,8 +25933,8 @@ function drawScene() {
   if (typeof cityTextSprites !== "undefined") cityTextSprites.spent = 0;
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
-  const now0 = performance.now();
-  drawFlatOverGround(flatGroundFor(now0), now0);
+  const now0 = performance.now(), stood = flatStandServes(now0);
+  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood);
 }
 // The ground of a flat map, and every mark that stands still on it. While
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
@@ -26275,10 +26296,13 @@ function mapUnits() {
   return mapUnitsCache.units;
 }
 // Everything over that ground which moves, or answers to a selection.
-function drawFlatOverGround(ground, now0) {
+// `stood`: what stands still is there already, and only the rest is drawn (`flatStand`).
+function drawFlatOverGround(ground, now0, stood = false) {
   const {tiles, visible, visSet, workedSet} = ground;
   const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  standing: {
+  if (stood) break standing;
   const hl = {};
   if (sel) {
     for (const p of (sel.reachable || [])) hl[key(p)] = 1;
@@ -26537,17 +26561,23 @@ function drawFlatOverGround(ground, now0) {
     }
     cx.restore();
   }
+  }
   // --- units
-  const sorted = drawnUnits.map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
-    .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
+  // Where the page keeps what stands still, those that do not are drawn after it.
+  const restless = stood ? flatStand.restless : flatStandAsks(ground) ? restlessUnits(drawnUnits) : null;
+  const sorted = (stood ? drawnUnits.filter(u => restless.has(u.id)) : drawnUnits)
+    .map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1, restless?.has(u.id) ? 1 : 0])
+    .sort((a, b) => (a[3] - b[3]) || (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
+  let standOwed = !stood && restless !== null;
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
-  if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  if (!stood) if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
   const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
   const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
+    if (standOwed && restless.has(u.id)) { standOwed = false; keepFlatStand(ground, restless, now0); }
     const [tileX, tileY] = worldXY(u.pos);
     if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
     cx.lineJoin = "miter";
@@ -26642,6 +26672,7 @@ function drawFlatOverGround(ground, now0) {
     cx.globalAlpha = 1;
     if (strategicTokenClip) cx.restore();
   }
+  if (standOwed) keepFlatStand(ground, restless, now0);
   // --- combat effects: hit sparks, casualties, damage numbers (fast)
   for (let i = anim.deaths.length - 1; i >= 0; i--) {
     const d = anim.deaths[i];
@@ -28654,6 +28685,7 @@ function drawPlayerHud() {
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
+  if (!standingsExisted) openRatedPlayerFloors(hud);
   syncPlayerHudShedColumns();
   if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
@@ -31255,8 +31287,12 @@ function drawDiplomacy() {
             `Pay ${missionGold.embassy} Gold for a Resident Embassy and one visibility level`)))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
-          return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
-            "If accepted, both signatories declare on the named target for 30 turns");
+          const name = target.civ || "rival";
+          return target.at_war_with_me
+            ? diploButton(action, `⚔ Ask to join the war on ${name}`, "danger",
+                "If accepted, they declare war, and neither of you can make peace until the agreement ends")
+            : diploButton(action, `⚔ Joint War vs ${name}`, "danger",
+                "If accepted, whichever of you is at peace with them declares war, and neither can make peace until the agreement ends");
         }))
         .concat((promises.get(player.id) || []).map(action =>
           diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
@@ -33474,7 +33510,9 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
+  // The heading has room for a count or a civilization's name. What a
+  // spectator sees anyway stood there as "S…" at every width.
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : playerView ? view : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;

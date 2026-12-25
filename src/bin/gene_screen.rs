@@ -2576,7 +2576,14 @@ fn binary_mtime_secs(path: &std::path::Path) -> Option<u64> {
 /// build, and the tables it reads. A tracked change under any of these makes
 /// the revision a lie; a change anywhere else — an analysis tool, a document —
 /// cannot reach a game.
-const BUILD_INPUTS: &[&str] = &["src", "Cargo.toml", "Cargo.lock", "build.rs", "data"];
+const BUILD_INPUTS: &[&str] = &[
+    "src",
+    "crates",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "data",
+];
 
 /// Stamp the running binary: its gene set, its own bytes, and the revision it
 /// was built from.
@@ -2623,6 +2630,11 @@ fn stamp_build(genes: &[Gene]) -> Build {
         return build;
     }
     let tree = env!("CARGO_MANIFEST_DIR");
+    // The tree is only a fair guess for the engine that was compiled in it.
+    if !civvis::engine_compiled_in(tree) {
+        build.commit_source = "unstamped-engine-of-another-checkout".to_string();
+        return build;
+    }
     let Some(head) = git(tree, &["rev-parse", "HEAD"]) else {
         return build;
     };

@@ -60,7 +60,9 @@ fn growth_uses_the_smaller_city_even_when_it_does_not_regrow() {
     for (food, stored, pop, left) in [
         (4.0, 3.75, 2, 3.75),
         (3.5, 9.5, 2, 9.0),
-        (3.5, 0.25, 1, 0.0),
+        // Half a Food short, it goes on to starve: the 7 a lone citizen
+        // needs to grow, less that half.
+        (3.5, 0.25, 1, 6.5),
     ] {
         let (mut g, cid) = producing(3, food, stored);
         g.process_city(0, cid);

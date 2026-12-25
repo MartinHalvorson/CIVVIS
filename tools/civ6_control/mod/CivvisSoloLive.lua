@@ -33,6 +33,11 @@ end
 -- A standard game has six of the twelve seats, and an agent copy for one of the others
 -- would only listen. A game that cannot say yet gets the copy: it does nothing by itself.
 function CivvisSoloSeated(seat)
+	-- Check the real game here. Once loaded, the Single Player adapter tells
+	-- the agent it is in Hot Seat, even when the app was left open by mistake.
+	if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis" then
+		return false;
+	end
 	local told, there = pcall(function()
 		local config = PlayerConfigurations[seat];
 		return config ~= nil and config:IsParticipant()

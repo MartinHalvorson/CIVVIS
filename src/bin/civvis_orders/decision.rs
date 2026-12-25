@@ -622,7 +622,7 @@ impl Turn<'_> {
                 Some(_) => {}
             }
         }
-        if self.ai.luxury_asks_twice_a_week_enabled() {
+        if self.ai.luxury_asks_twice_a_week_enabled() || self.state.deals.is_some() {
             match luxury_second_round::append(self.state, &mut self.orders) {
                 None => self.notes.push("luxury_second=1".to_string()),
                 Some("luxury_second_hold:cadence" | "luxury_second_hold:no_lift") => {}
@@ -1254,6 +1254,13 @@ impl Turn<'_> {
                 verb: Some(verb),
                 pos: Some((floor, 0)),
             });
+        }
+        let sales = hotseat_spares::asks(state, &self.orders, &spares);
+        if !sales.is_empty() {
+            let named: Vec<_> = sales.iter().filter_map(|ask| ask.verb.as_deref()).collect();
+            self.notes
+                .push(format!("hotseat_spares={}", named.join(",")));
+            self.orders.extend(sales);
         }
     }
 
