@@ -2519,6 +2519,34 @@ most. Of 167 such characters in the
 page and its scripts, 40 changed font. A computer without Segoe UI Symbol (a
 Mac, a phone) finds nothing under that name and goes on as before.
 
+## The first plain canvas waited for the globe's surface (2026-12-24)
+
+**Clearing an empty canvas took 82 to 118 ms, in 13 visits of 14.** The first
+use of an ordinary canvas in a page has the browser open a channel to the
+graphics process and wait for its answer (`GpuChannel::CreateCommandBuffer`,
+from the page's own thread). The game page's first such canvas was the one the
+globe's faces are painted on, right after the globe's own surface was made, and
+the graphics process was at that for 110 to 123 ms. The page stood still for
+nearly all of it, in the middle of its longest task.
+
+The page's first script uses one pixel of a plain canvas now, before it asks
+for the early surface (`PLANET_GPU_EARLY`): the graphics process is idle then
+and the channel is open in 2 or 3 ms.
+
+| medians of 9 warm visits in turns, each from another site, the engine held back, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| the page's thread waits for the graphics process | 111 ms | 19 ms |
+| the first world is seen | 1,517 ms | 1,442 ms |
+| page read | 1,328 ms | 1,261 ms |
+
+A first visit in a new browser had that wait in one of three before; in the
+others something had opened the channel already, and nothing is won.
+
+Tried on the same page and left, because the first world came no sooner: the
+second whole fit of the standings, the map drawn again when a sheet of pictures
+arrives, the build marker placed before the world. A CPU profile is no measure
+of such a wait: it put it on another function.
+
 ## The minimap projected each corner three times (2026-12-08)
 
 In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the
@@ -3117,6 +3145,40 @@ before / after:
   in five differed, by up to 560 pixels, and nothing was missing from any: the outlines of numbers took their
   corners, sharp or round, from whichever city or unit had been drawn before them. Each sets its own now, and
   no pixel differs by more than 8 of 255.
+
+## Between two turns a flat map drew all that stood still (2026-12-25)
+
+A watched flat world is never at rest: it drifts by a pixel or so from picture to picture, and some units
+walk. The ground is a picture that moves along, but every city, nameplate and unit was drawn again on top,
+in two or three pictures a turn: 14 ms each at an eighth of full speed, though no city and only three units
+in five had moved. A lean page now keeps the turn's own picture as it is when all that rests is drawn and nothing that
+moves is (`flatStand` in `app_setup.js`). The pictures up to the next turn show that, moved by the pixels the
+ground has moved, and the units that walk, strike or flash on top: 7 ms.
+
+Before and after, lean page at 1366 by 768, slowed from the load on, both at the same moment. The processor's
+time is of all the browser's processes, so work that only moved to another of them would show:
+
+| | pictures a second | turns a second | processor, ms a turn |
+| --- | --- | --- | --- |
+| 1/8 speed, 74 by 46 tiles | 17.0 / 19.0 | 5.7 / 6.3 | 267 / 251 (less in 5 of 5) |
+| 1/8 speed, another world | 21.0 / 23.1 | 7.6 / 8.2 | 199 / 194 (4 of 5) |
+| 1/4 speed | 32.6 / 37.4 | 11.0 / 11.8 | 193 / 186 (5 of 5) |
+| 1/2 speed | 59.3 / 59.5 | 18.5 / 18.6 | 154 / 145 (4 of 4) |
+
+- **What it costs to look at.** The rings of land that changes hands and of camps on the alert lie under the
+  cities. There are 35 to 50 of them open at most times, and they go on in steps now: with every turn, or
+  after 150 ms (`FLAT_STAND_MS`). A walking unit is drawn over one that stands. Pages with every effect are
+  as they were.
+- **Only the animation loop is shown it**, as with the ground's own pictures: a click, a lens, a switch or a
+  new turn is painted from the state. A picked unit or city, sites to pick and a dragged order do without.
+- **At most 12 pixels** (`FLAT_STAND_FAR`): the strip that drifts into view has its ground at once and its
+  marks with the next turn. A hand moves the map further than that in a picture, and then none is kept.
+- **The same picture**: with the clock held still, 9 pictures in 9 moved by whole pixels had at most 2 of a half
+  million or so pixels that differed by more than 32 of 255. Moved by a part of a pixel, marks lie up to half of
+  one beside where they would.
+
+`beta/flat_stand_test.py` holds that every unit is in a picture once, where the picture lies, and every reason
+not to show it.
 
 ## The flat map's ground was painted again on every frame (2026-12-22)
 
