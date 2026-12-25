@@ -10680,6 +10680,8 @@ mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
 /// less finishes first at full health. See `advanced/paused_district_finish.rs`.
 mod paused_district_finish;
+#[cfg(test)]
+mod picker_takes_the_art_museum_tests;
 /// `pillaged-districts-repair-first`: see `advanced/pillaged_repairs_first.rs`.
 mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
@@ -21325,6 +21327,13 @@ impl AdvancedAi {
                         + wartime_infrastructure_debt
                         + self.culture_floor_building_bonus(g, pid, spec)
                         + self.dig_museum_bonus(g, pid, *building)
+                        + self.base.wrong_museum_tiebreak(
+                            g,
+                            pid,
+                            cid,
+                            *building,
+                            self.dig_museum_bonus(g, pid, *building) > 0.0,
+                        )
                         + if building == "monument" && g.turn < 120 {
                             240.0
                         } else {

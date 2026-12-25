@@ -34,6 +34,17 @@ X.CivvisSoloMark = function(pid, human)
 	end
 	mark(pid, human);
 end
+-- ExposedMembers survives Load Game. Drop the old grant reports as we
+-- leave, even if the next game loads no bonus script. Clearing at startup
+-- can lose real opening grants from either the controller or AI fix.
+local thisMark = X.CivvisSoloMark;
+if ContextPtr.SetShutdown then
+	ContextPtr:SetShutdown(function()
+		if X.CivvisSoloMark == thisMark then
+			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
+		end
+	end);
+end
 X.CivvisSoloEndTurn = function()
 	UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
 end
