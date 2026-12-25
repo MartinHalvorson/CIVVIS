@@ -352,6 +352,10 @@ first build that reads the seat list, those games keep it out. An older build
 plays; the run then prints a warning and `live_status.py` files the game
 against `civvis-ai-fix` instead of the stock AI.
 
+**To compare two builds,** use `tools/civ6_lab.py` ([CIV6_LAB.md](CIV6_LAB.md)).
+It plays both from the same saved starts, six to eight games at a time, so a gain
+of a quarter shows in an evening.
+
 **What to change next** comes from `tools/civ6_ai_fix_screen.py`. Twenty
 Deity games of the build published on 2026-12-22 read no gain (10 wins where
 equal AIs take 10.0; cities -1% and science -4% at turn 100, both within the
