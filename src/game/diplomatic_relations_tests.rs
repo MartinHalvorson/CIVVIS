@@ -612,6 +612,49 @@ fn an_alliance_is_offered_to_a_declared_friend() {
         .is_err());
 }
 
+/// `LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`. Both offers were
+/// good when they were made.
+#[test]
+fn the_second_of_two_offers_of_one_alliance_lapses() {
+    let mut game = game_with_contacts(3, 91_105);
+    for seat in 0..3 {
+        game.players[seat]
+            .civics
+            .insert(crate::name!("civil_service"));
+        for other in (0..3).filter(|other| *other != seat) {
+            game.players[seat].friends_until.insert(other, 500);
+        }
+    }
+    let mut offers = Vec::new();
+    for (seat, kind) in [(0, "research"), (2, "research"), (2, "military")] {
+        game.current = seat;
+        let offer = Action::ProposeDeal {
+            player: 1,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            open_borders: false,
+            friendship: false,
+            peace: false,
+            alliance: Some(kind.to_string()),
+        };
+        game.apply(seat, &offer).unwrap();
+        offers.push(game.pending_deals.last().unwrap().id);
+    }
+    game.current = 1;
+    let accept = |deal: u32| Action::AcceptDeal { deal };
+    let offered = |game: &Game, deal| game.legal_actions(1).contains(&accept(deal));
+    assert!(offers.iter().all(|deal| offered(&game, *deal)));
+
+    game.apply(1, &accept(offers[0])).unwrap();
+
+    assert!(!offered(&game, offers[1]));
+    assert!(game.apply(1, &accept(offers[1])).is_err());
+    assert!(!game.are_allied(1, 2));
+    game.apply(1, &accept(offers[2])).unwrap();
+    assert!(game.are_allied(1, 0) && game.are_allied(1, 2));
+}
+
 #[test]
 fn joint_war_records_both_signatories_and_enforces_its_thirty_turn_term() {
     let mut game = game_with_contacts(3, 91_104);

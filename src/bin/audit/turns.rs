@@ -15,6 +15,7 @@ use civvis::game::{Game, Unit};
 use civvis::name::Name;
 use civvis::Pos;
 
+use super::pieces::audit_pieces;
 use super::Findings;
 
 struct UnitBefore {
@@ -240,6 +241,7 @@ pub(super) fn audit_player_turn(
     audit_growth(g, before, found);
     audit_holdings(g, before, reported, found);
     audit_board(g, before, reported, found);
+    audit_pieces(g, before, reported, found);
     super::standing::audit_standing(g, before, reported, found);
 }
 

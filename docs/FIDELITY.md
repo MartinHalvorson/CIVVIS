@@ -8215,3 +8215,12 @@ in the Free Cities' hands, 23 unknown. `IDENTITY_PER_TURN_FROM_CITY_STATES` 20
 cancels the most the neighbours can press (-20), but not hunger or unrest on top
 of it, and the rows do not say what does. So its Loyalty is held at 100
 (`Game::loyalty_change_for_city_with_ctx`).
+
+## One alliance of each kind (2026-12-24)
+
+A player has one Alliance of a kind at a time, whoever it is with: the game
+refuses a second with "You already have an Alliance of this type with another
+civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
+engine asked that when an alliance was offered and not when it was signed, so two
+offers of one kind that crossed were both signed. It asks both times now
+(`Game::alliance_still_open`).

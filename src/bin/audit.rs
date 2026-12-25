@@ -80,6 +80,8 @@ use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord};
 use civvis::rules::Rules;
 use civvis::setup::MapSize;
 
+#[path = "audit/pieces.rs"]
+mod pieces;
 #[path = "audit/standing.rs"]
 mod standing;
 #[path = "audit/turns.rs"]
