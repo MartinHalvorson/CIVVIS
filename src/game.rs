@@ -548,7 +548,7 @@ pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
-pub use barbarians::BarbRaidStage;
+pub use barbarians::{BarbCampPlans, BarbRaidStage};
 /// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
@@ -644,6 +644,7 @@ mod black_swan;
 /// `game/emergencies.rs`.
 mod emergencies;
 mod empire_percent;
+mod enkidu;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -705,6 +706,7 @@ pub(crate) use power::terrestrial_laser_key;
 pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
+mod outright_conversion;
 mod religion;
 pub use religion::ObservedCityFaith;
 /// Antiquity Sites, Shipwrecks and what is dug up there. See
@@ -1338,9 +1340,6 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
 /// tiles apart, so a region that already has one is done.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
-/// A camp without a Scout raises one, one turn in this many. Fitted to the
-/// Scouts the live seat meets, not shipped data.
-const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
 /// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
@@ -11821,7 +11820,7 @@ pub struct HostMirror {
     /// another unit of the same kind may legitimately take the promotion this one
     /// cannot.
     pub blocked_promotions: Arc<BTreeMap<u32, BTreeSet<Name>>>,
-    /// Current native Rock Band promotion offers; absent means unobserved.
+    /// Current native unit promotion offers, excluding Spies. Absent means unobserved.
     pub host_band_promotions: Arc<BTreeMap<u32, HostBandPromotions>>,
     /// ★★★ STRIKES THE HOST REFUSED THIS TURN, so a later frame of the same
     /// turn does not propose the identical shot again.
@@ -12511,6 +12510,11 @@ pub struct Game {
     pub barb_alerted_until: CowMap<Pos, u32>,
     /// How far each camp's raid has got (`barbarians/raids.rs`).
     pub barb_raid_stages: CowMap<Pos, BarbRaidStage>,
+    /// What each camp has in mind: the cities on its two lists and the party
+    /// it has out.
+    pub barb_plans: CowMap<Pos, BarbCampPlans>,
+    /// The turn from which each civilization may be reported to a camp again.
+    pub barb_report_pause: CowMap<usize, u32>,
     /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
     pub barb_boldness: CowMap<Pos, i32>,
     /// The turn each camp next raises a unit of its own accord
