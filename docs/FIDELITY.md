@@ -2100,10 +2100,16 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-One row remains, the Dark Age card Letters of Marque. The file that deletes it
-and Twilight Valor loads only in the Dramatic Ages mode
+No row remains. The file that deletes the Dark Age cards Letters of Marque and
+Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
 Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Letters of Marque** has its rules since 2026-12-25: twice the Production for
+naval raiders, 2 more Movement for them, twice the Gold for every unit that
+plunders a Trade Route, and half of all six yields from our own routes. The
+percents on a route add up (`Game::with_leader_route_yields`), so João III's +50%
+abroad cancels it. 🟡 No logged seat has slotted it, so the sums are the rows'.
 
 **Twilight Valor** has its rules since 2026-12-24
 (`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
@@ -3823,7 +3829,7 @@ matched; only the Dark Age set did not:
   (`Intercontinental=0`) — no route capacity, no Gold, which were both
   invented. **Letters of Marque** supplies +100% plunder from every unit, +100%
   Production and 2 Movement for naval raiders, and −50% Trade Route yields at
-  both ends; it is not modelled. **Elite Forces** +2 maintenance (was 1) and
+  both ends; it is modelled since 2026-12-25. **Elite Forces** +2 maintenance (was 1) and
   Industrial–Future (was Classical–Renaissance).
 - **Six cards CIVVIS never carried**, now on the roster with the shipped
   amounts: Collectivism (Modern–Atomic: +2 Housing, +1 Food per worked
@@ -4670,7 +4676,7 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
 their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
-healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+healing abroad) is modelled too, and so is Letters of Marque. An ordinary game
 offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
@@ -7095,10 +7101,17 @@ taken out, against 1 in 12,608 turns that did not.
 **Disrupt Rocketry, live.** `docs/CLOCK_MARGIN.md` finds three to four turns
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
-Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, the World
-Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
-Valor and Letters of Marque.
+**A Great Work Heist** takes a work the city houses ("Steal
+{1_GreatWorkName} from this city"), with its own artist and era. Until
+2026-12-25 it took the last of its kind the victim had made, wherever that was.
+🟡 Which of several works in one city it takes is not named; ours is the first.
+
+**World Religion's +10** is for religious combat only. The text says "Combat and
+Religious", but its one modifier is
+`MODIFIER_MAJOR_PLAYERS_ADJUST_UNITS_RELIGIOUS_STRENGTH_BY_RELIGION_TYPE`, so a
+Warrior Monk's blow gains nothing from it. 🟡 No live fight shows either.
+
+Open: who chooses the Holy City.
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 

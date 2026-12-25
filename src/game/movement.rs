@@ -47,6 +47,7 @@ const MOV_U16_CLEAR_CHARIOT: u16 = 1 << 10;
 const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
 /// The unit type itself ignores shore embark/disembark movement cost (`ADJUST_UNIT_IGNORE_SHORES`).
 const MOV_U16_IGNORE_SHORES: u16 = 1 << 12;
+const MOV_U16_NAVAL_RAIDER: u16 = 1 << 13;
 
 #[inline]
 fn civ_prefix8(bytes: &[u8]) -> u64 {
@@ -380,6 +381,9 @@ impl MovementTables {
             }
             if spec.effects.get("ignore_shores").copied().unwrap_or(0.0) > 0.0 {
                 flags |= MOV_U16_IGNORE_SHORES;
+            }
+            if spec.promotion_class == "naval_raider" {
+                flags |= MOV_U16_NAVAL_RAIDER;
             }
             unit_class_flags[id] = flags;
             let cid = if let Some(pos) = class_names.iter().position(|&c| c == spec.class.as_str())
@@ -2021,6 +2025,11 @@ impl Game {
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
+            raider_card: if (tables.unit_flags_u16(unit.kind) & MOV_U16_NAVAL_RAIDER) != 0 {
+                self.policy_effect(unit.owner, crate::name!("naval_raider_movement"))
+            } else {
+                0.0
+            },
         };
         if memo_active {
             if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
@@ -2749,6 +2758,7 @@ impl Game {
             }
             moves += naval.naval_movement_wonder;
             moves += naval.exploration_age;
+            moves += naval.raider_card;
         }
         if terms.guru_adjacent
             || (uflags16 & (MOV_U16_GDR | MOV_U16_CLEAR_START)) != 0

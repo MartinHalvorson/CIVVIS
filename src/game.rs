@@ -3525,6 +3525,8 @@ struct NavalMoveTerms {
     naval_movement_wonder: f64,
     /// Hic Sunt Dracones in a Golden or Heroic Age.
     exploration_age: f64,
+    /// Letters of Marque's, for a naval raider.
+    raider_card: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17519,6 +17521,11 @@ impl Game {
                 }
                 if spec.domain.as_deref() == Some("sea") {
                     bonus += self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    if spec.promotion_class == "naval_raider" {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("naval_raider_production_pct"))
+                            / 100.0;
+                    }
                     if !city.buildings.is_empty() {
                         bonus += self
                             .city_building_effect(city, crate::name!("naval_unit_production_pct"))
