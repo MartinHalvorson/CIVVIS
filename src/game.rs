@@ -9077,6 +9077,11 @@ pub struct PlayerAside {
     /// every native game.
     #[serde(default)]
     pub borders_enforced: Option<bool>,
+    /// AI difficulty (1 to 8) received from a live game. Generic self-play
+    /// level zero means no grants. A live Prince AI also has zero steps
+    /// above Prince, but gets the first step of yield bonuses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_bonus_difficulty: Option<usize>,
     /// Diplomatic Visibility this seat holds on each rival AS THE HOST REPORTS
     /// IT (`GetVisibilityOn`, the `GameInfo.Visibilities` index), when a live
     /// mirror has said so. A native game derives the level in
@@ -14708,7 +14713,7 @@ impl Game {
     /// on no AI side of the bargain. One answer for every discrete grant the
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
-    /// (`Rules::cheat_rung`; level 0 is `None`), whoever plays it. Any other
+    /// (`Rules::cheat_rung`; level 0 is `None` except a mirrored Prince AI). Any other
     /// major reads the game's rung (at a Prince table Prince's, which makes no
     /// discrete grant) unless a person holds it or it is exempt.
     /// The yield percentage is `handicap_yield_pct`'s to say, because an
@@ -14716,6 +14721,9 @@ impl Game {
     /// table with nobody outside the bargain pays none (`rung_yield_pct`).
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
+            if level == 0 && self.players[pid].observed_bonus_difficulty == Some(4) {
+                return self.rules.difficulties.get("prince");
+            }
             return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
         }
         (self.takes_handicap(pid) && !self.is_human_seat(pid)).then(|| self.difficulty_spec())
