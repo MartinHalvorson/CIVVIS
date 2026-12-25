@@ -1615,6 +1615,9 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
                 g.experiment_gifts(pid);
             }
             self.inner.take_turn(g, pid);
+            if std::env::var_os("LIFTLOG").is_some() && g.players[pid].is_major() {
+                g.experiment_lift_log(pid);
+            }
             return;
         };
         let watch = Watch::begin(g, pid, &host);
