@@ -57,7 +57,7 @@ fn several_cities(seed: u64) -> Game {
 /// decision holds open across several such helpers. Sharing that answer must
 /// not change which purchases come back, their order, or their fields: a
 /// cold ask and a warm ask under the same guard must be byte-identical, and
-/// every memoized answer must equal an uncached re-derivation.
+/// every memoized answer must equal the one worked out without a guard.
 #[test]
 fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
     let game = several_cities(91_401);
@@ -85,8 +85,10 @@ fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
         "a warm price memo must not change which purchases are legal, or their order"
     );
 
-    // Every memoized answer must equal an uncached re-derivation, for every
-    // unit, formation and currency, in every city of the fixture.
+    // Every memoized answer must equal the same question asked outside any
+    // guard, for every unit, formation and currency, in every city of the
+    // fixture.
+    let unguarded = several_cities(91_401);
     for cid in game.player_city_ids(0) {
         for unit in game
             .rules
@@ -99,9 +101,8 @@ fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
                 for currency in ["gold", "faith"] {
                     let memoized =
                         game.unit_purchase_cost_for_formation(0, cid, unit, formation, currency);
-                    let direct = game.unit_purchase_cost_for_formation_uncached(
-                        0, cid, unit, formation, currency,
-                    );
+                    let direct = unguarded
+                        .unit_purchase_cost_for_formation(0, cid, unit, formation, currency);
                     assert_eq!(
                         memoized, direct,
                         "city {cid} unit {unit} formation {formation} currency {currency}"

@@ -506,6 +506,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+use actions::Currency;
 mod built_from_beside;
 mod city;
 pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
@@ -2296,7 +2297,7 @@ struct RegionalSlot {
 /// sweep. Hashing the interned name avoids ordering it by ruleset text.
 /// Hashed with the crate's fast hasher: a lookup is asked for every price a
 /// purchase loop quotes, and SipHash was most of the lookup.
-type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, bool), Option<f64>>;
+type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, Currency), Option<f64>>;
 
 /// Answer `key` from one query-memo slot, or compute it and keep it there.
 ///

@@ -41,8 +41,8 @@ pub(super) struct UnitShop<'a, 'b> {
 }
 
 /// What a unit is paid with.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Currency {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::game) enum Currency {
     Gold,
     Faith,
 }
@@ -407,9 +407,8 @@ impl<'a, 'b> UnitShop<'a, 'b> {
     ) -> Option<Action> {
         let price = || self.price(unit, formation, currency);
         let price = if keep {
-            let is_gold = currency == Currency::Gold;
-            let key = (self.buyer.pid, self.cid, unit, formation, is_gold);
-            crate::game::remembered(&self.buyer.game.query_memo.purchase_price, key, price)
+            let key = (self.buyer.pid, self.cid, unit, formation, currency);
+            remembered(&self.buyer.game.query_memo.purchase_price, key, price)
         } else {
             price()
         };

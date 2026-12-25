@@ -28,7 +28,8 @@ mod legal;
 /// Buying units: which ones a city sells, and at what price. See
 /// `game/actions/unit_shop.rs`.
 mod unit_shop;
-use unit_shop::{Buyer, Currency, UnitShop};
+pub(in crate::game) use unit_shop::Currency;
+use unit_shop::{Buyer, UnitShop};
 
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
@@ -4932,21 +4933,9 @@ impl Game {
             })
     }
 
-    /// Memoized front door for [`Game::unit_purchase_cost_for_formation_uncached`],
-    /// scoped like [`Game::tile_appeal`] rather than like `producible_items`:
-    /// cached only for the life of one [`QueryMemo`] guard (see
-    /// `QueryCache::purchase_price`), because the price reads live unit
-    /// occupancy and the production queue head, and a `QueryMemo` guard is
-    /// the one span the codebase already guarantees nothing mutates those
-    /// out from under a `&self` query. Outside any guard every call still
-    /// derives fresh, exactly as before this cache existed.
-    ///
-    /// `legal_purchase_actions_for_city` calls the uncached derivation six
-    /// times per unit kind per city (three formations, two currencies), and
-    /// `legal_actions_within`'s purchase family repeats the identical sweep
-    /// under its own guard — sharing one answer per
-    /// `(pid, cid, unit, formation, currency)` removes the duplication
-    /// between call sites that both run inside the same decision's guard.
+    /// What the city asks its owner for the unit, or `None` where it does not sell it so.
+    /// Kept for the life of one [`QueryMemo`] guard, the span in which nothing the price
+    /// reads (units on their tiles, the head of the queue) can change.
     pub(super) fn unit_purchase_cost_for_formation(
         &self,
         pid: usize,
@@ -4955,33 +4944,13 @@ impl Game {
         formation: u8,
         currency: &str,
     ) -> Option<f64> {
-        let currency_is_gold = match currency {
-            "gold" => true,
-            "faith" => false,
-            // The uncached path also refuses any other currency; skip the
-            // lookups and the memo entirely rather than cache a key no real
-            // caller asks for.
-            _ => return None,
-        };
-        // Rules already own the canonical name. Avoid the global interner lock
-        // on every quote, retaining the existing key behavior for unknown units.
-        let unit_name = self
-            .rules
-            .units
-            .get_key_value(unit)
-            .map_or_else(|| Name::new(unit), |(name, _)| *name);
-        let key = (pid, cid, unit_name, formation, currency_is_gold);
-        if let Some(memo) = self.query_memo.purchase_price.borrow().as_ref() {
-            if let Some(cached) = memo.get(&key) {
-                return *cached;
-            }
-        }
-        let cost =
-            self.unit_purchase_cost_for_formation_uncached(pid, cid, unit, formation, currency);
-        if let Some(memo) = self.query_memo.purchase_price.borrow_mut().as_mut() {
-            memo.insert(key, cost);
-        }
-        cost
+        let currency = Currency::named(currency)?;
+        let (&unit, _) = self.rules.units.get_key_value(unit)?;
+        let key = (pid, cid, unit, formation, currency);
+        remembered(&self.query_memo.purchase_price, key, || {
+            self.players.get(pid)?;
+            UnitShop::of(&Buyer::of(self, pid), cid)?.price(unit, formation, currency)
+        })
     }
 
     /// Gitarja (Indonesia's only leader): every naval military unit may be
@@ -5017,20 +4986,6 @@ impl Game {
         self.cities
             .values()
             .any(|city| city.owner == pid && self.city_building_effect(city, source) > 0.0)
-    }
-
-    pub(super) fn unit_purchase_cost_for_formation_uncached(
-        &self,
-        pid: usize,
-        cid: u32,
-        unit: &str,
-        formation: u8,
-        currency: &str,
-    ) -> Option<f64> {
-        self.players.get(pid)?;
-        let (&unit, _) = self.rules.units.get_key_value(unit)?;
-        let buyer = Buyer::of(self, pid);
-        UnitShop::of(&buyer, cid)?.price(unit, formation, Currency::named(currency)?)
     }
 
     /// What a purchase would be charged this moment, for a client to print
