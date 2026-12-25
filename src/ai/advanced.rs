@@ -11308,6 +11308,9 @@ impl AdvancedAi {
         self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.founding_raider_holds.clear();
+        self.spy_orders_until.clear();
+        self.spy_order_turns.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -11517,6 +11520,17 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
+        self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
+            .into_iter()
+            .filter_map(|(uid, held)| map.get(&uid).map(|new| (*new, held)))
+            .collect();
+        // A Spy's standing order: another Spy at the old id would sit it out.
+        for turns in [&mut self.spy_orders_until, &mut self.spy_order_turns] {
+            *turns = std::mem::take(turns)
+                .into_iter()
+                .filter_map(|(uid, turn)| map.get(&uid).map(|new| (*new, turn)))
+                .collect();
+        }
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();
         self.force_groups_dirty = true;
