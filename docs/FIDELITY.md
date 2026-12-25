@@ -7252,6 +7252,27 @@ In 149 live games our own seat, which calls nothing, had a request for aid waiti
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
 
+**A disaster gives a request for aid only from four losses** (2026-12-25).
+`WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
+seat logs the turn its menu first offers the request (`wc_available`), so 44 games of
+2026-12-23 and 12-24 say what it had just lost: citizens and pillaged buildings that turn, added
+up, from the Medieval Era to the first offer.
+
+| Lost that turn | Offered | Not offered |
+|---|---:|---:|
+| 4 or more, with a citizen | 12 | 3 |
+| Less than 4, with a citizen | 2 | 48 |
+| Buildings, but no citizen | 0 | 80 |
+
+Citizens alone do not decide it: three offers came after one citizen and three buildings, and
+43 of 46 turns that cost one citizen brought none. Improvements in place of buildings fit worse,
+and districts fall with their buildings too often to tell. 🟡 The two offers below four followed
+two and three citizens; a citizen born on the same turn hides one that died. The three turns
+without an offer (seven, five and four losses) are not explained. Whether units killed count is
+unknown: those lost on these turns were nearly all Settlers that founded a city and Builders used
+up. The engine asked after any citizen: in 150 simulated Deity games 3.1 requests had passed by
+turn 130, against 0.95 in 66 live games. With this rule 1.1 have, on the same maps.
+
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
 vote, for every major, and always the newest the era had. The recorded sessions of 1,500
@@ -8745,6 +8766,44 @@ Emperor and Immortal follow from the same rows and are not measured.
 
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
+
+## Who stays in a city that changes hands (2026-12-25)
+
+The engine deleted every unit in a city that changed hands, but for Builders and
+Settlers, which it gave to the new owner. In 1,500 live games that holds for a
+conquest only. The units found in a City Center when it revolted, a turn later:
+
+| Unit in a city that revolts | outside it | still inside | gone |
+|---|---:|---:|---:|
+| soldier | 168 | 2 | 34 |
+| ship | 9 | 0 | 1 |
+| support | 7 | 4 | 5 |
+| aircraft | 19 | 0 | 8 |
+| Builder, Settler | 2 | 59 | 12 |
+| Great Person, religious, other civilian | 2 | 40 | 12 |
+
+They stay their owner's. Most of the "gone" are rivals' units, which can also have
+walked out of sight: of our own 128 soldiers one was gone. A soldier goes to the
+nearest tile it fits on, in the order the starting Warriors take, on whoever's
+ground: 115 of 127 passed no tile that looked free beside the city, and 25 passed
+over water. It keeps its hit points. The 19 aircraft are all ours: the game flew
+each one to another base at the start of the turn, and most struck from there in
+that same turn.
+
+Nobody's soldier or ship stood in a foreign City Center in 200 games, against
+148,554 readings of units in their own. So the liberator's leaves too when a city
+is given back; the one that could be followed, an Ironclad, was outside the port
+in the same turn.
+
+A conquest kills the soldiers, ships, aircraft, support and religious units
+inside (1,512 of 1,532) and takes the Builders. The units marked
+`CanRetreatWhenCaptured` go to another city of their owner's: 58 of our 63 Great
+People and two Rock Bands had moved. The engine has no Great People on the map, so
+there it is the Rock Band, the Archaeologist and the Naturalist.
+
+`Game::turn_out_the_garrison`, `Game::turned_out_destination`. Not measured: the
+rebels' own units when a Free City joins a civilization, which are removed as
+before, and a soldier linked to a civilian, where the link ends here.
 
 ## Warriors start beside the Settler (2026-12-25)
 

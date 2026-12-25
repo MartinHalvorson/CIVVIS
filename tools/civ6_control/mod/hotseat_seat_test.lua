@@ -124,8 +124,39 @@ assert(started:find("if CivvisSeat.seat ~= nil then", 1, true)
 	"a seat claims its name and returns before LoadScreenClose")
 -- A second seat shares the first seat's ATTACH of the one orders database.
 local attach = assert(agent:match("(local function attachOrders%(%).-\nend\n)"))
-assert(attach:find("local shared = not ok and CivvisSeat.seat ~= nil;", 1, true))
-assert(attach:find("ordersAttached = (ok or shared) and reads;", 1, true))
+local harness = assert(agent:match("(%-%- >>> CivvisHarness.-%-%- <<< CivvisHarness\n)"))
+local function channel(file, ready)
+	local n, reads, reported = 0, 0
+	local g = setmetatable({
+		cfg = { OrdersDb = "/live.sqlite" }, CivvisSeat = { seat = 3 }, CivvisK = { attempt = pcall },
+		sqlSafe = tostring, emit = function(_, report) reported = report end,
+		DB = { Query = function(sql)
+			if sql == "PRAGMA database_list" then
+				return file and { { name = "civvis", file = file } } or {}
+			elseif sql:find("^ATTACH") then
+				n = n + 1
+				assert(not file)
+				return {}
+			end
+			assert(sql:find("FROM civvis.ready", 1, true))
+			reads = reads + 1
+			return ready
+		end },
+	}, { __index = _G })
+	local chunk = assert(loadstring(harness .. "local ordersAttached\n" .. attach .. "return attachOrders"))
+	setfenv(chunk, g)
+	local open = chunk()
+	local first = open()
+	assert(first == open() and first == reported.attached)
+	return first, n, reads, reported.shared
+end
+local ready, attaches, reads, shared = channel("/live.sqlite", { { n = 0 } })
+assert(ready and shared and attaches == 0 and reads == 1)
+ready, attaches, reads = channel(nil, { { n = 0 } })
+assert(ready and attaches == 1 and reads == 1)
+ready, attaches, reads = channel("/stale.sqlite", { { n = 0 } })
+assert(not ready and attaches == 0 and reads == 0)
+assert(not channel("/live.sqlite", nil), "A failed ready read is not a channel")
 
 -- 3. The hand-over screen. --------------------------------------------------
 local screenBlock = assert(closer:match("(CivvisHotseatScreen = { .-\n)if NAME == \"PlayerChange\" then"),

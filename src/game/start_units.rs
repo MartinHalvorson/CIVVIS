@@ -23,7 +23,9 @@ const ABOUT_THE_START: [usize; 6] = [3, 4, 2, 5, 1, 0];
 
 impl Game {
     /// A soldier, the player's own kind of it, on the first free tile about the
-    /// start `pos`. Past the six tiles beside it the order is not measured.
+    /// start `pos`. Past the six tiles beside it the order is not measured. On
+    /// an island too small for them all, the rest stand on the nearest tile that
+    /// will have them.
     pub(super) fn place_start_soldier(&mut self, kind: &str, pid: usize, pos: Pos) {
         let kind = self.player_unit_replacement(pid, Name::new(kind));
         let ground = |spot: Pos| {
@@ -37,7 +39,14 @@ impl Game {
         let free = beside
             .chain((2..=3).flat_map(|radius| self.wring(pos, radius)))
             .find(|spot| ground(*spot) == same && self.unit_ids_at(*spot).is_empty());
-        self.spawn_unit(&kind, pid, free.unwrap_or(pos));
+        let soldier = self.spawn_unit(&kind, pid, free.unwrap_or(pos));
+        if free.is_none() {
+            let fits =
+                |uid, spot, moving: &BTreeSet<u32>| self.fits_when_displaced(uid, spot, moving);
+            if let Some(spot) = self.nearest_displacement(soldier, fits) {
+                self.relocate(soldier, spot);
+            }
+        }
     }
 
     /// At setup: the soldiers now, the others noted for the cities to come.
@@ -168,6 +177,28 @@ mod tests {
             .map(|unit| unit.pos)
             .collect();
         assert_eq!(stands, [(7, 8), (7, 9), (8, 7), (9, 7), (9, 8)]);
+    }
+
+    #[test]
+    fn warriors_too_many_for_their_island_stand_on_the_next_one() {
+        let mut game = Game::new_full(1, 24, 16, 88_105, 100, 0, false);
+        for unit in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(unit);
+        }
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("coast");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let (start, beside, far) = ((8, 8), (9, 8), (14, 8));
+        for spot in [start, beside, far] {
+            game.map.tiles.get_mut(&spot).unwrap().terrain = crate::name!("plains");
+        }
+        for _ in 0..3 {
+            game.place_start_soldier("warrior", 0, start);
+        }
+        let stands: Vec<Pos> = game.units.values().map(|unit| unit.pos).collect();
+        assert_eq!(stands, [beside, start, far]);
     }
 
     #[test]

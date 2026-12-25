@@ -38,7 +38,7 @@ for _, k in ipairs({ "string", "table", "math", "pairs", "ipairs", "type", "tost
 	STD[k] = _G[k]
 end
 
--- 1. One block, three copies. ----------------------------------------------
+-- 1. One block, four copies. ----------------------------------------------
 local blocks = {}
 for _, name in ipairs({ "CivvisControlAgent.lua", "CivvisControlAutoClose.lua",
 		"CivvisControlHeartbeat.lua", "CivvisHotseatCover.lua" }) do
@@ -58,6 +58,10 @@ local function gate(cfg, opts)
 		GameConfiguration = { IsHotseat = function() return opts.hotseat == true end },
 		Automation = { GetTime = function() return h.now end },
 		DB = { Query = function(sql)
+			if sql == "PRAGMA database_list" then
+				if opts.noList then error("unavailable") end
+				return opts.files or {}
+			end
 			if sql:find("^ATTACH") then
 				h.attaches[#h.attaches + 1] = sql
 				if opts.attachFails then error("database civvis is already in use") end
@@ -112,6 +116,21 @@ assert(gate(PERSON, { hotseat = true, query = function() error("no such table: c
 	.H.live() == false, "an unreadable channel is no harness")
 assert(gate(PERSON, { hotseat = true, attachFails = true, query = rows(1) }).H.live() == true,
 	"an alias another context attached first is read through")
+
+-- Check the file as well as the alias before the first read in a context.
+local function attached(path, file)
+	return gate({ RequireHarness = true, OrdersDb = path, HarnessRun = "hs-test" }, {
+		hotseat = true, query = rows(1), files = {
+			{ name = "main", file = "game" }, { name = "civvis", file = file } } })
+end
+local linked = attached(PERSON.OrdersDb, PERSON.OrdersDb)
+assert(linked.H.live() and #linked.attaches == 0 and #linked.queries == 1)
+local win = attached("D:/My Games/turns.sqlite", [[D:\My Games\turns.sqlite]])
+assert(win.H.live() and #win.attaches == 0)
+local stale = attached(PERSON.OrdersDb, "/previous/session.sqlite")
+assert(not stale.H.live() and #stale.attaches == 0 and #stale.queries == 0)
+local hidden = gate(PERSON, { hotseat = true, query = rows(1), noList = true })
+assert(hidden.H.live() and #hidden.attaches == 1)
 
 -- Read at most every 3 s of the UI clock, then again.
 local cached = gate(PERSON, { hotseat = true, query = rows(1) })

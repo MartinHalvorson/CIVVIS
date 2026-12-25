@@ -2335,6 +2335,37 @@ impl Game {
         None
     }
 
+    /// Send a civilian that `CanRetreatWhenCaptured` home from `captor_pos`, its
+    /// turn over. False for any other unit, and when it has nowhere to go.
+    pub(super) fn retreats_from_captor(&mut self, uid: u32, captor_pos: Pos) -> bool {
+        if !Self::unit_retreats_when_captured(self.units[&uid].kind.as_str()) {
+            return false;
+        }
+        let Some(dest) = self.retreat_destination_for_captured_unit(uid, captor_pos) else {
+            return false;
+        };
+        self.unlink(uid);
+        self.relocate(uid, dest);
+        self.units.update_in_place(&uid, |unit| {
+            unit.moves_left = 0.0;
+            unit.acted = true;
+            unit.moved = true;
+            unit.fortified = false;
+            unit.fortify_turns = 0;
+        });
+        true
+    }
+
+    /// End the link between `uid` and its partner, if it has one.
+    pub(super) fn unlink(&mut self, uid: u32) {
+        if let Some(peer) = self.units[&uid].linked_to {
+            for unit in [uid, peer] {
+                self.units
+                    .update_in_place(&unit, |unit| unit.linked_to = None);
+            }
+        }
+    }
+
     /// Resolve undefended units when a combat unit enters their tile.
     /// Settlers and Builders are captured; `CanRetreatWhenCaptured` civilians
     /// (`UNIT_ROCK_BAND`, `UNIT_ARCHAEOLOGIST`, `UNIT_NATURALIST`) retreat to
@@ -2405,22 +2436,7 @@ impl Game {
                 self.tally_combat_death(owner, oid);
                 self.transfer_unit_owner(oid, owner);
             } else if can_capture && Self::unit_retreats_when_captured(kind.as_str()) {
-                if let Some(dest) = self.retreat_destination_for_captured_unit(oid, pos) {
-                    if let Some(peer) = self.units[&oid].linked_to {
-                        self.units
-                            .update_in_place(&peer, |unit| unit.linked_to = None);
-                        self.units
-                            .update_in_place(&oid, |unit| unit.linked_to = None);
-                    }
-                    self.relocate(oid, dest);
-                    self.units.update_in_place(&oid, |unit| {
-                        unit.moves_left = 0.0;
-                        unit.acted = true;
-                        unit.moved = true;
-                        unit.fortified = false;
-                        unit.fortify_turns = 0;
-                    });
-                } else {
+                if !self.retreats_from_captor(oid, pos) {
                     let old = self.units[&oid].owner;
                     affected_owners.insert(old);
                     if mover_is_barbarian {
