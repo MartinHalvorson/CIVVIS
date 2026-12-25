@@ -1725,6 +1725,10 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// The first number a unit or city of the export takes on the planning board,
+/// as in the live games up to 2026-12-24.
+const FIRST_LIVE_ID: u32 = 50;
+
 pub(crate) fn native_base_game(
     players: usize,
     width: i32,
@@ -8187,6 +8191,13 @@ pub fn rebuild_from_state(
     for uid in starting {
         game.remove_unit(uid);
     }
+    // The export's units are numbered from here, not from where the removed ones
+    // stopped: `patrol_step` picks an idle soldier's first post by its number.
+    // On 2026-12-24 a change to how the simulator places its own Barbarian camps
+    // moved the start from 50 to 48, and 559 of 3,175 recorded Deity decisions
+    // sent soldiers elsewhere.
+    let after_cities = game.cities.keys().max().map_or(0, |id| id + 1);
+    game.next_id = after_cities.max(FIRST_LIVE_ID);
 
     let mut unit_ids = std::collections::BTreeMap::new();
     let mut foreign_unit_ids: std::collections::BTreeMap<i64, u32> = Default::default();
