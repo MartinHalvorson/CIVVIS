@@ -3509,3 +3509,16 @@ The engine before this change measures **16,677 decisions /
 `0x19d8_94d6_87ab_8359`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v113 (2026-12-24) — A starved city stands one deficit short of growing back
+
+An engine rule, not an AI change. A city that starves used to begin again with an
+empty Food box. It now keeps what a citizen fewer needs to grow, less the Food it
+is short of each turn, as the game's logs have it, so it grows back as soon as it
+is fed. The anchor takes as many decisions and answers a few of them differently.
+
+The engine before this change measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The corrected engine measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
