@@ -699,8 +699,6 @@ mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
-/// Units taken in battle instead of killed. See `game/unit_capture.rs`.
-mod unit_capture;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
@@ -710,6 +708,8 @@ mod turn;
 /// What a unique unit fights with beside its numbers. See
 /// `game/unit_abilities.rs`.
 mod unit_abilities;
+/// Units taken in battle instead of killed. See `game/unit_capture.rs`.
+mod unit_capture;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
