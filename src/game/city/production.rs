@@ -3611,7 +3611,7 @@ mod fast_menu_parity_tests {
         }
         for (name, spec) in &g.rules.districts {
             if !spec.buildable
-                || !g.unlocked(pid, &spec.tech, &spec.civic)
+                || !(g.unlocked(pid, &spec.tech, &spec.civic) || g.digs_early(pid, *name))
                 || spec
                     .unique_to
                     .as_deref()

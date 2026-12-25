@@ -498,3 +498,47 @@ fn kupe_learns_until_he_lands_and_lands_with_two_citizens_and_a_builder() {
     assert_eq!(landed("Maori"), (2.0, 2.0, 2, 1));
     assert_eq!(landed("Rome"), (0.0, 0.0, 1, 0));
 }
+
+/// `civvis-t12-20261221T033302Z`: Poundmaker saw 107 of Curtin's 132 known tiles
+/// the turn before their Military Alliance, all 135 on its first; and we saw all
+/// 180 of his with our Research Alliance (`civvis-20261223T050729Z-cont1`).
+#[test]
+fn poundmaker_and_his_allies_see_what_the_other_sees() {
+    let sees = |ours: &str, theirs: &str, ends: u32| {
+        let (mut g, _) = board(ours, None);
+        g.players[1].civ = theirs.to_string();
+        g.players[0].alliances.insert(
+            1,
+            AllianceState {
+                kind: "research".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: g.turn + ends,
+            },
+        );
+        g.visibility_viewers(0).contains(&1)
+    };
+    assert!(sees("Cree", "Egypt", 30));
+    assert!(sees("Egypt", "Cree", 30));
+    assert!(!sees("Cree", "Egypt", 0), "it has ended");
+    assert!(!sees("Rome", "Egypt", 30), "a first level shares nothing");
+}
+
+/// All 22 logged games of this Qin had the Canal in a city's list before Steam
+/// Power, 13 of them on the very turn of Masonry; his other persona never did.
+#[test]
+fn qin_digs_canals_with_masonry() {
+    let digs = |civ: &str, leader: Option<&str>, tech: &str| {
+        let (mut g, _) = board(civ, leader);
+        g.players[0].techs.clear();
+        g.players[0].techs.insert(Name::new(tech));
+        let canal = crate::name!("canal");
+        assert!(!g.digs_early(0, crate::name!("aqueduct")));
+        g.digs_early(0, canal)
+    };
+    assert!(digs("China", None, "masonry"));
+    assert!(digs("China", Some("LEADER_QIN"), "masonry"));
+    assert!(!digs("China", None, "mining"));
+    assert!(!digs("China", Some("LEADER_QIN_ALT"), "masonry"));
+    assert!(!digs("Rome", None, "masonry"));
+}

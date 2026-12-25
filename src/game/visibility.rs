@@ -3219,8 +3219,11 @@ impl Game {
                 .filter(|member| self.players[*member].alive),
         );
         viewers.extend(player.alliances.iter().filter_map(|(partner, alliance)| {
-            (alliance.ends > self.turn && alliance.kind == "military" && alliance.level >= 2)
-                .then_some(*partner)
+            (alliance.ends > self.turn
+                && (alliance.kind == "military" && alliance.level >= 2
+                    || self.shares_sight_with_allies(pid)
+                    || self.shares_sight_with_allies(*partner)))
+            .then_some(*partner)
         }));
         for emergency in self
             .active_emergencies

@@ -536,12 +536,17 @@ impl Game {
                 }
             }
         }
-        for declarer in &declared_principals {
+        let answerable: Vec<usize> = declared_principals
+            .iter()
+            .copied()
+            .filter(|declarer| !self.joins_an_allys_war(*declarer, other))
+            .collect();
+        for declarer in &answerable {
             let charged = self.war_profile_of(*declarer, profile);
             self.add_grievances(other, *declarer, charged.declaration_grievances());
         }
         if self.players[other].is_minor {
-            self.city_state_declaration_grievances(other, &declared_principals);
+            self.city_state_declaration_grievances(other, &answerable);
         }
         // Eureka bookkeeping: Defensive Tactics wants a war declared on you,
         // Nationalism a war declared with a named justification.
