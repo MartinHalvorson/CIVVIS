@@ -4801,7 +4801,7 @@ impl Game {
     }
 
     /// What a Delegation or an Embassy costs at this game's speed, in fives.
-    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+    pub(crate) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
         Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
@@ -7229,6 +7229,28 @@ impl Game {
         });
     }
 
+    /// Whether `pid` may send `other` a mission of `kind` by its civics and by
+    /// what the two make of each other. Diplomatic Service puts the Resident
+    /// Embassy in the Delegation's place (`InitiatorPrereqCivic` of the one,
+    /// `InitiatorObsoleteCivic` of the other), and `DiplomaticStateActions` has
+    /// neither while one of the two has denounced the other.
+    pub(super) fn diplomatic_mission_open(&self, pid: usize, other: usize, kind: &str) -> bool {
+        let service = self.players[pid]
+            .civics
+            .contains(&crate::name!("diplomatic_service"));
+        service == (kind == "embassy")
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
+    /// Diplomatic Service calls a civilization's own Delegations home. It is
+    /// without a mission there until it pays for an Embassy.
+    pub(super) fn recall_delegations(&mut self, pid: usize) {
+        self.players[pid]
+            .diplomatic_missions
+            .retain(|_, mission| mission.kind != "delegation");
+    }
+
     pub(super) fn do_send_diplomatic_mission(
         &mut self,
         pid: usize,
@@ -7238,18 +7260,13 @@ impl Game {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
-        let (cost, permitted) = match kind {
-            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
-            "embassy" => (
-                self.diplomatic_mission_gold(EMBASSY_GOLD),
-                self.players[pid]
-                    .civics
-                    .contains(&crate::name!("diplomatic_service")),
-            ),
+        let cost = match kind {
+            "delegation" => self.diplomatic_mission_gold(DELEGATION_GOLD),
+            "embassy" => self.diplomatic_mission_gold(EMBASSY_GOLD),
             _ => return Err("unknown diplomatic mission".into()),
         };
-        if !permitted {
-            return Err("Resident Embassies require Diplomatic Service".into());
+        if !self.diplomatic_mission_open(pid, other, kind) {
+            return Err("that diplomatic mission is not open now".into());
         }
         if self.players[pid].gold + f64::EPSILON < cost {
             return Err("not enough gold for that diplomatic mission".into());
