@@ -308,6 +308,9 @@ fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
     }
     game.cities.get_mut(&theirs).unwrap().pop = 12;
     game.cities.get_mut(&ours).unwrap().pop = 6;
+    // Only a civilization that has met us presses on our cities.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
 
     let mut beside_rival: Vec<Pos> = game
         .map
@@ -544,6 +547,9 @@ fn a_live_settler_holds_when_every_new_target_is_loyalty_doomed() {
     }
     game.cities.get_mut(&theirs).unwrap().pop = 12;
     game.cities.get_mut(&ours).unwrap().pop = 6;
+    // Only a civilization that has met us presses on our cities.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
     let mut beside_rival: Vec<Pos> = game
         .map
         .tiles
@@ -999,8 +1005,9 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
     assert!(raced > 0.0, "the live seat opens the wonder arm: {raced}");
 
     // An explicit Science target keeps the default live wonder treatment from
-    // opening a generic score race. Science-specific wonders remain available
-    // through their strategic lane value; this check is the generic fallback.
+    // opening a generic score race. Science-specific and cross-lane economic
+    // wonders (such as Pyramids) remain available through their strategic lane
+    // value; Stonehenge exercises the generic fallback.
     let mut science_target = AdvancedAi::targeting(VictoryTarget::Science);
     science_target.enable_live_bridge();
     let science_plan = StrategicPlan {
@@ -1011,7 +1018,7 @@ fn live_seat_races_for_one_wonder_at_a_time_and_stock_still_refuses() {
         &game,
         0,
         capital,
-        &pyramids,
+        &stonehenge,
         &science_plan,
         &science_target.counts(&game, 0),
     );

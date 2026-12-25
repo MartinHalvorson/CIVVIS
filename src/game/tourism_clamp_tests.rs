@@ -87,6 +87,8 @@ fn passive_tourism_cannot_send_visitors_or_win_before_contact() {
 #[test]
 fn explicit_tourism_grants_can_reach_an_unmet_major_without_passive_tourism() {
     let mut game = two_majors();
+    // A rival can send abroad only the tourists its Culture has made.
+    game.players[1].culture_lifetime = 1_000.0;
     game.players[0].met.clear();
     game.players[1].met.clear();
     game.add_passive_tourism(0, 800.0, 0.0, 0.0, 0.0);

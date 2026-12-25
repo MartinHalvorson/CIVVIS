@@ -17,6 +17,14 @@ fn game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
     g
 }
 
+/// Only a civilization that has met a city's owner presses on it.
+fn introduce_everyone(g: &mut Game) {
+    let seats = g.players.len();
+    for (one, player) in g.players.iter_mut().enumerate() {
+        player.met.extend((0..seats).filter(|other| *other != one));
+    }
+}
+
 fn play_to_the_end(game: &mut Game) {
     while game.winner.is_none() && game.turn <= game.max_turns {
         let pid = game.current;
@@ -2245,6 +2253,7 @@ fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
 #[test]
 fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
     let mut g = game_with_capitals(2, 4_243, 300);
+    introduce_everyone(&mut g);
     let capital = g.player_city_ids(0)[0];
     let foreign = g.player_city_ids(1)[0];
     let neighbor = g.nbrs(g.cities[&capital].pos)[0];
@@ -2290,6 +2299,7 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
 #[test]
 fn a_city_state_never_revolts() {
     let mut g = game_with_capitals(2, 4_245, 300);
+    introduce_everyone(&mut g);
     g.players[1].is_minor = true;
     let state = g.player_city_ids(1)[0];
     let major = g.player_city_ids(0)[0];
@@ -2334,6 +2344,7 @@ fn a_minor_city_projects_no_pressure_onto_its_neighbours() {
 #[test]
 fn free_cities_join_the_civilization_with_most_accumulated_pressure() {
     let mut g = game_with_capitals(3, 4_244, 300);
+    introduce_everyone(&mut g);
     let target = g.player_city_ids(0)[0];
     let first_rival = g.player_city_ids(1)[0];
     let second_rival = g.player_city_ids(2)[0];
@@ -2670,6 +2681,8 @@ fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
 
     g.players[0].tourism_lifetime = 4_000.0;
     g.players[0].religious_tourism_lifetime = 4_000.0;
+    // A rival can send abroad only the tourists its Culture has made.
+    g.players[1].culture_lifetime = 1_000.0;
     g.players[1]
         .civics
         .insert(crate::name!("the_enlightenment"));

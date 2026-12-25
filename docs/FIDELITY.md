@@ -2490,30 +2490,81 @@ now follow `RandomEvents` and `RandomEvent_Damages`
 
 | | Steam Venting | Radiation Leak | Meltdown |
 |---|---|---|---|
-| Reactor age from which it can happen, Standard speed | 10 | 20 | 30 |
+| `MinTurnAtRisk`, Standard speed | 10 | 20 | 30 |
 | ... Online speed | 5 | 10 | 15 |
-| ... before | 11 | 30 | 50 |
-| Fallout, turns at every speed | 2 | 10 | 20 |
-| ... before | 10 | 20 | 30 |
-| Improvement pillaged | 10% | 40% | 100% |
-| District pillaged | - | 50% | 100% |
-| Building | 20% pillaged | pillaged | destroyed |
+| Fallout on the plant's tile, turns at every speed | 2 | 10 | 20 |
+| The Nuclear Power Plant pillaged | always | always | always |
+| The dearest other building pillaged | 20% | always | always |
+| The district pillaged, with every building in it | - | 50% | always |
 | Citizen lost | - | - | 80% |
-| Civilian unit killed | - | 50% | 100% |
-| Soldiers, ships, the city's garrison: 20 to 50 HP | - | 50% | 100% |
+| Civilian unit on the tile killed | - | 50% | always |
+| Soldier or ship on the tile: 20 to 50 HP | - | 50% | always |
 
-The ages (`MinTurnAtRisk`) scale as costs do, which is how the game's library
-reads them; no logged game has shown it. The fallout does not scale.
+What the rows leave open was read on 2026-12-25 from the installed game's own
+library, `GameCore_XP2`, whose dice rolls carry labels. Its older Windows build
+does the same.
 
-Each is expected once a game (`RandomEvent_Frequencies`), twice at the lowest
-disaster setting. The risk per turn was 0.05% for each turn past the tenth, up to
-5%.
+- **An accident is a slice of the disaster wheel**, so the world has at most one
+  disaster a turn. For each plant the slice of each severity is the reactor's age,
+  times `OccurrencesPerGame` (1, or 2 at the lowest setting), less `MinTurnAtRisk`,
+  in tenths of an occurrence a game. A plant 60 turns old in a Standard-speed game
+  of 500 turns has 5.0 + 4.0 + 3.0 = 12 accidents a game ahead of it, 2.4% a turn.
+  CIVVIS had a flat one a game for each severity, 0.6% a turn, however old it was.
+- **It stays on the plant's own tile.** `Hexes` is 0 and the library adds nothing
+  to it. CIVVIS reached 1 tile with a leak and 2 with a meltdown. The
+  `CITY_GARRISON` rows never act, because the tile is no City Center.
+- **Nothing is destroyed.** The library does not know the row's
+  `BUILDING_DESTROYED`, by text or by hash. CIVVIS removed every building of the
+  district.
+- **A pillaged plant grows older and has no accidents.** An accident does not make
+  the reactor new. Recommission Reactor does, and repairs the plant.
+- Reinforced Materials spares the district and its other buildings, not the plant.
 
-Not in the shipped files: how far an accident reaches (`Hexes` is 0, as for a
-flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
-tiles around the plant. The logs cannot settle it yet: the bridge has exported
-fallout only since 2026-12-23, and the yields it exported before do not change on
-contaminated ground. "Destroyed" is read as the plant's own district.
+Twenty logged games on Online speed had a plant of ours, 724 plant-turns in all.
+Seventeen times one was newly pillaged. Six of those were nuclear strikes, which
+took four to nine citizens as well. Two took all three buildings and left the
+district, as a Spy's sabotage does, and one came a turn after the plant was built.
+The other eight are accidents:
+
+| Taken | Times | Reactor age |
+|---|---|---|
+| the plant alone | 4 | 16, 21, 52, 64 |
+| the plant and the Factory | 1 | 46 |
+| the district with all three buildings | 3 | 25, 42, 50 |
+
+The slices above come to 7.3 accidents over those plant-turns, the flat odds to
+5.1. In all eight every other district stood and the City Center, one or two tiles
+off, took no damage. One of the three district falls cost a citizen, as a meltdown
+may. No building was destroyed.
+
+## Closed: what one pillaging roll takes (2026-12-25)
+
+Floods, storms, eruptions and accidents roll `BUILDING_PILLAGED` and
+`DISTRICT_PILLAGED` once for each tile they strike. The library gives:
+
+| Roll | It takes | CIVVIS before |
+|---|---|---|
+| `BUILDING_PILLAGED` | the dearest building that stands, and only that one | each building, on a roll of its own |
+| `DISTRICT_PILLAGED` | the district and every building in it | the district; its buildings kept standing |
+
+A district with hit points of its own (an Encampment) loses no single building. It
+falls whole, to a disaster or to the unit that storms it. When a unit stormed one,
+CIVVIS pillaged the district and left its Barracks and Armory standing.
+
+In 330 logged games, districts of ours other than City Centers:
+
+- fell 1,170 times with no building pillaged before: all 2,376 buildings in them
+  were pillaged that turn;
+- lost buildings and stood 946 times, Industrial Zones aside (a Spy's sabotage
+  takes all of theirs): 938 times it was one building. Of all 1,105 one-building
+  falls, 554 had a choice, and the dearest that stood went every time;
+- Encampments fell with a building standing 71 times and lost every one of them
+  each time; none lost a building and stood;
+- were repaired 752 times: every building that was pillaged with the district was
+  still pillaged after it. So the flag is each building's own.
+
+The logs do not say what struck. The first figure holds disasters, stormed
+Encampments and nuclear strikes together.
 
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
@@ -3173,6 +3224,30 @@ Horses count only once revealed, which is the likely source of the few
 disagreements. Heavy cavalry was 1 of the 1,186. All 113 camps seen were clear
 of resources, on open ground or on the Forest, Jungle, Marsh and Floodplains
 that `Improvement_ValidFeatures` allows, so camp placement now requires both.
+
+**Which tribe a camp gets (2026-12-25).** The game's own library asks the three
+rows in turn when a camp is founded, rolls nothing, and never asks again
+(`Game::founding_tribe`):
+
+1. Naval on a landmass of fewer than 15 tiles, inland too. Elsewhere, Naval on a
+   tile with more than three water neighbours that a ship can enter (Sea Ice is
+   none), at least one of them not a lake.
+2. Cavalry with Horses within 3 tiles that nobody owns.
+3. Melee otherwise.
+
+CIVVIS rolled one in six for any camp beside water, the shipped
+`BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`, which the choice does not read. It also counted
+Horses that had an owner. The 831 camps in 330 logged games, by the units first seen
+within 2 tiles of them (142 showed only guards and Scouts, or units of two tribes, and 4
+stood on land only partly seen):
+
+| Ground | Naval | Cavalry | Melee |
+|---|---:|---:|---:|
+| Landmass under 15 tiles | 6 | 0 | 0 |
+| More than three open waters, one of them sea | 129 | 0 | 3 |
+| Fewer, with Horses nobody owns | 1 | 65 | 2 |
+| Fewer, all Horses owned | 0 | 1 | 3 |
+| Fewer, no Horses | 2 | 3 | 470 |
 
 Still not modelled, because the rules live in the compiled game:
 
@@ -8522,6 +8597,84 @@ has reached its most, 10, Loyalty stood still on 514.
 - At 100 Grievances a conquest loses 2.3 a turn. CIVVIS took 10.
 - Open: whether a founder who has fallen still charges. No log says; CIVVIS charges nothing.
 
+## Who presses on a city, and how hard (2026-12-25)
+
+Three corrections to the pressure of Citizens near a city. Issue #9962 named the first two;
+all three are read from `loyalty_per_turn` of cities we founded, in logged games since
+2026-12-14.
+
+**A civilization not met yet presses on nobody.** 14 cities had such a neighbor near enough
+to tell. All 14 read a whole number, most of them 20, until the turn we met it, and a
+fraction from then on: Bergen 20, 20, 20, then 1.9 beside Ulundi.
+
+**A culturally dominant one presses 25% harder**
+(`CITIZEN_IDENTITY_PRESSURE_MOD_CULTURAL_DOMINANCE`). It is dominant when more tourists visit
+it, from everywhere, than the city's owner keeps at home. Every other part of these cities'
+Loyalty is a whole number, so the right pressure leaves one. Of 6,519 readings beside a
+dominant neighbor, in a sample of half the games:
+
+| Weight of its Citizens | Leaves a whole number |
+|---|---|
+| as usual | 34 |
+| a quarter more, the Capital's extra included | 926 |
+| a quarter more, the Capital's extra left out | 773 |
+
+On the rest a rival city we had not seen, or a turn's delay, changes the sum too.
+
+**The balance is 10 for each time over** the greater side outweighs the lesser, at most 20:
+`10 * (more / less - 1)`. CIVVIS added 0.5 to the lesser, which made the balance a little too
+flat. Beside neighbors not dominant 67% of 28,357 readings now come within 0.1 of a whole
+number, and 53% did.
+
+- The host counts in 256ths and cuts each step, which CIVVIS does not follow: a few
+  hundredths a turn. The order it cuts in is not known.
+- A live board hears only whom our own seat has met, so there two rivals pass for acquainted.
+- Not known: whether anyone can be culturally dominant over a city-state or a Free City.
+  CIVVIS says no.
+
+## A civilization hands out only the tourists it has (2026-12-25)
+
+Items 4, 7, 12 and 13 of issue #9962, read in the logged games.
+
+**The cap.** What every rival would draw from a civilization is added up, and past the
+tourists its Culture has made each share is cut to fit. CIVVIS gave every rival its full
+count. In 17 logged duels our own home tourists ran out for eight turns or more. Until the
+end of those stretches the rival gained:
+
+| | Visitors |
+|---|---:|
+| in the game | 808 |
+| our Culture for each 100, Inspirations left out | 645 |
+| what its Tourism would have drawn at the rate from before | 2,529 |
+
+The host's count of home tourists then reads 0, and now and then -1 or -2.
+
+**A Trade Route either way** brings both civilizations the Tourism bonus. CIVVIS counted
+only the source's own routes. A rival's visitors from us, in logged duels, against 400
+Tourism a visitor less what differing late governments cost:
+
+| Routes between us | Turns | Visitors | Due without the bonus |
+|---|---:|---:|---:|
+| none | 13,341 | 3,976 | 3,594 |
+| ours only | 2,350 | 1,235 | 711 |
+| its own only | 860 | 413 | 210 |
+| both | 2,205 | 2,065 | 1,047 |
+
+The first row shows how far that estimate runs low, about a tenth. Even so scaled, 786 were
+due with only our route. More than the 25% came with a route of either kind: policy cards and Great People that pay
+for trade partners add to it, and a log does not name a rival's.
+
+**The Favor penalty is for net Grievances**: those held against us less those we hold
+against other civilizations. It fits all 239 turns with more than 150 held against us, in a
+sample of 134 logged games; the total CIVVIS used fits 124. At 561 against us and 343 of our
+own the game charged nothing, and CIVVIS 7 Favor a turn.
+
+- Open: whether the Enlightenment's and another religion's halves of religious Tourism
+  multiply, as the issue says, or add up to nothing, as here; and whether "another
+  religion" means the one most of the other's cities follow, as it says, or the one the
+  other founded. No logged game tells. From #10017 on, a live game records the host's own
+  account of each rival's tourists (`tourists_sources`), which will.
+
 ## What Pingala's Grants doubles (2026-12-25)
 
 Grants doubles the Great Person points of the city Pingala is in
@@ -8933,7 +9086,7 @@ Spy's partisans: 291 of the 333 bands in the logs are those two alone),
 | `UNIQUE_LEADER_ADD_VISIBILITY` 1 | Catherine: one level of visibility more with everybody she has met | 76 of 81 rivals stood at one on the turn they met; at none for 103 of 131 of Eleanor's | `diplomatic_visibility` |
 | `UNIQUE_LEADER_ADD_SPY_UNIT`, `_ADD_SPY_CAPACITY` | Catherine: a Spy and a place for it with Castles | the place on that turn, 5 of 5 games; the Spy too in the 2 that had none yet | |
 | `UNIQUE_LEADER_SPIES_START_PROMOTED` | Catherine: a promotion for every new Spy | offered on the first turn, 5 of 5; to Eleanor's never, 4 of 4 | `grant_spy` |
-| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `district_purchase_cost` |
+| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `Shop::district_price` |
 | `Improvements.BuildInLine`, `BuildOnFrontier` | China: the Great Wall stands at the edge of the owner's land, in a line | 276 of 280 segments of 57 games on the edge when first seen; none with more than two others beside it, and those two never side by side | `wall_may_stand` |
 
 The Spy capacity was given to Eleanor's France as well.

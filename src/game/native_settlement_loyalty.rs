@@ -1,7 +1,7 @@
 //! A native settler-lens reading replaces nearby-city pressure in a forecast,
 //! while the engine still prices governors, amenities and other local effects.
 
-use super::loyalty::{citizen_pressure_at, PressureSide};
+use super::loyalty::{citizen_pressure_at, pressure_balance, PressureSide};
 use super::player_view::{
     TerrainFlagsTable, VIEW_T_PASSABLE as LENS_T_PASSABLE, VIEW_T_UNKNOWN as LENS_T_UNKNOWN,
     VIEW_T_WATER as LENS_T_WATER,
@@ -262,8 +262,7 @@ impl Game {
 
         let mut player_side = SmallList::<u8, 32>::filled(0, self.players.len());
         let mut player_age = SmallList::<f64, 32>::filled(1.0, self.players.len());
-        let pid_team = self.players[pid].team;
-        let pid_has_alliances = !self.players[pid].alliances.is_empty();
+        let mut player_weight = SmallList::<f64, 32>::filled(1.0, self.players.len());
         for (idx, player) in self.players.iter().enumerate() {
             let age_code = match player.age.as_str() {
                 "golden" | "heroic" => 2u64,
@@ -279,27 +278,21 @@ impl Game {
             if !player.is_major() {
                 continue;
             }
-            let side = if idx == pid {
-                1u8
-            } else if (pid_team.is_some() && player.team == pid_team)
-                || (pid_has_alliances
-                    && self
-                        .alliance_with(pid, idx)
-                        .is_some_and(|alliance| alliance.kind == "cultural"))
-            {
-                0u8
-            } else {
-                2u8
+            let Some((side, weight)) = self.who_presses(pid, idx) else {
+                mix(0);
+                continue;
             };
-            if side != 0 {
-                let age = match age_code {
-                    2 => 1.5,
-                    1 => 0.5,
-                    _ => 1.0,
-                };
-                player_side[idx] = side;
-                player_age[idx] = age;
-            }
+            mix(weight.to_bits());
+            player_side[idx] = match side {
+                PressureSide::Domestic => 1,
+                PressureSide::Foreign => 2,
+            };
+            player_age[idx] = match age_code {
+                2 => 1.5,
+                1 => 0.5,
+                _ => 1.0,
+            };
+            player_weight[idx] = weight;
         }
         for (&partner, alliance) in &self.players[pid].alliances {
             if alliance.kind == "cultural" && alliance.ends > self.turn {
@@ -331,6 +324,7 @@ impl Game {
             if city.is_capital && city.original_owner == city.owner {
                 per_citizen += 1.0;
             }
+            per_citizen *= player_weight[city.owner];
             let per_citizen_bits = per_citizen.to_bits();
             cmix((u64::from(city.id) << 32) | u64::from(side_code));
             cmix((u64::from(city.pos.0 as u32) << 32) | u64::from(city.pos.1 as u32));
@@ -658,7 +652,7 @@ impl Game {
                     20.0
                 } else {
                     let domestic = felt_domestic[index] + first_citizen;
-                    (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+                    pressure_balance(domestic, foreign)
                 };
                 plots[plot_idx].1 = pressure;
             }
@@ -1155,7 +1149,7 @@ impl Game {
                     20.0
                 } else {
                     let domestic = dom[ni] + first_citizen;
-                    (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+                    pressure_balance(domestic, foreign)
                 };
                 merged.push((npos, pressure));
                 if opos == npos {
@@ -1174,7 +1168,7 @@ impl Game {
                 20.0
             } else {
                 let domestic = dom[ni] + first_citizen;
-                (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+                pressure_balance(domestic, foreign)
             };
             merged.push((npos, pressure));
             ni += 1;
@@ -1331,30 +1325,20 @@ impl Game {
         // 0 = skip, 1 = domestic, 2 = foreign
         let mut player_side = SmallList::<u8, 32>::filled(0, self.players.len());
         let mut player_age = SmallList::<f64, 32>::filled(1.0, self.players.len());
+        let mut player_weight = SmallList::<f64, 32>::filled(1.0, self.players.len());
         for (idx, owner) in self.players.iter().enumerate() {
             if !owner.is_major() {
                 continue;
             }
-            let side = if idx == pid {
-                1u8
-            } else if self.same_team(pid, idx)
-                || self
-                    .alliance_with(pid, idx)
-                    .is_some_and(|alliance| alliance.kind == "cultural")
-            {
-                0u8
-            } else {
-                2u8
+            let Some((side, weight)) = self.who_presses(pid, idx) else {
+                continue;
             };
-            if side != 0 {
-                let age = match owner.age.as_str() {
-                    "golden" | "heroic" => 1.5,
-                    "dark" => 0.5,
-                    _ => 1.0,
-                };
-                player_side[idx] = side;
-                player_age[idx] = age;
-            }
+            player_side[idx] = match side {
+                PressureSide::Domestic => 1,
+                PressureSide::Foreign => 2,
+            };
+            player_age[idx] = self.citizen_age_factor(idx);
+            player_weight[idx] = weight;
         }
         let has_observed_palaces = !self.observed_city_palaces.is_empty();
         for source in self.cities.values() {
@@ -1383,6 +1367,7 @@ impl Game {
             if is_palace {
                 per_citizen += 1.0;
             }
+            per_citizen *= player_weight[source.owner];
             let side = if side_code == 1 {
                 PressureSide::Domestic
             } else {
@@ -1532,7 +1517,7 @@ impl Game {
                     20.0
                 } else {
                     let domestic = felt_domestic[index] + first_citizen;
-                    (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+                    pressure_balance(domestic, foreign)
                 };
                 plots.push((pos, pressure));
             }
@@ -1554,8 +1539,7 @@ impl Game {
                     off_grid_felt.get(&tile.pos).copied().unwrap_or((0.0, 0.0))
                 };
                 let domestic = domestic + first_citizen;
-                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
-                    .clamp(-20.0, 20.0);
+                let pressure = pressure_balance(domestic, foreign);
                 plots.push((tile.pos, pressure));
             }
             if plots.windows(2).any(|w| w[0].0 > w[1].0) {
@@ -1777,7 +1761,24 @@ mod tests {
         }
         game.players[2].is_minor = true;
         game.players[1].age = "dark".to_string();
-        for pid in 0..2 {
+        // Strangers, then acquainted, then player 1 culturally dominant.
+        for (pid, stage) in [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)] {
+            for (one, other) in [(0, 1), (1, 0)] {
+                if stage == 0 {
+                    game.players[one].met.remove(&other);
+                } else {
+                    game.players[one].met.insert(other);
+                }
+            }
+            if stage == 2 {
+                for (seat, visitors) in [(0, 3), (1, 30)] {
+                    let stats = Arc::make_mut(&mut game.observed_public_empire_stats)
+                        .entry(seat)
+                        .or_default();
+                    stats.foreign_tourists = Some(visitors);
+                    stats.domestic_tourists = Some(10);
+                }
+            }
             game.players[pid].explored = land.iter().copied().collect();
             let lens = game.board_settler_lens(pid);
             assert_eq!(lens.plots.len(), land.len());
@@ -1785,8 +1786,7 @@ mod tests {
             for (pos, pressure) in &lens.plots {
                 let (domestic, foreign, _) = game.citizen_pressures(pid, *pos, None);
                 let domestic = domestic + first_citizen;
-                let expected = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
-                    .clamp(-20.0, 20.0);
+                let expected = pressure_balance(domestic, foreign);
                 assert!(
                     (pressure - expected).abs() < 1e-9,
                     "player {pid} at {pos:?}: lens {pressure}, citizen_pressures {expected}"

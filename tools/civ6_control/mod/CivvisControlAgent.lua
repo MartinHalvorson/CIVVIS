@@ -11379,6 +11379,20 @@ local function exportState(player, pid, turn, frame, eventKind)
 				tourists_visiting_us = try(function()
 					return Players[pid]:GetCulture():GetTouristsFrom(otherId);
 				end, nil),
+				-- Why that many: the tooltip of the same column. It prints our
+				-- Tourism against this rival, current and lifetime, and each
+				-- percentage on it by name (Trade Route, Open Borders, Different
+				-- Governments, Enlightenment, Different Religions). Every fifth
+				-- turn; nothing plays by it, and it is how the Tourism rules are
+				-- checked (docs/FIDELITY.md).
+				tourists_sources = try(function()
+					if Game.GetCurrentGameTurn() % 5 ~= 0 then return nil; end
+					local text = Players[pid]:GetCulture():GetTouristsFromTooltip(otherId);
+					if text == nil then return nil; end
+					text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
+					text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
+					return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 800);
+				end, nil),
 				-- The rival's Era Score, from the same `GetPlayerCurrentScore` the
 				-- top-level `era_score` reads for us: the age flags above say
 				-- which age it is in, this says how close the next one is.
