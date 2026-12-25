@@ -11,7 +11,7 @@
 //! barbarians, Congress). What those can explain is not charged to the player.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use civvis::game::{Game, Unit};
+use civvis::game::{Action, Game, Unit};
 use civvis::name::Name;
 use civvis::Pos;
 
@@ -39,28 +39,25 @@ pub(super) struct Before {
     /// leave lapses, after the player has moved.
     land: BTreeMap<Pos, usize>,
     open: BTreeSet<usize>,
-    /// The Suzerain of each city-state, and the Envoys this player has there. A
-    /// player that sent some may have been Suzerain for part of the turn, and
-    /// have moved in then.
-    city_states: BTreeMap<usize, (Option<usize>, i64)>,
+    /// A player that was a city-state's Suzerain for part of the turn may have
+    /// moved in then.
+    suzerains: BTreeMap<usize, Option<usize>>,
+    /// Orders given so far, to tell this turn's from the rest.
+    orders: usize,
+    pub(super) headroom: BTreeMap<u32, f64>,
     stockpile: BTreeMap<Name, f64>,
     techs: BTreeSet<Name>,
     civics: BTreeSet<Name>,
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,
+    pub(super) spies: usize,
 }
 
-fn city_states(g: &Game, pid: usize) -> BTreeMap<usize, (Option<usize>, i64)> {
+fn suzerains(g: &Game) -> BTreeMap<usize, Option<usize>> {
     let city_states = g.players.iter().filter(|player| player.is_city_state());
-    let sent = |minor: usize| {
-        let mut envoys = g.players[pid].envoys.iter();
-        envoys
-            .find(|(at, _)| *at == minor)
-            .map_or(0, |(_, sent)| *sent)
-    };
     city_states
-        .map(|minor| (minor.id, (g.suzerain_of(minor.id), sent(minor.id))))
+        .map(|player| (player.id, g.suzerain_of(player.id)))
         .collect()
 }
 
@@ -108,7 +105,13 @@ impl Before {
             open: (0..g.players.len())
                 .filter(|host| g.has_open_borders(pid, *host))
                 .collect(),
-            city_states: city_states(g, pid),
+            suzerains: suzerains(g),
+            orders: g.log.len(),
+            headroom: g
+                .cities
+                .iter()
+                .map(|(id, city)| (*id, g.city_housing_headroom(city)))
+                .collect(),
             stockpile: g.players[pid].strategic_resources.clone(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
@@ -118,6 +121,7 @@ impl Before {
                 .map(|id| (id, g.city_specialty_district_count(&g.cities[&id])))
                 .collect(),
             routes: g.active_routes(pid),
+            spies: g.spy_agents(pid),
         }
     }
 
@@ -255,7 +259,17 @@ pub(super) fn audit_player_turn(
 /// Where the player's own units ended up.
 fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
-    let now = city_states(g, pid);
+    let now = suzerains(g);
+    // The Envoys sent this turn may have made the player Suzerain until a rival's
+    // turn, or its Spy's Fabricate Scandal, took that away again.
+    let sent: BTreeSet<usize> = g
+        .log
+        .since(before.orders)
+        .filter_map(|(seat, order)| match order {
+            Action::SendEnvoy { player } if *seat == pid => Some(*player),
+            _ => None,
+        })
+        .collect();
     for id in g.player_unit_ids(pid) {
         let unit = &g.units[&id];
         let Some(was) = before.units.get(&id).filter(|was| was.owner == pid) else {
@@ -286,7 +300,8 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
             || g.is_at_war(pid, host)
             || before.open.contains(&host)
             || g.has_open_borders(pid, host)
-            || before.city_states.get(&host) != now.get(&host)
+            || before.suzerains.get(&host) != now.get(&host)
+            || sent.contains(&host)
             || before.land.get(&unit.pos) != Some(&host)
             || before
                 .units
@@ -700,7 +715,7 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
 
 #[cfg(test)]
 mod tests {
-    use civvis::game::{Game, GameOptions};
+    use civvis::game::{Action, Game, GameOptions};
 
     use super::{audit_player_turn, Before, Findings, Reported};
 
@@ -743,6 +758,26 @@ mod tests {
             let before = Before::read(&g, 0);
             g.units.get_mut(&ours).unwrap().owner = to;
             assert!(!violations(&g, &before).contains(&shared));
+        }
+    }
+
+    #[test]
+    fn closed_borders_are_crossed_only_by_one_that_sent_envoys() {
+        let crossed = "a unit entered closed borders at peace".to_string();
+        for sent in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
+            let city = g.cities.values().next().expect("a city-state's city");
+            let (minor, inside) = (city.owner, city.pos);
+            g.players[minor].borders_enforced = Some(true);
+            g.players[0].envoys_free = 1;
+            g.players[0].met.insert(minor);
+            let before = Before::read(&g, 0);
+            if sent {
+                g.apply(0, &Action::SendEnvoy { player: minor }).unwrap();
+            }
+            let ours = g.player_unit_ids(0)[0];
+            g.units.get_mut(&ours).unwrap().pos = inside;
+            assert_eq!(violations(&g, &before).contains(&crossed), !sent);
         }
     }
 

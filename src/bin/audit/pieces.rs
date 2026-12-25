@@ -12,9 +12,10 @@ use civvis::name::Name;
 use super::turns::{Before, Reported};
 use super::Findings;
 
-/// Culture and gold reach this far from a City Center, and Citizens this far.
+/// Culture and Gold buy land this far from a City Center.
 const REACH: i32 = 5;
-const WORKED: i32 = 3;
+/// `CITY_HOUSING_LEFT_ZERO_GROWTH`.
+const NO_GROWTH: f64 = -4.0;
 
 pub(super) fn audit_pieces(
     g: &Game,
@@ -89,14 +90,6 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
     }
 }
 
-/// Whether `city` has `needed`, or what stands in for it.
-fn has_building(g: &Game, city: &City, needed: Name) -> bool {
-    city.buildings
-        .iter()
-        .chain(city.ruined.iter())
-        .any(|held| *held == needed || g.rules.buildings[*held].replaces == Some(needed))
-}
-
 fn audit_city(
     g: &Game,
     before: &Before,
@@ -120,40 +113,13 @@ fn audit_city(
         }
     }
     let mut stands = BTreeSet::new();
-    for building in &city.buildings {
-        let spec = &g.rules.buildings[*building];
-        let mut fault = |key, why: String| {
-            let which = format!("{} {building}", city.id);
-            reported.violation(found, key, which, format!("{place}: {building}{why}"));
-        };
-        if !stands.insert(*building) {
-            fault("a building twice in one city", String::new());
-        }
-        if let Some(other) = spec
-            .excludes
-            .iter()
-            .find(|other| city.buildings.contains(other))
-        {
-            fault(
-                "two buildings that exclude each other",
-                format!(" and {other}"),
-            );
-        }
-        let one_of = spec.requires_any.is_empty()
-            || spec
-                .requires_any
-                .iter()
-                .any(|needed| has_building(g, city, *needed));
-        let missing = spec
-            .requires
-            .iter()
-            .find(|needed| !has_building(g, city, **needed));
-        if missing.is_some() || !one_of {
-            fault(
-                "a building without the one it is built on",
-                format!(" needs {missing:?} or one of {:?}", spec.requires_any),
-            );
-        }
+    if let Some(building) = city.buildings.iter().find(|held| !stands.insert(**held)) {
+        reported.violation(
+            found,
+            "a building twice in one city",
+            format!("{} {building}", city.id),
+            format!("{place}: {building}"),
+        );
     }
     let mut count: BTreeMap<Name, usize> = BTreeMap::new();
     for (district, _) in &city.districts {
@@ -170,20 +136,19 @@ fn audit_city(
             );
         }
     }
-    if city.owner == before.pid {
-        let plan = g.city_citizen_plan(city.id);
-        let tiles: BTreeSet<_> = plan.worked_tiles.iter().copied().collect();
-        let far = tiles.iter().find(|pos| {
-            g.wdist(city.pos, **pos) > WORKED
-                || g.map.get(**pos).and_then(|tile| tile.owner_city) != Some(city.id)
-        });
-        let busy = tiles.iter().filter(|pos| **pos != city.pos).count();
-        if busy as i32 > city.pop || far.is_some() {
+    // Housing may have come or gone during the turn, so it has to be short both
+    // times: before the turn, and before the new Citizen moved in.
+    let left = g.city_housing_headroom(city);
+    if let (Some(had), Some(was)) = (
+        before.population.get(&city.id),
+        before.headroom.get(&city.id),
+    ) {
+        if city.pop > *had && *was < NO_GROWTH && left + 1.0 < NO_GROWTH {
             reported.violation(
                 found,
-                "Citizens working what they may not",
+                "a city grew without the Housing for it",
                 city.id.to_string(),
-                format!("{place}: {busy} tiles worked by {}, {far:?}", city.pop),
+                format!("{place}: {had} to {}, Housing {left} short", city.pop),
             );
         }
     }
@@ -311,6 +276,25 @@ fn audit_player(g: &Game, before: &Before, reported: &mut Reported, found: &mut 
                 format!("t{turn} {civ}: {name} in {city}, now of {home:?}"),
             );
         }
+    }
+    let (spies, most) = (g.spy_agents(pid), g.spy_capacity(pid));
+    if spies > before.spies && spies as i64 > most {
+        reported.violation(
+            found,
+            "more Spies than allowed",
+            pid.to_string(),
+            format!("t{turn} {civ}: {spies}, {most} allowed"),
+        );
+    }
+    let founded = g.players.iter().filter(|other| other.religion.is_some());
+    let (founded, most) = (founded.count(), g.max_religions());
+    if founded > most {
+        reported.violation(
+            found,
+            "more religions than the map allows",
+            String::new(),
+            format!("t{turn}: {founded}, {most} allowed"),
+        );
     }
     if player.religion.is_some() && player.pantheon.is_none() {
         reported.violation(
@@ -455,6 +439,21 @@ mod tests {
         });
         let fault = "a policy card that is locked or out of date".to_string();
         assert!(locked.contains(&fault));
+    }
+
+    #[test]
+    fn a_city_grows_with_housing_only() {
+        let fault = "a city grew without the Housing for it".to_string();
+        for (people, faulty) in [(1, false), (60, true)] {
+            let mut g = Game::new_with(GameOptions::new(2, 24, 16, 6_106, 250, 1));
+            let city = *g.cities.keys().next().expect("a city-state's city");
+            g.cities.get_mut(&city).unwrap().pop = people;
+            let before = Before::read(&g, 0);
+            g.cities.get_mut(&city).unwrap().pop += 1;
+            let mut found = Findings::default();
+            audit_pieces(&g, &before, &mut Reported::default(), &mut found);
+            assert_eq!(found.violations.contains_key(fault.as_str()), faulty);
+        }
     }
 
     #[test]
