@@ -500,8 +500,8 @@ pub use advanced::{
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
     ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
-    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, UnwantedPerson, Verdict,
+    VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
     LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
@@ -5620,7 +5620,9 @@ impl BasicAi {
         // queued but before it finishes. Revalidate the queue every turn and
         // bank its progress behind a useful replacement instead of completing
         // a civilian that can never found a city.
-        let practical_settle_site = self.has_practical_settle_site(g, pid);
+        // Nobody without a Settler reads the answer, and a city-state never
+        // has one.
+        let practical_settle_site = settlers > 0 && self.has_practical_settle_site(g, pid);
         if settlers > active_settlers || (settlers > 0 && !practical_settle_site) {
             // A queued Settler is kept while the pipeline `pick_item` would
             // open for it still has room. Keeping only the first one when no

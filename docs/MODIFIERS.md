@@ -381,12 +381,10 @@ civilization traits. Two slices stand out next:
   `ADJUST_UNIT_POST_COMBAT_YIELD` (`ability_kill_yields`, 11 rows across
   Mandekalu Cavalry, Rough Rider, and promotions).
 
-Checked and rejected as a next slice:
-`ADJUST_PLAYER_TRADE_ROUTE_YIELD_MODIFIER` looks ideal at 12 rows on
-`PolicyModifiers` alone, and **none** of its owning cards are in the CIVVIS deck
-(all twelve are Letters of Marque and its siblings). Owner tables say what
-grants a row, not whether this engine has the grantor; ask the ruleset before
-ranking.
+`ADJUST_PLAYER_TRADE_ROUTE_YIELD_MODIFIER`'s 12 rows on `PolicyModifiers` are
+all Letters of Marque's, which the CIVVIS deck has had since 2026-12-25
+(`trade_route_yield_pct`). Owner tables say what grants a row, not whether this
+engine has the grantor; ask the ruleset before ranking.
 
 Content scope — the civilizations, units and buildings CIVVIS does not model
 at all — is measured separately by the "Only in Civ VI" columns of

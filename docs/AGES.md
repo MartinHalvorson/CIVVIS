@@ -81,8 +81,8 @@ unit that the engine does not otherwise model.
   Monasticism Classical–Medieval (was Classical–Renaissance), Inquisition
   Classical–Renaissance (was Medieval–Industrial), and Elite Forces
   Classical–Renaissance (was Renaissance–Modern). Twilight Valor is offered
-  Classical–Renaissance. Letters of Marque, Renaissance–Modern, is not modelled
-  yet; only the Dramatic Ages mode deletes the two. Robber Barons was already right.
+  Classical–Renaissance and Letters of Marque Renaissance–Modern; only the
+  Dramatic Ages mode deletes the two. Robber Barons was already right.
 - **Sky and Stars** opens in the Information era, not the Atomic
   (`COMMEMORATION_AERONAUTICAL.MinimumGameEra`).
 
@@ -173,12 +173,9 @@ causal claim is withdrawn pending a new pre-registered large run.
 
 ### Remaining scope boundaries
 
-- Letters of Marque is missing. The file that deletes it loads only in the
-  Dramatic Ages mode, so an ordinary Dark Age offers it. Twilight Valor has its
-  rules since 2026-12-24.
-  Other Dark Age cards remain scoped
-  according to the engine effects they need, rather than as part of this Era
-  Score repair.
+- All thirteen Dark Age cards have their rules since 2026-12-25, when Letters
+  of Marque came in. The file that deletes it and Twilight Valor loads only in
+  the Dramatic Ages mode, so an ordinary Dark Age offers both.
 
 ## What the AI does
 

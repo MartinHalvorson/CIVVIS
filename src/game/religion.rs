@@ -1070,12 +1070,33 @@ impl Game {
             .is_some_and(|class| !held.iter().any(|chosen| class.contains_key(chosen)))
     }
 
+    /// Cities where `pid`'s Prophet may found: "Activate at a Holy Site
+    /// district or Stonehenge." The oldest comes first.
+    pub(super) fn founding_cities(&self, pid: usize) -> Vec<u32> {
+        let site = |city: &City| {
+            self.city_has_district_family(city, crate::name!("holy_site"))
+                || city.wonders.keys().any(|wonder| {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    effects
+                        .get("religion_founding_site")
+                        .is_some_and(|v| *v > 0.0)
+                })
+        };
+        self.cities
+            .values()
+            .filter(|city| city.owner == pid && site(city))
+            .map(|city| city.id)
+            .collect()
+    }
+
     /// `founder` is the second belief, of any class but Follower and Pantheon.
+    /// `city` becomes the Holy City; `None` is the oldest that will do.
     pub(super) fn do_found_religion(
         &mut self,
         pid: usize,
         follower: &str,
         founder: &str,
+        city: Option<u32>,
     ) -> Result<(), String> {
         if !self.players[pid].prophet_pending {
             return Err("no great prophet available".into());
@@ -1099,26 +1120,11 @@ impl Game {
         if taken(follower) || taken(founder) {
             return Err("belief already taken".into());
         }
-        let can_found_here = |city: &City| {
-            self.city_has_district_family(city, crate::name!("holy_site"))
-                || city.wonders.keys().any(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get("religion_founding_site")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                })
-        };
-        let holy_site_cities: Vec<u32> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && can_found_here(city))
-            .map(|city| city.id)
-            .collect();
+        let holy_site_cities = self.founding_cities(pid);
         let holy = holy_site_cities
-            .first()
+            .iter()
             .copied()
+            .find(|site| city.is_none_or(|chosen| chosen == *site))
             .ok_or_else(|| "needs a city with a holy site or Stonehenge".to_string())?;
         let name =
             Self::RELIGION_NAMES[self.religions_founded() % Self::RELIGION_NAMES.len()].to_string();
@@ -1141,12 +1147,13 @@ impl Game {
             },
         );
         self.players[pid].religion_beliefs = vec![Name::new(follower), Name::new(founder)];
+        // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. The other faiths'
+        // pressure there goes, and that of no faith stays.
         for cid in holy_site_cities {
-            self.cities
-                .get_mut(&cid)
-                .unwrap()
-                .pressure
-                .insert(name.clone(), 1000.0);
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.pressure.clear();
+            city.pressure
+                .insert(name.clone(), 200.0 * f64::from(city.pop));
         }
         Ok(())
     }
@@ -1632,6 +1639,19 @@ impl Game {
         } else {
             APOSTLE_UNSPENT_CHARGES
         }
+    }
+
+    /// Where `pid`'s Apostle may launch the Inquisition: at the Holy City or
+    /// one tile from it, or on its Holy Site however far out that lies.
+    pub(super) fn is_an_inquisition_seat(&self, pid: usize, pos: Pos) -> bool {
+        let holy = self.players[pid].holy_city;
+        holy.and_then(|cid| self.cities.get(&cid))
+            .is_some_and(|city| {
+                let site = |(kind, sites): &(Name, Vec<Pos>)| {
+                    sites.contains(&pos) && self.district_family(*kind) == crate::name!("holy_site")
+                };
+                self.wdist(pos, city.pos) <= 1 || city.districts.0.iter().any(site)
+            })
     }
 
     pub(super) fn inquisition_costs_one_charge(&self, pid: usize) -> bool {

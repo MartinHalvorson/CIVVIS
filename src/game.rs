@@ -626,6 +626,7 @@ mod black_swan;
 /// The Religious, Nuclear and Betrayal Emergencies. See
 /// `game/emergencies.rs`.
 mod emergencies;
+mod empire_percent;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -3527,6 +3528,8 @@ struct NavalMoveTerms {
     naval_movement_wonder: f64,
     /// Hic Sunt Dracones in a Golden or Heroic Age.
     exploration_age: f64,
+    /// Letters of Marque's, for a naval raider.
+    raider_card: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9051,6 +9054,11 @@ pub struct PlayerAside {
     /// victory plan. Empty on native boards and older exports.
     #[serde(default)]
     pub live_great_person_offer_individuals: BTreeMap<String, String>,
+    /// The points and points a turn of every other living major in each Great
+    /// Person class, off the host's Great People screen. `None` on native
+    /// boards and older exports.
+    #[serde(default)]
+    pub live_great_person_rival_points: Option<BTreeMap<String, Vec<[f64; 2]>>>,
     /// Hard activation prerequisites of the *live* named offer, keyed by
     /// Great Person class. Headless games leave this empty; the Firaxis mirror
     /// fills it only when an offered individual names a completed district the
@@ -10477,6 +10485,10 @@ pub enum Action {
     FoundReligion {
         follower: Name,
         founder: Name,
+        /// The Holy City, where the Prophet stands. Named when more than one
+        /// city will do; without a name it is the oldest of them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        city: Option<u32>,
     },
     Spread {
         unit: u32,
@@ -16099,16 +16111,8 @@ impl Game {
         {
             return Err("cannot launch an inquisition".into());
         }
-        let holy = self.players[pid]
-            .holy_city
-            .ok_or_else(|| "religion has no holy city".to_string())?;
-        let holy_pos = self
-            .cities
-            .get(&holy)
-            .map(|city| city.pos)
-            .ok_or_else(|| "holy city is missing".to_string())?;
-        if self.wdist(apostle.pos, holy_pos) > 1 {
-            return Err("Apostle must be at its Holy Site".into());
+        if !self.is_an_inquisition_seat(pid, apostle.pos) {
+            return Err("Apostle must be at its Holy City or its Holy Site".into());
         }
         // "These uses consume the Apostle", except under the Dark Age card,
         // where the launch is one charge and the Apostle stays, spent for the
@@ -16374,24 +16378,29 @@ impl Game {
     // -------------------------------------------------- great people
 
     /// Player-level yields the empire collects each turn beside its cities:
-    /// founder-belief income, the Faith from unused Great Person points, and
-    /// the policy income that pays per Envoy or per tributary. All sit on
+    /// founder-belief income, the Faith from unused Great Person points, the
+    /// policy income that pays per Envoy or per tributary, and what the
+    /// percentages on the whole empire add (`empire_percent`). All sit on
     /// Civilization VI's top bar next to the city sum, so every reader of
     /// "yields per turn" adds this to the cities.
     pub fn player_yield_extras(&self, pid: usize) -> Yields {
+        let paid = || {
+            let mut extras = self.player_income_yields(pid, true);
+            extras.add(self.empire_percent_yields(pid));
+            extras
+        };
         // A trace has to see what every reading asks the policy deck.
         if self.query_memo.policy_reads_on.get() {
-            return self.player_yield_extras_inner(pid, true);
+            return paid();
         }
-        remembered(&self.query_memo.yield_extras, pid, || {
-            self.player_yield_extras_inner(pid, true)
-        })
+        remembered(&self.query_memo.yield_extras, pid, paid)
     }
 
-    /// The public Science and Culture readback can omit the Great Person
-    /// census. Its sole contribution here is Faith. Keep the accumulation
-    /// order for every caller that reads the full income.
-    fn player_yield_extras_inner(&self, pid: usize, include_point_faith: bool) -> Yields {
+    /// The income paid to the player before the percentages on the whole
+    /// empire. The public Science and Culture readback can omit the Great
+    /// Person census. Its sole contribution here is Faith. Keep the
+    /// accumulation order for every caller that reads the full income.
+    pub(crate) fn player_income_yields(&self, pid: usize, include_point_faith: bool) -> Yields {
         let mut extras = self.founder_belief_yields(pid);
         if include_point_faith {
             extras.faith += self.unused_great_person_faith(pid);
@@ -16533,6 +16542,11 @@ impl Game {
                 }
                 if spec.domain.as_deref() == Some("sea") {
                     bonus += self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    if spec.promotion_class == "naval_raider" {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("naval_raider_production_pct"))
+                            / 100.0;
+                    }
                     if !city.buildings.is_empty() {
                         bonus += self
                             .city_building_effect(city, crate::name!("naval_unit_production_pct"))

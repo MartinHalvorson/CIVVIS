@@ -362,3 +362,23 @@ fn cleopatras_trade_with_an_ally_counts_twice() {
     assert_eq!(gained("Egypt", Some("LEADER_RAMSES"), true), 1.25);
     assert_eq!(gained("Greece", None, true), 1.25);
 }
+
+/// `LETTEROFMARQUE_TRADE_ROUTE_YIELD_DROP_*`: half of all six yields, at home
+/// and abroad, and it adds to what a leader's own percent does.
+#[test]
+fn letters_of_marque_halves_what_our_routes_pay() {
+    let plain = pays(4.0, 2.0, 6.0, 2.0, 2.0, 2.0);
+    let paid = |civ: &str, home_route: bool| {
+        let (mut g, home, second, abroad) = three_cities(civ);
+        g.players[0]
+            .policies
+            .insert(crate::name!("letters_of_marque"));
+        let dest = if home_route { second } else { abroad };
+        added(&g, home, dest, plain)
+    };
+    let half = pays(-2.0, -1.0, -3.0, -1.0, -1.0, -1.0);
+    assert_eq!(paid("Greece", true), half);
+    assert_eq!(paid("Greece", false), half);
+    // João III: +50% abroad, so nothing is lost there.
+    assert_eq!(paid("Portugal", false), Yields::default());
+}
