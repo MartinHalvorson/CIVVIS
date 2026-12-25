@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use super::{City, Game};
-use crate::hex::Pos;
+use crate::Pos;
 
 impl City {
     /// [`City::palace`] as a number for a key.

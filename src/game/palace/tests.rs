@@ -1,5 +1,6 @@
 use crate::game::Game;
-use crate::hex::{self, Pos};
+use crate::hex;
+use crate::Pos;
 
 fn board() -> Game {
     let mut game = Game::new_full(2, 44, 26, 7, 200, 0, false);
