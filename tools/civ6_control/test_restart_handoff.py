@@ -49,6 +49,23 @@ class Handoff(unittest.TestCase):
         return restart_handoff.write("civvis-old", CONFIG["OrdersDb"], CONFIG, pids,
                                      path=self.path, now=now)
 
+    def test_exact_king_is_distinct_from_a_saved_raise_to_king(self):
+        old = dict(CONFIG, AiFixBonuses={"1": 1})
+        restart_handoff.write("old", old["OrdersDb"], old, [4242], path=self.path, now=1000)
+        handoff, why = restart_handoff.claim(dict(old, AiFixExactDifficulty=True), [4242],
+                                             path=self.path, now=1030)
+        self.assertIsNone(handoff)
+        self.assertIn("AiFixExactDifficulty", why)
+
+    def test_split_seats_keep_their_original_bonus_settings(self):
+        old = dict(CONFIG, AiFixLineup="split", AiFixExactDifficulty=True, AiFixBonuses={"1": 1},
+                   AiFixStockBonuses={"2": 4})
+        restart_handoff.write("old", old["OrdersDb"], old, [4242], path=self.path, now=1000)
+        handoff, why = restart_handoff.claim(dict(old, AiFixStockBonuses={"2": 0}), [4242],
+                                             path=self.path, now=1030)
+        self.assertIsNone(handoff)
+        self.assertIn("AiFixStockBonuses", why)
+
     def test_parking_records_the_run_its_channel_its_game_and_its_settings(self):
         written = self.park(pids=(43, 42))
         on_disk = json.loads(self.path.read_text())

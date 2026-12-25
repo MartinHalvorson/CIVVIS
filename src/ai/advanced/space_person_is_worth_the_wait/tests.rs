@@ -43,7 +43,16 @@ fn seat(target: VictoryTarget, enabled: bool) -> AdvancedAi {
 }
 
 fn pass(class: &'static str, individual: &str, due: bool) -> SpacePersonWait {
-    (class, format!("GREAT_PERSON_INDIVIDUAL_{individual}"), due)
+    let choice = if due {
+        UnwantedPerson::Pass
+    } else {
+        UnwantedPerson::Hold
+    };
+    (
+        class,
+        format!("GREAT_PERSON_INDIVIDUAL_{individual}"),
+        choice,
+    )
 }
 
 #[test]
@@ -227,4 +236,25 @@ fn planning_preserves_the_treasury_until_the_specialist_or_the_end_of_the_wait()
         ai.advanced_great_people(&mut g, 0, GrandStrategy::Science);
         assert_eq!(g.players[0].gp_claimed["scientist"], 1);
     }
+}
+
+/// `rhai5-ffa-20261225T042810Z` t148: Mary Leakey is due and no rival is near
+/// her price. Passing would stop the class, so she is claimed.
+#[test]
+fn a_person_no_rival_can_take_is_claimed() {
+    let mut g = board();
+    offer(&mut g, "scientist", "mary_leakey", true);
+    g.players[0].live_great_person_rival_points = Some(
+        [("scientist".to_string(), vec![[0.0, 0.0]])]
+            .into_iter()
+            .collect(),
+    );
+    assert_eq!(
+        seat(VictoryTarget::Science, true).space_person_waits(&g, 0),
+        vec![(
+            SCIENTIST,
+            "GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(),
+            UnwantedPerson::Claim
+        )]
+    );
 }

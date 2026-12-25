@@ -10514,6 +10514,10 @@ mod one_upgrade_lifts_every_city;
 /// `outgunned-seat-opens-armed`: see
 /// `advanced/outgunned_seat_opens_armed.rs`.
 mod outgunned_seat_opens_armed;
+/// Pass on a Great Person only while a rival can claim them: see
+/// `advanced/passed_person_needs_a_taker.rs`.
+mod passed_person_needs_a_taker;
+pub use passed_person_needs_a_taker::UnwantedPerson;
 mod peacetime_republic;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.

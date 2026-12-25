@@ -213,6 +213,11 @@ green; something simply asserts a fact that nothing verifies.
   instructions is not worth its lines, however good the argument for it: seven
   that had merged on the argument alone save 0.2% between them (#8148,
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
+- **A change to the engine or the AI that should not change play is played.**
+  Build `gene_screen` before and after it and run
+  `python3 tools/compare_games.py OLD NEW`: both play the same random games to
+  the end, and every row and reason must be the same. Name a reason the changed
+  code gives with `--reach`, or a game that never got there passes for proof.
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
   `python3 tools/compare_deciders.py OLD NEW`, then again with

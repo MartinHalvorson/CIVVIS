@@ -626,6 +626,7 @@ mod black_swan;
 /// The Religious, Nuclear and Betrayal Emergencies. See
 /// `game/emergencies.rs`.
 mod emergencies;
+mod empire_percent;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -683,9 +684,13 @@ pub use power::TERRESTRIAL_LASER_POWER;
 /// See `game/religion.rs`.
 mod religion;
 pub use religion::ObservedCityFaith;
+/// Antiquity Sites, Shipwrecks and what is dug up there. See
+/// `game/antiquities.rs`.
+mod antiquities;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
+pub use antiquities::Antiquity;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
@@ -3520,6 +3525,8 @@ struct NavalMoveTerms {
     naval_movement_wonder: f64,
     /// Hic Sunt Dracones in a Golden or Heroic Age.
     exploration_age: f64,
+    /// Letters of Marque's, for a naval raider.
+    raider_card: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9044,6 +9051,11 @@ pub struct PlayerAside {
     /// victory plan. Empty on native boards and older exports.
     #[serde(default)]
     pub live_great_person_offer_individuals: BTreeMap<String, String>,
+    /// The points and points a turn of every other living major in each Great
+    /// Person class, off the host's Great People screen. `None` on native
+    /// boards and older exports.
+    #[serde(default)]
+    pub live_great_person_rival_points: Option<BTreeMap<String, Vec<[f64; 2]>>>,
     /// Hard activation prerequisites of the *live* named offer, keyed by
     /// Great Person class. Headless games leave this empty; the Firaxis mirror
     /// fills it only when an offered individual names a completed district the
@@ -12468,6 +12480,11 @@ pub struct Game {
     /// Every plot a camp has been seated on, cleared camps included: a new one
     /// goes as far from all of them as it can.
     pub barb_camp_sites: CowMap<Pos, u32>,
+    /// What the ground keeps (`antiquities.rs`): the first event on each plot
+    /// until the sites are laid, and after that what lies at each site.
+    pub antiquities: CowMap<Pos, Antiquity>,
+    /// Whether the Antiquity Sites and Shipwrecks have been laid.
+    pub antiquities_laid: bool,
     pub routes: Vec<TradeRoute>,
     /// The way each route's Trader walks (`trade_routes/range.rs`).
     pub route_ways: Vec<RouteWay>,
@@ -12939,6 +12956,10 @@ struct GameSer {
     barb_next_recruit: Vec<(Pos, u32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_camp_sites: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    antiquities: Vec<(Pos, Antiquity)>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    antiquities_laid: bool,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -13144,6 +13165,8 @@ impl From<GameSer> for Game {
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
+            antiquities: s.antiquities.into_iter().collect(),
+            antiquities_laid: s.antiquities_laid,
             routes: s.routes,
             route_ways: s.route_ways,
             world_era: s.world_era,
@@ -13535,6 +13558,8 @@ impl From<Game> for GameSer {
             barb_boldness: g.barb_boldness.into_iter().collect(),
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
+            antiquities: g.antiquities.into_iter().collect(),
+            antiquities_laid: g.antiquities_laid,
             routes: g.routes,
             route_ways: g.route_ways,
             world_era: g.world_era,
@@ -14030,6 +14055,8 @@ impl Game {
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
+            antiquities: CowMap::new(),
+            antiquities_laid: false,
             routes: Vec::new(),
             route_ways: Vec::new(),
             world_era: start_era,
@@ -14340,6 +14367,13 @@ impl Game {
         g.maori_know_the_sea();
         g.open_age_thresholds();
         g.pay_start_era();
+        let known = crate::name!("natural_history");
+        if g.players
+            .iter()
+            .any(|p| p.is_major() && p.civics.contains(&known))
+        {
+            g.lay_antiquities();
+        }
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
         // the start era has dealt the techs the choice is made from.
@@ -17323,24 +17357,29 @@ impl Game {
     // -------------------------------------------------- great people
 
     /// Player-level yields the empire collects each turn beside its cities:
-    /// founder-belief income, the Faith from unused Great Person points, and
-    /// the policy income that pays per Envoy or per tributary. All sit on
+    /// founder-belief income, the Faith from unused Great Person points, the
+    /// policy income that pays per Envoy or per tributary, and what the
+    /// percentages on the whole empire add (`empire_percent`). All sit on
     /// Civilization VI's top bar next to the city sum, so every reader of
     /// "yields per turn" adds this to the cities.
     pub fn player_yield_extras(&self, pid: usize) -> Yields {
+        let paid = || {
+            let mut extras = self.player_income_yields(pid, true);
+            extras.add(self.empire_percent_yields(pid));
+            extras
+        };
         // A trace has to see what every reading asks the policy deck.
         if self.query_memo.policy_reads_on.get() {
-            return self.player_yield_extras_inner(pid, true);
+            return paid();
         }
-        remembered(&self.query_memo.yield_extras, pid, || {
-            self.player_yield_extras_inner(pid, true)
-        })
+        remembered(&self.query_memo.yield_extras, pid, paid)
     }
 
-    /// The public Science and Culture readback can omit the Great Person
-    /// census. Its sole contribution here is Faith. Keep the accumulation
-    /// order for every caller that reads the full income.
-    fn player_yield_extras_inner(&self, pid: usize, include_point_faith: bool) -> Yields {
+    /// The income paid to the player before the percentages on the whole
+    /// empire. The public Science and Culture readback can omit the Great
+    /// Person census. Its sole contribution here is Faith. Keep the
+    /// accumulation order for every caller that reads the full income.
+    pub(crate) fn player_income_yields(&self, pid: usize, include_point_faith: bool) -> Yields {
         let mut extras = self.founder_belief_yields(pid);
         if include_point_faith {
             extras.faith += self.unused_great_person_faith(pid);
@@ -17482,6 +17521,11 @@ impl Game {
                 }
                 if spec.domain.as_deref() == Some("sea") {
                     bonus += self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    if spec.promotion_class == "naval_raider" {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("naval_raider_production_pct"))
+                            / 100.0;
+                    }
                     if !city.buildings.is_empty() {
                         bonus += self
                             .city_building_effect(city, crate::name!("naval_unit_production_pct"))
