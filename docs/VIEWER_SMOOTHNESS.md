@@ -1379,6 +1379,33 @@ nought.
 | CIVVIS Performance | 114 ms | | 98 ms |
 | Unreviewed | 335 ms | 289 ms | 214 ms |
 
+**The light at the top was painted down the whole page.** Of the 326 ms in
+which Tournaments was seen on a quiet computer, 164 came after it had been
+read, and for 50 of those its own thread did nothing: the picture was waiting
+for tiles. The three gradients that light the top of every headed page were on
+`body`, so each tile of 8,000 px was filled three times over for a light that
+has faded at 340, and all of them again at every change of the page's height,
+which is what drawing a page is. The light has a box of its own now,
+`body::before`, 340 px tall. What is under it is one colour, and the browser
+keeps no tile for that.
+
+| medians of 10 loads in turns, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| Home, the largest thing on it is painted | 316 ms | 124 ms |
+| Charts, the same | 280 ms | 104 ms |
+| Tournaments, the same | 392 ms | 268 ms |
+| Tournaments, the page is seen | 328 ms | 221 ms |
+| Win Analytics, the same | 150 ms | 132 ms |
+| work on tiles, one load of Home, of Charts and of Tournaments | 1,552, 1,644 and 1,201 ms | 277, 173 and 196 ms |
+
+That is where the processor fills the tiles, which Edge does on this laptop, in
+a window as well (`rasterization: unavailable_off`). With the graphics chip
+made to do it, Home's largest thing comes at 124 ms and not 136.
+The page looks the same: of the eleven at two widths, 15 of the 22 lights are
+the same to the last pixel, and the other seven differ by at most 5 levels of
+255, because the old light came out a little differently on a page of another
+height. It is now one light on all of them.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And
