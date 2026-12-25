@@ -38,7 +38,7 @@ use super::rows::Rows;
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::Rules;
-use crate::setup::{MapScript, CIV6_MAP_SIZES};
+use crate::setup::{MapScript, MapSize, CIV6_MAP_SIZES};
 use crate::shared_sort::SharedSort;
 use crate::world::WorldMap;
 use crate::Pos;
@@ -92,6 +92,11 @@ fn arguments(script: MapScript) -> Arguments {
     }
 }
 
+/// The row of `Maps` a world reads: its default players and the like.
+pub(super) fn stock_size(wm: &WorldMap) -> &'static MapSize {
+    &CIV6_MAP_SIZES[size_rank(wm)]
+}
+
 /// `Map.GetMapSize()`: the shipped size nearest this world in tiles, from
 /// Duel (0) to Huge (5). The larger worlds read Huge's column.
 fn size_rank(wm: &WorldMap) -> usize {
@@ -102,6 +107,72 @@ fn size_rank(wm: &WorldMap) -> usize {
             (i64::from(size.width) * i64::from(size.height) - tiles).abs()
         })
         .unwrap_or(0)
+}
+
+/// `ResourceBuilder.CanHaveResource`: an open plot the resource lists,
+/// by its feature where it has one and by its terrain where it has none.
+fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -> bool {
+    let tile = &wm.tiles[&pos];
+    if tile.resource.is_some() || !rules.is_passable(tile) {
+        return false;
+    }
+    let spec = &rules.resources[&resource];
+    let listed = match &tile.feature {
+        Some(feature) => !rules.features[feature].natural_wonder && spec.feature.contains(feature),
+        None => spec.terrain.contains(&tile.terrain),
+    };
+    listed && spec.hills.is_none_or(|hills| hills == tile.hills)
+}
+
+/// The bonus resources tagged `CLASS_PRODUCTION` in `TypeTags`. Copper pays
+/// Gold, and carries the tag all the same.
+const PRODUCTION_BONUSES: [&str; 3] = ["copper", "deer", "stone"];
+
+/// `__AddBonusFoodProduction`: a major whose six neighbours pay less than 5
+/// Production together, or none of them 2, gets one [`PRODUCTION_BONUSES`]
+/// beside it, on the first plot that can take one going round from a random
+/// side.
+///
+/// The script means to do the same for Food under 7, or no plot with 3, and
+/// never does. `__AddFood` looks for its resources by comparing a row's
+/// `Index` with a `Hash`, so its list is always empty. Recorded games agree:
+/// a ring short of Production has one of these resources in 125 of 143
+/// starts, and a rich one in 19 of 158, while a food resource stands beside
+/// 89 of 238 starts short of Food and 26 of 89 that are not.
+pub(super) fn top_up_production(wm: &mut WorldMap, rules: &Rules, start: Pos, rng: &mut Rng) {
+    let ring = wm.neighbors(start);
+    let paid: Vec<f64> = ring
+        .iter()
+        .filter_map(|plot| wm.get(*plot))
+        .map(|tile| rules.tile_yields(tile).production)
+        .collect();
+    if ring.is_empty() || (paid.iter().sum::<f64>() >= 5.0 && paid.iter().any(|paid| *paid >= 2.0))
+    {
+        return;
+    }
+    let first = rng.below(ring.len());
+    for step in 0..ring.len() {
+        let plot = ring[(first + step) % ring.len()];
+        if wm.get(plot).is_none() {
+            continue;
+        }
+        for bonus in shuffled(rng, &PRODUCTION_BONUSES.map(Name::new)) {
+            if can_have(wm, rules, plot, bonus) {
+                wm.tiles.get_mut(&plot).unwrap().resource = Some(bonus);
+                return;
+            }
+        }
+    }
+}
+
+/// `GetShuffledCopyOfTable`.
+pub(super) fn shuffled<T: Copy>(rng: &mut Rng, table: &[T]) -> Vec<T> {
+    let mut copy = table.to_vec();
+    let mut shuffled = Vec::with_capacity(copy.len());
+    while !copy.is_empty() {
+        shuffled.push(copy.remove(rng.below(copy.len())));
+    }
+    shuffled
 }
 
 struct Generator<'a> {
@@ -202,14 +273,8 @@ pub(super) fn place_resources(
 }
 
 impl Generator<'_> {
-    /// `GetShuffledCopyOfTable`.
     fn shuffled<T: Copy>(&mut self, table: &[T]) -> Vec<T> {
-        let mut copy = table.to_vec();
-        let mut shuffled = Vec::with_capacity(copy.len());
-        while !copy.is_empty() {
-            shuffled.push(copy.remove(self.rng.below(copy.len())));
-        }
-        shuffled
+        shuffled(self.rng, table)
     }
 
     /// The resource types of one class the script places on land or at sea:
@@ -237,21 +302,8 @@ impl Generator<'_> {
         self.weight(spec.frequency, spec.sea_frequency, sea)
     }
 
-    /// `ResourceBuilder.CanHaveResource`: an open plot the resource lists,
-    /// by its feature where it has one and by its terrain where it has none.
     fn can_have(&self, pos: Pos, resource: Name) -> bool {
-        let tile = &self.wm.tiles[&pos];
-        if tile.resource.is_some() || !self.rules.is_passable(tile) {
-            return false;
-        }
-        let spec = &self.rules.resources[&resource];
-        let listed = match &tile.feature {
-            Some(feature) => {
-                !self.rules.features[feature].natural_wonder && spec.feature.contains(feature)
-            }
-            None => spec.terrain.contains(&tile.terrain),
-        };
-        listed && spec.hills.is_none_or(|hills| hills == tile.hills)
+        can_have(self.wm, self.rules, pos, resource)
     }
 
     /// `ResourceBuilder.GetAdjacentResourceCount`.
