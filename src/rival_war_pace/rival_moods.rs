@@ -612,6 +612,28 @@ impl Census {
                 continue;
             };
             let period = PERIODS.iter().filter(|&&end| g.turn - 1 > end).count();
+            {
+                let ours: Vec<_> = g.cities.values().filter(|city| city.owner == seat).map(|city| city.pos).collect();
+                let near = |known: bool| {
+                    let d = g.cities.values()
+                        .filter(|city| city.owner == chair && (!known || g.players[seat].explored.contains(&city.pos)))
+                        .flat_map(|city| ours.iter().map(move |&pos| (city.pos, pos)))
+                        .map(|(a, b)| g.wdist(a, b))
+                        .min();
+                    match d {
+                        None => "unknown",
+                        Some(d) if d <= 8 => "<=8",
+                        Some(d) if d <= 12 => "9-12",
+                        Some(d) if d <= 20 => "13-20",
+                        Some(_) => "21+",
+                    }
+                };
+                let band = match g.turn { 0..=29 => 0, 30..=59 => 30, 60..=99 => 60, _ => 100 };
+                if !ours.is_empty() {
+                    crate::scratch::tally(g.seed, format!("known {band} {}", near(true)), state == "WAR");
+                    crate::scratch::tally(g.seed, format!("true {band} {}", near(false)), state == "WAR");
+                }
+            }
             let row = self
                 .rows
                 .entry(seat)

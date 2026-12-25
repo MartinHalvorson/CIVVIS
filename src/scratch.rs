@@ -33,6 +33,9 @@ pub fn take(seed: u64) -> Vec<String> {
             let on: String = gifts(seed).iter().map(|&g| if g { '1' } else { '0' }).collect();
             let paid = GIVEN.lock().ok().and_then(|mut all| all.remove(&seed)).unwrap_or_default();
             lines.push(format!("GIFTS {on} {paid:?}"));
+            for (key, (turns, wars)) in TALLY.lock().ok().and_then(|mut all| all.remove(&seed)).unwrap_or_default() {
+                lines.push(format!("WARDIST {key} {turns} {wars}"));
+            }
             lines
         })
         .unwrap_or_default()
@@ -42,6 +45,17 @@ pub fn take(seed: u64) -> Vec<String> {
 pub fn salt(name: &str) -> u64 {
     let set: u64 = std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     set.wrapping_mul(0xD6E8_FEB8_6659_FD93)
+}
+
+static TALLY: Mutex<BTreeMap<u64, BTreeMap<String, (u32, u32)>>> = Mutex::new(BTreeMap::new());
+
+/// Count one rival-turn at peace in band `key`, and whether a war opened on it.
+pub fn tally(seed: u64, key: String, war: bool) {
+    if let Ok(mut all) = TALLY.lock() {
+        let row = all.entry(seed).or_default().entry(key).or_default();
+        row.0 += 1;
+        row.1 += u32::from(war);
+    }
 }
 
 /// The gifts of the growth test, each in a quarter of the games.
