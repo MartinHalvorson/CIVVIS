@@ -182,6 +182,7 @@ impl Layer {
             | Action::RejectDeal { .. }
             | Action::Trade { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::SendEnvoy { .. }
             | Action::LevyMilitary { .. }
             | Action::AssignSpy { .. }

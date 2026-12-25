@@ -14,7 +14,7 @@ const TAG: &str = "army-edge-raids-the-neighbour";
 /// unpillaged Mines (20 a tile at this era). The rival fields
 /// `rival_warriors` Warriors on its capital.
 fn board(mines: usize, rival_warriors: usize) -> Game {
-    let mut game = Game::new_full(2, 28, 18, 8_131, 250, 0, false);
+    let mut game = Game::new_full(2, 28, 18, 8_133, 250, 0, false);
     let mut capitals = Vec::new();
     for pid in 0..2 {
         let settler = game

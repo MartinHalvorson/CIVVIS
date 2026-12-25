@@ -69,15 +69,15 @@ LINEUP_LANES = {"holy": "religious", "tourist": "culture", "moonshot": "science"
                 "siege": "domination", "swing": "diplomatic"}
 #: The game's names of the victories a rival can race for -> their lanes.
 RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
-         "technology": "science"}
+         "technology": "science", "conquest": "domination"}
 
 
 def share_out(seats: list[int], event: dict) -> dict[int, str]:
     """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
     others for strangers and opens on Diplomacy, where several only take each other's
-    votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion and
-    Diplomacy and the others for Science, the one race where a second seat takes nothing
-    from the first: two Culture seats held each other up for ten turns and more, for each
+    votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion, Science,
+    Diplomacy and conquest, and the others for Science, the one race where a second seat
+    takes nothing from the first: two Culture seats held each other up for ten turns and more, for each
     needs more visitors than the other keeps tourists at home (single-20261224T214233Z
     t121-t131). Which seat has which is drawn from the game's seed: another game differs,
     a loaded save does not."""
@@ -96,7 +96,9 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
         left[0], left[1] = left[1], left[0]
     goals: dict[int, str] = {}
     # By how often a seat alone in its race won, so a short table has the strongest.
-    for lane in ("culture", "religious", "science", "diplomatic"):
+    # A conqueror wins rarely, but it takes cities where the others take none, and the
+    # race is won no later for it: it comes once every race is run.
+    for lane in ("culture", "religious", "science", "diplomatic", "domination"):
         if lane not in races:
             continue
         able = [seat for seat in left if lane != "religious" or seat in founders]

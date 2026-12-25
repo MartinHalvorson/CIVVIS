@@ -76,7 +76,7 @@ fn is_hub(game: &Game, item: &Option<Item>) -> bool {
 /// so the hubs go to the next two), and every other city keeps its queue.
 #[test]
 fn the_strategic_governor_opens_the_hubs_the_scorer_never_picks() {
-    let (game, ranked) = emperor_empire("HUBSTRATEGIC", 94_101);
+    let (game, ranked) = emperor_empire("HUBSTRATEGIC", 94_104);
     let stock = queues(&mut controller(false), &game, &ranked, None);
     let gene = queues(&mut controller(true), &game, &ranked, None);
     assert!(

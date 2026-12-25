@@ -78,8 +78,23 @@ impl Emergency {
     }
 }
 
+/// `LockoutTime` 10 of the Religious Emergency, from its end and against the
+/// same target. Live ones that passed came back after 22 turns at the soonest,
+/// refused ones after 17. The other three wait one turn.
+const RELIGIOUS_LOCKOUT: u32 = 10;
+
+fn religious_lockout_key(target: usize) -> String {
+    format!("religious:{target}")
+}
+
+/// Whether it asks for Gold rather than for action against its target.
+pub(crate) fn emergency_is_aid(kind: &str) -> bool {
+    matches!(kind, "send_aid" | "send_military_aid")
+}
+
+/// Whether passing it sends its members to war.
 pub(crate) fn emergency_is_a_war(kind: &str) -> bool {
-    kind != "religious"
+    kind != "religious" && !emergency_is_aid(kind)
 }
 
 /// `EmergencyAlliances.Duration`, at Standard speed.
@@ -96,6 +111,8 @@ pub(super) fn emergency_title(kind: &str) -> &'static str {
         "religious" => "Religious Emergency",
         "nuclear" => "Nuclear Emergency",
         "betrayal" => "Betrayal Emergency",
+        "send_aid" => "Aid Request",
+        "send_military_aid" => "Military Aid Request",
         _ => "Military Emergency",
     }
 }
@@ -208,6 +225,7 @@ impl Game {
             eligible,
             requested: self.turn,
             religion,
+            called_by: None,
         });
     }
 
@@ -223,7 +241,11 @@ impl Game {
                     .as_deref()
                     .is_some_and(|theirs| theirs != religion)
         });
-        if desecrated {
+        let locked = self
+            .competition_lockout_until
+            .get(&religious_lockout_key(converter))
+            .is_some_and(|until| self.turn < *until);
+        if desecrated && !locked {
             self.call_emergency("religious", converter, city, Some(religion.to_string()));
         }
     }
@@ -255,15 +277,94 @@ impl Game {
         }
     }
 
+    /// The requests `pid` may put to a Special Session now, for
+    /// [`SPECIAL_SESSION_FAVOR`] each. One for aid is its target's to call, a
+    /// hostile one anybody's who is asked to join. A call opens the session at
+    /// the turn's end. In live games calls are blocked from the last special
+    /// session's result until 15 turns later (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`),
+    /// and until then a request waits.
+    pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
+        let blocked = self.last_special_session > 0
+            && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
+        if blocked || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR {
+            return Vec::new();
+        }
+        self.pending_emergencies
+            .iter()
+            .filter(|request| {
+                let asks = if emergency_is_aid(&request.kind) {
+                    request.target == pid
+                } else {
+                    request.eligible.contains(&pid) && self.has_met(pid, request.target)
+                };
+                // `LOC_WORLD_CONGRESS_TT_MAX_ONE_PROPOSAL`: one a target.
+                asks && !self
+                    .pending_emergencies
+                    .iter()
+                    .any(|other| other.called_by.is_some() && other.target == request.target)
+            })
+            .collect()
+    }
+
+    pub(super) fn do_call_special_session(&mut self, pid: usize, id: u32) -> Result<(), String> {
+        if !self
+            .requests_open_to(pid)
+            .iter()
+            .any(|request| request.id == id)
+        {
+            return Err("no such request can be put to a Special Session now".into());
+        }
+        self.players[pid].diplomatic_favor -= SPECIAL_SESSION_FAVOR;
+        if let Some(request) = self.pending_emergencies.iter_mut().find(|r| r.id == id) {
+            request.called_by = Some(pid);
+        }
+        Ok(())
+    }
+
+    /// `VotingBlockers`: the target of a hostile request may only vote against
+    /// it, the one that asks for aid only for it, and nobody votes who was not
+    /// asked or has not met the target.
+    pub(super) fn emergency_vote_open_to(
+        &self,
+        pid: usize,
+        proposal: &EmergencyProposal,
+        choice: &str,
+    ) -> bool {
+        let choice = Self::congress_choice_parts(choice);
+        let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
+        if pid == proposal.target {
+            return if emergency_is_aid(&proposal.kind) {
+                support
+            } else {
+                oppose
+            };
+        }
+        (support || oppose)
+            && proposal.eligible.contains(&pid)
+            && self.has_met(pid, proposal.target)
+    }
+
     /// Whether what called the Emergency still stands: the city follows the
     /// new faith, or the target holds it.
     pub(super) fn emergency_still_stands(&self, proposal: &EmergencyProposal) -> bool {
+        if emergency_is_aid(&proposal.kind) {
+            return true;
+        }
         self.cities
             .get(&proposal.city)
             .is_some_and(|city| match &proposal.religion {
                 Some(religion) => self.city_religion(city) == Some(religion.as_str()),
                 None => city.owner == proposal.target,
             })
+    }
+
+    pub(super) fn lock_out_emergency(&mut self, emergency: &Emergency) {
+        if emergency.kind == "religious" {
+            self.competition_lockout_until.insert(
+                religious_lockout_key(emergency.target),
+                self.turn + RELIGIOUS_LOCKOUT,
+            );
+        }
     }
 
     /// Count the turn for each Religious Emergency whose city is off the new
