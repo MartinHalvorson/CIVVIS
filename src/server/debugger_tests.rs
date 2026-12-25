@@ -789,6 +789,57 @@ fn a_future_played_a_turn_at_a_time_is_the_one_played_in_one_go() {
     assert_eq!(prints(&swapped), prints(&fresh));
 }
 
+/// A game a half has played ahead to its end comes to that end when the half
+/// walks there, and so does the forecast. The round that ends a game may open
+/// no turn, so there is no mark of how it came out, and agents that had just
+/// sat down played it again: a Religious victory foreseen on turn 105 never
+/// came, and the game went on to turn 166.
+#[test]
+fn a_game_played_ahead_to_its_end_comes_to_that_end() {
+    let mut params = stock_opening_params(20_261_305);
+    params.spectate = false;
+    params.num_players = 2;
+    params.num_city_states = 1;
+    params.width = 20;
+    params.height = 14;
+    params.map_topology = MapTopology::Flat;
+    params.map_script = MapScript::Pangaea;
+    params.game_speed = GameSpeed::Online;
+    let mut session = Session::new(params);
+    step_as(&mut session, "holy");
+    let (mut half, mut run) = (session.fork(), session.fork());
+    while run.debug_step() {}
+    assert!(run.game.is_finished());
+    assert_ne!(run.game.current, 0, "it ends in the middle of a round");
+    let end = run.game.turn;
+
+    let ahead = json!({"op": "ahead", "turns": 8, "strategy": "holy", "lean": true});
+    let foresee = json!({"op": "foresee", "turns": 100, "strategy": "holy", "lean": true});
+    while half.game.turn < end {
+        assert_eq!(half.debug(&ahead)["error"], Value::Null);
+        let last = half.debug_line().last().expect("a line").turn;
+        assert!(last > half.game.turn, "played on");
+        assert_eq!(half.debug_jump(last), Ok(last));
+    }
+    // Asked again on the last turn, it is the same end.
+    for _ in 0..2 {
+        let answer = half.debug(&ahead);
+        assert_eq!(answer["readings"].as_array().map(Vec::len), Some(1));
+        assert!(!half.game.is_finished(), "the open turn stands");
+    }
+    let seen = foreseen(&mut half, foresee.clone());
+    assert_eq!(
+        (&seen["done"], &seen["turn"]),
+        (&json!(true), &json!(end)),
+        "{seen}"
+    );
+    assert!(half.debug_step());
+    assert_eq!(world(&half), world(&run));
+    assert!(!half.debug_step(), "the game is over");
+    let seen = foreseen(&mut half, foresee);
+    assert_eq!(seen["victory"], json!(run.game.victory_type));
+}
+
 /// What `foresee` answered was seen coming.
 fn foreseen(session: &mut Session, request: Value) -> Value {
     let answer = session.debug(&request);
