@@ -81,7 +81,7 @@ SETTING_KEYS = (
     "RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "Leader",
     "StartEra", "MaxTurns", "HumanPlayers", "GameModes",
     # Database rows and a script Civ VI loads with the mod (ai_bonuses.py).
-    "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
+    "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels", "AiFixBonuses",
 )
 
 

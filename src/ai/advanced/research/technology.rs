@@ -128,6 +128,7 @@ struct TechnologyGoals {
     /// is at most two technologies short.
     education_before_modernization: Option<&'static str>,
     every_lane_campus: Option<&'static str>,
+    standing_archers_machinery: Option<&'static str>,
     science_harbor: Option<&'static str>,
     /// `chemistry-before-the-rocket`: the Research Lab's technology ahead of
     /// the Rocketry goal once a University stands. See
@@ -333,6 +334,7 @@ impl AdvancedAi {
             modernization,
         );
         let every_lane_campus = self.every_lane_campus_unlock_goal(g, pid);
+        let standing_archers_machinery = self.standing_archers_machinery_goal(g, pid);
         let science_writes_first = self.science_seat_writes_first_goal(g, pid);
         let writes_before_long_chains =
             self.science_seat_writes_before_long_chains(g, pid, modernization);
@@ -380,6 +382,7 @@ impl AdvancedAi {
             domination_education,
             education_before_modernization,
             every_lane_campus,
+            standing_archers_machinery,
             science_harbor,
             chemistry,
             science_victory,
@@ -742,6 +745,7 @@ impl AdvancedAi {
             // goal at all. See `advanced/campus_unlock.rs`.
             .or(goals.every_lane_campus)
             .or(goals.science_harbor)
+            .or(goals.standing_archers_machinery)
             .or(goals.chemistry)
             .or(goals.science_victory)
             .or(goals.great_person)
@@ -833,6 +837,7 @@ impl AdvancedAi {
             || owns(goals.edge_unit)
             || owns(goals.standing_army_fuel)
             || owns(goals.arms_continuity.or(goals.frontier_archers))
+            || owns(goals.standing_archers_machinery)
         {
             self.admit_steps(g, pid, goal, available);
         }
@@ -1099,6 +1104,12 @@ impl AdvancedAi {
                 if ready == 1 { "city" } else { "cities" }
             );
         }
+        if owns(goals.standing_archers_machinery) {
+            let archers = Self::archers_for_crossbows(g, pid);
+            return format!(
+                "the {order} step toward Machinery to upgrade {archers} standing Archer(s) into Crossbowmen and lift every city's ranged strike"
+            );
+        }
         if let Some((_, civic)) = goals.culture_road.filter(|(tech, _)| *tech == goal) {
             return format!(
                 "culture-road-earns-its-inspirations: {toward} inspires {}, which the road to Cold War takes next",
@@ -1106,6 +1117,70 @@ impl AdvancedAi {
             );
         }
         self.beeline_reason(goal, goals.objective)
+    }
+
+    /// Standing Archers across any victory lane unlock `Machinery` once the
+    /// Ancient opening is in: owning 3 Archers already earns the Machinery
+    /// Eureka (Technologies.xml:476), Crossbowmen require zero strategic
+    /// resources (Units.xml:798), and the first upgrade lifts every city's
+    /// ranged strike from 25 to 40.
+    pub(in crate::ai::advanced) fn standing_archers_machinery_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<&'static str> {
+        let player = g.players.get(pid)?;
+        let machinery = crate::name!("machinery");
+        if !self.victory_planning
+            || !player.is_major()
+            || player.techs.contains(&machinery)
+            || !player.techs.contains(&crate::name!("archery"))
+            || !player.techs.contains(&crate::name!("writing"))
+            || player.techs.len() < 8
+        {
+            return None;
+        }
+        let archers = Self::archers_for_crossbows(g, pid);
+        let one_step = player.techs.contains(&crate::name!("engineering"));
+        if archers < 3 && !(archers >= 2 && one_step) {
+            return None;
+        }
+        // If our cities already carry Crossbowman-or-better ranged strike, do
+        // not backtrack off a victory tech line while at peace.
+        let at_war = g.at_war_with_a_major(pid);
+        if !at_war && Self::city_lift_basis(g, pid).1 >= 40.0 {
+            return None;
+        }
+        // Only divert a peaceful victory beeline when an unfriendly stronger
+        // major or active threat actually calls for the Crossbowman spike.
+        let our_power = g.military_power(pid).max(1.0);
+        let threatened = at_war
+            || self.threatened_city(g, pid).is_some()
+            || self.deterrence_threat(g, pid).is_some()
+            || g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && other.is_major()
+                    && player.met.contains(&other.id)
+                    && !g.are_friends(pid, other.id)
+                    && !g.are_allied(pid, other.id)
+                    && g.military_power(other.id) >= our_power * 1.1
+            });
+        if !threatened {
+            return None;
+        }
+        // Let Apprenticeship (Industrial Zones and +1 Mine production) land
+        // first at peace unless Machinery is already one step away.
+        if !one_step && !at_war && !player.techs.contains(&crate::name!("apprenticeship")) {
+            return None;
+        }
+        let science = Self::war_science_per_turn(g, pid);
+        let remaining = Self::war_remaining_research_cost(g, pid, machinery);
+        let turns = (remaining / science).ceil();
+        (turns > 0.0
+            && turns <= g.game_speed.scale(20.0)
+            && turns < f64::from(g.max_turns.saturating_sub(g.turn)))
+        .then_some("machinery")
     }
 }
 

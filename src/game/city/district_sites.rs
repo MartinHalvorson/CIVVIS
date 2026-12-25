@@ -1295,6 +1295,7 @@ impl Game {
             return;
         }
         let accepts_new = accepts_new_city_gates
+            && !self.leader_never_builds(city.owner, dname)
             && spec.max_per_empire.is_none_or(|limit| {
                 self.cities.with_ids_for_owner(city.owner, |cids| {
                     let mut empire_family_count = 0usize;
