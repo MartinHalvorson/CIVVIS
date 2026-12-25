@@ -432,7 +432,7 @@ class Pages(unittest.TestCase):
         said = dict(re.findall(r'<section class="[^"]*" id="([a-z-]+)".*?<p class="gen-sub">(.*?)</p>', PAGE, re.S))
         self.assertEqual({tid[len("games-"):]: desc for _, tid, _, _, desc, _, _ in tiles}, said)
         # No "last 7 days" or trend numbers on Home, while keeping all 6 trend sparklines,
-        # 6 time ranges, 6 YouTube video counts, and the busiest-24-hours slots on self-play and
+        # 6 time ranges, 6 YouTube video counts, and the 24 hr peak slots on self-play and
         # Firaxis Single Player Benchmarking alone, plus the final Thought exercises /
         # Minigames row with its three subindented minigame rows underneath.
         self.assertNotIn("data-games-span", HOME)
@@ -741,7 +741,7 @@ class Drawn(unittest.TestCase):
         cls.pages = {}
         edge = {
             **cls.record,
-            # Undated-only self-play: total is shown, the busiest 24 hours stay hidden.
+            # Undated-only self-play: total is shown, 24 hr peak stays hidden.
             "self_play": {"week": 0, "prior": 0, "total": 120, "undated": 120, "from": None, "daily": []},
             # Firaxis with tied peak days: reports the most recent peak UTC day.
             "firaxis": {"week": 25, "prior": 0, "total": 25, "undated": 0, "from": "2026-12-10", "daily": [10, 5, 10]},
@@ -855,7 +855,7 @@ class Drawn(unittest.TestCase):
                 self.assertLess(tile["trend"][before][1], foot, tid)
             if has_max:
                 peak, peak_title = self.peak_day(part)
-                self.assertEqual(tile["max"], f"Busiest 24 hours: {number(peak)}")
+                self.assertEqual(tile["max"], f"24 hr peak: {number(peak)}")
                 self.assertFalse(tile["maxHidden"])
                 self.assertEqual(tile["maxTitle"], peak_title)
             else:
@@ -1023,12 +1023,12 @@ class Drawn(unittest.TestCase):
         self.assertEqual(by_id["games-self-play"]["total"], "120")
         self.assertTrue(by_id["games-self-play"]["maxHidden"])
         self.assertEqual(by_id["games-self-play"]["max"], "")
-        self.assertEqual(by_id["games-firaxis"]["max"], "Busiest 24 hours: 10")
+        self.assertEqual(by_id["games-firaxis"]["max"], "24 hr peak: 10")
         self.assertFalse(by_id["games-firaxis"]["maxHidden"])
         self.assertEqual(by_id["games-firaxis"]["maxTitle"], "Peak single UTC day: 10 games on Dec 12, 2026")
         single = self.opened("home-single", 1280, HOME_READ)
         firaxis_single = next(tile for tile in single["tiles"] if tile["id"] == "games-firaxis")
-        self.assertEqual(firaxis_single["max"], "Busiest 24 hours: 1")
+        self.assertEqual(firaxis_single["max"], "24 hr peak: 1")
         self.assertEqual(firaxis_single["maxTitle"], "Peak single UTC day: 1 game on Dec 12, 2026")
         self.assertEqual(self.dev.console, [])
 

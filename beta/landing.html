@@ -1321,7 +1321,7 @@
         if (peak > 0) {
           const num = document.createElement("b");
           num.textContent = fmt(peak);
-          maxEl.replaceChildren("Busiest 24 hours: ", num);
+          maxEl.replaceChildren("24 hr peak: ", num);
           let peakTitle = "Peak single UTC day: " + fmt(peak) + (peak === 1 ? " game" : " games");
           if (/^\d{4}-\d{2}-\d{2}$/.test(String(part.from))) {
             const first = Date.UTC(+part.from.slice(0, 4), +part.from.slice(5, 7) - 1, +part.from.slice(8, 10));
