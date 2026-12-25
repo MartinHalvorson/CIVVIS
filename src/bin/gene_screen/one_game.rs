@@ -224,6 +224,13 @@ impl<'a> Table<'a> {
         } else {
             BTreeSet::new()
         };
+        // ⭐ `--seat-cheat-level`: the measured seats stay exempt, so the
+        // calibrated chairs still see them as the human side, and are dealt
+        // their own place on the scale of cheating on top.
+        let seat_cheat_levels: BTreeMap<usize, usize> = profile
+            .seat_cheat_level
+            .map(|level| handicap_exempt.iter().map(|&pid| (pid, level)).collect())
+            .unwrap_or_default();
         // ⭐ `--rival-rung`: the rival chairs' yield bonus on its own rung,
         // resolved against this game's rung so a rotation keeps the gap on
         // every rung.
@@ -239,6 +246,7 @@ impl<'a> Table<'a> {
             victory_conditions: victories,
             difficulty: self.difficulty.clone(),
             handicap_exempt,
+            seat_cheat_levels,
             ai_yield_rung,
             ai_space_project_cost_pct: profile.rival_victory_pace,
             ai_late_science_pct: profile.rival_late_science,
@@ -622,5 +630,38 @@ mod tests {
             .expect("a thread")
             .join()
             .expect("the game");
+    }
+
+    /// `--seat-cheat-level` pays the measured seat what a Deity rival is paid
+    /// and leaves it exempt, so the calibrated chairs still meet a human side.
+    #[test]
+    fn a_seat_cheat_level_pays_the_measured_seat_and_nobody_else() {
+        let world = |level| {
+            let profile = Profile {
+                seat_cheat_level: level,
+                ..Profile::deity_field()
+            };
+            let table = Table::new(&profile, &[], 0, 7, &[], None);
+            let world = table.world();
+            let seating = table.seating(&world);
+            (seating.measured[0], seating.chairs, world)
+        };
+        let units = |world: &Game, pid: usize| {
+            let owned = world.units.values().filter(|unit| unit.owner == pid);
+            owned.count()
+        };
+        let (seat, chairs, plain) = world(None);
+        let (same, _, paid) = world(Some(4));
+        let chair = *chairs.first().expect("a rival chair");
+        assert_eq!(seat, same);
+        assert!(plain.is_handicap_exempt(seat) && paid.is_handicap_exempt(seat));
+        assert_eq!(plain.handicap_yield_pct(seat).science, 0.0);
+        assert_eq!(
+            paid.handicap_yield_pct(seat).science,
+            paid.handicap_yield_pct(chair).science
+        );
+        assert!(paid.handicap_yield_pct(seat).science > 0.0);
+        assert!(units(&paid, seat) > units(&plain, seat));
+        assert_eq!(units(&paid, chair), units(&plain, chair));
     }
 }
