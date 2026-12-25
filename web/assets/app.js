@@ -3737,11 +3737,15 @@ function responsiveTextTargets(root) {
 
 // The boxes a fitted size leaves behind: the element's own, the run inside it,
 // and the parent it is measured against. Read only while every size is written
-// and no layout is owed, so asking costs nothing the next paint would not.
-function responsiveFitBox(element) {
+// and no layout is owed, so asking costs nothing the next paint would not. The
+// parent's width is part of it for a rule that measures against that width, and
+// for no other: a cell that comes to lead its column loses the hairline at its
+// left and is a pixel wider inside, and each time the whole masthead was gone
+// over once more for it (2026-12-25).
+function responsiveFitBox(element, rule) {
   const parent = element.parentElement;
   return `${element.clientWidth},${element.clientHeight},${element.scrollWidth},` +
-    `${element.scrollHeight},${parent?.clientWidth},${parent?.clientHeight}`;
+    `${element.scrollHeight},${rule.parentWidth ? parent?.clientWidth : ""},${parent?.clientHeight}`;
 }
 
 function responsiveFitHolds(element, rule, skipBox = false) {
@@ -3752,7 +3756,7 @@ function responsiveFitHolds(element, rule, skipBox = false) {
   if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
       element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
   if (skipBox && fit.box !== null) return true;
-  return fit.box === responsiveFitBox(element);
+  return fit.box === responsiveFitBox(element, rule);
 }
 
 // A column fitted `together` has one size, so one cell of it going stale puts
@@ -3874,28 +3878,39 @@ function fitResponsiveType() {
   }
   responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear(); hudColumnsThisPass.clear();
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
-  let stale = [], moved = false;
+  const cells = new Set();                                 // the standings' cells whose words moved
+  let stale = [];
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
     if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
       if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
-      moved = true;
+      const cell = !whole.has(element) && r?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+      if (cell) cells.add(cell);
     }
   }
   // Words that moved can move the box beside them, whether or not their own size
-  // had to be measured: the boxes are gone over either way.
-  for (let round = 0; (stale.length || (moved && !round)) && round < 3; round++) {
+  // had to be measured: the boxes are gone over either way. But a column of the
+  // standings is as wide as its share and a row one height, so words in a cell
+  // move nothing outside it, and where all it says has been in it before, the
+  // sizes and boxes are those it had: a turn of those reads nothing, and has the
+  // page laid out once, by the picture that shows it.
+  let beside = new Set();                                  // the boxes to go over; null: all of them
+  if (cells.size) for (const [element, rule] of targets)
+    if (cells.has(element.closest("[data-hud-col]")) && !recallHudFit(element, rule, rootOf.get(element), targets)) beside.add(element);
+  for (let round = 0; (stale.length || (beside?.size && !round)) && round < 3; round++) {
     if (stale.length) {
       stale = responsiveFitWithColumns(stale, targets);
       responsiveFit(stale, targets);
+      // Not in those cells alone: a word in none of them, a whole column, the page.
+      if (beside && stale.some(element => !beside.has(element))) beside = null;
     }
     const fresh = new Set(stale); stale = [];
-    for (const element of targets.keys()) {
+    for (const element of beside || targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
-      const box = responsiveFitBox(element);
-      if (fresh.has(element)) {
+      const box = responsiveFitBox(element, fit.rule);
+      if (fresh.has(element) || !fit.box) {
         fit.box = box;
         const r = rootOf.get(element);
         if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
@@ -29249,7 +29264,8 @@ function syncPlayerLockPins() {
 // cannot feed itself: the pins are `position: sticky`, so they take their own
 // space in the flow either way and toggling one never resizes the ribbon.
 const playerRibbonSizeObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver(() => {
+  ? new ResizeObserver(entries => {
+      noteStandingsWidth(entries);
       syncPlayerLockPins(); syncPlayerHudColumns(); schedulePlayerHudWindowRefill();
     })
   : null;
