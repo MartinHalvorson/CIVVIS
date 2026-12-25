@@ -137,11 +137,7 @@ impl Shop<'_, '_> {
     }
 
     /// Whether Faith buys a unit that the city trains.
-    pub(in crate::game::actions) fn takes_faith_for_unit(
-        &self,
-        unit: Name,
-        spec: &crate::rules::UnitSpec,
-    ) -> bool {
+    fn takes_faith_for_unit(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
         // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
         // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
         // receive the additional 30% discount.
