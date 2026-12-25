@@ -3523,6 +3523,7 @@ The engine before this change measures **16,493 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
+
 ## v114 (2026-12-25) — a Trading Post abroad refills a Trader's range
 
 A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
