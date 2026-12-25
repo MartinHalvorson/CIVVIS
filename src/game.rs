@@ -1081,7 +1081,16 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
-const CITY_STATE_RAZE_GRIEVANCES: f64 = 100.0;
+/// Measured: 8 of 8 razed in live games cost exactly this with every major
+/// that had met the city-state.
+const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
+/// `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER`: a kept last city counts double.
+const LAST_CITY_MULTIPLIER: f64 = 200.0 / 100.0;
+/// `WARMONGER_REDUCTION_IF_AT_WAR`: what is left of the last city's charge for
+/// a leader itself at war with the fallen one.
+const LAST_CITY_LEFT_AT_WAR: f64 = 1.0 - 40.0 / 100.0;
+/// `WARMONGER_REDUCTION_IF_DENOUNCED`: and for one that had denounced it.
+const LAST_CITY_LEFT_DENOUNCED: f64 = 1.0 - 20.0 / 100.0;
 const REQUEST_REFUSAL_FIRST_GRIEVANCES: f64 = 25.0;
 const REQUEST_REFUSAL_REPEAT_GRIEVANCES: f64 = 25.0;
 const PROMISE_BROKEN_FIRST_GRIEVANCES: f64 = 100.0;
@@ -7709,6 +7718,10 @@ pub struct City {
     /// Older saves predate the split accounting and safely omit this value.
     #[serde(default)]
     pub occupation_grievance: Option<f64>,
+    /// The owner took this city in war and has held it since, treaty or not.
+    /// A city won over by Loyalty, traded or freed is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub won_in_war: bool,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -8699,6 +8712,9 @@ pub struct WarRecord {
     pub participants: Vec<WarParticipation>,
     #[serde(default)]
     pub peace_terms: Vec<WarPeace>,
+    /// What peace gives back for captured cities their captor has not kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capture_refunds: Vec<CaptureRefund>,
     pub highlights: Vec<WarHighlight>,
     /// Recent places where this front saw action, oldest first.  The bounded
     /// tail describes the current theater while a war is active and becomes a
@@ -8706,6 +8722,18 @@ pub struct WarRecord {
     #[serde(default)]
     pub theater: Vec<WarTheaterSite>,
 }
+
+/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT`: Grievances `former` holds
+/// against `captor` for a city `captor` took and then lost.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct CaptureRefund {
+    pub former: usize,
+    pub captor: usize,
+    pub amount: f64,
+}
+
+// `WarRecord` is `Eq`, and a charge is never NaN.
+impl Eq for CaptureRefund {}
 
 /// Metadata shared by every front opened from one declaration.
 struct WarDeclaration {
@@ -8740,6 +8768,7 @@ impl WarRecord {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: declared_front
                 .then(|| WarHighlight {
                     turn,
@@ -9790,11 +9819,11 @@ pub struct Player {
     /// seat that has simply spent everything (`From<GameSer> for Game`).
     #[serde(default = "favor_absent_from_save")]
     pub diplomatic_favor: f64,
-    /// Accumulated War Weariness points. Every
-    /// `WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS` (400) of them costs one
-    /// Amenity in *every* city this civilization owns.
+    /// War Weariness points this civilization holds against each enemy
+    /// civilization (`game/war_weariness.rs`). A save from before they were
+    /// kept apart loads with none.
     #[serde(default)]
-    pub war_weariness: f64,
+    pub war_weariness_by_enemy: CowMap<usize, f64>,
     /// Ages already lived through. `THRESHOLD_SHIFT_PER_PAST_DARK_AGE` is -5
     /// and `_PER_PAST_GOLDEN_AGE` is +5, so a civilization that has struggled
     /// finds the next Normal Age easier to reach and one that has prospered
@@ -9999,7 +10028,7 @@ impl Player {
             diplomatic_incidents: CowMap::new(),
             broken_promises_until: CowMap::new(),
             diplomatic_favor: 0.0,
-            war_weariness: 0.0,
+            war_weariness_by_enemy: CowMap::new(),
             past_dark_ages: 0,
             past_golden_ages: 0,
             dvp: 0,
@@ -17168,12 +17197,6 @@ impl Game {
             yields.faith += raj;
         }
         yields
-    }
-
-    fn at_war_with_any_civilization(&self, pid: usize) -> bool {
-        self.players.iter().any(|other| {
-            other.id != pid && other.alive && !other.is_barbarian && self.is_at_war(pid, other.id)
-        })
     }
 
     fn highest_active_alliance_level(&self, pid: usize) -> i32 {

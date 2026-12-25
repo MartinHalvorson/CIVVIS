@@ -119,6 +119,7 @@ fn record_losses(g: &mut Game, other: usize, ours: u32, theirs: u32) {
                     losses,
                     participants: Vec::new(),
                     peace_terms: Vec::new(),
+                    capture_refunds: Vec::new(),
                     highlights: Vec::new(),
                     theater: Vec::new(),
                 },
