@@ -13,6 +13,10 @@ fn entry() -> Game {
             .unwrap();
         g.found_city_for(pid, pos, None);
     }
+    // A ballot names only civilizations the voter has met.
+    for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+        g.record_contact(one, other);
+    }
     g.game_speed = GameSpeed::Online;
     g.world_era = 1;
     g.turn = 40;

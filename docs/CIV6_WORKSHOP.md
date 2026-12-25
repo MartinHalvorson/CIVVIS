@@ -600,9 +600,12 @@ choose, every engine at a Civ VI table took the others for strangers and opened 
 Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
 other's votes. Now one plays for Culture, one for Religion, one for Diplomacy and the
 others for Science. The game's seed decides who has which, so opponents differ from game
-to game and a loaded save goes on with the same ones. A closed victory is left out, Kongo
-is never sent for a religion, beside Firaxis' own players no rival plays for Religion, and
-a specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
+to game and a loaded save goes on with the same ones. The mix skips disabled victories.
+With at least two engine rivals and both Culture and Religion open, the mix reserves
+the only eligible founder for Religion if just one rival can recruit a Great Prophet.
+Kongo can found a religion under Nzinga Mbande. Mvemba a Nzinga cannot.
+In **CIVVIS + Firaxis** the engine skips Religion. Choosing a specialty in **Choose AI**
+still gives every rival that one. In the simulator, six seats
 with Deity's bonuses on a small map with continents, Online speed (150 maps, default
 genome with the live lists):
 
@@ -626,6 +629,13 @@ bears a second one best (24% each, 48% together).
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
+
+**What stays on a player's disk.** Each session of the program has a folder of its own in
+`~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
+(`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
+every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
 
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.
