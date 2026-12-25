@@ -660,9 +660,10 @@ Rivals played by the engine trade and make peace with each other through a mailb
 VI answers no offer in their place, and a deal is made only after both engines agreed.
 They become friends and allies the same way: each engine says every turn whose friendship
 it would accept, and what another asks for is made when the game offers it (an alliance
-takes a friendship and Civil Service on both sides). What a rival offers you and its
-denouncements come up on the usual leader screen at the start of your next turn, one at a
-time.
+takes a friendship and Civil Service on both sides). What a rival offers you, a friendship
+among it, and its denouncements come up on the usual leader screen at the start of your
+next turn, one at a time. A rival whose friendship you turn down asks again after 15 turns,
+then after 30, and so on.
 
 `python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
 with the engine in those seats and Civ VI's own AI in the others at the same

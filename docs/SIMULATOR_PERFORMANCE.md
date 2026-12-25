@@ -38,6 +38,63 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: strikes are asked for alone
+
+A commander looking for a shot from a walled city or an Encampment asked for
+every core action: upgrades, spy missions, and all the technologies and civics
+on offer, most turns without a wall standing. `ActionFamilies::STRIKES` lists
+the shots alone, in the order `CORE` has them.
+
+`civvis site-bench` does **0.32%** less over 100 turns (seven globes, -0.04 to
+-0.57%), and **0.62%** less on four flat maps, every game and document the same.
+
+## 2026-12-24: known technologies are counted once, and a path is read from a table
+
+- **How far a civilization has come** sets the price of every plot and
+  district: its share of all technologies or civics. Pricing the plots a city
+  could buy counted both again for each plot. The share is kept now with what
+  else is read off a seat's technologies (`PlayerFastEntry`), which is worked
+  out again when one of them changes.
+- **What a technology still costs** adds up everything on the way to it, and
+  the standings ask that several times for every civilization on every frame.
+  Each step was looked up by its text. `Rules::tech_paths` holds the places of
+  every technology's path, taken when the tree is.
+
+`civvis site-bench` does **1.04%** less over 100 turns (seven globes, -0.93 to
+-1.16%), about half from each, every game and document the same. Flat maps read
+-0.04%.
+
+Counted and left out, both on rivals' city yields, which are worked out again
+when an alliance or a trade deal changes although nine in ten come out the
+same: leaving an ally's government out of what they are kept by (-0.11%), and
+going by the net goods traded, not by each deal (-0.06%).
+
+## 2026-12-24: land areas are kept while a view only reveals more ground
+
+Which tiles share a landmass decides how close two cities may stand. Every
+seat's view asked afresh, about 790 times in 100 turns of the site's game, and
+each time every tile was read and the whole globe flooded. The answer went with
+the view.
+
+The last sixteen divisions are kept on each thread now, and a view is compared
+with them (`src/game/city/founding_range.rs`). About four in ten ask about land
+already divided. The rest differ from a kept one only where hidden ground was
+revealed:
+
+- Hidden ground counts as a bridge, so ground that turns out to be land changes
+  no area.
+- Ground that turns out to be water can only split its area when the ground
+  around it no longer touches, which its neighbors show. Then, and when water
+  becomes ground, the map is flooded again: about 115 times a game.
+
+**A globe leaves cells of its grid empty, and "is every cell filled" is not the
+question to ask of a cache.** The cache of routing zones asked it, and so never
+held a globe. Both now ask whether the layout is the very same one.
+
+`civvis site-bench` does **1.65%** less over 100 turns (seven globes, -1.28 to
+-1.77%), every game and document the same, and flat maps read +0.05%. A
+stopwatch in the function read 23 ms a game before and 10 ms after.
+
 ## 2026-12-24: a city site keeps its value unless ground it reads has changed
 
 A seat keeps what it worked out for each city site and drops it when the ground
@@ -5881,3 +5938,33 @@ from the saves of turns 76 and 126, and wrote the same games at the end.
 played game: as played, with everything researched, with formations, a religion,
 a golden theocracy, governors who open districts, refused items, a host's own
 menu and all of it together, each poor, comfortable and rich.
+
+## 2026-12-24 — cheap questions first in three planning steps
+
+Three steps of a major's turn worked out something dear and then threw it away
+because a cheap check said no.
+
+- `air_surge_open` asked whether a city of ours is threatened, which weighs
+  every enemy in sight against every city, before it asked whether Advanced
+  Flight is anywhere near. It asks that last now.
+- `silent_counters` worked out which rival the denial layer had chosen, and our
+  own best clock, before it looked whether any rival was urgent. It ranks the
+  rivals first and stops there when none is.
+- `queue_card_signature` listed every policy card on offer and then compared
+  each card's effects by name with the eighteen that only help production. The
+  policy catalog marks those cards once for a rule set, and
+  `available_queue_cards` leaves the others out before their dearer checks.
+
+Every check is a pure reading of the board, so the order does not change an
+answer. One thing can differ, in a late game: the note why no launcher war names
+a racer with two space projects landed is written once less a pass, because
+`silent_counters` no longer always asks. The denial step after it still writes it.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `69d4149472`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.52% | -0.46% to -0.70% | yes |
+| flat, 6 players, 100 turns, 6 seeds | -0.11% | -0.04% to -0.31% | yes |

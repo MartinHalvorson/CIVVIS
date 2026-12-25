@@ -347,6 +347,10 @@ pub struct StateGreatWork {
 /// event predates this contract. `Some([])` means the player has appointed none.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGovernor {
+    /// Firaxis's CanEarnPromotion for Victor on this frame. Missing on
+    /// older boards and whenever the host did not answer.
+    #[serde(default)]
+    pub can_earn_embrasure: Option<bool>,
     #[serde(default, rename = "type")]
     pub kind: String,
     #[serde(default = "minus_one_i64")]
@@ -1527,6 +1531,11 @@ pub struct StateRival {
     /// [`Game::observed_fellow_seats`] by [`apply_fellow_seats`].
     #[serde(default)]
     pub fellow_seat: Option<bool>,
+    /// The level of the AI's bonuses the control mod gave this rival past its
+    /// difficulty (`--rival-cheat-level`, `--firaxis-cheat-level`): see
+    /// [`StateSnapshot::cheat_level`]. `None` for a rival it gave none.
+    #[serde(default)]
+    pub cheat_level: Option<usize>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's
@@ -1968,6 +1977,12 @@ pub struct StateSnapshot {
     /// with the units' movement and attacks as they now stand.
     #[serde(default)]
     pub frame: u32,
+    /// The level of the AI's bonuses this seat plays with (docs/CHEAT_SCALE.md),
+    /// read back from the game: 1 to 6, or 0 for what Civ VI's AI gets at
+    /// Prince. `None` for a seat given none, which is every ranked game.
+    /// Mirrored into [`Game::seat_cheat_levels`] by [`apply_cheat_levels`].
+    #[serde(default)]
+    pub cheat_level: Option<usize>,
     /// Civ 6 type names of COMPLETED research, e.g. `TECH_BRONZE_WORKING`.
     #[serde(default)]
     pub techs: Vec<String>,

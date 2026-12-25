@@ -49,6 +49,30 @@ fn growth_charges_the_whole_threshold_and_keeps_fractional_food() {
     }
 }
 
+/// Population, Food stored, the deficit and what the next turn showed: five of
+/// 852 logged cities that starved, one of 40 that ended a turn on nothing, and a
+/// lone citizen, who stays.
+#[test]
+fn a_starved_city_stands_one_deficit_short_of_growing_back() {
+    let (mut g, cid) = board();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    for (pop, food, deficit, left, stored) in [
+        (4, 0.328125, -1.0, 3, 15.0),
+        (4, 0.0976562, -3.0, 3, 13.0),
+        (16, 6.0, -11.0, 15, 78.0),
+        (15, 2.0, -11.0, 14, 71.0),
+        (11, 0.0, -4.0, 10, 53.0),
+        (11, 4.0, -4.0, 11, 0.0),
+        (1, 0.0, -2.0, 1, 0.0),
+    ] {
+        let city = g.cities.get_mut(&cid).unwrap();
+        (city.pop, city.food) = (pop, food);
+        g.bank_city_food(cid, deficit);
+        let city = &g.cities[&cid];
+        assert_eq!((city.pop, city.food), (left, stored), "{pop} with {food}");
+    }
+}
+
 #[test]
 fn growth_query_preserves_housing_amenity_loyalty_and_starvation_bands() {
     let (mut g, cid) = board();

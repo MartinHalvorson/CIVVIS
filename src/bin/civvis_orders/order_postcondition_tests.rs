@@ -2765,6 +2765,10 @@ fn a_city_disposition_is_verified_by_who_holds_the_city_next_frame() {
         failed("liberated_to_another")
     );
     assert_eq!(
+        check(&order("RESTORE"), &before, &foreign(3), &[]),
+        Verdict::Verified
+    );
+    assert_eq!(
         check(&order("LIBERATE"), &before, &kept, &[]),
         failed("not_liberated")
     );

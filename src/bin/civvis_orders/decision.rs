@@ -56,6 +56,7 @@ pub(super) fn decide(
         std::process::exit(2);
     }
     ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_embrasure(state);
     ai.observe_native_space_chop(&mirror_state.game, 0);
     // `unseen-capital-is-unseen`: the city memory was taken before the host's facts
     // about capitals reached the board, and still crowns each rival's first city.
@@ -621,7 +622,7 @@ impl Turn<'_> {
                 Some(_) => {}
             }
         }
-        if self.ai.luxury_asks_twice_a_week_enabled() {
+        if self.ai.luxury_asks_twice_a_week_enabled() || self.state.deals.is_some() {
             match luxury_second_round::append(self.state, &mut self.orders) {
                 None => self.notes.push("luxury_second=1".to_string()),
                 Some("luxury_second_hold:cadence" | "luxury_second_hold:no_lift") => {}
@@ -1253,6 +1254,13 @@ impl Turn<'_> {
                 verb: Some(verb),
                 pos: Some((floor, 0)),
             });
+        }
+        let sales = hotseat_spares::asks(state, &self.orders, &spares);
+        if !sales.is_empty() {
+            let named: Vec<_> = sales.iter().filter_map(|ask| ask.verb.as_deref()).collect();
+            self.notes
+                .push(format!("hotseat_spares={}", named.join(",")));
+            self.orders.extend(sales);
         }
     }
 

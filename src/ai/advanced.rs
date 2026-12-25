@@ -2807,6 +2807,8 @@ pub struct AdvancedAi {
     /// the host accepts them as separate asynchronous operations; this adapter
     /// is therefore bridge-specific and remains off in engine play.
     pub live_governor_assignment_adapter: bool,
+    /// The host offered Victor an extra shot at this post on this turn.
+    native_embrasure: Option<(u32, Pos)>,
     /// Let more than one settler exist at a time, up to the shortfall against
     /// the city target.
     ///
@@ -22911,7 +22913,7 @@ impl AdvancedAi {
                 break;
             }
             let mut best: BTreeMap<(u32, Pos), (f64, Pos, Action)> = BTreeMap::new();
-            for action in g.legal_actions_within(pid, ActionFamilies::CORE) {
+            for action in g.legal_actions_within(pid, ActionFamilies::STRIKES) {
                 let (city, source, target) = match action {
                     Action::EncampmentStrike { city, target } => {
                         let Some(source) = g.city_district_family_position(
@@ -22957,7 +22959,7 @@ impl AdvancedAi {
     fn advanced_city_strikes(&self, g: &mut Game, pid: usize) {
         loop {
             let candidates: Vec<Action> = g
-                .legal_actions_within(pid, ActionFamilies::CORE)
+                .legal_actions_within(pid, ActionFamilies::STRIKES)
                 .into_iter()
                 .filter(|action| matches!(action, Action::CityStrike { .. }))
                 .collect();

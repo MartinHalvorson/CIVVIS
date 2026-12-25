@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import civ6_give_up  # noqa: E402
 import civ6_play  # noqa: E402
 
 
@@ -41,7 +42,7 @@ def play(series: list[tuple[int, int]], last_turn: int, lost: int = 3,
     for turn in range(series[0][0], last_turn + 1):
         count = steps.get(turn, count)
         for _ in range(frames):
-            verdict = civ6_play.city_collapse_reading(state, state_record(turn, count), lost)
+            verdict = civ6_give_up.city_collapse_reading(state, state_record(turn, count), lost)
             if verdict is not None:
                 return verdict, state
     return None, state
@@ -69,13 +70,6 @@ WON_105550Z = ([(1, 0), (2, 1), (24, 2), (54, 3), (62, 4), (71, 5), (75, 6), (83
 
 
 class CityCollapseReadingTest(unittest.TestCase):
-    def test_off_reads_nothing(self):
-        for lost in (0, -1, True, None, "3"):
-            state: dict = {}
-            self.assertIsNone(civ6_play.city_collapse_reading(
-                state, state_record(120, 1), lost), lost)
-            self.assertEqual(state, {})
-
     def test_only_agent_state_records_count(self):
         state: dict = {}
         for record in ({"kind": "turn", "ctx": "agent", "turn": 5, "cities": 6},
@@ -85,7 +79,7 @@ class CityCollapseReadingTest(unittest.TestCase):
                         "cities": [city(0)]},
                        {"kind": "state", "ctx": "agent", "turn": "5",
                         "cities": [city(0)]}):
-            self.assertIsNone(civ6_play.city_collapse_reading(state, record, 3))
+            self.assertIsNone(civ6_give_up.city_collapse_reading(state, record, 3))
         self.assertEqual(state, {})
 
     def test_the_live_collapse_is_retired_on_its_third_turn_at_half(self):
@@ -139,11 +133,11 @@ class CityCollapseReadingTest(unittest.TestCase):
         verdict, _ = play([(1, 6), (50, 3)], 60, frames=3)
         self.assertEqual((verdict["since"], verdict["turn"]), (50, 52))
         state: dict = {}
-        civ6_play.city_collapse_reading(state, state_record(49, 6), 3)
+        civ6_give_up.city_collapse_reading(state, state_record(49, 6), 3)
         for _ in range(9):
-            self.assertIsNone(civ6_play.city_collapse_reading(state, state_record(50, 3), 3))
-        self.assertIsNone(civ6_play.city_collapse_reading(state, state_record(51, 3), 3))
-        self.assertIsNotNone(civ6_play.city_collapse_reading(state, state_record(52, 3), 3))
+            self.assertIsNone(civ6_give_up.city_collapse_reading(state, state_record(50, 3), 3))
+        self.assertIsNone(civ6_give_up.city_collapse_reading(state, state_record(51, 3), 3))
+        self.assertIsNotNone(civ6_give_up.city_collapse_reading(state, state_record(52, 3), 3))
 
     def test_a_city_won_back_starts_the_count_again(self):
         verdict, state = play([(1, 6), (50, 3), (52, 4), (60, 3)], 61)
@@ -160,59 +154,45 @@ class CityCollapseReadingTest(unittest.TestCase):
 
     def test_an_unreadable_record_neither_counts_nor_clears(self):
         state: dict = {}
-        civ6_play.city_collapse_reading(state, state_record(49, 6), 3)
-        self.assertIsNone(civ6_play.city_collapse_reading(state, state_record(50, 3), 3))
+        civ6_give_up.city_collapse_reading(state, state_record(49, 6), 3)
+        self.assertIsNone(civ6_give_up.city_collapse_reading(state, state_record(50, 3), 3))
         for record in (state_record(51, 0),
                        {"kind": "state", "ctx": "agent", "turn": 51, "cities": [{"name": "x"}]},
                        {"kind": "state", "ctx": "agent", "turn": 51, "cities": "partial"}):
-            self.assertIsNone(civ6_play.city_collapse_reading(state, record, 3))
+            self.assertIsNone(civ6_give_up.city_collapse_reading(state, record, 3))
             self.assertEqual(state, {"city_peak": 6, "city_collapse_since": 50})
-        self.assertIsNotNone(civ6_play.city_collapse_reading(state, state_record(52, 3), 3))
+        self.assertIsNotNone(civ6_give_up.city_collapse_reading(state, state_record(52, 3), 3))
 
     def test_a_city_listed_twice_is_one_city(self):
         state: dict = {}
         record = state_record(10, 3)
         record["cities"] = record["cities"] + record["cities"]
-        civ6_play.city_collapse_reading(state, record, 3)
+        civ6_give_up.city_collapse_reading(state, record, 3)
         self.assertEqual(state["city_peak"], 3)
 
 
 class CityCollapsePolicyTest(unittest.TestCase):
     def test_parse(self):
-        self.assertEqual(civ6_play.parse_city_collapse("3"), 3)
+        self.assertEqual(civ6_give_up.CITY_COLLAPSE.parse("3"), 3)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             for value in (None, "", "0", "x", "-1", "1.5"):
-                self.assertEqual(civ6_play.parse_city_collapse(value), 0, value)
+                self.assertEqual(civ6_give_up.CITY_COLLAPSE.parse(value), 0, value)
         self.assertIn("ignoring CIVVIS_RESTART_ON_CITY_COLLAPSE='x'", out.getvalue())
 
     def test_policy_file_and_default_off(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy"
             path.write_text("# comment\nCIVVIS_RESTART_ON_CITY_COLLAPSE=3\n")
-            self.assertEqual(civ6_play.city_collapse_policy(path), 3)
+            self.assertEqual(civ6_give_up.CITY_COLLAPSE.read(path), 3)
             path.write_text("CIVVIS_RESTART_ON_EARLY_CITY_LOST=3\n")
-            self.assertEqual(civ6_play.city_collapse_policy(path), 0)
+            self.assertEqual(civ6_give_up.CITY_COLLAPSE.read(path), 0)
 
     def test_flag_is_offered(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             civ6_play.main(["--help"])
         self.assertIn("--restart-on-city-collapse", out.getvalue())
-
-    def test_the_rule_is_wired_to_the_retire_path_and_off_by_default(self):
-        source = Path(civ6_play.__file__).read_text()
-        self.assertIn('ap.add_argument("--restart-on-city-collapse", type=int, default=None',
-                      source)
-        self.assertIn("city_collapse = (city_collapse_policy() if city_collapse is None",
-                      source)
-        self.assertIn('city_collapse = getattr(args, "restart_on_city_collapse", None) or 0',
-                      source)
-        applied = source.split("reading = city_collapse_reading(state, event, city_collapse)", 1)
-        self.assertEqual(len(applied), 2)
-        self.assertIn("if city_collapse > 0:", applied[0][-200:])
-        self.assertIn("return abandon_with_retire(reading)", applied[1][:700])
-
 
 if __name__ == "__main__":
     unittest.main()

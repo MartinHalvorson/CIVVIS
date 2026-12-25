@@ -724,11 +724,10 @@ pub fn player_name(level: Option<usize>, who: &str) -> String {
 }
 
 /// A CIVVIS player's maker and AI, with the version of CIVVIS playing it:
-/// `CIVVIS HolyRoller 26-12-24` (operator, 2026-12-24: "maybe we should version
-/// civvis too. civvis can be "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24" ... We
-/// can just use the date format. Jan can be simply 1 rather than 01"). The
-/// version is the day its build was committed, `built` as ISO-8601; a build
-/// nobody stamped has none, and is named without one.
+/// `CIVVIS HolyRoller 20261224` (operator, 2026-12-24: "maybe we should version
+/// civvis too", then "for the civ ai versioning, lets use 20261224 instead of
+/// 26-12-24"). The version is the day its build was committed, `built` as
+/// ISO-8601; a build nobody stamped has none, and is named without one.
 pub fn civvis_name(who: &str, built: Option<&str>) -> String {
     match built.and_then(version_date) {
         Some(version) => format!("CIVVIS {who} {version}"),
@@ -736,15 +735,16 @@ pub fn civvis_name(who: &str, built: Option<&str>) -> String {
     }
 }
 
-/// `2026-12-24T11:34:05Z` as a version: `26-12-24`, and `2027-01-05` as
-/// `27-1-5`. `beta/elo_page.py` `version` writes the same for the site.
+/// `2026-12-24T11:34:05Z` as a version: `20261224`, and `2027-01-05` as
+/// `20270105`, so versions sort by day. `beta/elo_page.py` `version` writes the
+/// same for the site.
 pub fn version_date(at: &str) -> Option<String> {
     let mut parts = at
         .get(..10)?
         .split('-')
         .map(|part| part.parse::<u32>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
-    Some(format!("{}-{month}-{day}", year % 100))
+    Some(format!("{year:04}{month:02}{day:02}"))
 }
 
 /// The level a major seat plays at: the level of Civilization VI whose AI gets
@@ -800,25 +800,48 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
     })
 }
 
+/// The roster agent the live decider is on `lane`: the deployment agent
+/// contracted to that victory, or `jack` with no contract. Hot Seat
+/// (`tools/hotseat_options.py` `AGENT_LANES`) and the ELO tables
+/// (`beta/elo_page.py` `TWINS`) pair them the same way. `None` for Score, which
+/// no roster agent plays for.
+fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
+    let target = match lane {
+        LiveLane::Adaptive => None,
+        LiveLane::Target(target) => Some(target),
+    };
+    ROSTER.iter().find(|row| {
+        row.chassis == Chassis::Deployment
+            && row.target == target
+            && row.genes.is_empty()
+            && !row.industry_first
+    })
+}
+
 /// What our own seat in a mirrored game says: the strategy the live decider
 /// is actually playing (same instruction: "where we control the player ai
-/// strategy, then we should list out the actual strategy being used"). The
-/// live genome is no roster row, so it borrows no handle and no rating.
+/// strategy, then we should list out the actual strategy being used"), under
+/// the agent's own name. Until 2026-12-24 it was named by its victory, and the
+/// operator could not tell who that was: "what "CIVVIS SCIENCE" is. is this
+/// moonshotmaven? or different? not clear".
+/// The live game adds rules to the agent's genes (`deploy/live-force-on.txt`),
+/// so the seat borrows no rating.
 /// `None` is a follower that has not said which lane the decider is on.
 /// It plays from the person's seat, so its level is that seat's (`seat_level`).
 pub fn live_seat_json(lane: Option<LiveLane>, level: Option<usize>, built: Option<&str>) -> Value {
-    let (who, tilt) = match lane {
-        None => ("Advanced AI".to_string(), "Live agent".to_string()),
-        Some(LiveLane::Adaptive) => (
-            "Adaptive".to_string(),
-            "Live agent · whichever victory is open".to_string(),
-        ),
-        Some(LiveLane::Target(target)) => {
-            let id = target.as_str();
-            let lane = format!("{}{}", id[..1].to_ascii_uppercase(), &id[1..]);
-            let tilt = format!("Live agent · {lane} victory");
-            (lane, tilt)
-        }
+    let victory = |target: VictoryTarget| {
+        let id = target.as_str();
+        format!("{}{}", id[..1].to_ascii_uppercase(), &id[1..])
+    };
+    let tilt = match lane {
+        None => "Live agent".to_string(),
+        Some(LiveLane::Adaptive) => "Live agent · whichever victory is open".to_string(),
+        Some(LiveLane::Target(target)) => format!("Live agent · {} victory", victory(target)),
+    };
+    let who = match (lane, lane.and_then(live_agent)) {
+        (_, Some(agent)) => agent.handle.to_string(),
+        (Some(LiveLane::Target(target)), None) => victory(target),
+        _ => "Advanced AI".to_string(),
     };
     json!({
         "ai_username": civvis_name(&who, None),
@@ -1417,23 +1440,24 @@ mod tests {
     }
 
     #[test]
-    fn our_mirrored_seat_names_the_lane_it_plays() {
-        // Every id the live decider accepts names a lane.
+    fn our_mirrored_seat_names_the_agent_it_plays() {
+        // Every id the live decider accepts names the roster agent it plays;
+        // no agent plays for Score.
         for (id, handle) in [
-            ("science", "CIVVIS Science"),
-            ("culture", "CIVVIS Culture"),
-            ("religious", "CIVVIS Religious"),
-            ("diplomatic", "CIVVIS Diplomatic"),
-            ("domination", "CIVVIS Domination"),
+            ("science", "CIVVIS MoonshotMaven"),
+            ("culture", "CIVVIS TouristTrap"),
+            ("religious", "CIVVIS HolyRoller"),
+            ("diplomatic", "CIVVIS SwingVote"),
+            ("domination", "CIVVIS SiegeTheDay"),
             ("score", "CIVVIS Score"),
-            ("civvis", "CIVVIS Adaptive"),
+            ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));
             let seat = live_seat_json(Some(lane), Some(4), Some("2027-01-05T09:00:00Z"));
             assert_eq!(seat["ai_username"], json!(handle));
             assert_eq!(
                 seat["ai_player"],
-                json!(format!("Lv 4 (Prince) {handle} 27-1-5"))
+                json!(format!("Lv 4 (Prince) {handle} 20270105"))
             );
             assert!(seat["ai_elo"].is_null(), "the live genome is unrated");
         }
@@ -1458,15 +1482,15 @@ mod tests {
         );
         assert_eq!(player_name(Some(6), "Firaxis"), "Lv 6 (Emperor) Firaxis");
         assert_eq!(player_name(None, "Firaxis"), "Firaxis");
-        // CIVVIS's version is its build's day, a month under ten in one digit.
+        // CIVVIS's version is its build's day, always eight digits.
         assert_eq!(
             player_name(
                 Some(8),
                 &civvis_name("HolyRoller", Some("2026-12-24T11:34:05-08:00"))
             ),
-            "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24"
+            "Lv 8 (Deity) CIVVIS HolyRoller 20261224"
         );
-        assert_eq!(version_date("2027-01-05"), Some("27-1-5".to_string()));
+        assert_eq!(version_date("2027-01-05"), Some("20270105".to_string()));
         assert_eq!(version_date("yesterday, noon"), None);
         assert_eq!(civvis_name("HolyRoller", None), "CIVVIS HolyRoller");
         // The two steps past Deity, which the game has no word for.

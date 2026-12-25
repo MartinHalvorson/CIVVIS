@@ -4,6 +4,7 @@ No binary, no run directory: these pin the pure comparison and episode logic
 on synthetic host/model records, the way the instrument reads them.
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -106,6 +107,33 @@ class SuzerainCardTest(unittest.TestCase):
         self.assertEqual(row["delta"]["culture"], 0.0)
         self.assertEqual(row["delta"]["science"], 0.0)
         self.assertEqual(row["host"]["yields"]["culture"], 100.0)
+
+    def test_suzerain_cards_use_the_player_who_observed_the_turn(self):
+        def observation(turn):
+            return dict(self.STATE, kind="state", turn=turn,
+                        policies=["POLICY_COLLECTIVE_ACTIVISM", "POLICY_INTERNATIONAL_SPACE_AGENCY"])
+
+        records = [
+            observation(1),
+            {"kind": "seat", "local_player": 3},
+            observation(2),
+            {"kind": "seat", "local_player": 1},
+            observation(3),
+            {"kind": "seat", "local_player": -1},
+            observation(4),
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "events.jsonl").write_text(
+                "".join(json.dumps(r) + "\n" for r in records), encoding="utf-8"
+            )
+            states = drift.load_states(root)
+        for turn, held in [(1, 2), (2, 1), (3, 0), (4, 0)]:
+            state = states[turn]
+            raw = state["cities"][0]["yields"]
+            adjusted = drift.host_city_yields(state, raw)
+            self.assertAlmostEqual(adjusted["culture"], 100 + 5 * held)
+            self.assertAlmostEqual(adjusted["science"], 50 + 2.5 * held)
+            self.assertEqual(raw, yields(culture=100.0, science=50.0))
 
     def test_without_the_card_the_city_is_compared_as_exported(self):
         dump = {"cities": [{"x": 1, "y": 2, "model_yields": yields(culture=110.0, science=50.0)}]}

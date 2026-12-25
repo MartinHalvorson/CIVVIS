@@ -774,9 +774,10 @@ impl Game {
     }
 
     /// Technology/civic visibility plus the non-stacking relationship sources
-    /// Civ VI exposes: an outgoing trade route, one Delegation/Embassy, an
-    /// Alliance, and active Listening Posts. Secret Agents and Master Spies
-    /// provide two levels instead of one while embedded in a rival city.
+    /// Civ VI exposes: an outgoing trade route, one Delegation/Embassy, and the
+    /// better of an Alliance and the best Listening Post, up to Top Secret.
+    /// Secret Agents and Master Spies provide two levels instead of one while
+    /// embedded in a rival city.
     pub fn diplomatic_visibility(&self, source: usize, target: usize) -> f64 {
         // A live host's own answer outranks the derivation: the mirror fills
         // `observed_visibility` from `GetVisibilityOn` and the derived sum
@@ -788,7 +789,7 @@ impl Game {
         {
             return *observed;
         }
-        self.tree_effect(source, "diplomatic_visibility")
+        let level = self.tree_effect(source, "diplomatic_visibility")
             + self.great_person_bonus(source, "great_person:diplomatic_visibility")
             + self.diplomatic_mission_to(source, target).is_some() as u8 as f64
             + self.routes.iter().any(|route| {
@@ -799,10 +800,11 @@ impl Game {
                         .get(&route.dest)
                         .is_some_and(|city| city.owner == target)
             }) as u8 as f64
-            + self.are_allied(source, target) as u8 as f64
             + self.trading_post_visibility(source, target)
             // `UNIQUE_LEADER_ADD_VISIBILITY`: Catherine starts one level up.
             + (self.has_flying_squadron(source) && self.has_met(source, target)) as u8 as f64
+            // One Listening Post counts, however many there are, and an ally's
+            // adds nothing: "it does no good to spy on your allies!"
             + self
                 .spies
                 .values()
@@ -815,8 +817,12 @@ impl Game {
                         && city.owner == target)
                         .then_some(if spy.level >= 2 { 2.0 } else { 1.0 })
                 })
-                .sum::<f64>()
+                .fold(self.are_allied(source, target) as u8 as f64, f64::max);
+        level.min(Self::TOP_SECRET)
     }
+
+    /// The last of the five `Visibilities`, counted from none.
+    const TOP_SECRET: f64 = 4.0;
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
@@ -5867,47 +5873,23 @@ impl Game {
         }
 
         let mut key_buf = [0u8; 48];
-        let mut has_founded_city: Option<bool> = None;
+        let mut new_continents: Vec<usize> = Vec::new();
         while continent_mask != 0 {
             let continent = continent_mask.trailing_zeros() as usize;
             continent_mask &= continent_mask - 1;
             let key_str = format_continent_key(&mut key_buf, continent);
-            if self.players[pid].counters.contains_key(key_str) {
-                continue;
-            }
-            self.players[pid].counters.insert(key_str.to_string(), 1);
-            let founded = *has_founded_city
-                .get_or_insert_with(|| self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty()));
-            if founded {
-                self.first_historic_moment(
-                    pid,
-                    &format!("continent:{continent}"),
-                    None,
-                    Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                );
-                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
         }
-        if let Some(overflow) = continent_overflow {
-            for continent in overflow {
-                let key_str = format_continent_key(&mut key_buf, continent);
-                if self.players[pid].counters.contains_key(key_str) {
-                    continue;
-                }
-                self.players[pid].counters.insert(key_str.to_string(), 1);
-                let founded = *has_founded_city.get_or_insert_with(|| {
-                    self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty())
-                });
-                if founded {
-                    self.first_historic_moment(
-                        pid,
-                        &format!("continent:{continent}"),
-                        None,
-                        Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                    );
-                    self.dedication_trigger(pid, "continent_or_wonder", 1);
-                }
+        for continent in continent_overflow.into_iter().flatten() {
+            let key_str = format_continent_key(&mut key_buf, continent);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
+        }
+        if !new_continents.is_empty() {
+            self.note_new_continents(pid, &new_continents);
         }
 
         // Only ground nobody had seen can close the ring, so this is asked on
@@ -5961,6 +5943,44 @@ impl Game {
             }
         }
         (true, seen_city_owners, remembered_a_new_city)
+    }
+
+    /// `pid` sees ground on `continents` for the first time.
+    ///
+    /// The one its people start on is theirs and earns nothing, and so nobody
+    /// is the first to find it later: of 259 homelands of rivals sighted in
+    /// logged games none paid. Any other pays whoever sees it first, from the
+    /// first turn on.
+    fn note_new_continents(&mut self, pid: usize, continents: &[usize]) {
+        let known = &self.players[pid].counters;
+        // ';' is the character after ':'.
+        let knows_one = known.has_rule_in_range("discovered_continent:", "discovered_continent;");
+        let home = if knows_one {
+            None
+        } else {
+            let stands_on = |uid: &u32| self.map.tiles[&self.units[uid].pos].continent;
+            let units = self.player_unit_ids(pid);
+            let settler = units.iter().find(|uid| self.units[uid].kind == "settler");
+            settler
+                .and_then(stands_on)
+                .or_else(|| units.iter().find_map(stands_on))
+                .or(continents.first().copied())
+        };
+        for &continent in continents {
+            self.players[pid]
+                .counters
+                .insert(format!("discovered_continent:{continent}"), 1);
+            let found = home != Some(continent);
+            self.first_historic_moment(
+                pid,
+                &format!("continent:{continent}"),
+                None,
+                found.then_some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
+            );
+            if found {
+                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            }
+        }
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of

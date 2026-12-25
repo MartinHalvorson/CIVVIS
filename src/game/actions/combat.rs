@@ -909,8 +909,10 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor that loses to a Winged Hussar is pushed off its tile,
-            // and pays for standing its ground when there is nowhere to go.
+            // A survivor that loses to a Winged Hussar is pushed off its tile.
+            // Cornered, it pays for the retreat it could not make. That can
+            // finish it, so the death is handled by the same path every other
+            // kill takes rather than a second copy of it here.
             if !d_dead
                 && !attacker_dead
                 && self.rules.units[attacker.kind]
@@ -919,17 +921,9 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0)
                     > 0.0
+                && !self.force_retreat(did, attacker.pos)
             {
-                match self.forced_retreat_tile(did, attacker.pos) {
-                    Some(to) => self.relocate(did, to),
-                    None => {
-                        // Cornered. Civilization VI charges the defender for the
-                        // retreat it could not make; this can finish it, so the
-                        // death is handled by the same path every other kill
-                        // takes rather than a second copy of it here.
-                        self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
-                    }
-                }
+                self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
             }
             let prisoner = (d_dead && !attacker_dead)
                 .then(|| self.takes_prisoner(&attacker, &d))
@@ -1033,6 +1027,14 @@ impl Game {
             .and_then(|unit| unit.linked_to)
             .filter(|_| self.is_linked_leader(uid));
         self.resolve_entered_units(uid, pos);
+        // A civilian taken here fills the place of one that came along. The
+        // winner goes in all the same: all 22 with a unit linked to them did in
+        // 598 live games. The other stays behind, and the link ends.
+        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
+            for unit in [uid, peer] {
+                self.units.get_mut(&unit).unwrap().linked_to = None;
+            }
+        }
         self.relocate(uid, pos);
         let linked = linked.filter(|peer| {
             self.units

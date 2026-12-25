@@ -791,7 +791,10 @@ impl Game {
                 .get(&(pid, minor))
                 .filter(|(observed, _)| *observed == self.turn)
                 .map(|(_, allowed)| *allowed)
-                .unwrap_or_else(|| !self.is_at_war(pid, minor))
+                // Only a declaration on the city-state itself stops them, not
+                // the war its Suzerain brought it into: "as long as you were
+                // not the aggressor, you can still send Envoys".
+                .unwrap_or_else(|| !self.at_war.contains(&pair(pid, minor)))
     }
 
     pub(super) fn do_send_envoy(&mut self, pid: usize, minor: usize) -> Result<(), String> {
@@ -881,13 +884,10 @@ impl Game {
     /// with the moments that a new Suzerain brings.
     pub(super) fn land_envoys(&mut self, pid: usize, minor: usize, amount: i64) {
         let old_suzerain = self.suzerain_of_uncached(minor);
-        let canceled_levy = old_suzerain.is_some_and(|owner| {
-            owner != pid
-                && self
-                    .units
-                    .values()
-                    .any(|unit| unit.levied_from == Some(minor))
-        });
+        let levied = self
+            .units
+            .values()
+            .any(|unit| unit.levied_from == Some(minor));
         let envoys = &mut self.players[pid].envoys;
         match envoys.iter_mut().find(|(m, _)| *m == minor) {
             Some(e) => e.1 += amount,
@@ -901,10 +901,14 @@ impl Game {
                 None,
                 Some("MOMENT_PLAYER_GAVE_ENVOY_BECAME_SUZERAIN_FIRST_IN_WORLD"),
             );
-            if canceled_levy {
+        }
+        // As many Envoys as the Suzerain topple it, though nobody follows it.
+        let toppled = old_suzerain.filter(|&owner| owner != pid && new_suzerain != Some(owner));
+        if let Some(owner) = toppled {
+            if levied {
                 self.add_historic_moment(pid, "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_LEVY");
             }
-            if old_suzerain.is_some_and(|owner| self.is_at_war(pid, owner)) {
+            if self.is_at_war(pid, owner) {
                 self.add_historic_moment(
                     pid,
                     "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_SUZERAIN_DURING_WAR",

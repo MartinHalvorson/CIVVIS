@@ -190,16 +190,12 @@ impl Game {
                 if can_raze {
                     actions.push(Action::RazeCity { city: city.id });
                 }
-                if !self.players[pid].is_minor
-                    && city.original_owner != pid
-                    && city.captured_from != Some(city.original_owner)
-                    && self
-                        .players
-                        .get(city.original_owner)
-                        .is_some_and(|founder| !founder.is_barbarian)
-                    && !self.stays_out(city.original_owner)
-                {
+                let [founder, holder] = self.liberation_offers(pid, city);
+                if founder.is_some() {
                     actions.push(Action::LiberateCity { city: city.id });
+                }
+                if holder.is_some() {
+                    actions.push(Action::RestoreCity { city: city.id });
                 }
             }
         });
@@ -1253,6 +1249,12 @@ impl Game {
         if self.current != pid {
             return Err("not your turn".into());
         }
+        // Its last city can revolt as its own turn begins. What is left of that
+        // turn is nobody's: one such civilization offered an Alliance, and a
+        // rival signed it.
+        if !self.players[pid].alive && *action != Action::EndTurn {
+            return Err("this civilization is out of the game".into());
+        }
         // ⭐ `--rival-host-tactics` (`host_tactics.rs`): set only while a
         // harness-governed rival chair plays its turn; never otherwise.
         if self.host_gate.is_some() {
@@ -1639,6 +1641,7 @@ impl Game {
             Action::KeepCity { city } => self.do_keep_city(pid, *city),
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
+            Action::RestoreCity { city } => self.do_restore_city(pid, *city),
             Action::EndTurn => {
                 self.do_end_turn();
                 Ok(())
@@ -1714,6 +1717,7 @@ impl Game {
                     | Action::KeepCity { .. }
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. }
+                    | Action::RestoreCity { .. }
             ) {
                 // Mid-turn freshness for the spectator's war infobox only;
                 // headless rollouts switch it off and rely on the
@@ -2356,15 +2360,8 @@ impl Game {
         {
             return;
         }
-        let can_capture = mover_spec.domain.as_deref() == Some("sea")
-            || !self
-                .map
-                .get(pos)
-                .map(|tile| {
-                    self.rules.is_water(tile)
-                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
-                })
-                .unwrap_or(false);
+        // An embarked unit takes nobody. A Giant Death Robot never embarks.
+        let can_capture = !self.unit_is_embarked_at(unit, pos);
         if !can_capture {
             return;
         }
@@ -2591,6 +2588,8 @@ impl Game {
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
+            held_before: None,
+            freed_by: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -2646,6 +2645,7 @@ impl Game {
                 self.players[pid]
                     .counters
                     .insert(format!("discovered_continent:{continent}"), 1);
+                self.first_historic_moment(pid, &format!("continent:{continent}"), None, None);
             }
             self.phoenicia_knows_writing(pid);
         }
@@ -2670,7 +2670,7 @@ impl Game {
         } else if terrain.starts_with("tundra") {
             self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_TUNDRA");
         }
-        let (floodable_river, volcano, natural_wonder) = {
+        let (floodable_river, volcano, natural_wonders) = {
             // The ball itself rather than a filter over the world: on a
             // 57,762-tile globe that filter ran a path search per tile, about
             // ten seconds for every city founded.
@@ -2689,17 +2689,26 @@ impl Game {
                         )
                 }),
                 nearby.iter().any(|near| self.rules.is_volcano(near)),
-                nearby.iter().any(|near| self.tile_is_natural_wonder(near)),
+                nearby
+                    .iter()
+                    .filter(|near| self.tile_is_natural_wonder(near))
+                    .filter_map(|near| near.feature)
+                    .collect::<BTreeSet<Name>>(),
             )
         };
+        // The logged games pay these for the first city beside such a river,
+        // such a volcano and each Natural Wonder, and for none after it.
         if floodable_river {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER");
+            let first = "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER";
+            self.first_historic_moment(pid, "city_near_floodable_river", Some(first), None);
         }
         if volcano {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_VOLCANO");
+            let first = "MOMENT_CITY_BUILT_NEAR_VOLCANO";
+            self.first_historic_moment(pid, "city_near_volcano", Some(first), None);
         }
-        if natural_wonder {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER");
+        for wonder in natural_wonders {
+            let first = "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER";
+            self.first_historic_moment(pid, &format!("city_near:{wonder}"), Some(first), None);
         }
         if self.cities.values().any(|other| {
             other.owner != pid
@@ -4801,7 +4810,7 @@ impl Game {
     }
 
     /// What a Delegation or an Embassy costs at this game's speed, in fives.
-    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+    pub(crate) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
         Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
@@ -7229,6 +7238,28 @@ impl Game {
         });
     }
 
+    /// Whether `pid` may send `other` a mission of `kind` by its civics and by
+    /// what the two make of each other. Diplomatic Service puts the Resident
+    /// Embassy in the Delegation's place (`InitiatorPrereqCivic` of the one,
+    /// `InitiatorObsoleteCivic` of the other), and `DiplomaticStateActions` has
+    /// neither while one of the two has denounced the other.
+    pub(super) fn diplomatic_mission_open(&self, pid: usize, other: usize, kind: &str) -> bool {
+        let service = self.players[pid]
+            .civics
+            .contains(&crate::name!("diplomatic_service"));
+        service == (kind == "embassy")
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
+    /// Diplomatic Service calls a civilization's own Delegations home. It is
+    /// without a mission there until it pays for an Embassy.
+    pub(super) fn recall_delegations(&mut self, pid: usize) {
+        self.players[pid]
+            .diplomatic_missions
+            .retain(|_, mission| mission.kind != "delegation");
+    }
+
     pub(super) fn do_send_diplomatic_mission(
         &mut self,
         pid: usize,
@@ -7238,18 +7269,13 @@ impl Game {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
-        let (cost, permitted) = match kind {
-            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
-            "embassy" => (
-                self.diplomatic_mission_gold(EMBASSY_GOLD),
-                self.players[pid]
-                    .civics
-                    .contains(&crate::name!("diplomatic_service")),
-            ),
+        let cost = match kind {
+            "delegation" => self.diplomatic_mission_gold(DELEGATION_GOLD),
+            "embassy" => self.diplomatic_mission_gold(EMBASSY_GOLD),
             _ => return Err("unknown diplomatic mission".into()),
         };
-        if !permitted {
-            return Err("Resident Embassies require Diplomatic Service".into());
+        if !self.diplomatic_mission_open(pid, other, kind) {
+            return Err("that diplomatic mission is not open now".into());
         }
         if self.players[pid].gold + f64::EPSILON < cost {
             return Err("not enough gold for that diplomatic mission".into());
@@ -7296,6 +7322,10 @@ impl Game {
         self.do_send_diplomatic_mission(pid, other, "embassy")
     }
 
+    /// Whether `first` and `second` may agree to fight `target`: a Joint War
+    /// when both are at peace with it, and `DIPLOACTION_THIRD_PARTY_WAR`, "Join
+    /// Ongoing War", when one of them is fighting it already. Neither has a row
+    /// in `DiplomaticStateActions` for a pair that is denounced or at war.
     pub(super) fn joint_war_available(&self, first: usize, second: usize, target: usize) -> bool {
         first != second
             && first != target
@@ -7309,8 +7339,10 @@ impl Game {
             && self.players[second]
                 .civics
                 .contains(&crate::name!("foreign_trade"))
-            && !self.is_at_war(first, target)
-            && !self.is_at_war(second, target)
+            && !self.is_at_war(first, second)
+            && !self.denounced_active(first, second)
+            && !self.denounced_active(second, first)
+            && !(self.is_at_war(first, target) && self.is_at_war(second, target))
             && !self.are_friends(first, target)
             && !self.are_friends(second, target)
             && !self.are_allied(first, target)

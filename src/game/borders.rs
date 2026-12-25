@@ -93,16 +93,18 @@ impl Game {
             }
         }
 
-        // Distance is priced, not gated: `PLOT_INFLUENCE_RING_COST` adds 100
-        // per ring, so a nearer plot normally wins, but a Resource or Natural
-        // Wonder at -105 is worth exactly five more than one extra ring and
-        // does pull the border outward past a barren neighbour.
         if candidates.is_empty() {
             return;
         }
+        let owner = self.cities[&cid].owner;
         let mut scored: Vec<(Pos, f64)> = candidates
             .into_iter()
-            .map(|position| (position, self.border_influence_cost(city_pos, position)))
+            .map(|position| {
+                (
+                    position,
+                    self.border_influence_cost(owner, city_pos, position),
+                )
+            })
             .collect();
         let best_score = scored
             .iter()
@@ -123,28 +125,31 @@ impl Game {
         self.take_sites_inside(cid, &[n]);
     }
 
-    /// Lower is more attractive to Civ VI's cultural tile picker.
+    /// Lower is more attractive to Civ VI's cultural tile picker, as `owner`
+    /// sees the board.
     ///
-    /// These are the shipped `PLOT_INFLUENCE_*` values: `RING_COST` 100 per
-    /// ring out from the City Center, resources and Natural Wonders -105,
-    /// water +25, existing improvements -5 (or +100 for a Barbarian Camp),
-    /// and each raw yield point -1. Terrain contributes its database
-    /// `InfluenceCost`. Nearby unclaimed strategic/luxury resources and
-    /// Natural Wonders provide the stock one-point surface-tension nudge.
+    /// The shipped `PLOT_INFLUENCE_*` values. A ring out from the City Center
+    /// costs `DISTANCE_MULTIPLIER` 100 and `RING_COST` 100, so nothing outbids
+    /// a free tile of a nearer ring: a Resource takes 105 off and a Natural
+    /// Wonder another. Within a ring a Resource its owner can see goes first,
+    /// at sea too; water without one costs 25; an improvement takes 5 off and a
+    /// Barbarian Camp costs 100; and each raw yield point takes 1 off, as does
+    /// each free tile beside it with a Resource or a Natural Wonder. What lies
+    /// under Ice yields nothing.
     ///
-    /// The -105 is calibrated against the 100 ring cost on purpose: one
-    /// Resource is worth slightly more than one extra ring of distance, so a
-    /// city reaches past a barren adjacent plot to take it.
-    pub(super) fn border_influence_cost(&self, city_pos: Pos, position: Pos) -> f64 {
+    /// 1,331 of the 1,350 tiles ten logged players' cities took by Culture are
+    /// the cheapest, or tied for it, by these numbers (`docs/FIDELITY.md`,
+    /// "Which tile a city's borders take next").
+    pub(super) fn border_influence_cost(&self, owner: usize, city_pos: Pos, position: Pos) -> f64 {
         let tile = &self.map.tiles[&position];
-        let mut cost = 100.0 * self.wdist(position, city_pos) as f64;
-        cost += match tile.terrain.as_str() {
-            "grassland" | "plains" | "ocean" => 1.0,
-            "desert" | "tundra" | "snow" | "coast" | "lake" => 2.0,
-            "mountain" => 3.0,
-            _ => 2.0,
+        let shows_resource = |tile: &Tile| {
+            tile.resource
+                .is_some_and(|resource| self.resource_visible_to(owner, resource))
         };
-        if self.rules.is_water(tile) {
+        let mut cost = 200.0 * self.wdist(position, city_pos) as f64;
+        if shows_resource(tile) {
+            cost -= 105.0;
+        } else if self.rules.is_water(tile) {
             cost += 25.0;
         }
         match tile.improvement.as_deref() {
@@ -152,14 +157,12 @@ impl Game {
             Some(_) => cost -= 5.0,
             None => {}
         }
-        if tile.resource.is_some() {
-            cost -= 105.0;
-        }
         if self.tile_is_natural_wonder(tile) {
             cost -= 105.0;
         }
-        cost -= self.rules.tile_yields(tile).total();
-
+        if tile.feature.as_deref() != Some("ice") {
+            cost -= self.rules.tile_yields(tile).total();
+        }
         for neighbor in self.nbrs(position) {
             let adjacent = &self.map.tiles[&neighbor];
             if adjacent.owner_city.is_some() {
@@ -168,16 +171,7 @@ impl Game {
             if self.tile_is_natural_wonder(adjacent) {
                 cost -= 1.0;
             }
-            if self.wdist(neighbor, city_pos) <= 3
-                && adjacent.resource.as_ref().is_some_and(|resource| {
-                    // Borders are not drawn toward a resource nobody can see,
-                    // and an Antiquity Site stays buried until Natural History.
-                    !matches!(
-                        self.rules.resources[resource].class.as_str(),
-                        "bonus" | "artifact"
-                    )
-                })
-            {
+            if self.wdist(neighbor, city_pos) <= 5 && shows_resource(adjacent) {
                 cost -= 1.0;
             }
         }

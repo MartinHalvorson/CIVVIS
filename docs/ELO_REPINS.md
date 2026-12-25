@@ -3465,3 +3465,114 @@ The engine before this change measures **16,339 decisions /
 `0x9038_2d5b_8a91_9b0b`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v110 (2026-12-24) — Delegations end, visibility has a top, and Envoys go to a Suzerain's city-states
+
+Rules corrections (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/trade_routes.rs`). A Delegation ends with its sender's Diplomatic
+Service, neither mission goes to a rival after a denouncement, Diplomatic
+Visibility stops at four levels, and a city-state its Suzerain brought into a war
+still takes Envoys. Which of these moved the anchor was not traced.
+
+The engine before this change measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The corrected engine measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The
+legacy planning configuration and the five anchor profiles are unchanged. This
+re-pin records a rules boundary and does not establish stronger play.
+
+## v111 (2026-12-24) — One disaster roll a turn, by river and by volcano
+
+An engine rule, not an AI change. The five profile games have disasters, and
+disasters now come from one roll a turn on the wheel the game logs: floods by
+known river, eruptions by awake volcano, the rest by the size of the map. Storms
+run four to eight tiles a turn down the wind belts and strike each tile once,
+hurricanes form on deep Ocean alone, and droughts on Grassland and Plains. The
+anchor meets other floods and storms, so other tiles are pillaged and enriched
+and it answers them differently.
+
+The engine before this change measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The corrected engine measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v112 (2026-12-24) — A village seldom repeats a kind of reward
+
+An engine rule, not an AI change. A tribal village used to draw one of its seven
+kinds of reward evenly. A kind now weighs half as much each time the player has
+had it, and kinds and rewards with nothing to give today are left out of the
+draw, as the game's logged rolls have it. The anchor finds other rewards in the
+same villages, and plays on from there.
+
+The engine before this change measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v113 (2026-12-24) — A starved city stands one deficit short of growing back
+
+An engine rule, not an AI change. A city that starves used to begin again with an
+empty Food box. It now keeps what a citizen fewer needs to grow, less the Food it
+is short of each turn, as the game's logs have it, so it grows back as soon as it
+is fed. The anchor takes as many decisions and answers a few of them differently.
+
+The engine before this change measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The corrected engine measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v114 (2026-12-24) — A city's borders take the nearest ring first
+
+An engine rule, not an AI change. A ring out from the City Center costs a border
+200, as the game's two shipped prices add up to, and not 100. A city finishes a
+ring before a Resource draws it on, and within the ring it goes by the order of
+1,350 logged tiles. The anchor's cities hold other tiles, and it works and
+builds on them.
+
+The engine before this change measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The corrected engine measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v115 (2026-12-25) — a Trading Post abroad refills a Trader's range
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
+counting its tiles again at a Trading Post in any city but an enemy's, and not
+only in its owner's own cities, so the anchor has more routes to choose from.
+
+The engine before this change measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The corrected engine measures **16,568 decisions /
+`0x4b1d_a0a7_eeaa_fd05`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v116 (2026-12-25) — a route's way adds to its Gold
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route abroad earns
+more Gold for the water and Railroad tiles on its way, and a Trader embarks at a
+City Center, a Harbor or a Canal and not from any coast its owner holds, so the
+anchor chooses other routes and has other Gold to spend.
+
+The engine before this change measures **16,568 decisions /
+`0x4b1d_a0a7_eeaa_fd05`**. The corrected engine measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v117 (2026-12-25) — seven Historic Moments come as often as in the game
+
+A rules correction (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/disasters.rs`, `src/game/city_states.rs`). A floodable river, a volcano
+and a flood held back pay one Moment a player, and a Natural Wonder pays one for
+the first city beside it. A rival's homeland is no find, while a second continent
+in sight of the start is. As many Envoys as a hostile Suzerain topple it. The
+anchor's ages turn on other Era Score.
+
+The engine before this change measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The corrected engine measures **16,538 decisions /
+`0x5861_5217_1bfd_44ca`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

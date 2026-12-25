@@ -1762,6 +1762,8 @@ impl AdvancedAi {
                         && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
+                        && !g.denounced_active(pid, other.id)
+                        && !g.denounced_active(other.id, pid)
                         && Some(other.id) != denied_partner
                         && g.players[pid]
                             .grievances

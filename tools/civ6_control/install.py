@@ -502,6 +502,13 @@ HOTSEAT_HANDICAP_ACTIONS = """		<UpdateDatabase id="CivvisHotseatHandicapModifie
 """
 
 
+def handicap_modinfo(text: str) -> str:
+    """A Single Player game's modinfo with the bonus script and its database rows."""
+    listed = "".join(f"\t\t<File>{HOTSEAT_HANDICAP}.{ext}</File>\n" for ext in ("lua", "sql"))
+    return (text.replace("\t</Files>", listed + "\t</Files>", 1)
+            .replace("\t</InGameActions>", HOTSEAT_HANDICAP_ACTIONS + "\t</InGameActions>", 1))
+
+
 def hotseat_see_through_wanted(config: dict) -> bool:
     """Whether this install carries the see-through wait: a person's hotseat
     game with the cover, unless `--no-see-through` turned it off."""
@@ -1048,6 +1055,18 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 """)
 
 
+def _item_bonuses(target: Path, config: dict) -> None:
+    """Pick a level for the item's "CIVVIS bonuses" on the setup screen, as a player would."""
+    levels = set((config.get("AiFixBonuses") or {}).values())
+    if not levels:
+        return
+    level, = levels
+    # After CivvisSetup.sql, and nothing at all when that item is not in the game.
+    _bench_database(target, "FrontEndActions", "CivvisBenchBonuses", 901,
+                    f"UPDATE Parameters SET DefaultValue = 'lv{level + 4}'\n"
+                    "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
+
+
 #: CIVVIS in the computer rivals' seats of a Single Player game (`SoloSeats`):
 #: the adapter put in front of each seat's agent copy, the gameplay script that
 #: opens and closes those seats' turns, and its interface half.
@@ -1153,8 +1172,12 @@ def _write_mod(target: Path, config: dict) -> None:
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
-    handicap = bool(config.get("Hotseat") and (config.get("HotseatAgentCheatLevels")
-                                               or config.get("HotseatFiraxisCheatLevels")))
+    # Hot Seat's `--agent-cheat-level` and `--firaxis-cheat-level`, or a Single Player
+    # game's `--cheat-level` and `--rival-cheat-level` (ai_bonuses.py).
+    single_bonuses = bool(config.get("HandicapSinglePlayer") and not config.get("Hotseat"))
+    handicap = bool((config.get("Hotseat") or single_bonuses)
+                    and (config.get("HotseatAgentCheatLevels")
+                         or config.get("HotseatFiraxisCheatLevels")))
     for src in sorted(MOD_SOURCE.iterdir()):
         if src.stem == HOTSEAT_HANDICAP:
             if handicap:
@@ -1167,6 +1190,7 @@ def _write_mod(target: Path, config: dict) -> None:
                     _write_script(target / src.name, prelude({
                         "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                        **({"HandicapSinglePlayer": True} if single_bonuses else {}),
                         **raised,
                     }) + installed_lua(src.read_text()))
                 else:
@@ -1233,6 +1257,9 @@ def _write_mod(target: Path, config: dict) -> None:
         else:
             shutil.copy2(src, target / src.name)
     _write_solo(target, config, agent_config, agent, solo_settings)
+    if single_bonuses and handicap:
+        modinfo = target / "CivvisControl.modinfo"
+        modinfo.write_text(handicap_modinfo(modinfo.read_text()))
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
@@ -1270,6 +1297,7 @@ def _write_mod(target: Path, config: dict) -> None:
     else:
         _bench_lineup(target, config)
         _bench_votes(target, config)
+        _item_bonuses(target, config)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.
     # ⚠⚠ THE RUN TAG IN THIS FILE IS THE GAME LOCK'S IDENTITY. `gamelock.foreign_run`
