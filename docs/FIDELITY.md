@@ -8765,3 +8765,25 @@ defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both. Where none does, the
 defender goes and the link ends; the game's text does not say what happens then,
 and no live game has shown it (`Game::force_retreat`).
+
+## Who the next Great Person is (2026-12-25)
+
+The engine used to offer every Great Person class in a fixed order — by era and
+then alphabetically by identifier — and kept offering people from eras the world
+had already left behind. In Civilization VI, the next individual in a class is
+drawn at random from the unrecruited people of the earliest era that still has
+someone left and that the world has not passed; whoever was already on offer
+stays until recruited, and nobody new enters once the world reaches the Future
+era. All 551 Great People drawn in six logged games fit this rule, and so do
+3,239 new offers recorded in live ladder games (107 of those were of the era
+just passed, all observed on the turn the world era changed).
+
+`Game::refresh_great_person_offers` now draws uniformly from `Game::next_in_class`
+using a dedicated deterministic stream (`Game::disaster_rng`), so recruiting a
+Great Person does not perturb the game's other dice. Recording the drawn
+person's price in `great_person_offer_costs` identifies who is on offer without
+adding a new saved field, and saves from before 2026-12-25 without recorded
+offers fall back to the first eligible person in `next_in_class`. On a live
+board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
+engine holds and values the individual the live host names rather than its own
+draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).

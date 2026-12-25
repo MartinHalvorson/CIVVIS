@@ -3628,3 +3628,18 @@ The engine before this change measures **17,138 decisions /
 `0x16fa_24dc_f5a9_62cf`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v122 (2026-12-25) — the next Great Person is drawn at random, and past eras are over
+
+A rules correction (`src/game/great_people.rs`). Each Great Person class now draws
+at random among the unrecruited people of the earliest era that has somebody left
+and that the world has not passed, instead of walking by era and then alphabetically
+and continuing to offer past eras. Nobody new enters once the world reaches the
+Future era.
+
+The engine before this change measures **16,853 decisions /
+`0x16fa_24dc_f5a9_62cf`**. The corrected engine measures
+**16,912 decisions /
+`0x7dea_75e9_5337_6773`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
