@@ -1704,8 +1704,28 @@ turn of the 178 games with a post abroad, 43,227 pairs:
 The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
 posts in our own cities allow, and none further than posts anywhere do.
 
-**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
-yet.
+**Not settled.** What stops the 536. Mountain Tunnels are the next section's.
+
+## Traders go through Mountain Tunnels (2026-12-25)
+
+`src/game/trade_routes/range.rs`, over the trips of `game/movement/tunnels.rs`
+("Mountain Tunnels are portals"). CIVVIS Traders walked round a mountain range
+whatever stood on it. In 330 live games, 71 of them with a tunnel in sight:
+
+| A trip through a range | Shipped | Live games |
+|---|---|---|
+| is a way a Trader takes | `MOVEMENT_PORTAL_COST` is for units | of 272 logged first legs, a tunnel made the way cheaper for 14: 12 went through, and 3 of the other 258 |
+| costs only what the tile it comes out on does | no row | those 12 of 14; were a trip 2 dearer, 6 of the 13 that went through and whose way is known had a cheaper one round |
+| is one tile of the range | no row | cities offered that turn from another of ours: 98 of 108 offered in range without a tunnel, 2 of 3 in range only with one, 2 of 47 out of range |
+| adds 15 to the Gold's score, on top of what the tile it comes out on does | `_SCORE_PORTAL_USE` 15 | 671 offers with a fraction of Gold and a tunnel on the way: 122 exact, 24 as if the Trader went round, 9 at the most for a score of 0, 2, 4 or 30 |
+
+The last row's other 549 are ways this count does not find: it knows a city's
+own Gold and Trading Posts only in part, and takes a range's tunnels from the
+tiles in sight. The third row is thin: three
+pairs of cities in two games.
+
+A Trader asks nobody's leave on the way, so borders on a tunnel do not stop it;
+nor do they elsewhere. It leaves no road inside, where a tunnel has its own.
 
 
 ## What a route's way adds to its Gold (2026-12-25)
@@ -1724,7 +1744,7 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 |---|---|---|
 | 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
 | 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
-| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| 15 for the Golden Gate Bridge or the Panama Canal, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
 | At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
@@ -8077,8 +8097,8 @@ and a board without a portal is searched as before.
   or comes out on it.
 - **Borders on the mountains between two portals** are not asked, only those on
   the portals.
-- **Traders** go through too, in one step. Ours still walk round
-  ("How far a Trade Route reaches").
+
+Traders go through as well: "Traders go through Mountain Tunnels".
 
 ## Four leaders' missing rows (2026-12-24)
 
