@@ -92,11 +92,11 @@ pub fn raise(g: &mut Game, pid: usize, seed: u64) {
             })
             .collect();
         if force.len() >= most {
-            upgrade_the_oldest(g, pid);
             force.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             for &(_, unit) in force.iter().take(force.len() - most) {
                 let _ = g.apply(pid, &Action::DisbandUnit { unit });
             }
+            upgrade_the_oldest(g, pid);
             return;
         }
     }
