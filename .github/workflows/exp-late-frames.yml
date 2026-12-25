@@ -27,8 +27,9 @@ jobs:
         env:
           PYTHONUTF8: '1'
           CORES: '0,2'
+          ARMS: 'old:?mode=fronts,new:?mode=fronts'
           OLD: '183b4edf070dd665576dee17845fb2b731676901'
-          NEW: 'a55ffe6f9696f5f39c5818099b29532a5ae93b78'
+          NEW: 'e922392e8fc86e892c132707a0ad7f1e348168cb'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """First visits to a published page with app.js and app_setup.js of two commits (OLD, NEW), built as the publish builds them; everything else from /test, all served from this machine."""
@@ -104,7 +105,7 @@ jobs:
               print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>9}" for k in KEYS))
               for arm in ARMS: got = rows[arm]; print(f"{arm:18}{len(got):>3} " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>9}" for k in KEYS), flush=True)
           EOF_PY
-          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 7
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 9
       - uses: actions/upload-artifact@v4
         if: always()
         with:
