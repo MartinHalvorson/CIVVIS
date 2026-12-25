@@ -2433,8 +2433,12 @@ range, for a reason these logs do not show; CIVVIS never does. The three
 volcanic Natural Wonders have rows of their own and are always awake.
 
 **Storms** last three turns. On the second and third each spends its `Movement`
-of 8, one at sea and two on land, and strikes its `Hexes` at every step. Of 74
-hurricane turns 41 covered eight tiles; a storm on land mostly covers four. The way is
+of 8, one at sea and two on land, with its `Hexes` of ground under it at each
+step. It strikes a tile once, however often it passes, over the two turns it
+moves; the ground it formed on it can strike again. The game rolls every damage
+row of the event once a tile struck, and in 102 of the 104 logged turns whose
+only disaster was one storm the rolls come to exactly that. Of 74 hurricane turns
+41 covered eight tiles; a storm on land mostly covers four. The way is
 the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
 between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
 pole (to the equator past the sixtieth), and the third. All 930 logged steps away

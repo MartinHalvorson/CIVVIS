@@ -12569,6 +12569,9 @@ pub struct Storm {
     pub severity: u8,
     /// The turn the system dissipates.
     pub ends: u32,
+    /// The tiles it has struck since it began to move, each of them once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub struck: Vec<Pos>,
 }
 
 /// The turn a host answered on, and its levy price: `None` is a refusal.

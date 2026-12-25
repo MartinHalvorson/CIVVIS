@@ -81,19 +81,17 @@ struct DisasterSlice {
 pub struct DisasterSites {
     /// The cones awake now. A volcanic Natural Wonder is never listed.
     pub awake: BTreeSet<Pos>,
-    /// Which severities have struck each place, a bit each.
-    pub struck: BTreeMap<Pos, u8>,
+    /// The places that have been struck, with the severity.
+    pub struck: BTreeSet<(Pos, u8)>,
 }
 
 impl DisasterSites {
     fn has_struck(&self, site: Pos, severity: u8) -> bool {
-        self.struck
-            .get(&site)
-            .is_some_and(|severities| severities & (1 << severity) != 0)
+        self.struck.contains(&(site, severity))
     }
 
     fn strike(&mut self, site: Pos, severity: u8) {
-        *self.struck.entry(site).or_default() |= 1 << severity;
+        self.struck.insert((site, severity));
     }
 
     fn is_untouched(&self) -> bool {
@@ -425,12 +423,14 @@ impl Game {
         self.climate_phase < FERTILITY_ENDS_AT_PHASE
     }
 
-    /// Damage everything under a storm's footprint and leave the marker the
-    /// clients draw.
+    /// Damage everything under a storm's footprint that it has not struck yet.
     pub(super) fn strike_storm(&mut self, storm: &Storm, spec: &DisasterSpec) {
         let mut rng =
             self.disaster_rng(&storm.kind, storm.pos.0 as u64 ^ (storm.pos.1 as u64) << 8);
         for position in self.storm_footprint(storm.pos, spec.hexes(storm.severity)) {
+            if storm.struck.contains(&position) {
+                continue;
+            }
             if self.water_and_wind_leave_fertility() {
                 self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
             } else if !self.disaster_immune(position, None) {
@@ -1137,6 +1137,7 @@ impl Game {
             heading: 0,
             severity,
             ends: self.turn + spec.duration(severity).max(1),
+            struck: Vec::new(),
         };
         self.tally_disaster(class);
         self.note_disaster(storm.pos, format!("{} formed", pretty(class)));
@@ -1211,9 +1212,9 @@ impl Game {
         }
     }
 
-    /// How many times a storm now on the map can be expected to strike this
-    /// tile next turn, over every way the wind may take it.
-    pub(crate) fn expected_storm_hits(&self, storm: &Storm, position: Pos) -> f64 {
+    /// The chance that a storm now on the map strikes this tile next turn, over
+    /// every way the wind may take it.
+    pub(crate) fn storm_strike_chance(&self, storm: &Storm, position: Pos) -> f64 {
         let Some(spec) = self.rules.disasters.get(&storm.kind) else {
             return 0.0;
         };
@@ -1222,10 +1223,11 @@ impl Game {
         // The widest storm reaches two tiles past its centre.
         if storm.ends <= self.turn.saturating_add(1)
             || i64::from(self.wdist(storm.pos, position)) > movement + 2
+            || storm.struck.contains(&position)
         {
             return 0.0;
         }
-        let mut hits = 0.0;
+        let mut struck = 0.0;
         let mut tracks = BTreeMap::from([((storm.pos, movement), 1.0)]);
         while !tracks.is_empty() {
             let mut onward: BTreeMap<(Pos, i64), f64> = BTreeMap::new();
@@ -1236,7 +1238,8 @@ impl Game {
                     if self.wdist(next, position) <= 2
                         && self.storm_footprint(next, hexes).contains(&position)
                     {
-                        hits += share;
+                        struck += share;
+                        continue;
                     }
                     let left = left - self.storm_step_cost(next);
                     if left > 0 {
@@ -1246,11 +1249,17 @@ impl Game {
             }
             tracks = onward;
         }
-        hits
+        struck
     }
 
     /// Carry a storm through one turn: it spends its Movement, one at sea and
-    /// two on land, and strikes everything under it at every step.
+    /// two on land, and strikes everything it passes over.
+    ///
+    /// It strikes a tile once, however often it passes, over the two turns it
+    /// moves; the ground it formed on it can strike again. The game rolls each
+    /// of the event's damage rows once a tile struck: in 102 of the 104 logged
+    /// turns whose only disaster was one storm, the rolls come to exactly that
+    /// (2026-12-24).
     fn drive_storm(&mut self, storm: &mut Storm, spec: &DisasterSpec) {
         let mut rng = self.disaster_rng(
             &storm.kind,
@@ -1270,6 +1279,11 @@ impl Game {
             storm.pos = next;
             movement -= self.storm_step_cost(next);
             self.strike_storm(storm, spec);
+            for position in self.storm_footprint(next, spec.hexes(storm.severity)) {
+                if !storm.struck.contains(&position) {
+                    storm.struck.push(position);
+                }
+            }
         }
     }
 

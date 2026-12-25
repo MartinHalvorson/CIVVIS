@@ -261,6 +261,8 @@ fn volcanoes_wake_once_seen_and_fall_asleep_again() {
     assert_eq!(live(&mut game, 4_000), 5);
     assert!(game.disaster_sites.awake.len() >= 4);
 
+    let cone = *game.disaster_sites.awake.first().unwrap();
+    game.disaster_sites.strike(cone, 2);
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(restored.disaster_sites, game.disaster_sites);
 }
@@ -283,14 +285,16 @@ fn a_storm_runs_with_the_wind() {
             heading: 0,
             severity: 1,
             ends: game.turn + 3,
+            struck: Vec::new(),
         };
         // The tiles it can reach are the ones the forecast weighs.
         let mut world = game.clone();
         world.drive_storm(&mut storm, &spec);
         assert!(
-            game.expected_storm_hits(
+            game.storm_strike_chance(
                 &Storm {
                     pos: *origin,
+                    struck: Vec::new(),
                     ..storm.clone()
                 },
                 storm.pos
@@ -317,6 +321,66 @@ fn a_storm_runs_with_the_wind() {
         }
     }
     assert_eq!(belts.len(), 2);
+}
+
+/// A storm that covers seven tiles and moves by one keeps most of its ground
+/// from one step to the next, and strikes none of it twice.
+#[test]
+fn a_moving_storm_strikes_a_tile_once() {
+    let mut game = dry_world();
+    // Every tile struck leaves one Food behind, so Food counts the strikes.
+    let spec = {
+        let row = std::sync::Arc::make_mut(&mut game.rules)
+            .disasters
+            .get_mut("dust_storm")
+            .unwrap();
+        row.fertility_chance = vec![1.0; 2];
+        row.fertility_production_chance = vec![0.0; 2];
+        row.clone()
+    };
+    let start = *game
+        .map
+        .tiles
+        .iter()
+        .find(|(position, _)| {
+            game.wdisk(**position, 3).iter().all(|at| {
+                let tile = &game.map.tiles[at];
+                !game.rules.is_water(tile) && game.rules.is_passable(tile)
+            })
+        })
+        .map(|(position, _)| position)
+        .expect("a wide plain");
+    for tile in game.map.tiles.values_mut() {
+        tile.disaster_food = 0.0;
+    }
+    let mut storm = Storm {
+        kind: "dust_storm".to_string(),
+        pos: start,
+        heading: 0,
+        severity: 2,
+        ends: game.turn + 3,
+        struck: Vec::new(),
+    };
+    for _ in 0..2 {
+        game.drive_storm(&mut storm, &spec);
+        game.turn += 1;
+    }
+    assert!(storm.struck.len() > 14, "{}", storm.struck.len());
+    for (position, tile) in game.map.tiles.iter() {
+        let once = storm.struck.contains(position) && !game.rules.is_water(tile);
+        assert!(
+            tile.disaster_food <= f64::from(u8::from(once)),
+            "{position:?} was struck {} times",
+            tile.disaster_food
+        );
+    }
+    assert!(storm
+        .struck
+        .iter()
+        .any(|position| game.map.tiles[position].disaster_food > 0.0));
+    for position in &storm.struck {
+        assert_eq!(game.storm_strike_chance(&storm, *position), 0.0);
+    }
 }
 
 /// `RandomEvents.Hexes`: 3, 7 or 19 tiles by the storm, 3 being its own and the

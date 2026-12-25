@@ -126,6 +126,7 @@ fn a_warm_world_ends_flood_and_storm_fertility() {
             heading: 0,
             severity: 1,
             ends: game.turn + 3,
+            struck: Vec::new(),
         };
         game.strike_storm(&storm, &spec);
         assert_eq!(silt(&game, &bank).0 > 0.0, enriched, "storm, phase {phase}");

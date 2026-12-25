@@ -770,6 +770,7 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
         heading: 0,
         severity: 1,
         ends: game.turn + 3,
+        struck: Vec::new(),
     });
     // Anything a storm forms on top of is not what the storm is; clear the
     // rest of the roll so only this system is under test.
@@ -826,6 +827,7 @@ fn disaster_state_survives_a_save() {
         heading: 2,
         severity: 2,
         ends: game.turn + 3,
+        struck: Vec::new(),
     });
     game.droughts.push(Drought {
         tiles: vec![farm],
