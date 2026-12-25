@@ -318,3 +318,17 @@ fn a_district_the_city_has_begun_is_not_for_sale() {
     assert!(!game.legal_purchase_actions(0).contains(&buy));
     assert!(game.apply(0, &buy).is_err());
 }
+
+/// Fallout on its plot stops a district, bought as well as built.
+#[test]
+fn no_district_is_for_sale_on_a_contaminated_plot() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    game.players[0].gold = 50_000.0;
+    let site = campus_site(&game, city);
+    let buy = buy_campus(city, site, "gold");
+    assert!(game.legal_purchase_actions(0).contains(&buy));
+    game.map.tiles.get_mut(&site).unwrap().fallout_until = game.turn + 10;
+    assert!(game.apply(0, &buy).is_err());
+    assert_eq!(game.purchase_quote(0, &buy), None);
+    assert!(!game.legal_purchase_actions(0).contains(&buy));
+}
