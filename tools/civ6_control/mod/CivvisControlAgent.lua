@@ -16114,6 +16114,12 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	if pid == nil or pid < 0 or (fromPlayer ~= pid and toPlayer ~= pid) then return; end
 	local other = (fromPlayer == pid) and toPlayer or fromPlayer;
 	local trade = CivvisTrade;
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	-- DiplomacyActionView.lua:2745-2775 selects the active session here.
+	-- Incoming offers can reach us without an entry in our own ask ledger.
+	if type(kVariants) == "table" and kVariants.SessionID ~= nil then
+		trade.delivered = { id = kVariants.SessionID, pid = pid, other = other, turn = turn };
+	end
 	-- The rival whose answer we are holding the turn for has spoken.
 	local hold = trade.turnHold;
 	if hold ~= nil and fromPlayer == hold.target then
@@ -16125,7 +16131,6 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	end
 	local session = trade.sessions[other];
 	if session == nil then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	-- Firaxis dispatches by StatementType and separates a MAKE_DEAL opening
 	-- acknowledgement from evaluation (DiplomacyActionView.lua:2547-2559,
 	-- 2757-2761). A greeting or another session must not consume this offer.
@@ -16424,6 +16429,9 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 end;
 
 CivvisOnDealSessionClosed = function(sessionID)
+	if CivvisTrade.delivered ~= nil and CivvisTrade.delivered.id == sessionID then
+		CivvisTrade.delivered = nil;
+	end
 	for subject, session in pairs(CivvisTrade.sessions) do
 		if session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil) then
 			local pid = try(function() return Game.GetLocalPlayer(); end, -1);
@@ -35210,11 +35218,19 @@ CivvisTrade.answerOrphanSessions = function(turn)
 	seen.at = now;
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	if pid == nil or pid < 0 then return; end
+	-- FindOpenSessionID also lists rivals waiting in the queue. At t106
+	-- three luxury replies arrived together. Refusing the waiting rival
+	-- before the active one left its AI turn stuck. While any are queued
+	-- answer only the session Civ has actually delivered to this seat.
+	local queued = try(function() return DiplomacyManager.HasQueuedSession(pid); end, false);
+	local delivered = trade.delivered;
 	for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 		local sessionID = other ~= pid and try(function()
 			return DiplomacyManager.FindOpenSessionID(pid, other);
 		end, nil) or nil;
-		if sessionID ~= nil then
+		local active = delivered ~= nil and delivered.turn == turn and delivered.pid == pid
+			and delivered.other == other and delivered.id == sessionID;
+		if sessionID ~= nil and (not queued or active) then
 			local tries = (seen.sessions[sessionID] or 0) + 1;
 			seen.sessions[sessionID] = tries;
 			local owned = trade.sessions[other] ~= nil;
@@ -35237,18 +35253,20 @@ CivvisTrade.answerOrphanSessions = function(turn)
 			end
 			if how ~= nil then
 				local open = try(function() return DiplomacyManager.IsSessionIDOpen(sessionID); end, nil);
-				if owned and trade.sessions[other].peace_pending ~= nil then
+				if owned and trade.sessions[other] ~= nil and trade.sessions[other].peace_pending ~= nil then
 					trade.settlePeace(pid, other, "orphaned", true);
-				elseif owned then
+				elseif owned and trade.sessions[other] ~= nil then
 					trade.close(pid, other, "orphaned", true);
 				end
 				emit("orphan_session_answered", {
 					turn = turn, target = other, session = sessionID, owned = owned,
 					initiator = from, how = how, try = tries,
 					waited = math.floor(waited * 10 + 0.5) / 10, requests = w.requests,
-					still_open = open,
+					still_open = open, delivered = active, queued_before = queued,
 					queued = try(function() return DiplomacyManager.HasQueuedSession(pid); end, nil),
 				});
+				-- The next statement and close notification can arrive on a later tick.
+				return;
 			elseif tries == 4 then
 				emit("orphan_session_stuck", { turn = turn, target = other, session = sessionID });
 			end

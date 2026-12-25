@@ -173,6 +173,7 @@ TABLE_KEYS = {
     "RandomEvents": "RandomEventType",
     "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
     "RandomEvent_Damages": ("RandomEventType", "DamageType"),
+    "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
@@ -980,6 +981,7 @@ def project_units(database: Database) -> dict[str, dict]:
         resource = slug(row.get("StrategicResource") or "", "RESOURCE_")
         material = materials.get(row["UnitType"], {}) if resource else {}
         entry = {
+            "major_civ_only": truthy(materials.get(row["UnitType"], {}).get("MajorCivOnly")),
             "requires_resource": resource,
             "resource_cost": number(material.get("ResourceCost")),
             "cost": number(row.get("Cost")),
@@ -1106,6 +1108,7 @@ def project_techs(database: Database) -> dict[str, dict]:
             "requires": set() if name in randomized else prereqs.get(name, set()),
             "random_prereqs": name in randomized,
             "random_costs": sorted(random_costs.get(name, [])) if name in future else [],
+            "barbarian_free": truthy(row.get("BarbarianFree")),
         }
     return projected
 
@@ -1477,11 +1480,14 @@ def project_improvements(database: Database) -> dict[str, dict]:
     for row in database.rows("Improvement_ValidBuildUnits"):
         if row.get("UnitType") == "UNIT_BUILDER":
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
-    built_from_beside = {
-        slug(row["ImprovementType"], "IMPROVEMENT_")
-        for row in database.rows("Improvements_XP2")
-        if truthy(row.get("BuildOnAdjacentPlot"))
-    }
+    built_from_beside, disaster_resistant = (
+        {
+            slug(row["ImprovementType"], "IMPROVEMENT_")
+            for row in database.rows("Improvements_XP2")
+            if truthy(row.get(column))
+        }
+        for column in ("BuildOnAdjacentPlot", "DisasterResistant")
+    )
     civvis_features = set(load_ours("features"))
     projected = {}
     # Culture is every other improvement's source, and CIVVIS pays it for any
@@ -1515,6 +1521,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "builder_buildable": name in builder_built,
             "can_build_outside_territory": truthy(row.get("CanBuildOutsideTerritory")),
             "build_on_adjacent_plot": name in built_from_beside,
+            "disaster_resistant": name in disaster_resistant,
             "requires_flat": flat_land and not hills and not mountain,
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
@@ -2086,7 +2093,7 @@ def project_random_events(database: Database) -> dict[str, dict]:
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None or key.startswith("drought:"):
+        if key is None:
             continue
         fields = damaged.setdefault(
             key,
@@ -2096,7 +2103,8 @@ def project_random_events(database: Database) -> dict[str, dict]:
                 **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
         )
-        kind = row.get("DamageType", "")
+        # A drought's rows name the improvements it harms one by one.
+        kind = row.get("DamageType", "").removeprefix("SPECIFIC_")
         chance = number(row.get("Percentage")) / 100
         if kind in RANDOM_EVENT_DAMAGES:
             fields[RANDOM_EVENT_DAMAGES[kind]] = chance
@@ -2110,7 +2118,11 @@ def project_random_events(database: Database) -> dict[str, dict]:
             lowland = number(row.get("CoastalLowlandPercentage")) / 100
             fields["coastal_lowland_pillaged"] = max(fields["coastal_lowland_pillaged"], lowland)
     for key, fields in damaged.items():
-        projected.setdefault(key, {}).update(fields)
+        projected.setdefault(key, {}).update(fields, improvements=set())
+    for row in database.rows("RandomEvent_PillagedImprovements"):
+        key = random_event_key(row.get("RandomEventType", ""))
+        if key in projected:
+            projected[key]["improvements"].add(slug(row["ImprovementType"], "IMPROVEMENT_"))
     return projected
 
 
@@ -2122,7 +2134,7 @@ def ours_random_events() -> dict[str, dict]:
             continue
         tiers = entry.get("per_intensity_tiers", [])
         for severity in range(entry.get("severities", 1)):
-            row: dict = {}
+            row: dict = {"improvements": set(entry.get("improvements", []))}
             for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
@@ -2611,6 +2623,7 @@ def project_districts(database: Database) -> dict[str, dict]:
 
 
 UNIT_DEFAULTS = {
+    "major_civ_only": False,
     "cost": 0,
     "maintenance": 0,
     "moves": 0,
@@ -3029,6 +3042,8 @@ def ours_tree(name: str, key: str) -> dict[str, dict]:
             "random_prereqs": entry.get("random_prereqs", False),
             "random_costs": sorted(entry.get("random_costs", [])),
         }
+        if name == "techs":
+            out[entry_name]["barbarian_free"] = entry.get("barbarian_free", False)
     return out
 
 
@@ -3118,6 +3133,7 @@ def ours_improvements() -> dict[str, dict]:
             and not entry.get("unbuildable", False),
             "can_build_outside_territory": entry.get("can_build_outside_territory", False),
             "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
+            "disaster_resistant": entry.get("disaster_resistant", False),
             "requires_flat": entry.get("requires_flat", False),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),

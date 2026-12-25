@@ -635,12 +635,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Siege Tower; the two great bomb projects ask for no Industrial Zone.
     // 2026-12-25: a Reef and a Volcano take no district and no Wonder either,
     // as their rows say (`civ6_fidelity.py` now compares the column).
+    // 2026-12-25: `BarbarianFree`, `DisasterResistant` and `MajorCivOnly`; units
+    // may pillage the Great Wall, the Roman Fort, the Pa and the Feitoria; a
+    // drought has its shipped rows and the nine improvements they name.
     // 2026-12-25: what six Great People still owed: a luxury each from Colaeus
     // and Magellan, al-Zahrawi's healing, Todar Mal's routes, Leakey's Artifacts
     // and the works in Medici's Bank.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:098cfb7a7b6c6ec7"
+        "fnv1a64:2df859d1cc00b64e"
     );
 }
 

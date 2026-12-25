@@ -2621,7 +2621,9 @@ only disaster was one storm the rolls come to exactly that. Of 74 hurricane turn
 41 covered eight tiles; a storm on land mostly covers four. The way is
 the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
 between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
-pole (to the equator past the sixtieth), and the third. All 930 logged steps away
+pole (to the equator past the sixtieth), and the third. Within five degrees of the
+equator there is no third and the two are even, by the `PrevailingWinds` rows. All
+930 logged steps away
 from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
 turn on a heading drawn at random.
 
@@ -3134,8 +3136,9 @@ our seat had met all five rivals, so every major's technologies are on the row
 
 The step between three and four majors is the rule; five sightings in 392 fall
 under it, and a unit first *seen* on a turn can have been raised earlier, which
-only ever moves a sighting up this table. `Game::barbarian_known_techs` now
-counts the living majors who know each technology and hands it to the camps at
+only ever moves a sighting up this table. (Sailing, Bronze Working and
+Shipbuilding are theirs from the start: `BarbarianFree`.)
+`Game::barbarian_known_techs` now counts the living majors who know each technology and hands it to the camps at
 `BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
 the Free Cities, the Barbarians and dead majors are not counted.
 
@@ -8325,14 +8328,50 @@ upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
 
 🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
 under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
-for shots. 🟡 `MajorCivOnly` keeps the Robot from city-states. Ours may train one if it
-has the Uranium.
+for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
+read", below).
 
 **Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
 promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
 level 6: four reached it, and one of them went on earning experience there, 225 to 247.
 🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
 the row and on a player's guide that says the same.
+
+## Shipped columns nobody read (2026-12-25)
+
+Columns and tables of the shipped rules that `tools/civ6_fidelity.py` did not
+compare, checked one by one against the engine. It compares all but the winds now.
+
+| shipped | what it says | the engine had |
+|---|---|---|
+| `Improvements_XP2.DisasterResistant` | a disaster never destroys the Great Wall, the Rock-Hewn Church or a Corporation, only pillages them; the Ski Resort, Mountain Tunnel and Qhapaq Ñan not even that | all six destroyed like a Farm |
+| `RandomEvent_PillagedImprovements` | nine improvements a drought pillages, among them the Mound, Terrace Farm, Mekewap, Hacienda and Outback Station | Farm, Camp, Plantation and Pasture |
+| `RandomEvent_Damages` of a drought | an extreme one destroys three in ten of those | none destroyed |
+| `Technologies.BarbarianFree` | Sailing, Bronze Working and Shipbuilding are the Barbarians' from the start | theirs once half the majors knew them |
+| `Units_XP2.MajorCivOnly` | no city-state builds a Giant Death Robot | any with the Uranium |
+| `PrevailingWinds` within 5° of the equator | a storm goes west or leans to the pole, evenly | also towards the equator, one step in five |
+
+**Whom the texts keep from pillaging.** "Can only be pillaged (never destroyed)
+by natural disasters" had been read as "only a disaster may pillage it", so no
+unit could pillage the Great Wall, a Corporation, the Roman Fort, the Pā or the
+Feitoria. The sentence says a disaster cannot destroy them. The Great Wall's row
+has a `PlunderType` and 50 Gold, which its Civilopedia page prints as what a
+pillage pays; no pillage pays anything for a Fort, and our own units pillaged
+three in the logs. 🟡 No log shows a unit pillaging a Great Wall: every one of
+ours that was hit had no enemy soldier within three hexes.
+
+In 330 logged games, improvements ever seen pillaged: Ski Resorts 0 of 1,216,
+Mountain Tunnels 0 of 1,100, Qhapaq Ñan 0 of 90; Great Walls 32 of 151,
+Rock-Hewn Churches 8 of 50, Forts 148 of 1,550.
+
+A Barbarian Quadrireme, the ship of Shipbuilding, is first seen on turn 15, and
+by turn 70 in 77 of the 330; a Galley on turn 11, and in 131.
+
+🟡 What a drought does is read off its rows. No log names a drought's plots.
+
+Read and right already: `Unit_RebellionTags` (two anti-cavalry units rise for a
+Spy's partisans: 291 of the 333 bands in the logs are those two alone),
+`Improvement_InvalidAdjacentFeatures`, `Resource_Consumption`.
 
 ## Four leaders' missing rows (2026-12-24)
 

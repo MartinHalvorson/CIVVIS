@@ -368,7 +368,11 @@ fn barbarians_know_what_half_the_majors_know() {
     // Nobody knows anything: the camps make do with tech-free units.
     assert!(melee(&game).contains(&crate::name!("warrior")));
     assert!(!melee(&game).contains(&musketman));
-    assert!(game.barbarian_known_techs().is_empty());
+    // Shipped `BarbarianFree`: these three are theirs from the start.
+    let free = BTreeSet::from(["bronze_working", "sailing", "shipbuilding"]);
+    assert_eq!(game.barbarian_known_techs(), free);
+    let ships = game.barbarian_tribe_pool(BarbarianTribe::Naval, BarbarianRole::Ranged);
+    assert_eq!(ships, [crate::name!("quadrireme")]);
 
     // One major of four is a quarter, however far ahead it is.
     let every_tech: Vec<Name> = game.rules.techs.iter().map(|(name, _)| *name).collect();
@@ -380,7 +384,7 @@ fn barbarians_know_what_half_the_majors_know() {
     // The second major makes it half.
     game.players[1].techs.insert(gunpowder);
     assert!(melee(&game).contains(&musketman));
-    assert_eq!(game.barbarian_known_techs().len(), 1);
+    assert_eq!(game.barbarian_known_techs().len(), free.len() + 1);
     for unit in &melee(&game) {
         let spec = &game.rules.units[unit];
         assert!(spec.unique_to.is_none());
@@ -405,7 +409,7 @@ fn barbarians_know_what_half_the_majors_know() {
     for pid in outsiders {
         game.players[pid].techs.extend(every_tech.iter().copied());
     }
-    assert!(game.barbarian_known_techs().is_empty());
+    assert_eq!(game.barbarian_known_techs(), free);
 }
 
 /// The barbarian rung brings its field's clock: at the Deity rung the camps

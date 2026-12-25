@@ -225,10 +225,12 @@ impl AdvancedAi {
         // `faith-war-at-match-point-2`: never lock out a defensive faith war
         // behind a friendship or alliance with an imminent religious victor.
         // Likewise, never accept a friendship or alliance with a rival an
-        // active `city_campaign` plan already targets.
+        // active `city_campaign` plan already targets, nor with anybody where
+        // only conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
-                || self.campaign_bars_pact(g, pid, partner))
+                || self.campaign_bars_pact(g, pid, partner)
+                || self.conquest_bars_pacts(g, pid))
         {
             return -1_000.0;
         }
@@ -482,6 +484,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         denied_partner: Option<usize>,
     ) {
+        if self.conquest_bars_pacts(g, pid) {
+            return;
+        }
         // A level-one alliance generates one Favor on the next turn.  Nobel
         // Peace scores that stream while its host clock is live, so a fixed
         // twelve-turn proposal cadence can throw away up to eleven scoring

@@ -173,3 +173,108 @@ fn six_player_wartime_limes_slots_for_active_walls_and_spares_solvency_cards() {
     g.at_war.clear();
     assert_eq!(ai.wartime_limes_window(&g, 0, false), None);
 }
+
+#[test]
+fn victor_prefers_besieged_frontier_city_over_safe_walled_rear_city() {
+    let mut g = Game::new_full(2, 32, 20, 132_051, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let rear = g.found_city_for(0, crate::hex::offset_to_axial(5, 10), None);
+    let frontier = g.found_city_for(0, crate::hex::offset_to_axial(18, 10), None);
+    let _rival_cap = g.found_city_for(1, crate::hex::offset_to_axial(26, 10), None);
+    g.cities.get_mut(&rear).unwrap().wall_hp = 200;
+    g.cities.get_mut(&rear).unwrap().pop = 10;
+    g.cities.get_mut(&frontier).unwrap().wall_hp = 0;
+    g.cities.get_mut(&frontier).unwrap().pop = 4;
+    g.turn = 80;
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    // Two visible enemy melee units approaching the frontier city.
+    let front_a = crate::hex::offset_to_axial(19, 10);
+    let front_b = crate::hex::offset_to_axial(19, 11);
+    g.spawn_test_unit("swordsman", 1, front_a);
+    g.spawn_test_unit("swordsman", 1, front_b);
+    assert!(g.player_can_see(0, front_a) && g.player_can_see(0, front_b));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        desired_cities: 4,
+        target_player: Some(1),
+        threatened_city: None,
+        target_city: None,
+        assessed_turn: 80,
+    };
+
+    let modern = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        modern.best_governor_city(&g, 0, "victor", &plan),
+        Some(frontier),
+        "Victor should deploy to the frontier city facing visible hostile major units"
+    );
+
+    // Legacy AI preserves its exact historical wall/pop scoring.
+    let legacy = AdvancedAi::legacy();
+    assert_eq!(
+        legacy.best_governor_city(&g, 0, "victor", &plan),
+        Some(rear),
+        "AdvancedAi::legacy() must stay untouched"
+    );
+}
+
+#[test]
+fn victor_ignores_fogged_hostiles_and_prefers_recently_attacked_city() {
+    let mut g = Game::new_full(2, 32, 20, 132_052, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let rear = g.found_city_for(0, crate::hex::offset_to_axial(5, 10), None);
+    let frontier = g.found_city_for(0, crate::hex::offset_to_axial(18, 10), None);
+    let _rival_cap = g.found_city_for(1, crate::hex::offset_to_axial(26, 10), None);
+    g.cities.get_mut(&rear).unwrap().wall_hp = 200;
+    g.cities.get_mut(&rear).unwrap().pop = 10;
+    g.cities.get_mut(&frontier).unwrap().wall_hp = 0;
+    g.cities.get_mut(&frontier).unwrap().pop = 4;
+    g.turn = 80;
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    // Place two hostile units 4 tiles away in fog (outside city's 2-tile sight).
+    g.spawn_test_unit("swordsman", 1, crate::hex::offset_to_axial(22, 10));
+    g.spawn_test_unit("swordsman", 1, crate::hex::offset_to_axial(22, 11));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        desired_cities: 4,
+        target_player: Some(1),
+        threatened_city: None,
+        target_city: None,
+        assessed_turn: 80,
+    };
+
+    let modern = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        modern.best_governor_city(&g, 0, "victor", &plan),
+        Some(rear),
+        "fogged hostiles must not leak into Victor city selection"
+    );
+
+    // Once the frontier city has actually been attacked recently, Victor targets it.
+    g.cities.get_mut(&frontier).unwrap().last_attacked = 78;
+    assert_eq!(
+        modern.best_governor_city(&g, 0, "victor", &plan),
+        Some(frontier),
+        "recently attacked frontier city should outrank safe walled rear city"
+    );
+}

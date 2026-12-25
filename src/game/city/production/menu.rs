@@ -544,6 +544,7 @@ impl<'a> Menu<'a> {
             // A city-state is one city for good, whoever hands it a Settler.
             && !(name == self.names.settler
                 && (self.player.is_minor || self.settling_is_forbidden()))
+            && !(self.player.is_minor && unit.flags & U_MAJOR_CIV_ONLY != 0)
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
             && unit
                 .requires_building

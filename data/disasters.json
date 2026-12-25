@@ -84,6 +84,13 @@
     "per_game": 5.0,
     "per_intensity_tiers": [[0.0, 0.0], [15.0, 3.0], [23.0, 5.0], [30.0, 15.0], [15.0, 30.0]],
     "severities": 2,
+    "damage": [
+      {"improvement_pillaged": 1.0},
+      {"improvement_destroyed": 0.3, "improvement_pillaged": 1.0}
+    ],
+    "improvements": [
+      "camp", "farm", "hacienda", "mekewap", "mound", "outback_station", "pasture", "plantation", "terrace_farm"
+    ],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
     "duration": [5, 10],
