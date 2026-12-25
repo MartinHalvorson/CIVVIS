@@ -36,7 +36,7 @@ def _signed_body(sha: str, run_id: str = "50000000001", *, arm64: bool = True) -
         "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS.",
         "",
         "macOS: signed with a Developer ID and notarized by Apple.",
-        "Windows: signed. Untested with the game.",
+        "Windows: signed. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer.",
     ]
     if arm64:
         lines.append("Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip.")
@@ -49,7 +49,7 @@ def _unsigned_body(sha: str, run_id: str = "49991194101") -> str:
     return (
         "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS.\n\n"
         "macOS: not signed with a Developer ID, so a browser download is stopped on first open.\n"
-        "Windows: not signed, so SmartScreen warns on first open. Untested with the game.\n"
+        "Windows: not signed, so SmartScreen warns on first open. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer.\n"
         "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip.\n\n"
         f"Built from {sha} by run {run_id}.\n"
     )

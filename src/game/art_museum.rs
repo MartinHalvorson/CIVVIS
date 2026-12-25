@@ -15,6 +15,7 @@
 //! Seven people's works are worth more than their kind. Their Tourism is 4
 //! where the kind has 2, and the four writers' works pay 4 Culture as well.
 
+use super::automatic_themes::{printed_yields, AutomaticThemes};
 use super::*;
 
 /// The types of an artist's three works, from `GreatWorks`.
@@ -211,6 +212,7 @@ struct ShownArt<'a> {
 pub(super) struct GreatWorkExtras {
     pub themed: usize,
     pub culture: f64,
+    pub faith: f64,
     pub tourism: f64,
 }
 
@@ -358,7 +360,8 @@ impl Game {
         held
     }
 
-    /// The city's works of art by the building or Wonder they hang in.
+    /// The city's works of art by the building or Wonder they hang in, those
+    /// in halls that theme themselves left out.
     ///
     /// The host says where it keeps ours. Elsewhere the Art Museum has its
     /// choice, the slots that pay a repeated artist in full come next, and only
@@ -367,8 +370,14 @@ impl Game {
         &self,
         city: &City,
         pieces: &'a [GreatWorkPiece],
+        themes: &AutomaticThemes,
     ) -> Vec<(Name, Vec<&'a GreatWorkPiece>)> {
-        let art: Vec<&GreatWorkPiece> = pieces.iter().filter(|piece| is_art(piece)).collect();
+        let art: Vec<&GreatWorkPiece> = pieces
+            .iter()
+            .enumerate()
+            .filter(|(place, piece)| is_art(piece) && !themes.hold(*place))
+            .map(|(_, piece)| piece)
+            .collect();
         let mut halls: Vec<(Name, Vec<&GreatWorkPiece>)> = Vec::new();
         if art.iter().any(|piece| piece.kept_in.is_some()) {
             for piece in art {
@@ -396,13 +405,14 @@ impl Game {
         };
         let others = || {
             let buildings = city.buildings.iter().filter(|hall| **hall != museum);
-            buildings.chain(city.wonders.keys())
+            let halls = buildings.chain(city.wonders.keys());
+            halls.filter(|hall| !themes.halls.contains(hall))
         };
         let elsewhere: usize = others()
             .map(|hall| slots(hall, &["art", "religious_art"]))
             .sum();
         let mut rest = art;
-        if city.buildings.contains(&museum) {
+        if city.buildings.contains(&museum) && !themes.halls.contains(&museum) {
             let held = self.art_museum_works(&rest, elsewhere);
             rest.retain(|piece| !held.iter().any(|work| std::ptr::eq(*work, *piece)));
             halls.push((museum, held));
@@ -452,9 +462,24 @@ impl Game {
     }
 
     /// What each of the city's works of art pays where it hangs.
-    fn art_on_show<'a>(&self, city: &City, pieces: &'a [GreatWorkPiece]) -> Vec<ShownArt<'a>> {
-        let mut shown = Vec::new();
-        for (hall, works) in self.art_by_hall(city, pieces) {
+    fn art_on_show<'a>(
+        &self,
+        city: &City,
+        pieces: &'a [GreatWorkPiece],
+        themes: &AutomaticThemes,
+    ) -> Vec<ShownArt<'a>> {
+        let mut shown: Vec<ShownArt> = pieces
+            .iter()
+            .enumerate()
+            .filter(|(place, piece)| is_art(piece) && themes.hold(*place))
+            .map(|(_, piece)| ShownArt {
+                piece,
+                culture: 6.0,
+                tourism: if piece.doubles_tourism { 8.0 } else { 4.0 },
+                themed: false,
+            })
+            .collect();
+        for (hall, works) in self.art_by_hall(city, pieces, themes) {
             let themed = hall == crate::name!("art_museum")
                 && works.len() == 3
                 && themed_art(&works).is_some();
@@ -483,8 +508,23 @@ impl Game {
         cid: u32,
         pieces: &[GreatWorkPiece],
     ) -> GreatWorkExtras {
-        let mut extras = GreatWorkExtras::default();
         let city = &self.cities[&cid];
+        let themes = self.automatic_themes(city, pieces);
+        let mut extras = GreatWorkExtras {
+            themed: themes.halls.len(),
+            ..GreatWorkExtras::default()
+        };
+        for (_, piece) in pieces
+            .iter()
+            .enumerate()
+            .filter(|(place, piece)| themes.hold(*place) && !is_art(piece))
+        {
+            let (culture, faith) = printed_yields(piece);
+            extras.culture += culture;
+            extras.faith += faith;
+            let printed = if piece.doubles_tourism { 2.0 } else { 1.0 };
+            extras.tourism += printed * self.great_work_tourism(pid, &piece.kind);
+        }
         for piece in pieces
             .iter()
             .filter(|piece| piece.doubles_tourism && !is_art(piece))
@@ -492,7 +532,7 @@ impl Game {
             extras.tourism += self.great_work_tourism(pid, &piece.kind);
             extras.culture += 2.0;
         }
-        let art = self.art_on_show(city, pieces);
+        let art = self.art_on_show(city, pieces, &themes);
         if !art.is_empty() {
             // One point of a work of art's printed 2 Tourism, after the
             // policies and resolutions that scale it.
@@ -503,10 +543,8 @@ impl Game {
             }
             extras.themed += usize::from(art.iter().any(|work| work.themed));
         }
-        if city
-            .buildings
-            .contains(&crate::name!("archaeological_museum"))
-        {
+        let museum = crate::name!("archaeological_museum");
+        if city.buildings.contains(&museum) && !themes.halls.contains(&museum) {
             let artifacts: Vec<&GreatWorkPiece> = pieces
                 .iter()
                 .filter(|piece| piece.kind == "artifact")
@@ -551,8 +589,9 @@ impl Game {
         }
         let flat = self.great_work_tourism(pid, "art");
         let point = flat / 2.0;
+        let city = &self.cities[&cid];
         let tourism: f64 = self
-            .art_on_show(&self.cities[&cid], pieces)
+            .art_on_show(city, pieces, &self.automatic_themes(city, pieces))
             .iter()
             .filter(|work| named(work.piece))
             .map(|work| work.tourism * point + flat * flat_pct / 100.0)
