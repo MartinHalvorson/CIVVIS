@@ -59,8 +59,8 @@ fn a_wonder_takes_its_tile_the_day_it_is_begun() {
     // Whether the city goes on with it or puts it aside, that is its one site.
     for aside in [false, true] {
         if aside {
-            let building = crate::name!("monument");
-            start(&mut game, city, Item::Building { building });
+            let unit = crate::name!("warrior");
+            start(&mut game, city, Item::Unit { unit });
         }
         assert_eq!(game.wonder_sites(city, PETRA), [pos]);
         assert!(on_offer(&game, city, &petra(pos)));

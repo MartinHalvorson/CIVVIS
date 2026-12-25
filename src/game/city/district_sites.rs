@@ -1048,6 +1048,10 @@ impl Game {
         {
             return;
         }
+        if let Some(site) = self.site_of_a_begun_wonder(city.id, wname, &scan.begun_wonders) {
+            items.extend(site.map(|pos| Item::Wonder { wonder: wname, pos }));
+            return;
+        }
         let names = DistrictSiteNames::get();
         let (placement, free_monks) = with_site_rule_tables(&self.rules, |stables| {
             let wid = wname.id() as usize;
@@ -1100,10 +1104,6 @@ impl Game {
             return;
         }
 
-        if let Some(site) = self.site_of_a_begun_wonder(city.id, wname, &scan.begun_wonders) {
-            items.extend(site.map(|pos| Item::Wonder { wonder: wname, pos }));
-            return;
-        }
         let tiles_slice = self.map.tiles.values().as_slice();
         let mut found = 0usize;
         for st in &scan.tiles {
@@ -1946,6 +1946,10 @@ impl Game {
         {
             return Vec::new();
         }
+        let begun = self.wonders_begun_by(city.owner);
+        if let Some(site) = self.site_of_a_begun_wonder(cid, wname, &begun) {
+            return site.into_iter().collect();
+        }
         let names = DistrictSiteNames::get();
         if !spec.effects.is_empty()
             && spec
@@ -1957,10 +1961,6 @@ impl Game {
             && self.city_religion(city).is_none()
         {
             return Vec::new();
-        }
-        let begun = self.wonders_begun_by(city.owner);
-        if let Some(site) = self.site_of_a_begun_wonder(cid, wname, &begun) {
-            return site.into_iter().collect();
         }
         let national_park = names.national_park;
         let coast = names.coast;
