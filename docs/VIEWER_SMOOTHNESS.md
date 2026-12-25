@@ -1406,6 +1406,24 @@ the same to the last pixel, and the other seven differ by at most 5 levels of
 255, because the old light came out a little differently on a page of another
 height. It is now one light on all of them.
 
+**One scroll down Home started six YouTube players.** The videos play by
+themselves, each from the moment half of it is on screen, so a scroll that
+stopped at none of them started every one, and a computer that says it has
+4 GB took four of them away again. A tile now gives its picture up once the
+page has stood still for a quarter of a second with it in view; a press plays
+at once, as before.
+
+| one scroll from the top of Home to its end and 3 s of rest, medians of 5 in turns | before | after |
+| --- | --- | --- |
+| players started | 6 | 2 |
+| the same, and back up again | 8 | 2 |
+| processor time, all the browser's processes | 10.2 s | 5.8 s |
+| free memory taken at worst | 294 MB | 179 MB |
+
+What is left is the two that do play. The page's own thread was never the
+cost: 100 ms of that scroll, the rest being YouTube's processes, which a trace
+of the page alone does not show.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And

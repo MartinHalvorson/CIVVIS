@@ -1755,6 +1755,14 @@ pub(crate) fn native_base_game(
             key.city_states,
         );
         Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        // This board plans and never plays. Every decision starts from this one
+        // clone, so whatever the stream holds here is rolled again each time.
+        // Up to 2026-12-24 that was what map making had left over: over ten
+        // recorded Deity games (3,175 decisions) the first blow rolled 25 of
+        // 24..=35 and the answer 34, and a change to the map scripts made it 34
+        // and 26. The mean blow is what a plan should count on, and a stream of
+        // its own keeps map making out of live orders.
+        game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
         let result = game.clone_for_native_rebuild();
@@ -10712,6 +10720,9 @@ mod flood_state_tests;
 
 #[cfg(test)]
 mod fallout_tests;
+
+#[cfg(test)]
+mod planning_dice_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;

@@ -28,8 +28,12 @@ const BOLDNESS_PER_KILL: i32 = 15;
 const BOLDNESS_PER_CAMP_ATTACK: i32 = -30;
 /// `BarbarianTribes.RaidingBoldness`, the same for every tribe.
 pub(crate) const RAIDING_BOLDNESS: i32 = 10;
-/// The recruiting `Turn Limiter` of the "Raid City" tree.
+/// The recruiting `Turn Limiter` of the "Raid City" tree, at Standard speed.
+/// Of 14 logged raids on Online, 11 left after five turns with whom they had and
+/// three sooner with the whole party; of 7 on Standard, two left short after ten.
 pub(crate) const RAID_GATHER_TURNS: u32 = 10;
+/// Turns between two recruits of a raid, at Standard speed.
+pub(crate) const RAID_SPAWN_RATE: u32 = 2;
 /// How long a party may be on the road. The tree has no limit; without one a
 /// party that cannot reach its target would never be called home.
 pub(crate) const RAID_MARCH_TURNS: u32 = 15;
@@ -110,11 +114,15 @@ impl Game {
         }
     }
 
-    /// `camp` starts to gather a party, one unit a `SpawnRate`.
+    fn raid_gather_turns(&self) -> u32 {
+        RAID_GATHER_TURNS * self.game_speed.cost_percent() / 100
+    }
+
+    /// `camp` starts to gather a party, one unit a `RAID_SPAWN_RATE`.
     pub(in crate::game) fn open_barbarian_raid(&mut self, camp: Pos) {
         self.barb_alerted_until.insert(
             camp,
-            self.turn + RAID_GATHER_TURNS + RAID_MARCH_TURNS + RAID_TARGET_TURNS,
+            self.turn + self.raid_gather_turns() + RAID_MARCH_TURNS + RAID_TARGET_TURNS,
         );
         self.barb_camps.insert(camp, self.turn + 1);
     }
