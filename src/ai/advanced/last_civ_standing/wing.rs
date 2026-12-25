@@ -112,12 +112,9 @@ impl AdvancedAi {
         offered
             .iter()
             .filter_map(|item| match item {
-                Item::District { district, pos }
-                    if g.district_family(*district) == aerodrome =>
-                {
+                Item::District { district, pos } if g.district_family(*district) == aerodrome => {
                     let gap = g.wdist(*pos, objective);
-                    (gap <= reach || g.player_city_ids(pid).len() < 3)
-                        .then_some((gap, *pos, item))
+                    (gap <= reach || g.player_city_ids(pid).len() < 3).then_some((gap, *pos, item))
                 }
                 _ => None,
             })
@@ -166,7 +163,12 @@ impl AdvancedAi {
             .map(|city| {
                 let march = Self::final_war_taker_turns(g, pid, city.pos).unwrap_or(99);
                 // What a few turns of marching buy is worth about a sortie each.
-                (march * 20 + (city.wall_hp + city.hp) / 5, march, city.pos, city.id)
+                (
+                    march * 20 + (city.wall_hp + city.hp) / 5,
+                    march,
+                    city.pos,
+                    city.id,
+                )
             })
             .collect();
         targets.sort_unstable();
@@ -185,8 +187,7 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                if g
-                    .apply(pid, &Action::AirStrike { unit: *uid, target })
+                if g.apply(pid, &Action::AirStrike { unit: *uid, target })
                     .is_ok()
                 {
                     ordered.insert(*uid);
@@ -226,9 +227,14 @@ impl AdvancedAi {
                 .collect();
             nearer.sort_unstable();
             for (_, base) in nearer.into_iter().take(6) {
-                if g
-                    .apply(pid, &Action::AirRebase { unit: uid, to: base })
-                    .is_ok()
+                if g.apply(
+                    pid,
+                    &Action::AirRebase {
+                        unit: uid,
+                        to: base,
+                    },
+                )
+                .is_ok()
                 {
                     ordered.insert(uid);
                     break;

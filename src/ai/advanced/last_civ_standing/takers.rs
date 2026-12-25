@@ -135,6 +135,77 @@ impl AdvancedAi {
         ordered
     }
 
+    /// Bring the strike group up to [`strikes::STRIKE_STAGE`] tiles from the
+    /// city the next device is for, and hold it there: the launch orders of
+    /// the next turn wait for two soldiers a day or two out. Returns the units
+    /// that took their orders here.
+    pub(in crate::ai::advanced) fn final_war_stages_the_strike(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        claimed: &BTreeSet<u32>,
+    ) -> BTreeSet<u32> {
+        let mut ordered = BTreeSet::new();
+        if !lever(6) || !fights_the_final_war(g, pid) {
+            return ordered;
+        }
+        let Some((target, group)) = self.final_war_strike_target(g, pid) else {
+            return ordered;
+        };
+        let frame = g.player_vision_frame(pid);
+        let hostiles: Vec<Pos> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && g.is_at_war(pid, unit.owner)
+                    && g.rules.units[unit.kind].class == "military"
+                    && g.sees(&frame, unit.pos)
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        let stage = strikes::STRIKE_STAGE;
+        for uid in group {
+            if claimed.contains(&uid) {
+                continue;
+            }
+            for _ in 0..12 {
+                let Some(unit) = g.units.get(&uid) else { break };
+                // The fight at hand comes first.
+                if unit.moves_left <= 0.0
+                    || g.wdist(unit.pos, target) <= stage
+                    || hostiles.iter().any(|pos| g.wdist(*pos, unit.pos) <= 1)
+                    || !self.final_war_step(g, pid, uid, target, stage)
+                {
+                    break;
+                }
+                ordered.insert(uid);
+            }
+            let waits = g.units.get(&uid).is_some_and(|unit| {
+                g.wdist(unit.pos, target) <= stage
+                    && !hostiles.iter().any(|pos| g.wdist(*pos, unit.pos) <= 2)
+            });
+            if waits {
+                ordered.insert(uid);
+            }
+        }
+        if !ordered.is_empty() {
+            self.note_the_strike_group(g, target, ordered.len());
+        }
+        ordered
+    }
+
+    fn note_the_strike_group(&self, g: &Game, target: Pos, soldiers: usize) {
+        let city = g
+            .city_at(target)
+            .map(|cid| g.cities[&cid].name.clone())
+            .unwrap_or_default();
+        think!(self.journal(), Military, Decision,
+            "{soldiers} soldiers gather for the strike on {city}";
+            "a device opens a city for a few turns; they wait outside the blast to walk in behind it";
+            target);
+    }
+
     /// March every soldier the war has left behind to the edge of the nearest
     /// rival city: outside the reach of its guns and of our own next strike on
     /// it, and close enough to walk in behind one. The force groups otherwise

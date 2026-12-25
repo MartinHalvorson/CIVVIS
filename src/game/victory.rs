@@ -1099,11 +1099,7 @@ impl Game {
                 .get(seat)
                 .is_some_and(|player| player.alive && player.is_major())
         };
-        self.plays_to_the_last_civ()
-            && a != b
-            && in_it(a)
-            && in_it(b)
-            && !self.same_team(a, b)
+        self.plays_to_the_last_civ() && a != b && in_it(a) && in_it(b) && !self.same_team(a, b)
     }
 
     /// Put every civilization left at war with every other, and void the

@@ -85,31 +85,69 @@ fn seat_row(g: &Game, pid: usize) -> Value {
     let count = |key: &str| p.counters.get(key).copied().unwrap_or(0);
     let has = |t: &str| i32::from(p.techs.iter().any(|x| x.as_str() == t));
     json!([
-        cities.len(), pop, prod.round() as i64, sci.round() as i64, p.gold.round() as i64,
-        (p.gold_per_turn * 10.0).round() / 10.0, land, sea, air, bombers, subs, gdr, silos,
-        count("project_effect:nuclear_devices"), count("project_effect:thermonuclear_devices"),
+        cities.len(),
+        pop,
+        prod.round() as i64,
+        sci.round() as i64,
+        p.gold.round() as i64,
+        (p.gold_per_turn * 10.0).round() / 10.0,
+        land,
+        sea,
+        air,
+        bombers,
+        subs,
+        gdr,
+        silos,
+        count("project_effect:nuclear_devices"),
+        count("project_effect:thermonuclear_devices"),
         count("wmd_strikes"),
         g.strategic_stockpile(pid, civvis::name!("uranium")).round() as i64,
         (g.strategic_resource_rate(pid, "uranium") * 10.0).round() / 10.0,
         g.strategic_stockpile(pid, civvis::name!("oil")).round() as i64,
-        g.strategic_stockpile(pid, civvis::name!("aluminum")).round() as i64,
-        i32::from(p.science_projects.iter().any(|x| x.as_str() == "manhattan_project")),
-        i32::from(p.science_projects.iter().any(|x| x.as_str() == "operation_ivy")),
-        has("nuclear_fission"), has("telecommunications"), has("nuclear_fusion"), has("robotics"),
-        has("advanced_flight"), p.techs.len(), ruined
+        g.strategic_stockpile(pid, civvis::name!("aluminum"))
+            .round() as i64,
+        i32::from(
+            p.science_projects
+                .iter()
+                .any(|x| x.as_str() == "manhattan_project")
+        ),
+        i32::from(
+            p.science_projects
+                .iter()
+                .any(|x| x.as_str() == "operation_ivy")
+        ),
+        has("nuclear_fission"),
+        has("telecommunications"),
+        has("nuclear_fusion"),
+        has("robotics"),
+        has("advanced_flight"),
+        p.techs.len(),
+        ruined
     ])
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let flags = [
-        "--games", "--jobs", "--start-seed", "--levers", "--after", "--every", "--turn-limit",
-        "--players", "--force", "--journal",
+        "--games",
+        "--jobs",
+        "--start-seed",
+        "--levers",
+        "--after",
+        "--every",
+        "--turn-limit",
+        "--players",
+        "--force",
+        "--journal",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
     for pair in pairs {
-        assert!(flags.contains(&pair[0].as_str()), "unknown option {}", pair[0]);
+        assert!(
+            flags.contains(&pair[0].as_str()),
+            "unknown option {}",
+            pair[0]
+        );
     }
     let games: usize = number(&args, "--games", "8");
     let jobs: usize = number(&args, "--jobs", "1");
@@ -137,7 +175,11 @@ fn main() {
             width,
             height,
             world,
-            if turn_limit > 0 { turn_limit } else { speed.turn_limit() },
+            if turn_limit > 0 {
+                turn_limit
+            } else {
+                speed.turn_limit()
+            },
             size.default_city_states,
         );
         let mut game = Game::new_with(GameOptions {
@@ -205,7 +247,8 @@ fn main() {
                 if pressed.is_some() || game.winner.is_none() {
                     break;
                 }
-                first = json!({"winner": game.winner, "victory": game.victory_type, "turn": game.turn});
+                first =
+                    json!({"winner": game.winner, "victory": game.victory_type, "turn": game.turn});
                 pressed = Some(game.turn);
                 press_clock = std::time::Instant::now();
                 if !game.play_on(PlayOnMode::LastCivStanding) || game.is_finished() {
@@ -259,8 +302,12 @@ fn main() {
                     let _ = writeln!(
                         said,
                         "t{} p{} {:?} {:?} {} | {}",
-                        thought.turn, thought.player, thought.topic, thought.level,
-                        thought.headline, thought.detail
+                        thought.turn,
+                        thought.player,
+                        thought.topic,
+                        thought.level,
+                        thought.headline,
+                        thought.detail
                     );
                 }
                 cursor = window.cursor;
@@ -306,7 +353,11 @@ fn main() {
         writer.flush().expect("flush game");
         eprintln!(
             "seed {seed} first {:?} end {} winner {:?} in {:.1}s ({:.1}s of war)",
-            pressed, game.turn, game.winner, started.elapsed().as_secs_f64(), war_seconds
+            pressed,
+            game.turn,
+            game.winner,
+            started.elapsed().as_secs_f64(),
+            war_seconds
         );
     });
 }

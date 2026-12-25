@@ -626,7 +626,7 @@ result screen shows it with **Pause**, which keeps the result up until
 **Unpause**, and with the wait between games. Under the final standings are
 **Charts** and:
 
-- **One more turn** resumes the same map, seed, and empires with no turn limit
+- **Last civ standing** resumes the same map, seed, and empires with no turn limit
   until only one civilization remains. Every other victory is ignored, every
   civilization left is at war with every other, peace is refused, and every AI
   plays to conquer the world as a total war. None falls back to a defensive
@@ -642,10 +642,10 @@ result screen shows it with **Pause**, which keeps the result up until
   City-states and Free Cities do not count, and a team left together counts as
   one. **Restart sim** still ends it early. The button is not offered when one
   civilization is already left.
-- **Always on**, to the right of **One more turn**, does the same after every
+- **Always on**, to the right of **Last civ standing**, does the same after every
   game. It is off until you tick it, and the browser remembers it. The result
-  still shows for the time set in **Between games**, the count reads *One more
-  turn in* instead of *Next game in*, and at zero the same world plays on. Once
+  still shows for the time set in **Between games**, the count reads *Last civ
+  standing in* instead of *Next game in*, and at zero the same world plays on. Once
   one civilization is left, or after a drawn battle, the next game starts as
   usual.
 

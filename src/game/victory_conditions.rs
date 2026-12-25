@@ -512,6 +512,78 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
     assert_eq!(game.winner, Some(0), "a refused press changes nothing");
 }
 
+/// A coalition of 0 and 2 against 1, the way the Congress leaves one: its
+/// members at peace with each other, their borders open.
+fn coalition_of_two(game: &mut Game) {
+    let city = game.player_city_ids(1)[0];
+    game.at_war.remove(&(0, 2));
+    game.players[0].open_borders_until.insert(2, 500);
+    game.players[2].open_borders_until.insert(0, 500);
+    game.active_emergencies.push(Emergency {
+        id: 903,
+        kind: "nuclear".to_string(),
+        target: 1,
+        city,
+        original_owner: 1,
+        members: [0, 2].into_iter().collect(),
+        contributions: BTreeMap::new(),
+        started: game.turn,
+        ends: game.turn + 60,
+        religion: None,
+        turns_held: 0,
+    });
+}
+
+/// Every civilization fights every other to the end: the Congress, whose
+/// Emergencies put their members at peace, enlists nobody, and what it had
+/// enlisted before the press is void.
+#[test]
+fn a_final_war_knows_no_coalition() {
+    let mut game = game_with_capitals(3, 90_202, 40);
+    game.turn = 30;
+    game.world_era = 3;
+    let every_pair_fights = |game: &Game| {
+        for pair in [(0, 1), (0, 2), (1, 2)] {
+            assert!(game.fight_to_the_last(pair.0, pair.1));
+            assert!(game.at_war.contains(&pair), "{pair:?} is a declared war");
+            assert!(game.is_at_war(pair.0, pair.1), "{pair:?} fights");
+        }
+        assert!(game.active_emergencies.is_empty());
+        assert!(game.pending_emergencies.is_empty());
+        assert!(game.players[0].open_borders_until.is_empty());
+    };
+    coalition_of_two(&mut game);
+    game.congress = Some(CongressSession {
+        convened: 30,
+        closes: 31,
+        resolutions: vec![CongressResolution {
+            id: Game::emergency_resolution_id(77),
+            title: "Nuclear Emergency".to_string(),
+            choices: vec!["A:support".to_string(), "B:oppose".to_string()],
+            ballots: BTreeMap::new(),
+        }],
+    });
+    assert!(!game.fight_to_the_last(0, 1), "an ordinary world has peace");
+    assert!(game.set_winner(1, "science"));
+    assert!(game.play_on(PlayOnMode::LastCivStanding));
+    every_pair_fights(&game);
+    assert!(game.congress.is_none(), "no vote on an Emergency is left");
+
+    // A nuclear strike on a city calls none, where it does in any other world.
+    game.call_nuclear_emergency(0);
+    every_pair_fights(&game);
+    let mut ordinary = game.clone();
+    ordinary.decided = None;
+    ordinary.call_nuclear_emergency(0);
+    assert_eq!(ordinary.pending_emergencies.len(), 1);
+
+    // A save from before this rule holds a coalition: it is back at war at
+    // the end of the turn.
+    coalition_of_two(&mut game);
+    game.process_emergencies();
+    every_pair_fights(&game);
+}
+
 /// A result that already left one civilization has no further turns to give,
 /// which is why the finish screen stops offering the button.
 #[test]

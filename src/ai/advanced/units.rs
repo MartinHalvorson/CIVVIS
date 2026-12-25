@@ -1635,6 +1635,10 @@ impl AdvancedAi {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });
             air_assault_units.extend(walking_in);
+            let staging = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
+                ai.final_war_stages_the_strike(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(staging);
             let marching = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
                 ai.final_war_march(g, pid, &air_assault_units)
             });

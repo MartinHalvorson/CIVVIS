@@ -64,7 +64,9 @@ impl AdvancedAi {
     pub(in crate::ai::advanced) fn final_war_scraps_the_robots(&self, g: &mut Game, pid: usize) {
         if !lever(0)
             || !fights_the_final_war(g, pid)
-            || !g.players[pid].science_projects.contains("manhattan_project")
+            || !g.players[pid]
+                .science_projects
+                .contains("manhattan_project")
             || g.strategic_stockpile(pid, uranium()) >= 5.0
         {
             return;
@@ -112,9 +114,7 @@ impl AdvancedAi {
                 let Some(tile) = g.map.get(*pos) else {
                     continue;
                 };
-                if tile.resource != Some(uranium())
-                    || tile.district.is_some()
-                    || g.fallout_at(*pos)
+                if tile.resource != Some(uranium()) || tile.district.is_some() || g.fallout_at(*pos)
                 {
                     continue;
                 }

@@ -3486,9 +3486,7 @@ impl Game {
                     if p_team.is_some() && p_team == op.team {
                         continue;
                     }
-                    if op.is_free_city
-                        || (last_civ && self.fight_to_the_last(pid, other))
-                    {
+                    if op.is_free_city || (last_civ && self.fight_to_the_last(pid, other)) {
                         mask |= 1u64 << other;
                     }
                 }

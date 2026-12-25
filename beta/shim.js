@@ -112,7 +112,7 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
-  // One more turn left Always on: a result's count ends in the same world.
+  // Last civ standing left Always on: a result's count ends in the same world.
   let alwaysPlayOn = false;
   // A paused page asks for its next turn over and over, and every answer is
   // the turn it already has, which it draws again in full: map, chart,
@@ -1463,7 +1463,7 @@
       return state;
     }
     finaleEndsAt = null;
-    // Always on: the count ends in One more turn. The engine refuses it for a
+    // Always on: the count ends in Last civ standing. The engine refuses it for a
     // draw and for a world already down to one civilization, and for one the
     // viewer has just played on by hand; those go the ordinary way below.
     if (alwaysPlayOn) {
@@ -1471,7 +1471,7 @@
       if (live && !live.error) return live;
     }
     const successor = await installedSuccessorBuild();
-    // That check crossed the network, and One more turn or a pause can land
+    // That check crossed the network, and Last civ standing or a pause can land
     // while it is out. The world as it stands now decides, never the answer
     // this count began from: only a result still on the table is replaced.
     const current = await ask("GET", "/status", "");

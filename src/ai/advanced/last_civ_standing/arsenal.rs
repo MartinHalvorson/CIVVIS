@@ -237,7 +237,10 @@ impl AdvancedAi {
     fn final_war_head_is_idle_work(
         &self,
         g: &Game,
-        pid: usize, arsenal: &Arsenal, head: &Item) -> bool {
+        pid: usize,
+        arsenal: &Arsenal,
+        head: &Item,
+    ) -> bool {
         if lever(4) && self.final_war_head_is_peace_work(g, pid, head) {
             return true;
         }
@@ -311,14 +314,18 @@ impl AdvancedAi {
     /// The project that turns this city's Production into Gold for the army's
     /// upkeep.
     fn final_war_gold_project(offered: &[Item]) -> Option<Item> {
-        ["commercial_hub_investment", "harbor_shipping", "encampment_training"]
-            .iter()
-            .find_map(|name| {
-                offered
-                    .iter()
-                    .find(|item| matches!(item, Item::Project { project } if project == name))
-                    .cloned()
-            })
+        [
+            "commercial_hub_investment",
+            "harbor_shipping",
+            "encampment_training",
+        ]
+        .iter()
+        .find_map(|name| {
+            offered
+                .iter()
+                .find(|item| matches!(item, Item::Project { project } if project == name))
+                .cloned()
+        })
     }
 
     /// The final war's production: the nuclear program first, then the land

@@ -1401,7 +1401,7 @@ def main() -> int:
         armed = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
         assert armed["restart_in"] == 3, armed
 
-        # One more turn can land while the count's last check is out on the
+        # Last civ standing can land while the count's last check is out on the
         # network. The world it answers for is live again, so it stays.
         dev.evaluate("window.statusFinished = false; window.fakeNow = 64000")
         kept = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
@@ -1411,7 +1411,7 @@ def main() -> int:
         assert calls.count("/next-game") == 2, calls
         dev.evaluate("window.statusFinished = true; window.fakeNow = 0")
 
-        # One more turn left Always on: the count ends in the same world, and
+        # Last civ standing left Always on: the count ends in the same world, and
         # no new one is asked for. It is off until the page says otherwise,
         # and every state says which it is.
         assert armed["always_play_on"] is False, armed
@@ -1511,7 +1511,7 @@ def main() -> int:
             {"ms": 1000, "between_game_countdown_ms": 5000, "state": False}
         ], opening_settings(dev)
 
-        # One more turn left Always on by an earlier visit is sent with them,
+        # Last civ standing left Always on by an earlier visit is sent with them,
         # so the first result of this one already plays on.
         dev.evaluate("localStorage.setItem('civvis-always-one-more-turn', '1'), true")
         dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&visit=always"})
