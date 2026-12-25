@@ -1238,16 +1238,15 @@ class TheSiteList(unittest.TestCase):
                 # reorder: general, elo rankings, tournaments, win analytics, civ
                 # analytics, civvis ai interpretability, civvis performance, project
                 # chronology, less refined gen ai charts"),
-                # and Charts/ opens General.
-                ("site-link", "../../home/", "Home"),
-                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
-                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
-                # exercises/").
+                # and the folder, named Other since 2026-12-25, opens General.
+                # The order asked on 2026-12-25 (operator: "first lets have battle
+                # civvis... then civvis, then ai debugger, then home, then
+                # other").
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../general/", "Charts/"),
+                ("site-link", "../../home/", "Home"),
+                ("site-link", "../general/", "Other"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
                 ("site-link sub-link", "../tournaments/", "Tournaments"),
@@ -1257,12 +1256,9 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "./", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                # The folder of the three games ends the list (operator
-                # 2026-11-28: "move our minigames into a new folder:
-                # minigames/ that can sit below civ 6 in the list. the order
-                # in the minigames should be edge ..., doc...., moneyball...")
-                # and opens the first of them.
-                ("site-link", "../../edge-of-tomorrow", "Thought exercises/"),
+                # The three games end the folder (operator, 2026-12-25: "lets
+                # move thought exercises to the bottom of other"), in the
+                # order of 2026-11-28.
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball"),
@@ -1285,8 +1281,10 @@ class TheSiteList(unittest.TestCase):
         # analytics. elo rankings.. civvis performanc"; AI Insights stood over
         # them from later that day ("we want a new ai insights") until it left
         # the list on 2026-12-04 ("move ai inishgt chart into unreviewed gen
-        # ai charts. scra the title and notes"). The viewer
-        # (CIVVIS and AI Debugger, the two tools) still lists none of them.
+        # ai charts. scra the title and notes"). Since 2026-12-25 the folder
+        # is named Other, the thought exercises stand at its foot, and the
+        # viewer (CIVVIS and AI Debugger, the two tools) has the same folder,
+        # shut until it is pointed at.
         self.assertIn(
             '<a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
             '          <a class="site-link sub-link" href="../civ-analytics/" ',
@@ -1304,14 +1302,14 @@ class TheSiteList(unittest.TestCase):
                  ("project-chronology", "Project Chronology"), ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts")]
         for page, under, own in ((LANDING, "../charts/", None), (TOURNAMENTS, "../", "Tournaments")):
             menu = page[page.index('<div class="site-menu">'):]
-            menu = menu[:menu.index("</div>")]
+            menu = menu[:menu.index('<span class="site-group">')]
             self.assertEqual(
                 re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu),
                 [("./" if name == own else f"{under}{address}/", name) for address, name in order],
             )
-        self.assertNotIn("Performance</a>", VIEWER)
-        for name in (">Win Analytics</a>", ">ELO Rankings</a>", ">Civ Analytics</a>", ">AI Insights</a>"):
-            self.assertNotIn(name, VIEWER)
+        menu = VIEWER[VIEWER.index('<div class="home-menu">'):VIEWER.index('<span class="home-group">')]
+        self.assertEqual(re.findall(r'<a class="home-link" href="/charts/([^"]+)" target="_top">([^<]+)</a>', menu), order)
+        self.assertNotIn(">AI Insights</a>", VIEWER)
         for gone in ("perflink", "under-watch", "opens-watching", "sub-link"):
             self.assertNotIn(gone, VIEWER)
 

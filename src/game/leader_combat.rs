@@ -147,13 +147,14 @@ impl Game {
     }
 
     /// What `u` has from the ground a blow is struck on: Garrison Commander,
-    /// its leader's trait and its own ability.
+    /// its leader's trait, its own ability and its owner's cards.
     ///
     /// ⚠ That ground is the DEFENDER's tile, for the attacker too. The host
     /// asks a modifier's plot requirements of the tile under attack: Ba
     /// Trieu's units had their +10 in 82 of 82 logged blows on a unit in her
     /// own woods, from wherever they struck, and nothing in 80 of 80 struck
-    /// out of woods at open ground. Hills and city borders read the same way.
+    /// out of woods at open ground. Hills read the same way. The few rows that
+    /// ask about the unit's own tile are in `friendly_ground`.
     pub(super) fn ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
         self.governor_unit_bonus(u.owner, ground)
             + match self.leader_combat(u.owner) {
@@ -162,6 +163,7 @@ impl Game {
             }
             + self.ability_ground_strength(u, ground)
             + self.wonder_ground_strength(u, ground)
+            + self.home_ground_cards(u, ground)
     }
 
     #[cold]
@@ -187,7 +189,14 @@ impl Game {
                 }
             }
             LeaderCombat::Menelik if tile.hills => 4.0,
-            LeaderCombat::Hojo if self.on_the_coast(u, ground, tile) => 5.0,
+            // Two rows, for land units and for ships, with the one test.
+            LeaderCombat::Hojo
+                if self.rules.units[u.kind].domain.as_deref() != Some("air")
+                    && !(ground == u.pos && self.is_embarked(u))
+                    && self.on_the_coast(ground, tile) =>
+            {
+                5.0
+            }
             LeaderCombat::RoughRider
                 if tile.continent.is_some() && tile.continent == self.home_continent(owner) =>
             {
@@ -197,21 +206,17 @@ impl Game {
         }
     }
 
-    /// Hojo's ground: land beside the Coast for land units, Coast for ships.
-    pub(super) fn on_the_coast(&self, u: &Unit, pos: Pos, tile: &Tile) -> bool {
-        let coast = |tile: &Tile| tile.terrain == "coast";
-        match self.rules.units[u.kind].domain.as_deref() {
-            None => {
-                !self.rules.is_water(tile)
-                    && self
-                        .nbrs(pos)
-                        .into_iter()
-                        .filter_map(|pos| self.map.get(pos))
-                        .any(coast)
-            }
-            Some("sea") => coast(tile),
-            Some(_) => false,
-        }
+    /// `REQUIREMENT_UNIT_ON_COAST` of the tile under attack: shallow water, a
+    /// lake's too, or land beside the sea. The test does not ask what the unit
+    /// is, so a ship of Hojo's has its 5 against a city on the coast.
+    pub(super) fn on_the_coast(&self, pos: Pos, tile: &Tile) -> bool {
+        matches!(tile.terrain.as_str(), "coast" | "lake")
+            || (!self.rules.is_water(tile)
+                && self
+                    .nbrs(pos)
+                    .into_iter()
+                    .filter_map(|pos| self.map.get(pos))
+                    .any(|tile| tile.terrain == "coast"))
     }
 
     fn fighters_beside(&self, u: &Unit) -> usize {

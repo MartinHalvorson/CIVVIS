@@ -1120,7 +1120,7 @@ fn a_card_goes_with_the_wonder_of_a_captured_city_given_up() {
     // Classical Republic has one Diplomatic place and one wildcard.
     game.players[0].government = Some("classical_republic".to_string());
     let deck = |game: &Game| {
-        let mut deck: BTreeSet<Name> = BTreeSet::new();
+        let mut deck = NameSet::new();
         for card in game.rules.policies.keys() {
             deck.insert(*card);
             if !game.policies_fit(0, &deck) {

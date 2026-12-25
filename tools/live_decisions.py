@@ -218,7 +218,7 @@ def pull_requests(slug: str, old: str, new: str) -> list[int]:
     for commit in gh(f"repos/{slug}/compare/{old}...{new}")["commits"]:
         number = re.search(r"\(#(\d+)\)$", commit["commit"]["message"].splitlines()[0])
         files = gh(f"repos/{slug}/commits/{commit['sha']}").get("files") or []
-        if number and any(file["filename"].startswith(("src/", "deploy/", "data/")) for file in files):
+        if number and any(file["filename"].startswith(("src/", "crates/", "deploy/", "data/")) for file in files):
             found.append(int(number[1]))
     return found
 

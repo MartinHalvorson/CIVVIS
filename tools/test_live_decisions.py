@@ -128,8 +128,9 @@ class TheNote(unittest.TestCase):
             calls.append((words[0], body))
             if "/compare/" in words[0]:
                 return {"commits": [{"sha": sha, "commit": {"message": f"{sha} (#{number})\n\nmore (#1)"}}
-                                    for sha, number in (("engine", 11), ("page", 12))]}
-            return {"files": [{"filename": "src/game.rs" if words[0].endswith("engine") else "web/a.js"}]}
+                                    for sha, number in (("engine", 11), ("page", 12), ("crate", 13))]}
+            names = {"engine": "src/game.rs", "crate": "crates/civvis-rules/src/rules.rs"}
+            return {"files": [{"filename": names.get(words[0].rsplit("/", 1)[1], "web/a.js")}]}
         turns = [[MOVE]] * 200
         result = live.compare(made("old", *turns), made("new", *([[STAY]] * changed + turns[changed:])))
         with mock.patch.object(live, "gh", answer), mock.patch.object(live, "repository_slug", return_value="o/r"):
@@ -143,10 +144,10 @@ class TheNote(unittest.TestCase):
         self.assertIn("1 of 200", body["description"])
 
     def test_the_pull_requests_hear_of_a_hundredth(self):
-        path, body = self.published(2)[-1]
-        self.assertEqual("repos/o/r/issues/11/comments", path)
-        self.assertIn("**2 of 200 recorded live decisions changed**", body["body"])
-        self.assertNotIn("issues/12/comments", " ".join(path for path, _ in self.published(2)))
+        told = [(path, body) for path, body in self.published(2) if path.endswith("/comments")]
+        self.assertEqual(["repos/o/r/issues/11/comments", "repos/o/r/issues/13/comments"],
+                         [path for path, _ in told])
+        self.assertIn("**2 of 200 recorded live decisions changed**", told[0][1]["body"])
 
 
 if __name__ == "__main__":

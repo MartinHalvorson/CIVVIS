@@ -145,6 +145,16 @@ class ARunThatCanBeReplacedTakesNothingAsTested(unittest.TestCase):
         names = {path.parent.name for path in actions_used((WORKFLOWS / "tests.yml").read_text(encoding="utf-8"))}
         self.assertLessEqual({"rust-gate-scope", "site-checks"}, names)
 
+    def test_a_run_for_the_engine_starts_for_its_crates(self):
+        # The engine is `src/` and `crates/`. A list of paths with one and not
+        # the other lets a change to the rules or the maps through unseen.
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            source = without_comments(path.read_text(encoding="utf-8"))
+            for folder, other in (("src/**", "crates/**"), ("crates/**", "src/**")):
+                with self.subTest(workflow=path.name, folder=folder):
+                    if f'"{folder}"' in source:
+                        self.assertIn(f'"{other}"', source)
+
     def test_pull_request_runs_are_still_keyed_on_the_pull_request(self):
         """On a pull request a newer push supersedes an older one, and
         cancelling is savings."""

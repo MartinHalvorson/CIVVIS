@@ -46,7 +46,8 @@ impl Game {
     /// `TRAIT_POTTERY_ADD_TRADER`. Asked when a technology completes and when
     /// a Settler founds, whichever of Pottery and the capital comes last.
     pub(in crate::game) fn grant_nihithaw_trader(&mut self, pid: usize) {
-        if self.nihithaw_trade_routes(pid) == 0
+        if self.rules.abilities.trait_pottery_add_trader < 1.0
+            || self.nihithaw_trade_routes(pid) == 0
             || self.host_runs(pid)
             || self.players[pid].counters.contains_key(TRADER_GRANTED)
         {

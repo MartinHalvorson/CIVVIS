@@ -22,15 +22,14 @@
 //! Prince it leaves a duel only with Religion closed (94 of 191 against 19 of 223).
 //!
 //! Larger tables only at Prince and below: above it Science holds its own there.
-//! In teams, with three civilizations and on a live board nothing changes.
+//! With three civilizations it won 85 of 335 against 43 of 368 that stayed. In
+//! teams and on a live board nothing changes.
 
 use super::*;
 
 /// The shares of the clock between which a trailing seat may leave.
-const FROM_PERCENT: u32 = 30;
-const UNTIL_PERCENT: u32 = 50;
-/// The smallest table beyond a duel this was played at has four civilizations.
-const FEWEST_RIVALS: usize = 3;
+pub(super) const FROM_PERCENT: u32 = 30;
+pub(super) const UNTIL_PERCENT: u32 = 50;
 
 impl AdvancedAi {
     pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
@@ -45,7 +44,7 @@ impl AdvancedAi {
         }
         let lane = match Self::rivals_without_teams(g, pid) {
             Some(1) => self.stalled_duel_lane(g, pid),
-            Some(FEWEST_RIVALS..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
+            Some(2..) if Self::on_level_terms(g) && g.victory_conditions.culture => {
                 Some(VictoryTarget::Culture)
             }
             _ => None,

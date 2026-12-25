@@ -2511,37 +2511,46 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// them down in that order and opens the first of them itself, and each
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
-/// civvis ai debugger to AI Debugger"). Since 2026-12-22 the list reads
-/// Home, CIVVIS, AI Debugger, Battle CIVVIS AI in Civ 6, Civ 6, Charts/,
-/// Thought exercises/ (operator: "lets reorder to: home, civvis, ai
-/// debugger, battle civvis..., civ 6, charts/, thought exercises/").
+/// civvis ai debugger to AI Debugger"). Since 2026-12-25 the list reads
+/// Battle CIVVIS AI in Civ 6, CIVVIS, AI Debugger, Home, Other (operator:
+/// "first lets have battle civvis... then civvis, then ai debugger, then
+/// home, then other"). Other is what Charts/ was: the same folder on the
+/// pages and here, the charts and, at its foot, the thought exercises, and
+/// the link to Civ 6 on Steam is gone (operator: "lets change charts/ to
+/// Other and lets move thought exercises to the bottom of other. lets
+/// remove civ 6 link too").
 #[test]
 fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
-        "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
-        // The order asked on 2026-12-22 (operator: "lets reorder to: home,
-        // civvis, ai debugger, battle civvis..., civ 6, charts/, thought
-        // exercises/").
-        "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
-        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
+        // The order asked on 2026-12-25 (operator: "first lets have battle
+        // civvis... then civvis, then ai debugger, then home, then other").
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Get CIVVIS AI fix from the Steam Workshop for Single Player or ",
         "set up the desktop app for Hot Seat.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
-        "        <a class=\"home-link\" id=\"civ6link\" ",
-        "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
-        // Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets
-        // move tournaments under charts/"), so it is not in this list, and
-        // Charts/ opens General, its first page now.
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/general\" target=\"_top\">Charts/</a>\n",
-        "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
-        "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
-        "title=\"Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.\">Thought exercises/</a>\n",
+        "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
+        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
+        "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
+        // Other opens General, the first page of charts, and has them all,
+        // Tournaments among them since 2026-12-20 (operator: "lets move
+        // tournaments under charts/").
+        "        <div class=\"home-folder\" id=\"otherfolder\">\n",
+        "          <a class=\"home-link\" id=\"otherlink\" href=\"/charts/general\" target=\"_top\" ",
+        "title=\"Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.\">Other</a>\n",
         "          <div class=\"home-menu\">\n",
+        "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\">General</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\">ELO Rankings</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/tournaments\" target=\"_top\">Tournaments</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/win-analytics\" target=\"_top\">Win Analytics</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civ-analytics\" target=\"_top\">Civ Analytics</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civ-ai-interpretability\" target=\"_top\">Civ AI Interpretability</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/civvis-performance\" target=\"_top\">CIVVIS Performance</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/project-chronology\" target=\"_top\">Project Chronology</a>\n",
+        "            <a class=\"home-link\" href=\"/charts/unreviewed-gen-ai-charts\" target=\"_top\">Unreviewed Gen AI Charts</a>\n",
+        "            <span class=\"home-group\">Thought exercises</span>\n",
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
@@ -2561,7 +2570,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     ] {
         assert!(!EMBEDDED_INDEX.contains(gone), "the list still has {gone}");
     }
-    // The games' list is shut until the folder is pointed at, tabbed to or,
+    // The folder's list is shut until the folder is pointed at, tabbed to or,
     // on a touch screen, tapped (the script after the list), and the
     // masthead is lifted over the sections under it, which otherwise lie
     // over it, for as long as the list is down.
@@ -2574,20 +2583,20 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("  #side > .side-scroll { position: relative; z-index: 4; }\n"));
     assert!(EMBEDDED_INDEX.contains(concat!(
         "      <script data-home-folder>\n",
-        "      // Thought exercises/ on a touch screen, where nothing points at it: the first\n",
+        "      // Other on a touch screen, where nothing points at it: the first tap\n",
     )));
-    assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
+    assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"otherfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #otherlink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
     // Wizard Chess stood last in the list, at /wizard-chess, from 2026-11-23
     // and was set aside on 2026-11-24 (operator: "lets set aside wizard
     // chess right now. please remove from civvis.ai"). The list ends at
-    // Thought exercises/ and its three games, and nothing of Wizard Chess's link or
-    // its name is left in the viewer.
+    // the three thought exercises, and nothing of Wizard Chess's link or its
+    // name is left in the viewer.
     for gone in [
         "chesslink",
         "wizard-chess",
@@ -2765,8 +2774,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // CIVVIS has no branch now, so nothing of the machinery that showed
     // one under it from the first paint is left: no Performance link, no
     // rule that unfolds it, and no head script reading the address for it.
-    // The pages of Charts/ are listed in the list Charts/ drops down on
-    // the site's pages (operator, 2026-11-24: "charts/ can drop down folder
+    // The pages of charts are in the list Other drops down, here as on the
+    // site's pages (operator, 2026-11-24: "charts/ can drop down folder
     // style and the user can pick the right chart").
     for gone in [
         "perflink",
@@ -2793,52 +2802,37 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(".head-links[hidden] { display: none; }"));
     assert!(EMBEDDED_INDEX
         .contains("#side[data-type-size=\"compact\"] .head-links {\n    grid-column: 1 / -1;"));
-    // Two by two, a link is half its row, except on the second row: there
-    // EXPERIMENTS takes six tenths and CIVVIS four, the room AUTO-TOURNEYS (its
-    // name from 2026-11-22 to 2026-11-24) needed. Measured in Chrome in
-    // the system face, AUTO-TOURNEYS is 91.3px in this type and half a row
-    // holds 84px at its narrowest (a 195px band), six tenths 103.8px;
-    // CIVVIS is 36px in the 64.2px left to it.
-    // From 2026-11-28 Tournaments stood before Charts/ and CIVVIS just
-    // above AI Debugger (operator: "move tournaments above charts in the
-    // ordering", "move civvis above the civvis ai debugger in the
-    // ordering"): HOME took four tenths beside TOURNAMENTS' six, and
-    // CHARTS/ and CIVVIS whole rows. Since 2026-12-20 Tournaments is a
-    // page of Charts/ and not in this list ("lets move tournaments under
-    // charts/"). Since 2026-12-22 HOME and CIVVIS share the first row, half
-    // each, and CIV 6 and CHARTS/ the fourth, after AI DEBUGGER and Battle
-    // CIVVIS AI (operator: "lets reorder to: home, civvis, ai debugger,
-    // battle civvis..., civ 6, charts/, thought exercises/").
-    assert!(EMBEDDED_INDEX.contains("  .head-links > .home-link { grid-column: span 5; }\n"));
+    // Two by two, Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
+    // the second and HOME and OTHER the third (operator, 2026-12-25). A link
+    // is half its row, except on the second: there AI DEBUGGER and its bug
+    // take six tenths and CIVVIS four. In this type half a row holds 84px at
+    // its narrowest (a 195px band) and six tenths 103.8px; CIVVIS is 36px in
+    // the 64.2px left to it.
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }\n",
+        "  .head-links > #watchlink { grid-column: span 4; }\n",
+        "  .head-links > #playlink { grid-column: span 6; }\n",
+    )));
     for gone in [
         "tourlink",
-        ">Tournaments</a>",
+        "civ6link",
+        "chartslink",
+        "gameslink",
+        "store.steampowered.com/app/289070",
         ".head-links > #homelink",
-        ".head-links > #chartslink",
-        ".head-links > #watchlink",
-        ".head-links > #civ6link",
     ] {
         assert!(
             !EMBEDDED_INDEX.contains(gone),
             "the masthead's list still carries {gone}"
         );
     }
-    // AI Debugger keeps the row of its own it had beside
-    // Doctor Strange's CIVVIS, the one name longer than half a row, and the
-    // folder the three games went into on 2026-11-28, Thought exercises/, has a row
-    // of its own after them.
-    assert!(EMBEDDED_INDEX.contains(
-        "  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }\n"
-    ));
-    for gone in [
-        ".head-links > :last-child:nth-child(odd)",
-        ".head-links > #playlink { grid-column: span 6; }",
-    ] {
-        assert!(
-            !EMBEDDED_INDEX.contains(gone),
-            "the masthead's list still carries {gone}"
-        );
-    }
+    // The list Other drops hangs under the whole of the links, whose last row
+    // the folder is in: from half a row it would run past the panel's edge.
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "    display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;\n",
+        "    position: relative;\n",
+    )));
+    assert!(EMBEDDED_INDEX.contains("  .home-folder { display: grid; min-width: 0; }\n"));
     // With room beside the lockup the list is a column on its left
     // (operator, 2026-11-21: the list goes "to the left side" of the
     // civvis.ai title, as it is on Home): the first track of the lockup's
@@ -2892,7 +2886,9 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
         "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
-        "    }\n  }\n",
+        "    }\n",
+        "    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }\n",
+        "  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 92px"));
@@ -16308,10 +16304,15 @@ fn continue_goes_back_to_the_game_on_the_table() {
     let saves = refresh.find("\"/saves\"").unwrap();
     assert!(on_the_table < saves);
     assert!(refresh.contains("delete button.dataset.save;"));
-    // The engine's identifiers stay out of what a player reads. They live in
-    // the note, whose file the ruleset fingerprint covers, so the screen strips
-    // them rather than the data.
-    assert!(include_str!("../../data/civs.json").contains("(TRAIT_FREE_TRADING_POSTS"));
+    // The engine's identifiers stay out of what a player reads. A note keeps
+    // them beside it, under `source`, which `/rules` does not send; the screen
+    // still strips one that a mod's note carries.
+    let rules = crate::rules::Rules::shipped();
+    let notes = (rules.civs.values().map(|civ| &civ.note))
+        .chain(rules.policies.values().map(|policy| &policy.note));
+    for note in notes {
+        assert!(!note.contains('_') && !note.contains(".rs"), "{note}");
+    }
     assert!(
         EMBEDDED_APP_FRONTDOOR_JS.contains(".replace(/\\s*\\((?=[^)]*_)[A-Z0-9_ +]+\\)/g, \"\")")
     );

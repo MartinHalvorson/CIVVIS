@@ -593,52 +593,34 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
-  /* The site's pages from the top down: Home, CIVVIS and AI Debugger,
-     the way to battle the agents in Civ 6 and the game itself, then Charts/,
-     and last the folder of the thought exercises played on the simulator. The block below is how they stand
+  /* The site's pages from the top down: the way to battle the agents in
+     Civ 6, CIVVIS, AI Debugger, Home, and last Other, the folder of the
+     charts and of the thought exercises played on the simulator (operator,
+     2026-12-25: "first lets have battle civvis... then civvis, then ai
+     debugger, then home, then other"). The block below is how they stand
      when there is no room beside the lockup, or no way to ask whether they
      are showing (`:has`): two by two under the tagline. `display: grid`
      outranks the user agent's `[hidden]`, which is why the block has to say
      what hidden means for itself. */
   .head-links {
     display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); flex: 0 0 100%; gap: 3px; margin-top: 8px;
+    position: relative;
   }
   .head-links[hidden] { display: none; }
-  /* Two by two a link is half its row, except on the second row: there
-     EXPERIMENTS takes six tenths and CIVVIS four. The six tenths were
-     measured for AUTO-TOURNEYS, its name from 2026-11-22 to 2026-11-24: in
-     this type that name is 91px and half a row holds 84px at its narrowest
-     (a 195px band), and six tenths of it 104px; CIVVIS is 36px in the 64px
-     left to it. Every
-     name stands on one line (operator, 2026-11-21: "make sure it fits on
-     one line"). The list is a tree that keeps its branches folded
-     (operator, 2026-11-21: "a somewhat collapsable model for the info"): a
-     page's own pages are listed under it only on that page. Performance is
-     Charts' (operator, 2026-11-22: "Move performance from under civvis to
-     charts ... This keeps AI Debugger as a clean tool. CIVVIS as a clean
-     tool"), so this page, which is CIVVIS, AI Debugger and the three
-     thought exercises, lists the seven top-level names, and its one branch, the
-     games under Thought exercises/, stays folded until it is pointed at (the
-     folder's rules, below). */
-  /* Tournaments is a page of Charts/ since 2026-12-20 (operator: "lets move
-     tournaments under charts/"), listed third under it on the pages and not
-     here, where Charts/ keeps its branch folded. It stood in this list
-     before Charts/ from 2026-11-28, HOME in four tenths of the first row
-     and TOURNAMENTS in six. Since 2026-12-22 the order is HOME, CIVVIS, AI
-     DEBUGGER, Battle CIVVIS AI, CIV 6, CHARTS/ and THOUGHT EXERCISES/
-     (operator: "lets reorder to: home, civvis, ai debugger, battle
-     civvis..., civ 6, charts/, thought exercises/"), so HOME and CIVVIS
-     share the first row, half each, and CIV 6 and CHARTS/ the fourth. */
-  .head-links > .home-link { grid-column: span 5; }
-  /* AI Debugger keeps the row of its own it had beside
-     Doctor Strange's CIVVIS, the one name longer than half a row. The three
-     games (Moneyball, Doctor Strange's and Edge of Tomorrow) had a row
-     each between Charts/ and CIVVIS until 2026-11-28. They are in a folder
-     now, Thought exercises/, the last name in the list, with a row of its own
-     (operator: "move our minigames into a new folder: minigames/ that can
-     sit below civ 6 in the list. the order in the minigames should be edge
-     ..., doc...., moneyball..."). */
-  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }
+  /* Two by two: Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
+     the second, HOME and OTHER the third. A link is half its row, except on
+     the second: there AI DEBUGGER and its bug take six tenths and CIVVIS
+     four. Half a row holds 84px at its narrowest (a 195px band) and six
+     tenths of it 104px. Every name stands on one line (operator,
+     2026-11-21: "make sure it fits on one line"). The list is a tree that
+     keeps its branches folded (operator, 2026-11-21: "a somewhat
+     collapsable model for the info"): its one branch, Other, stays folded
+     until it is pointed at (the folder's rules, below), so AI Debugger and
+     CIVVIS stay clean tools (operator, 2026-11-22: "This keeps AI Debugger
+     as a clean tool. CIVVIS as a clean tool"). */
+  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }
+  .head-links > #watchlink { grid-column: span 4; }
+  .head-links > #playlink { grid-column: span 6; }
   /* Battle CIVVIS AI is two lines, its name over where it is fought, a
      sword each side (operator, 2026-12-04: "fix the spacing and make this
      2 lines please. battle civvis AI on top please. (swords) in Civ 6
@@ -682,26 +664,18 @@
      as simulator)"). The rule above is this page's black, which AI
      Debugger keeps. CIVVIS is gold (operator, 2026-11-26: "return civvis
      to a gold highlight"; gold from 2026-11-24, white for a day from
-     2026-11-25), the same gold on every page. Home and Charts/ are
-     the blue those
-     pages set their own lists in, and Civ 6, which opens Steam's shop, is
-     the blue of Steam's buttons ("civ 6 can have the steam color of
-     blue"), dark under the name and light at the far end. */
-  #homelink, #chartslink { color: #a8d8f5; border-color: #3b6788; background: #274b66; }
-  #homelink:hover, #chartslink:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }
+     2026-11-25), the same gold on every page. Home, Other and the pages of
+     charts under it are the blue those pages set their own lists in. */
+  #homelink, #otherlink, .home-menu > [href*="charts/"] { color: #a8d8f5; border-color: #3b6788; background: #274b66; }
+  #homelink:hover, #otherlink:hover, .home-menu > [href*="charts/"]:hover { color: #fff; border-color: #66c0f4; background: #315d7e; }
   #watchlink { color: #17130c; border-color: #efd184; background: linear-gradient(145deg, #dec176, #aa7d30); }
   #watchlink:hover { color: #000; border-color: #fff3c9; background: linear-gradient(145deg, #f0d68e, #c0913c); }
-  #civ6link {
-    color: #fff; border-color: transparent;
-    background: linear-gradient(90deg, #1a44c2 35%, #47bfff) border-box;
-  }
-  #civ6link:hover { color: #fff; border-color: #fff; background: linear-gradient(90deg, #2352d6 35%, #73cfff) border-box; }
   /* The way to play the agents in Civilization VI itself is a call to
      battle (operator, 2026-12-03: "Change button wording to: Battle
      CIVVIS AI in Civ 6 (swords emoji). Change the color on the button to
      whatever you think best"), in the battle red the pages' lists give
      it: crimson under the name running to a brighter red, edged in the
-     steel of the swords, over Civ 6's Steam blue. */
+     steel of the swords. */
   #civ6betalink {
     color: #fff3e8; border-color: #c9d1d8;
     background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
@@ -786,22 +760,23 @@
   html.seat-known.strange body:not(.watching-sim) #strangelink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 138, 30, 0.6); }
   html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 120, 40, 0.5); }
   html.seat-known.moneyball body:not(.watching-sim) #moneyballlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(150, 230, 140, 0.45); }
-  /* Thought exercises/ is a folder, the last name in the list (operator,
-     2026-11-28: "move our minigames into a new folder: minigames/ that can
-     sit below civ 6 in the list"). It drops the three games down, each in
-     the colours it has above, and opens the first of them itself, as
-     Charts/ opens its first page on the pages. It keeps the list's own
-     ground, the simulator's, which is what its games open. Pointing at the
+  /* Other is a folder, the last name in the list, as it is on the pages
+     (operator, 2026-12-25: "lets change charts/ to Other and lets move
+     thought exercises to the bottom of other"). It drops down the nine pages
+     of charts and, at its foot under a caption, the three games, each in the
+     colours it has above, and opens the first page itself. Pointing at the
      folder or tabbing to it drops the list; on a touch screen the first tap
-     does (the script after the list). A strip as tall as the gap over the
-     list keeps it open on the pointer's way down to it. The list drops
-     inside this panel, which cuts off anything wider than itself, and over
-     the sections under the masthead: they lie over the masthead otherwise
-     (`#side > .side-scroll`), so the masthead is lifted over the deck for
-     as long as the list is down. */
-  .home-folder { position: relative; display: grid; min-width: 0; }
-  #gameslink { grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .4em; }
-  #gameslink::after { content: "\25BE"; }
+     does (the script after the list). The list drops under the whole of
+     these links, whose last row the folder is in, so it has their full width
+     whether the folder has a row to itself or half of one. A strip as tall
+     as the gap over the list keeps it open on the pointer's way down to it.
+     The list drops inside this panel, which cuts off anything wider than
+     itself, and over the sections under the masthead: they lie over the
+     masthead otherwise (`#side > .side-scroll`), so the masthead is lifted
+     over the deck for as long as the list is down. */
+  .home-folder { display: grid; min-width: 0; }
+  #otherlink { grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .4em; }
+  #otherlink::after { content: "\25BE"; }
   .home-menu {
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
     display: none; gap: 3px; width: max-content; min-width: 100%; max-width: 100cqw; padding: 4px;
@@ -813,10 +788,14 @@
   .home-folder:focus-within > .home-menu,
   .home-folder.is-open > .home-menu { display: grid; }
   .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }
+  .home-group {
+    margin-top: 2px; padding: 4px 2px 0; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: var(--type-caption); font-weight: 650; letter-spacing: .04em; text-transform: uppercase;
+  }
   /* A game on screen rings its folder as well as itself, as a page of
-     Charts/ rings Charts/ on the pages, so the list says where this page is
+     charts rings Other on the pages, so the list says where this page is
      with the folder shut. */
-  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #otherlink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
   /* With 233px or more across the band the links leave the lockup's foot and
      stand in a column on its left, at the box's left edge (operator,
      2026-11-21: the list goes "to the left side" of the civvis.ai title, as
@@ -858,12 +837,10 @@
       grid-column: 1; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr);
       align-content: stretch; align-self: stretch; justify-self: stretch; margin-top: 0;
     }
-    /* Seven to the column from 2026-11-28, when the three games went into
-       Thought exercises/ (nine before), and one line per name except for Battle
-       CIVVIS AI. AI DEBUGGER fits without its CIVVIS, and the games' longer names are in
-       the list Thought exercises/ drops down, which is as wide as the longest of
-       them. The column keeps the 100px it was given for those names
-       (operator, 2026-11-26: "make the vertical rows of buttons (home...
+    /* Five to the column, and one line per name except for Battle CIVVIS AI.
+       The longer names are in the list Other drops down, which is as wide as
+       the longest of them. The column keeps the
+       100px it was given for those names (operator, 2026-11-26: "make the vertical rows of buttons (home...
        civ 6) a bit wider. wide enough that all button text fits on 2
        lines"): at 92px DOCTOR STRANGE'S CIVVIS took three lines and from
        94px two. The
@@ -885,6 +862,7 @@
     #side .brand:has(> .head-links:not([hidden])) .home-link {
       grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;
     }
+    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }
   }
   /* From 246px the tagline's two lines fit beside the column too, under the
      wordmark, so the column runs the whole height of the lockup and the box
@@ -7686,60 +7664,50 @@
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
         <div class="tagline"><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
       </div>
-      <!-- Every page of the site carries this list, in this order since
-           2026-12-22 (operator: "lets reorder to: home, civvis, ai
-           debugger, battle civvis..., civ 6, charts/, thought
-           exercises/"), with the one on screen ringed in white. This page
-           is CIVVIS and AI Debugger: `./` is the simulation
-           the AIs play and `debugger` the same game with a seat of your
-           own. Both are relative, so they stay in whichever lane they were
-           clicked in, and every link leaves a split's frame for the whole
-           window. Civ 6 is the game itself, on the shop page that sells
-           it. Doctor Strange's CIVVIS, listed just above AI Debugger since 2026-11-23,
-           is that same played game shown another way (`doctor-strange`): two
-           worlds in the lower quarters of the window and their timeline a
-           tree up the middle of it, drawn by `assets/app_debugger.js`.
-           Edge of Tomorrow, listed just above AI Debugger since
-           2026-11-26 (operator: "lets move civvis: edge of tomorrow above
-           civvis ai debugger in the ordering"; between AI Debugger and Civ 6
-           from 2026-11-25), is the played game with a jump back
-           (`edge-of-tomorrow`): the seat on the Civilization VI screen, and
-           the world returned to the turn woken on whenever it is asked
-           for or the game is lost, drawn by the same script. The three are
-           the viewer at addresses of their own (operator 2026-11-26: "adopt
-           this notatin please going forwad"; `SIMULATOR_PAGES` in
-           beta/_worker.js), and were `?mode=strange`, `?mode=play` and
-           `?mode=tomorrow` until then, which still work. Since 2026-11-28
-           the three games (those two and CIVVIS: Moneyball) are in a
-           folder, Thought exercises/, the last name in the list (operator: "move
-           our minigames into a new folder: minigames/ that can sit below
-           civ 6 in the list. the order in the minigames should be edge
-           ..., doc...., moneyball..."): it drops them down in that order
-           and opens the first of them itself. Their addresses are the ones
-           they had.
-           Only the published site has a /home and a /charts (its first
-           page, General since 2026-12-20) to go to; the Tournaments page,
-           a name of this list until then, is a page of Charts/ and is
-           listed under it there, not here
-           (`beta/publish.sh` makes the two links lane-relative); the head
-           script unhides the list on the hosts that serve them. Performance
-           is Charts' own page and is listed under it there, not here.
-           Battle CIVVIS AI in Civ 6 is the site's setup page since
-           2026-12-03 (operator: "the online page should have instruction on
-           how to help setup visually ... this will be our canonical setup
-           instructions"), linked like Home; it opened the README on GitHub
-           until then. -->
+      <!-- The site's pages, in the order every page of the site lists them
+           (operator, 2026-12-25: "first lets have battle civvis... then
+           civvis, then ai debugger, then home, then other"), with the one on
+           screen ringed in white. This page is CIVVIS and AI Debugger: `./`
+           is the simulation the AIs play and `debugger` the same game with a
+           seat of your own. Both are relative, so they stay in whichever
+           lane they were clicked in, and every link leaves a split's frame
+           for the whole window.
+           Battle CIVVIS AI in Civ 6 is the site's setup page (operator,
+           2026-12-03: "the online page should have instruction on how to
+           help setup visually ... this will be our canonical setup
+           instructions").
+           Other is a folder: the nine pages of charts, then, at its foot,
+           the thought exercises (operator, 2026-12-25: "lets change charts/
+           to Other and lets move thought exercises to the bottom of other").
+           The three are this page at addresses of their own (operator,
+           2026-11-26: "adopt this notatin please going forwad";
+           `SIMULATOR_PAGES` in beta/_worker.js), drawn by
+           `assets/app_debugger.js`: `edge-of-tomorrow`, the played game with
+           a jump back; `doctor-strange`, the same game as a tree of
+           timelines; and `moneyball`, played by the numbers alone.
+           Only the published site has a /home, a /charts and a
+           /battle-civvis-ai-in-civ-6 to go to (`beta/publish.sh` makes the
+           links lane-relative); the script after the list unhides it on the
+           hosts that serve them. -->
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
-        <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
-        <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
-        <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
-        <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-        <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
-        <div class="home-folder" id="gamesfolder">
-          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
+        <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
+        <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
+        <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
+        <div class="home-folder" id="otherfolder">
+          <a class="home-link" id="otherlink" href="/charts/general" target="_top" title="Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.">Other</a>
           <div class="home-menu">
+            <a class="home-link" href="/charts/general" target="_top">General</a>
+            <a class="home-link" href="/charts/elo-rankings" target="_top">ELO Rankings</a>
+            <a class="home-link" href="/charts/tournaments" target="_top">Tournaments</a>
+            <a class="home-link" href="/charts/win-analytics" target="_top">Win Analytics</a>
+            <a class="home-link" href="/charts/civ-analytics" target="_top">Civ Analytics</a>
+            <a class="home-link" href="/charts/civ-ai-interpretability" target="_top">Civ AI Interpretability</a>
+            <a class="home-link" href="/charts/civvis-performance" target="_top">CIVVIS Performance</a>
+            <a class="home-link" href="/charts/project-chronology" target="_top">Project Chronology</a>
+            <a class="home-link" href="/charts/unreviewed-gen-ai-charts" target="_top">Unreviewed Gen AI Charts</a>
+            <span class="home-group">Thought exercises</span>
             <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
             <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
             <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>
@@ -7756,12 +7724,12 @@
         if (window.CIVVIS_PUBLISHED_SITE) document.getElementById("headlinks").hidden = false;
       </script>
       <script data-home-folder>
-      // Thought exercises/ on a touch screen, where nothing points at it: the first
-      // tap drops its list down and a second opens the folder's first game,
-      // as the folders of the pages' lists do. A tap anywhere else folds the
+      // Other on a touch screen, where nothing points at it: the first tap
+      // drops its list down and a second opens the folder's first page, as
+      // the folder of the pages' lists does. A tap anywhere else folds the
       // list away, and so does Escape.
       (() => {
-        const folder = document.getElementById("gamesfolder");
+        const folder = document.getElementById("otherfolder");
         if (!folder) return;
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
@@ -8205,7 +8173,7 @@
           <div class="advanced-settings-body">
             <div class="mod-options" role="group" aria-labelledby="mod-options-title">
               <h2 id="mod-options-title">Game mods</h2>
-              <div class="small mod-help">Better Balanced Game plays the next game with that mod's numbers: costs, strengths, yields and Amenities. Its abilities and policy cards are not in yet. The other boxes change nothing yet: your choice is only saved.</div>
+              <div class="small mod-help">Better Balanced Game plays the next game with that mod's numbers: costs, strengths, yields, Amenities and the amounts of about a hundred abilities. The abilities it rebuilds and its new policy cards are not in yet. The other boxes change nothing yet: your choice is only saved.</div>
               <div class="mod-tier">
                 <div class="mod-tier-title">Civ 6 tournament defaults</div>
                 <div class="mod-option-grid">
