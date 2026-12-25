@@ -31,7 +31,7 @@ fn world(players: usize, seed: u64) -> (Game, u32) {
 }
 
 fn offers(game: &Game, pid: usize) -> [bool; 2] {
-    let legal = game.legal_city_disposition_actions(pid);
+    let legal = game.pending_city_capture_actions(pid);
     [
         legal
             .iter()
