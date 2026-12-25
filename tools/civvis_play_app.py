@@ -51,6 +51,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "civ6_control"))
 
+import start_with_civ  # noqa: E402
+
 FROZEN = bool(getattr(sys, "frozen", False))
 #: The harness flag this window runs (`civ6_hotseat.SCREEN_FREE_FLAG`; the test
 #: holds the two equal). Spelled here so the window can start without importing
@@ -1027,6 +1029,10 @@ class Want:
     resume: bool = False
     #: Whether it was started for a Single Player game (`SINGLE_SETUP`).
     single: bool = False
+    #: Civ VI was open before this Play, and has to be started again (`restart`) or not
+    #: (`theirs`): one that need not be is the player's to close, and stays closed.
+    restart: bool = False
+    theirs: bool = False
     #: When this window started the game, and how ("direct", "steam", None).
     launched_at: float | None = None
     launched_how: str | None = None
@@ -1447,6 +1453,15 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                     last_line(want.failure), primary=("Try again", "play"),
                     secondary=("Show details", "details"), tone="warn")
     if not want.playing:
+        if (snapshot.other_harness or "").startswith("single-"):
+            # `civ6_solo.py --person` names its own runs so: started with Civ VI
+            # (`start_with_civ.py`) or from a terminal, and no window's.
+            return View("other", "CIVVIS is already playing",
+                        "It is running beside Civilization VI and plays the computer rivals of "
+                        "your Single Player games. It needs nothing from this window, and ends "
+                        "when you quit the game. For a Hot Seat game, stop it here first.",
+                        primary=("Look again", "refresh"),
+                        secondary=("Stop that CIVVIS", "stop_other"))
         if snapshot.other_harness:
             return View("other", "CIVVIS is already playing",
                         f"A game is being played from another window ({snapshot.other_harness}). "
@@ -2270,8 +2285,22 @@ def stop_other() -> str:
     return last_line(done.stdout + done.stderr)
 
 
-def remove_mod() -> str:
-    """Take the control mod out of the game; what happened, for a person."""
+def with_civ(on: bool) -> str:
+    """Have the engine start with Civ VI from now on, or not (`civvis-hotseat with-civ`);
+    what came of it, for a person."""
+    try:
+        done = subprocess.run([*harness_program(), "with-civ", "on" if on else "off"], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=60,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"Could not change it: {error}"
+    return last_line(done.stdout + done.stderr)
+
+
+def remove_mod(closing: bool = False) -> str:
+    """Take the control mod out of the game; what happened, for a person. When the window
+    is only `closing`, an engine that starts by itself with Civ VI keeps its switch and
+    the Single Player mod it plays through: nobody asked for that to end."""
     env, hotseat, _launcher, modinstall = backend()
     if env.game_pids():
         return "Quit Civilization VI first: the game is using the mod."
@@ -2280,13 +2309,26 @@ def remove_mod() -> str:
         return "Stop CIVVIS first."
     from civ6_control import solo  # noqa: PLC0415
     try:
-        single = solo.remove()
+        single = False
+        if not (closing and start_with_civ.agent().is_file()):
+            start_with_civ.turn_off()
+            single = solo.remove()
         return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
         return str(missing)
     except OSError as error:
         return f"Could not remove it: {error}"
+
+
+def closing_loss(snapshot: Snapshot) -> str | None:
+    """What closing the window ends in the game it plays; None where it ends nothing."""
+    if snapshot.lobby is not None:
+        return "Civilization VI stays open, and every seat becomes a person's."
+    now = snapshot.single or {}
+    if snapshot.civ_running and now.get("phase") == "playing" and now.get("seats"):
+        return "Civilization VI stays open, and its own AI plays your rivals from here."
+    return None
 
 
 class Session:
@@ -2344,7 +2386,10 @@ class Session:
             return
         if snapshot.harness_installed and not want.stopping:
             self.installed_here = True
-            if want.launched_at is None and not snapshot.civ_running:
+            if want.single and want.launched_at is None and snapshot.single:
+                want.restart = want.restart or snapshot.single.get("phase") == "restart"
+                want.theirs = not want.restart and (want.theirs or snapshot.civ_running)
+            if want.launched_at is None and not snapshot.civ_running and not want.theirs:
                 self.launch()
             elif want.launched_at is not None:
                 self.forward(snapshot)
@@ -2616,7 +2661,9 @@ class App:
                      "opponents": tk.StringVar(value=self.options.opponents),
                      "wait": tk.StringVar(value=self.options.wait),
                      "sound": tk.StringVar(value=self.options.sound),
-                     "fast": tk.BooleanVar(value=self.options.fast)}
+                     "fast": tk.BooleanVar(value=self.options.fast),
+                     "with_civ": tk.BooleanVar(value=start_with_civ.is_on())}
+        self.with_civ = self.vars["with_civ"].get()
         #: (canvas, option name, key or None for a tick box).
         self.marks: list[tuple] = []
         self._leader_popup = None
@@ -2661,6 +2708,9 @@ class App:
         self.single_note = tk.Label(parent, text=SINGLE_NOTE, bg=INK, fg=MUTED,
                                     font=self.fonts["small"], anchor="w", justify="left",
                                     wraplength=WIDTH - 80)
+        #: Under the note, on a Mac: the engine without this window (start_with_civ.py).
+        self.with_civ_box = tk.Frame(parent, bg=INK)
+        choice("with_civ", None, "Start by itself with Civ VI from now on", into=self.with_civ_box)
         self.mods_section = tk.Frame(parent, bg=INK)
         self.mods_section.pack(fill="x")
         heading("MODS", self.mods_section)
@@ -2717,8 +2767,11 @@ class App:
                          self.more_toggle, self.more):
                 part.pack_forget()
             self.single_note.pack(after=self.setup_box, fill="x", padx=(25, 0), pady=(6, 4))
+            if start_with_civ.available():
+                self.with_civ_box.pack(after=self.single_note, fill="x", padx=(25, 0), pady=(4, 4))
         else:
             self.single_note.pack_forget()
+            self.with_civ_box.pack_forget()
             self.mods_section.pack(after=self.setup_box, fill="x")
             self.more_toggle.pack(fill="x", pady=(8, 0))
         self.fit()
@@ -3337,6 +3390,13 @@ class App:
         """The line of the opponents choice `key`."""
         return self.choice_holder("opponents", key)
 
+    def follow_civ(self) -> None:
+        """The "Start by itself" box was pressed: done beside the window, and said below."""
+        on = bool(self.vars["with_civ"].get())
+        if on != self.with_civ:
+            self.with_civ, self.note = on, ""
+            threading.Thread(target=lambda: self.results.put(("with_civ", with_civ(on))), daemon=True).start()
+
     def paint_marks(self) -> None:
         for mark, name, key in self.marks:
             value = self.vars[name].get()
@@ -3368,6 +3428,7 @@ class App:
                                               if self.options.crowded_seats is not None else None))
         self.session.options = self.options
         self.options.save(self.options_path)
+        self.follow_civ()
         self.paint_marks()
         self.paint_single()
         self.paint_quick()
@@ -3521,6 +3582,10 @@ class App:
                     self.update_badge.pack(side="right", anchor="center")
                 else:
                     self.note = payload
+                    if kind == "with_civ":  # what is so, whatever was asked for
+                        self.with_civ = start_with_civ.is_on()
+                        self.vars["with_civ"].set(self.with_civ)
+                        self.paint_marks()
         except queue.Empty:
             pass
         self.draw(self.session.view())
@@ -3657,9 +3722,9 @@ class App:
             return
         session = self.session
         running = session.running()
-        if running and session.snapshot.lobby is not None and not messagebox.askokcancel(
-                "CIVVIS", "CIVVIS is playing in your game. Stop it and close this window?\n\n"
-                "Civilization VI stays open, and every seat becomes a person's."):
+        loss = closing_loss(session.snapshot) if running else None
+        if loss and not messagebox.askokcancel(
+                "CIVVIS", f"CIVVIS is playing in your game. Stop it and close this window?\n\n{loss}"):
             return
         self._closing_in_progress = True
         self.closing = True
@@ -3691,7 +3756,7 @@ class App:
                             pass
             elif session.installed_here:
                 try:
-                    remove_mod()
+                    remove_mod(closing=True)
                 except Exception:  # noqa: BLE001
                     pass
             try:
@@ -3907,6 +3972,8 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         if not app.single_note.winfo_ismapped() or any(part.winfo_ismapped() for part in (
                 app.mods_section, app.opponents_section, app.more_toggle, app.quick_frame)):
             raise SystemExit("app smoke: Single Player shows choices that only Hot Seat games have")
+        if app.with_civ_box.winfo_ismapped() != start_with_civ.available():
+            raise SystemExit("app smoke: 'Start by itself with Civ VI' belongs to the CIVVIS app for Mac")
         drawn.append("single-player")
         if shots:
             pictures += shoot(root, shots / f"{len(drawn):02d}-single-player.png")

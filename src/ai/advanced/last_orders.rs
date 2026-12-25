@@ -304,7 +304,8 @@ impl UnitOrderBook {
             | Action::AirStrike { unit, .. }
             | Action::PriorityTarget { unit, .. }
             | Action::CoastalRaid { unit, .. }
-            | Action::CondemnHeretic { unit, .. } => (*unit, None, true),
+            | Action::CondemnHeretic { unit, .. }
+            | Action::PlunderTradeRoute { unit } => (*unit, None, true),
             Action::DisbandUnit { unit } => {
                 self.last.remove(unit);
                 return ([None, None], 0);

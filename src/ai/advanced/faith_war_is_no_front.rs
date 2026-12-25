@@ -26,6 +26,15 @@
 //! yet" until the Khmer won on Culture at 144, while India, three cities
 //! beside us at 33-40 power against our 591-646, was never attacked.
 //!
+//! **Its city-states are no front either.** A Suzerain's city-states join its
+//! wars. With the rival set aside they were the only enemies left, so the
+//! campaign turned to them: in the Hot Seat games of 2026-12-17 to 25 against
+//! RHAI v5, 17 of 111 seats aimed one at a city-state, 13 of them after a faith
+//! strike, up to 46 tiles away, and none took it. In
+//! rhai5-ffa-20261225T042810Z the Khmer struck the Netherlands at turn 111, sent
+//! 15 units toward La Venta, 37 tiles off, at 115, and Mali, twice their power,
+//! declared war at 117.
+//!
 //! Off, nothing changes.
 
 use super::*;
@@ -54,8 +63,9 @@ impl AdvancedAi {
         exempt
     }
 
-    /// `enemies` less [`Self::no_front_rivals`]; unchanged with both
-    /// versions off or no such war running.
+    /// `enemies` less [`Self::no_front_rivals`] and the city-states of which
+    /// one of them is Suzerain; unchanged with both versions off or no such
+    /// war running.
     pub(super) fn without_faith_war(
         &self,
         g: &Game,
@@ -63,7 +73,16 @@ impl AdvancedAi {
         mut enemies: Vec<usize>,
     ) -> Vec<usize> {
         let exempt = self.no_front_rivals(g, pid);
-        enemies.retain(|enemy| !exempt.contains(enemy));
+        if exempt.is_empty() {
+            return enemies;
+        }
+        enemies.retain(|enemy| {
+            let master = g.players[*enemy]
+                .is_minor
+                .then(|| g.suzerain_of(*enemy))
+                .flatten();
+            !exempt.contains(enemy) && !master.is_some_and(|master| exempt.contains(&master))
+        });
         enemies
     }
 }

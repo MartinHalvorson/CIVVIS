@@ -35,7 +35,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	Game = CivvisSolo.over(Game, {
 		GetLocalPlayer = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
-			return CivvisSolo.shipped.Game.GetLocalPlayer();
+			-- CivvisSeat.mine admits the matching local player. The person's
+			-- slot can have an agent copy too, but never a turn for that copy.
+			local pid = CivvisSolo.shipped.Game.GetLocalPlayer();
+			if pid == CivvisSolo.seat then return -1; end
+			return pid;
 		end,
 		GetLocalObserver = function()
 			if CivvisSolo.mine() then return CivvisSolo.seat; end
@@ -84,8 +88,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- on the gameplay side, and announced to the person last. A denouncement is no more
 	-- than words in a session either, so it is made with `SendAction`, whose twin
 	-- `TestAction` DeclareWarPopup.lua:111 calls (single-20261224T095021Z t28 and t29).
-	-- So is a friendship between two CIVVIS rivals, once both engines have asked for it;
-	-- the person answers theirs on the leader's screen.
+	-- A friendship between two CIVVIS rivals is made on the gameplay side too (`pact`); the
+	-- person answers theirs on the leader's screen.
 	CivvisSolo.ASK, CivvisSolo.asking = "CIVVIS_SOLO_ASK", {};
 	ExposedMembers.CivvisSoloMail = ExposedMembers.CivvisSoloMail or {};
 	function CivvisSolo.person() return CivvisSolo.shipped.Game.GetLocalPlayer(); end
@@ -166,17 +170,82 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		return true;
 	end
-	-- Asked for by this engine, and by the other within ten turns: an engine asks again
-	-- every five for as long as it wants it.
-	function CivvisSolo.befriend(to)
-		local asks = ExposedMembers.CivvisSoloFriends or {};
-		ExposedMembers.CivvisSoloFriends = asks;
+	-- A friendship or an alliance with another CIVVIS rival. Each engine says once a turn
+	-- whose friendship it would accept, by the judgement that answers one in our own game
+	-- (order `pact_welcome`), so what another asks for is settled at once. A
+	-- DECLARE_FRIEND sent with `SendAction`, as a denouncement is, leaves its date and no
+	-- friendship (single-20261225T012721Z t44: the two were at war at t51), so the
+	-- gameplay side makes it (CivvisSolo.lua, `CivvisSoloPact`).
+	--
+	-- An alliance needs a friendship first, and an engine asks for one every twelve turns
+	-- only: what it asked for follows as soon as the game allows it.
+	CivvisSolo.courting = {};
+	function CivvisSolo.welcome(list)
+		local word = { turn = CivvisSolo.shipped.Game.GetCurrentGameTurn(), from = {} };
+		for id in string.gmatch(tostring(list), "%d+") do word.from[tonumber(id)] = true; end
+		local words = ExposedMembers.CivvisSoloWelcome or {};
+		ExposedMembers.CivvisSoloWelcome = words;
+		words[CivvisSolo.seat] = word;
+	end
+	function CivvisSolo.pact(to, alliance)
 		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
-		local theirs = asks[to .. ":" .. CivvisSolo.seat];
-		asks[CivvisSolo.seat .. ":" .. to] = turn;
-		if theirs ~= nil and math.abs(turn - theirs) <= 10 then
-			CivvisSolo.act(to, "DECLARE_FRIEND", "DIPLOACTION_DECLARE_FRIENDSHIP");
+		local word = (ExposedMembers.CivvisSoloWelcome or {})[to];
+		if word == nil or math.abs(turn - word.turn) > 2 or not word.from[CivvisSolo.seat] then
+			return false, "pact_not_welcome";
 		end
+		local function ask(kind)
+			local action = kind or "DECLARE_FRIENDSHIP";
+			if Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid("DIPLOACTION_" .. action, to, true) ~= true then
+				return false;
+			end
+			UI.RequestPlayerOperation(CivvisSolo.seat, PlayerOperations.EXECUTE_SCRIPT,
+				{ OnStart = "CivvisSoloPact", Target = to, Alliance = kind });
+			return true;
+		end
+		if alliance ~= nil and ask(alliance) then
+			CivvisSolo.courting[to] = nil;
+			return true, "alliance_made";
+		end
+		if alliance ~= nil and (CivvisSolo.courting[to] or {}).alliance ~= alliance then
+			CivvisSolo.courting[to] = { alliance = alliance, turn = turn };
+		end
+		if ask() then return true, "friendship_made"; end
+		return false, "pact_not_offered";
+	end
+	function CivvisSolo.court()
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		for to, wish in pairs(CivvisSolo.courting) do
+			if turn - wish.turn > 12 or turn < wish.turn then
+				CivvisSolo.courting[to] = nil;
+			elseif turn > wish.turn then
+				CivvisSolo.pact(to, wish.alliance);
+			end
+		end
+	end
+	-- A friendship offered to the person, on the leader's screen. A no is an answer: after
+	-- the first question fifteen turns pass, after the second thirty, and so on. Only one
+	-- that came up on their screen counts (CivvisSoloMark.lua, `wooed`): of all the
+	-- rivals together one asks a turn, and the others ask again.
+	function CivvisSolo.befriend(to)
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		local diplomacy = Players[CivvisSolo.seat]:GetDiplomacy();
+		local wooed = ExposedMembers.CivvisSoloWooed or {};
+		local last = wooed[CivvisSolo.seat];
+		-- They said yes to that one: once it has run out, the asking begins anew.
+		if last ~= nil and (diplomacy:GetDeclaredFriendshipTurn(to) or -1) >= last.turn then
+			wooed[CivvisSolo.seat], last = nil, nil;
+		end
+		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
+			return false, "friendship_cooldown";
+		end
+		if diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true then
+			return false, "friendship_not_offered";
+		end
+		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do
+			if ask.kind == "DECLARE_FRIEND" and ask.turn == turn then return false, "friendship_cooldown"; end
+		end
+		CivvisSolo.say(to, "DECLARE_FRIEND");
+		return true, "friendship_asked";
 	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
@@ -185,14 +254,19 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
 			if kind == "DENOUNCE" and not CivvisSolo.act(to, kind, "DIPLOACTION_DENOUNCE") then return; end
-			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.befriend(to); return; end
+			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.pact(to); return; end
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down
 				-- its own second deal of a turn while it waited for this one.
 				CivvisSolo.asking[to] = { beats = 0 };
 				CivvisSolo.answer();
-			elseif (not war or ExposedMembers.CivvisSoloWar(from, to, kind)) and to == CivvisSolo.person() then
-				CivvisSolo.say(to, kind);
+			else
+				-- Behind the orders already asked for (CivvisSolo.lua, `CivvisSoloWar`).
+				if war then
+					UI.RequestPlayerOperation(from, PlayerOperations.EXECUTE_SCRIPT,
+						{ OnStart = "CivvisSoloWar", Target = to, Statement = kind });
+				end
+				if to == CivvisSolo.person() then CivvisSolo.say(to, kind); end
 			end
 		end,
 		CloseSession = function(session)
@@ -292,11 +366,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.open() then return; end
+		CivvisSolo.played = true;
+		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end
 	end);
 	CivvisSolo.shipped.Events.PlayerTurnDeactivated.Add(function(pid)
-		if pid ~= CivvisSolo.seat then return; end
-		CivvisSolo.ending = true;
+		-- The game reports every seat, including Firaxis rivals in a split game.
+		if pid ~= CivvisSolo.seat or not CivvisSolo.played then return; end
+		CivvisSolo.played, CivvisSolo.ending = false, true;
 		for _, f in ipairs(CivvisSolo.done) do pcall(f); end
 		CivvisSolo.ending = false;
 	end);

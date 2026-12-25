@@ -73,6 +73,7 @@
 //!               [--difficulty-rotate king:1,emperor:2,immortal:1]
 //!               [--rivals firaxis-mix|firaxis-faithful|oldguard]
 //!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
+//!               [--seat-cheat-level 1-6]
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
@@ -1015,7 +1016,7 @@ const HANDICAP_RIVALS: &str = "rivals";
 /// EVERY major alike, because no seat is a person's — so an Emperor screen
 /// prices genes among six equally boosted seats, which is not what the live
 /// Civilization VI seat meets: there WE get nothing and every rival AI gets
-/// Emperor's +16% science/culture, +40% production/gold and its bonus start
+/// Emperor's +24% science/culture, +60% production/gold and its bonus start
 /// units. `--handicap rivals` exempts every MEASURED seat from the handicap
 /// (`GameOptions::handicap_exempt`) so only the rival chairs play with it,
 /// and `--rival-chairs N` seats up to `players - 1` of them, so a six-player
@@ -1236,7 +1237,8 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
-/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
+/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`], split their
+/// votes on World Leader (since 2026-12-24) and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
 ///
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
@@ -1299,7 +1301,7 @@ fn rival_seat_on(
     // ...and votes on World Leader the way the live field does: `A` on
     // itself until a rival nears twenty points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
-    ai.set_rival_votes_host_world_leader();
+    ai.set_rival_votes_host_world_leader(seed);
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
@@ -2572,7 +2574,14 @@ fn binary_mtime_secs(path: &std::path::Path) -> Option<u64> {
 /// build, and the tables it reads. A tracked change under any of these makes
 /// the revision a lie; a change anywhere else — an analysis tool, a document —
 /// cannot reach a game.
-const BUILD_INPUTS: &[&str] = &["src", "Cargo.toml", "Cargo.lock", "build.rs", "data"];
+const BUILD_INPUTS: &[&str] = &[
+    "src",
+    "crates",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "data",
+];
 
 /// Stamp the running binary: its gene set, its own bytes, and the revision it
 /// was built from.
@@ -2619,6 +2628,11 @@ fn stamp_build(genes: &[Gene]) -> Build {
         return build;
     }
     let tree = env!("CARGO_MANIFEST_DIR");
+    // The tree is only a fair guess for the engine that was compiled in it.
+    if !civvis::engine_compiled_in(tree) {
+        build.commit_source = "unstamped-engine-of-another-checkout".to_string();
+        return build;
+    }
     let Some(head) = git(tree, &["rev-parse", "HEAD"]) else {
         return build;
     };
@@ -2915,6 +2929,12 @@ struct Header {
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_no_era_boosts: bool,
+    /// ⭐ `--seat-cheat-level` (2026-12-24): the place on the scale of cheating
+    /// (`GameOptions::seat_cheat_levels`, 1 to 6; Deity's own is 4) every
+    /// measured seat plays with beside handicapped rivals. Absent, as in every
+    /// earlier file, is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seat_cheat_level: Option<usize>,
     /// ⭐ `--seat-civ` (2026-11-05): the civilization every measured seat
     /// plays, or empty for the shuffled draw, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -3398,6 +3418,8 @@ struct Profile {
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
+    /// ⭐ `--seat-cheat-level`: see the header field.
+    seat_cheat_level: Option<usize>,
     /// ⭐ `--chair-tactics-census`: read how the chairs fight (the same table
     /// as `tools/fit_host_enemy.py rates`) onto each measured row, without
     /// changing anything they do.
@@ -6527,6 +6549,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
+                                || first.seat_cheat_level != found.seat_cheat_level
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
                                 || first.design != found.design
@@ -6636,6 +6659,7 @@ fn shape_of(header: &Header) -> &'static str {
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
+        && header.seat_cheat_level.is_none()
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
         && header.baseline == "best";
@@ -7632,6 +7656,9 @@ fn calibration_read(header: &Header) -> String {
     if header.rival_no_era_boosts {
         line.push_str(", no free boosts for the chairs at a new era");
     }
+    if let Some(level) = header.seat_cheat_level {
+        line.push_str(&format!(", the measured seats play cheat level {level}"));
+    }
     if !header.rival_lanes.is_empty() {
         line.push_str(&format!(", the chairs' lanes at {}", header.rival_lanes));
     }
@@ -8371,6 +8398,8 @@ fn usage() -> ! {
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
          measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
          <out>.journal.<seed>.txt\n       \
+         [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
+         flags (each its own --out) play the batch between them, game for game what one process plays\n       \
          [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
@@ -8386,6 +8415,8 @@ fn usage() -> ! {
          the handicapped rivals: [--handicap all|rivals] (default all; rivals exempts every measured seat from \
          the rung's bonuses so only the rival chairs play with them, as the live seat meets Emperor) \
          [--rival-chairs N] (default 1, at most players-1); both need --rivals\n       \
+         [--seat-cheat-level 1-6] gives the exempt measured seats that level of bonuses for themselves \
+         (4 is Deity's own); needs --handicap rivals\n       \
          (--contested pins one rival seat per lane to actually pursue it — {} by default — and turns \
          on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
          Diplomatic Victory Points that lane needs)\n       \
@@ -8757,6 +8788,7 @@ mod tests {
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
+            seat_cheat_level: None,
             seat_civ: String::new(),
             design: "independent".into(),
             prior: vec![0.5; genes.len()],
@@ -11298,6 +11330,14 @@ mod tests {
                 .expect("parses");
         assert_eq!(again.rival_victory_pace, 150);
         assert!(rivals_line(&again).contains("space projects at 150% of their cost"));
+        assert!(!plain.contains("seat_cheat_level"));
+        let mut level = back.clone();
+        level.seat_cheat_level = Some(4);
+        let level: Header =
+            serde_json::from_str(&serde_json::to_string(&level).expect("serializes"))
+                .expect("parses");
+        assert_eq!(level.seat_cheat_level, Some(4));
+        assert!(rivals_line(&level).contains("the measured seats play cheat level 4"));
         let mut late = again.clone();
         late.rival_late_science = 85;
         assert!(rivals_line(&late).contains("85% of their Science from turn 100"));

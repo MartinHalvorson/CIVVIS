@@ -12,6 +12,7 @@ GitHub's merged pull requests cut the same day's list from 151 to 26.
 from __future__ import annotations
 
 import datetime
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -31,6 +32,10 @@ SNAPSHOTS = "\n".join(
 )
 
 
+def pull(state: str, comments: int = 0) -> dict:
+    return {"number": 1, "state": state, "comments": {"totalCount": comments}}
+
+
 def fake_git(*args: str) -> str:
     if args[0] == "for-each-ref":
         return SNAPSHOTS
@@ -45,8 +50,10 @@ class TheSnapshotSectionIsAQueue(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def rows(self, merged):
-        with mock.patch.object(report, "merged_branches", lambda: set(merged)):
+    def rows(self, merged, **others):
+        known = {**{branch: [pull("MERGED")] for branch in merged}, **others}
+        with mock.patch.object(report, "pulls_of",
+                               lambda branches: {b: known.get(b, []) for b in branches}):
             return report.rescue_refs()
 
     def test_a_snapshot_whose_branch_merged_is_not_listed(self):
@@ -70,6 +77,33 @@ class TheSnapshotSectionIsAQueue(unittest.TestCase):
             "there is nothing to count when nothing landed",
         )
 
+    def test_a_pull_request_closed_with_a_reason_settles_its_snapshot(self):
+        rows = self.rows(set(), **{"agent/a/landed": [pull("CLOSED", comments=1)],
+                                   "agent/a/stranded": [pull("CLOSED")]})
+        listed = [r for r in rows if r.startswith("- ")]
+        self.assertEqual(len(listed), 2, rows)
+        self.assertNotIn("agent/a/landed", "".join(listed))
+        self.assertIn("closed with a reason (1)", rows[-1])
+
+    def test_the_list_stops_at_a_length_a_person_reads_and_says_what_it_left_out(self):
+        """851 rows on 2026-12-24, in an issue GitHub cuts off at 262,144
+        characters."""
+        many = "\n".join(f"refs/civvis/wip/agent/a/t{n}\t2026-08-05T10:00:00+00:00\twip" for n in range(100))
+        asked = []
+
+        def git(*args):
+            asked.append(args)
+            return many if args[0] == "for-each-ref" else fake_git(*args)
+
+        with mock.patch.object(report, "git", git):
+            rows = self.rows({"agent/a/t0"})
+        listed = [r for r in rows if r.startswith("- ")]
+        self.assertEqual(len(listed), report.RESCUE_ROWS)
+        self.assertIn("agent/a/t1`", listed[0])
+        self.assertTrue(any(f"{99 - report.RESCUE_ROWS} older snapshot(s) are not listed" in r for r in rows), rows[-2:])
+        self.assertTrue(any("--sort=-committerdate" in args for args in asked), "newest first")
+        self.assertEqual(sum(args[0] == "diff" for args in asked), report.RESCUE_ROWS)
+
     def test_github_being_unreachable_still_produces_a_report(self):
         """A report that cannot reach GitHub reports everything, not nothing.
 
@@ -77,13 +111,14 @@ class TheSnapshotSectionIsAQueue(unittest.TestCase):
         strictly better than a scheduled job that throws and posts no report at
         all — the failure would look exactly like "nothing is stranded".
         """
-        def explode():
+        def explode(branches):
             raise RuntimeError("GitHub is down")
 
-        with mock.patch.object(report, "merged_branches", explode):
+        with mock.patch.object(report, "pulls_of", explode):
             rows = report.rescue_refs()
         listed = [r for r in rows if r.startswith("- ")]
         self.assertEqual(len(listed), 3)
+        self.assertIn("GitHub did not say which of these branches merged", rows[-1])
 
 
 class ARunThatNeverEndsIsStrandedWork(unittest.TestCase):
@@ -210,7 +245,7 @@ class ItDoesNotJudgeBySquashedDiff(unittest.TestCase):
 
     def test_the_reporter_asks_github_rather_than_diffing_against_main(self):
         source = Path(report.__file__).read_text(encoding="utf-8")
-        self.assertIn("def merged_branches", source)
+        self.assertIn("def pulls_of", source)
         # Scoped to `rescue_refs`. `idle_branches` legitimately diffs a branch
         # against main — it is asking how much work a branch holds, not whether
         # that work landed, and those are different questions.
@@ -223,28 +258,87 @@ class ItDoesNotJudgeBySquashedDiff(unittest.TestCase):
         )
 
 
-class TheBranchLookupIsPaged(unittest.TestCase):
-    def test_one_listing_not_a_call_per_snapshot(self):
-        """151 snapshots must not become 151 API requests on a scheduled job."""
-        calls: list[str] = []
+class GitHubIsAskedAboutTheRowsAndNotAboutItsHistory(unittest.TestCase):
+    """Each lookup here read the newest N closed pull requests and looked for
+    its answer among them. That was weeks of them in August, and in December
+    four days of them (a thousand) or half a day (a hundred): the report went
+    on being published, and what was older than that was simply wrong in it.
+    """
+
+    NOW = datetime.datetime(2026, 12, 25, 2, 30)
+
+    def asked(self, answer):
+        questions = []
 
         def fake_api(path, method="GET", data=None):
-            calls.append(path)
-            # ⚠ `"page=1" in path` is TRUE for every page, because `per_page=100`
-            # contains `page=100` which contains `page=1`. The first draft of
-            # this fake asserted a paged loop and drove it to its ten-page cap.
-            if path.endswith("&page=1"):
-                return [
-                    {"merged_at": "2026-08-05T00:00:00Z", "head": {"ref": "agent/a/landed"}},
-                    {"merged_at": None, "head": {"ref": "agent/a/stranded"}},
-                ]
-            return []
+            self.assertEqual((path, method), ("/graphql", "POST"))
+            questions.append(data["query"])
+            return answer(data["query"])
 
-        with mock.patch.object(report, "api", fake_api):
-            merged = report.merged_branches()
-        self.assertEqual(merged, {"agent/a/landed"})
-        self.assertLessEqual(len(calls), 3, calls)
-        self.assertTrue(all("per_page=100" in c for c in calls), calls)
+        return questions, mock.patch.object(report, "api", fake_api)
+
+    def test_851_snapshots_are_eighteen_questions(self):
+        branches = [f"agent/a/t{n}" for n in range(851)]
+
+        def answer(query):
+            fields = re.findall(r'(b\d+): pullRequests\(headRefName: "([^"]+)"', query)
+            return {"data": {"repository": {
+                field: {"nodes": [pull("MERGED")] if branch.endswith("7") else []}
+                for field, branch in fields}}}
+
+        questions, patched = self.asked(answer)
+        with patched:
+            found = report.pulls_of(branches)
+        self.assertEqual(len(questions), 18)
+        self.assertEqual(list(found), branches)
+        self.assertEqual({b for b in branches if report.settled(found[b]) == "merged"},
+                         {b for b in branches if b.endswith("7")})
+
+    def test_silent_closes_are_what_is_searched_for(self):
+        row = {"number": 8745, "title": "Recorded History", "closedAt": "2026-12-23T10:51:26Z",
+               "headRefName": "agent/a/history"}
+        questions, patched = self.asked(
+            lambda query: {"data": {"search": {"issueCount": 103, "nodes": [row]}}})
+        with patched:
+            rows = report.commentless_closes(self.NOW)
+        self.assertEqual(len(questions), 1)
+        for term in ("is:pr", "is:closed", "is:unmerged", "comments:0", "closed:>=2026-12-18T02:30:00Z"):
+            self.assertIn(term, questions[0])
+        self.assertIn("agent/a/history closed 2026-12-23T10:51 with no stated reason", rows[0])
+        self.assertIn("102 more are not listed", rows[-1])
+
+    def test_an_answer_with_errors_is_not_an_empty_answer(self):
+        _, patched = self.asked(lambda query: {"data": None, "errors": [{"message": "no access"}]})
+        with patched, self.assertRaisesRegex(RuntimeError, "no access"):
+            report.commentless_closes(self.NOW)
+
+
+class AnIdleBranchIsStrandedUntilAPullRequestSettlesIt(unittest.TestCase):
+    NOW = datetime.datetime(2026, 12, 25, 2, 30)
+
+    def test_only_the_unsettled_are_listed_and_the_kept_are_counted(self):
+        stamp = int(datetime.datetime(2026, 12, 13).timestamp())
+        known = {"merged": [pull("MERGED")], "decided": [pull("CLOSED", 2)], "open": [pull("OPEN")],
+                 "silent": [pull("CLOSED")], "never": []}
+
+        def git(*args):
+            if args[0] == "for-each-ref":
+                return "\n".join(f"origin/agent/a/{name}\t{stamp}\twork" for name in known)
+            return {"rev-list": "2\n", "diff": " 1 file changed"}.get(args[0], "")
+
+        with mock.patch.object(report, "git", git), \
+             mock.patch.object(report, "pulls_of",
+                               lambda branches: {b: known[b.rsplit("/", 1)[1]] for b in branches}):
+            rows = report.idle_branches(self.NOW)
+        self.assertEqual([r.split("]")[0] for r in rows[:-1]],
+                         ["- [agent/a/silent", "- [agent/a/never"])
+        self.assertIn("_2 more idle branch(es) are kept", rows[-1])
+        # Nothing stranded is an empty section, however many are kept.
+        del known["silent"], known["never"]
+        with mock.patch.object(report, "git", git), \
+             mock.patch.object(report, "pulls_of",
+                               lambda branches: {b: known[b.rsplit("/", 1)[1]] for b in branches}):
+            self.assertEqual(report.idle_branches(self.NOW), [])
 
 
 if __name__ == "__main__":

@@ -19,6 +19,10 @@ local cfg = CivvisControlConfig or {};
 local listed = {};
 for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
 local X = ExposedMembers;
+-- `ExposedMembers` outlives a game. What the rivals of the last one still had to say, and
+-- a turn left open there, are cleared here too and not only once the interface has loaded
+-- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
+X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -125,15 +129,34 @@ GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
 	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };
 end);
 
+-- What changes the game itself is done on the game core's own thread. This script is the
+-- core's, but whoever calls a function of it runs it, and called by the interface it ran
+-- beside a core still busy with the seat's orders: at 9 of 32 End Turns in t129-t135 of
+-- single-20261225T010004Z. Two threads then wrote the same lists, and Civ VI stopped twice
+-- in five long games (single-20261224T214233Z t131, in its queue of news;
+-- single-20261225T001615Z t124, in a player's notifications). So the interface asks for it
+-- like for any order, `PlayerOperations.EXECUTE_SCRIPT` (BlackDeathScenario_PopupHandler.lua:28),
+-- and the core comes to it once it is done with everything asked before.
+--
 -- A seat declares war, for the reason its agent gave. The shipped scenarios do it this
 -- way (AlexanderScenario.lua:33); the agent has asked the game whether it may.
-X.CivvisSoloWar = function(pid, target, statement)
-	local war = WarTypes[(string.gsub(statement, "^DECLARE_", ""))];
+GameEvents.CivvisSoloWar.Add(function(pid, order)
+	local war = WarTypes[(string.gsub(order.Statement, "^DECLARE_", ""))];
 	local diplomacy = Players[pid]:GetDiplomacy();
-	if war == nil or not diplomacy:CanDeclareWarOn(target) then return false; end
-	diplomacy:DeclareWarOn(target, war, true);
-	return diplomacy:IsAtWarWith(target) == true;
-end
+	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
+end);
+-- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
+-- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).
+GameEvents.CivvisSoloPact.Add(function(pid, order)
+	local diplomacy = Players[pid]:GetDiplomacy();
+	if not diplomacy:HasMet(order.Target) or diplomacy:IsAtWarWith(order.Target) then return; end
+	if order.Alliance == nil then
+		diplomacy:SetHasDeclaredFriendship(order.Target, true);
+	else
+		-- The kind, not a yes: the game's own code reads a number here, and -1 is none.
+		diplomacy:SetHasAllied(order.Target, GameInfo.Alliances[order.Alliance].Index);
+	end
+end);
 
 -- The seat's turn is played (its agent's End Turn, or the watchdog). The game may
 -- refuse the end for now: a unit is still walking, or a deal is open (seat 3
@@ -146,12 +169,17 @@ X.CivvisSoloClose = function(pid, why)
 	open.close = open.close or why;
 	return true;
 end
--- Press End Turn for the seat: as the local player for the length of one call.
+-- Press End Turn for the seat: as the local player for the length of one call. Asked for
+-- by CivvisSoloMark.lua, `press`.
 X.CivvisSoloPress = function()
 	local open = X.CivvisSoloOpen;
 	if type(open) ~= "table" then return; end
+	open.asked = nil;
 	if not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(); return; end
-	open.presses = (open.presses or 0) + 1;
+	-- One that only wakes the core counts for nothing.
+	local waking = open.waking;
+	open.waking = nil;
+	if not waking then open.presses = (open.presses or 0) + 1; end
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
@@ -165,8 +193,12 @@ X.CivvisSoloPress = function()
 		X.CivvisSoloEndTurn();
 	end);
 	PlayerManager.SetLocalPlayerAndObserver(person or 0);
-	if not ok or open.presses % 20 == 0 then
-		say("held", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " presses=" .. open.presses
+	if not ok or (open.presses or 1) % 20 == 0 then
+		say("held", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " presses=" .. tostring(open.presses)
 			.. (ok and "" or " error=" .. tostring(err)));
 	end
 end
+GameEvents.CivvisSoloPressed.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) == "table" and open.seat == pid then X.CivvisSoloPress(); end
+end);

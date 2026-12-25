@@ -717,6 +717,11 @@ fn geneva_kabul_and_yerevan_apply_yields_experience_and_promotion_choice() {
     game.at_war.insert(pair(0, 1));
     assert_close(game.city_yields(cities[0]).science, science_without);
     game.at_war.clear();
+    // `PLAYER_IS_AT_PEACE_WITH_ALL_MAJORS`: a city-state's war is no matter.
+    let other = add_city_state(&mut game, "Hattusa");
+    game.at_war.insert(pair(0, other));
+    assert_close(game.city_yields(cities[0]).science, science_without * 1.15);
+    game.at_war.clear();
 
     game.players[minor].civ = "Carthage".to_string();
     let attacker = game.spawn_test_unit("warrior", 0, game.cities[&cities[0]].pos);
@@ -1756,8 +1761,8 @@ fn a_city_state_runs_the_shipped_default_kit() {
     }
     assert_close(game.item_prod_mult(minor, city, Some(&warrior)), 1.0);
 
-    // Upgrades cost a city-state no Gold; a major still pays.
-    assert_eq!(game.upgrade_costs(minor, 100.0, 5.0), (0.0, 5.0));
+    // Upgrades cost a city-state neither Gold nor resources; a major still pays.
+    assert_eq!(game.upgrade_costs(minor, 100.0, 5.0), (0.0, 0.0));
     assert_eq!(game.upgrade_costs(0, 100.0, 5.0), (100.0, 5.0));
 
     // And its cities make half the Production.

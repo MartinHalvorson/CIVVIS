@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// A ballot names only civilizations the voter has met.
+fn introduce(g: &mut Game) {
+    for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+        g.record_contact(one, other);
+    }
+}
+
 /// Three founded majors with a regular Online session open at turn 51.
 fn session() -> Game {
     let mut g = Game::new_full(3, 26, 16, 4_151, 300, 0, false);
@@ -18,6 +25,7 @@ fn session() -> Game {
         g.found_city_for(pid, pos, None);
         g.players[pid].diplomatic_favor = 500.0;
     }
+    introduce(&mut g);
     g.game_speed = GameSpeed::Online;
     g.world_era = 2;
     g.turn = 51;
@@ -152,6 +160,7 @@ fn hand_session(
     ballots: &[(usize, &str, u32)],
 ) -> (Game, CongressSession) {
     let mut g = Game::new_full(3, 26, 16, 4_151, 300, 0, false);
+    introduce(&mut g);
     g.game_speed = GameSpeed::Online;
     for pid in 0..3 {
         g.players[pid].diplomatic_favor = 500.0;

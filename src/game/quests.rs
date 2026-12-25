@@ -64,16 +64,16 @@ pub const QUEST_KINDS: [&str; 8] = [
 const CAMP_SEARCH_RADIUS: i32 = 5;
 
 impl Game {
-    /// Has `pid` met `minor`? The same test the `met_city_states` Inspiration
-    /// uses: one of the city-state's cities has been seen.
+    /// Has `pid` met `minor`? The same contact ledger the `met_city_states`
+    /// Inspiration reads: a unit met in the field counts like a city seen.
     pub(crate) fn has_met_city_state(&self, pid: usize, minor: usize) -> bool {
+        self.is_living_city_state(minor) && self.has_met(pid, minor)
+    }
+
+    pub(super) fn is_living_city_state(&self, pid: usize) -> bool {
         self.players
-            .get(minor)
-            .is_some_and(|state| state.alive && state.is_minor && !state.is_barbarian)
-            && self
-                .cities
-                .values()
-                .any(|city| city.owner == minor && self.players[pid].explored.contains(&city.pos))
+            .get(pid)
+            .is_some_and(|state| state.alive && state.is_city_state())
     }
 
     /// The quest `minor` is currently asking `pid` for, if any.
@@ -105,8 +105,12 @@ impl Game {
         tech.max(civic).unwrap_or(0)
     }
 
-    /// Military units of `pid`'s own era, unlocked or not. A unit whose
+    /// Military units of `pid`'s own era, unlocked or not, that need a
+    /// technology or civic: nobody is asked for a Warrior. A unit whose
     /// successor is already available is not asked for.
+    ///
+    /// The game's own draws are from 4 units in the Ancient era, then 4, 7, 6,
+    /// 6, 7, 7 and 9, which are the lengths of these lists.
     fn quest_unit_candidates(&self, pid: usize) -> Vec<Name> {
         let civ = self.players[pid].civ.as_str();
         let era = self.player_era(pid);
@@ -122,6 +126,7 @@ impl Game {
             .units
             .iter()
             .filter(|(_, spec)| spec.buildable && spec.class == "military")
+            .filter(|(_, spec)| spec.tech.is_some() || spec.civic.is_some())
             .filter(|(name, spec)| match spec.unique_to.as_deref() {
                 None => !replaced.contains(*name),
                 owner => own(owner),
@@ -135,7 +140,8 @@ impl Game {
     }
 
     /// Specialty district families up to `pid`'s own era, unlocked, built or
-    /// not: what counts is building one after being asked.
+    /// not: what counts is building one after being asked. The two a player has
+    /// only one of are not asked for again.
     fn quest_district_candidates(&self, pid: usize) -> Vec<Name> {
         let era = self.player_era(pid);
         self.rules
@@ -151,6 +157,11 @@ impl Game {
             .filter(|(_, spec)| {
                 self.quest_unlock_era(spec.tech.as_deref(), spec.civic.as_deref()) <= era
             })
+            .filter(|(name, _)| {
+                !matches!(name.as_str(), "government_plaza" | "diplomatic_quarter")
+                    || self.quest_district_count(pid, name.as_str()) == 0
+            })
+            .filter(|(name, _)| !self.leader_never_builds(pid, **name))
             .map(|(name, _)| *name)
             .collect()
     }
@@ -203,12 +214,17 @@ impl Game {
             .collect()
     }
 
-    /// Great Person classes the game still has someone left to recruit in.
+    /// Great Person classes the game still has someone left to recruit in, and
+    /// whose first person is no more than an era ahead of `pid`: no Engineer is
+    /// asked for in the Ancient era, no Artist before the Medieval one and no
+    /// Musician before the Renaissance.
     fn quest_great_person_candidates(&self, pid: usize) -> Vec<String> {
+        let reach = self.player_era(pid) + 1;
         let mut kinds: Vec<String> = self
             .rules
             .great_people
             .values()
+            .filter(|spec| spec.era <= reach && !self.leader_never_attracts(pid, &spec.kind))
             .map(|spec| spec.kind.clone())
             .collect();
         kinds.sort_unstable();
@@ -282,11 +298,10 @@ impl Game {
                 offer(quest);
             }
         }
-        if self.trade_capacity(pid) > 0 {
-            let quest = new("send_trade_route", String::new(), None, 0);
-            if !self.quest_done(pid, minor, &quest) {
-                offer(quest);
-            }
+        // Asked before Foreign Trade opens the first route, too.
+        let route = new("send_trade_route", String::new(), None, 0);
+        if !self.quest_done(pid, minor, &route) {
+            offer(route);
         }
         // The outpost is named when the quest is issued, so clearing a
         // different camp elsewhere does not finish this one.
@@ -556,8 +571,9 @@ mod tests {
     }
 
     fn meet(game: &mut Game, pid: usize, city: u32) {
-        let pos = game.cities[&city].pos;
+        let (pos, owner) = (game.cities[&city].pos, game.cities[&city].owner);
         game.players[pid].explored.insert(pos);
+        game.record_contact(pid, owner);
     }
 
     #[test]
@@ -743,6 +759,84 @@ mod tests {
         assert!(districts.contains(&crate::name!("campus")));
         assert!(districts.contains(&crate::name!("industrial_zone")));
         assert!(!districts.contains(&crate::name!("aerodrome")));
+    }
+
+    /// The sizes of the lists the game drew from in four logged games, by the
+    /// player's era: `RandCalls.csv` gives each roll its range.
+    #[test]
+    fn the_lists_are_as_long_as_the_games() {
+        let (mut game, minor, _) = game_with_city_state(31_012);
+        // Rome's own Legion stands for the Swordsman, one for one.
+        assert_eq!(game.quest_unit_candidates(0).len(), 4);
+        assert_eq!(game.quest_district_candidates(0).len(), 5);
+        assert_eq!(game.quest_great_person_candidates(0).len(), 6);
+        assert_eq!(game.trade_capacity(0), 0);
+        let asked = |game: &Game, kind: &str| {
+            game.available_quests(0, minor)
+                .iter()
+                .any(|quest| quest.kind == kind)
+        };
+        assert!(asked(&game, "send_trade_route"));
+
+        let mut lists = Vec::new();
+        for tech in [
+            "currency",
+            "machinery",
+            "gunpowder",
+            "industrialization",
+            "flight",
+        ] {
+            game.players[0].techs.insert(Name::new(tech));
+            lists.push((
+                game.player_era(0),
+                game.quest_unit_candidates(0).len(),
+                game.quest_district_candidates(0).len(),
+                game.quest_great_person_candidates(0).len(),
+            ));
+        }
+        assert_eq!(
+            lists,
+            [
+                (1, 4, 10, 7),
+                (2, 7, 11, 8),
+                (3, 6, 11, 9),
+                (4, 6, 12, 9),
+                (5, 7, 13, 9),
+            ]
+        );
+
+        let capital = game.player_city_ids(0)[0];
+        let sites: Vec<Pos> = game.cities[&capital].owned_tiles.clone();
+        for (district, site) in ["government_plaza", "diplomatic_quarter", "campus"]
+            .into_iter()
+            .zip(sites)
+        {
+            let city = game.cities.get_mut(&capital).unwrap();
+            city.districts.insert(Name::new(district), site);
+        }
+        let districts = game.quest_district_candidates(0);
+        assert_eq!(districts.len(), 11);
+        assert!(districts.contains(&crate::name!("campus")));
+    }
+
+    #[test]
+    fn nobody_is_asked_for_what_their_leader_never_has() {
+        let lists = |civ: &str| {
+            let (mut game, _, _) = game_with_city_state(31_013);
+            game.players[0].civ = civ.to_string();
+            (
+                game.quest_district_candidates(0),
+                game.quest_great_person_candidates(0),
+            )
+        };
+        let (rome, kongo, maori) = (lists("Rome"), lists("Kongo"), lists("Maori"));
+        let holy_site = crate::name!("holy_site");
+        assert!(rome.0.contains(&holy_site) && !kongo.0.contains(&holy_site));
+        // Four, as in Mvemba's own logged draw on turn 5.
+        assert_eq!((rome.0.len(), kongo.0.len(), maori.0.len()), (5, 4, 5));
+        assert_eq!((rome.1.len(), kongo.1.len(), maori.1.len()), (6, 5, 5));
+        assert!(!kongo.1.iter().any(|kind| kind == "prophet"));
+        assert!(!maori.1.iter().any(|kind| kind == "writer"));
     }
 
     #[test]

@@ -288,6 +288,7 @@ from pathlib import Path
 
 import _common
 import evidence_floor
+import live_only_genes
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -447,8 +448,8 @@ LEDGER_JSON = ROOT / "docs" / "gene_ledger.json"
 #   gene the ledger does not hold off (a host-only row is therefore ON: its
 #   `ledger_default_on` is `None`, never `Some(false)`) plus every opt-in the
 #   ledger turns on. `gene_ledger.rs::deployment_treatments_with_forced_live`.
-# - `--without` (`civvis_orders.rs::withholdable`) accepts every live gene and
-#   every opt-in the ledger turns on; `--with` (`forced_live_treatments`)
+# - `--without` (`civvis_orders/agent.rs::withholdable`) accepts every live gene
+#   and every opt-in the ledger turns on; `--with` (`forced_live_treatments`)
 #   accepts a held live treatment or a held opt-in. Nothing moves a production
 #   gene on the seat.
 #
@@ -628,7 +629,8 @@ FIELDLESS = {
 #:
 #: `data/difficulties.json` hands every rung above Prince a yield, experience
 #: and free-unit bonus, and every rung below it hands the HUMAN an experience
-#: bonus; Prince alone tilts neither way. `gene_screen --handicap` then decides
+#: bonus; a Prince table of our seats alone tilts neither way
+#: (`Game::rung_yield_pct`). `gene_screen --handicap` then decides
 #: who receives it, and its DEFAULT gives it to every major — our measured
 #: seats included — which is symmetric and cancels. `--rivals firaxis-mix`
 #: seats a fixed unmeasured opponent in one chair.
@@ -1337,7 +1339,7 @@ def arm_information_value(effect: float, se: float, arm_se: float,
 RANKING_HEADING = [
     "## A Ranking of all Gene Heuristics by On/Off Win Rate Difference in Prince Self-Play Tournaments",
     "- ⚠ **Prince self-play, not Deity evidence.** Every batch below is six CIVVIS seats "
-    "playing each other at Prince, where `data/difficulties.json` hands no seat anything "
+    "playing each other at Prince, where such a table hands no seat anything "
     "and no Firaxis AI sits at the table. The live seat is one CIVVIS agent against five "
     "Firaxis AIs at Deity. A gene's figures here say how it does against our own agents, "
     "not against the Firaxis AI (`docs/GENE_SCREEN.md`, \"What the screen measures\").",
@@ -2095,7 +2097,8 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
         bring=lambda: checkout_reports.bring(ROOT, absent))
     tags = screenable_tags()
     genome, why = evidence_floor.decide(
-        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF))
+        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF),
+        live_only_genes.listed())
     return tuple(sorted(genome)), evidence_floor.note(why)
 
 

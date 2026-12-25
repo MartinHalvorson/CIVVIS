@@ -237,8 +237,9 @@ fn world_events(check: &mut Check) {
                 "fertility_production_chance",
                 spec.fertility_production_chance.len(),
             ),
-            ("population_loss", spec.population_loss.len()),
             ("radius", spec.radius.len()),
+            ("hexes", spec.hexes.len()),
+            ("warming", spec.warming.len()),
         ]
         .into_iter()
         .chain(spec.fertility_by_feature.values().flat_map(|chances| {

@@ -32,8 +32,8 @@
 //!    Neighbours who already resent the target and neighbours not yet bound
 //!    to it by friendship or alliance rank first; a refused partner is asked
 //!    again after [`COALITION_REASK_TURNS`]. The stock cadence and strategy
-//!    match are not waited for. A typed alliance obliges nobody to fight —
-//!    only a Defensive Pact does — but an ally shares the target's aggression
+//!    match are not waited for. An alliance obliges nobody to join a war
+//!    we start, only to answer one started on us; but an ally shares the target's aggression
 //!    as grievance (`ALLIED_GRIEVANCE_SHARE`), cannot be the target's ally of
 //!    the same kind, and is the partner a joint war is proposed to.
 //! 3. **Envoys to the target's city-states.** One more term in
@@ -421,6 +421,8 @@ impl AdvancedAi {
             && foreign_trade(pid)
             && foreign_trade(partner)
             && !g.is_at_war(pid, partner)
+            && !g.denounced_active(pid, partner)
+            && !g.denounced_active(partner, pid)
             && !g.is_at_war(partner, target)
             && !g.are_friends(partner, target)
             && !g.are_allied(partner, target)

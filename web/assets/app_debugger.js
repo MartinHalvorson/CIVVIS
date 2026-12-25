@@ -77,7 +77,14 @@ const DEBUG_BAR_STYLE = `
   /* What the page fixes to the window at a distance from its top moves down
      by the same. */
   html.dbg-docked #moments, html.dbg-docked #site-pick { margin-top: var(--dbg-top, 0px); }
-  @media (max-width: 720px) { html.dbg-docked #side { margin-top: var(--dbg-top, 0px); } }
+  /* On a narrow window the map area is a block a whole window tall. With the
+     box's height added to that, the last 313 of a phone's 844 pixels were off
+     a page that does not scroll until 2026-12-25: the bar under the map, and
+     the button that opens the deck. */
+  @media (max-width: 720px) {
+    html.dbg-docked #maparea { height: calc(100% - var(--dbg-top, 0px)); }
+    html.dbg-docked #side { margin-top: var(--dbg-top, 0px); }
+  }
   /* Auto-play is in the header, so the left panel's own copy is put away. */
   html.dbg-docked #humanfooter { display: none !important; }
   #debugbar {
@@ -3318,6 +3325,9 @@ function debugSwap(change, from = null, to = null) {
         root.style.setProperty("--dbg-carry-y", `${Math.round(next.focus.y - from.focus.y)}px`);
       }
     });
+    // A move that is skipped refuses `ready` as well as ending. Nothing waits
+    // for `ready`, so the refusal is heard here and not in the console.
+    if (move.ready) move.ready.catch(() => {});
     waiting = setTimeout(() => {
       if (made) return;
       make();

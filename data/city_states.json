@@ -90,7 +90,7 @@
    "bonus": "vilnius",
    "implemented": true,
    "shipped": true,
-   "effect": "Each new era you enter grants one random Inspiration from that era."
+   "effect": "For the highest active Alliance Level, all your Theater Square districts receive +50% adjacency bonus."
   },
   {
    "name": "Kandy",
@@ -384,6 +384,7 @@
   },
   {
    "name": "Nan Madol",
+   "start_bias": {"terrain": [{"terrain": "coast", "tier": 1}]},
    "type": "cultural",
    "latitude": 6.84,
    "longitude": 158.33,
@@ -394,6 +395,7 @@
   },
   {
    "name": "Nazca",
+   "start_bias": {"terrain": [{"terrain": "desert", "hills": false, "tier": 1}]},
    "type": "religious",
    "latitude": -14.83,
    "longitude": -74.94,
@@ -414,6 +416,7 @@
   },
   {
    "name": "Rapa Nui",
+   "start_bias": {"terrain": [{"terrain": "coast", "tier": 1}], "feature": ["volcano"], "feature_tier": 1},
    "type": "cultural",
    "latitude": -27.11,
    "longitude": -109.35,

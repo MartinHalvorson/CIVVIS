@@ -86,15 +86,17 @@
     const NONE = "(none)";
     const CHEAT_STEPS = {
       0: "Plays under base Prince rules with no AI-only bonuses.",
-      1: "King (1 step): +8% Science/Culture/Faith, +20% Production/Gold, +1 Combat Strength, +10% unit XP, +1 Warrior, +1 Builder.",
-      2: "Emperor (2 steps): +16% Science/Culture/Faith, +40% Production/Gold, +2 Combat Strength, +20% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
-      3: "Immortal (3 steps): +24% Science/Culture/Faith, +60% Production/Gold, +3 Combat Strength, +30% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
-      4: "Deity (4 steps): +32% Science/Culture/Faith, +80% Production/Gold, +4 Combat Strength, +40% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
-      5: "Lv 9 (5 steps): +40% Science/Culture/Faith, +100% Production/Gold, +5 Combat Strength, +50% unit XP, +5 Warriors, +3 Builders, +2 Settlers.",
-      6: "Lv 10 (6 steps): +48% Science/Culture/Faith, +120% Production/Gold, +6 Combat Strength, +60% unit XP, +6 Warriors, +3 Builders, +3 Settlers.",
+      1: "King (1 step): +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +10% unit XP, +1 Warrior, +1 Builder.",
+      2: "Emperor (2 steps): +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +20% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      3: "Immortal (3 steps): +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +30% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      4: "Deity (4 steps): +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +40% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      5: "Lv 9 (5 steps): +48% Science/Culture/Faith, +120% Production/Gold, +5 Combat Strength, +50% unit XP, +5 Warriors, +3 Builders, +2 Settlers.",
+      6: "Lv 10 (6 steps): +56% Science/Culture/Faith, +140% Production/Gold, +6 Combat Strength, +60% unit XP, +6 Warriors, +3 Builders, +3 Settlers.",
     };
+    // The scale counts steps over Prince, whose own AI is not paid nothing.
+    const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts: +8% Science/Culture/Faith, +20% Production/Gold and nothing else.";
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
-      + "\n" + (r.cheat_note || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
+      + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
     const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
@@ -112,7 +114,7 @@
     const rated = (r, key) => ratedIn(state.play, r, key);
     // A player in full: its level, its maker, its AI and, for CIVVIS, the
     // version of it the play shown last rated (operator 2026-12-24: "Lv 8
-    // (Deity) CIVVIS HolyRoller 26-12-24").
+    // (Deity) CIVVIS HolyRoller 20261224").
     const versionOf = (r) => (r.version || {})[state.play === "self" ? "self" : "elo"] || "";
     const fullName = (r) => [r.player || r.name, versionOf(r)].filter(Boolean).join(" ");
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));

@@ -50,7 +50,7 @@ impl LeaderComfort {
     /// and the trait is the leader's. Each of them plays by default.
     fn leader(self) -> Option<&'static str> {
         match self {
-            Self::Lincoln => Some("LEADER_LINCOLN"),
+            Self::Lincoln => Some("LEADER_ABRAHAM_LINCOLN"),
             _ => None,
         }
     }

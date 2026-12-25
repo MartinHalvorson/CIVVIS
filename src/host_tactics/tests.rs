@@ -287,13 +287,13 @@ fn a_governed_unit_beside_a_city_of_ours_strikes_it_at_the_live_rate() {
 }
 
 #[test]
-fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
+fn a_chair_at_rhais_rates_starts_an_assault_rarely_and_goes_on() {
     let mut g = field();
     let city = at(9, 6);
     g.found_city_for(0, city, None);
     g.spawn_unit("warrior", 0, city);
     g.spawn_unit("warrior", 1, at(10, 6));
-    let struck = |rates: HostRates| {
+    let struck = |rates: HostRates, last_turn: bool| {
         (0..400u64)
             .filter(|&seed| {
                 let mut world = g.clone();
@@ -304,13 +304,11 @@ fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
                     rates,
                 };
                 let mut counts = GateCounts::default();
-                govern(
-                    &mut world,
-                    1,
-                    &host,
-                    &mut counts,
-                    &mut ReachShare::default(),
-                );
+                let mut share = ReachShare {
+                    siege: last_turn.then_some((world.turn - 1, city)),
+                    ..ReachShare::default()
+                };
+                govern(&mut world, 1, &host, &mut counts, &mut share);
                 counts.city_strikes_landed == 1
             })
             .count() as f64
@@ -318,9 +316,16 @@ fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
     // One unit in reach, and the board lets it strike: the rate for one, by
     // the factor alone.
     let expected = RHAI_RATES.assault[0] * RHAI_RATES.assault_factor * 400.0;
-    let (rhai, firaxis) = (struck(RHAI_RATES), struck(FIRAXIS_RATES));
-    assert!((rhai - expected).abs() < 30.0, "{rhai} against {expected}");
-    assert!(rhai > 3.0 * firaxis, "{rhai} against {firaxis}");
+    let fresh = struck(RHAI_RATES, false);
+    assert!(
+        (fresh - expected).abs() < 12.0,
+        "{fresh} against {expected}"
+    );
+    // The factor does not touch an assault that goes on.
+    let expected = RHAI_RATES.siege_holds * 400.0;
+    let (rhai, firaxis) = (struck(RHAI_RATES, true), struck(FIRAXIS_RATES, true));
+    assert!((rhai - expected).abs() < 25.0, "{rhai} against {expected}");
+    assert!(rhai > 1.4 * firaxis, "{rhai} against {firaxis}");
 }
 
 #[test]

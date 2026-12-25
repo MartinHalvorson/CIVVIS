@@ -3346,7 +3346,12 @@ def check_one_screen_and_two_change_places_in_one_move(bar: Bar, doc: str) -> No
 
     # A browser that takes a move and never makes it (a window it is not
     # painting) does not keep the change, nor the word that the move is over.
-    bar.ev("document.startViewTransition = () => ({finished: new Promise(() => {}), skipTransition() {}}), true")
+    # Skipping it refuses its `ready`, as a browser does, and that must not
+    # reach the console as an error nobody caught.
+    bar.ev("document.startViewTransition = () => { let refuse;"
+           " const ready = new Promise((_, no) => { refuse = no; });"
+           " return {ready, finished: new Promise(() => {}),"
+           " skipTransition() { refuse(new DOMException('Transition was skipped', 'AbortError')); }}; }, true")
     began = time.time()
     bar.branch(wait=False)
     bar.until("debugSplit && debugSplit.shown && !debugHeld", "the two screens are shown though the browser never made the move")

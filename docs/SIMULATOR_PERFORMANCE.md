@@ -38,6 +38,176 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: strikes are asked for alone
+
+A commander looking for a shot from a walled city or an Encampment asked for
+every core action: upgrades, spy missions, and all the technologies and civics
+on offer, most turns without a wall standing. `ActionFamilies::STRIKES` lists
+the shots alone, in the order `CORE` has them.
+
+`civvis site-bench` does **0.32%** less over 100 turns (seven globes, -0.04 to
+-0.57%), and **0.62%** less on four flat maps, every game and document the same.
+
+## 2026-12-24: known technologies are counted once, and a path is read from a table
+
+- **How far a civilization has come** sets the price of every plot and
+  district: its share of all technologies or civics. Pricing the plots a city
+  could buy counted both again for each plot. The share is kept now with what
+  else is read off a seat's technologies (`PlayerFastEntry`), which is worked
+  out again when one of them changes.
+- **What a technology still costs** adds up everything on the way to it, and
+  the standings ask that several times for every civilization on every frame.
+  Each step was looked up by its text. `Rules::tech_paths` holds the places of
+  every technology's path, taken when the tree is.
+
+`civvis site-bench` does **1.04%** less over 100 turns (seven globes, -0.93 to
+-1.16%), about half from each, every game and document the same. Flat maps read
+-0.04%.
+
+Counted and left out, both on rivals' city yields, which are worked out again
+when an alliance or a trade deal changes although nine in ten come out the
+same: leaving an ally's government out of what they are kept by (-0.11%), and
+going by the net goods traded, not by each deal (-0.06%).
+
+## 2026-12-24: land areas are kept while a view only reveals more ground
+
+Which tiles share a landmass decides how close two cities may stand. Every
+seat's view asked afresh, about 790 times in 100 turns of the site's game, and
+each time every tile was read and the whole globe flooded. The answer went with
+the view.
+
+The last sixteen divisions are kept on each thread now, and a view is compared
+with them (`src/game/city/founding_range.rs`). About four in ten ask about land
+already divided. The rest differ from a kept one only where hidden ground was
+revealed:
+
+- Hidden ground counts as a bridge, so ground that turns out to be land changes
+  no area.
+- Ground that turns out to be water can only split its area when the ground
+  around it no longer touches, which its neighbors show. Then, and when water
+  becomes ground, the map is flooded again: about 115 times a game.
+
+**A globe leaves cells of its grid empty, and "is every cell filled" is not the
+question to ask of a cache.** The cache of routing zones asked it, and so never
+held a globe. Both now ask whether the layout is the very same one.
+
+`civvis site-bench` does **1.65%** less over 100 turns (seven globes, -1.28 to
+-1.77%), every game and document the same, and flat maps read +0.05%. A
+stopwatch in the function read 23 ms a game before and 10 ms after.
+
+## 2026-12-24: a city site keeps its value unless ground it reads has changed
+
+A seat keeps what it worked out for each city site and drops it when the ground
+nearby changes. Counted over six games on the site's globe, two thirds of the
+228,000 values worked out again came out as before. The store dropped every
+site within five tiles of any change. `ground_change_reach` now says how far a
+change is read:
+
+- three tiles for ground, the two rings a city works and the plots beside them;
+- four for a Natural Wonder, which can pay Science on third-ring water;
+- two for a new guess that unseen ground can be walked on;
+- nowhere for a new guess that it can be sailed on. Guesses were the commonest
+  change, and none of 26,000 moved a value in those games.
+
+Instructions for 100 turns of `civvis site-bench` on seven seeds: **-1.65%**
+(-1.4% to -1.8%). Three flat maps: -0.35%. Every game was the same, and six
+played with `CIVVIS_SETTLEMENT_ATLAS_AUDIT=1` and
+`CIVVIS_SETTLE_PREFILTER_AUDIT=1`, which work out every kept value again. If a
+site's value comes to read ground further out,
+`no_site_reads_ground_beyond_its_reach` fails.
+
+Counting how often a dropped answer comes out the same, and which change
+dropped it, found both this and the views that shared sight.
+
+## 2026-12-24: a seat that shares sight keeps its view's map
+
+A seat plans on a view of the board with the unseen parts taken out. The view's
+map and the city yields on it are kept from one plan to the next and patched
+where something changed, but only for a seat that shares nobody's sight. Since
+a suzerain sees what its city-state sees (#9371), that is almost nobody: from
+turn 60 on, 85% to 97% of views on the site's globe had several viewers. Each
+rebuilt its map and worked out every city's yields again.
+
+`player_view/shared_memory.rs` now answers what the seats who share their sight
+remember, for one seat or several, and the kept map works for both. Two things
+to know before changing it:
+
+- Looking at a tile again without finding a change is no write to a memory, but
+  it can make that seat's memory the newest. Tiles two memories hold
+  differently are therefore listed, and asked about again in every view.
+- City-states remember nothing. Empty memories are left out, so winning or
+  losing a city-state does not throw the kept map away. Memories only differ
+  between military allies and an emergency's members.
+
+Instructions for 100 turns of `civvis site-bench` on seven seeds: **-2.9%**
+(-2.5% to -3.4%). Three flat maps: unchanged (+0.06%). Every game was the same,
+and four played with `CIVVIS_PUBLIC_RATE_AUDIT=1`, which builds every kept view
+again and compares it.
+
+Tried and left out: resetting only the cities whose Trade Routes pass a tile
+that became impassable, in place of all of them. It saved nothing on the globe.
+
+## 2026-12-24: gold spending asks the cheap questions first
+
+The default rules spend more of the treasury since #9531, which made `main`
+3.7% dearer. Three steps on the way worked out dear answers and threw them
+away: a district plan for a city that is already building something (version 3
+buys ground for idle cities only), every city's yields to rank them before
+asking whether one can pay, and `can_produce` for every unit in every city when
+only the dearest that can be built is wanted. The cheap question comes first in
+each now. **-1.4%** of instructions on the globe (-1.0% to -1.8% on seven
+seeds), every game the same.
+
+## 2026-12-24: a Trade Route's reach is kept until its ground changes
+
+Between 13:30 and 15:30 this day `main` became 13% dearer over 100 turns of
+`civvis site-bench` (twelve seeds, 21.8 to 24.6 billion instructions) with the
+same size of empires. Four builds along the way put 10% on #9490, and samples
+of the builds before and after it put that on one function: how far a Trade
+Route reaches (`game/trade_routes/range.rs`). It kept its answers by the tile
+grid's epoch, which nearly every order moves, so each view of the board
+searched the map again from every city of its seat.
+
+All the search reads of a tile is four bits: a city, water, a place where land
+and water meet, passable. They are kept for the whole map now, the tiles
+written since are read again, and the reaches are dropped only when a bit
+differs. The search runs over that table by tile index instead of over hash
+maps. **-8.0%** of instructions on the globe (-4.2% to -12.2% on seven seeds)
+and -4.5% on flat maps, every game the same.
+
+`tools/speed_ab.py` passes a merge that costs up to 8%, and one of its runs is
+no finer than a percent or two. To find a slowdown that got through: count a
+few seeds with `/usr/bin/time -l` at several commits, then compare
+`/usr/bin/sample` of the two builds beside the step.
+## 2026-12-24: a Builder's jobs are measured from each other once
+
+A Builder's next job is the first of the best run among its twelve best jobs,
+and the search for that run asked the map for the distance between two jobs at
+every step, up to 1,452 times for at most 66 distances. They are laid out
+beforehand now (`best_run`, `ai/advanced/production_first/crews.rs`):
+**-0.85%** of instructions over 100 turns of `civvis site-bench` (-0.65% to
+-1.20% on seven seeds) and nothing beyond the spread on flat maps, where a
+distance is a subtraction. Every game the same. The table has a fixed size on
+the stack: as a vector of vectors, filled both ways, it saved 0.51%.
+
+⚠ Built beside it and dropped: ending the Builder's walk search once every job
+had its price. The search is 1.7% of a browser's samples and the change saved
+0.02%, for a hundred lines. So did skipping the list of an empire's actions
+for a seat with no nuclear device to launch: 0.34% of samples, 0.03% saved.
+
+## 2026-12-24: tables worked out from the rules are kept for every seat
+
+Since #8251 each major civilization plans on its own copy of the rules, with
+its own guess at the technologies it has not been shown. Nine stores kept what
+they had worked out from a ruleset by its address and had room for four copies.
+Six seats take turns, so a store lost each copy just before its seat came round
+again, and its tables were built anew all game long. They share one kind of
+store now (`src/per_rules.rs`), with room for 32: **-0.32%** of instructions
+over 100 turns of `civvis site-bench` (-0.15% to -0.41% on seven seeds), every
+game the same, and nothing beyond the spread on flat maps.
+
+A store keyed by the rules needs a place for every seat's copy.
+
 ## 2026-12-24: the page's largest lists are moved into its document
 
 `json!` copies whatever value it is given. The rows of the players (some
@@ -5768,3 +5938,87 @@ from the saves of turns 76 and 126, and wrote the same games at the end.
 played game: as played, with everything researched, with formations, a religion,
 a golden theocracy, governors who open districts, refused items, a host's own
 menu and all of it together, each poor, comfortable and rich.
+
+## 2026-12-24 — cheap questions first in three planning steps
+
+Three steps of a major's turn worked out something dear and then threw it away
+because a cheap check said no.
+
+- `air_surge_open` asked whether a city of ours is threatened, which weighs
+  every enemy in sight against every city, before it asked whether Advanced
+  Flight is anywhere near. It asks that last now.
+- `silent_counters` worked out which rival the denial layer had chosen, and our
+  own best clock, before it looked whether any rival was urgent. It ranks the
+  rivals first and stops there when none is.
+- `queue_card_signature` listed every policy card on offer and then compared
+  each card's effects by name with the eighteen that only help production. The
+  policy catalog marks those cards once for a rule set, and
+  `available_queue_cards` leaves the others out before their dearer checks.
+
+Every check is a pure reading of the board, so the order does not change an
+answer. One thing can differ, in a late game: the note why no launcher war names
+a racer with two space projects landed is written once less a pass, because
+`silent_counters` no longer always asks. The denial step after it still writes it.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `69d4149472`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.52% | -0.46% to -0.70% | yes |
+| flat, 6 players, 100 turns, 6 seeds | -0.11% | -0.04% to -0.31% | yes |
+
+## 2026-12-24 — two whole tables read for a handful of rows
+
+- `emergency_defender_price` priced and sorted every land unit in the rules,
+  later eras included, and then asked every city about each from the dearest
+  down. It drops what the empire has not unlocked or has outgrown first: no
+  city can build those.
+- `advanced_great_people` copied the class name of every Great Person into a
+  sorted set, on every pass, to learn the nine classes. The rules hold that list
+  already (`great_people_by_kind`, in the same order), and the legal-action list
+  reads it. The score sprint reads it now as well.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `d5ef9ed8bc`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.73% | -0.68% to -0.93% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -1.18% | -1.00% to -1.48% | yes |
+
+`the_defender_price_is_the_one_a_search_of_every_unit_finds` keeps the old
+search and compares the two after each technology and civic in the rules.
+
+## 2026-12-24 — a Trade Route's search queues each tile once a step
+
+A route's way pays by its water and Railroads (#9718) and is refilled at
+Trading Posts (#9704), so the search for the cities a Trader reaches carries
+more with it. The kept answers go whenever a city is founded, and a game of 100
+turns on the globe searches about 830 times. The two rules together with the
+others merged that hour had made `site-bench` 2.5% dearer.
+
+- Each Trader queued a copy of itself for every tile next to it, those it had
+  come past included, and the queue was sorted before most were passed over. A
+  tile is marked when a Trader is queued for it now, and the next one needs more
+  tiles left: they are taken best first, so it has nothing else to offer.
+- The player's Trading Posts are a bit on the tile, not a list to look through
+  at every step.
+- `trade_route_destinations` lists the cities open to a route from one origin and
+  looks up once what the player's Traders can do. The loops over every city use
+  it. A refusal nobody reads is no longer written out as a string.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `dde916abda`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -1.47% | -1.22% to -2.53% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -0.39% | -0.30% to -0.48% | yes |
+
+`the_search_finds_what_following_every_trader_finds` keeps the plain search and
+compares the two on random boards with water, canals, Railroads, portals and
+Trading Posts.

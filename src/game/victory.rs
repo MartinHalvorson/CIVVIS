@@ -50,14 +50,8 @@ impl Game {
             city_count = cids.len() as i64;
             for &cid in cids {
                 let c = &self.cities[&cid];
-                for d in c.districts.keys() {
-                    if self.rules.districts[d].unique_to.is_some() {
-                        districts += 4;
-                    } else {
-                        districts += 2;
-                    }
-                }
-                buildings += c.buildings.len() as i64;
+                districts += self.city_district_score(c);
+                buildings += Self::city_building_score(c);
                 pop += c.pop as i64;
                 wonders += c.wonders.len() as i64;
             }
@@ -73,21 +67,64 @@ impl Game {
                             && self.city_religion(c) == Some(faith)
                     })
                     .count() as i64;
-                10 + 2 * followers
+                // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
+                // 92 live turns that added one the host's score rose a median
+                // 6, against 1 in 12,608 turns that did not.
+                5 * self.religion_belief_count(pid) as i64 + 2 * followers
             }
             None => 0,
         };
+        // Future Tech and Future Civic "can be completed multiple times,
+        // increasing your points towards the Score Victory".
+        let repeats = |node: &str| {
+            p.counters
+                .get(&format!("tree_completions:{node}"))
+                .map_or(0, |&completions| (completions - 1).max(0))
+        };
         [
-            3 * p.civics.len() as i64,
+            3 * (p.civics.len() as i64 + repeats("future_civic")),
             5 * city_count,
             districts + buildings,
             pop,
             5 * p.great_people.len() as i64,
             religion,
-            2 * p.techs.len() as i64,
+            2 * (p.techs.len() as i64 + repeats("future_tech")),
             15 * wonders,
             p.era_score,
         ]
+    }
+
+    /// What one `district` scores. One that takes a population slot scores 2.
+    /// A unique one scores 2 more if the district it replaces takes a slot. So
+    /// an Aqueduct, a Dam, a Canal, a Spaceport, a Neighborhood and a Bath
+    /// score nothing and a Thành 2 (docs/FIDELITY.md, "What a district
+    /// scores").
+    pub(crate) fn district_score(&self, district: Name) -> i64 {
+        let slot = |name: Name| match self.rules.districts.get(name) {
+            Some(spec) if spec.specialty => 2,
+            _ => 0,
+        };
+        let replaced = self
+            .rules
+            .districts
+            .get(district)
+            .filter(|spec| spec.unique_to.is_some())
+            .and_then(|spec| spec.replaces);
+        slot(district) + replaced.map_or(0, slot)
+    }
+
+    /// What the districts of `city` score.
+    pub(crate) fn city_district_score(&self, city: &City) -> i64 {
+        city.districts
+            .keys()
+            .map(|district| self.district_score(*district))
+            .sum()
+    }
+
+    /// What the buildings of `city` score: 1 each, and a wonder is a building
+    /// besides the 15 it scores as a wonder.
+    pub(crate) fn city_building_score(city: &City) -> i64 {
+        (city.buildings.len() + city.wonders.len()) as i64
     }
 
     /// The exact Science Victory Points the host reports for `pid`, or the
@@ -674,7 +711,20 @@ impl Game {
         }
     }
 
+    /// Whether `pid` is out, asked after a unit of it is gone. A seat that has
+    /// not founded yet stays in with its Settler.
     pub(super) fn check_elimination(&mut self, pid: usize) {
+        self.retire_if_out(pid, true);
+    }
+
+    /// Whether `pid` is out, asked after it lost a city. With the last one it
+    /// is, and a Settler elsewhere does not save it: it vanishes in the second
+    /// of the defeat (docs/FIDELITY.md, "The last city is the end").
+    pub(super) fn check_last_city(&mut self, pid: usize) {
+        self.retire_if_out(pid, false);
+    }
+
+    fn retire_if_out(&mut self, pid: usize, a_settler_counts: bool) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
         // civilization, so it must pass through ordinary elimination here.
@@ -722,12 +772,12 @@ impl Game {
         if self.cities.values().any(|c| c.owner == pid) {
             return;
         }
-        // A Settler can found the next city, so it keeps a civilization in the
-        // game. A world played to its last civilization is past founding: there
-        // the last city is the end. One Settler adrift at sea used to hold such
-        // a world open for 37 turns with nothing else to its name, in sight of
-        // five enemies (seed 5, 2026-12-24).
-        if !self.plays_to_the_last_civ()
+        // A world played to its last civilization is past founding. One Settler
+        // adrift at sea used to hold such a world open for 37 turns with
+        // nothing else to its name, in sight of five enemies (seed 5,
+        // 2026-12-24).
+        if a_settler_counts
+            && !self.plays_to_the_last_civ()
             && self
                 .units
                 .values()
@@ -740,6 +790,11 @@ impl Game {
             .retain(|deal| deal.from != pid && deal.to != pid);
         self.pending_deals
             .retain(|deal| deal.from != pid && deal.to != pid);
+        // An ally keeps no Alliance with nobody: it would count as its one of
+        // that kind until its thirty turns ran out.
+        for other in (0..self.players.len()).filter(|other| *other != pid) {
+            self.void_agreements(pid, other);
+        }
         for city in self.cities.values_mut() {
             if city.occupied_from == Some(pid) {
                 city.occupied_from = None;
@@ -1029,14 +1084,18 @@ impl Game {
                 }
                 self.at_war.insert(pair(first, second));
                 self.peace_treaties.remove(&pair(first, second));
-                for (seat, other) in [(first, second), (second, first)] {
-                    let player = &mut self.players[seat];
-                    player.friends_until.remove(&other);
-                    player.open_borders_until.remove(&other);
-                    player.alliances.remove(&other);
-                    player.defensive_pacts.remove(&other);
-                }
+                self.void_agreements(first, second);
             }
+        }
+    }
+
+    /// End the Friendship, the Open Borders and the Alliance of two players.
+    fn void_agreements(&mut self, first: usize, second: usize) {
+        for (seat, other) in [(first, second), (second, first)] {
+            let player = &mut self.players[seat];
+            player.friends_until.remove(&other);
+            player.open_borders_until.remove(&other);
+            player.alliances.remove(&other);
         }
     }
 

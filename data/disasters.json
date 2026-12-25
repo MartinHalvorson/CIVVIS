@@ -3,6 +3,11 @@
     "per_game": 3.0,
     "per_intensity_tiers": [[0.0, 0.0, 0.0], [3.0, 2.0, 1.0], [4.0, 2.5, 1.5], [6.0, 4.0, 2.0], [2.0, 4.0, 6.0]],
     "severities": 3,
+    "natural_wonders": {
+      "eyjafjallajokull": [[0.0, 0.0, 0.0], [0.0, 3.0, 2.0], [0.0, 4.0, 2.5], [0.0, 6.0, 4.0], [0.0, 6.0, 4.0]],
+      "kilimanjaro": [[0.0, 0.0, 0.0], [3.0, 2.0, 0.0], [4.0, 2.5, 0.0], [6.0, 4.0, 0.0], [4.0, 6.0, 0.0]],
+      "vesuvius": [[0.0, 0.0, 0.0], [0.0, 0.0, 5.0], [0.0, 0.0, 7.0], [0.0, 0.0, 9.0], [0.0, 0.0, 9.0]]
+    },
     "damage": [
       {
         "improvement_pillaged": 1.0,
@@ -14,6 +19,9 @@
         "district_pillaged": 0.75,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.2,
+        "city_garrison": [1.0, 40.0, 60.0],
+        "city_walls": [1.0, 40.0, 60.0],
         "land_units": [1.0, 40.0, 60.0]
       },
       {
@@ -22,12 +30,14 @@
         "district_pillaged": 0.8,
         "building_pillaged": 1.0,
         "civilian_killed": 0.35,
+        "citizen_killed": 0.35,
+        "city_garrison": [1.0, 60.0, 80.0],
+        "city_walls": [1.0, 60.0, 80.0],
         "land_units": [1.0, 60.0, 80.0]
       }
     ],
     "fertility_chance": [0.35, 0.5, 0.75],
     "fertility_production_chance": [0.15, 0.25, 0.35],
-    "population_loss": [0, 1, 2],
     "radius": [1, 1, 1]
   },
   "river_flood": {
@@ -45,6 +55,9 @@
         "district_pillaged": 0.5,
         "building_pillaged": 1.0,
         "civilian_killed": 0.15,
+        "citizen_killed": 0.15,
+        "city_garrison": [1.0, 30.0, 50.0],
+        "city_walls": [1.0, 30.0, 50.0],
         "land_units": [1.0, 30.0, 50.0]
       },
       {
@@ -53,6 +66,9 @@
         "district_pillaged": 0.8,
         "building_pillaged": 1.0,
         "civilian_killed": 0.25,
+        "citizen_killed": 0.25,
+        "city_garrison": [1.0, 50.0, 70.0],
+        "city_walls": [1.0, 50.0, 70.0],
         "land_units": [1.0, 50.0, 70.0]
       }
     ],
@@ -62,8 +78,7 @@
       "plains_floodplains": {"food": [0.3, 0.45, 0.6], "production": [0.0, 0.1, 0.15]}
     },
     "mitigated_fertility_loss": 0.5,
-    "population_loss": [0, 0, 1],
-    "radius": [2, 3, 4]
+    "warming": [0.2, 0.2, 0.2]
   },
   "drought": {
     "per_game": 5.0,
@@ -71,9 +86,10 @@
     "severities": 2,
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
-    "population_loss": [0, 0],
     "duration": [5, 10],
-    "radius": [1, 1]
+    "warming": [0.0, 0.5],
+    "radius": [1, 1],
+    "terrains": ["plains", "grassland"]
   },
   "hurricane": {
     "per_game": 8.0,
@@ -95,16 +111,18 @@
         "building_pillaged": 1.0,
         "coastal_lowland_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.15,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [1.0, 60.0, 80.0]
       }
     ],
     "fertility_chance": [0.3, 0.45],
     "fertility_production_chance": [0.0, 0.15],
-    "population_loss": [0, 1],
     "duration": [3, 3],
-    "radius": [1, 2],
-    "terrains": ["coast", "ocean"]
+    "movement": 8,
+    "warming": [0.0, 0.5],
+    "hexes": [7, 19],
+    "terrains": ["ocean"]
   },
   "tornado": {
     "per_game": 6.0,
@@ -123,15 +141,17 @@
         "district_pillaged": 0.75,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.2,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [1.0, 40.0, 60.0]
       }
     ],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
-    "population_loss": [0, 1],
     "duration": [3, 3],
-    "radius": [0, 1],
+    "movement": 8,
+    "warming": [0.0, 0.5],
+    "hexes": [1, 3],
     "terrains": ["plains", "grassland"]
   },
   "blizzard": {
@@ -151,15 +171,17 @@
         "district_pillaged": 0.5,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.15,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [0.6, 40.0, 60.0]
       }
     ],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.0, 0.0],
-    "population_loss": [0, 0],
     "duration": [3, 3],
-    "radius": [1, 2],
+    "movement": 8,
+    "warming": [0.0, 0.5],
+    "hexes": [7, 19],
     "terrains": ["tundra", "snow"]
   },
   "dust_storm": {
@@ -179,25 +201,29 @@
         "district_pillaged": 0.75,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.2,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [0.6, 40.0, 60.0]
       }
     ],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.2, 0.3],
-    "population_loss": [0, 0],
     "duration": [3, 3],
-    "radius": [1, 1],
+    "movement": 8,
+    "warming": [0.0, 0.5],
+    "hexes": [3, 7],
     "terrains": ["desert"]
   },
   "forest_fire": {
     "per_game": 6.0,
     "per_intensity": [0.0, 4.0, 6.0, 10.0, 15.0],
-    "severities": 1
+    "severities": 1,
+    "warming": [0.5]
   },
   "jungle_fire": {
     "per_game": 6.0,
     "per_intensity": [0.0, 4.0, 6.0, 10.0, 15.0],
-    "severities": 1
+    "severities": 1,
+    "warming": [0.5]
   }
 }

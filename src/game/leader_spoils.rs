@@ -2,9 +2,9 @@
 //! their own traits that pay on an event or change a bill.
 //!
 //! - **Julius Caesar**, `TRAIT_LEADER_CAESAR`: 300 Gold for a city conquered
-//!   for the first time and for a Barbarian camp, 200 more with Metal Casting
-//!   and 400 more with Steel; +5 Combat Strength against Barbarians and no
-//!   limit on the experience they give.
+//!   for the first time and for a Barbarian camp, 500 with Metal Casting and
+//!   700 with Steel; +5 Combat Strength against Barbarians and no limit on the
+//!   experience they give.
 //! - **Harald Hardrada of the Varangian Guard**, `TRAIT_LEADER_HARALD_ALT`: a
 //!   levy 75% cheaper, 2 Gold off every unit's upkeep, and Faith, Science and
 //!   Culture for what a levied unit kills, each half of its Combat Strength.
@@ -54,15 +54,21 @@ impl Game {
         self.led_by(pid, "England", "LEADER_VICTORIA", true)
     }
 
-    /// Standard-speed Gold for a camp or a city Caesar takes. The rows add
-    /// up: his text says 700 with Steel, and they come to 900.
+    /// Standard-speed Gold for a camp or a city Caesar takes. Metal Casting
+    /// adds 200 only until Steel adds 400 in its place:
+    /// `PLAYER_HAS_METAL_CASTING_REQUIREMENTS` also wants a player without it.
     pub(super) fn caesar_spoils(&self, pid: usize) -> f64 {
         if !self.led_by_caesar(pid) {
             return 0.0;
         }
         let techs = &self.players[pid].techs;
-        let with = |tech: Name, gold: f64| if techs.contains(&tech) { gold } else { 0.0 };
-        300.0 + with(crate::name!("metal_casting"), 200.0) + with(crate::name!("steel"), 400.0)
+        if techs.contains(&crate::name!("steel")) {
+            700.0
+        } else if techs.contains(&crate::name!("metal_casting")) {
+            500.0
+        } else {
+            300.0
+        }
     }
 
     /// `TRAIT_CAESAR_GOLD_CAPTURED_CITY`: once for each city.
@@ -175,7 +181,12 @@ impl Game {
 
     /// Puts the strongest unit `pid` can build, of a promotion class `wanted`
     /// takes, at `pos` or beside it.
-    pub(super) fn grant_strongest(&mut self, pid: usize, pos: Pos, wanted: impl Fn(&str) -> bool) {
+    pub(super) fn grant_strongest(
+        &mut self,
+        pid: usize,
+        pos: Pos,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Option<u32> {
         let power = |name: &Name| {
             let spec = &self.rules.units[*name];
             spec.strength.max(spec.ranged_strength)
@@ -193,10 +204,8 @@ impl Game {
             })
             .map(|(name, _)| *name)
             .filter(|name| self.player_unit_replacement(pid, name) == *name)
-            .max_by(|a, b| power(a).total_cmp(&power(b)).then_with(|| b.cmp(a)));
-        if let Some(kind) = kind {
-            self.place_new_unit(kind.as_str(), pid, pos);
-        }
+            .max_by(|a, b| power(a).total_cmp(&power(b)).then_with(|| b.cmp(a)))?;
+        self.place_new_unit(kind.as_str(), pid, pos)
     }
 }
 

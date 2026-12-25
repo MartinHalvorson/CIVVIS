@@ -1,8 +1,9 @@
 //! What a nuclear detonation does to the ground under it, launched or not:
-//! the fallout, the units it kills, and the people, health and walls it takes
-//! from a City Center (`detonate_tile`), and the Giant Death Robot's
-//! resistance to the blast and to standing in what it leaves
-//! (`blast_damage`, `fallout_damage`).
+//! the fallout, the units and citizens it kills, the health and walls it takes
+//! from a City Center (`detonate`), the Giant Death Robot's resistance to the
+//! blast and to standing in what it leaves (`blast_damage`, `fallout_damage`),
+//! and the work a city cannot do on contaminated ground
+//! (`contamination_stops`).
 //!
 //! The shipped Civilopedia (`LOC_PEDIA_CONCEPTS_PAGE_NUKES_2`): "units
 //! occupying the affected tiles are destroyed ... districts and buildings in
@@ -11,7 +12,8 @@
 //! 50, `Fallout` 100). What a City Center keeps is read off 80 of ours that
 //! were ruined in live games: no health, no walls, and a center that has to be
 //! repaired before anything heals (`docs/FIDELITY.md`, "A ruined City
-//! Center").
+//! Center"). Whom a blast kills and what fallout stops are read off live games
+//! too ("Who a nuclear strike kills").
 
 use super::*;
 
@@ -38,29 +40,195 @@ impl Game {
             .unwrap_or(0.0) as i32
     }
 
-    /// One tile of a detonation. `culprit` is whose war it is counted in, if
-    /// anybody's.
-    pub(super) fn detonate_tile(
-        &mut self,
-        position: Pos,
-        fallout_until: u32,
-        culprit: Option<usize>,
-    ) {
+    /// A device goes off over `blast`. `culprit` is whose war it is counted in,
+    /// if anybody's.
+    pub(super) fn detonate(&mut self, blast: &[Pos], fallout_until: u32, culprit: Option<usize>) {
+        // Counted first: nobody changes jobs between two tiles of one blast.
+        let killed = self.citizens_at_work_on(blast);
+        for &position in blast {
+            self.detonate_tile(position, fallout_until, culprit);
+        }
+        for (cid, citizens) in killed {
+            if let Some(city) = self.cities.get_mut(&cid) {
+                city.pop = (city.pop - citizens).max(1);
+            }
+        }
+        self.leave_contaminated_work(blast);
+    }
+
+    /// The citizens of each city who work `ground`, on the land or as
+    /// specialists.
+    fn citizens_at_work_on(&self, ground: &[Pos]) -> Vec<(u32, i32)> {
+        self.cities_owning(ground)
+            .into_iter()
+            .map(|cid| {
+                let city = &self.cities[&cid];
+                let plan = self.city_citizen_plan(cid);
+                let on_the_land = plan.worked_tiles.iter().filter(|pos| ground.contains(pos));
+                let specialists = plan.specialists.iter().filter(|family| {
+                    self.city_district_family_position(city, Name::new(family))
+                        .is_some_and(|pos| ground.contains(&pos))
+                });
+                (cid, (on_the_land.count() + specialists.count()) as i32)
+            })
+            .collect()
+    }
+
+    fn cities_owning(&self, ground: &[Pos]) -> BTreeSet<u32> {
+        let owner = |pos: &Pos| self.map.get(*pos).and_then(|tile| tile.owner_city);
+        let mut cities: BTreeSet<u32> = ground.iter().filter_map(owner).collect();
+        cities.retain(|cid| self.cities.contains_key(cid));
+        cities
+    }
+
+    /// Whether any ground of `city` is contaminated.
+    pub(super) fn city_has_fallout(&self, city: &City) -> bool {
+        self.map_max_fallout_until() > self.turn
+            && (self.fallout_at(city.pos)
+                || city.owned_tiles.iter().any(|pos| self.fallout_at(*pos)))
+    }
+
+    /// Whether contamination keeps `city` from working on `item`: "Production
+    /// cannot be applied to anything in tiles containing contamination"
+    /// (`NUKES_3`). A contaminated City Center trains Builders alone.
+    pub(super) fn contamination_stops(&self, city: &City, item: &Item) -> bool {
+        let contaminated = |family: Name| {
+            let pos = if family == "city_center" {
+                Some(city.pos)
+            } else {
+                self.city_district_family_position(city, family)
+            };
+            pos.map(|pos| self.fallout_at(pos))
+        };
+        match item {
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                let from = self.rules.units[*unit].requires_district;
+                (*unit != "builder" && self.fallout_at(city.pos))
+                    || from.and_then(contaminated) == Some(true)
+            }
+            Item::Building { building } => {
+                let home = self.rules.buildings[*building].district;
+                home.map_or(Some(self.fallout_at(city.pos)), contaminated) == Some(true)
+            }
+            Item::Repair { repair, pos } if Self::is_ruined_wonder(city, *repair, *pos) => false,
+            Item::District { pos, .. } | Item::Wonder { pos, .. } | Item::Repair { pos, .. } => {
+                self.fallout_at(*pos)
+            }
+            Item::Project { project } => {
+                let spec = &self.rules.projects[*project];
+                let others = spec.alternate_districts.iter();
+                let mut places = spec
+                    .district
+                    .into_iter()
+                    .chain(others.map(|name| Name::new(name.as_str())))
+                    .filter_map(contaminated)
+                    .peekable();
+                places.peek().is_some() && places.all(|hot| hot)
+            }
+            Item::Product { .. } => false,
+        }
+    }
+
+    /// Cities drop the work that contamination of `ground` stops. What was paid
+    /// into it is kept for when they take it up again.
+    pub(super) fn leave_contaminated_work(&mut self, ground: &[Pos]) {
+        for cid in self.cities_owning(ground) {
+            let city = &self.cities[&cid];
+            let Some(head) = city.queue.first().cloned() else {
+                continue;
+            };
+            let stopped: Vec<bool> = city
+                .queue
+                .iter()
+                .map(|item| self.contamination_stops(city, item))
+                .collect();
+            let city = self.cities.get_mut(&cid).unwrap();
+            let mut stops = stopped.iter();
+            city.queue.retain(|_| !stops.next().unwrap());
+            if stopped[0] {
+                let leftover = Self::leftover_production(city);
+                let paid = city.production - leftover;
+                city.production_progress
+                    .insert(Self::item_progress_key(&head), paid);
+                city.production = leftover;
+                if let Some(next) = city.queue.first().cloned() {
+                    city.production += Self::take_saved_item_progress(city, &next);
+                }
+            }
+        }
+    }
+
+    fn detonate_tile(&mut self, position: Pos, fallout_until: u32, culprit: Option<usize>) {
         if let Some(tile) = self.map.tiles.get_mut(&position) {
             tile.fallout_until = tile.fallout_until.max(fallout_until);
         }
         self.damage_tile_area_by(position, culprit, |game, unit| game.blast_damage(unit));
+        self.ruin_wonder_at(position);
         if let Some(struck) = self.city_at(position) {
             let turn = self.turn;
+            let palace = self.city_has_palace(&self.cities[&struck]);
             let city = self.cities.get_mut(&struck).unwrap();
-            // Half the population goes with the blast, and with it the
-            // city's health and its Outer Defenses: until its center is
+            if palace {
+                city.ruined.insert(crate::name!("palace"));
+            }
+            // The city's health and its Outer Defenses go: until its center is
             // repaired, whoever walks in takes it.
-            city.pop = (city.pop - (city.pop / 2)).max(1);
             city.wall_hp = 0;
             city.hp = 0;
             city.center_pillaged = true;
             city.last_attacked = turn;
         }
     }
+
+    fn ruin_wonder_at(&mut self, position: Pos) {
+        let Some((owner, wonder)) = self
+            .map
+            .get(position)
+            .and_then(|tile| Some((tile.owner_city?, tile.wonder?)))
+        else {
+            return;
+        };
+        if let Some(city) = self.cities.get_mut(&owner) {
+            if city.wonders.get(&wonder) == Some(&position) {
+                city.ruined.insert(wonder);
+            }
+        }
+    }
+
+    /// Whether `repair` at `pos` is one of `city`'s Wonders in ruins.
+    pub(crate) fn is_ruined_wonder(city: &City, repair: Name, pos: Pos) -> bool {
+        !city.ruined.is_empty()
+            && city.ruined.contains(&repair)
+            && city.wonders.get(&repair) == Some(&pos)
+    }
+
+    /// Whether `city` may repair its ruined `wonder`: the district it had to be
+    /// built beside has to stand there whole, and so does the building it
+    /// needed. The host offered the repair on every one of 3,430 city-turns that
+    /// met this and on none of the 1,207 others. Contamination does not stop it.
+    pub(super) fn wonder_repair_is_open(&self, city: &City, wonder: Name) -> bool {
+        let spec = &self.rules.wonders[wonder];
+        let beside = |family: Name| {
+            self.nbrs(city.wonders[&wonder]).into_iter().any(|pos| {
+                if family == "city_center" {
+                    return pos == city.pos && !city.center_pillaged;
+                }
+                self.map.get(pos).is_some_and(|tile| {
+                    tile.owner_city == Some(city.id)
+                        && !tile.pillaged
+                        && tile
+                            .district
+                            .is_some_and(|district| self.district_is_family(district, family))
+                })
+            })
+        };
+        let whole = |building: &Name| self.city_has_active_building_family(city, *building);
+        spec.adjacent_district.is_none_or(beside)
+            && spec.requires_buildings.iter().all(whole)
+            && (spec.requires_any_buildings.is_empty()
+                || spec.requires_any_buildings.iter().any(whole))
+    }
 }
+
+#[cfg(test)]
+mod tests;

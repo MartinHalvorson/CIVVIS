@@ -201,18 +201,12 @@ fn model_move_refusal_reason(game: &civvis::game::Game, uid: u32, to: civvis::Po
 /// `walked_on` says the unit left `to` again on the same turn, so the step is
 /// asked as a crossing: Civilization VI checks stacking where a move ends.
 pub(super) fn audit_host_move(
-    snapshot: &civvis::mirror::Snapshot,
-    state: &civvis::mirror::StateSnapshot,
-    fallback_players: usize,
-    fallback_turns: u32,
-    frontier: u32,
+    mirror: &civvis::mirror::LiveMirror,
     observed: &ObservedHostMove,
     walked_on: bool,
 ) -> HostMoveAuditVerdict {
     let from = civvis::hex::offset_to_axial(observed.from.0, observed.from.1);
     let to = civvis::hex::offset_to_axial(observed.to.0, observed.to.1);
-    let (players, turns) = mirror_setup(state, fallback_players, fallback_turns);
-    let mirror = civvis::mirror::LiveMirror::new(snapshot, state, players, 1, turns, frontier);
     if !mirror.game.map.tiles.contains_key(&from) || !mirror.game.map.tiles.contains_key(&to) {
         return HostMoveAuditVerdict::Unverifiable("unrevealed_ground".to_string());
     }
@@ -276,12 +270,8 @@ pub(super) fn host_moves_walked_on(raw: &str) -> std::collections::BTreeSet<usiz
 /// Audit every `host_move` event in a recorded run.  The mod only emits one
 /// after it knows both endpoints, and this command preserves the remaining
 /// uncertainty as a count instead of silently calling it agreement.
-pub(super) fn audit_host_moves(
-    events: &Path,
-    fallback_players: usize,
-    fallback_turns: u32,
-    frontier: u32,
-) {
+pub(super) fn audit_host_moves(recording: &Recording) {
+    let events = &recording.events;
     let Ok(raw) = std::fs::read_to_string(events) else {
         eprintln!("civvis-orders: cannot read {}", events.display());
         return;
@@ -342,15 +332,8 @@ pub(super) fn audit_host_moves(
                         .or_default() += 1;
                     continue;
                 };
-                match audit_host_move(
-                    snapshot,
-                    state,
-                    fallback_players,
-                    fallback_turns,
-                    frontier,
-                    &host_move,
-                    walked_on.contains(&index),
-                ) {
+                let board = recording.board(snapshot, state);
+                match audit_host_move(&board, &host_move, walked_on.contains(&index)) {
                     HostMoveAuditVerdict::ModelAllowed => {
                         comparable += 1;
                         model_allowed += 1;

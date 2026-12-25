@@ -840,13 +840,12 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(p_["name"], p_["games"], p_["wins"], p_["bound"]) for p_ in read["people"]],
                          [("dev", 1, 0, "upper")])
 
-    def test_a_version_of_civvis_is_a_date_without_leading_zeros(self):
-        # Operator 2026-12-24: "civvis can be "Lv 8 (Deity) CIVVIS HolyRoller
-        # 26-12-24" ... Jan can be simply 1 rather than 01 to save space".
-        for at, said in (("2026-12-24", "26-12-24"), ("2027-01-05T03:04:05Z", "27-1-5"), ("20261224", None), ("", None), (None, None)):
+    def test_a_version_of_civvis_is_a_date_in_eight_digits(self):
+        # Operator 2026-12-24: "lets use 20261224 instead of 26-12-24".
+        for at, said in (("2026-12-24", "20261224"), ("2027-01-05T03:04:05Z", "20270105"), ("20261224", None), ("", None), (None, None)):
             self.assertEqual(elo_page.version(at), said)
-        self.assertEqual([elo_page.player_name(8, "CIVVIS HolyRoller", "27-1-5"), elo_page.player_name(6, "Firaxis"), elo_page.level_name(10)],
-                         ["Lv 8 (Deity) CIVVIS HolyRoller 27-1-5", "Lv 6 (Emperor) Firaxis", "Lv 10 (Deity+2)"])
+        self.assertEqual([elo_page.player_name(8, "CIVVIS HolyRoller", "20270105"), elo_page.player_name(6, "Firaxis"), elo_page.level_name(10)],
+                         ["Lv 8 (Deity) CIVVIS HolyRoller 20270105", "Lv 6 (Emperor) Firaxis", "Lv 10 (Deity+2)"])
 
     def test_every_player_has_a_row_rated_yet_or_not(self):
         games = sorted(
@@ -901,12 +900,12 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual({key: (rows[key]["player"], rows[key]["version"]) for key in (
             ("agent", "holy", 0), ("agent", "siege", 1), ("agent", "tourist", 0), ("mod", "rhai-5", 1), ("person", "dev", 0),
             ("centaur", "dev-54-holy", 0))}, {
-            ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS HolyRoller", {"elo": "26-12-1"}),
-            ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "26-12-1"}),
+            ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS HolyRoller", {"elo": "20261201"}),
+            ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "20261201"}),
             ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
             ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
             ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
-            ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-holyroller", {"elo": "26-12-1"})})
+            ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-holyroller", {"elo": "20261201"})})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
         self.assertEqual((holy["name"], holy["note"], holy["elo"]["continents6"]["games"], holy["elo"]["continents6"]["wins"]),
@@ -1106,7 +1105,7 @@ class Testable(unittest.TestCase):
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
                  "foundry": "ProdMaxxer"}
-    UNRATED = {"foundry"}
+    UNRATED = set()
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
