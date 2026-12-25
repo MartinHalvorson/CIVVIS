@@ -1092,40 +1092,25 @@ impl Game {
                 continue;
             }
             self.transfer_unit_owner(unit_id, minor);
-            let (class, current_pos) = {
+            let current_pos = {
                 let unit = self.units.get_mut(&unit_id).unwrap();
                 unit.levied_from = None;
                 unit.levied_until = 0;
                 unit.moves_left = 0.0;
                 unit.acted = true;
-                (self.rules.units[unit.kind].class.clone(), unit.pos)
+                unit.pos
             };
-            let occupied = self.unit_ids_at(current_pos).iter().any(|other| {
-                *other != unit_id
-                    && self.units[other].owner == minor
-                    && self.rules.units[self.units[other].kind].class == class
-            });
-            if occupied {
-                // Look outward from where the operative actually stands before
-                // falling back to the city-state's first city: a levy can
-                // expire far from home, and searching only around that city
-                // can miss every reachable tile near the unit.
-                let origin = self
-                    .player_city_ids(minor)
-                    .first()
-                    .map(|city| self.cities[city].pos)
-                    .unwrap_or(current_pos);
-                let mut candidates = self.wdisk(current_pos, 4);
-                candidates.extend(self.wdisk(origin, 4));
-                candidates.dedup();
-                let free = candidates.into_iter().find(|position| {
-                    self.unit_can_traverse(unit_id, *position)
-                        && !self.unit_ids_at(*position).iter().any(|other| {
-                            self.units[other].owner == minor
-                                && self.rules.units[self.units[other].kind].class == class
-                        })
+            let spec = |id: &u32| &self.rules.units[self.units[id].kind];
+            let occupied = spec(&unit_id).domain.as_deref() != Some("air")
+                && self.unit_ids_at(current_pos).iter().any(|other| {
+                    *other != unit_id
+                        && self.units[other].owner == minor
+                        && self.shares_stacking_layer(spec(&unit_id), spec(other))
                 });
-                match free {
+            if occupied {
+                // To the nearest tile it may stand on, as a unit that closing
+                // borders turn out.
+                match self.border_displacement_destination(unit_id, None) {
                     Some(position) => self.relocate(unit_id, position),
                     // One unit of a class per tile is an invariant the rest of
                     // the engine relies on -- zone of control, combat and
