@@ -5573,6 +5573,10 @@ pub struct Unit {
     /// What Natural Wonders taught the unit: bits of `game/wonder_visits.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub wonder_lore: u8,
+    /// The city whose Archaeological Museum trained this Archaeologist. It supports
+    /// no second one while this one lives (`Game::museum_wants_an_archaeologist`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub home_museum: Option<u32>,
     /// Permanent combat-experience modifier inherited from the training
     /// city's military infrastructure.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
@@ -9668,6 +9672,10 @@ pub struct Player {
     /// budget is negative: one per complete 10 Gold of deficit.
     #[serde(default)]
     pub bankruptcy_amenity_penalty: i64,
+    /// Promotions this empire's Apostles, Spies and Rock Bands have taken. The
+    /// ones not taken yet are offered first ([`Game::deal_promotions`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub promotions_taken: BTreeSet<Name>,
     /// Extra weight this empire's governors put on food when assigning
     /// citizens, added to `citizen_strategy`'s food appetite.
     ///
@@ -10064,6 +10072,7 @@ impl Player {
             gold: 0.0,
             gold_per_turn: 0.0,
             bankruptcy_amenity_penalty: 0,
+            promotions_taken: BTreeSet::new(),
             citizen_food_bias: 0.0,
             city_directives: BTreeMap::new(),
             citizen_locks: CowMap::new(),
@@ -17446,28 +17455,26 @@ impl Game {
         self.score_parts(pid).iter().sum()
     }
 
-    /// Civ 6 score ranking: total first, then the shipped tiebreaker chain
-    /// (civics, cities, districts, Population, Great People, religion,
-    /// technologies, wonders). Higher is better on every key.
-    pub fn score_rank_key(&self, pid: usize) -> (i64, [i64; 9]) {
-        let parts = self.score_parts(pid);
-        (self.score(pid), parts)
+    /// Civ 6 score ranking: total first, then the lines of the score in the
+    /// order that breaks a tie ([`Game::score_lines`]). Higher is better on
+    /// every key.
+    pub fn score_rank_key(&self, pid: usize) -> (i64, [i64; 11]) {
+        (self.score(pid), self.score_lines(pid))
     }
 
     /// The stock team score is the sum of every member civilization's score;
-    /// the category vector is summed as well so the ordinary tiebreak chain
-    /// remains deterministic between tied teams.
-    pub fn team_score_rank_key(&self, pid: usize) -> (i64, [i64; 9]) {
-        let mut parts = [0_i64; 9];
+    /// the lines are summed as well so the ordinary tiebreak chain remains
+    /// deterministic between tied teams.
+    pub fn team_score_rank_key(&self, pid: usize) -> (i64, [i64; 11]) {
+        let mut lines = [0_i64; 11];
         let mut score = 0_i64;
         for member in self.team_members(pid) {
             score += self.score(member);
-            let member_parts = self.score_parts(member);
-            for (total, value) in parts.iter_mut().zip(member_parts) {
+            for (total, value) in lines.iter_mut().zip(self.score_lines(member)) {
                 *total += value;
             }
         }
-        (score, parts)
+        (score, lines)
     }
 
     /// The rating a unit adds to [`Game::military_power`]: the stronger of
@@ -19256,10 +19263,9 @@ impl Game {
                 if self.is_arena() {
                     self.declare_draw();
                 } else {
-                    // Ties resolve through the shipped chain (civics, cities,
-                    // districts, Population, Great People, religion,
-                    // technologies, wonders) before falling back to seat order.
-                    let mut best: Option<((i64, [i64; 9]), i64)> = None;
+                    // Ties resolve through the shipped chain
+                    // (`Game::score_lines`) before falling back to seat order.
+                    let mut best: Option<((i64, [i64; 11]), i64)> = None;
                     let mut best_pid = 0;
                     let mut seen_teams = BTreeSet::new();
                     for pl in &self.players {
