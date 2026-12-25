@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): what do the grain and the blurs cost a playing page, and can the grain be seen at all?
+# runner"): the page without its grain and the blurs of its small controls, by turns with the page as it is, on a larger window
 
 on:
   pull_request:
@@ -28,7 +28,8 @@ jobs:
           PYTHONUTF8: '1'
           PAGES: ',?mode=fronts'
           CORES: '0,2'
-          ROUNDS: '3'
+          ROUNDS: '4'
+          WINDOW: '1920,1080'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """The grain and the blurs of a playing page by turns: frames, processor time, and whether a standing picture is any different without them. Also how long each globe fill takes and what it was asked."""
@@ -88,7 +89,7 @@ jobs:
                   if K.GetProcessTimes(h, *[ctypes.byref(x) for x in t]): out[kind] += (t[2].value + t[3].value) / 1e7
                   K.CloseHandle(h)
               return out
-          STYLES = {"as it is": "", "no grain": "body::after { display: none !important; }", "no grain, no blur": "body::after { display: none !important; } *, *::before, *::after { backdrop-filter: none !important; }"}
+          STYLES = {"as it is": "", "without": "body::after { display: none !important; } #buildmark { backdrop-filter: none !important; background: #07110ff2 !important; } .launch { backdrop-filter: none !important; } body:not(.civ6-frame) .launch:not(:hover) { background: #0a0c0ef7 !important; }"}
           COUNT = """new Promise(done => { const at = []; const tick = t => { at.push(t); if (t - at[0] < 4000) requestAnimationFrame(tick); else { const gaps = at.slice(1).map((x, i) => x - at[i]); done({fps: 1000 * gaps.length / (at.at(-1) - at[0]), late: gaps.filter(g => g > 25).length, worst: Math.max(...gaps)}); } }; requestAnimationFrame(tick); })"""
           def style(dev, css): dev.evaluate(f"(() => {{ let s = document.getElementById('probe'); if (!s) {{ s = document.createElement('style'); s.id = 'probe'; document.head.append(s); }} s.textContent = {json.dumps(css)}; }})()")
           def shot(dev): time.sleep(.5); return Image.open(io.BytesIO(base64.b64decode(dev.call("Page.captureScreenshot", {"format": "png"})["data"]))).convert("RGB")
@@ -125,7 +126,7 @@ jobs:
                               key = tuple(f[2:4]) + tuple(f[5:10])
                               if key != last or f[11]: print("   fill", f)
                               last = key
-                      procs = tree(run.pid); order = list(STYLES); order = order[round_ % 3:] + order[:round_ % 3]
+                      procs = tree(run.pid); order = list(STYLES); order = order[round_ % 2:] + order[:round_ % 2]
                       for name in order + order[::-1]:
                           style(dev, STYLES[name]); time.sleep(.4); before = cpu(procs); t = time.time(); got = dev.call("Runtime.evaluate", {"expression": COUNT, "awaitPromise": True, "returnByValue": True})["result"]["value"]; spent = cpu(procs); spent.subtract(before); took = time.time() - t
                           rows[(cores, page_, name)].append((got["fps"], got["late"], got["worst"], 100 * sum(spent.values()) / took, 100 * spent["gpu-process"] / took, 100 * spent["renderer"] / took))
@@ -133,6 +134,11 @@ jobs:
                   dev.evaluate("(() => { for (let i = 0; i < 100000; i++) { clearTimeout(i); cancelAnimationFrame(i); } window.requestAnimationFrame = () => 0; window.setTimeout = window.setInterval = () => 0; Worker.prototype.postMessage = () => {}; document.getAnimations().forEach(a => a.pause()); })()"); time.sleep(2)
                   shots = {}
                   for name in list(STYLES) + ["as it is again"]: style(dev, STYLES.get(name, "")); shots[name] = shot(dev)
+                  if not cores:
+                      for what, sel in (("launch", ".launch"), ("mark", "#buildmark")):
+                          box = dev.evaluate(f"(() => {{ const r = [...document.querySelectorAll({json.dumps(sel)})].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect()); return r.length ? [Math.min(...r.map(q => q.left)), Math.min(...r.map(q => q.top)), Math.max(...r.map(q => q.right)), Math.max(...r.map(q => q.bottom))] : null; }})()")
+                          if not box: continue
+                          box = [max(0, int(box[0]) - 14), max(0, int(box[1]) - 14), min(shots["as it is"].width, int(box[2]) + 14), min(shots["as it is"].height, int(box[3]) + 14)]; one, two = shots["as it is"].crop(box), shots["without"].crop(box); both = Image.new("RGB", (max(one.width, 1), one.height * 2 + 6), (255, 0, 255)); both.paste(one, (0, 0)); both.paste(two, (0, one.height + 6)); out = io.BytesIO(); both.save(out, "PNG", optimize=True); print(f"PNG {what} {page_ or 'front'} {base64.b64encode(out.getvalue()).decode()}", flush=True)
                   for name in list(shots)[1:]: print(f"  pictures, {page_ or 'front page'}, cores {cores or 'all'}: '{name}' against 'as it is': {differ(shots['as it is'], shots[name])}", flush=True)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
               print(f"\n== medians, {page_ or 'front page'}, cores {cores or 'all'}, {w}x{h}\n{'':20}" + "".join(f"{k:>12}" for k in ("fps", "late", "worst ms", "cpu %", "gpu-proc %", "renderer %")))
