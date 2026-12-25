@@ -638,6 +638,12 @@ class RivalsBuild(unittest.TestCase):
         rt.execute(path.read_text(encoding="utf-8"))
 
     @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
+    def test_every_name_in_the_scripts_exists(self):
+        rt = LuaRuntime()
+        rt.globals().built = rt.table_from(rivals.files())
+        rt.execute((install.MOD_SOURCE / "workshop_names_test.lua").read_text(encoding="utf-8"))
+
+    @unittest.skipIf(LuaRuntime is None, "separately covered by the lua5.1 control-mod job")
     def test_a_trial_build_plays_by_the_same_rules(self):
         rt = LuaRuntime()
         rt.globals().built = rt.table_from(

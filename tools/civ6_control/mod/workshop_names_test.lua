@@ -1,0 +1,101 @@
+-- Every name a script of the CIVVIS AI fix item reads from outside itself is one that Civ VI or Lua defines.
+-- A wrong one passes the compiler and every test that does not run its line, and then fails in the game on the turn it
+-- is first needed. On 2026-12-25 a rule for policy cards called a helper that only another rule brought along: no rival
+-- with a Stock Exchange chose a card again, and a trial had played 27 games before anybody saw it.
+-- The names come from the compiled code, so every line counts. The scripts of the engine's seats (CivvisSolo*) share names
+-- with one another and belong to the app: they have tests of their own. Run from the repository root under Lua 5.1.
+local scripts, count = {}, 0
+if built then -- Python's embedded Lua has no popen
+    for name, text in pairs(built) do
+        if name:match("%.lua$") and not name:match("^CivvisSolo") then scripts[name], count = text, count + 1 end
+    end
+else
+    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
+for name, text in files().items():
+    if name.endswith(".lua") and "Solo" not in name: print("\x01" + name + "\n" + text)']]))
+    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do scripts[name], count = text, count + 1 end
+    file:close()
+end
+
+local function set(words)
+    local names = {}
+    for word in words:gmatch("%S+") do names[word] = true end
+    return names
+end
+-- Not `_G`, `io`, `os` or `debug`: Civ VI's scripts have none of them.
+local lua = set([[assert error getmetatable ipairs loadstring math next pairs pcall print rawequal rawget rawset select setmetatable
+    string table tonumber tostring type unpack xpcall include]])
+-- All of these are used by Civ VI's own scripts, but for ExposedMembers, which it keeps for mods.
+local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes ContextPtr Controls DB
+    DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
+    ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
+    PlayerConfigurations PlayerManager Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
+    UnitOperationTypes Units WarTypes YieldTypes]])
+
+-- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
+local function names(source, label)
+    local code = string.dump(assert(loadstring(source, "=" .. label)))
+    local int, size, order, number = code:byte(8), code:byte(9), code:byte(10), code:byte(11)
+    local at, reads, writes = 13, {}, {}
+    local function whole(bytes)
+        local value = 0
+        for i = bytes, 1, -1 do value = value * 256 + code:byte(at + i - 1) end
+        at = at + bytes
+        return value
+    end
+    local function text()
+        local length = whole(size)
+        at = at + length
+        return length > 0 and code:sub(at - length, at - 2) or nil
+    end
+    local function chunk()
+        text() whole(int) whole(int)
+        at = at + 4
+        local orders, constants, lines = {}, {}, {}
+        for i = 1, whole(int) do orders[i] = whole(order) end
+        for i = 0, whole(int) - 1 do
+            local kind = whole(1)
+            if kind == 1 then at = at + 1 elseif kind == 3 then at = at + number elseif kind == 4 then constants[i] = text() end
+        end
+        for _ = 1, whole(int) do chunk() end
+        for i = 1, whole(int) do lines[i] = whole(int) end
+        for _ = 1, whole(int) do text() whole(int) whole(int) end
+        for _ = 1, whole(int) do text() end
+        for i, one in ipairs(orders) do
+            local name = constants[math.floor(one / 16384)]
+            if one % 64 == 5 then reads[name] = reads[name] or lines[i] elseif one % 64 == 7 then writes[name] = true end
+        end
+    end
+    chunk()
+    assert(at == #code + 1, "this is not the bytecode of Lua 5.1")
+    return reads, writes
+end
+local function unknown(source, label)
+    local reads, writes = names(source, label)
+    local found = {}
+    for name, line in pairs(reads) do
+        if not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end
+    end
+    table.sort(found)
+    return table.concat(found, ", ")
+end
+
+-- The check sees what it is meant to see, also in a function nobody calls.
+assert(unknown("local a = 1\nlocal function idle() return weight(a) end\nkept = 2\nreturn kept, Game", "x") == "weight (x:2)")
+
+assert(count >= 2 and scripts["CivvisRivals.lua"] and scripts["CivvisReport.lua"], "expected the scripts of the item")
+-- Its script asks Observe.lua only who plays for whom. The look at the board, which needs the table of victories, is there
+-- but never taken.
+local bonuses = assert(scripts["CivvisBonuses.lua"])
+local _, looks = bonuses:gsub("%f[%w]observe%(", "")
+assert(looks == 1 and bonuses:find("local function observe(", 1, true), "the bonuses look at the board now: give them Pace.lua")
+scripts["CivvisBonuses.lua"] = "local victories\n" .. bonuses
+
+local wrong = {}
+for name, text in pairs(scripts) do
+    local found = unknown(text, name)
+    if found ~= "" then wrong[#wrong+1] = found end
+end
+table.sort(wrong)
+assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
+print("every name in " .. count .. " scripts exists")
