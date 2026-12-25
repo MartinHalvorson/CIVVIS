@@ -7810,6 +7810,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
     game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = game.player_city_ids(0)[0];
     clear_barbarian_fixture(&mut game);
+    crate::game::install_test_district(&mut game, city, "theater_square");
     game.cities
         .get_mut(&city)
         .unwrap()
@@ -7822,7 +7823,9 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
         .owned_tiles
         .iter()
         .copied()
-        .find(|position| *position != game.cities[&city].pos)
+        .find(|position| {
+            *position != game.cities[&city].pos && game.map.tiles[position].district.is_none()
+        })
         .unwrap();
     let tile = game.map.tiles.get_mut(&site).unwrap();
     tile.terrain = crate::name!("plains");
