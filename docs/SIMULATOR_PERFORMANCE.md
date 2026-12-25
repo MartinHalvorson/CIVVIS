@@ -38,6 +38,34 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: a seat that shares sight keeps its view's map
+
+A seat plans on a view of the board with the unseen parts taken out. The view's
+map and the city yields on it are kept from one plan to the next and patched
+where something changed, but only for a seat that shares nobody's sight. Since
+a suzerain sees what its city-state sees (#9371), that is almost nobody: from
+turn 60 on, 85% to 97% of views on the site's globe had several viewers. Each
+rebuilt its map and worked out every city's yields again.
+
+`player_view/shared_memory.rs` now answers what the seats who share their sight
+remember, for one seat or several, and the kept map works for both. Two things
+to know before changing it:
+
+- Looking at a tile again without finding a change is no write to a memory, but
+  it can make that seat's memory the newest. Tiles two memories hold
+  differently are therefore listed, and asked about again in every view.
+- City-states remember nothing. Empty memories are left out, so winning or
+  losing a city-state does not throw the kept map away. Memories only differ
+  between military allies and an emergency's members.
+
+Instructions for 100 turns of `civvis site-bench` on seven seeds: **-2.9%**
+(-2.5% to -3.4%). Three flat maps: unchanged (+0.06%). Every game was the same,
+and four played with `CIVVIS_PUBLIC_RATE_AUDIT=1`, which builds every kept view
+again and compares it.
+
+Tried and left out: resetting only the cities whose Trade Routes pass a tile
+that became impassable, in place of all of them. It saved nothing on the globe.
+
 ## 2026-12-24: gold spending asks the cheap questions first
 
 The default rules spend more of the treasury since #9531, which made `main`
