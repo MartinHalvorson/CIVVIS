@@ -40,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -202,7 +203,76 @@ def subscriptions() -> list[Path]:
 
 
 def _contents(folder: Path) -> dict[str, bytes]:
-    return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()} if folder.is_dir() else {}
+    return {path.name: path.read_bytes() for path in solo._managed(folder)}
+
+
+def _needs_helper(item: Path) -> bool:
+    """Check the download and its load instructions before retiring the helper.
+    Accept extra files, renamed actions and a different manifest order."""
+    # The packaged app has the seat scripts but no Workshop build sources.
+    required = {"CivvisSetup.sql": "FrontEndActions/UpdateDatabase",
+                "CivvisPriorities.sql": "InGameActions/UpdateDatabase",
+                "CivvisVotes.sql": "InGameActions/UpdateDatabase",
+                "CivvisRivals.lua": "InGameActions/AddGameplayScripts",
+                "CivvisReport.xml": "InGameActions/AddUserInterfaces"}
+    actions = ET.fromstring(f"<Actions>{solo.actions()}{rivals.BONUS_ACTIONS}</Actions>")
+    for action in actions:
+        for file in action.findall("File"):
+            required[file.text] = f"InGameActions/{action.tag}"
+    # Each UI context brings its own same-named Lua script.
+    files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
+    try:
+        info = ET.parse(item / rivals.MANIFEST)
+        if info.getroot().get("id", "").lower() != rivals.MOD_ID:
+            raise ValueError("Unexpected Workshop mod ID")
+        setup = (item / "CivvisSetup.sql").read_text(encoding="utf-8-sig")
+        if "CIVVIS_BONUSES" not in setup:
+            # Only the launcher's fingerprinted seven-file build qualifies.
+            if install._needs_bonus_files(item, "ai8"):
+                return True
+            raise ValueError("AI fix changed while checking it")
+        if "CIVVIS_LINEUP" not in setup:
+            raise ValueError("Missing Choose AI setting")
+        for key in rivals.BONUS_LEVELS:
+            if f"'{key}'" not in setup:
+                raise ValueError(f"Missing bonus choice {key}")
+        # The companion lets the player choose any level after it starts.
+        rules = {rule.get("id"): rule for rule in info.findall("ActionCriteria/Criteria") if rule.get("id")}
+        levels = {}
+        for key, rule in rules.items():
+            if rule.get("any") in ("1", "true"):
+                levels[key] = {
+                    m.findtext("Value") for m in rule.findall("ConfigurationValueMatches")
+                    if m.findtext("Group") == "Game" and m.findtext("ConfigurationId") == "CIVVIS_BONUSES"
+                }
+        listed = [node.text for node in info.findall("Files/File")]
+        for name in sorted(files):
+            path = item / name
+            if not path.is_file() or not path.stat().st_size:
+                raise ValueError(f"Missing {name}")
+            if listed.count(name) != 1:
+                raise ValueError(f"Expected one listing for {name}")
+        for name, role in required.items():
+            active = [action for action in info.findall(role) for file in action.findall("File")
+                      if file.text == name]
+            if len(active) != 1:
+                raise ValueError(f"Expected one {role} action for {name}")
+            if role.endswith("/AddUserInterfaces") and active[0].findtext("Properties/Context") != "InGame":
+                raise ValueError(f"Missing InGame context for {name}")
+            criterion = active[0].get("criteria")
+            if name in ("CivvisBonuses.lua", "CivvisBonuses.sql", "CivvisOpening.sql"):
+                expected = rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else rivals.BONUS_LEVELS
+                actual = levels.get(criterion, set())
+                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != set(expected):
+                    raise ValueError(f"Incorrect difficulty choices for {name}")
+            elif name == "CivvisVotes.sql":
+                if criterion not in rules:
+                    raise ValueError(f"Missing lineup condition for {name}")
+            elif criterion:
+                raise ValueError(f"Unexpected condition on {name}")
+        return False
+    except (OSError, ET.ParseError, ValueError) as error:
+        raise SystemExit(f"{error} in {item}. Finish updating CIVVIS AI fix.") from error
 
 
 def mod_in_place(log) -> tuple[Path, bool]:
@@ -211,21 +281,23 @@ def mod_in_place(log) -> tuple[Path, bool]:
     folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
     both: two copies would each open every rival's turn."""
     own = solo.own_folder()
-    copies = {path.parent for root in (*subscriptions(), own.parent) if root.is_dir()
-              for name in (rivals.MANIFEST, f"{solo.BODY}.lua")
-              for path in root.glob(f"*/{name}") if path.parent != own}
+    # Steam may name the same library by a drive and by its link. Keep
+    # the first spelling for the log, and count each real installation once.
+    copies: dict[Path, Path] = {}
+    for root in (*subscriptions(), own.parent):
+        if root.is_dir():
+            for name in (rivals.MANIFEST, "CivvisRivals.lua", "CivvisSetup.sql", f"{solo.BODY}.lua"):
+                for path in root.glob(f"*/{name}"):
+                    if path.parent != own:
+                        copies.setdefault(path.parent.resolve(), path.parent)
     if len(copies) > 1:
         raise SystemExit("Multiple CIVVIS AI fix copies found. Keep just one in Steam or Mods. "
                          + ", ".join(str(path) for path in sorted(copies)))
     supplement = False
     if copies:
-        item, = copies
-        supplement = install._needs_bonus_files(item, "ai8")
+        item, = copies.values()
+        supplement = _needs_helper(item)
         if not supplement:
-            missing = [name for name in solo.payload() if not (item / name).is_file()
-                       or not (item / name).stat().st_size]
-            if missing:
-                raise SystemExit(f"Missing {missing[0]} in {item}. Finish updating CIVVIS AI fix.")
             log(f"CIVVIS AI fix plays: {item}")
             return item, solo.remove()
         log(f"Adding the CIVVIS bonuses menu alongside {item}")
@@ -240,11 +312,15 @@ class Status:
     file in the run's folder, written whole when something in it changed.
 
     `phase`: "restart" (Civ VI was open when the mod was added), "ready", "playing" or
-    "ended" (`reason`); `seats`, `lineup` and `turn` of the game that is loaded."""
+    "ended" (`reason`). The window counts only living rivals in `seats`.
+    The engine keeps every original seat for goal assignment and liberation."""
 
     def __init__(self, run_dir: Path):
         self.path = run_dir / STATUS
         self.now: dict = {}
+        self.assigned: list[int] = []
+        self.errors: set[int] = set()
+        self.pending: set[tuple[int, int]] = set()
 
     def say(self, **said) -> None:
         now = {**self.now, **said}
@@ -257,39 +333,52 @@ class Status:
 
     def load(self, event: dict) -> None:
         """Drop the last game's levels immediately, including on an in-process reload."""
-        self.say(phase="playing", seats=event.get("seats") or [], lineup=event.get("lineup"),
-                 turn=event.get("turn"), requested=event.get("requested_difficulty"),
-                 levels={}, pending_units=[], bonus_error=False)
+        self.assigned = event.get("seats") or []
+        self.errors.clear()
+        self.pending.clear()
+        self.alive(event.get("alive_seats", self.assigned), phase="playing", lineup=event.get("lineup"),
+                   turn=event.get("turn"), requested=event.get("requested_difficulty"), levels={})
+
+    def warnings(self, seats: list[int]) -> dict:
+        return dict(bonus_error=not self.errors.isdisjoint(seats),
+                    pending_units=sorted(f"{i}/{city}" for i, city in self.pending if i in seats))
+
+    def alive(self, living: list[int], **changes) -> None:
+        """Only show surviving rivals. Keep their receipts across defeat and liberation."""
+        seats = [seat for seat in self.assigned if seat in living]
+        self.say(seats=seats, all_defeated=bool(self.assigned) and not seats,
+                 **self.warnings(seats), **changes)
 
     def hear(self, event: dict, seat: int | None = None) -> None:
         turn = event.get("turn")
         changes = {}
-        if self.now.get("seats") and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
+        seats = self.now.get("seats") or []
+        if seats and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
             changes["turn"] = turn
         # The log demultiplexer skips the large board and map records here.
         # The gameplay script reports the level it applied or found in a save
         # before the first turn record for this seat.
-        if seat in (self.now.get("seats") or []):
+        if seat in seats:
             requested = self.now.get("requested")
             levels = self.now.get("levels", {})
             if event.get("kind") == "turn" and requested and str(seat) not in levels:
+                self.errors.add(seat)
                 changes["bonus_error"] = True
             if event.get("kind") == "seat_bonus" and event.get("seat") == seat:
                 status, step = event.get("status"), event.get("level")
                 if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
                     changes["levels"] = {**levels, str(seat): step + 4}
                     if requested and step + 4 != requested:
-                        changes["bonus_error"] = True
+                        self.errors.add(seat)
                 elif status in ("refused", "failed", "kept"):
-                    changes["bonus_error"] = True
+                    self.errors.add(seat)
                 elif status in ("warriors", "city_pending", "city_units"):
-                    pending = set(self.now.get("pending_units", []))
-                    key = f"{seat}/{event.get('city', 0)}"
+                    key = (seat, event.get("city", 0))
                     if status == "city_pending" or (status == "warriors" and event.get("pending", 0)):
-                        pending.add(key)
+                        self.pending.add(key)
                     else:
-                        pending.discard(key)
-                    changes["pending_units"] = sorted(pending)
+                        self.pending.discard(key)
+                changes.update(self.warnings(seats))
         if changes:
             self.say(**changes)
 
@@ -459,6 +548,8 @@ def person(args: argparse.Namespace) -> int:
             if run == tag and event.get("kind") == "solo_game":
                 games.append(event)
                 status.load(event)
+            elif run == tag and event.get("kind") == "solo_alive":
+                status.alive(event["alive_seats"])
             elif run in seat_of:
                 status.hear(event, seat_of[run])
 
