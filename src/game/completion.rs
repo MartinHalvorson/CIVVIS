@@ -1097,6 +1097,8 @@ impl Game {
         }
     }
 
+    /// The unit a Hippodrome or a building in one brings. It needs no strategic
+    /// resource to maintain (`ABILITY_FREE_RESOURCE_MAITENANCE_HIPPODROME`).
     pub(super) fn grant_heavy_cavalry(&mut self, pid: usize, cid: u32) {
         let mut candidates: Vec<Name> = self
             .rules
@@ -1122,6 +1124,9 @@ impl Game {
         if let Some(kind) = candidates.first() {
             if let Some(unit) = self.place_new_unit(kind, pid, self.cities[&cid].pos) {
                 self.apply_training_district_effects(cid, unit);
+                if let Some(unit) = self.units.get_mut(&unit) {
+                    unit.free_upkeep = true;
+                }
             }
         }
     }
