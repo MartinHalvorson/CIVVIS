@@ -7777,9 +7777,8 @@ pub struct City {
     #[serde(default)]
     pub religion_next_seen: Option<String>,
     /// The civilization from which this city was taken in war. Unlike
-    /// `captured_from`, this survives the mandatory keep decision: an
-    /// occupied city keeps its -5 Loyalty pressure until the former owner is
-    /// eliminated or the city is ceded/returned.
+    /// `captured_from`, this survives the mandatory keep decision: it stands
+    /// until the former owner is eliminated or the city is ceded/returned.
     #[serde(default)]
     pub occupied_from: Option<usize>,
     /// The population- and casus-adjusted grievance incurred when this city

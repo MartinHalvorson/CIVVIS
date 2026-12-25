@@ -3327,6 +3327,7 @@ impl Game {
             let mut ch = StampMix::new(0x6c6f_6361_6c31);
             ch.u64(u64::from(cid));
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
+            ch.usize(city.original_owner);
             ch.u64(city.keepsakes.stamp());
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
