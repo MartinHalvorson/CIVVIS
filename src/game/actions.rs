@@ -438,6 +438,9 @@ impl Game {
     }
 
     fn ranged_defender_strength(&self, defender: &Unit, target: Pos, shooter: &Unit) -> f64 {
+        if let Some(afloat) = self.struck_afloat(defender) {
+            return afloat;
+        }
         let def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(defender.id, shooter, false)
             + self.shot_defense_bonus(defender, shooter)
@@ -4578,6 +4581,7 @@ impl Game {
 
     pub(super) fn unit_anti_air_strength(&self, unit: &Unit) -> f64 {
         self.anti_air_guns(unit)
+            + self.unpaid_fuel_strength(unit)
             + if self.rules.units[unit.kind].class == "military" {
                 // Intercepting an incoming strike is defending.
                 self.government_combat_bonus(unit, false)
@@ -6006,11 +6010,13 @@ impl Game {
             .ok_or_else(|| "no enemy military target".to_string())?;
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
-        let defense = effective_strength(
-            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
-                - self.enemy_beside_penalty(&defender),
-            defender.hp,
-        ) + self.tile_defense_bonus(target);
+        let defense = self.struck_afloat(&defender).unwrap_or_else(|| {
+            effective_strength(
+                self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
+                    - self.enemy_beside_penalty(&defender),
+                defender.hp,
+            ) + self.tile_defense_bonus(target)
+        });
         let emergency_bonus = self.players[pid]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", defender.owner))

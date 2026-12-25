@@ -14,11 +14,15 @@ impl Game {
     pub(crate) fn melee_pair_bases(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
         let attacker = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
+        let attack = self.unit_unembarked_strength(attacker)
+            + self.matchup_bonus(uid, defender, true)
+            + self.ground_strength(attacker, defender.pos)
+            + self.vs_bonus(attacker, defender.owner);
+        if self.is_embarked(defender) {
+            return Some((attack, self.strength_afloat(defender)));
+        }
         Some((
-            self.unit_unembarked_strength(attacker)
-                + self.matchup_bonus(uid, defender, true)
-                + self.ground_strength(attacker, defender.pos)
-                + self.vs_bonus(attacker, defender.owner),
+            attack,
             self.unit_strength(defender, true)
                 - self.rules.parameters.fortification(defender.fortify_turns)
                 + self.matchup_bonus(did, attacker, false)
@@ -55,6 +59,9 @@ impl Game {
                 && defender_is_sea)
         {
             att -= 17.0;
+        }
+        if self.is_embarked(defender) {
+            return Some((att, self.strength_afloat(defender)));
         }
         let def = self.unit_strength(defender, true)
             - self.rules.parameters.fortification(defender.fortify_turns)

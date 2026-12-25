@@ -63,6 +63,10 @@ impl Game {
         if self.is_embarked(attacker) && unamphibious {
             att_base -= 10.0;
         }
+        let attack = effective_strength(att_base, attacker.hp);
+        if let Some(afloat) = self.struck_afloat(defender) {
+            return Some((attack, afloat));
+        }
         let mut def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(did, attacker, false)
             + self.tile_defense_bonus(target)
@@ -72,10 +76,7 @@ impl Game {
         if self.crosses_river(attacker.pos, target) && unamphibious {
             def_base += 5.0;
         }
-        Some((
-            effective_strength(att_base, attacker.hp),
-            effective_strength(def_base, defender.hp),
-        ))
+        Some((attack, effective_strength(def_base, defender.hp)))
     }
 
     /// The two strengths `do_ranged` resolves a shot with, `(shooter,
@@ -140,6 +141,10 @@ impl Game {
             + self.matchup_bonus(aircraft.id, defender, true)
             + self.ground_strength(aircraft, target)
             + self.vs_bonus(aircraft, defender.owner);
+        let attack = effective_strength(attack, aircraft.hp);
+        if let Some(afloat) = self.struck_afloat(defender) {
+            return (attack, afloat);
+        }
         let spec = &self.rules.units[defender.kind];
         let own = self.unit_strength(defender, true)
             + if spec.anti_air_strength > 0.0 {
@@ -155,10 +160,7 @@ impl Game {
             + self.matchup_bonus(defender.id, aircraft, false)
             + self.vs_bonus(defender, aircraft.owner)
             + self.promotion_effect(defender, crate::name!("defend_air"));
-        (
-            effective_strength(attack, aircraft.hp),
-            effective_strength(defense, defender.hp),
-        )
+        (attack, effective_strength(defense, defender.hp))
     }
 
     /// `GDR_ARMOR_DEFENSES`: for a robot under attack, by anything but aircraft.
@@ -2235,11 +2237,13 @@ impl Game {
     pub(crate) fn city_unit_strike_strengths(&self, cid: u32, uid: u32) -> Option<(f64, f64)> {
         let city = self.cities.get(&cid)?;
         let d = self.units.get(&uid)?;
-        let def = effective_strength(
-            self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
-                - self.enemy_beside_penalty(d),
-            d.hp,
-        ) + self.tile_defense_bonus(d.pos);
+        let def = self.struck_afloat(d).unwrap_or_else(|| {
+            effective_strength(
+                self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
+                    - self.enemy_beside_penalty(d),
+                d.hp,
+            ) + self.tile_defense_bonus(d.pos)
+        });
         let emergency_bonus = self.players[city.owner]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", d.owner))

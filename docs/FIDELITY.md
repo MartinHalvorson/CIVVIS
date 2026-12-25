@@ -10934,7 +10934,31 @@ shown one to a ranged attacker on the same turn, siege units met it in 0 of 12.
 `civvis_orders --audit-previews` scores these strikes apart (`air`), and planners that ask
 `ranged_strike_strengths` about an aircraft get the same figures.
 
-The preview audit now scores strikes by aircraft on units too. In 40 logged games (1,582 strikes) our figure is the game's for 880 of the aircraft and 1,063 of the targets; 533 of the 702 aircraft still off are short of fuel or the target of an Emergency, neither of which a replayed board is told, and 45 of the targets are embarked.
+**What the preview audit says now** (`civvis_orders --audit-previews`, 40 logged games full
+of aircraft; "before" has all of this section but the fuel and embarked rules):
+
+| Our figure is the game's | Before | Now |
+|---|---:|---:|
+| our units against cities, 2,557 | 1,775 | 2,163 |
+| our units against units, 4,388 | 3,908 | 3,935 |
+| our aircraft against units, 1,582 | 880 | 1,121 |
+| the units those aircraft struck, 1,582 | 1,063 | 1,090 |
+
+Of the 461 aircraft still off, most are the target of an Emergency, which a replayed board is
+not told. The embarked units still off belong mostly to city-states, whose era it cannot see:
+it takes them for Ancient.
+
+**A unit without fuel shot and flew at full Strength.** The penalty of "What an unpaid
+fuel bill costs" stood in the melee sum alone. In the 40 logged games below, the shots and
+strikes that named it were off by exactly that figure for 428 Jet Bombers, 235 Bombers, 61
+Giant Death Robots, 6 Missile Cruisers and 5 Artillery, and right for none. It now counts
+in Ranged, Bombard and Anti-Air Strength too (`unpaid_fuel_strength`).
+
+**An embarked unit fights with its era's Strength and nothing else.** Of 2,253 logged
+fights with an embarked defender, in 150 games, every one named at most its wounds and its
+player's fuel: a Corps or an Army has its 10 or 17 inside the base, and terrain, Support,
+matchups, leaders, cards and Visibility never count. The simulator added all of those, and
+not the fuel. A city's own shot at one follows the same rule here, which no preview shows.
 
 **Not measured:** fights between aircraft, which still have none of these but the two
 cards; one Cossack that attacked a city from beside its land had its +5, where the

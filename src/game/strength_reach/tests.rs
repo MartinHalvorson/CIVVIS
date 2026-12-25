@@ -401,3 +401,48 @@ fn a_strike_from_the_air_is_the_one_the_forecast_reads() {
         "{dealt} at {attack} to {defense}"
     );
 }
+
+/// 2,253 logged fights with an embarked defender name its wounds and its
+/// player's fuel, and nothing else.
+#[test]
+fn an_embarked_unit_defends_with_its_eras_strength_and_nothing_else() {
+    let mut game = board();
+    game.map.tiles.get_mut(&OURS).unwrap().terrain = crate::name!("coast");
+    game.players[0].government = Some("oligarchy".into());
+    game.players[0]
+        .civics
+        .insert(crate::name!("military_tradition"));
+    let afloat = game.spawn_test_unit("infantry", 0, OURS);
+    game.spawn_test_unit("warrior", 0, BEHIND_OURS);
+    let unit = game.units.get_mut(&afloat).unwrap();
+    unit.formation = 1;
+    unit.fortify_turns = 2;
+    unit.promotions.insert(crate::name!("tortoise"));
+    assert!(game.is_embarked(&game.units[&afloat]));
+    let struck = |game: &Game, by: &str| {
+        let mut game = game.clone();
+        let enemy = game.spawn_test_unit(by, 1, THEIRS);
+        if game.unit_ranged_attack_strength(&game.units[&enemy]) > 0.0 {
+            game.ranged_strike_strengths(enemy, afloat, OURS)
+        } else {
+            game.melee_exchange_strengths(enemy, afloat)
+        }
+        .unwrap()
+        .1
+    };
+    let corps = 10.0 + 10.0;
+    for by in ["warrior", "archer", "catapult", "bomber"] {
+        assert_eq!(struck(&game, by), corps, "{by}");
+    }
+    game.players[0]
+        .strategic_resource_shortages
+        .insert(crate::name!("oil"), 7);
+    game.units.get_mut(&afloat).unwrap().hp = 50;
+    for by in ["warrior", "archer", "catapult", "bomber"] {
+        assert_eq!(
+            struck(&game, by),
+            effective_strength(corps - 7.0, 50),
+            "{by}"
+        );
+    }
+}

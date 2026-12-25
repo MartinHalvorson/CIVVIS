@@ -530,6 +530,7 @@ impl Game {
                 / 100.0
             + self.taxis_strength(u)
             + self.tlatoani_strength(u)
+            + self.unpaid_fuel_strength(u)
     }
 
     pub fn unit_bombard_strength(&self, u: &Unit) -> f64 {
@@ -557,6 +558,7 @@ impl Game {
                 / 100.0
             + self.taxis_strength(u)
             + self.tlatoani_strength(u)
+            + self.unpaid_fuel_strength(u)
     }
 
     pub fn unit_ranged_attack_strength(&self, u: &Unit) -> f64 {
