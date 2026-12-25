@@ -699,6 +699,8 @@ mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
+/// Units taken in battle instead of killed. See `game/unit_capture.rs`.
+mod unit_capture;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
@@ -17791,14 +17793,18 @@ impl Game {
         (1.0 + bonus) * building_rate
     }
 
+    /// Combat Strength of any of `pid`'s land units while it is embarked.
+    fn embarked_strength_of(&self, pid: usize) -> f64 {
+        let era = self.player_era(pid).min(8);
+        UnitPowerTable::get(&self.rules).era_embarked_strength[era]
+    }
+
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
         let tables = embarkation::embark_unit_tables(&self.rules);
         if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
             // Embarked strength climbs the shipped era ladder: 10 in the
             // Ancient era up to 55 from the Atomic era on.
-            let era_idx = self.player_era(u.owner).min(8);
-            let embarked = UnitPowerTable::get(&self.rules).era_embarked_strength[era_idx];
-            return embarked
+            return self.embarked_strength_of(u.owner)
                 + self.unit_formation_bonus(u)
                 + if defending {
                     self.ground_strength(u, u.pos)

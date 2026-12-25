@@ -1221,6 +1221,7 @@ real traits are in `src/game/leader_combat.rs`:
 | Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
 | Nader Shah | +5 attacking a unit at full health | no, database only |
 | Tomyris | +5 attacking a wounded unit | no, database only |
+| Gilgamesh | +5 for his units and his ally's, striking or struck, against a unit of somebody both are at war with; once, whatever the number of allies, and never against barbarians | yes (added 2026-12-24) |
 
 What still differs, largest first: a rival's Oligarchy and Wars of Religion
 (the policies and governments of others are not always visible), Great
@@ -1729,6 +1730,12 @@ rule from what the host paid:
   every resource the city owns, one under a district too, and have not shown
   that those are the ones.
 - Wilhelmina and Poundmaker: both ends.
+
+**Two rows beside the yields** (from the rows and the texts alone): Elizabeth has
+two Trade Routes more once she has had a Great Admiral
+(`ELIZABETH_TRADE_ROUTES_MODIFIER`), and a route between Cleopatra and an ally, in
+either direction, earns their alliance twice the points
+(`TRAIT_ALLIANCE_POINTS_FROM_TRADE`).
 
 Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
 cities are in none of these logs, so they rest on the shipped rows. Not
@@ -7758,7 +7765,8 @@ theirs begins, at any game speed (`TurnsActive` 10):
 **What such a war is counted as.** `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to
 100 percent, so that his Surprise War "only counts as a Formal War for the purpose
 of warmongering and war weariness". Five logged ones added 100 Grievances (one of
-them with 100 more, unexplained), where Chandragupta's three added 150. We charged
+them 200, under the Public Relations resolution, which doubles them), where
+Chandragupta's three added 150. We charged
 150, and a Surprise War's price for each city taken and each blow struck.
 `TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
 Territorial Expansion with Military Training, where everybody else needs
@@ -7886,3 +7894,45 @@ Emperor and Immortal follow from the same rows and are not measured.
 
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
+
+## Units taken in battle (2026-12-24)
+
+`src/game/unit_capture.rs`. Three rows of `ADJUST_UNIT_COMBAT_UNIT_CAPTURE` turn a
+beaten unit into one of the winner's instead of killing it. We had one, and gave it
+to one side:
+
+| Row | Who has the odds | What becomes of the beaten unit |
+|---|---|---|
+| `CAPTURE_COMBAT_UNITS_AS_WORKERS` | an Eagle Warrior that strikes, and whoever strikes an Eagle Warrior | a Builder |
+| `CAPTURE_PRIZE_SHIPS` | a Sea Dog that strikes a ship, and a ship that strikes a Sea Dog | the same ship |
+| `TRAIT_CAVALRY_CAPTURE_CAVALRY` | Genghis Khan's light and heavy cavalry and Keshigs that strike cavalry, ranged cavalry included | the same unit |
+
+**The odds** are in the host's previews ("7% chance of capturing enemy"): 50%, and
+2.5 for each point by which the attacker's own Combat Strength, or Ranged Strength
+if it shoots, is above the defender's. A Corps's 10 and an Army's 17 count, and an
+embarked unit has its embarked strength; promotions, wounds, terrain and difficulty
+do not. 41 of the 42 previews in eleven logged games agree, from 0 to 100; a Corps
+of Cavalry on an Eagle Warrior had 92 where the rule says 100.
+
+**What the rows do not say:**
+
+- The first two have no requirement, and the host shows the odds to an Archer, a
+  Crossbowman or a Horseman that strikes an Eagle Warrior. In
+  `civvis-t12-20261222T152134Z` a Horseman of ours did on t71, and a Builder of ours
+  with no movement stood on the tile in the next frame. No preview shows odds to
+  the side that is struck.
+- None of 241 blows of Eagle Warriors on barbarians had odds; one on a Free City's
+  Courser had.
+- A captured cavalry stands where it was beaten, with 25 hit points, no movement and
+  no promotion (`civvis-t9-20261203T004851Z` t161, `civvis-t9-20261203T085120Z`
+  t127), so the winner stays where it struck from.
+
+**Assumed:** a unit on land does not take a Sea Dog, and an air strike takes nobody.
+
+## The Ptolemaic Cleopatra's Floodplains (2026-12-24)
+
+From the rows of `TRAIT_LEADER_CLEOPATRA_ALT` alone: a resource she can see on
+Floodplains of any kind pays 1 Food and 1 Culture more
+(`src/game/city/leader_land.rs`), and Floodplains she owns give the tiles beside
+them 1 Appeal where all others take 1 (`src/game/leader_appeal.rs`). Egypt's other
+leaders have neither, and a game that names no leader plays the other Cleopatra.
