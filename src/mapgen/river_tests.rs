@@ -2991,7 +2991,7 @@ fn true_start_earth_uses_the_selected_leaders_not_legacy_seat_indices() {
         POLED,
         &homes,
         &[],
-        StartRule::default(),
+        MapOptions::default(),
         &mut rng,
     );
 
@@ -3061,7 +3061,7 @@ fn true_start_earth_seats_city_states_on_their_own_ground() {
         POLED,
         &homes,
         &sites,
-        StartRule::default(),
+        MapOptions::default(),
         &mut rng,
     );
 

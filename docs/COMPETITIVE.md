@@ -55,16 +55,15 @@ this is the flag that pins it:
 | City-States: placed at the shipped distance | `add_minor_spawns` aims `START_DISTANCE_MINOR_MAJOR_CIVILIZATION` 6 from the nearest major and `START_DISTANCE_MINOR_CIVILIZATION_START` 5 from another city-state, both within `START_DISTANCE_RANGE_MINOR` 3 |
 | Major civilizations 10–14 tiles apart | `targeted_layout` aims the shipped `START_DISTANCE_MAJOR_CIVILIZATION` 12 ± `START_DISTANCE_RANGE_MAJOR` 2; 96% of nearest-neighbour distances land in band on the Standard 8-player map |
 | Temperature / Rainfall / Sea Level: Standard | not exposed by the generator; these three are at their defaults, so the gap is expressiveness rather than divergence |
-| World Age: New | **not a default either**, and the setting no longer exists in current Civ VI — see below |
+| World Age: New | `--world-age new`, by the scripts' own numbers; not the default — see below |
 | Smart Timer: Competitive · Turn Mode: Simultaneous | out of scope: sequential engine. CPL now publishes the timer as "Smart Timer: Competitive"; the older "MPH Dynamic" wording is gone |
 | Map Pins: DISABLED (MPH) | out of scope: a client annotation, not engine state |
 | No Gold or strategic-resource trading, no military alliances | referee policy, not a rule |
 
 ### The two map lines are not defaults
 
-Every other unreproduced line above sits at its stock value, so a CIVVIS game
-differs from a CPL game only in what it cannot *say*. Two do not, and they are
-the reason a CIVVIS map is not a CPL map unless it is asked to be:
+Every other unreproduced line above sits at its stock value. These two do not,
+so a CIVVIS map is a CPL map only when it is asked to be:
 
 - **Start Position: Balanced.** `civvis simulate --start-position balanced` (and
   `soak`) deals the starts by the Balanced rules of the game's own map script
@@ -87,12 +86,25 @@ the reason a CIVVIS map is not a CPL map unless it is asked to be:
   The name promises more than the script does. It evens out strategic resources
   and the worst neighbours, not yields. League games add a mod for the rest
   (Better Balanced Starts), which is not ported.
-- **World Age: New.** More Hills — community measurement puts it as high as +75%
-  — with a mixed effect on Mountains. **Do not implement `--world-age`:** the
-  setting was removed from Civ VI and replaced by separate Mountain Level and
-  Hill Level controls, so porting it would be porting a feature the game no
-  longer has. If this line is ever closed, close it as those two controls, and
-  re-read CPL's published lobby first — it may simply predate the change.
+- **World Age: New.** `--world-age new|standard|old`, and "World age" under
+  Advanced Settings on the setup page, hand the map scripts the number the game's
+  own setting does ([FIDELITY.md](FIDELITY.md#world-age-2026-12-25)). Standard is
+  the default in the game's lobby and here.
+
+  Over 20 six-player worlds for each, flat Continents: Hills are 33.8% of the
+  land on New against 25.2% on Standard, Volcanoes 9.3 a world against 6.2, and
+  Mountains 8.1% against 8.4%. The two rings around a start hold 5.5 Hills
+  against 4.2.
+
+  This page used to say the setting had been removed from Civ VI and was not to
+  be ported. That was wrong: the installed game offers it on 15 map types, in
+  `MapSettings.xml` and the scripts themselves.
+
+A league free-for-all map is both together:
+
+```bash
+civvis play --players 6 --speed online --start-position balanced --world-age new
+```
 
 For a stock 4v4 match, which is a teamers lobby and so plays without
 barbarians:

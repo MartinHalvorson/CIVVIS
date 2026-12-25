@@ -13,6 +13,7 @@ use civvis::leader_roster;
 use civvis::rules::Rules;
 use civvis::setup::{
     self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
+    WorldAge,
 };
 
 /// `advanced_v1` — `AdvancedAi::legacy()`, every gene off — freezes the
@@ -74,14 +75,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xd1be_4a92_c9ad_5b59;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xbae0_1915_3fa8_c958;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_427;
+const ANCHOR_DECISIONS: usize = 16_430;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -239,6 +240,16 @@ fn start_position(args: &[String]) -> StartPosition {
     StartPosition::from_id(&id).unwrap_or_else(|| {
         let known = StartPosition::ALL.map(StartPosition::id).join(", ");
         eprintln!("unknown start position {id:?}; choose one of: {known}");
+        std::process::exit(2);
+    })
+}
+
+/// How much of the land is Hills, and how many Volcanoes it has.
+fn world_age(args: &[String]) -> WorldAge {
+    let id = arg_text(args, "--world-age", WorldAge::default().id());
+    WorldAge::from_id(&id).unwrap_or_else(|| {
+        let known = WorldAge::ALL.map(WorldAge::id).join(", ");
+        eprintln!("unknown world age {id:?}; choose one of: {known}");
         std::process::exit(2);
     })
 }
@@ -563,6 +574,7 @@ fn game_options(
         map_topology: map_topology(args),
         map_poles: map_poles(args),
         start_position: start_position(args),
+        world_age: world_age(args),
         difficulty,
         barbarian_difficulty,
         speed,
@@ -2040,6 +2052,7 @@ fn play_command(args: Vec<String>) {
             map_topology,
             map_poles,
             start_position: play_options.start_position,
+            world_age: play_options.world_age,
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),
@@ -2122,7 +2135,7 @@ fn print_usage() {
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
-              [--start-position balanced|standard|legendary] \
+              [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
               [--speed online|quick|standard|epic|marathon] \

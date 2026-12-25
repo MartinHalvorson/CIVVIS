@@ -1339,6 +1339,7 @@ impl Game {
             leader_pool: self.leader_pool,
             map_poles: self.map_poles,
             start_position: self.start_position,
+            world_age: self.world_age,
             game_speed: self.game_speed,
             max_turns: self.max_turns,
             turn: self.turn,

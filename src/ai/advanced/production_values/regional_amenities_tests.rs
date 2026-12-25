@@ -13,6 +13,15 @@ fn fixture() -> (Game, [u32; 4], StrategicPlan, Item) {
         crate::name!("games_recreation"),
         crate::name!("natural_history"),
     ]);
+    // Woods and Bonus resources can be cleared for a district by this date.
+    game.players[0].techs.extend([
+        crate::name!("animal_husbandry"),
+        crate::name!("bronze_working"),
+        crate::name!("irrigation"),
+        crate::name!("masonry"),
+        crate::name!("mining"),
+        crate::name!("pottery"),
+    ]);
     let [host, ..] = cities;
     install_test_district(&mut game, host, "entertainment_complex");
     game.cities
