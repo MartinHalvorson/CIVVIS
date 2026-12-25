@@ -3665,7 +3665,9 @@ Shipwrecks any more. They are laid when the first civilization learns Natural Hi
 mostly where a village was taken, a camp dispersed, a battle fought or a ship sunk, and
 an Artifact is of that event's era and people. The opening draws of every game shift.
 
-The engine before this change measures **BEFORE**. The corrected engine measures
-**MEASURED**. The legacy
+The engine before this change measures **16,443 decisions /
+`0x13c0_5d22_c74c_6347`**. The corrected engine measures
+**16,345 decisions /
+`0x3ad8_cd7c_4a04_ba56`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
