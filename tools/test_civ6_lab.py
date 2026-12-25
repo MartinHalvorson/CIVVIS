@@ -141,8 +141,8 @@ class Home(Scratch):
 
 class Jobs(Scratch):
     def test_a_line_asks_for_a_game(self) -> None:
-        game = lab.job(2, "p1_t4 walls 110 p1mix/walls 1,3,5 published")
-        self.assertEqual((game.save, game.arm, game.until, game.seats, game.rest), ("p1_t4", "walls", 110, "1,3,5", "published"))
+        game = lab.job(2, "p1_t4 walls 110 p1mix/walls 1,3,5")
+        self.assertEqual((game.save, game.start, game.arm, game.until, game.seats), ("p1_t4", "p1_t4", "walls", 110, "1,3,5"))
         self.assertEqual(game.out, self.lab / "out/p1mix/walls")
         self.assertEqual(game.setup["Difficulty"], "DIFFICULTY_PRINCE")
         plain = lab.job(2, "d1_t4 - 60 d1/original")
@@ -154,12 +154,19 @@ class Jobs(Scratch):
         self.assertEqual((start.until, start.keep, start.save), (4, "d9", None))
         game = lab.job(1, "+k1 main UNTIL=250 SEATS=3 GameSpeed=GAMESPEED_QUICK MapSeed=7 GAMEMODE_HEROES=true VICTORY_CULTURE=false")
         self.assertEqual((game.until, game.keep, game.seats), (250, None, "1,2,3"))
-        self.assertEqual(game.setup, {"Difficulty": "DIFFICULTY_DEITY", "GameSpeed": "GAMESPEED_QUICK", "MapSeed": 7,
+        self.assertEqual(game.setup, {"Difficulty": "DIFFICULTY_DEITY", "GameSpeed": "GAMESPEED_QUICK", "MapSeed": 7, "GameSeed": game.setup["GameSeed"],
                                       "GameValues": {"GAMEMODE_HEROES": True, "VICTORY_CULTURE": False},
                                       "GameModes": {"GAMEMODE_HEROES": True}})
 
+    def test_two_builds_play_the_same_map_with_their_seats_exchanged(self) -> None:
+        one, two = (lab.job(1, f"+e1 walls UNTIL=110 AT={seats} REST=main OUT={out}/walls") for seats, out in (("1,3,5", "e1a"), ("2,4", "e1b")))
+        self.assertEqual(one.setup, two.setup)
+        self.assertEqual((one.setup["MapSeed"], one.start, one.rest, two.seats), (one.setup["GameSeed"], "e1", "main", "2,4"))
+        self.assertEqual((one.out, one.keep), (self.lab / "out/e1a/walls", None))
+        self.assertNotEqual(lab.job(1, "+e2 walls").setup["MapSeed"], one.setup["MapSeed"])
+
     def test_a_line_that_is_no_job_is_refused(self) -> None:
-        for line in ("d1_t4 main", "d1_t4 main soon d1/main", "+d9", "+d9 main quick"):
+        for line in ("d1_t4 main", "d1_t4 main soon d1/main", "d1_t4 main 110 d1/main 1,3 walls", "+d9", "+d9 main quick", "+d9 main REST=walls"):
             with self.subTest(line), self.assertRaises(ValueError):
                 lab.job(1, line)
 
@@ -359,10 +366,10 @@ class Reader(Scratch):
         # Seats 1, 3 and 5 have ten times the land. The arm makes twice the Science of the other build wherever it sits.
         rich, poor = {1: 1000, 3: 1000, 5: 1000}, {2: 100, 4: 100}
         odd, even = {**{s: 2 * v for s, v in rich.items()}, **poor}, {**rich, **{s: 2 * v for s, v in poor.items()}}
-        write_game(self.lab / "out/d1a/walls", "1,3,5", odd, rest="main", save="d1_t4", lost=[(50, "TORONTO", 2)])
+        write_game(self.lab / "out/d1a/walls", "1,3,5", odd, rest="main", start="e1", lost=[(50, "TORONTO", 2)])
         self.assertEqual(len(read.report(["main"], ["walls"], games="both", lab=self.lab)[2].split()), 2, "half a pair")
-        write_game(self.lab / "out/d1b/walls", "2,4", even, rest="main", save="d1_t4")
-        write_game(self.lab / "out/d1b/rush", "2,4", even, rest="other", save="d1_t4")
+        write_game(self.lab / "out/d1b/walls", "2,4", even, rest="main", start="e1")
+        write_game(self.lab / "out/d1b/rush", "2,4", even, rest="other", start="e1")
         pair = read.exchanged([read.Played(self.lab / "out" / name / "walls") for name in ("d1a", "d1b")], 100)
         self.assertAlmostEqual(pair["science"], math.log(2))
         self.assertAlmostEqual(pair["arm attack"], 1 / 6)

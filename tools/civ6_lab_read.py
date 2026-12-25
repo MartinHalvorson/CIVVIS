@@ -220,11 +220,11 @@ def report(base: list[str], arms: list[str], *, turn: int = 100, games: str = "m
             if pair:
                 pairs.append(pair)
         if games == "both":
-            by_save: dict[str, list[Played]] = {}
+            by_start: dict[str, list[Played]] = {}
             for key in found:
                 if key[1] == arm and game(key).note.get("rest") in base:
-                    by_save.setdefault(game(key).note["save"], []).append(game(key))
-            pairs = [pair for save, both in sorted(by_save.items()) if not starts or save in starts
+                    by_start.setdefault(game(key).note["start"], []).append(game(key))
+            pairs = [pair for start, both in sorted(by_start.items()) if not starts or start in starts
                      for pair in [exchanged(both, turn)] if pair]
         if not pairs:
             lines.append(f"{arm:12s}      0")
@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("arms", nargs="?", help="arms, with commas")
     ap.add_argument("--turn", type=int, default=100)
     ap.add_argument("--games", choices=("mixed", "ours", "both"), default="mixed")
-    ap.add_argument("--starts", help="only these start folders, with commas; with --games both, saves")
+    ap.add_argument("--starts", help="only these start folders, with commas; with --games both, the maps' names")
     args = ap.parse_args(argv)
     if not args.arms:
         by_start: dict[str, list[str]] = {}

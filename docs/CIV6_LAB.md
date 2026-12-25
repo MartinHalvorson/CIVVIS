@@ -26,15 +26,16 @@ every seat counts:
 
 ```sh
 cat > jobs.txt <<'EOF'
-d1_t4 walls 110 d1a/walls 1,3,5 main
-d1_t4 walls 110 d1b/walls 2,4 main
++e1 walls UNTIL=110 AT=1,3,5 REST=main OUT=e1a/walls
++e1 walls UNTIL=110 AT=2,4 REST=main OUT=e1b/walls
 EOF
 python3 tools/civ6_lab_read.py main walls --games both
 ```
 
-The last word of a line is the arm for the other computer seats. The reader divides
-the one build by the other inside each game and takes the mean of the two games, in
-which they had each other's seats. A gain here can also be the other build's loss, land
+`REST` is the arm for the other computer seats. The name of the map is its seed, so both
+games have the same map and opponents. They start on turn 1: a save opens only with the
+mods it was made with. The reader divides the one build by the other inside each game
+and takes the mean of the two games, in which they had each other's seats. A gain here can also be the other build's loss, land
 above all. What a build changes in the rules or in a behavior tree holds for every
 computer player of the game, so it cannot be measured this way.
 
