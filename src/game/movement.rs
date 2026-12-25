@@ -4484,7 +4484,7 @@ impl Game {
     }
 
     /// [`Self::legal_border_displacement`] on anybody's ground.
-    fn fits_when_displaced(&self, uid: u32, pos: Pos, moving: &BTreeSet<u32>) -> bool {
+    pub(super) fn fits_when_displaced(&self, uid: u32, pos: Pos, moving: &BTreeSet<u32>) -> bool {
         let unit = &self.units[&uid];
         let spec = &self.rules.units[unit.kind];
         if spec.domain.as_deref() == Some("air") || !self.unit_can_traverse(uid, pos) {
@@ -4558,7 +4558,7 @@ impl Game {
     }
 
     /// The nearest plot that suits `uid` and the unit linked to it.
-    fn nearest_displacement(
+    pub(super) fn nearest_displacement(
         &self,
         uid: u32,
         suits: impl Fn(u32, Pos, &BTreeSet<u32>) -> bool,
