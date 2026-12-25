@@ -116,8 +116,11 @@ impl Frontier {
     }
 }
 
-fn any_within(ruler: &Ruler<'_>, spots: &[Pos], radius: i32) -> bool {
-    spots.iter().any(|spot| ruler.reaches(*spot, radius))
+fn any_within(g: &Game, spots: &[Pos], pos: Pos, radius: i32) -> bool {
+    !spots.is_empty() && {
+        let ruler = g.map.ruler(pos);
+        spots.iter().any(|spot| ruler.reaches(*spot, radius))
+    }
 }
 
 /// The unseen part of the map, as one unit may enter it.
@@ -147,8 +150,7 @@ impl Fog<'_> {
     #[inline]
     fn may_aim_at(&self, index: usize, pos: Pos) -> bool {
         let tile = &self.g.map.tiles.values().as_slice()[index];
-        let ruler = self.g.map.ruler(pos);
-        let near = |spots, radius| any_within(&ruler, spots, radius);
+        let near = |spots, radius| any_within(self.g, spots, pos, radius);
         (self.dead.is_empty() || !self.dead.contains(&pos))
             && self.class.is_some_and(|class| {
                 self.g
@@ -452,8 +454,7 @@ impl BasicAi {
             }
         }
         let spoiled = |goal: Pos| {
-            dead.contains(&goal)
-                || any_within(&g.map.ruler(goal), &threats, EXPLORE_COMMIT_THREAT_RADIUS)
+            dead.contains(&goal) || any_within(g, &threats, goal, EXPLORE_COMMIT_THREAT_RADIUS)
         };
         if let Some(goal) = self.held_explore_goal(g, pid, uid, dry_only, spoiled) {
             return Some(goal);

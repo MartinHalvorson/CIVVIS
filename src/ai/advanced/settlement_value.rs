@@ -715,7 +715,6 @@ impl AdvancedAi {
         center.add(self.mother_russia_tile_yields(g, pid, tile));
         center.add(g.desert_center_yields(pid, pos));
 
-        let ruler = g.map.ruler(pos);
         let candidates = &mut scratch.candidates;
         let beam = &mut scratch.beam;
         let prev_beam = &mut scratch.prev_beam;
@@ -770,7 +769,7 @@ impl AdvancedAi {
                 }
                 let ring = match precomputed_rings {
                     Some(rings) => rings[slot_i],
-                    None => ruler.to(work),
+                    None => g.wdist(pos, work),
                 };
                 candidates.push(SettlementWorkTile {
                     pos: work,
@@ -802,7 +801,7 @@ impl AdvancedAi {
             paid.add(self.mother_russia_tile_yields(g, pid, tile));
             let ring = match precomputed_rings {
                 Some(rings) => rings[slot_i],
-                None => ruler.to(work),
+                None => g.wdist(pos, work),
             };
             candidates.push(SettlementWorkTile {
                 pos: work,

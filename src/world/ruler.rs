@@ -15,7 +15,8 @@ pub(crate) struct Ruler<'a> {
 }
 
 enum Shape<'a> {
-    Wraps,
+    /// Around a map this wide.
+    Wraps(i32),
     Flat,
     Globe(RowTo<'a>),
     /// Portals, and a globe too large to keep rows of.
@@ -29,7 +30,7 @@ impl WorldMap {
             (Some(sphere), _) => sphere
                 .cached_row_to(from)
                 .map_or(Shape::Other, Shape::Globe),
-            (None, Topology::Cylinder | Topology::Mobius) => Shape::Wraps,
+            (None, Topology::Cylinder | Topology::Mobius) => Shape::Wraps(self.width),
             (None, Topology::Rectangle) => Shape::Flat,
             _ => Shape::Other,
         };
@@ -44,18 +45,29 @@ impl WorldMap {
 impl Ruler<'_> {
     #[inline]
     pub(crate) fn to(&self, pos: Pos) -> i32 {
-        let read = match &self.shape {
-            Shape::Wraps => Some(hex::wdistance(self.from, pos, self.map.width)),
-            Shape::Flat => Some(hex::distance(self.from, pos)),
-            Shape::Globe(row) => row.distance_from(pos),
-            Shape::Other => None,
-        };
-        read.unwrap_or_else(|| self.map.distance(self.from, pos))
+        match &self.shape {
+            Shape::Wraps(width) => hex::wdistance(self.from, pos, *width),
+            Shape::Flat => hex::distance(self.from, pos),
+            Shape::Globe(row) => match row.distance_from(pos) {
+                Some(steps) => steps,
+                None => self.without_a_row(pos),
+            },
+            Shape::Other => self.without_a_row(pos),
+        }
     }
 
-    /// Whether `pos` is at most `limit` steps away.
+    /// Whether `pos` is at most `limit` steps away. On a flat map most tiles
+    /// that are not lie in a row too far.
     #[inline]
     pub(crate) fn reaches(&self, pos: Pos, limit: i32) -> bool {
-        self.to(pos) <= limit
+        let too_far = matches!(self.shape, Shape::Wraps(_) | Shape::Flat)
+            && (self.from.1 - pos.1).abs() > limit;
+        !too_far && self.to(pos) <= limit
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn without_a_row(&self, pos: Pos) -> i32 {
+        self.map.distance(self.from, pos)
     }
 }
