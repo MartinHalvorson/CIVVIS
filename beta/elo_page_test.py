@@ -1106,7 +1106,7 @@ class Testable(unittest.TestCase):
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
                  "foundry": "ProdMaxxer"}
-    UNRATED = {"foundry"}
+    UNRATED = set()
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})

@@ -377,6 +377,32 @@ Prince reference now wins 14 tables in 973, against about 50 in 600 before. In
 eight of the eleven named setups it won none, and those fits are bounds. To
 measure them from both sides they need a stronger reference than Prince.
 
+The 2026-12-25 run (`2026-12-25-c93012f`) is a quarter of a full one, of the two
+four-player fits alone, and is fitted alone. The setups' tables follow. Four
+things changed under it: the civilizations are drawn now, computer players'
+yield bonus went up one step at every level (#9562), maps follow the shipped
+scripts (#9474), and with up to four players everybody defends their cities
+against conversion (#9506). The four seats won 127, 121, 111 and 121 of its 480
+pool tables, where Rome's had won 328 of 960.
+
+| Entrant | Every victory, 12-22 | 12-25 | Diplomacy off, 12-22 | 12-25 |
+|---|---|---|---|---|
+| `holy` HolyRoller | 1826 ±95 | 1563 ±110 | 1979 | 1645 ±151 |
+| `tourist` TouristTrap | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
+| `forward` ForwardSettle | 1668 ±93 | 1553 ±112 | 1697 | 1676 ±150 |
+| `jack` JackOfAllTrades | 1657 ±93 | 1531 ±115 | 1708 | 1653 ±153 |
+| `siege` SiegeTheDay | 1374 ±96 | 1508 ±115 | 1679 | 1603 ±151 |
+| `swing` SwingVote | 1658 ±95 | 1445 ±116 | 1710 | 1622 ±153 |
+| `moonshot` MoonshotMaven | 1480 ±97 | 1305 ±122 | 1774 | 1401 ±159 |
+| `foundry` ProdMaxxer | | 1300 ±115 | | 1386 ±153 |
+| King (rung) | 1169 ±141 | 1321 ±135 | 1206 | 1318 ±188 |
+| Emperor (rung) | 1514 ±117 | 1613 ±130 | 1626 | 1667 ±159 |
+| Immortal (rung) | 1670 ±97 | 1766 ±122 | 1904 | 1854 ±155 |
+| Deity (rung) | 1936 ±94 | 1997 ±116 | 2136 | 2039 ±158 |
+
+Most of a margin is the anchor's, since the Prince reference won 10 tables of
+446 and 5 of 440, and it moves every entrant alike. The first five are level.
+
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
 Firaxis levels themselves, measured on the real AI rather than on our
