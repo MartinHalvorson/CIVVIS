@@ -1305,7 +1305,8 @@ fn siphoned_gold_is_the_citys_income_over_the_missions_turns() {
     }
 }
 
-/// Every way a mission can end, with what it leaves behind.
+/// Every way a mission can end, with what it leaves behind. Here the owner has
+/// refused to promise that it would stop.
 #[test]
 fn only_a_spy_lost_in_peacetime_brings_grievances() {
     for war in [false, true] {
@@ -1317,6 +1318,14 @@ fn only_a_spy_lost_in_peacetime_brings_grievances() {
         for _ in 0..400 {
             let spy = spy_with(&mut game, 0, target, "");
             game.players[1].grievances.clear();
+            let refusal = DiplomaticIncident {
+                occurred: 0,
+                requestable_at: 0,
+                refused_until: game.turn + 30,
+            };
+            game.players[1]
+                .diplomatic_incidents
+                .insert(0, [("no_spying".to_string(), refusal)].into());
             game.spies.get_mut(&spy).unwrap().mission = Some(SpyMission {
                 kind: "sabotage_production".to_string(),
                 city: target,
