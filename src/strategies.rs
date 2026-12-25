@@ -724,11 +724,10 @@ pub fn player_name(level: Option<usize>, who: &str) -> String {
 }
 
 /// A CIVVIS player's maker and AI, with the version of CIVVIS playing it:
-/// `CIVVIS HolyRoller 26-12-24` (operator, 2026-12-24: "maybe we should version
-/// civvis too. civvis can be "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24" ... We
-/// can just use the date format. Jan can be simply 1 rather than 01"). The
-/// version is the day its build was committed, `built` as ISO-8601; a build
-/// nobody stamped has none, and is named without one.
+/// `CIVVIS HolyRoller 20261224` (operator, 2026-12-24: "maybe we should version
+/// civvis too", then "for the civ ai versioning, lets use 20261224 instead of
+/// 26-12-24"). The version is the day its build was committed, `built` as
+/// ISO-8601; a build nobody stamped has none, and is named without one.
 pub fn civvis_name(who: &str, built: Option<&str>) -> String {
     match built.and_then(version_date) {
         Some(version) => format!("CIVVIS {who} {version}"),
@@ -736,15 +735,16 @@ pub fn civvis_name(who: &str, built: Option<&str>) -> String {
     }
 }
 
-/// `2026-12-24T11:34:05Z` as a version: `26-12-24`, and `2027-01-05` as
-/// `27-1-5`. `beta/elo_page.py` `version` writes the same for the site.
+/// `2026-12-24T11:34:05Z` as a version: `20261224`, and `2027-01-05` as
+/// `20270105`, so versions sort by day. `beta/elo_page.py` `version` writes the
+/// same for the site.
 pub fn version_date(at: &str) -> Option<String> {
     let mut parts = at
         .get(..10)?
         .split('-')
         .map(|part| part.parse::<u32>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
-    Some(format!("{}-{month}-{day}", year % 100))
+    Some(format!("{year:04}{month:02}{day:02}"))
 }
 
 /// The level a major seat plays at: the level of Civilization VI whose AI gets
@@ -1433,7 +1433,7 @@ mod tests {
             assert_eq!(seat["ai_username"], json!(handle));
             assert_eq!(
                 seat["ai_player"],
-                json!(format!("Lv 4 (Prince) {handle} 27-1-5"))
+                json!(format!("Lv 4 (Prince) {handle} 20270105"))
             );
             assert!(seat["ai_elo"].is_null(), "the live genome is unrated");
         }
@@ -1458,15 +1458,15 @@ mod tests {
         );
         assert_eq!(player_name(Some(6), "Firaxis"), "Lv 6 (Emperor) Firaxis");
         assert_eq!(player_name(None, "Firaxis"), "Firaxis");
-        // CIVVIS's version is its build's day, a month under ten in one digit.
+        // CIVVIS's version is its build's day, always eight digits.
         assert_eq!(
             player_name(
                 Some(8),
                 &civvis_name("HolyRoller", Some("2026-12-24T11:34:05-08:00"))
             ),
-            "Lv 8 (Deity) CIVVIS HolyRoller 26-12-24"
+            "Lv 8 (Deity) CIVVIS HolyRoller 20261224"
         );
-        assert_eq!(version_date("2027-01-05"), Some("27-1-5".to_string()));
+        assert_eq!(version_date("2027-01-05"), Some("20270105".to_string()));
         assert_eq!(version_date("yesterday, noon"), None);
         assert_eq!(civvis_name("HolyRoller", None), "CIVVIS HolyRoller");
         // The two steps past Deity, which the game has no word for.

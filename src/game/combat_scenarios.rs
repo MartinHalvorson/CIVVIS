@@ -5541,6 +5541,37 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
     );
 }
 
+/// A linked pair is pushed back as one. Where no tile takes both, the soldier
+/// goes and the link ends with it.
+#[test]
+fn a_winged_hussar_pushes_a_linked_pair_back_together() {
+    for room in [true, false] {
+        let (mut g, target, ring) = controlled_game(5101);
+        let hussar = g.spawn_unit("winged_hussar", 0, ring[0]);
+        let defender = g.spawn_unit("musketman", 1, target);
+        let tower = g.spawn_unit("siege_tower", 1, target);
+        g.do_link_units(1, defender, tower).unwrap();
+        if !room {
+            for pos in ring.iter().skip(1) {
+                g.spawn_unit("battering_ram", 1, *pos);
+            }
+        }
+
+        g.do_attack(0, hussar, target).expect("the attack resolves");
+
+        let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
+        assert_ne!(soldier.pos, target);
+        if room {
+            assert_eq!(support.pos, soldier.pos);
+            assert_eq!(support.linked_to, Some(defender));
+        } else {
+            assert_eq!(support.pos, target);
+            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
+        }
+        assert!(g.unit_ids_at(support.pos).contains(&tower));
+    }
+}
+
 /// The same attack by the unit the Hussar replaces must not move anything, so
 /// the test above is measuring the ability rather than melee in general.
 #[test]
