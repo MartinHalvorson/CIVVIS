@@ -118,41 +118,55 @@ end
 function CivvisHarness.dormant()
 	return cfg.RequireHarness == true and not CivvisHarness.hotseat();
 end
--- UI contexts share the connection. Check its actual file once before an
--- ATTACH. SQLite reports an absolute path with native separators on Windows.
--- A stale alias cannot prove a new session is ready.
+-- UI contexts share the connection. SQLite resolves CiVVis as civvis,
+-- even though the list preserves the spelling used by the first opener.
+-- A result of nil, true means the list is readable and the name is free.
 function CivvisHarness.channel(path)
-	if CivvisHarness.attached then return true; end
 	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	local listed = false;
 	if ok and type(rows) == "table" then
 		for _, row in ipairs(rows) do
-			if row.name == "civvis" then
+			if type(row) ~= "table" then return false; end
+			if string.lower(tostring(row.name)) == "civvis" then
 				local file = string.gsub(tostring(row.file or ""), "\\", "/");
+				if path:match("^%a:/") then return file:lower() == path:lower(); end
 				return file == path;
 			end
+			if row.name == "main" then listed = true; end
 		end
 	end
-	return nil;
+	if not listed and CivvisHarness.unlisted == path then return true; end
+	return nil, listed;
+end
+-- Return permission to probe the table, whether a seat is sharing the
+-- connection, and whether a host without a list needs a successful read
+-- to remember this attachment.
+function CivvisHarness.open(path, attempt, share)
+	local existing, listed = CivvisHarness.channel(path);
+	if existing ~= nil then return existing, existing; end
+	local ok = attempt(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
+	-- ATTACH can fail quietly. Check who actually has the name before
+	-- reading any rows, even when another seat opened it in the meantime.
+	if listed then return CivvisHarness.channel(path) == true, false; end
+	-- Hosts without a list still have to supply a real row below.
+	return ok or share, not ok and share, true;
 end
 function CivvisHarness.read()
 	if not CivvisHarness.hotseat() then return false; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	local attached = CivvisHarness.channel(path);
-	if attached == false then return false; end
-	if not attached then
-		pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
-	end
+	local attached, _, unlisted = CivvisHarness.open(path, pcall, true);
+	if not attached then return false; end
 	local fresh = tonumber(cfg.HarnessFreshSeconds) or 20;
 	local live = false;
 	local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
 	-- Try again on the next reading if the database did not answer.
 	if type(rows) ~= "table" then return false; end
-	CivvisHarness.attached = true;
 	for _, row in ipairs(rows) do
 		local age = tonumber(row.age);
+		if age ~= nil and unlisted then CivvisHarness.unlisted = path; end
 		if age ~= nil and age >= -5 and age <= fresh then live = true; end
 	end
 	return live;
@@ -172,7 +186,7 @@ function CivvisHarness.live()
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
 		local cache = nil;
 		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
-		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+		if type(cache) == "table" and cache.run == run and cache.path == cfg.OrdersDb and type(cache.at) == "number"
 				and now >= cache.at and now - cache.at < 3 then
 			h.ok, h.at = cache.ok == true, cache.at;
 			return h.ok;
@@ -182,7 +196,7 @@ function CivvisHarness.live()
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
 	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
-		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, path = cfg.OrdersDb, at = now, ok = h.ok }; end);
 	end
 	return h.ok;
 end
@@ -14504,36 +14518,39 @@ local function sqlSafe(s)
 	return tostring(s or ""):gsub("'", ""):gsub("\\", "");
 end
 
--- ATTACH once per game. A second ATTACH under the same name errors, and that
--- error is not a failure worth reporting every turn.
+-- Pin a proven channel for the game. A missing table during startup gets
+-- another chance without making every ready poll an ATTACH attempt.
 local function attachOrders()
-	if ordersAttached ~= nil then return ordersAttached; end
+	if ordersAttached then return true; end
 	local path = cfg.OrdersDb;
-	if path == nil or path == "" then
-		ordersAttached = false;
-		return false;
+	if path == nil or path == "" then return false; end
+	local now, last = CivvisClock.now(), CivvisHarness.ordersTried;
+	if ordersAttached == false then
+		if now and last and now >= last and now - last < 3 then return false; end
+		if not now then
+			CivvisHarness.misses = (CivvisHarness.misses or 0) + 1;
+			if CivvisHarness.misses % 200 ~= 0 then return false; end
+		end
 	end
+	CivvisHarness.ordersTried = now;
 	path = sqlSafe(path);
-	local shared = CivvisHarness.channel(path);
-	local ok = shared;
-	if shared == nil then
-		ok = CivvisK.attempt(function()
-			DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis");
-		end);
-		-- A build without the database list can still share an alias
-		-- first opened by another seat. Verify it with a real read.
-		shared = not ok and CivvisSeat.seat ~= nil;
-	end
+	local ok, shared = CivvisHarness.open(path, CivvisK.attempt, CivvisSeat.seat ~= nil);
 	local reads = false;
-	if ok or shared then
+	if ok then
 		local queried, rows = pcall(function()
 			return DB.Query("SELECT count(*) AS n FROM civvis.ready");
 		end);
-		reads = queried and type(rows) == "table";
+		-- An empty ready table returns a count of zero, never zero rows.
+		if queried and type(rows) == "table" and type(rows[1]) == "table" then
+			local count = tonumber(rows[1].n);
+			reads = count ~= nil and count >= 0 and count % 1 == 0;
+		end
 	end
-	ordersAttached = (ok or shared) and reads;
-	emit("orders_channel", { attached = ordersAttached, path = tostring(path),
-		shared = shared or nil });
+	if ordersAttached ~= reads then
+		ordersAttached = reads;
+		emit("orders_channel", { attached = ordersAttached, path = tostring(path),
+			shared = shared or nil });
+	end
 	return ordersAttached;
 end
 
