@@ -1704,8 +1704,28 @@ turn of the 178 games with a post abroad, 43,227 pairs:
 The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
 posts in our own cities allow, and none further than posts anywhere do.
 
-**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
-yet.
+**Not settled.** What stops the 536. Mountain Tunnels are the next section's.
+
+## Traders go through Mountain Tunnels (2026-12-25)
+
+`src/game/trade_routes/range.rs`, over the trips of `game/movement/tunnels.rs`
+("Mountain Tunnels are portals"). CIVVIS Traders walked round a mountain range
+whatever stood on it. In 330 live games, 71 of them with a tunnel in sight:
+
+| A trip through a range | Shipped | Live games |
+|---|---|---|
+| is a way a Trader takes | `MOVEMENT_PORTAL_COST` is for units | of 272 logged first legs, a tunnel made the way cheaper for 14: 12 went through, and 3 of the other 258 |
+| costs only what the tile it comes out on does | no row | those 12 of 14; were a trip 2 dearer, 6 of the 13 that went through and whose way is known had a cheaper one round |
+| is one tile of the range | no row | cities offered that turn from another of ours: 98 of 108 offered in range without a tunnel, 2 of 3 in range only with one, 2 of 47 out of range |
+| adds 15 to the Gold's score, on top of what the tile it comes out on does | `_SCORE_PORTAL_USE` 15 | 671 offers with a fraction of Gold and a tunnel on the way: 122 exact, 24 as if the Trader went round, 9 at the most for a score of 0, 2, 4 or 30 |
+
+The last row's other 549 are ways this count does not find: it knows a city's
+own Gold and Trading Posts only in part, and takes a range's tunnels from the
+tiles in sight. The third row is thin: three
+pairs of cities in two games.
+
+A Trader asks nobody's leave on the way, so borders on a tunnel do not stop it;
+nor do they elsewhere. It leaves no road inside, where a tunnel has its own.
 
 
 ## What a route's way adds to its Gold (2026-12-25)
@@ -1724,7 +1744,7 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 |---|---|---|
 | 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
 | 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
-| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| 15 for the Golden Gate Bridge or the Panama Canal, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
 | At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
@@ -6242,6 +6262,40 @@ Four readings in rivals' land were 0 instead (three on Mountains, one on
 Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
 not know why.
 
+## Appeal, tile by tile, and what National Parks are (2026-12-25)
+
+`src/game/city/parks.rs`. The Appeal of ordinary land at the end of 330 live
+games, against the sum over its neighbours by our rules: 40,738 of 43,742 tiles
+exact (land nobody owns, and ours in the 257 games where one figure for the
+whole empire explains three quarters of it). Every feature, improvement and
+district that occurs has the Appeal we give it, but for this:
+
+| Beside a pillaged | Tiles | We said | The game says |
+|---|---:|---|---|
+| Mine, Quarry, Oil Well, Encampment, Industrial Zone, Spaceport, camp, each -1 | 666 | an improvement -1, a district -2 | -2, 568 exact |
+| Holy Site, Theater Square, Dam, Entertainment Complex, Chateau, each +1 | 151 | an improvement -1, a district 0 | 0, 134 exact |
+| anything else | 2,023 | -1 | -1, 1,762 exact |
+
+So pillage takes 1 and leaves what stands there its own.
+
+**Some of the rest is late.** The host does not count again at once: the
+neighbours of an Angkor Wat finished on turn 105 gained their 1 on turn 115, and
+those of two other Wonders six and seven turns after. Ours gain it at once.
+
+**Old Woods gain nothing from Conservation.** Its text says that Woods "that have
+never been removed (old-growth) gain +1 Appeal". No row does it, and nor does the
+game: over the dozen turns after we learned it in 77 games, 2,280 of 2,409 of our
+tiles beside our own Woods and with nothing else new kept their Appeal, as 3,138
+of 3,316 beside none did.
+
+**National Parks.** All 62 seen whole are a tile, two below it and one below
+those, each of Appeal 2 or more; 19 of their tiles had a road and 35 a resource.
+None reads an improvement (`GetImprovementType`, 248 of 248 tiles), where ours
+carry one, so a Grove or a Sanctuary beside a park, a Shipyard and Reyna's
+Forestry Management took park land for improved. They no longer do. 🟡 That the
+game pays them there is read from their rows, which ask for no improvement; no
+log has a park beside a Preserve.
+
 ## Appeal for Australia and Brazil (2026-12-23)
 
 Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
@@ -7057,9 +7111,8 @@ Two of these have no row that says so outright. That the War Cart is outside Hol
 Line follows from its tags, and that a Legion with no charge left stays on the board
 from its other builds.
 
-Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
-rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
-gives it to the defensible districts only, and the logs have not been asked yet.
+Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
+`Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
@@ -8077,8 +8130,62 @@ and a board without a portal is searched as before.
   or comes out on it.
 - **Borders on the mountains between two portals** are not asked, only those on
   the portals.
-- **Traders** go through too, in one step. Ours still walk round
-  ("How far a Trade Route reaches").
+
+Traders go through as well: "Traders go through Mountain Tunnels".
+
+## Whose zone of control stops a unit (2026-12-25)
+
+330 live games, our own soldiers on land, neither cavalry nor afloat, that step onto a
+tile with one enemy thing beside it. "Went on" is those that took another step in the
+same turn, and "stopped" those a later look in that turn finds there.
+
+| beside | stopped | went on |
+|---|---|---|
+| City Center, Encampment, Ikanda | 451 | 1 |
+| the same, across a river | 85 | 0 |
+| an Encampment not finished yet | 151 | 65 |
+| a pillaged Encampment or Ikanda, with or without other districts | 18 | 8 |
+| Neighborhood | 131 | 62 |
+| Mbanza | 19 | 14 |
+| Preserve | 6 | 1 |
+| Campus | 162 | 57 |
+| a unit whose row has `ZoneOfControl` | 1,483 | 56 |
+| the same, across a river | 173 | 48 |
+| a Builder, a Settler or a Battering Ram | 246 | 97 |
+
+So the engine has it right. The defensible districts stop a unit, over a river too, while
+they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
+at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
+before the step.
+
+## The Giant Death Robot's own class, and the last level (2026-12-25)
+
+The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
+`PROMOTION_CLASS_GIANT_DEATH_ROBOT`. The engine filed it under melee.
+
+| rule | shipped | the engine had |
+|---|---|---|
+| Robot on anti-cavalry | nothing: 130 besides Intel and flanking on two AT Crews and a Modern AT | +5 |
+| Oligarchy, Thrust, Battlecry, Twilight Valor and the rest for or against melee | not the Robot | the Robot |
+| Battering Rams and Siege Towers beside it | for melee and anti-cavalry | for the Robot too |
+| Free Cities' defenders, a leader's gift of the best melee unit | a melee unit | a Robot, once Robotics was known |
+| Its shot at a city or an Encampment | 17 off, as any land unit's: nine live previews | the same |
+| the same with Advanced Power Cells | `GDR_SIEGE_LASER` lifts the 17, `GDR_SIEGE_LASER_RANGE_STR` adds 30 | 30 more, 17 off |
+| an Encampment's walls under that shot | "100% effective" | half |
+
+Two more things the previews say were right: a shot at a ship keeps the 17 with every
+upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
+
+🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
+under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
+for shots. 🟡 `MajorCivOnly` keeps the Robot from city-states. Ours may train one if it
+has the Uranium.
+
+**Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
+promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
+level 6: four reached it, and one of them went on earning experience there, 225 to 247.
+🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
+the row and on a player's guide that says the same.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -8983,6 +9090,78 @@ a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
 
 `Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
 two and three tiles away; no log shows what the game does then.
+
+## Where a new unit starts, and what a city can buy (2026-12-25)
+
+Counted in 200 logged games of the last week, from the host's own menus and the
+board a turn later. The simulator put every new unit in the City Center, built
+ships in coastal cities alone, sold civilians and ships without looking for room,
+and let a city whose center was in ruins train anybody.
+
+**Where it stands first.** A ship lies in the Harbor, a land soldier stands in the
+Encampment (or the district a civilization has in its place), and everybody else
+in the City Center:
+
+| New unit | The district | It appears in | Turns |
+|---|---|---|---|
+| Ship | free | the Harbor | 145 of 145 |
+| Ship | busy, pillaged, unfinished or none | the City Center | 466 of 466 |
+| Land soldier | free | the Encampment | 136 of 137 |
+| Land soldier | busy, and the Center free | the City Center | 13 of 13 |
+| Land soldier | busy, and the Center too | the Encampment | 18 of 18 |
+| Land soldier | none | the City Center | 4,374 |
+| Support unit | any | the City Center | 28 of 28 |
+
+A trained unit appears on its tile even when another of its kind stands there, and
+its owner has to move one of them. The simulator never holds two on a tile, so
+there it starts on a free tile beside the first place.
+
+**An inland city with a working Harbor builds ships** (1,677 of 1,717 readings).
+With the Harbor unfinished or pillaged it builds none (0 of 337). One reading in
+800 of an inland city with no Harbor lists a ship all the same; that is not
+explained yet.
+
+**A purchase needs room.** The host refuses with "Too many units of the same class
+in this location" when every place the city could start the unit in holds one it
+cannot share a tile with:
+
+| Buying | The City Center holds | Sold | Not sold |
+|---|---|---|---|
+| a land soldier | a land soldier, and there is no Encampment | 247 | 12,372 |
+| a land soldier | a land soldier, and the Encampment is free | 262 | 6 |
+| a land soldier | a land soldier, and so does the Encampment | 0 | 88 |
+| a ship | a ship, and there is no Harbor | 0 | 344 |
+| a ship | a ship, and the Harbor is free | 70 | 2 |
+| a support unit | a support unit | 0 | 423 |
+| a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
+| a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
+
+Traders and religious units are in nobody's way, and a Trader can be bought into
+any city. A Trader shares its tile with every civilian, another Trader included:
+the logs hold 5,468 pairs of Traders on one tile and 2,906 of a Trader and a
+Builder. The simulator kept them apart.
+
+**What the city is working on does not matter.** One refused Scout, on a turn when
+a Warrior was due, had been read as a rule that a soldier in the queue takes the
+room. With a soldier in the making and the City Center free the host sells one on
+4,977 readings of 5,056.
+
+**A city whose center is in ruins** ("A ruined City Center" above; 5,619
+readings) trains and sells through its districts alone:
+
+| | With the working district | Without |
+|---|---|---|
+| Land soldiers and Military Engineers | 693 of 693 | 0 of 4,926 |
+| Ships | 760 of 787 | 0 of 4,832 |
+| Aircraft | 55 of 55 | 0 of 5,564 |
+
+It trains Builders exactly while its ground is contaminated (4,133 readings, and
+none of the 1,486 after), and no Settler, Trader, Spy, support unit or religious
+unit at all. Contamination of the center does not stop the districts.
+
+The checks are `Game::training_places` and `Game::purchase_slot_open`
+(`src/game/completion/training.rs`), which every menu asks; the tests beside them
+hold the tables.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 

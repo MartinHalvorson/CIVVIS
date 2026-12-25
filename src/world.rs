@@ -1632,10 +1632,12 @@ impl TileGrid {
         if state_id == self.state_id {
             return Some(&[]);
         }
-        let slice = if let Some(at) = self
+        // Every write draws the next number of one counter, so the log's
+        // states ascend. A cache tries every player's map it holds something
+        // of, and most of them are not in this log.
+        let slice = if let Ok(at) = self
             .writes
-            .iter()
-            .rposition(|&(_, seen, _)| seen == state_id)
+            .binary_search_by_key(&state_id, |&(_, seen, _)| seen)
         {
             &self.writes[at + 1..]
         } else if self.base_state_id == state_id {
@@ -2326,6 +2328,11 @@ pub struct WorldMap {
     adjacency_indices: std::sync::Arc<Vec<NeighborIndices>>,
     adjacency_slot: std::sync::Arc<Vec<u32>>,
     adjacency_topology: Topology,
+    /// Whether the globe's cells and the grid's tiles carry the same numbers,
+    /// as they do when no tile is missing. Told once, when the map is built:
+    /// neither changes after, and proving it reads the whole map. A grid
+    /// swapped in by hand is caught by `adjacency_slot`.
+    cells_in_order: bool,
     /// Each river's floodplain, in the order the rivers were laid. Two that
     /// touch still flood apart, so the tiles alone cannot say which is which.
     /// Empty on a board nobody generated: a mirrored game, a posed battle.
@@ -2375,6 +2382,19 @@ impl From<WorldMap> for WorldMapSer {
 }
 
 impl WorldMap {
+    /// Whether no tile is missing: a flat grid with every cell filled, or a
+    /// globe's grid numbered as its cells are.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.tiles.is_complete_dense() || self.cells_are_tiles().is_some()
+    }
+
+    /// The globe, if its cell numbers are this grid's tile indices.
+    fn cells_are_tiles(&self) -> Option<&crate::sphere::Sphere> {
+        self.sphere().filter(|_| {
+            self.cells_in_order && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
+        })
+    }
+
     /// Whether the neighbor table speaks of this grid's tile indices, asked
     /// before using them for writes. A hand-edited map can change its
     /// topology, swap its grid or even keep a tile outside the coordinate
@@ -2383,7 +2403,7 @@ impl WorldMap {
         let grid = &self.tiles;
         self.adjacency_topology == self.topology
             && std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
-            && (grid.is_complete_dense()
+            && (self.is_whole()
                 || grid
                     .values()
                     .enumerate()
@@ -2493,6 +2513,9 @@ impl WorldMap {
         let portals = PortalMap::build(&tiles, topology);
         let (adjacency, adjacency_indices) =
             Self::build_adjacency(&tiles, topology, globe.as_deref(), portals.as_deref());
+        let cells_in_order = globe
+            .as_deref()
+            .is_some_and(|globe| globe.positions().eq(tiles.keys().copied()));
         WorldMap {
             width: tiles.width,
             height: tiles.height,
@@ -2501,6 +2524,7 @@ impl WorldMap {
             adjacency,
             adjacency_indices,
             adjacency_topology: topology,
+            cells_in_order,
             tiles,
             topology,
             globe,
@@ -2911,6 +2935,30 @@ impl WorldMap {
             return;
         }
         self.for_each_disk(center, radius, |pos| visit(pos, None));
+    }
+
+    /// [`WorldMap::for_each_disk_with_distance`] for a caller that wants the
+    /// tile itself: hands out each tile's index in the grid too, without
+    /// looking it up where the globe's ring table holds it.
+    pub(crate) fn for_each_disk_tile(
+        &self,
+        center: Pos,
+        radius: i32,
+        mut visit: impl FnMut(usize, Pos, Option<i32>),
+    ) {
+        if radius > crate::sphere::NEAR_RADIUS {
+            if let Some(sphere) = self.cells_are_tiles() {
+                sphere.for_each_disk_cell(center, radius, |index, pos, distance| {
+                    visit(index, pos, Some(distance));
+                });
+                return;
+            }
+        }
+        self.for_each_disk_with_distance(center, radius, |pos, distance| {
+            if let Some(index) = self.tiles.index_of(pos) {
+                visit(index, pos, distance);
+            }
+        });
     }
 
     pub(crate) fn for_each_disk(&self, center: Pos, radius: i32, mut visit: impl FnMut(Pos)) {

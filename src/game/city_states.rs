@@ -1100,12 +1100,12 @@ impl Game {
                 unit.acted = true;
                 unit.pos
             };
-            let spec = |id: &u32| &self.rules.units[self.units[id].kind];
-            let occupied = spec(&unit_id).domain.as_deref() != Some("air")
+            let kind = self.units[&unit_id].kind;
+            let occupied = self.rules.units[kind].domain.as_deref() != Some("air")
                 && self.unit_ids_at(current_pos).iter().any(|other| {
                     *other != unit_id
                         && self.units[other].owner == minor
-                        && self.shares_stacking_layer(spec(&unit_id), spec(other))
+                        && self.shares_stacking_layer(kind, self.units[other].kind)
                 });
             if occupied {
                 // To the nearest tile it may stand on, as a unit that closing
