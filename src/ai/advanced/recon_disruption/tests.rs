@@ -725,6 +725,23 @@ fn a_soldier_does_not_step_off_a_founding_tile_to_cover_another() {
     assert_eq!(ai.recon_disruption.block(guard), Some(site));
     assert_eq!(ai.recon_disruption_step(&mut g, 0, guard), Some(false));
     assert!(g.path_to(settler, site).is_none());
+    // A new target can appear while this block is already working.
+    // If the guard steps off to cover it, the rival can found at once
+    // and the target also falls within the new city's exclusion radius.
+    ai.settler_targets.insert(999, path[1]);
+    g.turn += 1;
+    fresh(&mut g, guard);
+    ai.recon_disruption_plan(&g, 0);
+    assert!(g.founding_conflict(site, path[1]));
+    assert_eq!(ai.recon_disruption.block(guard), Some(site));
+    let second = g.spawn_test_unit("warrior", 0, path[2]);
+    fresh(&mut g, second);
+    g.turn += 1;
+    ai.recon_disruption_plan(&g, 0);
+    assert_eq!(ai.recon_disruption.block(guard), Some(site));
+    assert_eq!(ai.recon_disruption.block(second), Some(path[1]));
+    assert_eq!(ai.recon_disruption_step(&mut g, 0, second), Some(true));
+    assert!(g.path_to(settler, path[1]).is_none());
     g.remove_unit(guard);
     g.current = 1;
     g.apply(

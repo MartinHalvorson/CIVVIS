@@ -155,15 +155,41 @@ impl AdvancedAi {
             }
             return;
         }
-        if let Some((_, _, uid, at)) = site {
-            plan.blocks.insert(uid, at);
-            plan.urgent.insert(uid);
+        // Do not vacate a legal city site next to the rival to cover a
+        // farther one. Founding on the vacated tile also shuts us out
+        // of every planned site inside its city exclusion radius.
+        let held: Vec<_> = sites
+            .iter()
+            .copied()
+            .filter(|&at| g.wdist(at, from) == 1)
+            .filter_map(|at| {
+                let &(0, uid) = candidates(at).first()? else {
+                    return None;
+                };
+                Some((uid, at))
+            })
+            .collect();
+        if let Some((_, _, _, at)) = site {
+            let protect = |tile| tile != at && g.founding_conflict(at, tile);
+            let spare = candidates(at)
+                .into_iter()
+                .find(|&(_, uid)| !held.iter().any(|&(id, pos)| uid == id && protect(pos)));
+            if let Some((_, uid)) = spare {
+                plan.blocks.insert(uid, at);
+                plan.urgent.insert(uid);
+            }
+            for (uid, tile) in held.into_iter().filter(|&(_, tile)| protect(tile)) {
+                plan.blocks.insert(uid, tile);
+                plan.urgent.insert(uid);
+            }
             return;
         }
-        // In open country a lone soldier cannot stop all progress.
-        // Keep a founding tile already underfoot. In a paired game the
-        // guard left one for a site farther ahead on turn 42 and the
-        // rival founded on that very tile before the next turn.
+        if !held.is_empty() {
+            plan.blocks.extend(held);
+            return;
+        }
+        // An incomplete advance in open country merits at most one
+        // step by a spare soldier and never displaces exploration.
         let single = forward
             .iter()
             .copied()
@@ -174,8 +200,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let width = Self::pass_width(g, pid, at);
-                let held_site = steps == 0 && sites.contains(&at);
-                Some(((!held_site, width), steps, at, uid))
+                Some((width, steps, at, uid))
             })
             .min();
         if let Some((_, _, at, uid)) = single {
