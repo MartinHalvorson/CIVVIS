@@ -681,6 +681,7 @@ impl Game {
             | Action::UnlinkUnits { .. }
             | Action::Promote { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
             | Action::RejectDeal { .. }
@@ -1540,6 +1541,7 @@ impl Game {
                 choice,
                 votes,
             } => self.do_congress_vote(pid, resolution, choice, *votes),
+            Action::CallSpecialSession { request } => self.do_call_special_session(pid, *request),
             Action::AssignSpy { spy, city } => self.do_assign_spy(pid, *spy, *city),
             Action::SpyMission {
                 spy,
@@ -6887,7 +6889,11 @@ impl Game {
                 },
             );
         if refused_until > self.turn {
-            self.add_grievances(affected, offender, PROMISE_REFUSED_AND_CONTINUED_GRIEVANCES);
+            self.add_direct_grievances(
+                affected,
+                offender,
+                PROMISE_REFUSED_AND_CONTINUED_GRIEVANCES,
+            );
         }
     }
 
@@ -7042,9 +7048,11 @@ impl Game {
     }
 
     /// Book one ledger entry without spreading it to the rest of the world.
-    /// Explicit global consequences (eliminating a civilization or city-state)
-    /// use this boundary so their already-enumerated observers do not multiply
-    /// the same event a second time through relationship propagation.
+    /// Denouncements and promises are such: only what a war does is shared
+    /// (`SHARE_WAR_GRIEVANCES_*`). Explicit global consequences (eliminating a
+    /// civilization or city-state) use this boundary too, so their
+    /// already-enumerated observers do not multiply the same event a second
+    /// time through relationship propagation.
     pub(super) fn add_direct_grievances(&mut self, aggrieved: usize, offender: usize, amount: f64) {
         if aggrieved == offender
             || aggrieved >= self.players.len()
@@ -7134,7 +7142,8 @@ impl Game {
         }
     }
 
-    /// Add the direct grievance and the diplomatic spillover it causes.
+    /// Add the direct grievance of an act of war and the diplomatic spillover it
+    /// causes.
     ///
     /// Gathering Storm records grievances pair-by-pair, but a leader's allies
     /// and declared friends also take a fixed share when they know both sides.
@@ -7443,7 +7452,7 @@ impl Game {
         self.players[promisor]
             .broken_promises_until
             .insert(requester, retribution_until);
-        self.add_grievances(requester, promisor, PROMISE_BROKEN_GRIEVANCES);
+        self.add_direct_grievances(requester, promisor, PROMISE_BROKEN_GRIEVANCES);
         let message = format!(
             "{} broke its promise of {} to {}",
             self.civ_name(promisor),
