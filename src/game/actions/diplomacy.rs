@@ -1335,9 +1335,10 @@ impl Game {
             });
             let sumerian_joint_war = common_enemy
                 && (self.players[pid].civ == "Sumeria" || self.players[partner].civ == "Sumeria");
+            let trade =
+                if outgoing_route { 0.25 } else { 0.0 } + if incoming_route { 0.25 } else { 0.0 };
             alliance.points += 1.0
-                + if outgoing_route { 0.25 } else { 0.0 }
-                + if incoming_route { 0.25 } else { 0.0 }
+                + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
                 + if same_society { 0.5 } else { 0.0 }
