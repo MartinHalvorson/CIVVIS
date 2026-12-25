@@ -10328,6 +10328,7 @@ mod science_wonder_sites;
 /// `second-city-closes-the-book`: see `advanced/second_city_closes_the_book.rs`.
 mod second_city_closes_the_book;
 mod wonder_clearance;
+mod wonder_ground;
 /// `wonder-adjacent-sites-2` prices a settle site beside a natural wonder
 /// the way the engine pays it; `wonder-ring-recon` sends an explorer to the
 /// unseen ring of a natural wonder near home before it picks a frontier. Two
