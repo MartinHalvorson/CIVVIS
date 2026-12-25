@@ -101,9 +101,13 @@ get a notification when:
   its expedition has left
 - a rival is four points or less from a Diplomatic Victory
 
-Each notification comes once in a game. World Rankings shows the same facts.
-A civilization you have not met is never named. Teammates and victory types
-that are switched off cause no warning. Network games have none.
+Click one to see the place: the city of yours that decides, or the rival's
+capital if you have explored it. Each notification comes once in a game, and
+a newer one takes the place of the last about the same kind of victory.
+
+World Rankings shows the same facts. A civilization you have not met is never
+named. Teammates and victory types that are switched off cause no warning.
+Network games have none.
 
 ### Checking a CIVVIS opponent
 
