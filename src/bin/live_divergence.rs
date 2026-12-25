@@ -851,6 +851,9 @@ fn main() {
     );
 }
 
+/// What one turn says: the measured pairs, and the two sides of the build menu.
+type ComparedTurn = (Vec<(&'static str, Pair)>, Vec<mirror::MenuEntry>);
+
 /// Mirror the frame at `t`, roll one passive turn, and pair the result against
 /// the frame at `t+1`.
 fn compare_turn(
@@ -861,7 +864,7 @@ fn compare_turn(
     players_fallback: usize,
     turns_fallback: u32,
     frontier: u32,
-) -> Result<(Vec<(&'static str, Pair)>, Vec<mirror::MenuEntry>), String> {
+) -> Result<ComparedTurn, String> {
     let players = if prev.seat.players > 0 {
         prev.seat.players
     } else {

@@ -40,7 +40,7 @@ fn menu_key(game: &Game, item: &Item) -> Option<String> {
     } else {
         *repair
     };
-    let kind = if game.rules.wonders.contains_key(&broken) {
+    let kind = if game.rules.wonders.contains_key(broken) {
         "wonder"
     } else {
         "building"
