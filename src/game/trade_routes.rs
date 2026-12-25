@@ -675,19 +675,30 @@ impl Game {
             .iter()
             .flat_map(|cid| &self.cities[cid].owned_tiles)
             .copied()
-            .filter(|pos| self.map.tiles[pos].road > 0)
+            .filter(|pos| {
+                let tile = &self.map.tiles[pos];
+                tile.road > 0 || tile.pillaged_road > 0
+            })
             .collect();
         for pos in worse {
-            self.lay_road(pos, level);
+            let tile = self.map.tiles.get_mut(&pos).unwrap();
+            if tile.pillaged_road > 0 {
+                // Bettered with the rest, and still pillaged.
+                tile.pillaged_road = tile.pillaged_road.max(level);
+            } else {
+                self.lay_road(pos, level);
+            }
         }
     }
 
-    /// Lay a road of the given route level on one tile of land. A better one
-    /// already there stays.
+    /// Lay a road of the given route level on one tile of land. One as good
+    /// already there stays, pillaged or not.
     pub(super) fn lay_road(&mut self, pos: Pos, level: u8) {
-        let bare = |tile: &Tile| !self.rules.terrains[tile.terrain].water && tile.road < level;
-        if self.map.get(pos).is_some_and(bare) {
-            self.map.tiles.get_mut(&pos).unwrap().road = level;
+        let worse = |tile: &Tile| {
+            !self.rules.terrains[tile.terrain].water && tile.road.max(tile.pillaged_road) < level
+        };
+        if self.map.get(pos).is_some_and(worse) {
+            self.map.tiles.get_mut(&pos).unwrap().build_road(level);
         }
     }
 

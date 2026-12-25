@@ -54,9 +54,9 @@ CLI / HTTP server / browser / WASM / evaluation tools
   which plays city-states and barbarians and is embedded inside `AdvancedAi`.
   `src/ai/advanced.rs` is the production major-civilization controller, and
   `src/ai/advanced/` holds its decision modules, one per domain or gene, with
-  every gene declared in `src/ai/advanced/genes.rs`. `AdvancedAi::take_turn_inner`
-  is the order of a turn; `python3 tools/codemap.py --turn` prints it from the
-  source. A new test goes in `src/ai/advanced/tests.rs`, a file under
+  every gene declared in `src/ai/advanced/genes.rs`. The order of a turn is in
+  `src/ai/advanced/empire_turn.rs`, phase by phase;
+  `python3 tools/codemap.py --turn` prints it from the source. A new test goes in `src/ai/advanced/tests.rs`, a file under
   `src/ai/advanced/tests/`, or a `#[cfg(test)]` module beside its code.
   `src/strategic.rs` is a rollout-search experiment, not a seat the live game
   plays.

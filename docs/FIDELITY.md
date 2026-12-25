@@ -556,7 +556,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung; real games pay one rung more than the row reads from Prince up | `ai_yield_pct` 8/16/24/32/40, Prince to Deity ✅ since 2026-12-24 ([readings](fidelity/native-difficulty-yields-2026-12-24.json)); one rung low before |
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung, likewise | `ai_yield_pct` 20/40/60/80/100 ✅ since 2026-12-24 |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
-| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40, King to Deity ⚠ as the row reads; the extra rung of the yields is not measured here |
+| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10% per step from Prince inclusive | `ai_xp_pct` 10/20/30/40/50 [measured in combat](fidelity/native-difficulty-xp-2026-12-25.json) |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
@@ -6968,6 +6968,18 @@ it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
 
+## Combat experience by difficulty (2026-12-25)
+
+To separate 40% from 50% after rounding, a local test raised the base award
+for a Warrior fighting another Warrior to ten points, removed the extra
+point for initiating combat and raised both caps. Only the test games used
+those changes. The AI difficulty modifiers were untouched. The first
+nonlethal fights paid 11 through 15 XP from Prince through Deity. The
+[recorded deltas](fidelity/native-difficulty-xp-2026-12-25.json) include the
+control below Prince. In the simulator the base-rules Prince table with
+only computer seats still plays without a bonus. A live Prince opponent,
+or a controller explicitly matching one, receives the measured 10%.
+
 ## Experience: how an award rounds, and where it stops (2026-12-24)
 
 `GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
@@ -7823,6 +7835,42 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## A blast and the sea pillage roads (2026-12-25)
+
+`Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
+`flood_lowland_band`. Nothing here could harm a road. A nuclear strike left every road and
+Railroad under it whole (`WMDs.AffectRoutes` is 1 for both devices), and so did the rising
+sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:
+
+| What happened | Roads | |
+|---|---|---|
+| the sea flooded the tile | 381 | every road it flooded |
+| anything else | 1,124 | in 230 places, 229 of them no wider than a blast; 204 in City Centers, 57 Railroads |
+
+The logs do not name the blasts, so the second row rests on its shape and on the shipped
+column. Storms, river floods and raiders are not in it. Where something other than the sea
+pillaged an improvement on a road and no other road within two tiles was hit, 657 of 659
+roads stayed whole. No road was pillaged before turn 111.
+
+A tile that goes under for good loses its road. All 316 roads that vanished went that way,
+292 of them pillaged before.
+
+**A pillaged road is no road.** None of 93 steps of our own units onto or off one paid the
+price of a road. 67 paid exactly that of the ground; the other 26 are unexplained. Here
+`road` is 0 and `pillaged_road` keeps the level, so all that reads a road finds none.
+
+**Only a better road mends it.** 1,199 were still pillaged when the log ended, 437 of them
+after 20 turns or more. Not one came back as the road it had been. The 15 that did come back
+were a better kind, 11 Modern Roads and 4 Railroads. Traders walked over a pillaged Modern
+Road 8 times and left it so. Here a Trader, too, mends one only with a better road, and a
+Military Engineer with a Railroad.
+
+**A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
+
+**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
+pillage a road and another repair it. The rows name neither the units nor a price, and no
+log shows either for certain.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -8042,7 +8090,7 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
+**Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
 move of the capital and the embarked Settlers' rules beyond their sight; that
 Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
@@ -8087,6 +8135,29 @@ none of those games had it.
 Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EVICT`
 25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
 city-state is Pericles's and not Gorgo's.
+
+## First Emperor is Qin's, and his Builders work on Wonders (2026-12-25)
+
+`game/leader_remainders.rs`. `FIRST_EMPEROR_TRAIT` belongs to `LEADER_QIN` alone. We
+gave its extra charge to all of China. In 25 logged games, five for each leader, the
+Builders first seen by turn 60 had:
+
+| Leader | Builders | Charges |
+|---|---:|---|
+| Qin (Mandate of Heaven) | 22 | 4 on 21, 5 on one |
+| Qin (Unifier), Yongle, Wu Zetian, Kublai Khan of China | 89 | 3 on all |
+
+The other row, `TRAIT_BUILDER_WONDER_PERCENT` 15, was missing. A Builder of Qin's on
+the site of the Ancient or Classical Wonder its city is building now spends a charge
+for 15% of the cost, at most once a turn for each Builder, and the last charge can
+finish it. The Wonder's era is the one of its technology or civic, and the command's
+`MaxEra` 2 is the Classical Era.
+
+**From the rows and the text alone:** the 15%. No logged game has used the command,
+and the live bridge does not send it yet, so a live seat never plans on it. A
+simulated seat takes the job from a tile away, when the share is worth more than the
+charge and than a turn of the city's own Production, as an Aztec one does for a
+district.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 
