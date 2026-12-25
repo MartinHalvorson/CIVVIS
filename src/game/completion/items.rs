@@ -164,9 +164,6 @@ impl Game {
         if spec.wonder {
             self.add_historic_moment(pid, self.wonder_historic_moment(&building));
         }
-        if spec.unit_levels > 0 {
-            self.promote_all_soldiers(pid);
-        }
         if let Some(district) = spec.district {
             self.emancipation_raises_a_unit(pid, cid, district);
         }
