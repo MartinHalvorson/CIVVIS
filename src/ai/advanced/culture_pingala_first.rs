@@ -127,15 +127,15 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) -> GrandStrategy {
-        if strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g) {
-            GrandStrategy::Culture
-        } else if strategy != GrandStrategy::Recovery
+        let culture_opening =
+            strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g);
+        let science_opening = strategy != GrandStrategy::Recovery
             && self.science_seat_titles_pingala_first(g)
             && g.players[pid]
                 .governor_roster
                 .get("pingala")
-                .is_none_or(|state| state.promotions.len() < 2)
-        {
+                .is_none_or(|state| state.promotions.len() < 2);
+        if culture_opening || science_opening {
             GrandStrategy::Culture
         } else if self.domination_titles_follow_science(g, pid, strategy) {
             // `domination-seat-appoints-pingala-first`: see
