@@ -1576,7 +1576,9 @@
      plus the strip that restores them. The corner ✕ collapses the standings,
      so it goes with them. */
   #playerhud.standings-collapsed {
-    right: auto; width: auto;
+    /* In every arrangement: those of a narrow window place both its edges,
+       and left an empty panel beside the turn box until 2026-12-25. */
+    right: auto !important; width: auto;
     grid-template-columns: var(--turn-plate-width, 164px) min-content !important;
   }
   #playerhud.standings-collapsed > .player-standings,
