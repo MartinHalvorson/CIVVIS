@@ -163,7 +163,7 @@ fn lincolns_industrial_zone_is_loyal_and_raises_a_melee_unit() {
                     .to_string()
             })
             .collect();
-        (g.industrial_zone_loyalty(0, &g.cities[&capital]), raised)
+        (g.lincolns_loyalty(0, &g.cities[&capital]), raised)
     };
     let melee = vec!["melee".to_string()];
     assert_eq!(run("America", None, "industrial_zone"), (3.0, melee));
@@ -173,6 +173,25 @@ fn lincolns_industrial_zone_is_loyal_and_raises_a_melee_unit() {
         (0.0, vec![])
     );
     assert_eq!(run("Rome", None, "industrial_zone"), (0.0, vec![]));
+}
+
+#[test]
+fn each_working_plantation_costs_lincolns_city_two_loyalty() {
+    let lost = |civ: &str, leader: Option<&str>| {
+        let (mut g, capital) = board(civ, leader);
+        let around = g.nbrs((10, 12));
+        let before = g.city_loyalty_per_turn(&g.cities[&capital]);
+        [0, 1, 1].map(|step: usize| {
+            let tile = g.map.tiles.get_mut(&around[step]).unwrap();
+            // The second pass over a Plantation pillages it.
+            tile.pillaged = tile.improvement.is_some();
+            tile.improvement = Some(crate::name!("plantation"));
+            g.city_loyalty_per_turn(&g.cities[&capital]) - before
+        })
+    };
+    assert_eq!(lost("America", None), [-2.0, -4.0, -2.0]);
+    assert_eq!(lost("America", Some("LEADER_T_ROOSEVELT")), [0.0; 3]);
+    assert_eq!(lost("Rome", None), [0.0; 3]);
 }
 
 #[test]

@@ -9033,9 +9033,9 @@ A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is an
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
-move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's Plantations cost 2 Loyalty. Bolivar's Comandante Generals are in "What
-Kupe, Bolívar and Laurier were never given".
+move of the capital and the embarked Settlers' rules beyond their sight. Bolivar's
+Comandante Generals and Lincoln's Plantations are in "What Kupe, Bolívar and
+Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
 
@@ -10336,6 +10336,12 @@ default) whose missing part shows from the first turns.
 
 `TRAIT_LIBERATION_WAR_PREREQ_OVERRIDE` is Robert the Bruce's: he can declare a War
 of Liberation with Defensive Tactics, where others need Diplomatic Service.
+
+`PLANTATION_NEGATIVE_LOYALTY` -2 is on the Plantation, for Lincoln: each one costs
+its city 2 Loyalty a turn. In eight logged games our Loyalty for a city of his was
+exactly 2 too high in 1,116 of 1,587 readings with one Plantation and 4 too high in
+321 of 357 with two. A pillaged one costs nothing (47 readings, all exact without
+it).
 
 **What a Comandante does.** The engine keeps no unit for a Great Person, so he
 retires at once, or as soon as there is somebody his deed is for:

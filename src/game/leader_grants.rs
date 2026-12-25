@@ -13,9 +13,10 @@
 //!   Standard speed for a Great Person.
 //! - **Byzantium**, `BYZANTIUM_GREATPROPHETPOINTS`: a Great Prophet point from a
 //!   Holy Site.
-//! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, and a melee unit
-//!   with the Industrial Zone and with each building in it, which has 5 Combat
-//!   Strength more and needs no strategic resource to maintain.
+//! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, 2 less for each
+//!   Plantation, and a melee unit with the Industrial Zone and with each building
+//!   in it, which has 5 Combat Strength more and needs no strategic resource to
+//!   maintain.
 //! - **Catherine de Medici**, `FLYING_SQUADRON_TRAIT`: one level of visibility
 //!   more with everybody she has met, a Spy and a place for it with Castles,
 //!   and a promotion for every new Spy.
@@ -33,6 +34,8 @@ use super::*;
 const NOBEL_FAVOR: f64 = 50.0;
 /// `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY`.
 const INDUSTRIAL_ZONE_LOYALTY: f64 = 3.0;
+/// `PLANTATION_NEGATIVE_LOYALTY`.
+const PLANTATION_LOYALTY: f64 = -2.0;
 /// `LINCOLN_MELEE_BUFF`.
 const EMANCIPATED_STRENGTH: f64 = 5.0;
 
@@ -249,15 +252,26 @@ impl Game {
         }
     }
 
-    pub(super) fn industrial_zone_loyalty(&self, pid: usize, city: &City) -> f64 {
+    /// What Lincoln's city has for its Industrial Zone and loses to each of its
+    /// Plantations that is not pillaged.
+    pub(super) fn lincolns_loyalty(&self, pid: usize, city: &City) -> f64 {
+        if !self.led_by_default(pid, "America", "LEADER_ABRAHAM_LINCOLN") {
+            return 0.0;
+        }
+        let plantation = Some(crate::name!("plantation"));
+        let plantations = city
+            .owned_tiles
+            .iter()
+            .filter_map(|pos| self.map.get(*pos))
+            .filter(|tile| tile.improvement == plantation && !tile.pillaged)
+            .count();
         let zone = crate::name!("industrial_zone");
-        if self.led_by_default(pid, "America", "LEADER_ABRAHAM_LINCOLN")
-            && self.city_has_active_district_family(city, zone)
-        {
+        let zone = if self.city_has_active_district_family(city, zone) {
             INDUSTRIAL_ZONE_LOYALTY
         } else {
             0.0
-        }
+        };
+        zone + PLANTATION_LOYALTY * plantations as f64
     }
 
     /// `pid` has just finished `district`, or a building in it, in `cid`.
