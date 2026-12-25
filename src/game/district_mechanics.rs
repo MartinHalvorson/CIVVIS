@@ -3610,7 +3610,9 @@ fn dark_to_golden_threshold_creates_a_three_dedication_heroic_age() {
 
 #[test]
 fn alliance_routes_progression_and_favor_match_gathering_storm() {
-    let game = emergency_game_with_capitals(2, 88_102, 300);
+    let mut game = emergency_game_with_capitals(2, 88_102, 300);
+    // Not Egypt: Cleopatra's trade with an ally earns twice the points.
+    game.players[1].civ = "Greece".to_string();
     let first = game.player_city_ids(0)[0];
     let second = game.player_city_ids(1)[0];
     let mut routed = game.clone();

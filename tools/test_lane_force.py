@@ -251,8 +251,8 @@ class ArmedTest(unittest.TestCase):
 
 class ShippedListsTest(unittest.TestCase):
     """Every shipped lane file against the registry on this revision: the
-    same predicates `civvis_orders.rs::forced_live_treatments` applies to a
-    `--with`, as `tools/genes.py` mirrors them."""
+    same predicates `civvis_orders/agent.rs::forced_live_treatments` applies
+    to a `--with`, as `tools/genes.py` mirrors them."""
 
     @classmethod
     def setUpClass(cls):
