@@ -2905,6 +2905,13 @@ impl Game {
                         improvement: Name::new(&imp),
                     });
                 }
+                for (pos, improvement) in self.improvements_beside(pid, uid) {
+                    acts.push(Action::ImproveBeside {
+                        unit: uid,
+                        improvement,
+                        pos,
+                    });
+                }
                 if u.kind == "builder" {
                     for operation in self.builder_operations(pid, u.pos) {
                         acts.push(Action::Improve {

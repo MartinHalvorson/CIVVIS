@@ -53,6 +53,7 @@ intermediate tile remains forbidden.
 | Layers: land military, naval military, civilian, support, religious, air (a slot, not a layer). Two units contend only within one layer | `Game::shares_stacking_layer` | `the_stacking_layers_decide_who_crosses_whom` |
 | A walk never leaves two of one player's units contending for a tile, however it ends | `Game::do_move_to` | `a_walk_never_leaves_two_units_stacked` |
 | Two adjacent friendly units of one layer may **swap**, and both pay the entry cost of the tile they take | `Game::do_swap` | `adjacent_friendly_units_swap_and_both_pay_the_step` and the three refusals beside it |
+| A bare mountain is closed to every unit, whatever its owner may build on it; the Ski Resort, Mountain Tunnel and Qhapaq Ñan are built from the next tile | `TraversalClass`, `Game::do_improve_beside` | `no_unlock_lets_a_unit_climb_a_bare_mountain`, `a_ski_resort_is_built_from_the_tile_beside_its_mountain` |
 | The threat/attack envelopes read through *everything* and are a reading, never a permission | `Game::threat_reach`, `Game::attack_reach` | `the_threat_reading_still_passes_everything` |
 
 All of these live in `src/game/movement_rule_tests.rs`.

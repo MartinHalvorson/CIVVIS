@@ -497,6 +497,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+mod built_from_beside;
 mod city;
 pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
@@ -2513,7 +2514,7 @@ struct ThreatReachStamp {
     active_emergencies: Vec<Emergency>,
     /// What a live host or planning view says about the board that the flood
     /// reads (`closed_borders`, `great_person_plots`, `rock_band_barred_hosts`,
-    /// `observed_builders_avoid_mountains`, `host_unit_facts`). `player_decision_view`
+    /// `host_unit_facts`). `player_decision_view`
     /// populates `closed_borders` with hundreds of foreign border plots on every
     /// self-play turn, so sharing `Arc<HostMirror>` lets `holds_for` answer via
     /// `Arc::ptr_eq` instead of cloning and comparing the `BTreeSet<Pos>`.
@@ -2558,8 +2559,6 @@ impl ThreatReachStamp {
                 || (self.host.closed_borders == g.host.closed_borders
                     && self.host.great_person_plots == g.host.great_person_plots
                     && self.host.rock_band_barred_hosts == g.host.rock_band_barred_hosts
-                    && self.host.observed_builders_avoid_mountains
-                        == g.host.observed_builders_avoid_mountains
                     && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
                         || *self.host.host_unit_facts == *g.host.host_unit_facts)))
     }
@@ -4121,7 +4120,7 @@ struct AttackReachCache {
 }
 
 /// Everything about a mover that decides which tiles it could ever stand
-/// on, boiled down to four flags. Two units with equal classes traverse
+/// on, boiled down to three flags. Two units with equal classes traverse
 /// exactly the same set of tiles, so one connectivity map computed for the
 /// class serves every such unit. Per-edge and per-moment rules — cliffs,
 /// stacking, closed borders, zone of control — are deliberately absent:
@@ -4134,8 +4133,6 @@ pub struct TraversalClass {
     embark: bool,
     /// May enter deep ocean (ocean navigation, or a wading giant).
     ocean: bool,
-    /// A worker whose unlocked improvement lets it climb mountains.
-    mountain: bool,
 }
 
 /// Connected regions of the map, one labeling per way of moving.
@@ -10180,6 +10177,13 @@ pub enum Action {
         unit: u32,
         improvement: Name,
     },
+    /// Build an improvement on the peak at `pos`, standing beside it: the Ski
+    /// Resort, the Mountain Tunnel and Qhapaq Ñan (`BuildOnAdjacentPlot`).
+    ImproveBeside {
+        unit: u32,
+        improvement: Name,
+        pos: Pos,
+    },
     /// Retire the currently available Great Merchant to upgrade an Industry.
     FoundCorporation {
         pos: Pos,
@@ -11637,12 +11641,6 @@ pub struct HostMirror {
     /// so every fractional quote it is party to vanishes. Set by the seat each
     /// turn; `None` changes nothing.
     pub lump_quote_viewer: Option<usize>,
-    /// `builders-route-around-mountains`: a Builder never enters a mountain,
-    /// whatever the Ski Resort unlock. The host's move pathing put none of
-    /// ours on a mountain in 984 Builder-turns after Professional Sports over
-    /// two 10-13 games and refused every move that ended on one, while the
-    /// board routed Builders across them. Set by the seat each turn.
-    pub observed_builders_avoid_mountains: bool,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves
     /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
@@ -13256,7 +13254,6 @@ impl From<GameSer> for Game {
                 observed_city_max_wall_hp: Arc::new(s.observed_city_max_wall_hp),
                 observed_wall_tier_rules: false,
                 lump_quote_viewer: None,
-                observed_builders_avoid_mountains: false,
                 congress_host_joiners: BTreeSet::new(),
                 // Not carried in a save: host refusals are rebuilt from the run's event
                 // log on every reconstruction, so a stale copy would only mislead.
@@ -14133,7 +14130,6 @@ impl Game {
                 observed_city_max_wall_hp: Arc::new(BTreeMap::new()),
                 observed_wall_tier_rules: false,
                 lump_quote_viewer: None,
-                observed_builders_avoid_mountains: false,
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),

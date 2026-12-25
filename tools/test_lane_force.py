@@ -310,7 +310,8 @@ class ShippedListsTest(unittest.TestCase):
     #:   and stay as they were; the Settler pump was off and stays off.
     #: - The theological rule changes nothing since 2026-12-24, when the game's
     #:   own reading of those fights took in all it added. It can be retired.
-    LIVE_ONLY = {"culture-and-religion-race-the-congress": ("culture", "religious"),
+    LIVE_ONLY = {"builders-route-around-mountains": ("live",),
+                 "culture-and-religion-race-the-congress": ("culture", "religious"),
                  "diplo-wonder-leans-on-production": ("live",),
                  "food-focus-grows-the-small-city": ("live",),
                  "science-seat-races-the-congress": (),
