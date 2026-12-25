@@ -1,0 +1,67 @@
+name: exp-local-test-builds
+# An experiment, not for merge. `tools/harness_share.py --only` on a session's
+# own machine builds at the ci profile's opt-level 3, incrementally. What do
+# opt-level 1, a short list of LLVM's passes and a front end on four threads
+# change: from nothing, after a changed test, after a changed function? One
+# runner, the tool told that it is not on one, a tree and a build folder each.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-local-test-builds.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and run as a session does
+        run: |
+          rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"; unset GITHUB_ACTIONS CI CARGO_INCREMENTAL
+          cargo fetch --locked
+          cat > "$T/edit.py" <<'PY'
+          import pathlib, re, sys
+          path, kind, n = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          text = path.read_text()
+          mark = "fn \\w+\\([^)]*\\)[^{;]*\\{\\n"
+          if kind == "test":
+              at = [m.end() for m in re.finditer(r"#\[test\]\n\s*" + mark, text)][3]
+          else:
+              at = [m.end() for m in re.finditer(r"\n    pub(?:\(\w+\))? " + mark, text)][5]
+          print("  edited", path, "line", text[:at].count("\n") + 1)
+          path.write_text(text[:at] + f"        std::hint::black_box({n}u32);\n" + text[at:])
+          PY
+          one() {  # what is timed, then the paths
+            what="$1"; shift; start=$(date +%s); code=0
+            python3 tools/harness_share.py --only "$@" > "$T/log" 2>&1 || code=$?
+            sed -i "s/$(printf '\033')\[[0-9;]*m//g" "$T/log"
+            echo "ARM $arm | $what | $(( $(date +%s) - start )) s in all, $(grep -m1 Finished "$T/log" | sed 's/.* in /built in /'), $(grep -m1 '^test result' "$T/log" | cut -c1-40), $(grep -m1 -o 'finished in .*' "$T/log"), exit $code"
+            [ $code = 0 ] || tail -5 "$T/log"
+          }
+          arm() {
+            arm="$1"; git worktree add -q --detach "$T/tree-$arm" HEAD; cd "$T/tree-$arm"
+            for set in "src/ai/advanced/tests/settling_tests.rs src/ai/advanced/settlement_value.rs" "src/game/city/tests.rs src/game/city.rs"; do
+              read -r tests source <<< "$set"; [ -f "$tests" ] && [ -f "$source" ] || { echo "ARM no such file: $set"; continue; }
+              one "$tests, from nothing" "$tests"
+              python3 "$T/edit.py" "$tests" test 1; one "$tests, a changed test" "$tests"
+              python3 "$T/edit.py" "$source" source 2; one "$tests, a changed function" "$tests"
+            done
+            du -sh target/harness-share | sed 's/^/ARM    /'; cd "$GITHUB_WORKSPACE"
+          }
+          export CARGO_PROFILE_CI_LTO=off
+          arm now
+          export CARGO_PROFILE_CI_OPT_LEVEL=1
+          arm level-1
+          printf '%s\n' '#!/bin/sh' "exec \"\$@\" -Cno-prepopulate-passes '-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>))),globaldce'" > "$T/list"
+          sed 's/^exec "\$@"/exec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features=/' "$T/list" > "$T/list-threads"; chmod +x "$T/list" "$T/list-threads"; cat "$T/list-threads"
+          export RUSTC_WORKSPACE_WRAPPER="$T/list"; arm list
+          export RUSTC_WORKSPACE_WRAPPER="$T/list-threads"; arm list-threads
