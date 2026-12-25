@@ -22,9 +22,10 @@ const WITH_A_CITY: [(&str, &str); 2] = [
 const ABOUT_THE_START: [usize; 6] = [3, 4, 2, 5, 1, 0];
 
 impl Game {
-    /// A soldier on the first free tile about the start `pos`. Past the six
-    /// tiles beside it the order is not measured.
+    /// A soldier, the player's own kind of it, on the first free tile about the
+    /// start `pos`. Past the six tiles beside it the order is not measured.
     pub(super) fn place_start_soldier(&mut self, kind: &str, pid: usize, pos: Pos) {
+        let kind = self.player_unit_replacement(pid, Name::new(kind));
         let ground = |spot: Pos| {
             let tile = self.map.get(spot)?;
             (self.rules.is_passable(tile)).then(|| self.rules.is_water(tile))
@@ -36,7 +37,7 @@ impl Game {
         let free = beside
             .chain((2..=3).flat_map(|radius| self.wring(pos, radius)))
             .find(|spot| ground(*spot) == same && self.unit_ids_at(*spot).is_empty());
-        self.spawn_unit(kind, pid, free.unwrap_or(pos));
+        self.spawn_unit(&kind, pid, free.unwrap_or(pos));
     }
 
     /// At setup: the soldiers now, the others noted for the cities to come.
@@ -167,6 +168,19 @@ mod tests {
             .map(|unit| unit.pos)
             .collect();
         assert_eq!(stands, [(7, 8), (7, 9), (8, 7), (9, 7), (9, 8)]);
+    }
+
+    #[test]
+    fn the_aztecs_and_gaul_open_with_their_own_warriors() {
+        let mut options = GameOptions::new(3, 44, 30, 88_106, 100, 0);
+        options.civs = ["Aztec", "Gaul", "Rome"].map(str::to_string).to_vec();
+        options.difficulty = "king".to_string();
+        options.barbarians = false;
+        let game = Game::new_with(options);
+        assert_eq!(units(&game, 0, "eagle_warrior"), 2);
+        assert_eq!(units(&game, 1, "gaesatae"), 2);
+        assert_eq!(units(&game, 2, "warrior"), 2);
+        assert_eq!(units(&game, 0, "warrior") + units(&game, 1, "warrior"), 0);
     }
 
     #[test]

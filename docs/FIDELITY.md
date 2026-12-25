@@ -8563,6 +8563,9 @@ starts at sea follow the same order on water. Two Deity computer players logged
 before they moved show the rest: west, north-west, south-west, north-east and
 south-east, and with water to the north-east the fifth stood to the east.
 
+The Aztecs opened with an Eagle Warrior in 20 of 20 of those games and Gaul with
+a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
+
 `Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
 two and three tiles away; no log shows what the game does then.
 
