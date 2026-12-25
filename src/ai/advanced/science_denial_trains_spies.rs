@@ -44,11 +44,7 @@ impl AdvancedAi {
     /// project or repair. The steal and denial claims share this rule.
     pub(super) fn spy_displaces(g: &Game, item: &Item) -> bool {
         match item {
-            Item::Building { building } => g
-                .rules
-                .buildings
-                .get(building)
-                .is_some_and(|spec| spec.outer_defense <= 0),
+            Item::Building { building } => !g.rules.is_wall(*building),
             Item::District { .. } => true,
             Item::Unit { unit } => g.rules.units.get(unit).is_some_and(|spec| {
                 spec.class != "military" && *unit != "settler" && *unit != "spy"

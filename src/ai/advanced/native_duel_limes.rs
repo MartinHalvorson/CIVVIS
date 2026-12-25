@@ -31,9 +31,7 @@ impl AdvancedAi {
         let item @ Item::Building { building } = city.queue.first()? else {
             return None;
         };
-        if g.rules.buildings.get(building)?.outer_defense <= 0
-            || g.item_invested_production(capital, item) <= 0.0
-        {
+        if !g.rules.is_wall(*building) || g.item_invested_production(capital, item) <= 0.0 {
             return None;
         }
         let held = g.players[pid].policies.contains(&crate::name!("limes"));

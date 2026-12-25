@@ -57,10 +57,10 @@ impl LeaderPool {
                 "Civilization VI leaders with their official abilities, civilization abilities, and unique units."
             }
             Self::ExpandedHistorical => {
-                "A conservatively curated historical roster with neutral CIVVIS rules."
+                "A wider cast of leaders from history. None has special abilities or unique units."
             }
             Self::Today => {
-                "A separate, data-driven contemporary roster. It becomes selectable when its records are supplied."
+                "Leaders of today. Not ready to play yet."
             }
         }
     }

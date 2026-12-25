@@ -654,10 +654,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Diplomatic Victory Points.
     // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
     // `Happinesses` table move out of the engine's code, at the same values.
+    // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
+    // where it had none; the meteor showers' and the nuclear accidents' rows
+    // move out of the engine's code.
+    // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
+    // to the row for 10 Citizens.
     // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6a55d4e2750df560"
+        "fnv1a64:639a6d0c06590cbe"
     );
 }
 

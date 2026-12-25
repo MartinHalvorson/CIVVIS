@@ -187,7 +187,7 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // The headings before the figures have one too: START 25, NOW 74 and score-82
 // say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  player:"The level whose AI bonuses it gets, who made it, its name and its version's date. Lv 4 (Prince) has no bonuses.",
+  player:"The level whose AI bonuses it gets, who made it, its name and its version's date. A player given none is at Lv 4 (Prince).",
   elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
   elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
   win_start:"Its chance of winning when the game began, in %.",

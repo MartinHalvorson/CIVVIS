@@ -153,11 +153,7 @@ impl AdvancedAi {
             {
                 return Some("a defender with hostiles in reach");
             }
-            Item::Building { building }
-                if g.rules.buildings.get(building).is_some_and(|spec| {
-                    spec.outer_defense > 0 || spec.replaces.as_deref() == Some("walls")
-                }) =>
-            {
+            Item::Building { building } if g.rules.is_wall(*building) => {
                 return Some("Walls");
             }
             _ => {}
