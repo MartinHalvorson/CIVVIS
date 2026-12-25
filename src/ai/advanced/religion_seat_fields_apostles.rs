@@ -286,7 +286,7 @@ impl AdvancedAi {
                     .get(building)
                     .and_then(|spec| spec.replaces)
                     .unwrap_or(*building);
-                !matches!(family.as_str(), "shrine" | "temple" | "walls")
+                !matches!(family.as_str(), "shrine" | "temple")
                     && !g.rules.is_wall(*building)
             }
             _ => false,

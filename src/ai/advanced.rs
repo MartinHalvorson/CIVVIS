@@ -21357,7 +21357,7 @@ impl AdvancedAi {
                     } else {
                         0.0
                     }
-                    + if building.contains("walls") && threatened {
+                    + if spec.is_wall() && threatened {
                         320.0
                     } else {
                         0.0
