@@ -148,3 +148,124 @@ fn team_domination_religion_score_and_terminal_credit_follow_stock_rules() {
     let team_score = religion.team_score_rank_key(0).0;
     assert_eq!(team_score, religion.score(0) + religion.score(1));
 }
+
+/// Two that are friends, for the thirty turns a Declaration of Friendship runs.
+fn befriend(game: &mut Game, first: usize, second: usize) {
+    game.record_contact(first, second);
+    let until = game.agreement_end();
+    game.players[first].friends_until.insert(second, until);
+    game.players[second].friends_until.insert(first, until);
+}
+
+fn declares_on(game: &Game, pid: usize) -> BTreeSet<usize> {
+    game.legal_actions(pid)
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::DeclareWar { player } | Action::DeclareWarWithCasusBelli { player, .. } => {
+                Some(player)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`: "Some member of
+/// your team is a friend or ally of a member of this player's team."
+#[test]
+fn one_friendship_across_the_teams_keeps_both_teams_from_war() {
+    let mut game = team_game(4, vec![Some(0), Some(0), Some(1), Some(1)], 88_005);
+    found_capitals(&mut game);
+    game.record_contact(0, 2);
+    game.record_contact(0, 3);
+    assert_eq!(declares_on(&game, 0), BTreeSet::from([2, 3]));
+
+    // Neither the one who declares nor the one declared on signed it, and a
+    // justified war is refused like any other.
+    game.do_denounce(0, 2).unwrap();
+    game.turn += 6;
+    befriend(&mut game, 1, 3);
+    assert!(game.casus_belli_available(0, 2, "formal_war"));
+    assert!(game.do_declare_war(0, 2).is_err());
+    assert!(game.do_declare_war(2, 0).is_err());
+    assert!(game
+        .do_declare_war_with_casus_belli(0, 2, "formal_war")
+        .is_err());
+    assert!(game.at_war.is_empty());
+    assert!(game.are_friends(1, 3), "and the friendship still stands");
+    assert_eq!(declares_on(&game, 0), BTreeSet::new());
+    // The panel gives the reason, so a seat deciding from its own view knows.
+    assert_eq!(
+        declares_on(&game.player_decision_view(0), 0),
+        BTreeSet::new()
+    );
+
+    // It lasts as long as the friendship does.
+    game.turn = game.players[1].friends_until[&3];
+    assert_eq!(declares_on(&game, 0), BTreeSet::from([2, 3]));
+    game.do_declare_war(0, 2).unwrap();
+    assert!(game.is_at_war(1, 3));
+}
+
+fn alliance_kinds_offered(game: &Game, pid: usize, other: usize) -> Vec<String> {
+    game.legal_actions(pid)
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::ProposeDeal {
+                player,
+                alliance,
+                friendship,
+                ..
+            } if player == other => {
+                assert!(!friendship, "teammates have no friendship to declare");
+                alliance
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn ally(game: &mut Game, from: usize, to: usize, kind: &str) -> Result<(), String> {
+    game.do_propose_deal(from, to, 0.0, 0.0, 0.0, false, false, false, Some(kind))?;
+    let deal = game.pending_deals.last().unwrap().id;
+    game.do_accept_deal(to, deal)
+}
+
+/// `DiplomaticStateActions` lists each kind of Alliance under
+/// `DIPLO_STATE_ALLIED` with `TeamOnly="true"`: being on one team is an
+/// alliance without a kind, and teammates may sign one that has a kind.
+#[test]
+fn teammates_sign_each_kind_of_alliance_and_one_at_a_time() {
+    let mut game = team_game(4, vec![Some(0), Some(0), Some(0), Some(1)], 88_006);
+    found_capitals(&mut game);
+    assert_eq!(alliance_kinds_offered(&game, 0, 1), Vec::<String>::new());
+    assert!(
+        ally(&mut game, 0, 1, "research").is_err(),
+        "no Civil Service"
+    );
+    for player in 0..3 {
+        game.players[player]
+            .civics
+            .insert(crate::name!("civil_service"));
+    }
+    let kinds = ["research", "cultural", "economic", "military", "religious"];
+    assert_eq!(alliance_kinds_offered(&game, 0, 1), kinds);
+
+    // Two offers that cross: the second finds the pair allied already.
+    game.do_propose_deal(1, 0, 0.0, 0.0, 0.0, false, false, false, Some("military"))
+        .unwrap();
+    let crossed = game.pending_deals.last().unwrap().id;
+    ally(&mut game, 0, 1, "research").unwrap();
+    assert!(game.do_accept_deal(0, crossed).is_err());
+    assert_eq!(game.alliance_with(0, 1).unwrap().kind, "research");
+    // One alliance to a pair, and one of each kind to a civilization.
+    assert_eq!(alliance_kinds_offered(&game, 0, 1), Vec::<String>::new());
+    assert!(ally(&mut game, 0, 1, "military").is_err());
+    assert_eq!(game.alliance_with(0, 1).unwrap().kind, "research");
+    assert_eq!(alliance_kinds_offered(&game, 0, 2), kinds[1..]);
+
+    // They are still teammates when it runs out.
+    game.turn = game.alliance_with(0, 1).unwrap().ends;
+    assert!(game.alliance_with(0, 1).is_none());
+    assert!(game.are_allied(0, 1));
+    assert_eq!(alliance_kinds_offered(&game, 0, 1), kinds);
+}

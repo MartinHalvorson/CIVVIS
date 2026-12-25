@@ -10186,6 +10186,34 @@ engine asked that when an alliance was offered and not when it was signed, so tw
 offers of one kind that crossed were both signed. It asks both times now
 (`Game::alliance_still_open`).
 
+Two players have one Alliance between them, too: `GetAllianceType` answers with a
+single kind. Offers of two kinds that crossed were both signed, and the second
+replaced the first. The second is refused now.
+
+## A team's alliances, and the friend who keeps it from war (2026-12-25)
+
+Teammates "share a permanent diplomatic alliance" (Civilopedia, Teams). It is one
+without a kind, and they may sign one that has a kind on top of it:
+`DiplomaticStateActions` lists all five under `DIPLO_STATE_ALLIED` with
+`TeamOnly="true"`, from Civil Service like any other. The engine took such an
+offer but never listed it among the legal actions, so a person could not make it.
+The computer players could, and hold nearly three at a time in a 4v4. The panel
+also hid the ones they had.
+
+A team goes to war as one, so one pact across the two sides stops all of it:
+"Some member of your team is a friend or ally of a member of this player's team"
+(`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`). The engine asked
+only the two who were named, then tore up the friendships of the rest. In 24
+league 4v4 games between computer players that happened 24 times, in 14 of the
+games. `Game::pact_bars_war` asks every pair, for a surprise war, a justified one
+and a Joint War, and a seat is shown its teammates' pacts so that it knows. The
+same 24 games after it: never, and 46 fronts opened a game where there had been
+62.
+
+Not ported: teammates may also renew an alliance before it ends
+(`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
+game's code and not in its data, so here they sign again once it has run out.
+
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 
 "Pushes defending enemy units back from their hex in any battle where they score
