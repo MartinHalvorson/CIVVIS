@@ -40,9 +40,17 @@ fn follow(game: &mut Game, city: u32, religion: &str) {
 }
 
 impl Game {
+    /// Put every request to the next Special Session, at nobody's cost.
+    pub(crate) fn call_every_request(&mut self) {
+        for request in &mut self.pending_emergencies {
+            request.called_by = Some(request.target);
+        }
+    }
+
     /// Hold a Special Session on every request, with the votes of all who were
     /// asked behind each.
     pub(crate) fn pass_every_request(&mut self) {
+        self.call_every_request();
         self.process_congress();
         let requests: Vec<(String, BTreeSet<usize>)> = self
             .pending_emergencies
@@ -359,6 +367,7 @@ fn one_special_session_votes_on_every_request() {
     let mut game = two_ask_for_aid();
     assert_eq!(game.pending_emergencies.len(), 2);
     assert!(game.aid_requests.is_empty(), "nothing runs before the vote");
+    game.call_every_request();
     game.process_congress();
     let session = game.congress.clone().unwrap();
     assert_eq!(session.resolutions.len(), 2);
@@ -472,4 +481,54 @@ fn a_refused_competition_stays_away_for_sixty_turns() {
     assert!(game.competitions_on_offer().is_empty());
     game.turn = opened + 60;
     assert_eq!(game.competitions_on_offer().len(), 1);
+}
+
+#[test]
+fn a_request_waits_until_somebody_pays_to_call_a_session() {
+    let mut game = two_ask_for_aid();
+    game.next_regular_congress = Some(game.turn + 90);
+    game.players[3].diplomatic_favor = 500.0;
+    game.at_war.insert(pair(2, 3));
+    game.players[2].dvp = 5;
+    game.call_nuclear_emergency(2);
+    let ids: Vec<u32> = game.pending_emergencies.iter().map(|r| r.id).collect();
+    let open = |game: &Game, pid: usize| -> Vec<u32> {
+        let requests = game.requests_open_to(pid);
+        requests.iter().map(|request| request.id).collect()
+    };
+    // Aid is its target's to ask for, the rest anybody's who is asked to join.
+    assert_eq!(open(&game, 3), [ids[2]]);
+    assert!(open(&game, 0).is_empty(), "30 Favor each");
+    game.players[0].diplomatic_favor = 59.0;
+    assert_eq!(open(&game, 0), [ids[0], ids[2]]);
+    game.process_congress();
+    assert!(game.congress.is_none(), "nobody has called one");
+    assert_eq!(game.pending_emergencies.len(), 3);
+
+    game.current = 0;
+    let call = Action::CallSpecialSession { request: ids[0] };
+    assert!(game.legal_actions(0).contains(&call));
+    game.apply(0, &call).unwrap();
+    assert!(game.apply(0, &call).is_err(), "once is enough");
+    assert_eq!(game.players[0].diplomatic_favor, 29.0);
+    // Another may add to the same session before the turn is over.
+    assert_eq!(open(&game, 3), [ids[2]]);
+    game.do_call_special_session(3, ids[2]).unwrap();
+    game.turn += 1;
+    let convened = game.turn;
+    game.process_congress();
+    let session = game.congress.as_ref().unwrap();
+    assert_eq!(session.resolutions.len(), 2);
+
+    // The one nobody called still waits. The next call is 15 turns after the
+    // result, so that session opens 17 after this one.
+    game.players[1].diplomatic_favor = 30.0;
+    game.turn = session.closes;
+    game.process_congress();
+    assert_eq!(game.pending_emergencies.len(), 1);
+    assert_eq!(game.turn, convened + 1);
+    game.turn += 14;
+    assert!(open(&game, 1).is_empty());
+    game.turn += 1;
+    assert_eq!(open(&game, 1), [ids[1]]);
 }

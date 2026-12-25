@@ -1761,6 +1761,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         eligible: [2].into_iter().collect(),
         requested: vote_game.turn,
         religion: None,
+        called_by: None,
     }];
     vote_game.congress = Some(crate::game::CongressSession {
         convened: vote_game.turn,
