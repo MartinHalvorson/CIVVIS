@@ -36,7 +36,7 @@ TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion"
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
 
-Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - Mixed AI Strategies, choose the game difficulty and start. Keep your opponents set to Computer. Above Prince, they receive the usual AI bonuses.
+Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - Mixed AI Strategies, choose the game difficulty and start. Keep your opponents set to Computer. In Advanced Setup, CIVVIS bonuses lets you choose their difficulty separately.
 
 Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
@@ -44,7 +44,7 @@ The default lineup deals different specialties to your rivals. Race HolyRoller t
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
-Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or bonuses unless you pick a higher level under CIVVIS bonuses in Advanced Setup. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
+Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. By default each opponent receives the normal bonuses for that difficulty. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 
 
 def ratings(data: Path = DATA) -> dict:
@@ -127,12 +127,16 @@ def own_ai() -> dict[str, str]:
     return payload
 
 
-#: What the setup screen's "CIVVIS bonuses" can be set to past the difficulty's own.
-BONUS_LEVELS = tuple(f"lv{level}" for level in range(5, 11))
+#: The setup screen lists the eight Firaxis difficulties, then two extensions.
+EXACT_LEVELS = tuple(f"ai{level}" for level in range(1, 9))
+BONUS_LEVELS = (*EXACT_LEVELS, "lv9", "lv10")
+# A save that was raised under the original system still has the native
+# starting rows. Preserve its effects and only the outstanding city grants.
+LEGACY_RAISES = tuple(f"lv{level}" for level in range(5, 9))
 
 
 def bonuses() -> dict[str, str]:
-    """The AI's bonuses past the difficulty's own, for the CIVVIS opponents of a player who
+    """The selected AI bonuses for the CIVVIS opponents of a player who
     asks for them on the setup screen: the control mod's rows and script (docs/CHEAT_SCALE.md),
     told by `Bonuses.lua` who gets them."""
     def source(folder, name):
@@ -140,21 +144,30 @@ def bonuses() -> dict[str, str]:
 
     shared = install.HOTSEAT_HANDICAP
     return {"CivvisBonuses.sql": source(install.MOD_SOURCE, f"{shared}.sql"),
+            "CivvisOpening.sql": source(SOURCE, "CivvisOpening.sql"),
             "CivvisBonuses.lua": (source(SOURCE, "Observe.lua") + source(SOURCE, "Bonuses.lua")
                                   + install.installed_lua(source(install.MOD_SOURCE, f"{shared}.lua")))}
 
 
 def bonus_criteria() -> str:
-    """A game nobody asked for bonuses in loads neither file."""
-    matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
-                      f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
-                      for level in BONUS_LEVELS)
-    return f'    <Criteria id="CivvisBonusesPicked" any="1">\n{matches}    </Criteria>\n'
+    """The default leaves both the gameplay database and the scripts alone."""
+    def one(name, levels):
+        matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
+                          f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
+                          for level in levels)
+        return f'    <Criteria id="{name}" any="1">\n{matches}    </Criteria>\n'
+
+    return (one("CivvisBonusesPicked", (*BONUS_LEVELS, *LEGACY_RAISES))
+            + one("CivvisExactOpening", EXACT_LEVELS))
 
 
 BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="CivvisBonusesPicked">
       <Properties><LoadOrder>100000</LoadOrder></Properties>
       <File>CivvisBonuses.sql</File>
+    </UpdateDatabase>
+    <UpdateDatabase id="CivvisBonusOpening" criteria="CivvisExactOpening">
+      <Properties><LoadOrder>100001</LoadOrder></Properties>
+      <File>CivvisOpening.sql</File>
     </UpdateDatabase>
     <AddGameplayScripts id="CivvisBonusesScript" criteria="CivvisBonusesPicked">
       <File>CivvisBonuses.lua</File>

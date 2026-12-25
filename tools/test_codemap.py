@@ -145,17 +145,24 @@ class TheRealTree(unittest.TestCase):
             self.assertIn(f"armed for a lane (deploy/lane-force-on/): {said}\n", out.getvalue())
 
     def test_a_turn_has_its_known_steps_in_order(self):
-        names = [name for _, name, _ in codemap.turn_order()]
-        self.assertGreater(len(names), 50)
+        steps = codemap.turn_order()
+        names = [step.name for step in steps]
+        self.assertGreater(len(names), 150)
         self.assertLess(names.index("assess"), names.index("advanced_research"))
-        # The units move in the second half of the turn, which is a function of
-        # its own, and that function is not a step.
         self.assertLess(names.index("advanced_production"), names.index("advanced_units"))
-        self.assertNotIn("take_turn_after_production", names)
+        # A phase is a heading, not a step, and one phase may call another.
+        phase = {step.name: step.phase for step in steps}
+        self.assertEqual(phase["advanced_production"], "run_the_governors")
+        self.assertEqual(phase["advanced_units"], "move_the_units")
+        self.assertEqual(set(phase.values()) & set(names), set())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            codemap.print_turn()
+        self.assertIn("\nmove_the_units\n", out.getvalue())
 
     def test_a_search_finds_the_turn_loop(self):
         ranked = codemap.search(["take_turn_inner"], codemap.index())
-        self.assertIn("src/ai/advanced.rs", [row[1].path for row in ranked])
+        self.assertIn(codemap.TURN_FILE, [row[1].path for row in ranked])
 
 
 if __name__ == "__main__":

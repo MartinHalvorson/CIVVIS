@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use crate::small_list::SmallList;
 use std::sync::OnceLock;
 
 use super::*;
@@ -675,19 +676,30 @@ impl Game {
             .iter()
             .flat_map(|cid| &self.cities[cid].owned_tiles)
             .copied()
-            .filter(|pos| self.map.tiles[pos].road > 0)
+            .filter(|pos| {
+                let tile = &self.map.tiles[pos];
+                tile.road > 0 || tile.pillaged_road > 0
+            })
             .collect();
         for pos in worse {
-            self.lay_road(pos, level);
+            let tile = self.map.tiles.get_mut(&pos).unwrap();
+            if tile.pillaged_road > 0 {
+                // Bettered with the rest, and still pillaged.
+                tile.pillaged_road = tile.pillaged_road.max(level);
+            } else {
+                self.lay_road(pos, level);
+            }
         }
     }
 
-    /// Lay a road of the given route level on one tile of land. A better one
-    /// already there stays.
+    /// Lay a road of the given route level on one tile of land. One as good
+    /// already there stays, pillaged or not.
     pub(super) fn lay_road(&mut self, pos: Pos, level: u8) {
-        let bare = |tile: &Tile| !self.rules.terrains[tile.terrain].water && tile.road < level;
-        if self.map.get(pos).is_some_and(bare) {
-            self.map.tiles.get_mut(&pos).unwrap().road = level;
+        let worse = |tile: &Tile| {
+            !self.rules.terrains[tile.terrain].water && tile.road.max(tile.pillaged_road) < level
+        };
+        if self.map.get(pos).is_some_and(worse) {
+            self.map.tiles.get_mut(&pos).unwrap().build_road(level);
         }
     }
 
@@ -939,23 +951,13 @@ impl Game {
                 offered.as_ref().map_or(&[], |way| &way.tiles)
             }
         };
-        let mut seen = [0u32; 8];
-        let mut seen_len = 0usize;
-        let mut seen_overflow: Vec<u32> = Vec::new();
+        let mut seen = SmallList::<u32, 8>::new(0);
         for pos in way.iter().copied().chain(std::iter::once(dest_city.pos)) {
             let Some(cid) = self.city_at(pos) else {
                 continue;
             };
-            if seen[..seen_len].contains(&cid)
-                || (!seen_overflow.is_empty() && seen_overflow.contains(&cid))
-            {
+            if !seen.push_new(cid) {
                 continue;
-            }
-            if seen_len < seen.len() {
-                seen[seen_len] = cid;
-                seen_len += 1;
-            } else {
-                seen_overflow.push(cid);
             }
             let Some(city) = self.cities.get(&cid) else {
                 continue;

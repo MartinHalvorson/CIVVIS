@@ -1083,6 +1083,9 @@ impl AdvancedAi {
         /// Opt-in gene `spies-mass-on-the-leading-racer`; see
         /// `advanced/spies_mass_on_the_leading_racer.rs`.
         spies_mass_on_the_leading_racer => enable_spies_mass_on_the_leading_racer, disable_spies_mass_on_the_leading_racer;
+        /// `spare-charges-hold-the-majority`: see
+        /// `advanced/spare_charges_hold_the_majority.rs`.
+        spare_charges_hold_the_majority => enable_spare_charges_hold_the_majority, disable_spare_charges_hold_the_majority;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
@@ -2478,6 +2481,9 @@ impl AdvancedAi {
         /// Opt-in gene `satellite-holds-the-pad`; see
         /// [`Self::satellite_holds_the_pad`].
         satellite_holds_the_pad => enable_satellite_holds_the_pad, disable_satellite_holds_the_pad;
+        /// Opt-in gene `lane-takes-the-weak-neighbour`; see
+        /// [`Self::lane_takes_the_weak_neighbour`].
+        lane_takes_the_weak_neighbour => enable_lane_takes_the_weak_neighbour, disable_lane_takes_the_weak_neighbour;
         /// Opt-in gene `stalled-conquest-takes-science`; see
         /// [`Self::stalled_conquest_takes_science`].
         stalled_conquest_takes_science => enable_stalled_conquest_takes_science, disable_stalled_conquest_takes_science;

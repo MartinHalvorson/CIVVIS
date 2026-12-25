@@ -2,7 +2,7 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves and uses your normal difficulty settings.
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves. You can choose how much help CIVVIS gets.
 
 [b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
 
@@ -14,7 +14,12 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
-By default, CIVVIS and Firaxis opponents get the same difficulty bonuses. For a tougher Ancient Era start, open Advanced Setup → [b]CIVVIS bonuses[/b] and choose a higher level, up to two steps above Deity. Only CIVVIS opponents get the extra bonuses. A lower choice leaves the normal difficulty bonuses in place.
+[h2]Choose how much help CIVVIS gets[/h2]
+Leave [b]CIVVIS bonuses[/b] at [b]Match game difficulty[/b] for the usual game rules. To change just your CIVVIS opponents, start a new Ancient Era game and open [b]Advanced Setup → CIVVIS bonuses[/b]. Pick any level from [b]1 (Settler)[/b] to [b]8 (Deity)[/b]. Levels 9 and 10 go beyond Deity.
+
+Try [b]CIVVIS + Firaxis[/b] on King with CIVVIS set to Deity, or reverse the two. Human players, city-states and Firaxis opponents keep their usual rules. The first three levels give the same AI start. Prince adds yields and experience. King and up add Combat Strength, Warriors and civilian units. Builders and Settlers arrive as cities are founded.
+
+After a turn, open [b]Reports → Global → CIVVIS AI fix[/b]. Hover over the level to see what your opponents received. Keep the same mod enabled when you reload.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
@@ -65,6 +70,6 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or bonuses unless you pick a level under CIVVIS bonuses.
+We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

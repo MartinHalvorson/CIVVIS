@@ -2898,6 +2898,9 @@ pub struct QueryCache {
     /// every origin and destination pair, and each pair asks for the whole
     /// empire's Tourism.
     tourism: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (f64, f64)>>>,
+    /// `player_yield_extras` per player. The standings read every rival's
+    /// income for each seat, from two forecasts.
+    yield_extras: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Yields>>>,
     /// `tree_effect` per player and effect (the effect's interned id). Tile
     /// yields, traversal classes and formation checks ask the same few
     /// effects of the same seat over and over, and each answer walks the
@@ -3644,6 +3647,7 @@ struct QueryMemoSpares {
     wonder_effects: WonderEffectsByPlayer,
     tourism: crate::fast_map::FastMap<usize, (f64, f64)>,
     domestic_tourists: crate::fast_map::FastMap<usize, i64>,
+    yield_extras: crate::fast_map::FastMap<usize, Yields>,
 }
 
 thread_local! {
@@ -3875,6 +3879,12 @@ impl QueryMemo<'_> {
                 &mut s.domestic_tourists,
                 &mut s.populated_mask,
                 27,
+            );
+            recycle_query_map(
+                &q.yield_extras,
+                &mut s.yield_extras,
+                &mut s.populated_mask,
+                28,
             );
         });
         q.alternate_production.set(None);
@@ -9079,7 +9089,7 @@ pub struct PlayerAside {
     pub borders_enforced: Option<bool>,
     /// AI difficulty (1 to 8) received from a live game. Generic self-play
     /// level zero means no grants. A live Prince AI also has zero steps
-    /// above Prince, but gets the first step of yield bonuses.
+    /// above Prince, but gets the first step of yields and experience.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_bonus_difficulty: Option<usize>,
     /// Diplomatic Visibility this seat holds on each rival AS THE HOST REPORTS
@@ -10173,7 +10183,8 @@ pub enum Action {
         unit: u32,
         city: u32,
     },
-    /// Spend one charge for 20% of an active district for an Aztec Builder.
+    /// Spend one charge for 20% of an active district for an Aztec Builder, or
+    /// for 15% of an Ancient or Classical Wonder for one of Qin's.
     /// Military Engineers can contribute to Aqueducts, Dams, and Canals
     /// (20%, or 40% for England's Workshop of the World).
     ContributeDistrict {
@@ -14714,11 +14725,10 @@ impl Game {
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
     /// (`Rules::cheat_rung`; level 0 is `None` except a mirrored Prince AI). Any other
-    /// major reads the game's rung (at a Prince table Prince's, which makes no
-    /// discrete grant) unless a person holds it or it is exempt.
-    /// The yield percentage is `handicap_yield_pct`'s to say, because an
-    /// undealt seat's may sit on another rung (`ai_yield_rung`) and a Prince
-    /// table with nobody outside the bargain pays none (`rung_yield_pct`).
+    /// major reads the game's rung unless a person holds it or it is exempt.
+    /// Read the actual awards via `handicap_yield_pct` and `handicap_xp_pct`.
+    /// A base Prince table skips both and a yield calibration may change
+    /// yields separately.
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
             if level == 0 && self.players[pid].observed_bonus_difficulty == Some(4) {
@@ -15016,6 +15026,14 @@ impl Game {
             .is_some_and(|player| !player.is_minor && !player.is_barbarian)
     }
 
+    /// In all-CIVVIS self-play Prince is our base ruleset. Live opponents
+    /// and AI seats facing a human or an exempt seat use stock Prince.
+    fn base_prince_table(&self) -> bool {
+        self.difficulty == "prince"
+            && self.human_seats.is_empty()
+            && self.handicap_exempt.is_empty()
+    }
+
     /// The percentage the game's rung adds to an undealt AI seat's yields,
     /// before the calibration knobs of [`Game::handicap_yield_pct`].
     ///
@@ -15026,11 +15044,7 @@ impl Game {
     /// nobody is paid there. From King up such a table asks for the rung's
     /// bonuses and gets them.
     pub fn rung_yield_pct(&self) -> Yields {
-        if self.difficulty == "prince"
-            && self.ai_yield_rung.is_none()
-            && self.human_seats.is_empty()
-            && self.handicap_exempt.is_empty()
-        {
+        if self.base_prince_table() && self.ai_yield_rung.is_none() {
             return Yields::default();
         }
         self.handicap_yield_spec().ai_yield_pct
@@ -17207,6 +17221,17 @@ impl Game {
         if !self.victory_conditions.religious {
             return;
         }
+        // ★ A SEAT'S PLAN IS NOT THE GAME. A planning copy and a board mirrored
+        // from Civilization VI hold only the cities the seat knows. Crowned
+        // from those, a finished world refuses every later order of the turn
+        // ("game over") while the real game goes on. Hot Seat
+        // `rhai5-ffa-20261225T042810Z` turn 160: the turn's first spread gave
+        // our faith the last majority on the map we knew, 37 of the turn's 86
+        // orders were dropped, 25 Apostles stood still, and Khmer founded
+        // another city the same round. Only the real board ends a game.
+        if self.planning_role == PlanningRole::Seat || !self.host_observed.is_empty() {
+            return;
+        }
         if self.is_finished() {
             return;
         }
@@ -17303,7 +17328,13 @@ impl Game {
     /// Civilization VI's top bar next to the city sum, so every reader of
     /// "yields per turn" adds this to the cities.
     pub fn player_yield_extras(&self, pid: usize) -> Yields {
-        self.player_yield_extras_inner(pid, true)
+        // A trace has to see what every reading asks the policy deck.
+        if self.query_memo.policy_reads_on.get() {
+            return self.player_yield_extras_inner(pid, true);
+        }
+        remembered(&self.query_memo.yield_extras, pid, || {
+            self.player_yield_extras_inner(pid, true)
+        })
     }
 
     /// The public Science and Culture readback can omit the Great Person

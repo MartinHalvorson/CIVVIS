@@ -222,15 +222,15 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_city, 1);
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
+    game.one_disaster_kills(target_city, 4);
     assert!(
         game.pending_emergencies.is_empty(),
         "no World Congress sits before the Medieval era"
     );
     game.world_era = 2;
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_city, 1);
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
+    game.one_disaster_kills(target_city, 4);
     assert!(
         game.aid_requests.is_empty(),
         "the Congress votes on it first"
@@ -283,6 +283,40 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     );
 }
 
+/// `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN`: the citizens and buildings one
+/// disaster took count together, and a citizen must be among them.
+#[test]
+fn aid_is_asked_for_only_after_four_losses_in_one_disaster() {
+    let mut asked = game_with_capitals();
+    asked.record_contact(0, 1);
+    asked.native_competitions = true;
+    asked.world_era = 2;
+    let city = asked.player_city_ids(0)[0];
+    asked.cities.get_mut(&city).unwrap().pop = 20;
+    let asks_after = |citizens: i32, buildings: &[&'static str]| {
+        let mut game = asked.clone();
+        let before = game.disaster_harm();
+        game.disaster_population_loss(city, citizens);
+        let pillaged = buildings.iter().map(|name| Name::new(name));
+        let struck = game.cities.get_mut(&city).unwrap();
+        struck.pillaged_buildings.extend(pillaged);
+        game.let_the_stricken_ask(&before);
+        !game.pending_emergencies.is_empty()
+    };
+    assert!(!asks_after(3, &[]));
+    assert!(asks_after(4, &[]));
+    assert!(asks_after(1, &["library", "university", "market"]));
+    assert!(!asks_after(1, &["library", "university"]));
+    assert!(!asks_after(0, &["library", "university", "market", "bank"]));
+
+    // Losses of separate disasters are not added up.
+    let mut game = asked.clone();
+    for _ in 0..4 {
+        game.one_disaster_kills(city, 1);
+    }
+    assert!(game.pending_emergencies.is_empty());
+}
+
 /// `GameOptions::ai_leaves_the_statue` (`gene_screen`'s calibrated rival
 /// chairs): a handicapped AI major leaves most Aid Requests alone and never
 /// sends the finishing gift. A request it leaves is not on its menu at all;
@@ -298,9 +332,9 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     game.world_era = 2;
     let member_city = game.player_city_ids(1)[0];
     let target_city = game.player_city_ids(0)[0];
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
     game.turn = 60;
-    game.disaster_population_loss(target_city, 1);
+    game.one_disaster_kills(target_city, 4);
     game.pass_every_request();
     assert_eq!(game.aid_requests.len(), 1);
     assert!(!game.sends_no_aid_gift(1));

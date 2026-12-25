@@ -48,18 +48,32 @@ opening strategies.
 | **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
 | **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
 
-**Advanced Setup → CIVVIS bonuses** defaults to **As your difficulty**.
-Leave it there for the same bonuses as a Firaxis opponent. To give only
-the CIVVIS opponents stronger bonuses, start a new Ancient Era game and
-choose a higher level. For example, choose Prince for the game and **Lv 8
-(Deity)** for CIVVIS to compare Deity-strength CIVVIS opponents with Prince
-opponents in a **CIVVIS + Firaxis** game. Human players and city-states keep
-their usual rules.
+### Choosing an AI difficulty
 
-A level sets a minimum. Choosing King in a Deity game leaves Deity bonuses
-in place. **Lv 9** and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md)
-one and two steps beyond Deity. The report shows the setting in builds that
-include this option. Keep the mod enabled when you reload.
+In a new Ancient Era game open **Advanced Setup → CIVVIS bonuses**. The
+default **Match game difficulty** uses the regular game rules and loads no
+bonus script. Select any level from **1 (Settler)** through **8 (Deity)**
+to set the difficulty of the CIVVIS opponents independently. **Lv 9**
+and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md) one and two steps
+above Deity. A person, a city-state or an original Firaxis opponent keeps
+the normal rules for the game.
+
+Try **CIVVIS + Firaxis**, set the game to Deity and choose **Lv 5 (King)**
+for CIVVIS. Each CIVVIS rival starts with two Warriors and receives a
+Builder at its first city. Its Firaxis neighbour starts with five Warriors
+and gets a Builder and a Settler at each of its first two cities.
+Civilizations with unique Warriors keep their replacements. The first
+three levels give computer opponents the same start. Prince gives the
+first yield and experience bonuses. In Standard Rules, Prince also gives
+one technology boost and one civic boost. Each level adds one of each,
+up to five of each on Deity. Rise and Fall and Gathering Storm omit those
+starting boosts.
+
+The setting applies both to the mod alone and to opponents the companion
+app plays. After a turn, hover over the confirmed level in **Reports →
+Global → CIVVIS AI fix** for its breakdown. Keep the mod enabled on reload.
+Old saves retain their starting choice. The setting is hidden for
+**Firaxis (original AI)**, non-Ancient starts and unsupported rulesets.
 
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
@@ -75,6 +89,8 @@ No logs or additional downloads are needed.
 
 | If the report shows | What to do |
 | --- | --- |
+| AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new Ancient Era game. |
+| Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
 | Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
 | No computer opponents | Set rival slots to **Computer** in a new game. AI fix leaves the human slots to you. |
 | Check setup | The planner encountered an error. Try a new game with only AI fix changing the AI. |
@@ -234,10 +250,11 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Keep the usual difficulty bonuses."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Set CIVVIS bonuses separately from Settler to Deity, or keep the usual rules."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
+lua5.1 tools/civ6_control/mod/workshop_bonuses_test.lua
 ```
 
 `vdf` puts the mod under `content/` and keeps the SteamCMD item file beside

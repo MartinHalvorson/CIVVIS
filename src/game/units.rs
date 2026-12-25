@@ -93,8 +93,8 @@ impl Game {
                 .get_name(crate::name!("builder_charges"))
                 .unwrap_or(0.0) as i32;
         }
-        if self.has_ability(owner, "dynastic_cycle") {
-            charges += 1; // China: First Emperor
+        if self.led_by_the_first_emperor(owner) {
+            charges += 1;
         }
         charges
     }
