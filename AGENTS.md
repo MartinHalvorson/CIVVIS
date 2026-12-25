@@ -244,8 +244,9 @@ green; something simply asserts a fact that nothing verifies.
   where the whole harness is about ten minutes and one compiler
   process of 10.6 GB (`docs/VERSION_CONTROL.md`, "Before marking the PR
   ready"). A machine that cannot hold the whole build can hold this one.
-- Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
-  and record the results in the PR. Bringing the branch up to the latest
+- Before a PR becomes ready, run the checks its `## Validation` list names and
+  record the results there. The list does not ask for the whole Rust suite:
+  the gate runs that on every PR. Bringing the branch up to the latest
   `origin/main` is `ship`'s step, not yours: it merges `main` and starts the
   gate again, unless the head you pushed already has a gate run that is still
   fresh, which it then keeps (`docs/VERSION_CONTROL.md`, "Update and
