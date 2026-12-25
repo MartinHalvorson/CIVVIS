@@ -54,10 +54,12 @@ impl Game {
             &self.rules.units[attacker.kind],
             &self.rules.units[defeated.kind],
         );
-        if self.players[attacker.owner].is_barbarian
-            || self.players[defeated.owner].is_barbarian
-            || theirs.class != "military"
-        {
+        // One on a Free City's Courser had, and those carry `is_barbarian` too.
+        let barbarian = |pid: usize| {
+            let player = &self.players[pid];
+            player.is_barbarian && !player.is_free_city
+        };
+        if barbarian(attacker.owner) || barbarian(defeated.owner) || theirs.class != "military" {
             return None;
         }
         let possible = if either(eagle) {
@@ -83,9 +85,27 @@ impl Game {
         (odds > 0.0 && self.rng.uniform(0.0, 100.0) < odds).then_some(kind)
     }
 
-    /// Put the prisoner of `pid` where it was beaten, once that unit is gone.
+    /// Put the prisoner of `pid` where it was beaten, once that unit is gone. A
+    /// fighting unit takes the tile and what stood there undefended, as any that
+    /// enters it does. Otherwise it stands beside a tile that is still taken.
     pub(super) fn place_prisoner(&mut self, pid: usize, kind: Name, pos: Pos) {
-        let uid = self.spawn_unit(kind.as_str(), pid, pos);
+        let left = self.unit_ids_at(pos);
+        let undefended = left.iter().all(|uid| {
+            let unit = &self.units[uid];
+            self.rules.units[unit.kind].class != "military" && self.is_at_war(pid, unit.owner)
+        });
+        let takes_the_tile = kind != "builder" && undefended;
+        let uid = if left.is_empty() || takes_the_tile {
+            Some(self.spawn_unit(kind.as_str(), pid, pos))
+        } else {
+            self.place_new_unit(kind.as_str(), pid, pos)
+        };
+        let Some(uid) = uid else {
+            return;
+        };
+        if takes_the_tile {
+            self.resolve_entered_units(uid, pos);
+        }
         let Some(unit) = self.units.get_mut(&uid) else {
             return;
         };

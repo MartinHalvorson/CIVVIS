@@ -159,12 +159,12 @@
   "vijaya_wimalaratne": {"name":"Vijaya Wimalaratne","kind":"general","era":7,"cost":1320,"effects":{"land_unit_promotion_level":1}},
 
   "ferdinand_magellan": {"name":"Ferdinand Magellan","kind":"admiral","era":3,"cost":240,"effects":{"gold":300}},
-  "ching_shih": {"name":"Ching Shih","kind":"admiral","era":4,"cost":420,"effects":{"gold":500}},
+  "ching_shih": {"name":"Ching Shih","kind":"admiral","era":4,"cost":420,"effects":{"gold":500,"naval_trade_plunder_pct":60}},
 
   "artemisia": {"name":"Artemisia","kind":"admiral","era":1,"cost":60,"effects":{"naval_unit_promotion_level":1}},
   "hanno_the_navigator": {"name":"Hanno the Navigator","kind":"admiral","era":1,"cost":60,"gifts":{"district":"harbor","unit_class":"naval_melee"}},
   "himerios": {"name":"Himerios","kind":"admiral","era":2,"cost":120,"effects":{"naval_unit_promotion_level":1}},
-  "francis_drake": {"name":"Francis Drake","kind":"admiral","era":3,"cost":240,"gifts":{"unit":"privateer","unit_promoted":true,"district":"harbor"}},
+  "francis_drake": {"name":"Francis Drake","kind":"admiral","era":3,"cost":240,"effects":{"naval_trade_plunder_pct":50},"gifts":{"unit":"privateer","unit_promoted":true,"district":"harbor"}},
   "yi_sun_sin": {"name":"Yi Sun-sin","kind":"admiral","era":3,"cost":240,"effects":{"coal_per_turn":1},"gifts":{"unit":"ironclad","unit_promoted":true,"district":"harbor"}},
   "laskarina_bouboulina": {"name":"Laskarina Bouboulina","kind":"admiral","era":4,"cost":420,"effects":{"naval_unit_promotion_level":1}},
   "franz_von_hipper": {"name":"Franz von Hipper","kind":"admiral","era":5,"cost":660,"effects":{"coal_per_turn":1},"gifts":{"unit":"battleship","unit_promoted":true,"district":"harbor"}},
