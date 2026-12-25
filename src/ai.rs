@@ -5054,7 +5054,7 @@ impl BasicAi {
                 .retain(|_, marked| *marked + 1 >= turn);
         }
         // The watch is a hash map; the journal tells the units in one order.
-        blocked.sort_unstable_by_key(|(uid, ..)| *uid);
+        blocked.sort_unstable_by_key_shared(|(uid, ..)| *uid);
         for (uid, from, step, kind) in blocked {
             think!(self.journal, Military, Detail,
                    "{kind} {uid} stops re-asking a move the host keeps refusing";
