@@ -7,8 +7,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
-local land = assert(report:match("(local improvements\nlocal function improvable.-\nend\n)"))
-local picks = assert(report:match("(local refused = {}\n.-local function crewOrders%(id, idle%).-\nend\n)"))
+local picks = assert(report:match("(local improvements\nlocal function improvable.-local function crewOrders%(id, idle%).-\nend\n)"))
 local does = assert(script:match('(local workKey = "[%w]+"\nlocal rested = {}\nlocal function putToWork%(player%).-\nend\n)'))
 assert(report:find("ExposedMembers.CivvisRivalsCrew = crewOrders", 1, true))
 assert(script:find('order(player, turn, "put Builders to work", putToWork, player)', 1, true))
@@ -46,7 +45,8 @@ local info = {
 local BUILDER, FARM, MINE, PLANTATION = 1, 1, 2, 4
 
 -- Seat 1's land, one tile a step: P plains, H hills, D desert, W water, F forest. In small letters nobody works it.
--- `tiles` adds to single tiles: resource, owner, district, improved, hidden, offers (what the unit panel lists), best.
+-- Hills and forest take two moves. `tiles` adds to single tiles: resource, owner, district, improved, hidden,
+-- offers (what the unit panel lists), best.
 local function match(line, tiles, units)
     local h = {turn = 40, plots = {}, units = {}, asked = 0, eligible = true}
     for x = 1, #line do
@@ -62,10 +62,12 @@ local function match(line, tiles, units)
         plot.GetResourceType = constant(more.resource and info.Resources["RESOURCE_" .. more.resource].Index or -1)
         plot.GetImprovementType = function(self) return self.improvement end
         plot.offers = more.offers or ({P = {FARM}, H = {FARM, MINE}, F = {3}})[kind] or {}
+        plot.cost = (kind == "H" or kind == "F") and 2 or 1
         h.plots[x] = plot
     end
     for id, spec in ipairs(units) do
-        local unit = {x = spec.x, charges = spec.charges or 3, moves = spec.moves or 2, used = spec.used, spec = spec}
+        local unit = {x = spec.x, charges = spec.charges or 3, moves = spec.moves or 2, shown = spec.moves or 2, used = spec.used}
+        unit.full = unit.moves
         unit.GetID, unit.GetOwner = constant(id), constant(spec.owner or 1)
         unit.GetType, unit.GetUnitType = constant(spec.soldier and 2 or BUILDER), constant(spec.soldier and 2 or BUILDER)
         function unit:GetX() return self.x end
@@ -78,17 +80,24 @@ local function match(line, tiles, units)
         function unit:SetProperty(_, value) self.used = value end
         h.units[id] = unit
     end
-    local function own() local list = {} for _, unit in pairs(h.units) do if unit:GetOwner() == 1 then list[#list+1] = unit end end return ipairs(list) end
+    -- The interface sees where everything is, but not yet that a new turn gave the units their moves back.
+    local function seen(unit) return setmetatable({GetMovesRemaining = function() return unit.shown end}, {__index = unit}) end
+    local function own(view)
+        local list = {}
+        for _, unit in pairs(h.units) do if unit:GetOwner() == 1 then list[#list+1] = view and view(unit) or unit end end
+        return function() return ipairs(list) end
+    end
     local player = {GetID = constant(1), IsBarbarian = constant(false),
-        GetUnits = constant({Members = own, FindID = function(_, id) return assert(h.units[id]) end}),
         GetCities = constant({Members = function() return ipairs({{}}) end}),
         GetDiplomacy = constant({IsAtWarWith = function(_, id) return id == 2 end}),
         GetTechs = constant({HasTech = function(_, index) return not (h.lacks and info.Technologies[index].TechnologyType == h.lacks) end}),
         GetCulture = constant({HasCivic = constant(true)}),
         GetResources = constant({IsResourceVisible = function(_, index) return info.Resources[index].ResourceType ~= "RESOURCE_OIL" end})}
+    local interface = setmetatable({GetUnits = function() return {Members = own(seen)} end}, {__index = player})
+    function player:GetUnits() return {Members = own(), FindID = function(_, id) return assert(h.units[id]) end} end
     local function at(x) local list = {} for _, unit in pairs(h.units) do if unit.x == x then list[#list+1] = unit end end return list end
     local env = setmetatable({GameInfo = info, ExposedMembers = {},
-        Players = {[1] = player, [2] = {IsBarbarian = constant(false)}, [3] = {IsBarbarian = constant(false)}, [63] = {IsBarbarian = constant(true)}},
+        Players = {[1] = interface, [2] = {IsBarbarian = constant(false)}, [3] = {IsBarbarian = constant(false)}, [63] = {IsBarbarian = constant(true)}},
         eligible = function() return h.eligible end, Game = {GetCurrentGameTurn = function() return h.turn end},
         PlayersVisibility = {[1] = {IsVisible = function(_, x) return not h.plots[x].more.hidden end, IsUnitVisible = constant(true)}},
         MapLayers = {ANY = -1}, Units = {GetUnitsInPlotLayerID = function(x, _, layer) assert(layer == -1) return at(x) end},
@@ -103,6 +112,7 @@ local function match(line, tiles, units)
                 assert(operation == "improve" and ask.x == unit.x and ask.y == 0)
                 local plot = h.plots[unit.x]
                 h.asked = h.asked + 1
+                if unit:GetMovesRemaining() == 0 then return false end
                 if list then return #plot.offers > 0, {list = plot.offers, best = plot.more.best or -559038737} end
                 for _, kind in ipairs(plot.offers) do if info.Improvements[kind].Hash == ask.kind then return plot.more.closed ~= true end end
                 return false
@@ -112,19 +122,33 @@ local function match(line, tiles, units)
                 for x = unit.x + step, goal, step do plots[#plots+1] = x end
                 return {plots = plots}
             end,
-            GetReachableMovement = function(unit) return unit.moves > 0 and {unit.x - 1, unit.x + 1} or nil end,
-            MoveUnit = function(unit, x, y) assert(y == 0 and math.abs(x - unit.x) == 1, "one step") unit.x, unit.moves = x, unit.moves - 1 end,
+            -- This one knows of the new turn: in 25 recorded games only 28 of 5,000 walks had no tile in reach.
+            GetReachableMovement = function(unit)
+                local found = {}
+                for step = -1, 1, 2 do
+                    local x, left = unit.x + step, unit.moves
+                    while h.plots[x] and left > 0 and (left >= h.plots[x].cost or left == unit.full) do
+                        found[#found+1], left, x = x, left - h.plots[x].cost, x + step
+                    end
+                end
+                return found[1] and found or nil
+            end,
+            MoveUnit = function(unit, x, y)
+                assert(y == 0 and math.abs(x - unit.x) == 1 and unit.moves > 0, "one step")
+                assert(unit.moves >= h.plots[x].cost or unit.moves == unit.full, "a step the unit cannot make")
+                if h.wall ~= x then unit.x, unit.moves = x, math.max(0, unit.moves - h.plots[x].cost) end
+            end,
             FinishMoves = function(unit) unit.moves = 0 end,
             Kill = function(unit) h.units[unit:GetID()] = nil end},
         ImprovementBuilder = {SetImprovementType = function(plot, kind, id) assert(id == 1) if not h.stubborn then plot.improvement = kind end end}},
         {__index = _G})
-    env.ExposedMembers.CivvisRivalsCrew = setfenv(assert(loadstring(land .. picks .. "return crewOrders")), env)()
+    env.ExposedMembers.CivvisRivalsCrew = setfenv(assert(loadstring(picks .. "return crewOrders")), env)()
     local work = setfenv(assert(loadstring(does .. "return putToWork")), env)()
     -- The rival's next turn. Units have their moves again.
     function h:go(turns)
         for _ = 1, turns or 1 do
             h.turn = h.turn + 1
-            for _, unit in pairs(h.units) do unit.moves = unit.spec.moves or 2 end
+            for _, unit in pairs(h.units) do unit.shown, unit.moves = unit.moves, unit.full end
             work(player)
         end
         return self
@@ -160,20 +184,37 @@ h.units[1].x = 2
 assert(h:go().units[1].x == 2)
 assert(match("P", nil, {{x = 1, moves = 0}}):go(3).plots[1].improvement == -1)
 
--- Otherwise it takes a step a turn to the best tile near: more for the way, more for a luxury.
-h = match("dddP", nil, {{x = 1}}):go(2)
-assert(h.units[1].x == 2 and h:go().units[1].x == 3 and h:go().units[1].x == 4)
-assert(h:go().plots[4].improvement == FARM)
-assert(match("Pddds", {[5] = {resource = "SILK", offers = {PLANTATION}}}, {{x = 3}}):go(2).units[1].x == 4, "silk before a field")
-assert(match("Pdddd", {[5] = {resource = "OIL"}}, {{x = 3}}):go(2).units[1].x == 2, "it does not know of the oil")
+-- Otherwise it walks to the best tile near, as far as its moves go: a short way counts, and a luxury more than a field.
+h = match("ddddP", nil, {{x = 1}}):go(2)
+assert(h.units[1].x == 3 and h:go().units[1].x == 5 and h.plots[5].improvement == -1)
+-- It came on its last move, and the interface shows it without any: it waits there instead of leaving again.
+assert(h:go().units[1].x == 5 and h.plots[5].improvement == -1 and h:go().plots[5].improvement == FARM)
+h = match("dP", nil, {{x = 1}}):go(2)
+assert(h.units[1].x == 2 and h:go().plots[2].improvement == FARM, "it came with a move to spare")
+h = match("dhhP", nil, {{x = 1}}):go(2)
+assert(h.units[1].x == 2 and h.units[1].moves == 0, "one tile of hills a turn")
+assert(h:go(6).plots[4].improvement == FARM)
+-- Something in the way that the interface did not see: it stops there.
+h = match("ddddP", nil, {{x = 1}})
+h.wall = 3
+assert(h:go(2).units[1].x == 2 and h:go().units[1].x == 2)
+-- One that never shows any moves does not wait for ever.
+h = match("PddddP", nil, {{x = 1}}):go()
+h.units[1].moves = 0
+assert(h:go().units[1].x == 1)
+h.units[1].moves = 0
+assert(h:go().units[1].x == 3 and h.plots[1].improvement == -1, "it tries another tile")
+
+assert(match("Pdddds", {[6] = {resource = "SILK", offers = {PLANTATION}}}, {{x = 3}}):go(2).units[1].x == 5, "silk before a field")
+assert(match("Pdddd", {[5] = {resource = "OIL"}}, {{x = 3}}):go(2).units[1].x == 1, "it does not know of the oil")
 h = match("Pdddd", {[5] = {resource = "SILK"}}, {{x = 3}})
 h.lacks = "TECH_IRRIGATION"
-assert(h:go(2).units[1].x == 2, "nor how to use the silk")
-assert(match("Pdddf", {[5] = {resource = "BANANAS"}}, {{x = 3}}):go(2).units[1].x == 2, "trees in the way would have to be felled")
+assert(h:go(2).units[1].x == 1, "nor how to use the silk")
+assert(match("Pdddf", {[5] = {resource = "BANANAS"}}, {{x = 3}}):go(2).units[1].x == 1, "trees in the way would have to be felled")
 assert(match("d" .. ("d"):rep(8) .. "P", nil, {{x = 1}}):go(3).units[1].x == 1, "nine tiles are too far")
 -- Two do not walk to one tile, and none to a tile where another stands.
-h = match("dddP", nil, {{x = 1}, {x = 2}}):go(2)
-assert(h.units[2].x == 3 and h.units[1].x == 1)
+h = match("ddddP", nil, {{x = 1}, {x = 2}}):go(2)
+assert(h.units[2].x == 4 and h.units[1].x == 1)
 
 -- It stays where a step would not be safe or allowed.
 for what, case in pairs({
@@ -184,9 +225,11 @@ for what, case in pairs({
     ["another civilian"] = {"ddP", nil, {{x = 1}, {x = 2, moves = 0}}},
     ["held by an enemy"] = {"ddP", nil, {{x = 1, held = true}}},
 }) do assert(match(unpack(case)):go(3).units[1].x == 1, what) end
-assert(match("dddPd", nil, {{x = 1}, {x = 5, owner = 3, soldier = true}}):go(2).units[1].x == 2, "a neutral soldier")
-assert(match("dddPd", {[5] = {hidden = true}}, {{x = 1}, {x = 5, owner = 2, soldier = true}}):go(2).units[1].x == 2, "nor does it know of one it cannot see")
-assert(match("ddP", {[2] = {owner = -1}}, {{x = 1}}):go(2).units[1].x == 2, "nobody's land")
+assert(match("dddPd", nil, {{x = 1}, {x = 5, owner = 3, soldier = true}}):go(2).units[1].x == 3, "a neutral soldier")
+assert(match("dddPd", {[5] = {hidden = true}}, {{x = 1}, {x = 5, owner = 2, soldier = true}}):go(2).units[1].x == 3, "nor does it know of one it cannot see")
+assert(match("ddP", {[2] = {owner = -1}}, {{x = 1}}):go(2).units[1].x == 3, "nobody's land")
+-- It goes on as long as the way is safe.
+assert(match("ddddPd", nil, {{x = 1}, {x = 6, owner = 2, soldier = true}}):go(3).units[1].x == 2, "not into sight of an enemy")
 
 -- A tile the panel refuses is not asked about again for ten turns.
 h = match("P", {{closed = true}}, {{x = 1}}):go(2)

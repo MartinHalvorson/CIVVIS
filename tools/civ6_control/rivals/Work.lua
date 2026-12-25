@@ -20,11 +20,16 @@ local function putToWork(player)
     for _, unit in ipairs(spent) do UnitManager.Kill(unit) end
     rested[id] = now
     for _, job in ipairs(any and ask(id, idle) or {}) do
-        local unit, plot = player:GetUnits():FindID(job.unit), Map.GetPlotByIndex(job.plot)
-        if not job.build then
+        local unit = player:GetUnits():FindID(job.unit)
+        for _, index in ipairs(job.steps or {}) do
+            local plot = Map.GetPlotByIndex(index)
+            if unit:GetMovesRemaining() <= 0 then break end
             UnitManager.MoveUnit(unit, plot:GetX(), plot:GetY())
             now[job.unit] = place(unit)
-        else
+            if unit:GetX() ~= plot:GetX() or unit:GetY() ~= plot:GetY() then break end
+        end
+        local plot = job.build and Map.GetPlotByIndex(job.plot)
+        if plot then
             ImprovementBuilder.SetImprovementType(plot, job.build, id)
             if plot:GetImprovementType() == job.build then
                 local used = (unit:GetProperty(workKey) or 0) + 1

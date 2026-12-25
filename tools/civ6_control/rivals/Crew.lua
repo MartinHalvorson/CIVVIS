@@ -1,68 +1,35 @@
 -- What a rival's idle Builders do. Civ VI's own AI has one improvement made at a time in a
 -- city. Its other Builders stand around, four or five of them at turn 100 of our Deity test
 -- games, while its citizens work bare land. A Builder that has rested for a turn goes to such
--- land and improves it. It does what a person could order at that moment: one step along the
--- game's own route, on the rival's own land and with no enemy in sight, and only what the unit
--- panel offers for the tile. Work.lua carries it out.
-local refused = {}
-
-local function enemyNear(player, plot)
-    local id, sight, diplo = player:GetID(), PlayersVisibility[player:GetID()], player:GetDiplomacy()
-    for dx = -3, 3 do
-        for dy = -3, 3 do
-            local at = Map.GetPlotXYWithRangeCheck(plot:GetX(), plot:GetY(), dx, dy, 3)
-            if at and sight and sight:IsVisible(at:GetX(), at:GetY()) then
-                for _, unit in ipairs(Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
-                    local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                    if owner ~= id and sight:IsUnitVisible(unit) and kind and (kind.Combat > 0 or kind.RangedCombat > 0)
-                        and (Players[owner]:IsBarbarian() or diplo:IsAtWarWith(owner)) then return true end
-                end
+-- land and improves it. It does what a person could order at that moment: the tiles it can
+-- enter this turn on the game's own route, on the rival's own land and with no enemy in sight,
+-- and only what the unit panel offers for the tile. Work.lua carries it out.
+local improvements
+local function improvable(player, plot)
+    if not improvements then
+        improvements = {}
+        for _, name in ipairs({"IMPROVEMENT_FARM", "IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL"}) do
+            local kind = {needs = GameInfo.Improvements[name], terrains = {}, features = {}}
+            for row in GameInfo.Improvement_ValidTerrains() do
+                if row.ImprovementType == name then kind.terrains[row.TerrainType] = row end
             end
+            for row in GameInfo.Improvement_ValidFeatures() do
+                if row.ImprovementType == name then kind.features[row.FeatureType] = row end
+            end
+            improvements[#improvements+1] = kind
         end
     end
-    return false
-end
-
--- Another civilian, or anyone else's unit, keeps a Builder off a tile.
-local function occupied(id, plot)
-    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
-        local kind = GameInfo.Units[unit:GetType()]
-        if unit:GetOwner() ~= id or not kind or kind.FormationClass == "FORMATION_CLASS_CIVILIAN" then return true end
+    local function allowed(row)
+        return row and (not row.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[row.PrereqTech].Index))
+            and (not row.PrereqCivic or player:GetCulture():HasCivic(GameInfo.Civics[row.PrereqCivic].Index))
+    end
+    -- What grows on a tile decides alone: a Farm fits plains, not the woods on them.
+    local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
+    for _, kind in ipairs(improvements) do
+        local place = feature and kind.features[feature.FeatureType] or not feature and terrain and kind.terrains[terrain.TerrainType]
+        if allowed(kind.needs) and place and allowed(place) then return true end
     end
     return false
-end
-
--- The first tile of the way there, if the unit can and may enter it now.
-local function stepTo(player, unit, goal)
-    if unit:HasMovedIntoZOC() then return nil end
-    local route = UnitManager.GetMoveToPathEx(unit, goal)
-    local index, reached = route and route.plots and route.plots[2], false
-    for _, reach in ipairs(index and UnitManager.GetReachableMovement(unit) or {}) do reached = reached or reach == index end
-    if not reached then return nil end
-    local plot, id = Map.GetPlotByIndex(index), player:GetID()
-    if plot:GetOwner() ~= id and plot:GetOwner() ~= -1 or plot:IsWater() then return nil end
-    return not occupied(id, plot) and not enemyNear(player, plot) and index or nil
-end
-
--- What the unit panel offers a Builder where it stands (UnitPanel.lua:1006-1077), and the best of
--- it: what the resource needs, or else a Mine, a Lumber Mill, the game's own advice or a Farm.
-local function offered(unit)
-    local ask = {[UnitOperationTypes.PARAM_X] = unit:GetX(), [UnitOperationTypes.PARAM_Y] = unit:GetY()}
-    local can, found = UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, nil, ask, true)
-    local names, first = {}, nil
-    for _, kind in ipairs(can and found and found[UnitOperationResults.IMPROVEMENTS] or {}) do
-        local row = GameInfo.Improvements[kind]
-        if row then names[row.ImprovementType], first = row, first or row end
-    end
-    -- For "none" the game gives a number that is no improvement.
-    local best = first and GameInfo.Improvements[found[UnitOperationResults.BEST_IMPROVEMENT] or -1]
-    if Map.GetPlot(unit:GetX(), unit:GetY()):GetResourceType() < 0 then
-        best = names.IMPROVEMENT_MINE or names.IMPROVEMENT_LUMBER_MILL or best or names.IMPROVEMENT_FARM
-    end
-    best = best or first
-    if not best then return nil end
-    ask[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = best.Hash
-    return UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, nil, ask) and best.Index or nil
 end
 
 -- A resource the rival knows asks for an improvement of its own: 3 for a luxury or a strategic
@@ -103,23 +70,94 @@ local function siteWorth(player, plot)
     return worked and improvable(player, plot) and 2 or 0
 end
 
+local function enemyNear(player, plot)
+    local id, sight, diplo = player:GetID(), PlayersVisibility[player:GetID()], player:GetDiplomacy()
+    for dx = -3, 3 do
+        for dy = -3, 3 do
+            local at = Map.GetPlotXYWithRangeCheck(plot:GetX(), plot:GetY(), dx, dy, 3)
+            if at and sight and sight:IsVisible(at:GetX(), at:GetY()) then
+                for _, unit in ipairs(Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
+                    local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
+                    if owner ~= id and sight:IsUnitVisible(unit) and kind and (kind.Combat > 0 or kind.RangedCombat > 0)
+                        and (Players[owner]:IsBarbarian() or diplo:IsAtWarWith(owner)) then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- Another civilian, or anyone else's unit, keeps a Builder off a tile.
+local function occupied(id, plot)
+    for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
+        local kind = GameInfo.Units[unit:GetType()]
+        if unit:GetOwner() ~= id or not kind or kind.FormationClass == "FORMATION_CLASS_CIVILIAN" then return true end
+    end
+    return false
+end
+
+-- The tiles of the way there that the unit enters this turn, up to the first where it should
+-- not be. nil: it cannot leave, or the first one is such a tile.
+local function stepsTo(player, unit, goal)
+    if unit:HasMovedIntoZOC() then return nil end
+    local route, reach, steps = UnitManager.GetMoveToPathEx(unit, goal), {}, {}
+    for _, index in ipairs(route and route.plots and UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
+    for i = 2, #(route and route.plots or {}) do
+        local index = route.plots[i]
+        local plot = reach[index] and Map.GetPlotByIndex(index)
+        if not plot or plot:IsWater() or plot:GetOwner() ~= player:GetID() and plot:GetOwner() ~= -1
+            or occupied(player:GetID(), plot) or enemyNear(player, plot) then break end
+        steps[#steps+1] = index
+    end
+    return steps[1] and steps or nil
+end
+
+-- What the unit panel offers a Builder where it stands (UnitPanel.lua:548-570), and the best of
+-- it: what the resource needs, or else a Mine, a Lumber Mill, the game's own advice or a Farm.
+local function offered(unit)
+    local ask = {[UnitOperationTypes.PARAM_X] = unit:GetX(), [UnitOperationTypes.PARAM_Y] = unit:GetY()}
+    local can, found = UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, nil, ask, true)
+    local names, first = {}, nil
+    for _, kind in ipairs(can and found and found[UnitOperationResults.IMPROVEMENTS] or {}) do
+        local row = GameInfo.Improvements[kind]
+        if row then names[row.ImprovementType], first = row, first or row end
+    end
+    -- For "none" the game gives a number that is no improvement.
+    local best = first and GameInfo.Improvements[found[UnitOperationResults.BEST_IMPROVEMENT] or -1]
+    if Map.GetPlot(unit:GetX(), unit:GetY()):GetResourceType() < 0 then
+        best = names.IMPROVEMENT_MINE or names.IMPROVEMENT_LUMBER_MILL or best or names.IMPROVEMENT_FARM
+    end
+    best = best or first
+    if not best then return nil end
+    ask[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = best.Hash
+    return UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, nil, ask) and best.Index or nil
+end
+
 -- `idle` are the Builders that did nothing since the last turn. Returns what each is to do:
--- improve the tile it stands on (`build`), or take a step to the best one that is near.
+-- improve the tile it stands on (`build`), or walk toward the best one that is near (`steps`).
+local refused, waits = {}, {}
 local function crewOrders(id, idle)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
-    local closed = refused[id] or {}
-    refused[id] = closed
+    local closed, waited = refused[id] or {}, waits[id] or {}
+    refused[id], waits[id] = closed, {}
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
-        if idle[unit:GetID()] then
+        local uid = unit:GetID()
+        if idle[uid] then
             local plot = Map.GetPlot(unit:GetX(), unit:GetY())
-            local index, made = plot:GetIndex(), nil
-            if open(index) and siteWorth(player, plot) > 0 then
-                made = offered(unit)
-                if not made then closed[index] = turn + 10 end
+            local index = plot:GetIndex()
+            local work = open(index) and siteWorth(player, plot) > 0
+            local made = work and offered(unit) or nil
+            if made then orders[#orders+1] = {unit = uid, plot = index, build = made}
+            elseif work and unit:GetMovesRemaining() <= 0 and waited[uid] ~= index then
+                -- It came here on its last move. This early in the turn the interface does not
+                -- show yet that it can move again, and offers nothing: it stays for a turn.
+                waits[id][uid] = index
+            else
+                if work then closed[index] = turn + 10 end
+                crew[#crew+1] = unit
             end
-            if made then orders[#orders+1] = {unit = unit:GetID(), plot = index, build = made} else crew[#crew+1] = unit end
         end
     end
     if #crew == 0 then return orders end
@@ -145,11 +183,11 @@ local function crewOrders(id, idle)
     for _, way in ipairs(ways) do
         local uid = way.unit:GetID()
         if not way.site.taken and (tried[uid] or 0) < 3 then
-            local step = stepTo(player, way.unit, way.site.index)
-            tried[uid] = step and 3 or (tried[uid] or 0) + 1
-            if step then
+            local steps = stepsTo(player, way.unit, way.site.index)
+            tried[uid] = steps and 3 or (tried[uid] or 0) + 1
+            if steps then
                 way.site.taken = true
-                orders[#orders+1] = {unit = uid, plot = step}
+                orders[#orders+1] = {unit = uid, steps = steps}
             end
         end
     end

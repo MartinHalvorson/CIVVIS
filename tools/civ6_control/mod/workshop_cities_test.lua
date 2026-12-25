@@ -6,7 +6,8 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local report = assert(loadstring(setup .. "\nreturn report"))()
-local text = assert(report:match("(local cityChoices, districtBase.-local function directCities%(id, lane, job, support%).-\nend\n)"))
+-- What land asks for a Builder is in Crew.lua, which stands before the city orders.
+local text = assert(report:match("(local improvements\nlocal function improvable.-local function directCities%(id, lane, job, support%).-\nend\n)"))
 assert(report:find("ExposedMembers.CivvisRivalsCities = directCities", 1, true))
 
 local function constant(value) return function() return value end end
@@ -73,7 +74,12 @@ local info = {
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
     Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM"}, {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
-        {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_MACHINERY"}}),
+        {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_MACHINERY"},
+        {ImprovementType = "IMPROVEMENT_PLANTATION", Buildable = true, PrereqTech = "TECH_IRRIGATION"}}),
+    Improvement_ValidResources = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_SILK"},
+        {Row = 2, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_BANANAS"}}),
+    Resources = rows("ResourceType", {{ResourceType = "RESOURCE_SILK", ResourceClassType = "RESOURCECLASS_LUXURY"},
+        {ResourceType = "RESOURCE_BANANAS", ResourceClassType = "RESOURCECLASS_BONUS"}}),
     Improvement_ValidTerrains = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
         {Row = 2, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS_HILLS", PrereqCivic = "CIVIC_CIVIL_ENGINEERING"},
         {Row = 3, ImprovementType = "IMPROVEMENT_MINE", TerrainType = "TERRAIN_PLAINS_HILLS"}}),
@@ -82,7 +88,7 @@ local info = {
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"},
-        {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}}),
+        {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}, {TechnologyType = "TECH_IRRIGATION"}}),
     Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}}),
     Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
     GreatPersonIndividuals = {},
@@ -114,7 +120,8 @@ local function plot(tile)
     local feature = spec[2] and info.Features["FEATURE_" .. spec[2]].Index or -1
     plots[index] = {GetWorkerCount = constant(spec.idle and 0 or 1), GetDistrictType = constant(spec.district and 1 or -1),
         GetImprovementType = constant(spec.improved and 0 or -1), IsWater = constant(spec.water or false),
-        GetFeatureType = constant(feature), GetTerrainType = constant(info.Terrains["TERRAIN_" .. spec[1]].Index)}
+        GetFeatureType = constant(feature), GetTerrainType = constant(info.Terrains["TERRAIN_" .. spec[1]].Index),
+        GetOwner = constant(1), GetResourceType = constant(spec.holds and info.Resources["RESOURCE_" .. spec.holds].Index or -1)}
     plots[#plots+1] = false
     return index
 end
@@ -179,6 +186,7 @@ local function direct(cities, options)
     local player = {GetID = constant(1), GetTeam = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
         GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
+        GetResources = constant({IsResourceVisible = constant(true)}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
         GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
         GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end,
@@ -595,6 +603,14 @@ gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, HILL}}, {knows = {TECH_MIN
 gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, HILL}}, {knows = {CIVIC_CIVIL_ENGINEERING = true}}, BUILDER)
 gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, WOODS}}, {knows = {TECH_MACHINERY = true}}, BUILDER)
 gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, SAND}}, {knows = {TECH_MINING = true, TECH_MACHINERY = true}}, LIBRARY)
+-- A luxury asks for one before anybody works there, and only once the rival knows how. A bonus resource waits for citizens.
+local SILK, BANANAS = {"PLAINS", holds = "SILK"}, {"PLAINS", holds = "BANANAS"}
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, land(SILK)}}, nil, LIBRARY)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, land(SILK)}}, {knows = {TECH_IRRIGATION = true}}, BUILDER)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, land(BANANAS)}}, {knows = {TECH_IRRIGATION = true}}, BUILDER)
+SILK.idle, BANANAS.idle = true, true
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, land(SILK)}}, {knows = {TECH_IRRIGATION = true}}, BUILDER)
+gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, land(BANANAS)}}, {knows = {TECH_IRRIGATION = true}}, LIBRARY)
 -- The work of Builders on the map and under way counts, and the city with the most bare land goes first.
 gets({can = {BUILDER, LIBRARY}, land = bare}, {crew = {1}}, LIBRARY)
 gets({can = {BUILDER, LIBRARY}, land = {FIELD, FIELD, FIELD, FIELD}}, {crew = {1}}, BUILDER)

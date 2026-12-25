@@ -267,34 +267,6 @@ end
 -- Builders for land that citizens work and nobody has improved. At turn 90 of our
 -- Deity test games a rival had 67 citizens and 31 improved tiles: half its people
 -- worked bare land, while a Builder costs less than a Library and serves three tiles.
-local improvements
-local function improvable(player, plot)
-    if not improvements then
-        improvements = {}
-        for _, name in ipairs({"IMPROVEMENT_FARM", "IMPROVEMENT_MINE", "IMPROVEMENT_LUMBER_MILL"}) do
-            local kind = {needs = GameInfo.Improvements[name], terrains = {}, features = {}}
-            for row in GameInfo.Improvement_ValidTerrains() do
-                if row.ImprovementType == name then kind.terrains[row.TerrainType] = row end
-            end
-            for row in GameInfo.Improvement_ValidFeatures() do
-                if row.ImprovementType == name then kind.features[row.FeatureType] = row end
-            end
-            improvements[#improvements+1] = kind
-        end
-    end
-    local function allowed(row)
-        return row and (not row.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[row.PrereqTech].Index))
-            and (not row.PrereqCivic or player:GetCulture():HasCivic(GameInfo.Civics[row.PrereqCivic].Index))
-    end
-    -- What grows on a tile decides alone: a Farm fits plains, not the woods on them.
-    local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
-    for _, kind in ipairs(improvements) do
-        local place = feature and kind.features[feature.FeatureType] or not feature and terrain and kind.terrains[terrain.TerrainType]
-        if allowed(kind.needs) and place and allowed(place) then return true end
-    end
-    return false
-end
-
 -- As many Builders as there is such land for, counting the work of those it has and
 -- those under way, in the cities with the most of it, but not in the launch city.
 local function sendBuilders(player, taken, atWar, site)
@@ -313,8 +285,7 @@ local function sendBuilders(player, taken, atWar, site)
         local queue, bare = city:GetBuildQueue(), 0
         for _, index in pairs(Map.GetCityPlots():GetPurchasedPlots(city) or {}) do
             local plot = Map.GetPlotByIndex(index)
-            if plot and plot:GetWorkerCount() > 0 and plot:GetDistrictType() < 0 and plot:GetImprovementType() < 0
-                    and not plot:IsWater() and improvable(player, plot) then bare = bare + 1 end
+            if plot and siteWorth(player, plot) > 1 then bare = bare + 1 end
         end
         local now = queue:GetCurrentProductionTypeHash()
         work = work + bare
