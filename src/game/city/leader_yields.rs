@@ -135,6 +135,27 @@ impl Game {
         }
     }
 
+    fn maya_capital(&self, pid: usize) -> Option<&City> {
+        self.cities
+            .values()
+            .find(|city| city.owner == pid && self.city_capital_flag(city))
+    }
+
+    /// Whether [`Game::add_leader_yield_pct`] takes from all six yields of a
+    /// city of `pid`'s at `at`, Food too, for how far off it lies.
+    pub(in crate::game) fn pays_for_its_distance(&self, pid: usize, at: Pos) -> bool {
+        let row = LeaderYields::of_civ(&self.players[pid].civ);
+        match row.and_then(|row| self.leader_yields(pid, row)) {
+            Some(LeaderYields::Maya) => self
+                .maya_capital(pid)
+                .is_some_and(|capital| self.wdist(capital.pos, at) > MAYA_NEAR),
+            Some(LeaderYields::Nzinga) => {
+                self.home_continent(pid).is_some() && self.on_foreign_continent(pid, at)
+            }
+            _ => false,
+        }
+    }
+
     #[cold]
     #[inline(never)]
     pub(super) fn add_leader_yield_pct(&self, row: LeaderYields, city: &City, pct: &mut Yields) {
@@ -150,10 +171,7 @@ impl Game {
         };
         match row {
             LeaderYields::Maya => {
-                let capital = self
-                    .cities
-                    .values()
-                    .find(|other| other.owner == city.owner && self.city_capital_flag(other));
+                let capital = self.maya_capital(city.owner);
                 if let Some(capital) = capital.filter(|capital| capital.id != city.id) {
                     let near = self.wdist(capital.pos, city.pos) <= MAYA_NEAR;
                     all_six(pct, if near { 10.0 } else { -15.0 });

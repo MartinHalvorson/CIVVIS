@@ -26,7 +26,7 @@ const OTTOMAN_CAPTURED_LOYALTY: f64 = 4.0;
 
 /// The cities with a Mapuche player's Governor, and what being near one of them is
 /// worth to the city asked about: more for its own, less for another's.
-pub(super) struct ToquiReach {
+pub(in crate::game) struct ToquiReach {
     governed: Vec<Pos>,
     loyalty: f64,
 }
@@ -34,7 +34,7 @@ pub(super) struct ToquiReach {
 impl Game {
     /// Every Mapuche player's reach, as it bears on the cities of `pid`. Empty
     /// in a game without them, for one comparison a player.
-    pub(super) fn toqui_reaches(&self, pid: usize) -> Vec<ToquiReach> {
+    pub(in crate::game) fn toqui_reaches(&self, pid: usize) -> Vec<ToquiReach> {
         let mut reaches = Vec::new();
         for (owner, player) in self.players.iter().enumerate() {
             if player.governor_roster.is_empty() || !self.owns_civ_unique(owner, "Mapuche") {
@@ -58,7 +58,7 @@ impl Game {
     }
 
     /// Toqui's Loyalty for a city of `at`, one there or one planned.
-    pub(super) fn toqui_loyalty(&self, reaches: &[ToquiReach], at: Pos) -> f64 {
+    pub(in crate::game) fn toqui_loyalty(&self, reaches: &[ToquiReach], at: Pos) -> f64 {
         reaches
             .iter()
             .filter(|reach| {
