@@ -28,7 +28,8 @@ How it works, and the rules it keeps, are in docs/CIV6_LAB.md. In short: every g
 gets a home of its own (`HOME` and `CFFIXED_USER_HOME`) under `~/civvis-civ6-lab`,
 and the program is the installed game itself, unchanged. Nothing is written into the
 game or into the user's own Civilization VI folder. No game starts while a
-Civilization VI is open that is not one of these.
+Civilization VI is open that is not one of these, or while another harness holds the
+lock they all share (`civ6_control/gamelock.py`). This run holds it while it plays.
 """
 
 from __future__ import annotations
@@ -71,6 +72,8 @@ ROOM = 24.0
 TURN_LIMIT_S = 180
 #: Set when the run is broken off: no other game starts.
 BROKEN_OFF = threading.Event()
+#: The lab's name in the lock that all harnesses share. Several runs of the lab play side by side.
+SEAT = "civ6-lab"
 
 #: Nobody watches these games: no sound, small windows, nothing drawn but the interface.
 APP_OPTIONS = {"RenderWidth": 1280, "RenderHeight": 800, "FullScreen": 0, "EnableAudio": 0, "PlayIntroVideo": 0,
@@ -220,14 +223,32 @@ def open_games() -> dict[int, int | None]:
     return found
 
 
+def hold_seat() -> str | None:
+    """Take the lock that all harnesses share, or keep it. Without it one could start in the seconds
+    between two of these games, or put its mod into the app while they play. Returns who has it, if not the lab."""
+    if gamelock.acquire(SEAT) or (gamelock._holder() or {}).get("tag") == SEAT:
+        return None
+    return gamelock.operator_halt_description() or gamelock.foreign_run(SEAT) or f"the seat is {gamelock.describe()}"
+
+
+def leave_seat() -> None:
+    """Give the lock back, if it is this run's."""
+    if (gamelock._holder() or {}).get("pid") == os.getpid():
+        gamelock.release()
+
+
 def seat_taken() -> str | None:
-    """Why no game may start: a Civ VI of the user's or of another harness, or a mod another
-    harness has put into the app for its own game."""
-    others = sorted(pid for pid, home in open_games().items() if home is None)
-    if others:
-        return f"another Civilization VI is open ({', '.join(map(str, others))})"
+    """Why no game may start: a Civ VI of the user's or of another harness, a mod another harness has
+    put into the app for its own game, or its lock. When there is no reason, the lock is the lab's."""
+    homes = open_games()
+    others = sorted(pid for pid, home in homes.items() if home is None)
     left = sorted(folder.name for folder in (assets() / "DLC").glob("[Cc]ivvis*"))
-    return f"a harness has its mods in the app ({', '.join(left)})" if left else None
+    if not others and not left:
+        return hold_seat()
+    if len(others) == len(homes):
+        leave_seat()  # A run that only waits must not keep the user's own Hot Seat game from starting.
+    return (f"another Civilization VI is open ({', '.join(map(str, others))})" if others
+            else f"a harness has its mods in the app ({', '.join(left)})")
 
 
 def claim_home(number: int):
@@ -416,6 +437,9 @@ class Game:
         install_mods(self.root, self.arm, config, front)
         (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
+    def running(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
     def turn(self) -> int:
         """The last turn in the game's own statistics, -1 before the first."""
         try:
@@ -515,7 +539,7 @@ class Game:
 
     def stop(self) -> None:
         """This home has nothing of the user's to lose: ask once, then end it."""
-        if self.process is None or self.process.poll() is not None:
+        if not self.running():
             return
         self.process.send_signal(signal.SIGTERM)
         try:
@@ -597,14 +621,19 @@ def run(jobs: Path, parallel: int, first: int = 1, ai_logs: bool = False) -> int
         thread.start()
     try:
         for thread in threads:
-            thread.join()
+            while thread.is_alive():
+                thread.join(timeout=2)
+                if any(game.running() for game in list(playing.values())):
+                    hold_seat()  # The run of the lab that had it may be over.
     except KeyboardInterrupt:
         # The games run in sessions of their own: without this they would play on with nobody to read them.
         BROKEN_OFF.set()
-        for game in playing.values():
+        for game in list(playing.values()):
             game.stop()
         for thread in threads:
             thread.join(timeout=30)
+    finally:
+        leave_seat()
     print("done" + "".join(f"\n  did not end well: {line}" for line in failed), flush=True)
     return len(failed)
 

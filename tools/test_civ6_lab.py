@@ -45,8 +45,11 @@ class Scratch(unittest.TestCase):
         (self.options / "GraphicsOptions.txt").write_text("VSync 1\nUIOnlyRendering 0\n")
         (self.options / "UserOptions.txt").write_text(
             "CopyrightAccept 1.0.12.54 (951533)\nAutoSaveFrequency 1\nAI_MasterLogging 1\n")
+        self.lock = Path(folder.name) / "seat.lock"
         for patch in (mock.patch.object(lab, "LAB", self.lab), mock.patch.object(read, "LAB", self.lab),
-                      mock.patch.object(lab.env, "install_dir", lambda: self.install),
+                      mock.patch.object(lab.gamelock, "LOCK", self.lock),
+                      mock.patch.object(lab.gamelock, "OPERATOR_HALT", Path(folder.name) / "halt.json"),
+                      mock.patch.object(lab.env, "install_dir", lambda *_: self.install),
                       mock.patch.object(lab.env, "game_pids", lambda: []),
                       mock.patch.object(lab.Path, "home", lambda: self.user)):
             patch.start()
@@ -95,6 +98,38 @@ class Home(Scratch):
         pids, ps = self.games(p41=ours, p99=f"/x/Civ6_Exe_Child HOME={self.user}")
         with pids, ps:
             self.assertIn("99", lab.seat_taken())
+
+    def holder(self, pid: int, tag: str) -> None:
+        self.lock.mkdir(exist_ok=True)
+        (self.lock / "holder.json").write_text(json.dumps({"pid": pid, "tag": tag, "since": "2026-12-24T00:00:00Z"}))
+
+    def test_the_lab_holds_the_lock_that_all_harnesses_share(self) -> None:
+        self.assertIsNone(lab.seat_taken())
+        self.assertEqual(json.loads((self.lock / "holder.json").read_text())["pid"], lab.os.getpid())
+        self.assertIsNone(lab.seat_taken(), "it is the lab's already")
+        lab.leave_seat()
+        self.assertFalse(self.lock.exists())
+        # A second run of the lab plays beside the first and leaves the lock to it.
+        self.holder(lab.os.getppid(), lab.SEAT)
+        self.assertIsNone(lab.seat_taken())
+        lab.leave_seat()
+        self.assertTrue(self.lock.exists())
+        self.holder(lab.os.getppid(), "civvis-ladder")
+        self.assertIn("civvis-ladder", lab.seat_taken())
+        with mock.patch.object(lab.gamelock, "_alive", lambda pid: False):
+            self.assertIsNone(lab.seat_taken(), "the harness that had it is gone")
+        lab.gamelock.OPERATOR_HALT.write_text("{}")
+        lab.leave_seat()
+        self.assertIn("halt", lab.seat_taken())
+
+    def test_a_run_that_only_waits_gives_the_lock_back(self) -> None:
+        ours, users = f"/x/Civ6_Exe_Child CFFIXED_USER_HOME={self.lab}/homes/12", f"/x/Civ6_Exe_Child HOME={self.user}"
+        self.assertIsNone(lab.seat_taken())
+        for told, kept in ({"p41": ours, "p99": users}, True), ({"p99": users}, False):
+            pids, ps = self.games(**told)
+            with pids, ps:
+                self.assertIn("99", lab.seat_taken())
+            self.assertEqual(self.lock.exists(), kept)
 
     def test_a_home_belongs_to_one_run_and_only_its_own_leftover_is_ended(self) -> None:
         with mock.patch.object(lab, "open_games", lambda: {41: 1, 42: 2, 99: None}), mock.patch.object(lab.os, "kill") as kill:
@@ -156,7 +191,7 @@ class Jobs(Scratch):
             return "the game ended by itself (-15)"
 
         def join(timeout=None) -> None:
-            if timeout is None:
+            if not lab.BROKEN_OFF.is_set():
                 started.wait(20)
                 raise KeyboardInterrupt
 
@@ -165,6 +200,20 @@ class Jobs(Scratch):
             lab.run(jobs, 1)
         stop.assert_called_once()
         self.assertEqual(jobs.read_text(), "d2_t4 main 5 d2/main\n")
+
+    def test_the_seat_is_free_after_the_run(self) -> None:
+        jobs, held = self.lab / "jobs.txt", []
+        jobs.parent.mkdir(parents=True)
+        jobs.write_text("d1_t4 main 5 d1/main\nd2_t4 main 5 d2/main\n")
+
+        def play(_) -> str:
+            held.append((lab.seat_taken(), self.lock.exists()))
+            return "turn 6"
+
+        with mock.patch.object(lab.Game, "play", play), mock.patch("builtins.print"):
+            self.assertEqual(lab.run(jobs, 1), 0)
+        self.assertEqual(held, [(None, True)] * 2)
+        self.assertFalse(self.lock.exists())
 
     def test_one_broken_game_does_not_end_the_others(self) -> None:
         jobs = self.lab / "jobs.txt"
