@@ -3,8 +3,9 @@
 **CIVVIS AI fix** is the standalone Workshop build. It was called CIVVIS Rivals
 before December 22, 2026. It is the same Workshop item, so subscriptions and
 saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
-and executes the moves. The subscription contains everything those opponents
-need. The desktop Hot Seat controller is separate.
+and moves the units. The scripts themselves lead only
+[Builders that stand idle](#builders). The subscription contains everything
+those opponents need. The desktop Hot Seat controller is separate.
 
 From version 9 the item also carries the seats of the
 [full CIVVIS engine](#the-full-engine-in-single-player). They sleep unless the
@@ -145,7 +146,26 @@ Alongside native AI priorities, CIVVIS can issue specific orders for its
 computer opponents. It can put a Library or University ahead of other
 construction, choose an available district site or use a faster city for
 a space project. A founder can pursue Theology and build a Temple so it
-can buy Apostles. Civ VI handles unit movement and combat.
+can buy Apostles. Civ VI handles combat and moves the units, except for
+idle Builders.
+
+### Builders
+
+Civ VI's own AI improves one tile at a time in each city. A second Builder
+in the city waits, and in our Deity test games four or five of a rival's
+Builders stood idle at turn 100 while its citizens worked bare land. When a
+Builder has rested for a turn, the mod sends it to such land or to a
+resource and improves the tile.
+
+It does only what a player could order at that moment:
+
+- The Builder follows the game's own route and goes as far as its moves reach.
+  Hills, woods, rivers and roads cost what they always cost.
+- It enters only land that belongs to the rival or to nobody, and keeps away
+  from enemies it can see within three tiles.
+- It makes an improvement that the unit panel would offer there. Each one
+  takes a charge of the Builder and the rest of its turn. The Builder is
+  gone after its last charge.
 
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.

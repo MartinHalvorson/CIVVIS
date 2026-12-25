@@ -250,7 +250,7 @@ local function connection()
         badge:SetToolTipString("The planner had an error. Try a new game with AI fix as the only AI overhaul.")
     elseif answered then
         badge:SetText(prefix .. "Connected")
-        local tip = "Civ VI requested a strategy and AI fix answered on turn " .. answered .. ". Civ VI chooses the moves."
+        local tip = "Civ VI requested a strategy and AI fix answered on turn " .. answered .. ". Civ VI moves the units, apart from Builders that stand idle."
         if victories[mode] and not enabledVictories()[mode] then
             tip = tip .. " " .. labels[mode] .. " victory is disabled, so rivals will adapt."
         end
