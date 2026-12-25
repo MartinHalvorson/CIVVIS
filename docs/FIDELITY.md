@@ -2975,6 +2975,14 @@ and all 20 pairs of ranges follow from these rules:
 | No Trader without a free Trade Route slot | kind Survivors out of 75 for two players whose one route was running |
 | A village swallowed by borders has no finder | kind Military out of 20, no Survivors |
 
+**No strategic resources before one is revealed** (2026-12-25). The two columns of
+`GoodyHutSubTypes_XP2` are `CityState`, set for the Envoy, and `StrategicResources`,
+set for the resources. We had the first and rolled the second for a player with
+nothing revealed, who then got nothing. 🟡 The logs lean this way and do not prove
+it: in 306 villages of 330 games the state one turn later shows nothing gained in 4
+of the 106 found before any was revealed, where about 8 would show nothing if the
+roll were wasted on them; and Horses came in 5 of the 200 found after.
+
 How far the halving goes is not known: no logged kind weighs less than 200.
 The Epic Quest's reward for a cleared camp is taken to count like a village.
 
@@ -8200,6 +8208,25 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## Units that arm no city (2026-12-25)
+
+Every city defends with the strongest unit its owner ever had, less 10, and strikes
+with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
+of the defence alone, and a robot in neither.
+
+| Unit | Strike | Defence |
+|---|---|---|
+| Giant Death Robot (130, ranged 120) | never 120, in 59 games with one | the other cities' did not rise when one came: of 2,240 readings 1,997 did not move and 2 rose by 20 or more |
+| Aircraft (Biplane, Fighter, Jet Fighter) | never the aircraft's, on 163 turns of 4 games where it was the strongest | known before, "Aircraft do not count toward a city's Strength" |
+
+A robot does garrison the city it stands in: Salamanca read 137 with one inside, and
+two others of that empire 96. `UnitSpec::arms_cities` is the one place that says which units
+count; the engine, the live board's history of rivals and the AI ask it.
+
+In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had the strike
+wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
+defence it had 16 right and now has 439; 171 of the others are 10 too low.
+
 ## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
 
 Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
@@ -8629,8 +8656,7 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
-experience a Mapuche Governor gives new units.
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion.
 
 ## What Mvemba and the Maori never have (2026-12-24)
 
@@ -8719,9 +8745,50 @@ brought none.
 Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
 Market or Lighthouse.
 
-Not modelled: the experience Mapuche units get from a Governor, and Ibrahim. The
-AI's own forecast of what a captured
-city will weigh still takes a quarter of its Citizens off for the Ottomans.
+**The Mapuche also teach their units** (2026-12-25): one trained in a city with an
+established Governor earns 10% more experience, or 30% if another player founded
+the city (`TOQUI_GOVERNOR_UNIT_EXPERIENCE` and its `_NOT_FOUNDED` twin). Carriers,
+robots, monks and the Nihang are not on the rows' lists.
+
+Not modelled: the AI's own forecast of what a captured city will weigh still takes
+a quarter of its Citizens off for the Ottomans.
+
+## The Grand Vizier (2026-12-25)
+
+Suleiman's trait brings an eighth Governor, Ibrahim (`TRAIT_LEADER_SULEIMAN_GOVERNOR`),
+whom we did not have. He is in `data/governors.json`, `unique_to` the Ottomans; the
+Suleiman of the second persona goes without him. He settles in three turns, as
+Victor does (`TransitionStrength` 150).
+
+| Title | What the row says | Where |
+|---|---|---|
+| Pasha (his first) | +20% Production toward military units | his city |
+| Head Falconer | +5 Combat Strength | the player's units fighting in his city's territory |
+| Serasker | +10 Combat Strength attacking a City Center or an Encampment | the player's units within ten tiles of his city |
+| Khass-Oda-Bashi | half an Alliance Point more a turn | posted in an ally's Capital |
+| Capou Agha | the host's Grievances fall by one more a turn | posted in a foreign Capital |
+| Grand Vizier | none of the host's cities press on the player's Loyalty | posted in a foreign Capital |
+
+**Who may be sent where** is one rule now, `Game::may_post_governor`
+(`src/game/governor_posts.rs`). `AssignCityState` is Amani's and Ibrahim's,
+`AssignToMajor` Ibrahim's, for a Capital. The game's own chooser
+(`GovernorAssignmentChooser.lua`) lists only players that have been met, and a city
+that is not revealed is refused (`LOC_GOVERNOR_CANNOT_ASSIGN_TO_UNREVEALED_CITY`).
+Two things were wrong before:
+
+- Amani could be sent to a city-state the player had not met or seen, and the AIs'
+  own list held those too. They now choose among the ones the rule allows.
+- The list of actions held a player's own cities alone, so on the page she could
+  not be sent to a city-state at all. It now holds every city the rule allows.
+
+"All Governors appointed" counts those a player may have: seven, and eight for
+Suleiman.
+
+🟡 Not known, and no logged game shows it: what becomes of him when war breaks out
+with his host (he stays, as Amani does, and may not be sent there anew); whether
+Head Falconer works in the land of a foreign Capital (here it does not); whether his
+8 Loyalty does anything abroad (here nothing). The AIs do not appoint him: which
+titles they take is a matter for the tested genes.
 
 ## Macedon's conquests and Arabia's Prophet
 

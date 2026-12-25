@@ -172,7 +172,11 @@ impl Game {
                     .count() as i64;
                 self.active_routes(owner) + waiting < self.trade_capacity(owner)
             }
+            // `GoodyHutSubTypes_XP2.CityState` and `.StrategicResources`.
             "envoy" => (0..self.players.len()).any(|minor| self.has_met_city_state(owner, minor)),
+            "strategic_resources" => self.rules.resources.iter().any(|(name, spec)| {
+                spec.class == "strategic" && self.resource_visible_to(owner, *name)
+            }),
             _ => true,
         }
     }
