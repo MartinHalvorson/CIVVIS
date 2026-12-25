@@ -9282,6 +9282,22 @@ great bomb projects (`Projects.PrereqDistrict` is empty) lose their district, an
 a project without a district is worked on in the City Center. The other 68
 obsolescence rows of the game's `Units` table already matched ours.
 
+**After the change**, on the same 40 games:
+
+| | Before | After |
+|---|---|---|
+| Entries both sides list | 779,346 | 780,321 |
+| The engine alone | 147,865 | 90,803 |
+| The game alone | 8,550 | 7,575 |
+| District plots, the engine alone | 37,987 | 11,916 |
+| District plots, the game alone | 22 | 22 |
+
+76798 of the entries that are still ours alone are Wonders; a board cannot know which
+ones a rival has built out of its sight. The 548 Traders that the game alone lists
+fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali,
+entered a Golden Age: the engine has both rules, but one logged turn does not say
+that it happened.
+
 **Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
 nothing else may be zoned there. The engine keeps the tile open until the Wonder
 stands, which is most of the plots that are still ours alone. The game's table
