@@ -2225,12 +2225,6 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
-    /// [`Self::can_produce`] for something bought rather than built. An arena that grants
-    /// Gold and no Production still sells.
-    pub(in crate::game) fn can_supply(&self, pid: usize, cid: u32, item: &Item) -> bool {
-        Menu::of(self, pid, cid).for_sale().offers(item)
-    }
-
     /// Whether an order for `unit` may take over the city's order for the older unit it
     /// succeeds, with `refund` of its resource coming back from that order.
     pub(in crate::game) fn can_take_over_order(
