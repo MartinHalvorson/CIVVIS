@@ -738,6 +738,10 @@ impl AdvancedAi {
         if !crate::game::emergency_is_a_war(&proposal.kind) {
             return Some("A:support".to_string());
         }
+        // SCRATCH: the live control mod never votes on an Emergency that is a war.
+        if crate::scratch::nojoin() && g.handicap_exempt.contains(&pid) {
+            return None;
+        }
         if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {
             return Some("B:oppose".to_string());
         }

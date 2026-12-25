@@ -1445,7 +1445,25 @@ impl Game {
             self.end_bilateral_relations_for_war(*member, target);
             // A congress that names a target names it to everyone it enlists.
             self.record_contact(*member, target);
-            self.at_war.insert(pair(*member, target));
+            let opened = self.at_war.insert(pair(*member, target));
+            if opened && crate::scratch::warlog() {
+                let kind = self
+                    .pending_emergencies
+                    .iter()
+                    .find(|e| e.target == target)
+                    .map(|e| e.kind.clone());
+                eprintln!(
+                    "EMERLOG seed {} turn {} member {} ({}) target {} ({}) kind {:?} members {:?}",
+                    self.seed,
+                    self.turn,
+                    member,
+                    self.players[*member].civ,
+                    target,
+                    self.players[target].civ,
+                    kind,
+                    members
+                );
+            }
             self.open_war_front(
                 *member,
                 target,

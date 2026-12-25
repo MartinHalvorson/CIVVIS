@@ -559,6 +559,27 @@ impl Game {
                 // fights whether or not it has seen them.
                 self.record_contact(attacker, defender);
                 let opened = self.at_war.insert(front);
+                if opened
+                    && crate::scratch::warlog()
+                    && (self.owns_civ_unique(attacker, "Canada")
+                        || self.owns_civ_unique(defender, "Canada"))
+                    && self.players[attacker].is_major()
+                    && self.players[defender].is_major()
+                {
+                    eprintln!(
+                        "WARLOG seed {} turn {} attacker {} defender {} casus {} declarer {} target {} principal {} canada_attacks {}",
+                        self.seed,
+                        self.turn,
+                        attacker,
+                        defender,
+                        profile.id,
+                        pid,
+                        other,
+                        declared_principals.contains(&attacker)
+                            && initial_defenders.contains(&defender),
+                        self.owns_civ_unique(attacker, "Canada")
+                    );
+                }
                 self.end_bilateral_relations_for_war(attacker, defender);
                 if self.players[defender].is_minor {
                     self.players[attacker]

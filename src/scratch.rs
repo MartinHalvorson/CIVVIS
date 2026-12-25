@@ -198,3 +198,16 @@ pub fn settler() -> Option<u32> {
     static ON: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("CIVVIS_SETTLER").ok()?.parse().ok())
 }
+
+/// `CIVVIS_WARLOG`: print every war front opened with Canada, and how.
+pub fn warlog() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_WARLOG").is_ok())
+}
+
+/// `CIVVIS_NOJOIN`: our seat casts no vote on an Emergency that would put it at
+/// war, as the live control mod does.
+pub fn nojoin() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_NOJOIN").is_ok())
+}
