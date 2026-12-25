@@ -2097,6 +2097,15 @@ else
 		wonderAnimationWaitReported = false;
 	end
 
+	-- Gathering Storm re-registers OnShow in LateInitialize
+	-- (DiplomacyActionView_Expansion2.lua:304). A statement can already be
+	-- waiting by OnShow, so clearing choices there would lose its answer.
+	-- DiplomacyActionView.lua:2102-2123 emits this once per InitializeView,
+	-- before ApplyStatement, even when no hidden update separated the views.
+	local diplomacyInit = NAME == "DiplomacyActionView" and pcall(function()
+		LuaEvents.DiplomacyActionView_HideIngameUI.Add(resetShownAttemptState);
+	end);
+
 	-- The shipped scripts install `OnShow` during their Initialize path. Preserve
 	-- it exactly and layer the accounting reset around the same context callback;
 	-- this is native lifecycle evidence, not a timer guess or a desktop action.
@@ -2108,7 +2117,7 @@ else
 		pcall(function()
 			ContextPtr:SetShowHandler(function() resetShownAttemptState(); end);
 		end);
-	elseif type(shippedOnShow) == "function" then
+	elseif type(shippedOnShow) == "function" and not diplomacyInit then
 		pcall(function()
 			ContextPtr:SetShowHandler(function(...)
 				resetShownAttemptState();

@@ -3751,3 +3751,18 @@ The engine before this change measures **16,423 decisions /
 `0xa055_9511_bc4b_32fd`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v130 (2026-12-25) — each volcano by its own rows
+
+A Catastrophic or Megacolossal eruption now also rolls for Science, so every roll
+after it falls differently, and Science in the soil raises what the plot is worth.
+Vesuvius, Kilimanjaro and Eyjafjallajokull have their own damage and yields. The
+numbers are in `FIDELITY.md`, "Every volcano by its own rows". The two reference
+players take 188 more decisions between them.
+
+The engine before this change measures **16,490 decisions /
+`0xa055_9511_bc4b_32fd`**. The corrected engine measures
+**16,678 decisions /
+`0xe1c3_8569_d7fd_cd5a`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
