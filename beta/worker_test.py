@@ -30,6 +30,7 @@ import http.server
 import json
 import pathlib
 import re
+import secrets
 import shutil
 import socketserver
 import sys
@@ -419,9 +420,10 @@ def engine_route_drift(here: pathlib.Path) -> list[str]:
     return sorted(engine - shimmed)
 
 
-# There is no password in `_worker.js` any more; this is one made up here
-# purely to prove that setting TEST_PASSWORD still closes the door.
-PASSWORD = "not-the-real-one"
+# There is no password in `_worker.js` any more; this is one made up here, new
+# each run, purely to prove that setting TEST_PASSWORD still closes the door.
+# Written out, it is a password in a public repository to every secret scanner.
+PASSWORD = secrets.token_hex(16)
 
 # What a lane lists in its build.json, at revisions between which pages moved.
 # The front page can be pinned to any of them while /test/ is at main's.
