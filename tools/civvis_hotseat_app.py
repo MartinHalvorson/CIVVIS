@@ -13,6 +13,8 @@
                                       worker answer it into SQLite
     civvis-hotseat single-player      play the computer rivals of the ordinary Single Player
                                       games you start in Civ VI (tools/civ6_solo.py)
+    civvis-hotseat with-civ [on|off]  on a Mac: do that by itself whenever Civ VI starts
+                                      (tools/start_with_civ.py)
     civvis-hotseat mods [status|fetch] show or fetch the 7 standard UI mods and BBS
     civvis-hotseat uninstall          remove the control mod from the game (Civ VI closed)
     civvis-hotseat civ6_brain.py ...  (internal) one CIVVIS seat's decision worker
@@ -92,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
         return run_mods(argv[1:])
     if command == SINGLE_PLAYER_COMMAND:
         return run_single_player(argv[1:])
+    if command == "with-civ":
+        import start_with_civ  # noqa: PLC0415
+        return start_with_civ.main(argv[1:])
     if opens_the_window(argv, FROZEN):
         return run_window(argv[1:] if command == APP_COMMAND else [])
     if command in ("doctor", "--doctor"):

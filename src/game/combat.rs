@@ -749,10 +749,10 @@ impl Game {
                 format!("{} dropped a slug from the Moon", self.civ_name(pid)),
                 Some(target),
             );
+            // Throwing rocks at people from orbit is not free at home either,
+            // though it is nothing like the price of a detonation.
+            self.weary_of_slug(pid, owner);
         }
-        // Throwing rocks at people from orbit is not free at home either,
-        // though it is nothing like the price of a detonation.
-        self.weary_of_slug(pid);
         self.lost_among(stood);
         Ok(())
     }
