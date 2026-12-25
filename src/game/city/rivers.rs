@@ -1,8 +1,8 @@
 //! Rivers: the edges a river runs along, the components they form, and dams.
 //!
 //! The canonical form of a river edge and the edges at a tile, the
-//! connected component a river belongs to and whether it already has a
-//! dam, whether a dam has a river available (`dam_has_available_river`),
+//! two sides a river has to run along, whether a dam has a river available
+//! (`dam_has_available_river`) and what a finished one takes away,
 //! and the pantheon's river Holy Site check
 //! (`pantheon_river_holy_site`). Generating rivers is in
 //! `mapgen/rivers.rs`.
@@ -106,65 +106,94 @@ impl Game {
         }
     }
 
-    /// A Dam needs two edges belonging to the same river, and that river is
-    /// reserved as soon as another Dam foundation is placed anywhere on it.
+    /// A Dam needs two sides on one river, and a floodplain of that river
+    /// that no Dam has taken.
     pub(in crate::game) fn dam_has_available_river(&self, position: Pos) -> bool {
-        let Some(tile) = self.map.get(position) else {
-            return false;
-        };
-        if tile.river_edges.iter().filter(|&&present| present).count() < 2 {
-            return false;
+        let builder = self.map.get(position).and_then(|tile| self.owner_of(tile));
+        self.one_river_runs_along_two_sides(position)
+            && self
+                .map
+                .floodplains_at(position)
+                .iter()
+                .any(|floodplain| !self.a_dam_has_taken(floodplain, builder))
+    }
+
+    /// "Only one may be built along each river's floodplain (whichever player
+    /// completes one first)": the first one finished takes the river, and other
+    /// players' foundations do not. One of `builder`'s own does
+    /// (docs/FIDELITY.md, "a Dam holds its whole river").
+    fn a_dam_has_taken(&self, floodplain: &[Pos], builder: Option<usize>) -> bool {
+        floodplain
+            .iter()
+            .filter_map(|position| self.map.get(*position))
+            .any(|tile| {
+                tile.district.is_some_and(|district| self.is_dam(district))
+                    || self.dam_foundation(tile).is_some() && self.owner_of(tile) == builder
+            })
+    }
+
+    /// The Dam finished on `position` takes its river. Every foundation of
+    /// another on that floodplain comes off the map with the work in it.
+    pub(in crate::game) fn clear_dams_that_lost_the_river(&mut self, position: Pos) {
+        let beside: BTreeSet<Pos> = self
+            .map
+            .floodplains_at(position)
+            .iter()
+            .flat_map(|floodplain| floodplain.iter().copied())
+            .collect();
+        for site in beside {
+            let tile = &self.map.tiles[&site];
+            let (Some(foundation), Some(city)) = (self.dam_foundation(tile), tile.owner_city)
+            else {
+                continue;
+            };
+            // Shared ground may lie on a second river that is still open.
+            let rivers = self.map.floodplains_at(site);
+            if rivers
+                .iter()
+                .any(|river| !self.a_dam_has_taken(river, None))
+            {
+                continue;
+            }
+            self.map.tiles.get_mut(&site).unwrap().district_foundation = None;
+            self.drop_drowned_work(city, site, Some(foundation));
         }
-        let dam = crate::name!("dam");
-        let tile_has_dam = |t: &crate::world::Tile| {
-            t.district
-                .is_some_and(|district| self.district_is_family(district, dam))
-                || t.district_foundation
-                    .as_ref()
-                    .is_some_and(|foundation| self.district_is_family(foundation.district, dam))
-        };
-        if tile_has_dam(tile) {
-            return false;
-        }
-        let mut incident = [((0, 0), (0, 0)); 6];
-        let mut incident_len = 0usize;
+    }
+
+    fn is_dam(&self, district: Name) -> bool {
+        self.district_is_family(district, crate::name!("dam"))
+    }
+
+    fn dam_foundation(&self, tile: &crate::world::Tile) -> Option<Name> {
+        let foundation = tile.district_foundation.as_ref()?.district;
+        self.is_dam(foundation).then_some(foundation)
+    }
+
+    fn owner_of(&self, tile: &crate::world::Tile) -> Option<usize> {
+        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+    }
+
+    fn one_river_runs_along_two_sides(&self, position: Pos) -> bool {
+        let mut sides = [((0, 0), (0, 0)); 6];
+        let mut count = 0usize;
         for neighbor in self.nbrs(position) {
             if self.map.has_river_edge(position, neighbor) {
-                incident[incident_len] = Self::canonical_river_edge(position, neighbor);
-                incident_len += 1;
+                sides[count] = Self::canonical_river_edge(position, neighbor);
+                count += 1;
             }
         }
-        let incident = &incident[..incident_len];
-        if incident.len() < 2 {
+        let sides = &sides[..count];
+        if sides.len() < 2 {
             return false;
         }
-        let pos_has_dam = |pos: Pos| self.map.get(pos).is_some_and(tile_has_dam);
         DAM_RIVER_SCRATCH.with(|cell| {
-            let mut scratch = cell.borrow_mut();
+            let scratch = &mut *cell.borrow_mut();
             scratch.examined.clear();
-            scratch.frontier.clear();
-            let mut unexamined = incident.len();
-            for &origin in incident {
-                if scratch.examined.contains(&origin) {
-                    continue;
-                }
-                if unexamined < 2 {
-                    return false;
-                }
-                if !self.map.has_river_edge(origin.0, origin.1) {
-                    scratch.examined.insert(origin);
-                    let hits = incident.iter().filter(|&&edge| edge == origin).count();
-                    unexamined = unexamined.saturating_sub(hits);
-                    continue;
-                }
-                scratch.examined.insert(origin);
-                scratch.frontier.push(origin);
-                let mut matching = incident.iter().filter(|&&edge| edge == origin).count();
-                let mut has_dam = pos_has_dam(origin.0) || pos_has_dam(origin.1);
+            for &side in sides {
+                scratch.examined.insert(side);
+                scratch.frontier.clear();
+                scratch.frontier.push(side);
                 while let Some((a, b)) = scratch.frontier.pop() {
-                    if has_dam && unexamined.saturating_sub(matching) < 2 {
-                        return false;
-                    }
                     let b_neighbors = self.nbrs(b);
                     for common in self
                         .nbrs(a)
@@ -178,22 +207,14 @@ impl Game {
                             if self.map.has_river_edge(next.0, next.1)
                                 && scratch.examined.insert(next)
                             {
-                                let hits = incident.iter().filter(|&&edge| edge == next).count();
-                                if hits > 0 {
-                                    matching += hits;
-                                }
-                                if !has_dam && (pos_has_dam(next.0) || pos_has_dam(next.1)) {
-                                    has_dam = true;
+                                if sides.contains(&next) {
+                                    return true;
                                 }
                                 scratch.frontier.push(next);
                             }
                         }
                     }
                 }
-                if matching >= 2 && !has_dam {
-                    return true;
-                }
-                unexamined = unexamined.saturating_sub(matching);
             }
             false
         })

@@ -5240,6 +5240,12 @@ BUNDLE_SHARE_TO_SAY = 97
 SITE_STABLE_STAMP = "https://civvis.ai/build.json"
 BUDGET_DAYS_TO_SAY = 7
 PACE_HOURS_TO_READ = 3
+#: And only from this share of the budget up. The engine is compiled from a
+#: record of games that is made anew every day, and the same code is a megabyte
+#: larger or smaller by it: between two lanes six hours apart that reads as four
+#: megabytes a day. On 2026-12-24 and 25 this line gave the site two and three
+#: days, at 66% and 70% of the budget, while the days themselves grew it 0.8 MB.
+PACE_SHARE_TO_SAY = 80
 
 
 def bundle_budget(root: Optional[Path] = None) -> Optional[int]:
@@ -5330,7 +5336,9 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
     budget within `BUDGET_DAYS_TO_SAY` days, the line says the pace, how
     much of it is the engine, and about when. It is the pace of a few hours
     and is said as that: a quiet night after it and the line is gone, which
-    is the right answer to "is it still growing like that".
+    is the right answer to "is it still growing like that". Under
+    `PACE_SHARE_TO_SAY` of the budget no pace is said: one new record of games
+    for the compiler looks like days of growth, and there is room for it.
 
     With no pace to read (a promotion has just made the lanes one site, the
     front page's stamp could not be read, the bundle shrank) the share alone
@@ -5359,9 +5367,9 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
         budget = bundle_budget() if budget is None else budget
         at = str(stamp.get("short") or "")[:12] or "the published commit"
 
-        def close(size: Any, limit: Optional[int]) -> bool:
+        def close(size: Any, limit: Optional[int], percent: int = BUNDLE_SHARE_TO_SAY) -> bool:
             return (type(size) is int and type(limit) is int and limit > 0
-                    and size * 100 >= limit * BUNDLE_SHARE_TO_SAY)
+                    and size * 100 >= limit * percent)
 
         def share(size: int, limit: int) -> str:
             # Rounded down: 99.96% is not yet "100.0%".
@@ -5370,7 +5378,7 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
         lines = []
         bundle = stamp.get("bundle_bytes")
         pace = bundle_pace(stamp, stable)
-        if pace and type(budget) is int and bundle < budget:
+        if pace and close(bundle, budget, PACE_SHARE_TO_SAY) and bundle < budget:
             # Bytes a second, and the moment the budget is reached at it,
             # counted from the commit the newer lane was built from. Counted
             # in seconds first: a slow pace puts that moment past the last

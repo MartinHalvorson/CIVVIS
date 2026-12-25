@@ -101,8 +101,9 @@ class FairPlay(unittest.TestCase):
         # Moves are only ever taken away, at the end of the seat's turn. For friends and
         # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
-                         ["PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
+                         ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
                           "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship"])
+        self.assertEqual(re.findall(r"PlayerManager\.SetLocalObserverTo\(([^)]*)\)", turns), ["open.person"])
 
     def test_a_rival_declares_only_a_war_the_game_allows(self):
         turns = code(MOD / "CivvisSolo.lua")
@@ -121,7 +122,8 @@ class FairPlay(unittest.TestCase):
         # Never one meant for the person: `trade` alone settles, and only what `nextAsk` hands it.
         self.assertEqual(mark.count("nextAsk("), 2, "its definition and `trade`")
         self.assertIn("local ask = nextAsk(open);", mark)
-        self.assertIn("if ask.to ~= Game.GetLocalPlayer() then return table.remove(list, i); end", mark)
+        self.assertIn("if ask.to ~= person() then return table.remove(list, i); end", mark)
+        self.assertIn('return type(open) == "table" and open.person or Game.GetLocalPlayer();', mark)
 
     def test_a_rival_does_to_another_only_what_the_game_allows(self):
         # `SendAction` carries out what it is given, so the shipped screen's own question
