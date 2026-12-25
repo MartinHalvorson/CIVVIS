@@ -123,18 +123,21 @@ fn a_sea_dog_takes_ships_and_can_be_taken_by_one() {
     assert_eq!(odds(("Rome", "frigate"), ("Rome", "caravel")), None);
 }
 
-/// What stands on `target` and beside it, but for our attacker, by owner.
-fn around(g: &Game, uid: u32, target: Pos) -> (Vec<(usize, String)>, Vec<(usize, String)>) {
-    let mut all: Vec<_> = g.units.values().filter(|unit| unit.id != uid).collect();
-    all.sort_by(|a, b| a.kind.as_str().cmp(b.kind.as_str()));
-    let (on, beside): (Vec<_>, Vec<_>) = all.into_iter().partition(|unit| unit.pos == target);
-    let named = |units: Vec<&Unit>| {
-        let named = units
-            .into_iter()
-            .map(|unit| (unit.owner, unit.kind.to_string()));
-        named.collect::<Vec<_>>()
+/// Units by owner and kind.
+type Named = Vec<(usize, String)>;
+
+/// What stands on `target` and beside it, but for our attacker.
+fn around(g: &Game, uid: u32, target: Pos) -> (Named, Named) {
+    let named = |on: bool| {
+        let units = g.units.values();
+        let mut named: Named = units
+            .filter(|unit| unit.id != uid && (unit.pos == target) == on)
+            .map(|unit| (unit.owner, unit.kind.to_string()))
+            .collect();
+        named.sort();
+        named
     };
-    (named(on), named(beside))
+    (named(true), named(false))
 }
 
 #[test]
