@@ -149,3 +149,52 @@ fn two_whole_map_rewrites_of_one_grid_are_different_histories() {
     assert_eq!(seen.writes_since(explored.write_chain()), None);
     assert_ne!(grid().write_chain(), grid().write_chain());
 }
+
+/// A patch is told tile by tile to a reader who holds the grid as it was, and
+/// not at all to one who holds another patch of the same tiles: the chain
+/// cannot tell what was written there. A large patch is a whole-map write.
+#[test]
+fn a_patch_names_its_tiles_and_is_a_history_of_its_own() {
+    let mut trunk = WorldMap::new(40, 26);
+    let at = |index: usize| *TileGrid::new(40, 26).keys().nth(index).unwrap();
+    trunk.tiles.get_mut(&at(70)).unwrap().hills = true;
+    let (chain, state) = (trunk.tiles.write_chain(), trunk.tiles.state_id());
+    let patch = |map: &mut WorldMap, count: usize, road: u8| {
+        assert!(map.patch_tiles(|_, tiles, changed| {
+            for index in (0..count).map(|i| i * 3 + 3) {
+                tiles[index].road = road;
+                changed.push(index);
+            }
+        }));
+    };
+    let (mut one, mut other) = (trunk.clone(), trunk.clone());
+    patch(&mut one, 30, 1);
+    patch(&mut other, 30, 2);
+    let named = one
+        .tiles
+        .writes_since(chain)
+        .expect("a small patch is named");
+    assert_eq!(named.len(), 30);
+    assert_eq!(named[0], at(3));
+    assert_eq!(
+        one.tiles.single_writes_since_state(state).map(<[_]>::len),
+        Some(30)
+    );
+    assert_eq!(one.tiles.differing_positions(&trunk.tiles), Some(named));
+    assert_eq!(one.tiles.writes_since(other.tiles.write_chain()), None);
+    assert_eq!(other.tiles.writes_since(one.tiles.write_chain()), None);
+    assert_eq!(
+        one.tiles.differing_positions(&other.tiles).map(|d| d.len()),
+        Some(30),
+        "the tiles are compared, not only the histories"
+    );
+    let unwritten = one.tiles.write_chain();
+    patch(&mut one, 0, 0);
+    assert_eq!(one.tiles.write_chain(), unwritten);
+    patch(&mut one, NAMED_PATCH + 1, 3);
+    assert_eq!(one.tiles.writes_since(unwritten), None);
+    assert_eq!(
+        one.tiles.differing_positions(&other.tiles).map(|d| d.len()),
+        Some(NAMED_PATCH + 1)
+    );
+}

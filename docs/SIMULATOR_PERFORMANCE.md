@@ -6131,3 +6131,34 @@ Instructions retired, three rounds on globes and two on flat maps, against
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 12 seeds | -0.37% | -0.13% to -0.59% | yes |
 | flat, 100 turns, 4 seeds | -0.31% | -0.27% to -0.33% | yes |
+
+## 2026-12-25 — a view names the tiles that changed
+
+About thirty caches ask the tile grid which tiles were written since they last
+looked, and read only those again. A player's view is built by patching the
+last one, a few tiles at a time. When a patch revealed ground, which most do,
+it was logged as a write to the whole map, and every one of those caches began
+again, about 1,400 times in a hundred turns.
+
+`WorldMap::patch_tiles` logs the tiles that did change: the patched ones and
+the unknown ones whose guess (`assumed_traversable`, `assumed_navigable`) came
+out different. A patch is still a history of its own, as a whole-map write is:
+the log says where something was written, never what, and two views can patch
+the same tiles with different ground. Past 256 tiles, where most readers give
+up, it stays a whole-map write. Naming up to 900 saved nothing more.
+
+About 145 whole-map writes a game are left, one for each view built from
+nothing.
+
+### Evidence
+
+Instructions retired, against `main` at `928d965fb5`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -2.62% | -2.28% to -2.82% | yes |
+| flat, 100 turns, 4 seeds | +0.01% | -0.15% to +0.15% | yes |
+
+Four globe games with all 25 `CIVVIS_*_AUDIT` switches on found no stale
+answer. With one patched tile in five left out of the log on purpose, all four
+stopped at the first comparison.
