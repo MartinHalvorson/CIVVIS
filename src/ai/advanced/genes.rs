@@ -3169,9 +3169,9 @@ pub const GENES: &[Gene] = &[
     // Ballistics and wartime upgrades, then owned Satellites at t196.
     // Keep the first launch through Recovery and optional modernization.
     Gene { tag: "first-launch-keeps-research", field: "first_launch_keeps_research", kind: Kind::OptIn, enable: AdvancedAi::enable_first_launch_keeps_research, disable: AdvancedAi::disable_first_launch_keeps_research },
-    // Hot seat games of 2026-12-17/24: a Culture or Religion seat never plans a
-    // war, whatever its army. With twice a neighbour's army it takes cities from
-    // it, then goes back to its lane. See
+    // Hot seat games of 2026-12-17/24: a Culture seat never plans a war,
+    // whatever its army. With twice a neighbour's army it takes cities from it,
+    // then goes back to its lane. See
     // `advanced/lane_takes_the_weak_neighbour.rs`.
     Gene { tag: "lane-takes-the-weak-neighbour", field: "lane_takes_the_weak_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_takes_the_weak_neighbour, disable: AdvancedAi::disable_lane_takes_the_weak_neighbour },
     // Live King 11-01/02: Domination seats won 0 of 13 (8 lost to Science,

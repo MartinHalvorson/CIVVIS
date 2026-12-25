@@ -1,49 +1,39 @@
-//! `lane-takes-the-weak-neighbour`: a Culture or Religion seat takes cities
-//! from a neighbour with half its army, then goes back to its own victory.
+//! `lane-takes-the-weak-neighbour`: a Culture seat takes cities from a
+//! neighbour with half its army, then goes back to its own victory.
 //!
 //! ## Why
 //!
 //! A planned war needs a Conquest plan, and an assigned lane never makes one
 //! (`assessment/posture.rs`, `lane_strategy`). In the hot seat games of
 //! 2026-12-17 to 24 against RHAI v5 our seats held it on 24 of 8,123 turns, all
-//! of them one Domination seat's. Domination itself hands over to Science at
-//! turn 120 (`stalled_conquest_takes_science.rs`). Yet of 81 seats that reached
-//! turn 120, 21 had a RHAI neighbour within 12 tiles with two thirds of their
-//! army or less, whom they could lawfully attack.
+//! of them one Domination seat's. Yet of 81 seats that reached turn 120, 21 had
+//! a RHAI neighbour within 12 tiles with two thirds of their army or less, whom
+//! they could lawfully attack.
 //!
-//! `siege_replay` played those 21 boards on for 40 turns, four seeds each, with
-//! the seat's own lane and with a Domination campaign on that neighbour:
+//! `siege_replay` played 16 of the recorded boards on for 60 turns, three seeds
+//! each, with every soldier the host reported stationed in its owner's cities:
 //!
-//! | | own lane | campaign |
+//! | boards | the neighbour's cities taken or razed, off | on |
 //! |---|---|---|
-//! | cities taken from it | 0 | 1.04 (0.37 to 1.71) |
-//! | our cities lost | 0.07 | 0.07 |
+//! | 7 Culture | 0.57 | 3.29 (+1.01 to +4.41; six better, none worse) |
+//! | 9 Religion | 0.70 | 1.37 (+0.04 to +1.30; four better, none worse) |
 //!
-//! With twice its army or more the war opened on 10 of 11 boards, and between
-//! one and a half times and twice on 4 of 10: hence [`WEAK_NEIGHBOUR_EDGE`].
-//! Culture seats' science rose 16% and Science seats' fell 9%, so a Science seat
-//! keeps its lane. On the 13 Culture and Religion boards the gene itself took
-//! or razed 1.25 of the neighbour's cities against 0 (0.23 to 2.27), lost 0.08
-//! against 0.06, and made 252 Production against 234. Its patience starts again
-//! when the war opens: counted from the turn it left its lane, two boards that
-//! marched for 9 to 16 turns gave up the siege and took 0.75 and 1.0 cities
-//! instead of 2.5 and 1.75.
+//! The Culture seats' Production rose from 276 to 347 and their science from 126
+//! to 149, and they lost 0.05 of their own cities either way.
 //!
-//! Played on for 135 turns, six seeds on each of the six boards with twice the
-//! army, the seat ended with 3.2 of those cities taken or razed against 0.2 and
-//! 39% more Production. By turn 250 it had won 1 of 36 either way, and a rival 6
-//! either way, all by Science. That does not settle how often the gene wins:
-//! those rivals are our own AI, with only the units our seat could see, and most
-//! of the boards were still undecided at turn 250.
+//! **A Religion seat keeps its lane.** It gains little, and the campaign stops
+//! its corps: on the board `rhai5-match-20261218T075324Z` seat 0 at turn 120,
+//! twelve seeds, it won by Religion every time, after a median 44.5 turns with
+//! the campaign and 36.5 without, and took three cities both ways.
 //!
-//! 6 of 81 filmed seats that reached turn 120 were at peace with such a
-//! neighbour. Another 10 Culture and Religion seats were already at war with
-//! one and took two cities in all, so a war already running with it becomes the
-//! campaign too. On ten boards of a running war at 1.5 times its army or more,
-//! three seeds and 40 turns, that took or razed 1.77 cities against 0.93, better
-//! on four and worse on none; 1.5 times in place of twice took no more. The real
-//! seats took one city from those ten boards, so these rivals are far softer
-//! than RHAI: read the direction, not the size.
+//! A Science seat keeps its lane too: its science fell 9%. With twice the
+//! neighbour's army or more the war opened on 10 of 11 boards, and between one
+//! and a half times and twice on 4 of 10: hence [`WEAK_NEIGHBOUR_EDGE`]. The
+//! patience starts again when the war opens: counted from the turn it left its
+//! lane, two boards that marched for 9 to 16 turns gave up the siege.
+//!
+//! The replay's rivals are our own AI, so read the direction, not the size. How
+//! often the gene wins is not settled.
 //!
 //! ## The rule
 //!
@@ -74,8 +64,6 @@ pub(crate) const WEAK_NEIGHBOUR_REST: u32 = 30;
 /// The campaign the seat has left its own victory for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NeighbourCampaign {
-    /// The victory to go back to.
-    pub(crate) lane: VictoryTarget,
     /// The neighbour, by name: a live board may renumber its players.
     pub(crate) civ: String,
     /// The turn it began, its war opened or it last took a city.
@@ -182,9 +170,9 @@ impl AdvancedAi {
             }
             if let Some(because) = self.neighbour_campaign_over(g, pid, &campaign, rival) {
                 think!(self.journal(), Strategy, Strategy,
-                       "Back to {} from the campaign on {}", campaign.lane.as_str(), campaign.civ;
+                       "Back to culture from the campaign on {}", campaign.civ;
                        "lane-takes-the-weak-neighbour: {because}");
-                self.retarget(campaign.lane);
+                self.retarget(VictoryTarget::Culture);
                 self.neighbour_campaign_rests_until =
                     g.turn + g.standard_duration(WEAK_NEIGHBOUR_REST);
                 return;
@@ -194,13 +182,8 @@ impl AdvancedAi {
             self.neighbour_campaign = Some(campaign);
             return;
         }
-        let Some(lane) = self
-            .active_victory_target(g)
-            .filter(|lane| matches!(lane, VictoryTarget::Culture | VictoryTarget::Religion))
-        else {
-            return;
-        };
-        if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
+        if self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
             || g.turn < self.neighbour_campaign_rests_until
         {
             return;
@@ -210,12 +193,11 @@ impl AdvancedAi {
         };
         let civ = g.players[rival].civ.to_string();
         think!(self.journal(), Strategy, Strategy,
-               "Leaving {} for the cities of {civ}", lane.as_str();
+               "Leaving culture for the cities of {civ}";
                "lane-takes-the-weak-neighbour: {:.0} power against their steady {:.0}, {} tiles away",
                g.military_power(pid), self.steady_rival_power(g, rival),
                Self::neighbour_distance(g, pid, rival).unwrap_or_default());
         self.neighbour_campaign = Some(NeighbourCampaign {
-            lane,
             civ,
             since: g.turn,
             cities: g.player_city_ids(rival).len(),

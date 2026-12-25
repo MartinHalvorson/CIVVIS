@@ -54,12 +54,10 @@ fn it_is_opt_in() {
 }
 
 #[test]
-fn a_culture_or_religion_seat_turns_on_a_neighbour_with_half_its_army() {
-    for lane in [VictoryTarget::Culture, VictoryTarget::Religion] {
-        let (g, mut ai) = board(lane);
-        ai.take_the_weak_neighbour(&g, 0);
-        assert_eq!(aim(&ai), CAMPAIGN, "{}", lane.as_str());
-    }
+fn a_culture_seat_turns_on_a_neighbour_with_half_its_army() {
+    let (g, mut ai) = board(VictoryTarget::Culture);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
     let (g, mut ai) = board(VictoryTarget::Culture);
     ai.disable_lane_takes_the_weak_neighbour();
     ai.take_the_weak_neighbour(&g, 0);
@@ -75,6 +73,7 @@ fn every_other_seat_keeps_its_lane() {
         assert_eq!(aim(&ai), (Some(lane), None), "{what}");
     };
     stays("a Science seat", VictoryTarget::Science, |_| {});
+    stays("a Religion seat", VictoryTarget::Religion, |_| {});
     stays("too early", VictoryTarget::Culture, |g| g.turn -= 1);
     stays("under twice its army", VictoryTarget::Culture, |g| {
         power(g, [199.0, 100.0, 400.0]);
@@ -111,11 +110,11 @@ fn it_goes_back_to_its_lane_when_the_war_is_over_and_rests() {
 #[test]
 fn it_goes_back_when_the_campaign_goes_nowhere() {
     let back = |what: &str, change: fn(&mut Game)| {
-        let (mut g, mut ai) = board(VictoryTarget::Religion);
+        let (mut g, mut ai) = board(VictoryTarget::Culture);
         ai.take_the_weak_neighbour(&g, 0);
         change(&mut g);
         ai.take_the_weak_neighbour(&g, 0);
-        assert_eq!(aim(&ai), (Some(VictoryTarget::Religion), None), "{what}");
+        assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "{what}");
     };
     back("no war in time", |g| {
         g.turn += g.standard_duration(WEAK_NEIGHBOUR_PATIENCE);
@@ -159,7 +158,7 @@ fn the_stalled_conquest_clock_leaves_it_alone() {
 
 #[test]
 fn the_march_does_not_use_up_the_war() {
-    let (mut g, mut ai) = board(VictoryTarget::Religion);
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);
     let patience = g.standard_duration(WEAK_NEIGHBOUR_PATIENCE);
     g.turn += patience - 1;
@@ -170,7 +169,7 @@ fn the_march_does_not_use_up_the_war() {
     assert_eq!(aim(&ai), CAMPAIGN, "the clock runs from the declaration");
     g.turn += 1;
     ai.take_the_weak_neighbour(&g, 0);
-    assert_eq!(aim(&ai), (Some(VictoryTarget::Religion), None));
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None));
 }
 
 #[test]
