@@ -755,7 +755,7 @@ class Drawn(unittest.TestCase):
             ["is-mod", "", "Lv 4 (Prince) RHAI v5.222 Fair", none, dash, dash, dash, dash]])
         # The same rows as Firaxis play, in its own order, each CIVVIS
         # strategy at the version this play last rated.
-        unversioned = lambda rows: sorted(re.sub(r" \d\d-\d+-\d+", "", row[2]) for row in rows)
+        unversioned = lambda rows: sorted(re.sub(r" \d{8}\b", "", row[2]) for row in rows)
         self.assertEqual(unversioned(read["rows"]), unversioned(firaxis["rows"]))
         # Every self-play margin is ±30 or under, on 400 tables: none is
         # over 200, so none is white.
