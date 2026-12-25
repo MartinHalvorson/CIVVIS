@@ -10,7 +10,7 @@ const ART: &str = "art_museum";
 
 /// One city with a Theater Square and an Amphitheater, 2,000 Gold, and a host
 /// that sells the two Museums, and nothing else, at one price.
-fn museum_city() -> (Game, u32) {
+pub(super) fn museum_city() -> (Game, u32) {
     let (mut g, cities) =
         crate::ai::industrial_zones::tests::producer_empire("GOLDMUSEUM", 475_300, 2);
     g.players[0].techs = g.rules.techs.keys().copied().collect();

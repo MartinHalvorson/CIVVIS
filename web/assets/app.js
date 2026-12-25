@@ -30768,10 +30768,20 @@ function empireReligion() {
     title: titleCase(a.belief), kind: "Pantheon belief", note: noteFor(a.belief),
     actions: [empireAct(a, "Adopt", "primary")],
   }));
-  const found = legalFor("found_religion").map(a => empireCard({
-    title: `${titleCase(a.follower)} · ${titleCase(a.founder)}`, kind: "Found a religion",
-    note: [noteFor(a.follower), noteFor(a.founder)].filter(Boolean).join("<br>"),
-    actions: [empireAct(a, "Found it", "primary")],
+  // One card for each pair of beliefs, and a button for each city that may be
+  // the Holy City when there is more than one.
+  const foundings = new Map();
+  for (const a of legalFor("found_religion")) {
+    const pair = `${a.follower} ${a.founder}`;
+    if (!foundings.has(pair)) foundings.set(pair, []);
+    foundings.get(pair).push(a);
+  }
+  const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
+  const found = [...foundings.values()].map(choices => empireCard({
+    title: `${titleCase(choices[0].follower)} · ${titleCase(choices[0].founder)}`, kind: "Found a religion",
+    note: [noteFor(choices[0].follower), noteFor(choices[0].founder)].filter(Boolean).join("<br>"),
+    actions: choices.map(a =>
+      empireAct(a, a.city == null ? "Found it" : `Holy City: ${cityName(a.city)}`, "primary")),
   }));
   const evangelise = legalFor("evangelize_belief").map(a => empireCard({
     title: titleCase(a.belief), kind: "Add a belief", note: noteFor(a.belief),

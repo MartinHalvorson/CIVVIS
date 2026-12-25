@@ -170,6 +170,7 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         shared = dgs.RHAI_WHOLE_GAME_ARGS
         self.assertEqual(whole.gene_screen_args[: len(shared)], shared)
         self.assertEqual(even[: len(shared)], shared)
+        self.assertEqual(shared[shared.index("--rival-peace-rate") + 1], "65")
         self.assertIn("--rival-statue", whole.gene_screen_args)
         self.assertNotIn("diplomatic", even[even.index("--victories") + 1])
         self.assertEqual(even[even.index("--seat-cheat-level") + 1], "2")

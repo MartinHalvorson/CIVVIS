@@ -626,9 +626,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Trade Route's way, worth 15, and do not double its Gold outright.
     // 2026-12-25. A ten-point Warrior award in native combat gave the AI
     // 11 XP at Prince through 15 at Deity. Carry that step into levels 9 and 10.
+    // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba2e8bbf45e9cec5"
+        "fnv1a64:ba174b9b38f36c0a"
     );
 }
 
@@ -1623,9 +1624,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, thirteen Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 139);
+    assert_eq!(rules.policies.len(), 140);
     assert_eq!(
         rules
             .policies
@@ -1647,7 +1648,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        12
+        13
     );
     assert_eq!(rules.governments.len(), 13);
 

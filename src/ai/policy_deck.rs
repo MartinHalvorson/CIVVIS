@@ -250,17 +250,7 @@ pub(super) fn empire_terms(
     // more placed Envoys (about 216,000 Gold) behind Charismatic Leader's
     // unweighted influence. For every card that pays no player income the
     // term is identical either side and cancels exactly.
-    let income = if player_income {
-        let y = g.player_policy_yields(pid);
-        w.pol_food * y.food
-            + w.pol_production * y.production
-            + w.pol_gold * y.gold
-            + w.pol_science * y.science
-            + w.pol_culture * y.culture
-            + w.pol_faith * y.faith
-    } else {
-        0.0
-    };
+    let income = empire_terms_income(g, pid, w, player_income);
     EmpireTerms {
         observed,
         strength,
@@ -532,6 +522,10 @@ pub(super) struct ReadingParts {
     influence_reads: PolicyReadSet,
     maintenance_reads: PolicyReadSet,
     income_reads: PolicyReadSet,
+    player_income: bool,
+    /// A percentage on the whole empire is running, so a card that moves a
+    /// city moves the income term with it.
+    empire_percent: bool,
 }
 
 // Keep the running total at three points: before districts/buildings (worked
@@ -862,8 +856,14 @@ fn empire_terms_strength(g: &Game, pid: usize) -> f64 {
     strength
 }
 
-fn empire_terms_income(g: &Game, pid: usize, w: &Weights) -> f64 {
-    let y = g.player_policy_yields(pid);
+/// What the player is paid beside its cities: always what the percentages on
+/// the whole empire add, which no city's ledger shows, and the policy income
+/// when `player_income` asks for it.
+fn empire_terms_income(g: &Game, pid: usize, w: &Weights, player_income: bool) -> f64 {
+    let mut y = g.empire_percent_yields(pid);
+    if player_income {
+        y.add(g.player_policy_yields(pid));
+    }
     w.pol_food * y.food
         + w.pol_production * y.production
         + w.pol_gold * y.gold
@@ -909,13 +909,9 @@ fn empire_terms_traced(
         (0.0, PolicyReadSet::default())
     };
 
-    let (income, income_reads) = if player_income {
-        let trace = g.trace_policy_reads(pid);
-        let value = empire_terms_income(g, pid, w);
-        (value, trace.finish())
-    } else {
-        (0.0, PolicyReadSet::default())
-    };
+    let trace = g.trace_policy_reads(pid);
+    let income = empire_terms_income(g, pid, w, player_income);
+    let income_reads = trace.finish();
 
     (
         EmpireTerms {
@@ -1047,6 +1043,8 @@ impl ReadingParts {
             influence_reads,
             maintenance_reads,
             income_reads,
+            player_income,
+            empire_percent: probe.has_empire_percent(pid),
         }
     }
 
@@ -1116,7 +1114,7 @@ impl ReadingParts {
                 self.empire.maintenance
             },
             income: if income_affected {
-                empire_terms_income(g, pid, w)
+                empire_terms_income(g, pid, w, self.player_income)
             } else {
                 self.empire.income
             },
@@ -1136,7 +1134,6 @@ pub(super) fn policy_card_score_by_parts(
     parts: &ReadingParts,
     current_reading: f64,
     net_maintenance: bool,
-    player_income: bool,
 ) -> (f64, usize, String, Name) {
     let mut stages = Vec::new();
     policy_card_score_by_parts_buf(
@@ -1147,7 +1144,6 @@ pub(super) fn policy_card_score_by_parts(
         parts,
         current_reading,
         net_maintenance,
-        player_income,
         &mut stages,
     )
 }
@@ -1162,7 +1158,6 @@ fn policy_card_score_by_parts_buf(
     parts: &ReadingParts,
     current_reading: f64,
     net_maintenance: bool,
-    player_income: bool,
     stages: &mut Vec<CityStage>,
 ) -> (f64, usize, String, Name) {
     let (_, _, card) = candidate;
@@ -1171,7 +1166,7 @@ fn policy_card_score_by_parts_buf(
     let influence_affected = !parts.influence_reads.card_is_inert(&g.rules, *card);
     let maintenance_affected =
         net_maintenance && !parts.maintenance_reads.card_is_inert(&g.rules, *card);
-    let income_affected = player_income && !parts.income_reads.card_is_inert(&g.rules, *card);
+    let mut income_affected = !parts.income_reads.card_is_inert(&g.rules, *card);
 
     let mut any_city_affected = !shared_inert;
     let mut needs_memo =
@@ -1188,6 +1183,10 @@ fn policy_card_score_by_parts_buf(
             }
             stages.push(stage);
         }
+    }
+    if parts.empire_percent && any_city_affected {
+        income_affected = true;
+        needs_memo = true;
     }
 
     score_classified_candidate(
@@ -1219,7 +1218,6 @@ fn policy_card_score_by_parts_compiled(
     compiled_parts: &CompiledReadingParts,
     current_reading: f64,
     net_maintenance: bool,
-    player_income: bool,
     stages: &mut Vec<CityStage>,
 ) -> (f64, usize, String, Name) {
     let shared_inert = compiled_parts.shared_reads.is_inert(compiled_candidate);
@@ -1229,8 +1227,7 @@ fn policy_card_score_by_parts_compiled(
         && !compiled_parts
             .maintenance_reads
             .is_inert(compiled_candidate);
-    let income_affected =
-        player_income && !compiled_parts.income_reads.is_inert(compiled_candidate);
+    let mut income_affected = !compiled_parts.income_reads.is_inert(compiled_candidate);
 
     let mut any_city_affected = !shared_inert;
     let mut needs_memo =
@@ -1247,6 +1244,10 @@ fn policy_card_score_by_parts_compiled(
             }
             stages.push(stage);
         }
+    }
+    if parts.empire_percent && any_city_affected {
+        income_affected = true;
+        needs_memo = true;
     }
 
     score_classified_candidate(
@@ -1501,7 +1502,6 @@ pub(super) fn revise_policy_deck_with_bonus(
                                             &compiled_parts,
                                             current_reading,
                                             net_maintenance,
-                                            player_income,
                                             &mut stages,
                                         ),
                                     )
@@ -1535,7 +1535,6 @@ pub(super) fn revise_policy_deck_with_bonus(
                             &compiled_parts,
                             current_reading,
                             net_maintenance,
-                            player_income,
                             &mut stages,
                         )
                     })
@@ -1727,7 +1726,7 @@ mod shared_memo_tests {
                 &mut game, 0, &weights, candidate, current, &reads, true, true,
             );
             let by_parts = policy_card_score_by_parts(
-                &mut game, 0, &weights, candidate, &parts, current, true, true,
+                &mut game, 0, &weights, candidate, &parts, current, true,
             );
             let compiled = policy_card_score_by_parts_compiled(
                 &mut game,
@@ -1738,7 +1737,6 @@ mod shared_memo_tests {
                 &parts,
                 &compiled_parts,
                 current,
-                true,
                 true,
                 &mut stages,
             );

@@ -31,7 +31,7 @@ definitions and flags.
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
-| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-luxury-sales 60 --rival-live-yields --rival-victory-pace 480 --rival-statue 100:89-116 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --rival-victory-pace 480 --rival-statue 100:89-116 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
 | `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
@@ -62,7 +62,7 @@ and turn-100 survival and cities lost) at roughly half the compute cost of full
 250-turn games. ⚠ Do not add `--turns 250` to it to read wins: nothing in it
 slows the rivals after turn 120. They win by Science at a median turn 130 (53 of
 60 games), where live ones do at 173, and a seat on the live rules wins 12% there
-against 45% on `rhai-5-live-whole`. The tool warns.
+against 38% on `rhai-5-live-whole`. The tool warns.
 
 Note on `rhai-5-live-whole` (refitted 2026-12-25, #9791): this is the profile for
 win rates. Its rivals are those of #9754 on the yields live ones have
@@ -78,11 +78,13 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | pace 600 | 100 | 74% | | turn 180 | Science 18, Diplomacy 5, Culture 3 |
 | pace 1000 | 100 | 74% | | turn 186 | Science 11, Diplomacy 11, Culture 4 |
 | pace 480, new maps | 150 | 72% | turn 146 | turn 174 | Science 35, Diplomacy 4, Culture 2, Religion 1 |
-| **pace 480, `--rival-statue 100:89-116` (the profile), same maps** | **150** | **63%** | **turn 153** | **turn 173** | **Science 37, Diplomacy 16, Culture 2, Religion 1** |
-| **the profile after #9804, same maps** | **150** | **45%** | **turn 156** | **turn 174** | **Science 71, Diplomacy 8, Religion 3** |
+| pace 480, `--rival-statue 100:89-116`, same maps | 150 | 63% | turn 153 | turn 173 | Science 37, Diplomacy 16, Culture 2, Religion 1 |
+| the same after #9804, same maps | 150 | 45% | turn 156 | turn 174 | Science 71, Diplomacy 8, Religion 3 |
+| the same, new maps | 150 | 51% | turn 157 | turn 174 | Science 61, Diplomacy 6, Culture 4, Religion 3 |
+| **with `--rival-peace-rate 65` (the profile since #9826), those new maps** | **150** | **38%** | **turn 161** | **turn 177** | **Science 79, Diplomacy 10, Culture 2, Religion 2** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
-The pass marks were written before the last three simulated rows were played:
+The pass marks were written before each simulated row from "pace 480, new maps" on was played:
 Science wins at turn 169 to 179 and rivals' Diplomatic wins in at most 15% of
 games. Without `--rival-statue` our seat finished the Statue of Liberty in 50 of
 150 games; live it never has at Deity, and a rival did in all ten with every
@@ -90,10 +92,15 @@ victory on.
 
 What it does not get right:
 
-- **Our seat is too safe early.** It is alive at turn 100 in 95% of games, against
+- **Our seat is too safe early.** It is alive at turn 100 in 89% of games, against
   67% of 36 live ones of 2026-12-20 to 12-23. Our rules have changed since, so part
   of that may be real. Judge survival on nothing here until live games of today's
-  rules say so. Rivals open 2.6 wars on it by then, live 2.0.
+  rules say so.
+- **Peace** is about right since #9826. Before it a chair took nearly any offer: 303
+  of 593 wars that ended in peace did so before their tenth turn, live none of 41.
+  With `--rival-peace-rate 65` ([how it was fitted](gene_screens/rival_war_pace.md))
+  18 of 404 do. On the same maps 33 games were won only without it and 14 only with
+  it, and our seat is alive at turn 150 in 60% of games in place of 77%.
 - **Aid Requests** are about right since #9804: 1.1 had passed by turn 130, live 0.95
   in 66 games. Before it 3.1 had, and 28 of our 94 Diplomatic wins came before turn
   150; now 4 of 68 do, live none of five. Six other changes of that night lie between

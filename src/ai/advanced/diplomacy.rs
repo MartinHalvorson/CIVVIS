@@ -1639,6 +1639,9 @@ impl AdvancedAi {
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
                                 && self.open_city_keeps_the_war(g, pid, deal.from))
+                            // See `advanced/landing_siege_keeps_the_war.rs`.
+                            || (deal.peace
+                                && self.landing_siege_keeps_the_war(g, pid, deal.from))
                         );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
@@ -1662,6 +1665,9 @@ impl AdvancedAi {
             }
             if peace && !accept && self.open_city_keeps_the_war(g, pid, from) {
                 self.journal_open_city_keeps_the_war(g, pid, from, true);
+            }
+            if peace && !accept && self.landing_siege_keeps_the_war(g, pid, from) {
+                self.journal_landing_siege(g, pid, from, true);
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let who = g
@@ -1964,6 +1970,12 @@ impl AdvancedAi {
                 // `advanced/open_city_objective.rs`.
                 if !science_defensive_peace && self.open_city_keeps_the_war(g, pid, *other) {
                     self.journal_open_city_keeps_the_war(g, pid, *other, false);
+                    continue;
+                }
+                // Nor while a siege is forecast to take a city of theirs. See
+                // `advanced/landing_siege_keeps_the_war.rs`.
+                if !science_defensive_peace && self.landing_siege_keeps_the_war(g, pid, *other) {
+                    self.journal_landing_siege(g, pid, *other, false);
                     continue;
                 }
                 // `prey-war-is-kept`: no peace with prey unless our cities

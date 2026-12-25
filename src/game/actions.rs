@@ -1587,9 +1587,11 @@ impl Game {
                 governor,
                 promotion,
             } => self.do_promote_governor(pid, governor, promotion),
-            Action::FoundReligion { follower, founder } => {
-                self.do_found_religion(pid, follower, founder)
-            }
+            Action::FoundReligion {
+                follower,
+                founder,
+                city,
+            } => self.do_found_religion(pid, follower, founder, *city),
             Action::Spread { unit } => self.do_spread(pid, *unit),
             Action::TheologicalAttack { unit, target } => {
                 self.do_theological_attack(pid, *unit, *target)
@@ -8515,7 +8517,7 @@ impl Game {
     ) {
         for (kind, amount) in &items.great_works {
             for _ in 0..*amount {
-                self.move_great_work(payer, receiver, kind);
+                self.move_great_work(payer, receiver, kind, None);
             }
         }
     }
