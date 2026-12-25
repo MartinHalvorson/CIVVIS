@@ -30,12 +30,16 @@ fn menu(rows: serde_json::Value, on_its_way: bool) -> Vec<MenuEntry> {
         serde_json::json!([])
     };
     let city = |id: i64, name: &str, x: i64, buildings: &[&str], rows: serde_json::Value| {
+        let hub = serde_json::json!([
+            {"type": "DISTRICT_COMMERCIAL_HUB", "x": 3, "y": 5, "complete": true},
+        ]);
+        let districts = if id == 7 { hub } else { serde_json::json!([]) };
         serde_json::json!({
             "id": id, "name": name, "x": x, "y": 3, "pop": 4, "loyalty": 100.0,
             "housing": 9, "amenities": 3, "amenities_needed": 2,
             "yields": {"food": 4.0, "production": 5.0, "gold": 6.0,
                        "science": 2.0, "culture": 2.0, "faith": 1.0},
-            "buildings": buildings,
+            "buildings": buildings, "districts": districts,
             "buildable": rows,
         })
     };

@@ -28,6 +28,7 @@ fn world() -> (Game, u32) {
     }
     game.players[0].civics.insert(crate::name!("foreign_trade"));
     game.players[0].gold = 100_000.0;
+    std::sync::Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 9);
     (game, city)
 }
 

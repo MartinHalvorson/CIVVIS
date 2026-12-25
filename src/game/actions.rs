@@ -5289,7 +5289,7 @@ impl Game {
                     formation,
                 }
             };
-            if !nihang && !self.can_produce(pid, cid, &item) {
+            if !nihang && !self.can_supply(pid, cid, &item) {
                 return None;
             }
             if currency == "faith" && !nihang {

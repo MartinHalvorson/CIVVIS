@@ -278,15 +278,15 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
     let project = |name: &str| Item::Project {
         project: Name::new(name),
     };
-    let monument = Item::Building {
-        building: crate::name!("monument"),
+    let granary = Item::Building {
+        building: crate::name!("granary"),
     };
     game.players[0]
         .techs
         .insert(crate::name!("nuclear_fission"));
     assert!(on_offer(&game, city, &project("manhattan_project")));
     assert!(!on_offer(&game, city, &project("operation_ivy")));
-    assert!(on_offer(&game, city, &monument));
+    assert!(on_offer(&game, city, &granary));
     let mut later = game.clone();
     later.players[0]
         .techs
@@ -298,5 +298,5 @@ fn the_great_bomb_projects_are_worked_on_in_the_city_center() {
 
     game.cities.get_mut(&city).unwrap().center_pillaged = true;
     assert!(!on_offer(&game, city, &project("manhattan_project")));
-    assert!(!on_offer(&game, city, &monument), "nor a building there");
+    assert!(!on_offer(&game, city, &granary), "nor a building there");
 }
