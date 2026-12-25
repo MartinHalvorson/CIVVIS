@@ -218,12 +218,10 @@ if civvisGame then
     -- What a person is told when somebody else comes close to winning (Warn.lua). Each notice comes once in a game.
     local function warn(player)
         local ask, told = ExposedMembers and ExposedMembers.CivvisRivalsWarnings, player:GetProperty(warnedKey) or ","
-        for _, notice in ipairs(ask and ask(player:GetID()) or {}) do
-            if not string.find(told, "," .. notice.key .. ",", 1, true) then
-                told = told .. notice.key .. ","
-                player:SetProperty(warnedKey, told)
-                NotificationManager.SendNotification(player:GetID(), GameInfo.Notifications[notice.kind].Hash, notice.title, notice.text)
-            end
+        for _, notice in ipairs(ask and ask(player:GetID(), told) or {}) do
+            told = told .. notice.key .. ","
+            player:SetProperty(warnedKey, told)
+            NotificationManager.SendNotification(player:GetID(), GameInfo.Notifications[notice.kind].Hash, notice.title, notice.text, notice.x, notice.y)
         end
     end
     GameEvents.PlayerTurnStartComplete.Add(function(id)
