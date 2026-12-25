@@ -3629,16 +3629,29 @@ The engine before this change measures **17,138 decisions /
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v122 (2026-12-25) — a Trader walks the way that costs least
+## v122 (2026-12-25) — the next Great Person is drawn at random, and past eras are over
+
+A rules correction (`src/game/great_people.rs`). Each Great Person class now draws
+at random among the unrecruited people of the earliest era that has somebody left
+and that the world has not passed, instead of walking by era and then alphabetically
+and continuing to offer past eras. Nobody new enters once the world reaches the
+Future era.
+
+The engine before this change measures **16,853 decisions /
+`0x16fa_24dc_f5a9_62cf`**. The corrected engine measures
+**16,912 decisions /
+`0x7dea_75e9_5337_6773`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v123 (2026-12-25) — a Trader walks the way that costs least
 
 A rules correction (`src/game/trade_routes/range.rs`). A Trade Route goes round hills and
 woods and along roads. Its turns, its road, the posts that pay it and the tile it is
 plundered on follow that way, and the road is laid tile by tile as the Trader goes. The
 first technology or civic of an era with a better road betters every road at home.
 
-The engine before this change measures **16,853 decisions /
-`0x16fa_24dc_f5a9_62cf`**. The corrected engine measures
-**16,465 decisions /
-`0x5d54_f59d_6883_511b`**. The legacy
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
