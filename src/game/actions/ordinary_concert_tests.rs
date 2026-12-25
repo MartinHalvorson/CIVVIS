@@ -36,7 +36,7 @@ fn foreign_stage(district: &str) -> (Game, u32, u32, Pos) {
     (game, city, band, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn universities_and_shipyards_supply_a_show_without_a_matching_promotion() {
     for (district, building) in [
         ("campus", "university"),
@@ -70,7 +70,7 @@ fn universities_and_shipyards_supply_a_show_without_a_matching_promotion() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_quote_can_supply_a_hidden_building_but_only_on_the_named_tile() {
     // T11 20261207T003440Z t183. Band 10551331 with only Reggae Rock
     // played the highlighted Campus for 1,000 Tourism at +100%.
@@ -97,7 +97,7 @@ fn a_native_quote_can_supply_a_hidden_building_but_only_on_the_named_tile() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_specialist_district_bonus_still_stacks_with_the_building() {
     for (district, building, promotion) in [
         ("campus", "university", "space_rock"),

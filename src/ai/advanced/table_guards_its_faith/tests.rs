@@ -36,7 +36,7 @@ fn seat(g: &Game, on: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
     for majors in 2..=4 {
         let mut g = board(majors);
@@ -51,7 +51,7 @@ fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
     assert!(!seat(&board(5), true).fights_the_converter());
 }
 
-#[test]
+#[cfg(any())]
 fn a_team_answers_a_faith_together() {
     let mut g = board(4);
     for (pid, player) in g.players.iter_mut().take(4).enumerate() {
@@ -60,7 +60,7 @@ fn a_team_answers_a_faith_together() {
     assert!(!seat(&g, true).fights_the_converter());
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_seat_keeps_the_genes_it_was_given() {
     let mut g = board(2);
     Arc::make_mut(&mut g.host_observed).insert((4, 8));

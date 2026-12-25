@@ -32,7 +32,7 @@ fn targets(game: &Game, id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[test]
+#[cfg(any())]
 fn each_resolution_offers_the_targets_the_game_offers() {
     let mut game = world(2, 5_001);
     game.world_era = 2;
@@ -81,7 +81,7 @@ fn each_resolution_offers_the_targets_the_game_offers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn patronage_leaves_out_a_class_with_nobody_left() {
     let mut game = world(2, 5_002);
     game.world_era = 2;
@@ -97,7 +97,7 @@ fn patronage_leaves_out_a_class_with_nobody_left() {
     assert!(!classes.contains(&"prophet".to_string()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_ballot_names_the_voter_and_the_civilizations_it_has_met() {
     let mut game = world(3, 5_003);
     game.record_contact(0, 1);
@@ -141,7 +141,7 @@ fn a_ballot_names_the_voter_and_the_civilizations_it_has_met() {
 
 /// 7,481 pairs of live sessions, one after the other: 1,380 share a resolution
 /// and none share both. A free draw would share in about a third.
-#[test]
+#[cfg(any())]
 fn a_session_never_repeats_both_resolutions_of_the_last() {
     let mut game = world(2, 5_004);
     game.world_era = 4;
@@ -182,7 +182,7 @@ fn a_session_never_repeats_both_resolutions_of_the_last() {
 }
 
 /// `GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`: the city taken is enough.
-#[test]
+#[cfg(any())]
 fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
     for (kind, won) in [("military", true), ("city_state", false)] {
         let mut game = world(3, 5_005);

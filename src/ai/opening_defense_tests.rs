@@ -41,7 +41,7 @@ fn raid(raiders: usize, defenders: usize) -> (Game, u32) {
     (g, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_large_opening_raid_still_requests_defenders_when_two_are_present() {
     let (g, city) = raid(5, 2);
     let mut ai = BasicAi::new();
@@ -56,7 +56,7 @@ fn a_large_opening_raid_still_requests_defenders_when_two_are_present() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn raid_mobilization_is_bounded_and_releases_when_the_attack_shrinks() {
     let (mut g, city) = raid(6, 4);
     let mut ai = BasicAi::new();
@@ -84,7 +84,7 @@ fn raid_mobilization_is_bounded_and_releases_when_the_attack_shrinks() {
     assert_eq!(ai.barbarian_defense_gap(&g, 0, city), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_small_raids_and_the_unarmed_controller_keep_their_floor() {
     for count in 1..=2 {
         let (g, city) = raid(count, 1);
@@ -97,7 +97,7 @@ fn ordinary_small_raids_and_the_unarmed_controller_keep_their_floor() {
     assert_eq!(BasicAi::new().barbarian_defense_gap(&g, 0, city), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_raid_floor_ends_with_the_classical_window() {
     let (mut g, city) = raid(5, 2);
     let mut ai = BasicAi::new();

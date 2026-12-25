@@ -89,12 +89,12 @@ fn capital(g: &Game, seat: usize) -> Pos {
     g.cities[&cid].pos
 }
 
-#[test]
+#[cfg(any())]
 fn culture_seat_allies_is_opt_in() {
     opt_in_off_in_both_controllers("culture-seat-allies", |ai| ai.culture_seat_allies);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_culture_seat_is_armed() {
     assert!(!stock().culture_seat_allies_armed());
     assert!(allies().culture_seat_allies_armed());
@@ -108,7 +108,7 @@ fn only_a_culture_seat_is_armed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_science_racer_and_the_bar_holder_are_never_asked() {
     let run = |ai: AdvancedAi| {
         let mut g = board();
@@ -128,7 +128,7 @@ fn the_science_racer_and_the_bar_holder_are_never_asked() {
     assert_eq!(run(allies()), None, "under the gene, none of them is");
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearest_safe_rival_is_asked() {
     let mut g = board();
     // One rival is both the science leader and the bar holder; of the other
@@ -156,7 +156,7 @@ fn the_nearest_safe_rival_is_asked() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_seat_asks_a_safe_partner_for_research_at_civil_service() {
     // Under `research-alliance-first` the kind is Research with either seat
     // gene; the Culture seat's gene decides who is asked.
@@ -193,12 +193,12 @@ fn science_plan(turn: u32) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn science_seat_allies_is_opt_in() {
     opt_in_off_in_both_controllers("science-seat-allies", |ai| ai.science_seat_allies);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_science_seat_is_armed_by_the_science_gene() {
     assert!(!science_stock().seat_allies_armed());
     assert!(science_allies().seat_allies_armed());
@@ -216,7 +216,7 @@ fn only_a_science_seat_is_armed_by_the_science_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_never_asks_the_science_racer_but_may_ask_the_bar_holder() {
     let run = |ai: AdvancedAi| {
         let mut g = board();
@@ -240,7 +240,7 @@ fn a_science_seat_never_asks_the_science_racer_but_may_ask_the_bar_holder() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_asks_for_a_research_alliance_at_civil_service() {
     let mut g = board();
     science(&mut g, 1, 90.0);

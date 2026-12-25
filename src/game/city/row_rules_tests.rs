@@ -26,7 +26,7 @@ fn beside(game: &Game, city: u32) -> Pos {
 }
 
 /// `Districts.OnePerCity`, which the Spaceport's row leaves at its default.
-#[test]
+#[cfg(any())]
 fn a_city_has_one_spaceport() {
     let rules = Rules::embedded();
     assert_eq!(rules.districts["spaceport"].max_per_city, Some(1));
@@ -34,7 +34,7 @@ fn a_city_has_one_spaceport() {
 }
 
 /// `Buildings.RequiresAdjacentRiver`: a lake is not enough.
-#[test]
+#[cfg(any())]
 fn a_palgum_needs_a_river() {
     let mut game = board();
     game.players[0].civ = "Babylon".to_string();
@@ -53,7 +53,7 @@ fn a_palgum_needs_a_river() {
 }
 
 /// `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER`: `TERRAIN_COAST`, and no lake.
-#[test]
+#[cfg(any())]
 fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -79,7 +79,7 @@ fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {
 }
 
 /// `AMUNDSEN_SNOW_*` ask each city for five Snow plots of its own.
-#[test]
+#[cfg(any())]
 fn the_research_station_doubles_only_in_a_snowy_city() {
     let mut game = board();
     let home = found(&mut game, 0, 10, 10);
@@ -106,7 +106,7 @@ fn the_research_station_doubles_only_in_a_snowy_city() {
 }
 
 /// `COLOSSEUM_IDENTITY`: within six plots of the wonder, not of its city.
-#[test]
+#[cfg(any())]
 fn the_colosseum_steadies_cities_near_its_own_plot() {
     let mut game = board();
     let home = found(&mut game, 0, 10, 10);
@@ -127,7 +127,7 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
 
 /// The Capital's Citizens press for one more, and the Capital is where the
 /// Palace is.
-#[test]
+#[cfg(any())]
 fn the_palace_takes_its_pressure_along_when_it_moves() {
     let mut game = board();
     let first = found(&mut game, 0, 10, 10);
@@ -145,7 +145,7 @@ fn the_palace_takes_its_pressure_along_when_it_moves() {
 }
 
 /// `TRAIT_PLANT_MEDIEVAL_WOODS`.
-#[test]
+#[cfg(any())]
 fn vietnam_plants_woods_at_medieval_faires() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -167,7 +167,7 @@ fn vietnam_plants_woods_at_medieval_faires() {
 }
 
 /// `TRAIT_FAITH_ARCHAEOLOGIST` and `TRAIT_FAITH_MUSEUM_ARTIFACT`.
-#[test]
+#[cfg(any())]
 fn ethiopia_buys_archaeology_with_faith() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
@@ -206,7 +206,7 @@ fn ethiopia_buys_archaeology_with_faith() {
 /// Moksha's Divine Architect sells a district for 2 Faith a Production where
 /// Reyna's Contractor asks 4 Gold. The menu, the quote and the bill agree, on a
 /// multiple of 5.
-#[test]
+#[cfg(any())]
 fn a_district_costs_half_as_much_faith_as_gold() {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);

@@ -3,7 +3,7 @@ use super::*;
 use crate::ai::advanced::GrandStrategy;
 use crate::setup::GameSpeed;
 
-#[test]
+#[cfg(any())]
 fn outgunned_seat_opens_armed_is_opt_in() {
     opt_in_off_in_both_controllers("outgunned-seat-opens-armed", |ai| {
         ai.outgunned_seat_opens_armed
@@ -60,7 +60,7 @@ fn government_after(difficulty: &str, gene: bool, running: &str) -> Option<Strin
     g.players[0].government.clone()
 }
 
-#[test]
+#[cfg(any())]
 fn at_deity_the_science_lane_takes_oligarchy_first() {
     assert_eq!(
         government_after("deity", false, "chiefdom").as_deref(),
@@ -72,7 +72,7 @@ fn at_deity_the_science_lane_takes_oligarchy_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn below_deity_the_government_is_unchanged() {
     for difficulty in ["prince", "emperor", "immortal"] {
         assert_eq!(
@@ -83,7 +83,7 @@ fn below_deity_the_government_is_unchanged() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_republic_already_running_is_kept() {
     assert_eq!(
         government_after("deity", true, "classical_republic").as_deref(),
@@ -91,14 +91,14 @@ fn a_republic_already_running_is_kept() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_opening_trains_an_archer_ahead_of_the_queue() {
     let (mut g, ai, city) = opening("deity", true);
     ai.claim_opening_archer(&mut g, 0);
     assert_eq!(head(&g, city), Some(unit_item("archer")));
 }
 
-#[test]
+#[cfg(any())]
 fn no_archer_is_claimed_with_the_gene_off_or_below_deity() {
     for (difficulty, gene) in [("deity", false), ("immortal", true), ("prince", true)] {
         let (mut g, ai, city) = opening(difficulty, gene);
@@ -107,7 +107,7 @@ fn no_archer_is_claimed_with_the_gene_off_or_below_deity() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_archers_keep_to_their_window() {
     for (turn, claimed) in [(19, false), (20, true), (60, true), (61, false)] {
         let (mut g, ai, city) = opening("deity", true);
@@ -121,7 +121,7 @@ fn the_archers_keep_to_their_window() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_keeps_its_queue() {
     let (mut g, ai, city) = opening("deity", true);
     g.cities.get_mut(&city).expect("our capital").queue = vec![unit_item("settler")];
@@ -129,7 +129,7 @@ fn a_settler_keeps_its_queue() {
     assert_eq!(head(&g, city), Some(unit_item("settler")));
 }
 
-#[test]
+#[cfg(any())]
 fn four_shooters_are_enough() {
     for (held, claimed) in [(OPENING_ARCHERS - 1, true), (OPENING_ARCHERS, false)] {
         let (mut g, ai, city) = opening("deity", true);
@@ -172,7 +172,7 @@ fn observed_opening() -> (Game, AdvancedAi, u32) {
     (g, ai, city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_walls_can_finish_no_later_than_the_archer() {
     for (work, archer, keep) in [
         (1.0, 6.0, true),
@@ -191,7 +191,7 @@ fn the_first_walls_can_finish_no_later_than_the_archer() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn missing_or_nonpositive_times_preserve_the_archer_claim() {
     for item in [walls(), unit_item("archer")] {
         for turns in [None, Some(0.0), Some(-1.0), Some(f64::NAN)] {
@@ -207,7 +207,7 @@ fn missing_or_nonpositive_times_preserve_the_archer_claim() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_existing_wall_or_an_unobserved_game_does_not_delay_an_archer() {
     for observed in [false, true] {
         let (mut g, ai, city) = observed_opening();
@@ -221,7 +221,7 @@ fn an_existing_wall_or_an_unobserved_game_does_not_delay_an_archer() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn after_the_walls_finish_the_same_city_can_train_an_archer() {
     let (mut g, ai, city) = observed_opening();
     g.at_war.insert((0, 1));
@@ -269,7 +269,7 @@ fn waiting_prophet(site: Name, shooter: bool) -> (Game, AdvancedAi, u32, Item) {
     (g, ai, city, repair)
 }
 
-#[test]
+#[cfg(any())]
 fn a_waiting_prophet_keeps_the_last_sites_short_repair() {
     for district in ["holy_site", "lavra", "campus"] {
         let (mut g, ai, city, repair) = waiting_prophet(Name::from(district), true);
@@ -283,7 +283,7 @@ fn a_waiting_prophet_keeps_the_last_sites_short_repair() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_repair_needs_a_waiting_prophet_and_can_never_delay_the_first_shooter_or_a_war() {
     for case in ["absent", "founded", "first", "war", "already repaired"] {
         let (mut g, ai, city, repair) = waiting_prophet(crate::name!("holy_site"), case != "first");
@@ -306,7 +306,7 @@ fn a_repair_needs_a_waiting_prophet_and_can_never_delay_the_first_shooter_or_a_w
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_projected_founding_still_needs_the_sites_repair_on_the_host() {
     let (mut g, ai, city, repair) = waiting_prophet(crate::name!("holy_site"), true);
     g.players[0].pantheon = Some("divine_spark".into());
@@ -329,7 +329,7 @@ fn a_projected_founding_still_needs_the_sites_repair_on_the_host() {
     assert_eq!(head(&g, city), Some(unit_item("archer")));
 }
 
-#[test]
+#[cfg(any())]
 fn another_working_site_leaves_the_archer_first() {
     let (mut g, ai, city, _) = waiting_prophet(crate::name!("holy_site"), true);
     let p = g

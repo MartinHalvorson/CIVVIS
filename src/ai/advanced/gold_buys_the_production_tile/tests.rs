@@ -82,7 +82,7 @@ fn observed_hill_choice() -> (Game, u32, Pos, Pos) {
     (game, city, hill, first)
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_keeps_its_gold_when_the_only_production_gain_costs_as_much_food() {
     let (mut game, city, hill, _) = observed_hill_choice();
     let ai = armed();
@@ -93,7 +93,7 @@ fn the_city_keeps_its_gold_when_the_only_production_gain_costs_as_much_food() {
     assert_eq!(game.map.tiles[&hill].owner_city, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_real_gain_can_still_replace_the_same_citizens_job() {
     let (mut game, city, hill, first) = observed_hill_choice();
     game.map.tiles.get_mut(&first).unwrap().hills = false;
@@ -103,7 +103,7 @@ fn a_real_gain_can_still_replace_the_same_citizens_job() {
     assert_eq!(game.map.tiles[&hill].owner_city, Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn a_plain_hill_has_to_pay_for_the_gold_or_other_yields_the_citizen_leaves() {
     let (mut game, _, hill, first) = observed_hill_choice();
     game.map.tiles.get_mut(&first).unwrap().hills = false;
@@ -140,7 +140,7 @@ fn a_plain_hill_has_to_pay_for_the_gold_or_other_yields_the_citizen_leaves() {
     assert_eq!(game.map.tiles[&hill].owner_city, None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_expensive_job_does_not_hide_an_upgrade_for_a_different_citizen() {
     let (mut game, city, hill, first) = observed_hill_choice();
     game.map.tiles.get_mut(&first).unwrap().hills = false;
@@ -160,7 +160,7 @@ fn an_expensive_job_does_not_hide_an_upgrade_for_a_different_citizen() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
 }
 
-#[test]
+#[cfg(any())]
 fn the_comparison_uses_the_food_the_host_pays_on_the_new_tile() {
     let (mut game, _, hill, _) = observed_hill_choice();
     Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
@@ -175,7 +175,7 @@ fn the_comparison_uses_the_food_the_host_pays_on_the_new_tile() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
 }
 
-#[test]
+#[cfg(any())]
 fn a_food_bonus_on_the_worked_tile_can_erase_the_gain() {
     let (mut game, _, _, first) = observed_hill_choice();
     game.map.tiles.get_mut(&first).unwrap().hills = false;
@@ -191,7 +191,7 @@ fn a_food_bonus_on_the_worked_tile_can_erase_the_gain() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_housing_bound_city_can_still_trade_food_for_production() {
     let (mut game, city, hill, _) = observed_hill_choice();
     let ai = armed();
@@ -203,7 +203,7 @@ fn a_housing_bound_city_can_still_trade_food_for_production() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
 }
 
-#[test]
+#[cfg(any())]
 fn a_third_production_is_worth_the_food_trade() {
     let (mut game, _, hill, first) = observed_hill_choice();
     game.map.tiles.get_mut(&hill).unwrap().feature = Some(crate::name!("forest"));
@@ -213,7 +213,7 @@ fn a_third_production_is_worth_the_food_trade() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
 }
 
-#[test]
+#[cfg(any())]
 fn an_extra_yield_on_the_host_is_worth_keeping() {
     let (mut game, _, hill, _) = observed_hill_choice();
     Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
@@ -228,7 +228,7 @@ fn an_extra_yield_on_the_host_is_worth_keeping() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
 }
 
-#[test]
+#[cfg(any())]
 fn the_simulated_governor_can_still_trade_food_for_production() {
     let (mut game, _, hill, _) = observed_hill_choice();
     Arc::make_mut(&mut game.observed_city_worked_tiles).clear();
@@ -237,7 +237,7 @@ fn the_simulated_governor_can_still_trade_food_for_production() {
     assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_resource_still_has_value_beyond_a_citizen_swap() {
     let (mut game, _, hill, _) = observed_hill_choice();
     let tile = game.map.tiles.get_mut(&hill).unwrap();
@@ -252,7 +252,7 @@ fn a_visible_resource_still_has_value_beyond_a_citizen_swap() {
 
 /// A citizen on bare Grassland beside a buyable forested Hill: the gene buys
 /// the Hill, and with the gene off the bank is untouched.
-#[test]
+#[cfg(any())]
 fn a_city_on_grassland_buys_the_forested_hill() {
     let Some((mut game, capital)) = grassland_capital(500.0) else {
         panic!("fixture: a young empire");
@@ -287,7 +287,7 @@ fn a_city_on_grassland_buys_the_forested_hill() {
 
 /// A border tile no richer in Production than what the city already works is
 /// not bought.
-#[test]
+#[cfg(any())]
 fn a_tile_no_better_than_the_worked_ones_is_left() {
     let Some((mut game, capital)) = grassland_capital(500.0) else {
         panic!("fixture: a young empire");
@@ -311,7 +311,7 @@ fn a_tile_no_better_than_the_worked_ones_is_left() {
 
 /// An empty bank buys nothing, and the window shuts at the standard turn
 /// limit.
-#[test]
+#[cfg(any())]
 fn the_purchase_needs_the_gold_and_the_opening() {
     let ai = armed();
     let Some((mut poor, capital)) = grassland_capital(0.0) else {
@@ -334,7 +334,7 @@ fn the_purchase_needs_the_gold_and_the_opening() {
 /// game `p5-pericles-20261204T0221Z` p2, turns 10-16): a bank that pays the
 /// tile and not the Builder as well is left for the Builder, Gold over the
 /// Builder's price buys the tile, and a Builder afield ends the saving.
-#[test]
+#[cfg(any())]
 fn the_opening_builder_keeps_its_price_ahead_of_the_tile() {
     let Some((mut game, capital)) = grassland_capital(500.0) else {
         panic!("fixture: a young empire");

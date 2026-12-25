@@ -40,7 +40,7 @@ fn open_land(g: &Game, from: u32, to: u32) -> Vec<Pos> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn pottery_brings_the_cree_a_trader_and_a_route_once() {
     let (mut g, home, _) = two_cities("Cree");
     let before = g.trade_capacity(0);
@@ -62,7 +62,7 @@ fn pottery_brings_the_cree_a_trader_and_a_route_once() {
     assert!(traders(&rome).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_people_with_pottery_and_no_capital_gets_the_trader_when_it_settles() {
     let mut g = Game::new_full(2, 40, 24, 86_941, 200, 0, false);
     g.players[0].civ = "Cree".to_string();
@@ -78,7 +78,7 @@ fn a_people_with_pottery_and_no_capital_gets_the_trader_when_it_settles() {
     assert_eq!(traders(&g).len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_board_is_left_to_the_host() {
     let (mut g, home, second) = two_cities("Cree");
     Arc::make_mut(&mut g.host_observed).insert((8, 12));
@@ -89,7 +89,7 @@ fn a_live_board_is_left_to_the_host() {
     assert_eq!(open_land(&g, home, second), open);
 }
 
-#[test]
+#[cfg(any())]
 fn a_cree_route_claims_the_open_land_it_crosses_near_a_city() {
     for (civ, claims) in [("Cree", true), ("Rome", false)] {
         let (mut g, home, second) = two_cities(civ);

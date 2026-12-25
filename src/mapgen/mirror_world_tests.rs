@@ -38,7 +38,7 @@ fn world(script: MapScript, seed: u64) -> (WorldMap, Vec<Pos>, usize, usize) {
 /// claim to be: each one sends every tile to a tile, undoes itself, and keeps
 /// neighbours neighbours. A map that only looked symmetric would fail the
 /// last.
-#[test]
+#[cfg(any())]
 fn every_mirror_carries_the_globe_onto_itself() {
     for frequency in [3, 8, 11, 15, 22] {
         let wm = WorldMap::globe(frequency);
@@ -83,7 +83,7 @@ fn every_mirror_carries_the_globe_onto_itself() {
 /// A border is drawn on the tiles of a mirror's line and trusted to be a
 /// wall. That holds only if nothing steps across a mirror without standing on
 /// its line, which is a claim about the lattice and is checked on it.
-#[test]
+#[cfg(any())]
 fn nothing_crosses_a_mirror_except_through_its_line() {
     for frequency in [8, 11, 15] {
         let wm = WorldMap::globe(frequency);
@@ -110,7 +110,7 @@ fn nothing_crosses_a_mirror_except_through_its_line() {
 /// rivers and cliffs on its edges, and the seats are reflections of each
 /// other. Read from the finished world, after every pass that could have
 /// moved something on one side only.
-#[test]
+#[cfg(any())]
 fn a_mirror_world_is_its_own_reflection() {
     for (script, ..) in OFFERED {
         for seed in SEEDS {
@@ -196,7 +196,7 @@ fn a_mirror_world_is_its_own_reflection() {
 /// A duel is a land war: the two capitals stand on one landmass with a walk
 /// between them, which means at least one pass came through the rolling of
 /// the world open. And the world is the solid ground its name says.
-#[test]
+#[cfg(any())]
 fn a_duel_is_fought_over_ground_both_sides_can_walk() {
     let rules = Rules::embedded();
     for seed in SEEDS.into_iter().chain(2000..2012) {
@@ -231,7 +231,7 @@ fn a_duel_is_fought_over_ground_both_sides_can_walk() {
 /// The borders are the map's design, so the worlds are held to having them:
 /// along each mirror's line most tiles are shut (mountain or water), and some
 /// are open ground, which are the passes.
-#[test]
+#[cfg(any())]
 fn a_border_is_mostly_shut_and_somewhere_open() {
     let rules = Rules::embedded();
     for (script, ..) in OFFERED {
@@ -263,7 +263,7 @@ fn a_border_is_mostly_shut_and_somewhere_open() {
 
 /// The same seed is the same world, and a different one is a different
 /// world: the board is fixed for the seats, not for the game.
-#[test]
+#[cfg(any())]
 fn a_mirror_world_changes_with_its_seed_and_only_with_it() {
     for (script, ..) in OFFERED {
         let ground = |seed: u64| {

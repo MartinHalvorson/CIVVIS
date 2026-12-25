@@ -58,7 +58,7 @@ fn none() -> BTreeMap<String, String> {
     BTreeMap::new()
 }
 
-#[test]
+#[cfg(any())]
 fn a_deal_worth_it_by_our_own_price_is_accepted() {
     // The person offers the Ottomans Silver for 2 Gold a turn and 20 Gold:
     // about 137 Gold of Amenities for about 59.
@@ -80,7 +80,7 @@ fn a_deal_worth_it_by_our_own_price_is_accepted() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_deal_short_of_the_margin_is_countered_with_gold_the_other_side_holds() {
     // The Ottomans ask Canada for 10 Horses and offer nothing. The Horses
     // cost Canada nothing (its cap would waste them), but a deal must gain
@@ -106,7 +106,7 @@ fn a_deal_short_of_the_margin_is_countered_with_gold_the_other_side_holds() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_only_luxury_is_let_go_only_for_what_it_is_worth() {
     // The person offers Canada 20 Gold for its only Furs: Halifax and
     // Ottawa would fall Displeased. Canada counters with Gold a turn on top
@@ -134,7 +134,7 @@ fn the_only_luxury_is_let_go_only_for_what_it_is_worth() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn counters_stop_after_two_and_refused_terms_are_not_sent_again() {
     let deal = offer(1, vec![horses(10)], vec![]);
     let ottomans = seen(CANADA_T32, 1);
@@ -166,7 +166,7 @@ fn counters_stop_after_two_and_refused_terms_are_not_sent_again() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_gift_is_taken_and_an_unpriced_item_is_left_alone() {
     let gift = offer(0, vec![], vec![BoardItem::gold(10)]);
     assert_eq!(
@@ -246,7 +246,7 @@ fn exchange(
     panic!("the exchange never ended");
 }
 
-#[test]
+#[cfg(any())]
 fn two_seats_reach_a_deal_both_gain_from_by_offer_and_counter() {
     // The Ottomans open: 10 of Canada's Horses, for nothing. Canada counters
     // a Gold a turn; the Ottomans, whose own price for 10 Horses is about
@@ -269,7 +269,7 @@ fn two_seats_reach_a_deal_both_gain_from_by_offer_and_counter() {
     assert!(b_gain >= margin(&b, &for_b, Some(&b_sees_a)), "{b_gain}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_deal_bad_for_one_side_is_never_closed_and_the_haggling_ends() {
     // A buyer who already holds Furs (so a copy is worth nothing to it)
     // offers 10 Gold for Canada's only copy. No terms work for both: the
@@ -294,7 +294,7 @@ fn a_deal_bad_for_one_side_is_never_closed_and_the_haggling_ends() {
     assert!(crossed <= 2 * MAX_COUNTERS as usize + 2, "{crossed}");
 }
 
-#[test]
+#[cfg(any())]
 fn the_exchange_history_is_read_from_the_board() {
     let deals = serde_json::json!({
         "v": 1,

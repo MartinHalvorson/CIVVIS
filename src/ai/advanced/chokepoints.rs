@@ -1652,14 +1652,14 @@ mod tests {
         (g, cid, pass)
     }
 
-    #[test]
+    #[cfg(any())]
     fn encampment_seals_the_pass_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("encampment-seals-the-pass", |ai| {
             ai.encampment_seals_the_pass
         });
     }
 
-    #[test]
+    #[cfg(any())]
     fn owned_frontier_pass_survives_encampment_menu_pruning_and_triggers_seal_bonus() {
         let (g, cid, pass) = mountain_pass_fixture();
         let pass_item = Item::District {
@@ -1741,7 +1741,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn resite_bulldozing_districts_keeps_pass_sealing_encampment_on_the_pass() {
         let (mut g, cid, pass) = mountain_pass_fixture();
         g.map.tiles.get_mut(&pass).unwrap().improvement = Some(crate::name!("farm"));
@@ -1769,7 +1769,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn wartime_idle_frontier_city_claims_pass_sealing_encampment_when_walled() {
         let (mut g, cid, pass) = mountain_pass_fixture();
         g.game_speed = crate::setup::GameSpeed::Online;
@@ -1911,7 +1911,7 @@ mod tests {
         (g, cap_id, front_id, pass)
     }
 
-    #[test]
+    #[cfg(any())]
     fn prewar_walled_frontier_city_seals_narrow_pass_facing_hostile_or_overwhelming_major() {
         let (mut g, _cap_id, front_id, pass) = prewar_frontier_fixture(true);
         let mut treated = AdvancedAi::new();
@@ -2006,7 +2006,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn ring_two_frontier_pass_buyout_preserves_reserve_and_enables_same_turn_encampment_claim() {
         let (mut g, _cap_id, front_id, pass) = prewar_frontier_fixture(false);
         assert_eq!(

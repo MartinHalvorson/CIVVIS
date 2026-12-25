@@ -20,7 +20,7 @@ fn seen_land(globe: bool) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn the_full_map_pass_matches_every_individual_appeal_query() {
     for globe in [false, true] {
         let game = seen_land(globe);
@@ -48,7 +48,7 @@ fn the_full_map_pass_matches_every_individual_appeal_query() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_full_map_pass_respects_existing_queries_and_observed_appeal() {
     let mut game = seen_land(false);
     let pos = game

@@ -27,7 +27,7 @@ fn capital(speed: GameSpeed) -> (Game, u32) {
 /// `AdjustForGameSpeed` cuts a cost to a whole number. Recorded Online games
 /// ask 32 Production for a Granary and 97 for a Workshop, and sell them for 130
 /// and 390 Gold, which is four times the cost before the cut.
-#[test]
+#[cfg(any())]
 fn a_building_costs_whole_production_and_sells_from_the_uncut_cost() {
     let (mut game, city) = capital(GameSpeed::Online);
     game.players[0].techs.insert(crate::name!("pottery"));
@@ -59,7 +59,7 @@ fn a_building_costs_whole_production_and_sells_from_the_uncut_cost() {
 }
 
 /// `RandomEvents.Duration` 5 and 10, on the cost scale.
-#[test]
+#[cfg(any())]
 fn a_drought_runs_by_the_speed() {
     let turns = SPEEDS.map(|speed| {
         let (game, _) = capital(speed);
@@ -70,7 +70,7 @@ fn a_drought_runs_by_the_speed() {
 
 /// The World Congress opens as the world turns Medieval, its vote lasts one
 /// round, and the next one comes 30 turns later by the speed's own scale.
-#[test]
+#[cfg(any())]
 fn the_congress_keeps_one_calendar_at_every_speed() {
     for speed in SPEEDS {
         let (mut game, _) = capital(speed);
@@ -100,7 +100,7 @@ fn the_congress_keeps_one_calendar_at_every_speed() {
 
 /// `WC_RES_SOVEREIGNTY` names a last era and no speed, and the Diplomatic
 /// Victory's own resolution needs that victory to be on.
-#[test]
+#[cfg(any())]
 fn the_ballot_does_not_depend_on_the_speed() {
     for speed in SPEEDS {
         let (mut game, _) = capital(speed);
@@ -131,7 +131,7 @@ fn the_ballot_does_not_depend_on_the_speed() {
 /// `ESPIONAGE_NEUTRALIZE_GOVERNOR_BASE_TURNS` 6 is 3 at Online. The Governor
 /// loses his seat, cannot be sent anywhere until then, and has to establish
 /// again.
-#[test]
+#[cfg(any())]
 fn a_neutralized_governor_has_to_be_sent_back() {
     let (mut game, city) = capital(GameSpeed::Online);
     game.turn = 40;

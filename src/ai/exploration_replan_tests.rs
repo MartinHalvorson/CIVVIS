@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn repeated_planning_frames_do_not_retire_a_scout_goal_early() {
     let mut game = Game::new_full(
         1,

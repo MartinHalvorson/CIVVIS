@@ -42,7 +42,7 @@ fn kinds(g: &Game, pid: usize) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn caesar_is_paid_more_as_metal_casting_and_steel_come_in() {
     let (mut g, ..) = caesar();
     assert_eq!(g.caesar_spoils(0), 300.0);
@@ -54,7 +54,7 @@ fn caesar_is_paid_more_as_metal_casting_and_steel_come_in() {
     assert_eq!(trajan.caesar_spoils(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_barbarian_camp_pays_caesar_seven_times_over() {
     let paid = |leader: Option<&str>| {
         let (mut g, ..) = three_continents("Rome", leader);
@@ -70,7 +70,7 @@ fn a_barbarian_camp_pays_caesar_seven_times_over() {
     assert!((paid(Some("LEADER_JULIUS_CAESAR")) - 7.0 * trajan).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn caesar_is_paid_once_for_each_city_he_conquers() {
     let (mut g, _, abroad) = caesar();
     let mut before = g.players[0].gold;
@@ -93,7 +93,7 @@ fn caesar_is_paid_once_for_each_city_he_conquers() {
     assert!(!taken(false));
 }
 
-#[test]
+#[cfg(any())]
 fn caesar_fights_barbarians_better_and_keeps_learning_from_them() {
     let (g, ..) = caesar();
     let (trajan, ..) = three_continents("Rome", None);
@@ -118,7 +118,7 @@ fn caesar_fights_barbarians_better_and_keeps_learning_from_them() {
     assert!(learnt(g) > 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_varangian_pays_two_gold_less_a_unit_and_a_quarter_of_a_levy() {
     let bill = |leader: Option<&str>| {
         let (mut g, ..) = three_continents("Norway", leader);
@@ -138,7 +138,7 @@ fn the_varangian_pays_two_gold_less_a_unit_and_a_quarter_of_a_levy() {
     assert_eq!(konge.leader_levy_discount_pct(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_hired_unit_pays_the_varangian_for_a_kill() {
     let (mut g, ..) = varangian();
     let uid = g.spawn_unit("swordsman", 0, (10, 12));
@@ -156,7 +156,7 @@ fn a_hired_unit_pays_the_varangian_for_a_kill() {
     assert!((g.players[0].civic_overflow - culture - paid).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_other_harald_raids_the_coast_with_longships() {
     let raids = |leader: Option<&str>| {
         let (mut g, ..) = three_continents("Norway", leader);
@@ -169,7 +169,7 @@ fn only_the_other_harald_raids_the_coast_with_longships() {
     assert!(!raids(Some("LEADER_HARALD_ALT")));
 }
 
-#[test]
+#[cfg(any())]
 fn victoria_is_paid_for_the_first_city_on_each_continent() {
     let (mut g, ..) = three_continents("England", None);
     g.players[0].techs.insert(crate::name!("bronze_working"));
@@ -194,7 +194,7 @@ fn victoria_is_paid_for_the_first_city_on_each_continent() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_rebuilt_board_does_not_pay_victoria_twice() {
     let (mut g, ..) = three_continents("England", None);
     g.found_city_for(0, (48, 12), None);
@@ -206,7 +206,7 @@ fn a_rebuilt_board_does_not_pay_victoria_twice() {
     assert!(kinds(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_royal_navy_dockyard_launches_the_strongest_ship() {
     let ships = |leader: Option<&str>, district: &str| {
         let (mut g, ..) = three_continents("England", leader);

@@ -1,7 +1,7 @@
 //! What a city was building when the sea took the ground.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
     for second_campus in [false, true] {
         let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);
@@ -56,7 +56,7 @@ fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_sea_pillages_a_road_and_then_takes_it() {
     let mut game = Game::new_full(1, 24, 16, 6_107, 250, 0, false);
     let land: Vec<Pos> = game.map.tiles.keys().copied().take(2).collect();

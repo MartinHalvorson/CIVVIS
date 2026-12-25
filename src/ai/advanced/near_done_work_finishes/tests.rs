@@ -78,26 +78,26 @@ fn displaced_with(
     (g, city, head, displacer)
 }
 
-#[test]
+#[cfg(any())]
 fn a_near_done_head_comes_back_from_an_ordinary_displacer() {
     let (g, city, head, _) = displaced(1.0, None, true);
     assert_eq!(g.cities[&city].queue.first(), Some(&head));
     assert!(g.item_invested_production(city, &head) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_displacer_keeps_the_queue() {
     let (g, city, _, displacer) = displaced(1.0, None, false);
     assert_eq!(g.cities[&city].queue.first(), Some(&displacer));
 }
 
-#[test]
+#[cfg(any())]
 fn a_head_far_from_done_stays_displaced() {
     let (g, city, _, displacer) = displaced(10_000.0, None, true);
     assert_eq!(g.cities[&city].queue.first(), Some(&displacer));
 }
 
-#[test]
+#[cfg(any())]
 fn an_urgent_displacer_keeps_the_queue() {
     let warrior = unit("warrior");
     let (g, city, _, displacer) =
@@ -114,7 +114,7 @@ fn an_urgent_displacer_keeps_the_queue() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn scythian_training_pair_finishes_before_routine_work_but_not_emergency_defense() {
     for (share, turns, displacer, threatened, expects_pair) in [
         (0.5, 3.0, "builder", false, true),

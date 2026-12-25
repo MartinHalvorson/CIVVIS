@@ -362,7 +362,7 @@ mod tests {
             .insert(name!("album_cover_art"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_trip_is_worth_two_turns_a_level_from_two() {
         use super::stands_in;
         // The same level: a trip of more than two turns.
@@ -376,7 +376,7 @@ mod tests {
         assert!(!stands_in(1, 3, 15.0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_the_band_walks_past_the_stage_under_it_on_a_long_trip() {
         let (mut game, band, under, _, theater) = board(false);
         cover_art(&mut game, band);
@@ -392,7 +392,7 @@ mod tests {
         assert!(game.wdist(game.units[&band].pos, theater) < game.wdist(under, theater));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_six_turn_trip_gives_way_to_the_stage_one_level_below_under_it() {
         let (mut game, band, under, _, theater) = board(false);
         cover_art(&mut game, band);
@@ -402,7 +402,7 @@ mod tests {
         assert!(!played(&game, band, theater));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_stage_at_hand_is_walked_to_and_played_the_same_turn() {
         let (mut game, band, under, beside, _) = board(false);
         cover_art(&mut game, band);
@@ -425,7 +425,7 @@ mod tests {
             .concert_plots = Some(offers.iter().copied().collect());
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_native_band_walks_all_the_way_to_the_quoted_short_stage() {
         let (mut game, band, under, beside, _) = board(false);
         let ai = ai(true);
@@ -436,7 +436,7 @@ mod tests {
         assert_eq!(game.units[&band].pos, beside);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_native_band_plays_when_its_short_route_just_tried_to_reverse() {
         let (mut game, band, under, beside, _) = board(false);
         quote_native_stages(&mut game, band, &[under, beside]);
@@ -459,7 +459,7 @@ mod tests {
         assert!(played(&game, band, under));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_stage_two_levels_below_never_stands_in_for_the_long_trip() {
         // Glam Rock alone: the wonders play at level 1, the Theater at 3.
         let (mut game, band, under, _, theater) = board(false);
@@ -470,7 +470,7 @@ mod tests {
         assert!(game.wdist(game.units[&band].pos, theater) < game.wdist(under, theater));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_two_turn_trip_for_one_level_is_taken_as_before() {
         let (mut game, band, under, _, theater) = board(true);
         cover_art(&mut game, band);

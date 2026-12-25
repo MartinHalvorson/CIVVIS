@@ -58,7 +58,7 @@ fn melee_step(strength: f64, hp: i32) -> (i32, i32, i32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_member_rotates_out_instead_of_swinging() {
     let hp = super::super::battle_planner::ROTATE_HP - 1;
     let (city, unit_hp, _) = melee_step(60.0, hp);

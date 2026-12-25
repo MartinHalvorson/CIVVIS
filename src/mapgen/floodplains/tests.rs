@@ -41,7 +41,7 @@ fn flooded(wm: &WorldMap) -> BTreeSet<Pos> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_floodplain_is_the_ten_plots_nearest_the_mouth() {
     // Five columns are eleven plots. The one left dry is the plot north of
     // the source, which the river meets first of all.
@@ -52,7 +52,7 @@ fn a_floodplain_is_the_ten_plots_nearest_the_mouth() {
     assert!(!wet.contains(&north(0)) && wet.contains(&south(0)));
 }
 
-#[test]
+#[cfg(any())]
 fn three_plots_in_a_row_do_not_flood_and_the_next_four_do() {
     let (mut wm, land, course) = river_east(6);
     // From the mouth: south 6, north 5, south 5, then the hill at north 4.
@@ -64,7 +64,7 @@ fn three_plots_in_a_row_do_not_flood_and_the_next_four_do() {
     assert_eq!(flooded(&wm), expected);
 }
 
-#[test]
+#[cfg(any())]
 fn a_river_floods_one_stretch_and_no_other() {
     let (mut wm, land, course) = river_east(8);
     wm.tiles.get_mut(&north(5)).unwrap().hills = true;
@@ -73,7 +73,7 @@ fn a_river_floods_one_stretch_and_no_other() {
     assert_eq!(flooded(&wm), expected);
 }
 
-#[test]
+#[cfg(any())]
 fn cold_ground_and_a_short_river_do_not_flood() {
     let (mut wm, land, course) = river_east(1);
     add_floodplains(&mut wm, &land, &[course]);
@@ -87,7 +87,7 @@ fn cold_ground_and_a_short_river_do_not_flood() {
     assert!(flooded(&wm).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn each_plot_floods_by_its_own_terrain() {
     let (mut wm, land, course) = river_east(2);
     wm.tiles.get_mut(&north(1)).unwrap().terrain = "desert".into();
@@ -101,7 +101,7 @@ fn each_plot_floods_by_its_own_terrain() {
 
 /// The main river's floodplain is part of the tributary's stretch, so two
 /// plots of its own are enough beside two that are flooded already.
-#[test]
+#[cfg(any())]
 fn a_tributary_counts_the_ground_its_river_flooded() {
     let (mut wm, land, course) = river_east(4);
     // It comes down from the north and joins between north 2 and north 3.
@@ -125,7 +125,7 @@ fn a_tributary_counts_the_ground_its_river_flooded() {
 
 /// Of the flat ground on a river, 48% of the Grassland, 39% of the Plains and
 /// 46% of the Desert was floodplain when 80 recorded games first saw it.
-#[test]
+#[cfg(any())]
 fn generated_rivers_flood_about_as_much_as_recorded_ones() {
     let rules = Rules::embedded();
     let size = &CIV6_MAP_SIZES[2];

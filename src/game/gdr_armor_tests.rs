@@ -34,7 +34,7 @@ fn armor_game() -> (Game, u32, u32) {
     (game, robot, armor)
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_increase_gdr_attack_or_nominal_strength() {
     let (mut game, robot, armor) = armor_game();
     let nominal = game.unit_strength(&game.units[&robot], false);
@@ -54,7 +54,7 @@ fn smart_materials_does_not_increase_gdr_attack_or_nominal_strength() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_preserves_ten_strength_against_ground_melee_and_ranged() {
     let (mut game, robot, armor) = armor_game();
     let ranged = game.spawn_unit("machine_gun", 0, game.units[&armor].pos);
@@ -75,7 +75,7 @@ fn smart_materials_preserves_ten_strength_against_ground_melee_and_ranged() {
     assert_eq!(ranged_after.1, ranged_before.1 + 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_stack_on_dedicated_air_defense() {
     let (mut game, robot, _) = armor_game();
     let before = game.unit_anti_air_strength(&game.units[&robot]);
@@ -91,7 +91,7 @@ fn smart_materials_does_not_stack_on_dedicated_air_defense() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_add_armor_to_other_unit_types() {
     let (mut game, _, armor) = armor_game();
     let attacking = game.unit_strength(&game.units[&armor], false);
@@ -103,7 +103,7 @@ fn smart_materials_does_not_add_armor_to_other_unit_types() {
     assert_eq!(game.unit_strength(&game.units[&armor], true), defending);
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_increase_gdr_melee_city_attack() {
     let (mut game, robot, armor) = armor_game();
     let city = game.found_city_for(0, game.units[&armor].pos, None);

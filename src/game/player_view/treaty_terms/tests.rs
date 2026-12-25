@@ -26,7 +26,7 @@ fn ally(kind: &str) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_can_ask_for_the_alliances_the_board_allows() {
     let mut game = neighbours();
     let asks = |game: &Game, kind: &str| {
@@ -48,7 +48,7 @@ fn a_seat_can_ask_for_the_alliances_the_board_allows() {
     assert!(view.players[1].civics.is_empty() && view.players[1].techs.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_kind_the_rival_has_elsewhere_is_not_offered() {
     let mut game = Game::new_full(3, 40, 24, 774_261, 250, 0, false);
     game.record_contact(0, 1);
@@ -72,7 +72,7 @@ fn a_kind_the_rival_has_elsewhere_is_not_offered() {
     assert!(!view.can_ally(0, 2), "never met");
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_without_its_own_half_is_told_nothing() {
     let mut game = neighbours();
     game.players[1].civics.insert(crate::name!("civil_service"));

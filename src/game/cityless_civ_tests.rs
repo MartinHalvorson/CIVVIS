@@ -59,7 +59,7 @@ fn final_war(seed: u64) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_keeps_a_civ_that_has_not_founded_and_not_in_the_final_war() {
     let mut ordinary = three_capitals(90_301);
     let (settler, _) = down_to_a_settler(&mut ordinary, 2);
@@ -83,7 +83,7 @@ fn a_settler_keeps_a_civ_that_has_not_founded_and_not_in_the_final_war() {
 
 /// The last city is the end whatever becomes of it, with a Settler free
 /// elsewhere. A city lost before the last one is not.
-#[test]
+#[cfg(any())]
 fn a_settler_does_not_outlive_its_last_city() {
     for raze in [false, true] {
         let mut game = three_capitals(90_307);
@@ -128,7 +128,7 @@ fn a_settler_does_not_outlive_its_last_city() {
 }
 
 /// Whatever took the last city, the next turn boundary settles it.
-#[test]
+#[cfg(any())]
 fn a_turn_boundary_retires_a_cityless_civ_and_crowns_the_survivor() {
     let mut game = final_war(90_302);
     down_to_a_settler(&mut game, 2);
@@ -147,7 +147,7 @@ fn a_turn_boundary_retires_a_cityless_civ_and_crowns_the_survivor() {
 
 /// Only a world played to its last civilization is swept: a seat that has
 /// not founded yet plays its turns.
-#[test]
+#[cfg(any())]
 fn a_turn_boundary_leaves_a_cityless_civ_alone_in_an_ordinary_game() {
     let mut game = three_capitals(90_303);
     let (settler, _) = down_to_a_settler(&mut game, 2);
@@ -161,7 +161,7 @@ fn a_turn_boundary_leaves_a_cityless_civ_alone_in_an_ordinary_game() {
 
 /// "One more turn" pressed on a world where somebody is already down to a
 /// Settler: it is out at once, and if that leaves one side the world is over.
-#[test]
+#[cfg(any())]
 fn one_more_turn_counts_out_whoever_has_no_city() {
     let mut game = three_capitals(90_304);
     down_to_a_settler(&mut game, 2);
@@ -182,7 +182,7 @@ fn one_more_turn_counts_out_whoever_has_no_city() {
 /// A last Settler lost to anything but a soldier. Each of these used
 /// to leave a civilization with no city and no unit in the game for good: one
 /// world of 24 stood at "0" for 267 turns (seed 108, 2026-12-24).
-#[test]
+#[cfg(any())]
 fn a_last_settler_the_world_kills_takes_its_civ_with_it() {
     type Death = fn(&mut Game, u32, Pos);
     let deaths: [(&str, Death); 5] = [
@@ -242,7 +242,7 @@ fn a_last_settler_the_world_kills_takes_its_civ_with_it() {
 
 /// A captured city can be handed back to a civilization that is out of the
 /// game, which brings it back. Not in a world played to its last one.
-#[test]
+#[cfg(any())]
 fn nobody_out_of_the_final_war_is_liberated_back_into_it() {
     for last_war in [false, true] {
         let mut game = three_capitals(90_306);

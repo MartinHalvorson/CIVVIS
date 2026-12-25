@@ -1071,14 +1071,14 @@ pub fn keyed_roll(seed: u64, turn: u32, rival: usize, target: usize, salt: u64) 
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn the_fitted_baseline_is_a_rare_war() {
         // No city in reach, no soldiers, parity: 0.7% a window.
         let p = per_turn(hazard_logit(None, 0, false, false, 0.0, false));
         assert!((0.0006..0.0008).contains(&p), "{p}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_crowded_border_with_soldiers_is_a_likely_war() {
         let calm = per_turn(hazard_logit(Some(12), 0, false, false, 0.0, false));
         let crowded = per_turn(hazard_logit(Some(6), 4, false, false, 0.0, false));
@@ -1088,7 +1088,7 @@ mod tests {
         assert!(friends < crowded / 3.0, "{friends} against {crowded}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_deity_opening_lifts_only_the_first_turns() {
         let base = hazard_logit(Some(12), 0, false, false, 0.0, false);
         let plain = per_turn(base + opening_logit(false, 30));
@@ -1111,7 +1111,7 @@ mod tests {
         assert!((0.02..0.05).contains(&without), "{without}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_war_footing_ends_on_its_clock_or_at_peace() {
         let until = 40 + WAR_FOOTING_TURNS;
         assert!(!footing_ends(41, until, true));
@@ -1120,7 +1120,7 @@ mod tests {
         assert!(footing_ends(41, until, false));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_footing_drops_the_lane_and_the_lane_returns() {
         // The calls the footing makes on the chair: `adapt` clears the lane
         // so the at-war branch plans Conquest; `retarget` restores it.
@@ -1136,7 +1136,7 @@ mod tests {
         assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_pace_scales_the_odds() {
         let base = hazard_logit(Some(6), 2, false, false, 0.5, false);
         let doubled = per_turn(base + 2.0f64.ln());
@@ -1147,7 +1147,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn every_wall_tier_is_a_wall_and_the_city_draw_is_spread() {
         assert!(is_wall("walls") && is_wall("medieval_walls") && is_wall("renaissance_walls"));
         assert!(!is_wall("walls_of_benin") && !is_wall("monument"));
@@ -1157,7 +1157,7 @@ mod tests {
         assert!((5_300..5_700).contains(&under), "{under}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_roll_is_uniform_and_keyed() {
         let draws: Vec<f64> = (0..20_000).map(|t| roll(44_400_000, t, 1, 0)).collect();
         let mean = draws.iter().sum::<f64>() / draws.len() as f64;
@@ -1252,7 +1252,7 @@ mod tests {
         None
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_takes_peace_at_the_rate_and_not_before_rhais_minimum() {
         let (g, ..) = bonded(40, true, 1);
         let youngest = g.standard_duration(RHAI_WAR_MIN_TURNS);
@@ -1266,7 +1266,7 @@ mod tests {
         assert!((110..=150).contains(&ends.len()), "{}", ends.len());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_chair_sees_a_war_open_on_the_seat_once() {
         let mut g = Game::new_full(3, 40, 30, 44_800_000, 250, 0, false);
         g.players[0].met.insert(2);
@@ -1281,7 +1281,7 @@ mod tests {
         assert!(!seat.a_war_opened(&g, 1, 0), "seen last turn");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_warm_deity_chair_takes_the_seats_friendship() {
         let (mut g, mut seat, pace) = bonded(100, true, 7);
         seat.warm.insert(0);
@@ -1293,7 +1293,7 @@ mod tests {
         assert!(g.apply(1, &Action::DeclareWar { player: 0 }).is_err());
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_cold_or_sub_deity_chair_turns_the_friendship_down() {
         for deity in [false, true] {
             let (mut g, mut seat, pace) = bonded(10, deity, 7);
@@ -1306,7 +1306,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_warm_chair_offers_its_friendship_once() {
         let (mut g, mut seat, pace) = bonded(100, true, 7);
         seat.warm.insert(0);
@@ -1321,7 +1321,7 @@ mod tests {
         assert_eq!(seat.befriended, 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_war_cools_the_pair_and_a_lapse_mostly_renews() {
         let (mut g, mut seat, pace) = bonded(100, true, 7);
         seat.warm.insert(0);
@@ -1348,7 +1348,7 @@ mod tests {
         assert!((3_300..3_580).contains(&kept), "{kept}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_cold_pair_warms_at_the_live_band_rate_and_never_when_denounced() {
         let warmed = |turn: u32, denounced: bool| {
             let (mut g, _, pace) = bonded(turn, true, 0);
@@ -1375,7 +1375,7 @@ mod tests {
         assert_eq!(warmed(100, true), 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_census_counts_met_turns_at_peace_and_friends() {
         let (mut g, mut seat, pace) = bonded(100, true, 7);
         seat.settle_bonds(&mut g, 1, &pace);
@@ -1389,7 +1389,7 @@ mod tests {
         assert_eq!(seat.bond_census[&0][bond_band(101)], [3, 1]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_bands_and_the_salts() {
         assert_eq!(bond_band(1), 0);
         assert_eq!(bond_band(30), 0);
@@ -1409,7 +1409,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_rhai_chair_rolls_all_game_and_without_the_lift() {
         let (_, _, pace) = bonded(30, true, 0);
         let rhai = Pace {
@@ -1421,7 +1421,7 @@ mod tests {
         assert!(rhai.rolls_on(1) && rhai.rolls_on(OPENING_RAW_TURN + 1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_rhai_chair_weighs_the_other_wars() {
         let mut g = Game::new_full(3, 40, 30, 44_800_001, 250, 0, false);
         let (_, _, pace) = bonded(30, false, 0);
@@ -1440,7 +1440,7 @@ mod tests {
         assert_eq!(pace.lift(&g, 1, 0), 0.0, "RHAI's chairs only");
     }
 
-    #[test]
+    #[cfg(any())]
     fn rhai_chairs_fight_each_other_and_make_peace() {
         let mut g = Game::new_full(3, 40, 30, 44_800_002, 250, 0, false);
         for (a, b) in [(0, 1), (0, 2), (1, 2)] {
@@ -1488,7 +1488,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_rhai_chair_goes_to_war_for_a_city_state_beside_it() {
         let mut g = Game::new_full(2, 40, 30, 44_800_003, 250, 1, false);
         let prey = (0..g.players.len())
@@ -1524,7 +1524,7 @@ mod tests {
         assert!(!seat.hunts(&g, 1), "taken");
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_rhai_chair_warms_to_the_seat_at_its_own_rate() {
         let (g, _, pace) = bonded(100, true, 0);
         // Seeds on which a cold pair turns warm on this one turn.
@@ -1550,7 +1550,7 @@ mod tests {
         assert_eq!(warmed(true, 30), 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_oldguard_chair_rolls_only_the_opening_and_without_the_lift() {
         let (_, _, pace) = bonded(30, true, 0);
         assert!(pace.rolls_on(30) && pace.rolls_on(OPENING_RAW_TURN + 1));

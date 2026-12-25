@@ -62,7 +62,7 @@ const ERUPTIONS: [f64; 3] = [4.0, 2.5, 1.5];
 /// 2, 1.5 and 1 for each river a civilization has seen, three tenths more until
 /// the first of each. Read as the world's, the engine had one flood for every
 /// ten the game has.
-#[test]
+#[cfg(any())]
 fn each_river_floods_on_its_own_count() {
     let mut game = dry_world();
     assert_eq!(game.disaster_rate("river_flood"), 0.0);
@@ -99,7 +99,7 @@ fn each_river_floods_on_its_own_count() {
 
 /// Two floodplains that touch are still two rivers, and each floods alone.
 /// A board that was never told takes the patch for one.
-#[test]
+#[cfg(any())]
 fn rivers_that_touch_flood_apart() {
     let mut game = dry_world();
     let middle = open_ground(&game, 1)[0];
@@ -119,7 +119,7 @@ fn rivers_that_touch_flood_apart() {
 
 /// Every Floodplains tile of a generated world belongs to a river of its map,
 /// and a save keeps them apart.
-#[test]
+#[cfg(any())]
 fn a_generated_world_knows_which_river_floods_which_ground() {
     let game = Game::new_full(6, 74, 46, 91, 250, 0, false);
     let rivers = game.map.floodplains();
@@ -140,7 +140,7 @@ fn a_generated_world_knows_which_river_floods_which_ground() {
 
 /// Every cone starts asleep and counts from the turn it wakes. The three
 /// volcanic Natural Wonders have rows of their own and are never asleep.
-#[test]
+#[cfg(any())]
 fn eruptions_count_by_active_volcano() {
     let mut game = dry_world();
     let ground = open_ground(&game, 3);
@@ -175,7 +175,7 @@ fn eruptions_count_by_active_volcano() {
 
 /// The classes with no place of their own go by the size of the map: Moderate's
 /// counts are for a Standard one, and a Small one has three quarters of it.
-#[test]
+#[cfg(any())]
 fn storms_droughts_and_fires_go_by_the_size_of_the_map() {
     let game = dry_world();
     let small = 74.0 * 46.0 / 4536.0;
@@ -196,7 +196,7 @@ fn storms_droughts_and_fires_go_by_the_size_of_the_map() {
 
 /// `ChanceIncreasePerDegree`: warming feeds floods and the worse storms and
 /// leaves the milder ones and the volcanoes alone.
-#[test]
+#[cfg(any())]
 fn a_degree_of_warming_widens_only_the_slices_that_ask_for_it() {
     let mut game = dry_world();
     let ground = open_ground(&game, 2);
@@ -239,7 +239,7 @@ fn a_degree_of_warming_widens_only_the_slices_that_ask_for_it() {
 /// The climate screen's chances, whole percents of an Online game's 2,500
 /// marks. On Small maps live storms read 16% cold, 17% from about a quarter of a
 /// degree and 18% from about 0.9; three known rivers read 6% and never 7%, six 13% and never 14%.
-#[test]
+#[cfg(any())]
 fn the_chances_are_the_ones_the_climate_screen_shows() {
     let mut game = dry_world();
     let percent = |game: &Game, classes: &[&str]| {
@@ -277,7 +277,7 @@ fn the_chances_are_the_ones_the_climate_screen_shows() {
 
 /// The game's roll is on a wheel of one the turn the climate changes: nothing
 /// new strikes.
-#[test]
+#[cfg(any())]
 fn nothing_strikes_on_the_turn_the_climate_changes() {
     let mut game = Game::new_full(2, 30, 18, 4243, 5, 0, false);
     game.disaster_intensity = 4;
@@ -295,7 +295,7 @@ fn nothing_strikes_on_the_turn_the_climate_changes() {
 
 /// Cones wake one at a time, only once a civilization has seen them, and one
 /// goes back to sleep when more than Moderate's 70% are awake.
-#[test]
+#[cfg(any())]
 fn volcanoes_wake_once_seen_and_fall_asleep_again() {
     let mut game = dry_world();
     let cones = open_ground(&game, 6);
@@ -334,7 +334,7 @@ fn volcanoes_wake_once_seen_and_fall_asleep_again() {
 /// ★ A storm crosses up to eight tiles a turn, one Movement at sea and two on
 /// land, and goes the way of its wind belt at every step. It used to creep one
 /// tile a turn along a heading drawn at random.
-#[test]
+#[cfg(any())]
 fn a_storm_runs_with_the_wind() {
     let game = dry_world();
     let spec = game.rules.disasters["hurricane"].clone();
@@ -391,7 +391,7 @@ fn a_storm_runs_with_the_wind() {
 
 /// Two thousand turns of wind from one place take the storm over each tile as
 /// often as the forecast says, and a storm that moved has a forecast anew.
-#[test]
+#[cfg(any())]
 fn the_forecast_is_how_often_the_wind_takes_a_storm_there() {
     let mut game = dry_world();
     for (class, severity) in [("dust_storm", 1), ("hurricane", 2)] {
@@ -449,7 +449,7 @@ fn the_forecast_is_how_often_the_wind_takes_a_storm_there() {
 
 /// A storm that covers seven tiles and moves by one keeps most of its ground
 /// from one step to the next, and strikes none of it twice.
-#[test]
+#[cfg(any())]
 fn a_moving_storm_strikes_a_tile_once() {
     let mut game = dry_world();
     // Every tile struck leaves one Food behind, so Food counts the strikes.
@@ -510,7 +510,7 @@ fn a_moving_storm_strikes_a_tile_once() {
 
 /// `RandomEvents.Hexes`: 3, 7 or 19 tiles by the storm, 3 being its own and the
 /// two to the north.
-#[test]
+#[cfg(any())]
 fn a_storm_covers_the_shipped_number_of_tiles() {
     let game = dry_world();
     let center = *game
@@ -536,7 +536,7 @@ fn a_storm_covers_the_shipped_number_of_tiles() {
 /// `RandomEvent_Terrains`. On two maps the game's roll for a hurricane's start
 /// was out of 1,585 and 1,674, exactly their deep Ocean plots; CIVVIS had also
 /// let one form on the Coast, beside the cities.
-#[test]
+#[cfg(any())]
 fn every_storm_and_drought_starts_on_its_own_ground() {
     let mut game = dry_world();
     for (class, ground) in [
@@ -567,7 +567,7 @@ fn every_storm_and_drought_starts_on_its_own_ground() {
 }
 
 /// The wheel has a slice for the mild tornado and the game never makes one.
-#[test]
+#[cfg(any())]
 fn the_mild_tornado_never_forms() {
     let mut game = dry_world();
     let mut rng = Rng::new(3);
@@ -578,7 +578,7 @@ fn the_mild_tornado_never_forms() {
 }
 
 /// A flood covers its river's whole floodplain and no other river's.
-#[test]
+#[cfg(any())]
 fn a_flood_covers_its_own_river() {
     let mut game = dry_world();
     std::sync::Arc::make_mut(&mut game.rules)

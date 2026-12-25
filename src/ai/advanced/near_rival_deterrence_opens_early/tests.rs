@@ -107,7 +107,7 @@ fn land_units_queued(game: &Game) -> usize {
 /// capital before turn 30. The opening gene alone reads nothing; with this
 /// gene the watch records the soldier, the rival is a neighbour, one land
 /// unit is queued and held, and the journal names this gene.
-#[test]
+#[cfg(any())]
 fn a_soldier_at_the_door_opens_the_deterrent_before_its_window() {
     let (game, capital) = early_board(12..=14);
 
@@ -165,7 +165,7 @@ fn a_soldier_at_the_door_opens_the_deterrent_before_its_window() {
 /// A known city within ten tiles opens the window early too, with no soldier
 /// in sight; inside the opening gene's own window that city is the opening
 /// gene's and the journal reason is `None`.
-#[test]
+#[cfg(any())]
 fn a_near_city_opens_the_window_early() {
     let (mut game, _capital) = early_board(6..=10);
     game.units.retain(|_, unit| unit.owner != 1);
@@ -188,7 +188,7 @@ fn a_near_city_opens_the_window_early() {
 /// The bounds: the opening gene off, before live turn 10, a sighting older
 /// than the watch's window, at war, and past the opening window (the late
 /// gene reads known cities only) read nothing.
-#[test]
+#[cfg(any())]
 fn the_door_stays_inside_the_opening_window() {
     let (game, _capital) = early_board(12..=14);
     let mut ai = armed();

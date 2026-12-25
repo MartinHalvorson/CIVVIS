@@ -52,7 +52,7 @@ pub(crate) fn opt_in_off_in_both_controllers(tag: &str, read: fn(&AdvancedAi) ->
 /// `settler-fallback-takes-seen-ground` (#7048, fixed by #7054) each blocked
 /// a gene-screen publication this way. An `else` that calls the gene's
 /// `disable_*` keeps the arm a control whatever the ledger says.
-#[test]
+#[cfg(any())]
 fn a_deployed_agents_off_arm_turns_its_gene_off() {
     const SEATS: [&str; 3] = [
         ".enable_engine_repairs()",

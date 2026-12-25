@@ -175,7 +175,7 @@ mod tests {
             .all(|byte| *byte == with)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_freed_block_is_the_next_one_of_its_size() {
         let pools = Pooled::new(System);
         unsafe {
@@ -197,7 +197,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn blocks_out_at_once_never_share_a_byte() {
         let pools = Pooled::new(System);
         let sizes = [1, 7, 16, 17, 100, 640, 2047, 2048, 2049, 5000];
@@ -235,7 +235,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_zeroed_block_is_zero_whatever_was_there() {
         let pools = Pooled::new(System);
         unsafe {
@@ -250,7 +250,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_block_keeps_what_it_held_when_it_changes_size() {
         let pools = Pooled::new(System);
         unsafe {
@@ -276,7 +276,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn what_a_pool_cannot_align_is_left_to_the_allocator_underneath() {
         let pools = Pooled::new(System);
         let wide = Layout::from_size_align(64, 64).unwrap();

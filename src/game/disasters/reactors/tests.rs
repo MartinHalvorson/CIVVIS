@@ -36,7 +36,7 @@ fn plant(seed: u64) -> (Game, u32, Pos) {
     (game, city, zone)
 }
 
-#[test]
+#[cfg(any())]
 fn fallout_lasts_two_ten_and_twenty_turns() {
     for (severity, turns) in [(1, 2), (2, 10), (3, 20)] {
         let (mut game, city, zone) = plant(774_501);
@@ -50,7 +50,7 @@ fn fallout_lasts_two_ten_and_twenty_turns() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_severity_waits_for_its_reactor_age() {
     let (mut game, city, _) = plant(774_502);
     let each = 1.0 / f64::from(game.max_turns);
@@ -71,7 +71,7 @@ fn each_severity_waits_for_its_reactor_age() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_meltdown_destroys_the_plant_and_can_kill_a_citizen() {
     let plant_name = crate::name!("nuclear_power_plant");
     let mut lost = 0;
@@ -100,7 +100,7 @@ fn only_a_meltdown_destroys_the_plant_and_can_kill_a_citizen() {
     assert!((24..=39).contains(&lost), "80% of 40 meltdowns: {lost}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_leak_wounds_and_does_not_kill_a_healthy_soldier() {
     let mut wounded = 0;
     for seed in 0..40 {

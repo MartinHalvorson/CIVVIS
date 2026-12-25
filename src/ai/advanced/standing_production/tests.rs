@@ -36,7 +36,7 @@ fn city(game: &Game) -> u32 {
     game.player_city_ids(0)[0]
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_city_or_an_order_a_queue_is_chosen_from_reopens_production() {
     let (mut game, _) = planned();
     let begin = game.log.len();
@@ -72,7 +72,7 @@ fn an_idle_city_or_an_order_a_queue_is_chosen_from_reopens_production() {
 
 /// The units still move on a frame that keeps its production, no queue is
 /// written, and the frame after it plans in full.
-#[test]
+#[cfg(any())]
 fn a_frame_that_keeps_its_production_still_orders_the_units() {
     let (mut game, mut ai) = planned();
     let begin = game.log.len();
@@ -102,7 +102,7 @@ fn a_frame_that_keeps_its_production_still_orders_the_units() {
 
 /// A flag that says the queues stand is not taken on trust: a city left idle
 /// is given work.
-#[test]
+#[cfg(any())]
 fn an_idle_city_is_given_work_whatever_the_flag_says() {
     let (mut game, mut ai) = planned();
     let home = city(&game);

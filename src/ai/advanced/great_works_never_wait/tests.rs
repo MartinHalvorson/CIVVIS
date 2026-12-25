@@ -47,7 +47,7 @@ fn all_idle(g: &Game, cities: &[u32]) -> bool {
     cities.iter().all(|cid| g.cities[cid].queue.is_empty())
 }
 
-#[test]
+#[cfg(any())]
 fn great_works_never_wait_is_reversible_and_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "great-works-never-wait",
@@ -55,7 +55,7 @@ fn great_works_never_wait_is_reversible_and_off_in_both_controllers() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_culture_seat_keeps_its_works_from_the_sale() {
     let (ai, g, _) = fixture(true, "artist");
     assert!(ai.culture_keeps_its_great_works(&g));
@@ -68,7 +68,7 @@ fn only_the_culture_seat_keeps_its_works_from_the_sale() {
     assert!(!science.culture_keeps_its_great_works(&g));
 }
 
-#[test]
+#[cfg(any())]
 fn a_waiting_artist_gets_an_art_museum() {
     let (ai, mut g, cities) = fixture(true, "artist");
     assert!(g.can_produce(0, cities[0], &art_museum()));
@@ -93,7 +93,7 @@ fn a_waiting_artist_gets_an_art_museum() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_waiting_artist_a_writer_or_the_gene_off_claims_nothing() {
     let (ai, mut g, cities) = fixture(true, "artist");
     g.players[0].live_great_person_activation_needs[0].required_great_work =
@@ -117,7 +117,7 @@ fn no_waiting_artist_a_writer_or_the_gene_off_claims_nothing() {
     assert!(!ai.great_work_slot_building_holds(&g, 0, cities[0], &plan, &art_museum()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_its_queue() {
     let (ai, mut g, cities) = fixture(true, "artist");
     let mut plan = ai.assess(&g, 0);

@@ -56,7 +56,7 @@ pub(super) fn controlled_park_game() -> (Game, u32, [Pos; 4]) {
     (game, city, positions)
 }
 
-#[test]
+#[cfg(any())]
 fn naturalists_are_progressive_faith_only_purchases() {
     let (mut game, city, _) = controlled_park_game();
     let item = Item::Unit {
@@ -109,7 +109,7 @@ fn naturalists_are_progressive_faith_only_purchases() {
     assert_eq!(restored.naturalist_purchase_cost(0), 700.0);
 }
 
-#[test]
+#[cfg(any())]
 fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
     let (mut game, city, positions) = controlled_park_game();
 

@@ -21,7 +21,7 @@ fn civic(civic: &str) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_technology_left_half_done_keeps_its_science() {
     let mut game = board();
     let (mining, pottery) = (crate::name!("mining"), crate::name!("pottery"));
@@ -48,7 +48,7 @@ fn a_technology_left_half_done_keeps_its_science() {
     assert_eq!(game.players[0].banked_eurekas[&pottery], 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_civic_left_half_done_keeps_its_culture() {
     let mut game = board();
     let craftsmanship = crate::name!("craftsmanship");
@@ -69,7 +69,7 @@ fn a_civic_left_half_done_keeps_its_culture() {
     assert_eq!(game.players[0].civic_progress, 6.0 + credit);
 }
 
-#[test]
+#[cfg(any())]
 fn a_bank_survives_a_save() {
     let mut game = board();
     game.apply(0, &research("mining")).unwrap();

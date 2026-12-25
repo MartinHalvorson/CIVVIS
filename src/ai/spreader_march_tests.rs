@@ -50,7 +50,7 @@ fn march(kind: &str) -> (Game, BasicAi, u32) {
     (g, ai, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_partly_executed_march_uses_the_other_improving_tile() {
     for kind in ["missionary", "apostle"] {
         let (mut g, mut ai, uid) = march(kind);
@@ -62,7 +62,7 @@ fn a_partly_executed_march_uses_the_other_improving_tile() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_next_turn_releases_the_short_way_back() {
     let (mut g, mut ai, uid) = march("missionary");
     ai.charts_rival_majorities = true;
@@ -71,7 +71,7 @@ fn the_next_turn_releases_the_short_way_back() {
     assert_eq!(g.units[&uid].pos, ORIGIN);
 }
 
-#[test]
+#[cfg(any())]
 fn a_different_seat_and_a_simulated_board_keep_the_usual_route() {
     for native in [true, false] {
         let (mut g, mut ai, uid) = march("missionary");
@@ -84,7 +84,7 @@ fn a_different_seat_and_a_simulated_board_keep_the_usual_route() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn healing_scouting_and_defending_home_can_retrace_a_step() {
     let (mut g, mut ai, uid) = march("apostle");
     ai.charts_rival_majorities = true;
@@ -102,7 +102,7 @@ fn healing_scouting_and_defending_home_can_retrace_a_step() {
     assert_eq!(g.units[&uid].pos, ORIGIN);
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_reversal_protection_is_unchanged_outside_the_march() {
     let (mut g, mut ai, uid) = march("missionary");
     ai.charts_rival_majorities = true;

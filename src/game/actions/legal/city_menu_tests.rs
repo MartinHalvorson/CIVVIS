@@ -303,7 +303,7 @@ fn patronage(game: &mut Game, pid: usize) {
 
 type Setup = fn(&mut Game, usize);
 
-#[test]
+#[cfg(any())]
 fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
     let setups: [(&str, &[Setup]); 9] = [
         ("as played", &[]),

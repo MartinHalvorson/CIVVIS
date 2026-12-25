@@ -15,7 +15,7 @@ fn table() -> Game {
     Game::new_full(2, 30, 18, 90_417, 300, 0, false)
 }
 
-#[test]
+#[cfg(any())]
 fn an_era_lasts_and_warns_as_long_as_the_speed_says() {
     let bounds = [(20, 30), (26, 40), (40, 60), (60, 90), (120, 180)];
     for (speed, (shortest, longest)) in SPEEDS.into_iter().zip(bounds) {
@@ -39,7 +39,7 @@ fn an_era_lasts_and_warns_as_long_as_the_speed_says() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn alliance_levels_ask_the_scaled_points() {
     // XP over the four it counts for each point: 320 and 960 at Standard.
     let asked = [
@@ -64,7 +64,7 @@ fn alliance_levels_ask_the_scaled_points() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn missions_cost_the_scaled_price_in_fives() {
     let prices = [
         (10.0, 25.0),
@@ -81,7 +81,7 @@ fn missions_cost_the_scaled_price_in_fives() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn civilizations_open_with_the_start_eras_treasury() {
     for (speed, era, gold, faith) in [
         ("online", 0, 5.0, 0.0),

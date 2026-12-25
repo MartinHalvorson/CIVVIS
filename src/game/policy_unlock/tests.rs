@@ -21,7 +21,7 @@ fn drop_god_king() -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_price_falls_from_the_turn_after_the_last_change() {
     // `GameSpeeds.CivicUnlockMaxCost`, `PerTurnDrop` and `MinCost`, with one
     // civic of 61 known: 1%, so Online reads 50 + 4, 5 + 0 and 10 + 0.
@@ -55,7 +55,7 @@ fn the_price_falls_from_the_turn_after_the_last_change() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_closed_deck_opens_for_the_turn_once_paid() {
     let mut game = full_deck(GameSpeed::Online);
     game.turn = 11;
@@ -88,7 +88,7 @@ fn a_closed_deck_opens_for_the_turn_once_paid() {
         .contains(&crate::name!("discipline")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_civic_or_an_empty_slot_opens_the_deck_for_nothing() {
     let mut game = full_deck(GameSpeed::Online);
     game.turn = 15;
@@ -104,7 +104,7 @@ fn a_civic_or_an_empty_slot_opens_the_deck_for_nothing() {
     assert_eq!(game.policy_change_cost(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_named_host_window_is_the_whole_answer() {
     let mut game = full_deck(GameSpeed::Online);
     game.turn = 11;

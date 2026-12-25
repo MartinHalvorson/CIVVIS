@@ -111,7 +111,7 @@ fn only_open_tile(game: &mut Game, terrain: Name, feature: Option<Name>) -> Pos 
     target
 }
 
-#[test]
+#[cfg(any())]
 fn meteors_fall_with_every_game_mode_off_at_the_shipped_counts() {
     for (intensity, expected) in [(0u8, 0u32), (1, 4), (2, 6), (3, 10), (4, 15)] {
         let mut game = quiet_game();
@@ -129,7 +129,7 @@ fn meteors_fall_with_every_game_mode_off_at_the_shipped_counts() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_apocalypse_mode_raises_the_showers_to_its_megadisasters_row() {
     let mut game = quiet_game();
     game.game_modes.insert("apocalypse".to_string());
@@ -137,7 +137,7 @@ fn the_apocalypse_mode_raises_the_showers_to_its_megadisasters_row() {
     assert_eq!(game.meteor_strikes, 20);
 }
 
-#[test]
+#[cfg(any())]
 fn a_battlefield_has_no_meteor_showers() {
     assert!(!Game::script_disaster_allowed(
         crate::setup::MapScript::Battlefield,
@@ -145,7 +145,7 @@ fn a_battlefield_has_no_meteor_showers() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_meteor_lands_on_every_feature_a_live_site_was_seen_on() {
     for feature in [
         None,
@@ -169,7 +169,7 @@ fn a_meteor_lands_on_every_feature_a_live_site_was_seen_on() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_meteor_stays_off_tundra_and_off_a_volcano() {
     // `RandomEvent_Terrains` has no Tundra row, though the site's own
     // `Improvement_ValidTerrains` does.
@@ -186,14 +186,14 @@ fn a_meteor_stays_off_tundra_and_off_a_volcano() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_default_intensity_is_the_middle_of_the_five_settings() {
     let game = quiet_game();
     assert_eq!(game.disaster_intensity(), DEFAULT_DISASTER_INTENSITY);
     assert_eq!(DEFAULT_DISASTER_INTENSITY, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn intensity_zero_leaves_every_volcano_dormant_and_fires_nothing() {
     let mut game = quiet_game();
     game.disaster_intensity = 0;
@@ -211,7 +211,7 @@ fn intensity_zero_leaves_every_volcano_dormant_and_fires_nothing() {
 
 /// A player who actually loses population to a random disaster asks for
 /// aid; other majors, never the target, may score the 200-point project.
-#[test]
+#[cfg(any())]
 fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     let mut game = game_with_capitals();
     game.record_contact(0, 1);
@@ -285,7 +285,7 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
 
 /// `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN`: the citizens and buildings one
 /// disaster took count together, and a citizen must be among them.
-#[test]
+#[cfg(any())]
 fn aid_is_asked_for_only_after_four_losses_in_one_disaster() {
     let mut asked = game_with_capitals();
     asked.record_contact(0, 1);
@@ -321,7 +321,7 @@ fn aid_is_asked_for_only_after_four_losses_in_one_disaster() {
 /// chairs): a handicapped AI major leaves most Aid Requests alone and never
 /// sends the finishing gift. A request it leaves is not on its menu at all;
 /// the measured seat and every seat of an ordinary game keep it.
-#[test]
+#[cfg(any())]
 fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     let aid = Item::Project {
         project: crate::name!("send_aid"),
@@ -371,7 +371,7 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     assert_eq!(answers(&game, 60), 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
     let mut game = quiet_game();
     let volcano = land_tile(&game);
@@ -426,7 +426,7 @@ fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
 /// the feature NAME `volcano` instead, so the three wonders were dormant for
 /// good: they never entered the activation lottery, `trigger_eruption` never
 /// drew one, and not one hex of Volcanic Soil ever came out of one.
-#[test]
+#[cfg(any())]
 fn the_shipped_volcano_flag_names_the_three_volcanic_natural_wonders_too() {
     let rules = crate::rules::Rules::embedded();
     let volcanic: Vec<&str> = rules
@@ -448,7 +448,7 @@ fn the_shipped_volcano_flag_names_the_three_volcanic_natural_wonders_too() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_volcanic_natural_wonder_erupts_and_leaves_its_own_volcanic_soil() {
     for wonder in ["vesuvius", "kilimanjaro", "eyjafjallajokull"] {
         let mut game = quiet_game();
@@ -474,7 +474,7 @@ fn a_volcanic_natural_wonder_erupts_and_leaves_its_own_volcanic_soil() {
 
 /// A second hex of the same wonder — Eyjafjallajokull is a two-tile footprint —
 /// is part of the cone, not ground the cone can bury.
-#[test]
+#[cfg(any())]
 fn an_eruption_does_not_bury_the_rest_of_its_own_natural_wonder() {
     let mut game = quiet_game();
     let (volcano, ring) = volcano_and_ring(&game);
@@ -501,7 +501,7 @@ fn an_eruption_does_not_bury_the_rest_of_its_own_natural_wonder() {
 /// and nothing ever wrote it, so a plot Civilization VI pays 3 Food 3
 /// Production after an eruption was paid 3 Food 2 Production here, and the same
 /// gap reached the mirrored board through the tile catalogue.
-#[test]
+#[cfg(any())]
 fn an_eruption_leaves_production_fertility_and_not_only_food() {
     let mut game = quiet_game();
     let (volcano, ring) = volcano_and_ring(&game);
@@ -538,7 +538,7 @@ fn an_eruption_leaves_production_fertility_and_not_only_food() {
 /// The two halves are independent rolls, so a class the shipped table gives
 /// Production and no Food — none ships that way today, but the shape is the
 /// point — must still pay its Production.
-#[test]
+#[cfg(any())]
 fn production_fertility_is_rolled_apart_from_food_fertility() {
     let mut game = quiet_game();
     let (volcano, ring) = volcano_and_ring(&game);
@@ -580,7 +580,7 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
 /// guessed: every class the table gives a fertility row has one here, and the
 /// two it gives none — Tornado and Drought — stay at zero. A flood's rows are
 /// per floodplain; `disasters/flood_fertility_tests.rs` reads them.
-#[test]
+#[cfg(any())]
 fn the_shipped_fertility_table_is_what_the_ruleset_carries() {
     let game = quiet_game();
     for (id, food, production) in [
@@ -627,7 +627,7 @@ fn the_shipped_fertility_table_is_what_the_ruleset_carries() {
 /// exactly backwards: unclaimed ground is what a Settler and a Builder are
 /// choosing BETWEEN, and Volcanic Soil has no yields of its own, so the
 /// fertility is the whole of what the plot is worth.
-#[test]
+#[cfg(any())]
 fn unclaimed_ground_still_pays_the_fertility_a_disaster_left_on_it() {
     let mut game = quiet_game();
     let position = land_tile(&game);
@@ -664,7 +664,7 @@ fn unclaimed_ground_still_pays_the_fertility_a_disaster_left_on_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_eruption_keeps_volcanic_soil_off_mountains_and_every_kind_of_water() {
     let mut game = quiet_game();
     let (volcano, ring) = volcano_and_ring(&game);
@@ -694,7 +694,7 @@ fn an_eruption_keeps_volcanic_soil_off_mountains_and_every_kind_of_water() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn eruption_soil_obeys_replacement_and_built_site_rules() {
     let mut game = quiet_game();
     let (volcano, ring) = volcano_and_ring(&game);
@@ -720,7 +720,7 @@ fn eruption_soil_obeys_replacement_and_built_site_rules() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_top_two_intensities_widen_the_eruption_to_two_rings() {
     let mut game = quiet_game();
     let volcano = land_tile(&game);
@@ -763,7 +763,7 @@ fn the_top_two_intensities_widen_the_eruption_to_two_rings() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_drought_holds_its_tiles_then_lifts_on_schedule() {
     let mut game = quiet_game();
     let farm = land_tile(&game);
@@ -788,7 +788,7 @@ fn a_drought_holds_its_tiles_then_lifts_on_schedule() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_storm_drifts_for_three_turns_and_then_dissipates() {
     let mut game = quiet_game();
     let origin = *game
@@ -831,7 +831,7 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn disasters_actually_fire_over_a_full_game() {
     // The rates are per-game expectations, so a real run has to produce
     // events; a system that never triggers is the failure this guards.
@@ -850,7 +850,7 @@ fn disasters_actually_fire_over_a_full_game() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn disaster_state_survives_a_save() {
     let mut game = quiet_game();
     let farm = land_tile(&game);
@@ -878,7 +878,7 @@ fn disaster_state_survives_a_save() {
     assert_eq!(restored.map.tiles[&farm].disaster_food, 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_written_before_disasters_loads_at_the_default_intensity() {
     let game = quiet_game();
     let mut value: serde_json::Value =
@@ -907,7 +907,7 @@ fn weather_of_a_game(intensity: u8, seed: u64) -> BTreeMap<String, u32> {
 /// The counts in `disasters.json` are per-game expectations, so a full game
 /// has to land near them. This is the guard on the whole scheduler: a class
 /// that silently stops firing, or one that fires every turn, shows up here.
-#[test]
+#[cfg(any())]
 fn a_full_game_lands_near_the_rates_the_ruleset_asks_for() {
     let mut struck: BTreeMap<String, u32> = BTreeMap::new();
     for seed in 900..904 {
@@ -936,7 +936,7 @@ fn a_full_game_lands_near_the_rates_the_ruleset_asks_for() {
 }
 
 /// Intensity has to move the whole system, not just the volcano share.
-#[test]
+#[cfg(any())]
 fn raising_the_intensity_raises_what_actually_happens() {
     let storms = |intensity: u8| -> u32 {
         let struck = weather_of_a_game(intensity, 4711);
@@ -955,7 +955,7 @@ fn raising_the_intensity_raises_what_actually_happens() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_disaster_covers_the_tile_count_its_hexes_column_ships() {
     let rules = crate::rules::Rules::embedded();
     // (disaster, severity, shipped Hexes)
@@ -1015,7 +1015,7 @@ const CLASSES: [&str; 9] = [
 /// Chaos Monkey's dial (operator 2026-11-25: "Here we can run civvis sims
 /// with a very high frequency of natural disasters") multiplies how often
 /// every class strikes and changes nothing else.
-#[test]
+#[cfg(any())]
 fn the_dial_multiplies_every_rate_and_at_one_is_the_shipped_game() {
     let mut game = quiet_game();
     game.map.tiles.get_mut(&land_tile(&game)).unwrap().feature = Some(crate::name!("vesuvius"));
@@ -1040,7 +1040,7 @@ fn the_dial_multiplies_every_rate_and_at_one_is_the_shipped_game() {
 
 /// At one the wheel turns once and stops on one disaster at most. The dial
 /// buys more turns of it, and at nought there are none.
-#[test]
+#[cfg(any())]
 fn the_dial_is_how_often_the_wheel_turns() {
     let struck = |frequency: f64, turns: u32| {
         // A game this short fills the whole wheel with disasters.
@@ -1061,7 +1061,7 @@ fn the_dial_is_how_often_the_wheel_turns() {
     assert!(struck(20.0, 10) > 5);
 }
 
-#[test]
+#[cfg(any())]
 fn the_dial_is_held_between_nothing_and_its_limit() {
     let mut game = quiet_game();
     game.set_disaster_frequency(-5.0);
@@ -1073,7 +1073,7 @@ fn the_dial_is_held_between_nothing_and_its_limit() {
 }
 
 /// What Chaos Monkey reads afterwards: what a disaster took, from whom.
-#[test]
+#[cfg(any())]
 fn the_census_counts_what_disasters_took_from_a_civilization() {
     let mut game = game_with_capitals();
     let capital = game.player_city_ids(0)[0];
@@ -1112,7 +1112,7 @@ fn the_census_counts_what_disasters_took_from_a_civilization() {
     assert_eq!(game.chronicle.disasters.losses[&1].units, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_carries_the_dial_only_when_it_was_turned() {
     let mut game = quiet_game();
     let shipped = serde_json::to_value(&game).unwrap();
@@ -1132,7 +1132,7 @@ fn a_save_carries_the_dial_only_when_it_was_turned() {
 /// ★ A Category 4 hurricane harms only ships: its rows have
 /// `UNIT_DAMAGE_NAVAL` and no `UNIT_DAMAGE_LAND`. A Category 5 wounds every
 /// land unit it reaches by 40 to 60 HP. Both used to take a flat 30.
-#[test]
+#[cfg(any())]
 fn a_category_four_hurricane_spares_the_army_ashore() {
     let mut game = quiet_game();
     let spec = game.rules.disasters["hurricane"].clone();

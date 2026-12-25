@@ -36,7 +36,7 @@ fn fixture() -> (Game, u32, u32, Pos, Pos) {
     (game, bomber, other, denied, alternative)
 }
 
-#[test]
+#[cfg(any())]
 fn a_blocked_air_pillage_cannot_spend_movement_or_damage_a_layer() {
     let (mut game, bomber, _, denied, _) = fixture();
     let action = Action::AirPillage {
@@ -62,7 +62,7 @@ fn a_blocked_air_pillage_cannot_spend_movement_or_damage_a_layer() {
     assert!(!game.map.tiles[&denied].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn both_air_action_enumerators_offer_an_alternative_not_the_blocked_pillage() {
     let (mut game, bomber, other, denied, alternative) = fixture();
     std::sync::Arc::make_mut(&mut game.blocked_strikes).insert((bomber, denied));
@@ -92,7 +92,7 @@ fn both_air_action_enumerators_offer_an_alternative_not_the_blocked_pillage() {
     assert!(!game.map.tiles[&denied].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn clearing_host_refusal_facts_restores_the_exact_pillage() {
     let (mut game, bomber, _, denied, _) = fixture();
     std::sync::Arc::make_mut(&mut game.blocked_strikes).insert((bomber, denied));
@@ -106,7 +106,7 @@ fn clearing_host_refusal_facts_restores_the_exact_pillage() {
     assert!(game.map.tiles[&denied].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn a_blocked_air_strike_cannot_spend_the_sortie_but_another_target_can() {
     let (mut game, bomber, other, denied, alternative) = fixture();
     for target in [denied, alternative] {

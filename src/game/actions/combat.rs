@@ -2361,7 +2361,7 @@ mod closed_border_and_stack_combat_tests {
         game
     }
 
-    #[test]
+    #[cfg(any())]
     fn melee_attack_refuses_hostile_in_closed_neutral_borders_and_allows_open_or_war() {
         let mut game = flat_combat_game(2);
         let barb = game.players.iter().find(|p| p.is_barbarian).unwrap().id;

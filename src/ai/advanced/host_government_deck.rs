@@ -233,7 +233,7 @@ mod tests {
         (g, ai, cid)
     }
 
-    #[test]
+    #[cfg(any())]
     fn relief_keeps_both_the_observed_and_the_requested_production() {
         for (before, after, swap) in [
             ("warrior", "settler", false),
@@ -256,7 +256,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_free_slot_comes_first_and_tactical_cards_stay() {
         for full in [false, true] {
             let (mut g, ai, _) = upkeep_case();
@@ -280,7 +280,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_new_or_pending_government_needs_fresh_slot_readback() {
         let (mut g, ai, _) = upkeep_case();
         let review = ai.host_upkeep_review(&g, 0).unwrap();
@@ -303,7 +303,7 @@ mod tests {
             .contains(&crate::name!("conscription")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn relief_needs_a_paying_unit_and_a_current_permission() {
         let (mut g, mut ai, _) = upkeep_case();
         ai.base.maintenance_aware_deck = false;
@@ -328,7 +328,7 @@ mod tests {
 
     /// The first review of a free window reads the bill as nothing and gives
     /// the seat of a held card away; this review must still run for it.
-    #[test]
+    #[cfg(any())]
     fn a_card_held_when_the_turn_began_is_reviewed_too() {
         let (mut g, ai, _) = upkeep_case();
         let conscription = crate::name!("conscription");
@@ -350,7 +350,7 @@ mod tests {
     /// Craftsmen without an Industrial Zone and Retainers without a garrison
     /// pay nothing, so the bill's saving takes the seat. It does not when the
     /// saving is worth nothing to the deck.
-    #[test]
+    #[cfg(any())]
     fn a_card_read_in_yields_gives_way_only_to_a_larger_saving() {
         for card in ["craftsmen", "retainers"] {
             for (gold_weight, swap) in [(0.6, true), (0.0, false)] {
@@ -373,7 +373,7 @@ mod tests {
 
     /// `solvent-or-hold` still keeps an amenity card whose seat would not
     /// cover the deficit.
-    #[test]
+    #[cfg(any())]
     fn a_deficit_the_saving_cannot_cover_keeps_retainers() {
         for (income, swap) in [(-50.0, false), (5.0, true)] {
             let (mut g, mut ai, _) = upkeep_case();

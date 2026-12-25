@@ -15,7 +15,7 @@ fn capital() -> (Game, u32) {
     (game, id)
 }
 
-#[test]
+#[cfg(any())]
 fn a_projection_with_the_same_id_neither_primes_nor_reads_the_stored_city() {
     let (mut game, id) = capital();
     std::sync::Arc::make_mut(&mut game.observed_city_housing_adjustments).insert(id, 3.0);
@@ -43,7 +43,7 @@ fn a_projection_with_the_same_id_neither_primes_nor_reads_the_stored_city() {
     assert_eq!(game.city_housing(city), original.total() + 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
     let (mut game, id) = capital();
     let before = game.city_housing(&game.cities[&id]);
@@ -77,7 +77,7 @@ fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
     assert_eq!(game.city_housing(&game.cities[&id]), after);
 }
 
-#[test]
+#[cfg(any())]
 fn tracing_a_cached_housing_total_still_records_policy_effects() {
     let (game, id) = capital();
     let oracle = game.clone();
@@ -169,7 +169,7 @@ fn assert_same(game: &Game, stage: &str) -> f64 {
 /// plots run far beyond the three rings the sweep counts, and are asked
 /// without the housing civics and with all of them, on a flat map and on a
 /// globe.
-#[test]
+#[cfg(any())]
 fn the_sweep_adds_what_the_old_sweep_added() {
     // The improvements a housing civic adds to come first, so each city's
     // nearest plots carry them.

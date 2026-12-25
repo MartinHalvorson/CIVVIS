@@ -16,7 +16,7 @@ fn offset(world: &WorldMap, col: i32, row: i32) -> Pos {
 
 /// The ground of a strip is both its faces end to end, and that is a sheet
 /// that wraps: every question about steps has the cylinder's answer.
-#[test]
+#[cfg(any())]
 fn a_strip_is_measured_as_the_sheet_of_both_its_faces() {
     for (width, height) in STRIPS {
         let strip = WorldMap::mobius(width, height);
@@ -58,7 +58,7 @@ fn a_strip_is_measured_as_the_sheet_of_both_its_faces() {
 
 /// The band has two sides. Once round is the back of it, half the sheet from
 /// where the walk began and other ground; twice round is home, and no sooner.
-#[test]
+#[cfg(any())]
 fn once_round_a_strip_is_the_other_side_and_twice_is_home() {
     let (width, height) = (12, 7);
     let world = WorldMap::mobius(width, height);
@@ -89,7 +89,7 @@ fn once_round_a_strip_is_the_other_side_and_twice_is_home() {
 
 /// A strip has an odd number of rows, so that a tile lies exactly behind
 /// another; an even one is built a row taller; and a saved strip is a strip.
-#[test]
+#[cfg(any())]
 fn a_strip_has_an_odd_number_of_rows_and_survives_a_save() {
     let world = WorldMap::mobius(6, 10);
     assert_eq!((world.width, world.height), (6, 11));

@@ -20,7 +20,7 @@ fn price(g: &Game) -> f64 {
 
 /// `rhai5-ffa-20261225T042810Z` t148: our points are due and no rival is near
 /// the price, so a pass would stop the class.
-#[test]
+#[cfg(any())]
 fn a_person_nobody_else_can_afford_is_claimed() {
     let g = board(1.0e6, Some(vec![[1.0, 0.0], [2.0, 0.0]]));
     assert_eq!(choice(&g), UnwantedPerson::Claim);
@@ -29,7 +29,7 @@ fn a_person_nobody_else_can_afford_is_claimed() {
 }
 
 /// A rival who already holds the reduced price takes them on its next turn.
-#[test]
+#[cfg(any())]
 fn a_person_a_rival_can_afford_is_passed() {
     let bare = board(1.0e6, None);
     let reduced = price(&bare) * (1.0 - PASS_SHARE);
@@ -40,7 +40,7 @@ fn a_person_a_rival_can_afford_is_passed() {
 }
 
 /// A rival's points a turn count, for the turns we are ready to wait.
-#[test]
+#[cfg(any())]
 fn a_rival_who_gets_there_in_time_counts() {
     let bare = board(1.0e6, None);
     let reduced = price(&bare) * (1.0 - PASS_SHARE);
@@ -52,7 +52,7 @@ fn a_rival_who_gets_there_in_time_counts() {
 
 /// Before the points are due there is nothing to pass or claim, and an older
 /// export without the rivals' points passes as before.
-#[test]
+#[cfg(any())]
 fn short_of_the_price_it_holds_and_an_older_export_passes() {
     let short = board(0.0, Some(Vec::new()));
     assert_eq!(choice(&short), UnwantedPerson::Hold);

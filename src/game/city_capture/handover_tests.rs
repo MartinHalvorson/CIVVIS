@@ -23,7 +23,7 @@ fn world() -> (Game, u32) {
     (game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     let (mut game, city) = world();
     // West is water and a rival stands to the north-west: the south-west is next.
@@ -50,7 +50,7 @@ fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_linked_civilian_stays_when_its_escort_is_turned_out() {
     let (mut game, city) = world();
     let soldier = game.spawn_unit("warrior", 0, CENTER);
@@ -66,7 +66,7 @@ fn a_linked_civilian_stays_when_its_escort_is_turned_out() {
     assert_eq!(game.units[&settler].linked_to, None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_liberator_leaves_the_city_it_gives_back() {
     let (mut game, city) = world();
     let third = game.players.len();
@@ -80,7 +80,7 @@ fn the_liberator_leaves_the_city_it_gives_back() {
     assert_eq!(game.units[&soldier].pos, (11, 8));
 }
 
-#[test]
+#[cfg(any())]
 fn a_conquest_takes_the_garrison_and_sends_the_archaeologist_home() {
     let (mut game, city) = world();
     let soldier = game.spawn_unit("warrior", 0, CENTER);

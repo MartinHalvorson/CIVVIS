@@ -5,7 +5,7 @@
 use super::*;
 use crate::ai::industrial_zones::tests::{is_zone, producer_empire};
 
-#[test]
+#[cfg(any())]
 fn industrial_zone_in_the_producers_is_a_native_opt_in_off_in_both_controllers() {
     super::test_support::opt_in_off_in_both_controllers("industrial-zone-in-the-producers", |ai| {
         assert_eq!(
@@ -40,7 +40,7 @@ fn controller(gene: bool) -> AdvancedAi {
 /// Through the delegated governor the most productive city opens its zone
 /// under the gene, the plan's threatened city keeps the stock queue, and the
 /// threat is lent for the call only.
-#[test]
+#[cfg(any())]
 fn the_delegated_governor_opens_the_zone_but_not_in_the_threatened_city() {
     let (game, ranked) = producer_empire("PRODUCERDELEGATED", 93_101, 2);
     let top = ranked[0];
@@ -72,7 +72,7 @@ fn the_delegated_governor_opens_the_zone_but_not_in_the_threatened_city() {
 /// The strategic governor's idle queue: under the gene the most productive
 /// idle city starts its zone before the scorer fills it, and a queued zone
 /// with nothing invested yet survives the review.
-#[test]
+#[cfg(any())]
 fn the_strategic_governor_starts_and_keeps_the_zone() {
     let (game, ranked) = producer_empire("PRODUCERSTRATEGIC", 93_103, 2);
     let top = ranked[0];

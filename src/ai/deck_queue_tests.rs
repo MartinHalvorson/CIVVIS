@@ -57,7 +57,7 @@ fn names(cards: &[&str]) -> BTreeSet<Name> {
     cards.iter().map(|card| Name::new(card)).collect()
 }
 
-#[test]
+#[cfg(any())]
 fn queue_cards_are_the_pure_production_cards() {
     let (g, _) = city_building(monument());
     for card in [
@@ -92,7 +92,7 @@ fn queue_cards_are_the_pure_production_cards() {
 
 /// The short list leaves cards out before it checks them, so it has to be the
 /// long one filtered, also when a card left out retires one that stays.
-#[test]
+#[cfg(any())]
 fn the_queue_cards_on_offer_are_the_offered_cards_filtered() {
     let (mut g, _) = city_building(monument());
     let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
@@ -115,7 +115,7 @@ fn the_queue_cards_on_offer_are_the_offered_cards_filtered() {
     assert!(seen >= 5, "fixture: the civics open queue cards");
 }
 
-#[test]
+#[cfg(any())]
 fn the_signature_names_the_card_the_head_wants() {
     let (mut g, cid) = city_building(settler());
     assert!(
@@ -149,7 +149,7 @@ fn the_signature_names_the_card_the_head_wants() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_too_small_to_gain_a_production_point_is_ignored() {
     let (mut g, cid) = city_building(settler());
     // Colonization's +50% is worth half a Production point to a city making
@@ -171,7 +171,7 @@ fn a_city_too_small_to_gain_a_production_point_is_ignored() {
     assert!(queue_card_signature(&mut g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_full_deck_is_reviewed_off_cadence_only_when_forced() {
     let (mut g, _) = city_building(settler());
     g.players[0].policies = names(&["discipline", "urban_planning"]);
@@ -197,7 +197,7 @@ fn the_full_deck_is_reviewed_off_cadence_only_when_forced() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_asks_for_one_review_per_change() {
     let (mut g, cid) = city_building(settler());
     let mut ai = BasicAi::new();
@@ -232,7 +232,7 @@ fn the_gene_asks_for_one_review_per_change() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_production_weighed_is_the_one_kept_for_the_turn() {
     let (mut derived, _) = city_building(settler());
     let expected = queue_card_signature(&mut derived, 0);

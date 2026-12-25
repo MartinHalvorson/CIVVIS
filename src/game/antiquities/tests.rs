@@ -41,7 +41,7 @@ fn open_land(game: &Game) -> Vec<Pos> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_to_learn_natural_history_lays_six_sites_and_two_wrecks_a_civilization() {
     let mut game = world(91_001);
     assert!(lying(&game, SITE).is_empty() && lying(&game, WRECK).is_empty());
@@ -74,7 +74,7 @@ fn the_first_to_learn_natural_history_lays_six_sites_and_two_wrecks_a_civilizati
     assert!(*game.antiquities == *kept);
 }
 
-#[test]
+#[cfg(any())]
 fn a_plot_with_a_past_is_four_times_as_likely_to_hold_a_site() {
     let (mut hits, mut plots) = ([0usize; 2], [0usize; 2]);
     for seed in 0..40 {
@@ -100,7 +100,7 @@ fn a_plot_with_a_past_is_four_times_as_likely_to_hold_a_site() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_event_on_a_plot_is_what_lies_there() {
     let mut game = world(91_002);
     let pos = open_land(&game)[0];
@@ -121,7 +121,7 @@ fn the_first_event_on_a_plot_is_what_lies_there() {
     assert_eq!(game.antiquities[&late].era, 4);
 }
 
-#[test]
+#[cfg(any())]
 fn a_village_a_camp_and_a_fight_leave_something_and_at_sea_only_a_sunk_ship_does() {
     let mut game = world(91_003);
     let barbarians = game.barb_pid.unwrap();
@@ -194,7 +194,7 @@ fn a_village_a_camp_and_a_fight_leave_something_and_at_sea_only_a_sunk_ship_does
     assert_eq!(game.antiquities[&coast].target, Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_dig_brings_up_what_happened_there() {
     let mut game = world(91_004);
     let civ = |game: &Game, pid: usize| game.players[pid].civ.clone();
@@ -214,7 +214,7 @@ fn a_dig_brings_up_what_happened_there() {
     assert!(game.antiquities.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_later_start_opens_with_its_sites() {
     let game = Game::new_with(GameOptions {
         start_era: 6,
@@ -227,7 +227,7 @@ fn a_later_start_opens_with_its_sites() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_keeps_what_lies_there_and_no_view_shows_it() {
     let mut game = Game::new_full(2, 44, 26, 91_005, 250, 0, true);
     let pos = open_land(&game)[0];

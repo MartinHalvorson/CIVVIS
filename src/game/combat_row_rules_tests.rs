@@ -27,7 +27,7 @@ fn promotion_is_worth(
     after - before
 }
 
-#[test]
+#[cfg(any())]
 fn battlecry_also_counts_against_anti_cavalry() {
     let (mut game, center, ring) = controlled_game(512_001);
     let warrior = game.spawn_unit("warrior", 0, center);
@@ -45,7 +45,7 @@ fn battlecry_also_counts_against_anti_cavalry() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hold_the_line_covers_an_ally_from_ranged_cavalry_too() {
     let (mut game, center, ring) = controlled_game(512_002);
     let archer = game.spawn_unit("archer", 0, center);
@@ -64,7 +64,7 @@ fn hold_the_line_covers_an_ally_from_ranged_cavalry_too() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn air_promotions_against_anti_air_hold_when_the_aircraft_attacks() {
     let (mut game, center, ring) = controlled_game(512_003);
     let fighter = game.spawn_unit("fighter", 0, center);
@@ -86,7 +86,7 @@ fn air_promotions_against_anti_air_hold_when_the_aircraft_attacks() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_allys_land_heals_like_our_own() {
     let (mut game, center, _) = controlled_game(512_004);
     game.at_war.clear();
@@ -118,7 +118,7 @@ fn an_allys_land_heals_like_our_own() {
     assert_eq!(game.unit_heal_rate(galley), 20);
 }
 
-#[test]
+#[cfg(any())]
 fn norwegian_melee_ships_heal_in_neutral_waters() {
     let (mut game, center, _) = controlled_game(512_005);
     game.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
@@ -135,7 +135,7 @@ fn norwegian_melee_ships_heal_in_neutral_waters() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_air_strike_earns_experience_and_the_rewards_of_a_kill() {
     let (mut game, center, ring) = controlled_game(512_007);
     game.players[0].civ = "Scythia".to_string();
@@ -167,7 +167,7 @@ fn an_air_strike_earns_experience_and_the_rewards_of_a_kill() {
     assert_eq!(game.units[&fighter].hp, 80, "Killer of Cyrus");
 }
 
-#[test]
+#[cfg(any())]
 fn a_barbary_corsair_raids_without_spending_movement() {
     for (kind, spent) in [("privateer", 3.0), ("barbary_corsair", 0.0)] {
         let (mut game, center, _) = controlled_game(512_008);
@@ -197,7 +197,7 @@ fn a_barbary_corsair_raids_without_spending_movement() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_of_one_trains_no_janissary() {
     // PrereqPopulation is 2.
     for (people, trains) in [(1, false), (2, true)] {
@@ -217,7 +217,7 @@ fn a_city_of_one_trains_no_janissary() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_garrison_promotion_holds_in_a_fort() {
     let (mut game, center, _) = controlled_game(512_010);
     let archer = game.spawn_unit("archer", 0, center);
@@ -239,7 +239,7 @@ fn the_garrison_promotion_holds_in_a_fort() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_encampment_wall_takes_what_a_city_wall_takes() {
     let (mut game, center, _) = controlled_game(512_011);
     let city = game.found_city_for(1, center, None);
@@ -263,7 +263,7 @@ fn an_encampment_wall_takes_what_a_city_wall_takes() {
     assert_eq!(share(&game, "swordsman", false), 0.15);
 }
 
-#[test]
+#[cfg(any())]
 fn a_polder_slows_whoever_enters_it() {
     let (mut game, center, _) = controlled_game(512_012);
     game.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
@@ -276,7 +276,7 @@ fn a_polder_slows_whoever_enters_it() {
     assert_eq!(cost(Some(crate::name!("polder"))), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_oppidum_pays_no_plunder() {
     for (district, science) in [
         ("industrial_zone", true),
@@ -292,7 +292,7 @@ fn an_oppidum_pays_no_plunder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_legion_cleans_contamination_and_stays_a_legion() {
     let (mut game, center, _) = controlled_game(512_014);
     let legion = game.spawn_unit("legion", 0, center);

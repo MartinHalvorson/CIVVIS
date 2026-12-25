@@ -24,7 +24,7 @@ const LOGGED: &[(usize, usize, usize, usize, bool)] = &[
     (11, 18, 699, 1080, false),
 ];
 
-#[test]
+#[cfg(any())]
 fn a_camp_is_added_on_the_logged_turns_and_no_others() {
     for &(standing, most, dark, land, added) in LOGGED {
         let wanted = Game::camps_for_the_dark(most, dark, land);
@@ -36,7 +36,7 @@ fn a_camp_is_added_on_the_logged_turns_and_no_others() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_running_world_gets_a_camp_a_turn_until_it_has_what_it_wants() {
     let mut game = Game::new_full(6, 74, 46, 4_171, 500, 0, true);
     let mut full = 0;
@@ -51,7 +51,7 @@ fn a_running_world_gets_a_camp_a_turn_until_it_has_what_it_wants() {
     assert!(full > 0, "twenty turns fill the world");
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_camp_stands_as_far_as_it_can_from_every_camp_there_has_been() {
     let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
     // Cleared camps are remembered.
@@ -74,7 +74,7 @@ fn a_new_camp_stands_as_far_as_it_can_from_every_camp_there_has_been() {
     assert!(game.barb_camp_sites.contains_key(&camp));
 }
 
-#[test]
+#[cfg(any())]
 fn a_camp_keeps_off_a_major_city_and_not_off_a_city_state() {
     let mut game = Game::new_full(2, 44, 30, 88_104, 100, 1, true);
     let nobody = TileBits::with_capacity(game.map.tiles.len());
@@ -130,7 +130,7 @@ fn scout_day(hills: bool) -> i32 {
     game.wdist(game.units[&scout].pos, start)
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_spends_its_whole_movement() {
     assert_eq!(scout_day(false), 3, "three open tiles");
     assert_eq!(

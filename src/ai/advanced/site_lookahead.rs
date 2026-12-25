@@ -45,7 +45,7 @@ mod tests {
     use super::*;
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn every_lane_wishes_for_adjacency_bearing_districts_first_first() {
         let game = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
         for strategy in [

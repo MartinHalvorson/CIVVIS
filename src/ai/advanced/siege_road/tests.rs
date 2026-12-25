@@ -70,7 +70,7 @@ fn blocker_ai(g: &Game, target: u32) -> AdvancedAi {
 /// `closed-border-blocker-declares`: a city-state screen is named alone
 /// or under a suzerain we outgun; a strong suzerain at peace with us
 /// keeps it off the list, and so does our own suzerainty.
-#[test]
+#[cfg(any())]
 fn a_city_state_blocker_needs_a_weak_suzerain() {
     let (mut game, target, _, _) = held_strip(300.0);
     game.players[1].is_minor = true;

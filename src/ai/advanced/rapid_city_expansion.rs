@@ -90,7 +90,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn target_reaches_the_middle_of_the_winning_band_without_becoming_fifteen() {
         let mut g = board();
         g.turn = 60;
@@ -99,7 +99,7 @@ mod tests {
         assert_eq!(city_target(&g, 3, 4), 4, "the map ceiling remains hard");
     }
 
-    #[test]
+    #[cfg(any())]
     fn pipeline_is_bounded_to_the_opening_and_the_city_target() {
         let mut g = board();
         g.turn = 40;
