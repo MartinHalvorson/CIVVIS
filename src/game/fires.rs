@@ -37,9 +37,8 @@
 //! `POPULATION_LOSS` (101%, on the turn the tile catches) kills the citizen
 //! working the tile. The live counts are in `docs/FIDELITY.md`.
 //!
-//! The `ChanceIncreasePerDegree` of 50 is read through the climate multiplier
-//! every class shares (`CLIMATE_DISASTER_SCALE`), as the storms' and floods'
-//! own values are.
+//! The `ChanceIncreasePerDegree` of 50 is `warming` in the data, as the
+//! storms' and floods' own values are.
 
 use super::*;
 

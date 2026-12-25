@@ -373,14 +373,16 @@ impl BasicAi {
         } else {
             0.0
         };
-        let reaching = |storm: &&crate::game::Storm| {
-            storm.ends > g.turn.saturating_add(1)
-                && g.rules.disasters.get(&storm.kind).is_some_and(|spec| {
-                    let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
-                    g.wdist(next, position) <= spec.radius(storm.severity)
-                })
-        };
-        if burning || g.storms.iter().any(|storm| reaching(&storm)) {
+        // A storm covers four to eight tiles a turn and the wind chooses among
+        // three ways at each. Below one chance in four of being struck the
+        // plot is taken for safe, or a whole province would stand still.
+        let storms: Vec<(&crate::game::Storm, f64)> = g
+            .storms
+            .iter()
+            .map(|storm| (storm, g.storm_strike_chance(storm, position)))
+            .filter(|(_, chance)| *chance >= 0.25)
+            .collect();
+        if burning || !storms.is_empty() {
             let immune = tile
                 .owner_city
                 .and_then(|cid| g.cities.get(&cid))
@@ -391,11 +393,12 @@ impl BasicAi {
                 if burning {
                     damage += 75.0;
                 }
-                for storm in g.storms.iter().filter(reaching) {
+                for (storm, chance) in storms {
                     if sees(storm.pos) {
-                        damage += g.rules.disasters[&storm.kind]
-                            .damage(storm.severity)
-                            .expected_land_damage();
+                        damage += chance
+                            * g.rules.disasters[&storm.kind]
+                                .damage(storm.severity)
+                                .expected_land_damage();
                     }
                 }
             }
