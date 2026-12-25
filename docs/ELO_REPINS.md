@@ -3609,7 +3609,9 @@ of the disaster wheel is a whole number, as the climate screen shows. Luxuries t
 serve six cities are shared out first, and level cities are served in the order the
 last luxury left them.
 
-The engine before this change measures **BEFORE**. The corrected engine measures
-**MEASURED**. The legacy
+The engine before this change measures **16,712 decisions /
+`0x7e54_abea_1cb9_fd75`**. The corrected engine measures
+**17,138 decisions /
+`0x139f_2cb6_6fff_58f8`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
