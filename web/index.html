@@ -7301,6 +7301,11 @@
 </script>
 </head>
 <body aria-busy="false">
+<script>
+  // A phone's deck is closed before the first paint: app.js closes it
+  // (`togglePanel`), and until that has arrived it lay over the whole screen.
+  if (window.CIVVIS_PHONE) document.body.classList.add("sidebar-hidden");
+</script>
 <div id="moments" aria-live="polite"></div>
 <div id="frontdoor" role="dialog" aria-modal="true" aria-label="CIVVIS main menu" hidden>
   <section class="fd-menu" id="fd-menu">
