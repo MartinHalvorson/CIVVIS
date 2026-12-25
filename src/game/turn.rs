@@ -726,7 +726,58 @@ impl Game {
         crate::scratch::note(self.seed, format!("ANX t{} {name} at {far} people {people} to {now} cities {before} to {count} minor alive {alive} {kept:?}", self.turn));
     }
 
+    /// SCRATCH: `CIVVIS_PAL`: what a friend is worth.
+    fn scratch_pal(&mut self, pid: usize) {
+        let Some((from, count, gold)) = crate::scratch::pal() else { return };
+        if self.turn < from
+            || self.planning_role != PlanningRole::Off
+            || !self.handicap_exempt.contains(&pid)
+            || !self.players[pid].alive
+        {
+            return;
+        }
+        let mut bought = crate::scratch::pals(self.seed);
+        for &(pal, each, until) in &bought {
+            if self.turn <= until && each > 0.0 && self.players[pal].alive {
+                let pays = each.min(self.players[pid].gold.max(0.0));
+                self.transfer_gold(pid, pal, pays);
+                crate::scratch::paid(self.seed, pays);
+            }
+        }
+        let majors: Vec<usize> = (0..self.players.len())
+            .filter(|&p| p != pid && self.players[p].alive && self.players[p].is_major())
+            .collect();
+        let mut friends = majors.iter().filter(|&&p| self.are_friends(pid, p)).count();
+        while friends < count {
+            let ours: Vec<Pos> = self.player_city_ids(pid).into_iter().map(|cid| self.cities[&cid].pos).collect();
+            let near = majors
+                .iter()
+                .copied()
+                .filter(|&p| self.has_met(pid, p) && !self.is_at_war(pid, p) && !self.are_friends(pid, p))
+                .filter(|&p| self.players[p].denounced_until.get(&pid).is_none_or(|&until| until <= self.turn))
+                .filter_map(|p| {
+                    let theirs = self.player_city_ids(p);
+                    let far = theirs.iter().flat_map(|cid| ours.iter().map(|&at| self.wdist(at, self.cities[cid].pos))).min()?;
+                    Some((far, p))
+                })
+                .min();
+            let Some((far, pal)) = near else { return };
+            let known = bought.iter().any(|&(p, _, _)| p == pal);
+            let until = self.turn + 30;
+            self.players[pid].friends_until.insert(pal, until);
+            self.players[pal].friends_until.insert(pid, until);
+            if !known {
+                let entry = (pal, gold / 30.0, until);
+                crate::scratch::new_pal(self.seed, entry);
+                bought.push(entry);
+            }
+            crate::scratch::note(self.seed, format!("PAL t{} {pal} at {far} {}", self.turn, if known { "again" } else { "new" }));
+            friends += 1;
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_pal(pid);
         self.scratch_annex(pid);
         self.scratch_doomed_city_sale(pid);
         self.scratch_favor_sale(pid);

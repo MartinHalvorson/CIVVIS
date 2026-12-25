@@ -126,3 +126,28 @@ pub fn annex() -> Option<&'static (i32, Vec<u32>)> {
     })
     .as_ref()
 }
+
+/// `CIVVIS_PAL=from:count:gold`: from that turn our seat has at least `count`
+/// declared friends, the nearest majors at peace with it. `gold` for each new
+/// one, over 30 turns; one we already had comes back for nothing.
+pub fn pal() -> Option<(u32, usize, f64)> {
+    static ON: std::sync::OnceLock<Option<(u32, usize, f64)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_PAL").ok()?;
+        let mut bits = word.split(':');
+        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+    })
+}
+
+/// Friends bought in the game on `seed`: the rival, Gold a turn, until when.
+static PALS: Mutex<BTreeMap<u64, Vec<(usize, f64, u32)>>> = Mutex::new(BTreeMap::new());
+
+pub fn pals(seed: u64) -> Vec<(usize, f64, u32)> {
+    PALS.lock().ok().and_then(|all| all.get(&seed).cloned()).unwrap_or_default()
+}
+
+pub fn new_pal(seed: u64, pal: (usize, f64, u32)) {
+    if let Ok(mut all) = PALS.lock() {
+        all.entry(seed).or_default().push(pal);
+    }
+}
