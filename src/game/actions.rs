@@ -1595,9 +1595,11 @@ impl Game {
                 governor,
                 promotion,
             } => self.do_promote_governor(pid, governor, promotion),
-            Action::FoundReligion { follower, founder } => {
-                self.do_found_religion(pid, follower, founder)
-            }
+            Action::FoundReligion {
+                follower,
+                founder,
+                city,
+            } => self.do_found_religion(pid, follower, founder, *city),
             Action::Spread { unit } => self.do_spread(pid, *unit),
             Action::TheologicalAttack { unit, target } => {
                 self.do_theological_attack(pid, *unit, *target)

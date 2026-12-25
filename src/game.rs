@@ -10486,6 +10486,10 @@ pub enum Action {
     FoundReligion {
         follower: Name,
         founder: Name,
+        /// The Holy City, where the Prophet stands. Named when more than one
+        /// city will do; without a name it is the oldest of them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        city: Option<u32>,
     },
     Spread {
         unit: u32,
@@ -17078,16 +17082,8 @@ impl Game {
         {
             return Err("cannot launch an inquisition".into());
         }
-        let holy = self.players[pid]
-            .holy_city
-            .ok_or_else(|| "religion has no holy city".to_string())?;
-        let holy_pos = self
-            .cities
-            .get(&holy)
-            .map(|city| city.pos)
-            .ok_or_else(|| "holy city is missing".to_string())?;
-        if self.wdist(apostle.pos, holy_pos) > 1 {
-            return Err("Apostle must be at its Holy Site".into());
+        if !self.is_an_inquisition_seat(pid, apostle.pos) {
+            return Err("Apostle must be at its Holy City or its Holy Site".into());
         }
         // "These uses consume the Apostle", except under the Dark Age card,
         // where the launch is one charge and the Apostle stays, spent for the

@@ -315,6 +315,7 @@ fn a_projected_founding_still_needs_the_sites_repair_on_the_host() {
         &Action::FoundReligion {
             follower: crate::name!("work_ethic"),
             founder: crate::name!("pilgrimage"),
+            city: None,
         },
     )
     .unwrap();
