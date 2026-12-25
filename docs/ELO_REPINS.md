@@ -3556,6 +3556,8 @@ more Gold for the water and Railroad tiles on its way, and a Trader embarks at a
 City Center, a Harbor or a Canal and not from any coast its owner holds, so the
 anchor chooses other routes and has other Gold to spend.
 
-The engine before this change measures **BEFORE**. The corrected engine measures **MEASURED**. The legacy
+The engine before this change measures **16,568 decisions /
+`0x4b1d_a0a7_eeaa_fd05`**. The corrected engine measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
