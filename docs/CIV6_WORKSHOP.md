@@ -314,9 +314,12 @@ an order, as Civ VI's does, and a district that was placed keeps its tile. The p
 invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
-published build's `content` folder to save each of those games with that build
-and continue it with OUT. Step 3 below names the revision that builds it: check that
-out in a worktree of its own and run `workshop.py build BUILD` there.
+published build's `content` folder to start saves on that build and continue
+them with OUT. Lineups missing from the older picker start and reload on OUT.
+`older_saves` counts games started on the older build. `restored_strategies`
+counts rivals that read their saved strategy when choosing again and kept their
+opening. Step 3 below names the revision to check out in a worktree of its own.
+Run `workshop.py build BUILD` there.
 
 `verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
 merge. It plays every one of those games with both builds and stops at the first order they
