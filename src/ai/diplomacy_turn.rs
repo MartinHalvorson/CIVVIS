@@ -177,10 +177,7 @@ impl BasicAi {
                             // An early Basic AI still needs nearby expansion
                             // room; later on it can safely give this promise.
                             "no_settling" => g.player_city_ids(pid).len() >= 3,
-                            "no_city_state_attack" => !g.players.iter().any(|city_state| {
-                                city_state.is_city_state() && g.is_at_war(pid, city_state.id)
-                            }),
-                            "no_conversion" | "no_spying" => true,
+                            "no_conversion" | "no_spying" | "no_excavating" => true,
                             _ => false,
                         }
                     } else {
