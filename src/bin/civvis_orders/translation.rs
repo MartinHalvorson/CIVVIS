@@ -257,12 +257,13 @@ pub(crate) fn translate_with_pos(
             give_gold,
             give_gpt,
             request_gold,
+            request_gpt,
             open_borders,
             friendship,
             peace,
             alliance,
         } => {
-            let free = [give_gold, give_gpt, request_gold]
+            let free = [give_gold, give_gpt, request_gold, request_gpt]
                 .iter()
                 .all(|gold| **gold <= 0.0);
             match alliance {

@@ -445,6 +445,7 @@ impl AdvancedAi {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
             open_borders: g.players[pid]
                 .civics
