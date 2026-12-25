@@ -7548,9 +7548,13 @@ pub struct AdvancedAi {
     rival_leaves_statue: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair votes on World
     /// Leader as the live Deity field does, `A` on itself until the leading
-    /// rival holds 16 points. `false` everywhere but a calibrated rival
-    /// chair. See `advanced/diplomacy/host_world_leader.rs`.
-    rival_votes_host_world_leader: bool,
+    /// rival nears twenty points. The value is the game's seed, which the votes
+    /// draw from and a seat's view of the game hides. `None` everywhere but a
+    /// calibrated rival chair. See `advanced/diplomacy/host_world_leader.rs`.
+    rival_leader_vote_seed: Option<u64>,
+    /// `gene_screen --rival-mod rhai-5-live`: and on World Leader each chair
+    /// votes by itself, as RHAI v5 does. `false` everywhere else.
+    rival_votes_as_rhai_five: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -11931,8 +11935,15 @@ impl AdvancedAi {
 
     /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
     /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
-    pub fn set_rival_votes_host_world_leader(&mut self) {
-        self.rival_votes_host_world_leader = true;
+    /// `seed` is the game's own.
+    pub fn set_rival_votes_host_world_leader(&mut self, seed: u64) {
+        self.rival_leader_vote_seed = Some(seed);
+    }
+
+    /// `gene_screen --rival-mod rhai-5-live`: vote on World Leader as RHAI v5
+    /// does, each chair by itself; see `diplomacy/host_world_leader.rs`.
+    pub fn set_rival_votes_as_rhai_five(&mut self) {
+        self.rival_votes_as_rhai_five = true;
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to

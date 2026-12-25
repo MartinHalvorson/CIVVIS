@@ -1236,7 +1236,8 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
-/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
+/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`], split their
+/// votes on World Leader (since 2026-12-24) and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
 ///
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
@@ -1299,7 +1300,7 @@ fn rival_seat_on(
     // ...and votes on World Leader the way the live field does: `A` on
     // itself until a rival nears twenty points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
-    ai.set_rival_votes_host_world_leader();
+    ai.set_rival_votes_host_world_leader(seed);
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth

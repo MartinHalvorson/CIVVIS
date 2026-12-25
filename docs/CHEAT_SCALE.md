@@ -597,7 +597,8 @@ fresh maps are the stricter test.
   Deity seat before turn 60 (1.35 a game, live 0.88); 500 leaves the rivals' win
   turns where they are, but then only 22% of seats are eliminated.
 - **The Statue of Liberty, and Diplomatic win rates,** unless you add
-  `--rival-statue 70:90-138` (next section). Without it a faithful chair never
+  `--rival-statue 70:90-138`, or `100:89-116` at Deity with the Diplomatic
+  victory on (next section). Without it a faithful chair never
   builds the Statue (`rivals_leave_the_statue`, fitted to the Firaxis AI). Live
   RHAI finished it in 21 of 37 Immortal and Deity games.
 - **How rivals answer our diplomacy.** The chairs play our strategy, not RHAI's.
@@ -658,6 +659,19 @@ and 12-22). It was inside their 95% range at turns 120, 130 and 140 and outside 
 to all 42 games. The draw is one number per seed, so a lower share is a subset of
 the same games, and both columns come from one set of 160. The live column is good to about 17 points either way at turn 130.
 Compare it with new live games before you lean on the share.
+
+**With the Diplomatic victory on at Deity, use `100:89-116`** (2026-12-24). The 42
+games above mix games with that victory on and off, and RHAI v5 goes for the
+Statue much earlier when it is on:
+
+| RHAI v5, live | Games | Statue finished by a rival |
+| --- | ---: | --- |
+| Deity, every victory on | 10 | all 10, turns 98 to 125, median 107 |
+| Immortal, every victory on | 6 | 3, turns 125 to 137; the other three ended by turn 121 |
+
+Our seat finished it in none of them. With `100:89-116` on `rhai-5-live` chairs a
+rival finished it in all of 30 simulated games, turns 98 to 124, median 111. Both
+ends were fitted to those ten games, so check them against new ones.
 
 - **Fitted at Immortal and Deity only.** Live RHAI is later at lower levels: the
   median finish is t134 at Emperor (9 of 14 games), t157 at King (9 of 12) and
