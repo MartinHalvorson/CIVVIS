@@ -841,8 +841,8 @@ def follow(tail: LogTail, timeout_s: float, on_event, poll_s: float = 2.0,
     last_poll = now
     was_paused = False
     # ★ A HUNG RIVAL TURN SAYS SO, AND THEN THE TURN NEVER MOVES. The control
-    # mod reports `ai_phase_stall` once a rival's turn has run 30 s past the
-    # end of ours with the turn number unchanged ("PLEASE WAIT", nothing
+    # mod reports `ai_phase_stall` after 30 s without a rival handoff
+    # once our own turn has ended ("PLEASE WAIT", nothing
     # queued, no session open). `stall_s` waited its full 420 s on the silence
     # that follows and the caller's dialogue rescue (there is no screen to
     # dismiss) waited 420 s more: live 2026-11-12, four hangs cost 8, 16, 15
@@ -851,7 +851,7 @@ def follow(tail: LogTail, timeout_s: float, on_event, poll_s: float = 2.0,
     # `ai_stall_s` ends the watch that long after the mod's own report, so the
     # caller can go straight to the autosave.
     #
-    # ★★ ONLY THE TURN MOVING ON CLEARS THE REPORT. "Any later event clears
+    # ★★ REQUIRE ACTUAL PROGRESS TO CLEAR THE REPORT. "Any later event clears
     # it" was the first rule, and the game's UI keeps talking through a hung
     # core: live civvis-20261115T071444Z-cont1 reported the hang of turn 175
     # at 07:36:31, then relayed `ai_phase_stall_flush` and two
@@ -861,34 +861,51 @@ def follow(tail: LogTail, timeout_s: float, on_event, poll_s: float = 2.0,
     # after the hang when the lane was restarted by hand. In the 483 live runs of
     # 2026-11-10 to 11-13 the four reports that were not hangs saw their next
     # turn 0.7, 1.4, 5.7 and 29.9 s later; the 36 that were never saw it.
+    # A sequential rival may now hand over to the next one on the SAME
+    # game turn. Only the agent's resolution for this exact warning can
+    # cancel the timer early. Keep its identity after resolution so replaying
+    # the warning does not arm it again. Legacy logs have no resolution.
     # `ai_stall_window(event)` may shorten the wait for one report (never
     # lengthen it, and never arm it when `ai_stall_s` is off): see
     # `HungRivalSessions`.
     stall_at: float | None = None
     stall_turn: int | None = None
+    stall_run: str | None = None
+    stall_id = 0
     stall_window = ai_stall_s
 
     def consume() -> bool:
         """Relay whatever the tail holds; True once ``stop_when`` matched."""
         nonlocal last_event, last_turn, last_turn_at, first_turn, first_turn_at
-        nonlocal stall_at, stall_turn, stall_window
+        nonlocal stall_at, stall_turn, stall_window, stall_run, stall_id
         for event in tail.poll():
             on_event(event)
             last_event = time.monotonic()
             kind = event.get("kind") if isinstance(event, dict) else None
             turn = event.get("turn") if isinstance(event, dict) else None
-            if isinstance(turn, int) and (last_turn is None or turn > last_turn):
+            if kind == "ai_phase_advanced":
+                # A receipt cannot itself establish a new game turn.
+                if (stall_at is not None and type(turn) is int and turn == stall_turn
+                        and stall_run and event.get("run") == stall_run
+                        and type(event.get("stall_id")) is int and event["stall_id"] == stall_id > 0):
+                    stall_at = None
+            elif type(turn) is int and (last_turn is None or turn > last_turn):
                 last_turn, last_turn_at = turn, last_event
                 if first_turn is None:
                     first_turn, first_turn_at = turn, last_event
                 # The game moved on: whatever was reported hung was only slow.
                 stall_at = None
-            if kind == "ai_phase_stall" and ai_stall_s is not None:
-                stall_at, stall_turn, stall_window = last_event, last_turn, ai_stall_s
-                if ai_stall_window is not None:
-                    shorter = ai_stall_window(event)
-                    if shorter is not None and 0 <= shorter < stall_window:
-                        stall_window = shorter
+                stall_run, stall_id = None, 0
+            if (kind == "ai_phase_stall" and ai_stall_s is not None and stall_at is None
+                    and type(turn) is int and turn == last_turn):
+                serial = event["stall_id"] if type(event.get("stall_id")) is int else 0
+                if not stall_id or (event.get("run") == stall_run and serial > stall_id):
+                    stall_at, stall_turn, stall_window = last_event, turn, ai_stall_s
+                    stall_run, stall_id = event.get("run"), serial
+                    if ai_stall_window is not None:
+                        shorter = ai_stall_window(event)
+                        if shorter is not None and 0 <= shorter < stall_window:
+                            stall_window = shorter
             if stop_when is not None and stop_when(event):
                 return True
         return False

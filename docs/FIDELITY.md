@@ -8323,18 +8323,47 @@ none from 8 tiles on does. CIVVIS had his Tourism and Trade Routes and not this.
 it sends to another city of hers, from the turn it leaves to the turn it ends. CIVVIS had
 only her Culture.
 
-Wrong readings fell from 7,575 to 6,128. Of those, about 1,230 are a turn early or late,
-and 3,500 are fractions, from Citizens near the city.
+Wrong readings fell from 7,575 to 6,128. Outside the games of Tokugawa and Lautaro 5,394
+are left: 3,500 are fractions, from Citizens near the city, 1,227 are a turn early or late,
+and 660 are whole steps.
 
 Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T201046Z`, and
 Toqui's 4 was gone from every city, also once the Governor was established, until he
 appointed a second on turn 69. One game shows it, once.
 
+## What Pingala's Grants doubles (2026-12-25)
+
+Grants doubles the Great Person points of the city Pingala is in
+(`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`, 100). CIVVIS doubled every point a
+building or district there earns. The game keeps two kinds apart by effect type:
+
+| Effect type | Where it adds | Rows | Doubled |
+|---|---|---|---|
+| the tables of districts and buildings | the city | all | yes |
+| `ADJUST_DISTRICT_GREAT_PERSON_POINTS` | the city | Oracle, Divine Spark for a Holy Site, Taxis, a level 2 Cultural Alliance | yes |
+| `ADJUST_GREAT_PERSON_POINTS` | the empire | Divine Spark for a Library and an Amphitheater, cards that name a building, Stockholm, Bologna, the Nobel Prize, the Lavra's | no |
+
+| `board_great_person_points` in 40 games, 18,311 readings | Before | After |
+|---|---|---|
+| right | 15,193 | 15,572 |
+| ours a turn early or late: the game reports what it paid last turn | 2,184 | 2,305 |
+| 15 or more apart, as when a district's project pays | 353 | 360 |
+| wrong | 581 | 74 |
+
+The wrong ones were a point too many in every class for a Suzerain of Bologna, one for
+Divine Spark, and six for the Nobel Prize card's 2 and 4 (University and Research Lab,
+Factory and Power Plant).
+
+Scotland's points for happy cities have an effect type of their own, no logged game
+shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
+Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
+of these 40 held it.
+
 ## Units that arm no city (2026-12-25)
 
 Every city defends with the strongest unit its owner ever had, less 10, and strikes
 with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
-of the defence alone, and a robot in neither.
+of the defence alone, and counted a robot for both.
 
 | Unit | Strike | Defence |
 |---|---|---|

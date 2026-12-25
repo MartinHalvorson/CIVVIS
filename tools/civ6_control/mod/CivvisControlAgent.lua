@@ -15822,11 +15822,8 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 	-- (rhai5-ffa-20261224T034131Z to -20261225T120025Z) stopped 29 alliances
 	-- with declared friends here and let 10 through; the rival took all 10.
 	-- The offers in the way were 2 to 51 turns old, most of them answered.
-	if CivvisTrade.awaitsAnswer(pid, subject, turn) or CivvisTrade.sessions[subject] ~= nil then
-		return nil, "alliance_session_busy";
-	end
-	if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
-		CivvisTrade.withdrawOld(pid, subject, turn);
+	if CivvisTrade.awaitsAnswer(pid, subject, turn) or CivvisTrade.sessions[subject] ~= nil
+			or try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
 		return nil, "alliance_session_busy";
 	end
 	local state = try(function()
@@ -17920,15 +17917,39 @@ CivvisTrade.seatAcceptAi = function(player, pid, other, x, turn)
 	trade.aiDealAccepted[other] = { id = id, turn = turn };
 	return true, CivvisTrade.SEAT_DONE.ACCEPT;
 end;
--- Hot Seat: our own proposal an AI has left unanswered for
--- `TradeResponseTurns` is taken back, as `aiDealCheck` below takes one back.
-CivvisTrade.withdrawOld = function(pid, other, turn)
-	local mine = cfg.Hotseat == true and CivvisTrade.seat.mine[other] or nil;
-	if not mine or CivvisTrade.seatKind(other) ~= "ai"
-			or turn - (mine.first or turn) < (cfg.TradeResponseTurns or 2) then return false; end
-	return CivvisK.attempt(function()
-		DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, other);
-	end) == true;
+-- ★ HOT SEAT: A HAGGLE NOBODY TAKES LEAVES THE TABLE. An AI answers an ask of
+-- ours with a counter, and both deals then stay pending until one is taken.
+-- rhai5-ffa-20261224T034131Z: one Ivory asked at 24 Gold and answered with 1
+-- closed that rival to every sale, purchase, gift and alliance from t55 to
+-- t98. Seven filmed games: 674 rival-turns in such waits of three turns or
+-- more, 157 sales and purchases refused. After `TradeResponseTurns` ours is
+-- taken back and theirs refused, as the peace arm clears a pair
+-- (`CivvisHotseatAiPeace`); a war's deals are left to it.
+CivvisTrade.clearOldHaggles = function(player, pid, turn)
+	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
+	if diplomacy == nil then return; end
+	CivvisTrade.haggleCleared = CivvisTrade.haggleCleared or {};
+	local cleared = CivvisTrade.haggleCleared;
+	for other, mine in pairs(CivvisTrade.seat.mine) do
+		if cleared[other] ~= turn and turn - (mine.first or turn) >= (cfg.TradeResponseTurns or 2)
+				and CivvisTrade.sessions[other] == nil and CivvisTrade.seatKind(other) == "ai"
+				and try(function() return diplomacy:IsAtWarWith(other); end, true) == false then
+			local ours, theirs = CivvisTrade.aiPeacePair(pid, other);
+			if ours then
+				cleared[other] = turn;
+				local row = { turn = turn, target = other, asked_turn = mine.first };
+				row.withdrawn = CivvisK.attempt(function()
+					DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, other);
+				end) == true;
+				if theirs then
+					row.refused = CivvisK.attempt(function()
+						DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, other);
+					end) == true;
+				end
+				emit("deal_cleared", row);
+			end
+		end
+	end
 end;
 -- The planner asks a partner once in thirty turns and counts the ask as made
 -- (`alliance_remembers_the_refusal.rs`). One that met a busy rival never left,
@@ -21158,9 +21179,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "aid_gift_not_major";
 		end
 		local trade = CivvisTrade;
-		if trade.pending[subject] ~= nil then
-			return false, "aid_gift_trade_pending";
-		end
+		if trade.awaitsAnswer(pid, subject, turn) then return false, "aid_gift_trade_pending"; end
 		if borders and CivvisTrade.sessionThisTurn(subject, turn) then
 			return false, "aid_gift_session_open";
 		end
@@ -33535,7 +33554,10 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisPace.batch(pid, turn, "after");
 	-- Hotseat: an AI's pending peace is answered on the frame it is read.
 	CivvisK.guard(function() CivvisHotseatAiPeaceTick(player, pid, turn); end);
-	if cfg.Hotseat == true then CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end); end
+	if cfg.Hotseat == true then
+		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
+		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
+	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
@@ -34710,6 +34732,11 @@ CivvisQueue.observeCongressHandback = function(turn, player)
 			and player:IsTurnActive() == true;
 	end, false) ~= true then return; end
 	CivvisQueue.congressHandoffTurn = turn;
+	local w = CivvisQueue.endTurnWait;
+	if w and w.turn == turn and w.emitted and cfg.Hotseat ~= true then
+		w.ended_at = nil;
+		if w.stall_reported then CivvisQueue.clearAiPhaseStall(w, "congress"); end
+	end
 	emit("congress_turn_handback", { turn = turn, previous = previous, segment = segment });
 end;
 
@@ -34721,7 +34748,16 @@ CivvisQueue.onLocalTurnEnd = function()
 	if cfg.CivvisDecides then
 		CivvisQueue.closedNativeSegment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
 	end
-	if w == nil or w.turn ~= turn or w.emitted then return; end
+	if w == nil or w.turn ~= turn then return; end
+	if w.emitted then
+		-- A second segment can end on the same game turn. Arm it only
+		-- after a real handback, never on a duplicate end notification.
+		if w.ended_at == nil and cfg.Hotseat ~= true then
+			w.ended_at = CivvisClock.now();
+			w.rival, w.advanced_at, w.checked_at = nil, nil, nil;
+		end
+		return;
+	end
 	w.emitted = true;
 	local now = CivvisClock.now();
 	w.ended_at = now;
@@ -34756,14 +34792,23 @@ end;
 -- pthread_cond_wait in every sample while WinMain kept rendering: a UI-side
 -- pause, not an engine loop. Nothing in the mod's record named it, and the
 -- watchdog took ~2 min to call it (a unit-blocker age rule that happened to
--- fire). Today's 3,906 AI phases ran at most 14 s (p99 8 s), so
--- `AiPhaseStallSeconds` (30) after our turn ended with the turn number
--- unchanged is a stall. Say so once, with what the UI shows, from the HUD
--- pulse, which keeps firing while the core waits. The wedge watchdog reads
--- `ai_phase_stall` and hands the game over without waiting out its own clocks.
+-- fire). In parity-wcclean-20261225T171602Z, t103 lasted 90 s after
+-- End Turn. The HUD named rival 3 at +30 s, but the game kept handing
+-- control to later rivals through seat 63. Only a fresh, single active
+-- rival past the last one proves progress in a sequential phase. The HUD
+-- keeps firing even when the same rival hangs.
+CivvisQueue.clearAiPhaseStall = function(w, why, rival)
+	emit("ai_phase_advanced", { turn = w.turn, stall_id = w.stall_reported,
+		why = why, previous = w.rival, rival = rival });
+	-- Deliver the resolution even when the new seat itself hangs.
+	emit("ai_phase_stall_flush", { turn = w.turn });
+	w.stall_reported = nil;
+end;
+
 CivvisQueue.checkAiPhaseStall = function()
 	local w = CivvisQueue.endTurnWait;
-	if w == nil or not w.emitted or w.stall_reported or type(w.ended_at) ~= "number" then
+	if w == nil or not w.emitted or type(w.ended_at) ~= "number"
+			or (cfg.Hotseat == true and w.stall_reported) then
 		return false;
 	end
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
@@ -34771,8 +34816,14 @@ CivvisQueue.checkAiPhaseStall = function()
 	local now = CivvisClock.now();
 	if type(now) ~= "number" or now ~= now or now < w.ended_at then return false; end
 	local waited = now - w.ended_at;
-	if waited < (tonumber(cfg.AiPhaseStallSeconds) or 30) then return false; end
-	w.stall_reported = true;
+	local limit = tonumber(cfg.AiPhaseStallSeconds) or 30;
+	local idle = now - (w.advanced_at or w.ended_at);
+	-- No scan on short phases. Sample every five seconds until a warning,
+	-- then on each HUD pulse so even the five-second dead-deal deadline
+	-- can see a recovery. Solo and Hot Seat retain their old clock.
+	if not w.stall_reported and idle < limit and (cfg.Hotseat == true
+			or now - (w.checked_at or w.ended_at) < 5) then return false; end
+	w.checked_at = now;
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	local active = {};
 	for _, p in ipairs(try(function() return PlayerManager.GetAliveIDs(); end, {}) or {}) do
@@ -34780,6 +34831,19 @@ CivvisQueue.checkAiPhaseStall = function()
 			active[#active + 1] = p;
 		end
 	end
+	local rival = active[1];
+	if cfg.Hotseat ~= true and #active == 1 and type(rival) == "number"
+			and type(pid) == "number" and pid >= 0 and rival > pid then
+		if w.rival and rival > w.rival then
+			if w.stall_reported then CivvisQueue.clearAiPhaseStall(w, "rival", rival); end
+			w.rival, w.advanced_at = rival, now;
+			return false;
+		end
+		w.rival = w.rival or rival;
+	end
+	if idle < limit or w.stall_reported then return false; end
+	w.stall_count = (w.stall_count or 0) + 1;
+	w.stall_reported = w.stall_count;
 	local sessions = {};
 	for _, p in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {}) do
 		if p ~= pid then
@@ -34828,6 +34892,7 @@ CivvisQueue.checkAiPhaseStall = function()
 	end
 	emit("ai_phase_stall", {
 		turn = turn, waited = math.floor(waited * 10 + 0.5) / 10,
+		stall_id = w.stall_reported, idle = math.floor(idle * 10 + 0.5) / 10,
 		held_locks = held, lock_overflow = overflow,
 		core_busy = try(function() return UI.IsGameCoreBusy(); end, nil),
 		processing = try(function() return UI.IsProcessingMessages(); end, nil),
@@ -37669,6 +37734,12 @@ end
 
 local function onLocalPlayerTurnBegin()
 	-- The host can unready and hand back the same numbered turn.
+	local w = CivvisQueue.endTurnWait;
+	if w and w.emitted and cfg.Hotseat ~= true
+			and w.turn == try(function() return Game.GetCurrentGameTurn(); end, -1) then
+		w.ended_at = nil;
+		if w.stall_reported then CivvisQueue.clearAiPhaseStall(w, "handback"); end
+	end
 	CivvisQueue.parkingClosedTurn = nil;
 	CivvisQueue.closedNativeSegment, CivvisQueue.congressHandoffTurn = nil, nil;
 	ensureStarted();

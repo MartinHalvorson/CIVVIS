@@ -177,6 +177,87 @@ class InPlace(unittest.TestCase):
         (folder / "CivvisCompanionSolo.lua").write_text("-- an older version")
         self.assertEqual(solo.mod_in_place(said.append), (folder, True))
 
+    def test_windows_line_endings_do_not_rewrite_a_working_helper(self) -> None:
+        for bonus in (False, True):
+            with self.subTest(bonus=bonus):
+                folder = solo.solo.build(self.root / str(bonus), supplement=bonus)
+                for path in folder.iterdir():
+                    text = path.read_text(encoding="utf-8")
+                    path.write_bytes(text.replace("\n", "\r\n").encode())
+                before = {p.name: p.read_bytes() for p in folder.iterdir()}
+                with mock.patch.object(Path, "write_text", side_effect=AssertionError("unexpected write")), \
+                        mock.patch.object(Path, "chmod", side_effect=AssertionError("unexpected chmod")):
+                    solo.solo.build(folder, supplement=bonus)
+                self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_a_busy_file_during_refresh_keeps_the_next_play_possible(self) -> None:
+        folder = solo.solo.build(self.root / "helper", supplement=True)
+        held = folder / solo.solo.OPTIONS
+        unlink = Path.unlink
+
+        def locked(path):
+            if path == held:
+                raise PermissionError(13, "busy")
+            unlink(path)
+
+        with mock.patch.object(Path, "unlink", locked):
+            with self.assertRaisesRegex(PermissionError, "busy"):
+                solo.solo.build(folder)
+        self.assertIn(held, solo.solo._managed(folder))
+        solo.solo.build(folder)
+        self.assertFalse(held.exists())
+        self.assertEqual({p.name for p in solo.solo._managed(folder)}, set(solo.solo.helper_payload()))
+
+    def test_a_failed_script_check_leaves_the_previous_helper_intact(self) -> None:
+        folder = solo.solo.build(self.root / "helper")
+        changed = folder / "CivvisCompanionSolo.lua"
+        changed.write_text("-- old")
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        with mock.patch.object(solo.install, "check_syntax", return_value="broken"):
+            with self.assertRaisesRegex(SystemExit, "broken"):
+                solo.solo.build(folder, supplement=True)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_windows_retries_only_the_read_only_script_that_changed(self) -> None:
+        folder, _ = solo.mod_in_place(lambda _: None)
+        script = folder / "CivvisCompanionSolo.lua"
+        script.write_bytes(b"-- earlier build")
+        script.chmod(0o444)
+        replace = Path.replace
+        attempts = []
+
+        def windows(draft, target):
+            attempts.append(target)
+            if not target.stat().st_mode & stat.S_IWRITE:
+                raise PermissionError(13, "Access is denied")
+            return replace(draft, target)
+
+        with mock.patch.object(solo.env, "on_windows", return_value=True), \
+                mock.patch.object(Path, "replace", windows):
+            self.assertEqual(solo.mod_in_place(lambda _: None), (folder, True))
+            self.assertEqual(solo.mod_in_place(lambda _: None), (folder, False))
+        self.assertEqual(attempts, [script, script])
+        self.assertEqual(script.read_text(encoding="utf-8"), solo.solo.helper_payload()[script.name])
+
+    def test_an_interrupted_upgrade_is_recognized_on_retry(self) -> None:
+        folder = solo.solo.build(self.root / "helper")
+        replace = Path.replace
+
+        def busy(draft, target):
+            self.assertFalse(list(draft.parent.glob("*.modinfo")))
+            if target.name == "CivvisCompanionOpening.sql":
+                raise PermissionError(13, "busy")
+            return replace(draft, target)
+
+        with mock.patch.object(solo.env, "on_windows", return_value=True), \
+                mock.patch.object(Path, "replace", busy):
+            with self.assertRaisesRegex(PermissionError, "busy"):
+                solo.solo.build(folder, supplement=True)
+        self.assertEqual(list(self.root.iterdir()), [folder])
+        solo.solo.build(folder, supplement=True)
+        self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in solo.solo._managed(folder)},
+                         solo.solo.helper_payload(supplement=True))
+
     def test_an_ai_fix_that_carries_them_plays_alone(self) -> None:
         for folder in ("steam/3859997201", "Mods/CivvisAiFix"):
             with self.subTest(folder=folder):
