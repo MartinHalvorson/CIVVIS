@@ -43,8 +43,8 @@ local function exists(id)
 	if id:find("BOOSTS") then return false end
 	local base, level = id:match("^CIVVIS_HANDICAP_RAISE_(%d)_TO_(%d)_");
 	if base == nil then return id:match("^CIVVIS_HANDICAP_%d_") ~= nil end
-	if id:find("BUILDER") then return ({ ["4>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
-	if id:find("SETTLER") then return ({ ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
+	if id:find("BUILDER") then return ({ ["0>5"] = true, ["4>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
+	if id:find("SETTLER") then return ({ ["0>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
 	return true;
 end
 local readable = true;
