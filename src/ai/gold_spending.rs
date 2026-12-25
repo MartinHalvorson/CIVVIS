@@ -320,7 +320,6 @@ impl BasicAi {
                     + spec.trade_route_capacity.max(0) as f64 * 90.0
                     + spec.growth_pct.max(0.0) * 2.0
                     + spec.builder_charges.max(0) as f64 * 24.0
-                    + spec.unit_levels.max(0) as f64 * 18.0
                     - spec.maintenance.max(0.0) * 10.0;
                 if building == monument {
                     value += 90.0;
