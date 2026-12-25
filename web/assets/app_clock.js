@@ -236,9 +236,10 @@ function paintLiveClockWithFrame() {
   liveClockFramesSince++;
   const ms = liveClockMs(), sec = Math.floor(ms / 1000);
   const apart = typeof leanEffects === "function" && leanEffects() ? LIVE_CLOCK_LEAN_POST_MS : LIVE_CLOCK_POST_MS;
-  // Either way round: a restarted world's clock has gone back.
-  if (liveClockValue?.isConnected && sec === liveClockFrameSecond &&
-      (liveClockFramesSince < LIVE_CLOCK_POST_FRAMES || Math.abs(ms - liveClockFramePaintedAt) < apart)) return;
+  // A restarted world's clock has gone back, and says so at once.
+  const since = ms - liveClockFramePaintedAt;
+  if (liveClockValue?.isConnected && sec === liveClockFrameSecond && since >= 0 &&
+      (liveClockFramesSince < LIVE_CLOCK_POST_FRAMES || since < apart)) return;
   liveClockFramePaintedAt = ms; liveClockFrameSecond = sec; liveClockFramesSince = 0;
   paintLiveClock();
 }
