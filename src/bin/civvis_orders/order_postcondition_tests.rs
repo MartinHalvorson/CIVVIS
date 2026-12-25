@@ -33,7 +33,7 @@ fn order_writers() -> String {
 /// shouted words too ("ZERO captures"), which a scan for literals cannot tell apart.
 fn without_comments(source: &str) -> String {
     let code = |line: &'_ str| match line.find("//") {
-        Some(at) if line[..at].matches('"').count() % 2 == 0 => line[..at].to_string(),
+        Some(at) if line[..at].matches('"').count().is_multiple_of(2) => line[..at].to_string(),
         _ => line.to_string(),
     };
     source.lines().map(code).collect::<Vec<_>>().join("\n")

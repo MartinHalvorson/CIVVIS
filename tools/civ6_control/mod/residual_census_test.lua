@@ -119,20 +119,25 @@ for _, table_under_test in ipairs({ owned, answers, soft }) do
 end
 
 -- 4. The order kinds named here are kinds the order channel actually emits.
---    Checked against the table that writes them, where a kind is the first
---    argument of the call that makes the order.
-local orders_rs = here .. "/../../../src/bin/civvis_orders/translation.rs"
-local handle = io.open(orders_rs, "r")
-assert(handle, "could not read " .. orders_rs)
-local source = handle:read("*a")
-handle:close()
+--    Checked against the bridge: an `Order` literal names its kind, and the
+--    translation table passes it as the first argument of a call.
 local emitted = {}
-for kind in source:gmatch('%(%s*"([a-z_]+)",') do emitted[kind] = true; end
-assert(next(emitted) ~= nil, "found no order kinds in " .. orders_rs)
+for name, pattern in pairs({
+	["civvis_orders.rs"] = 'kind:%s*"([a-z_]+)"',
+	["civvis_orders/translation.rs"] = '%(%s*"([a-z_]+)",',
+}) do
+	local handle = assert(io.open(here .. "/../../../src/bin/" .. name, "r"))
+	local found = 0
+	for kind in handle:read("*a"):gmatch(pattern) do
+		emitted[kind], found = true, found + 1
+	end
+	handle:close()
+	assert(found > 0, "found no order kinds in " .. name)
+end
 for prompt, kind in pairs(answers) do
 	assert(emitted[kind],
 		"CIVVIS_ANSWERS_PROMPT maps " .. prompt .. " to order kind `" .. kind ..
-		"`, which translation.rs never emits. A mapping to a kind that is " ..
+		"`, which the bridge never emits. A mapping to a kind that is " ..
 		"never sent claims a prompt CIVVIS cannot actually answer.")
 end
 
