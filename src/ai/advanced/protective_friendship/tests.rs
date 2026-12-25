@@ -498,3 +498,50 @@ fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
     };
     assert_eq!(ai.incoming_deal_value(&game, 0, &incoming, &plan), -1_000.0);
 }
+
+/// Where taking every capital is the only victory, a friendship keeps us from
+/// it: neither offered nor accepted, and no alliance either.
+#[test]
+fn nobody_is_befriended_where_only_conquest_wins() {
+    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
+    use crate::game::{DiplomaticDeal, VictoryConditions};
+
+    let mut open = three_majors();
+    open.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    let mut conquest = open.clone();
+    conquest.victory_conditions = VictoryConditions::parse("domination").unwrap();
+    let mut ai = AdvancedAi::new();
+    ai.enable_befriend_the_strongest();
+    ai.enable_adaptive_early_victory();
+    assert_eq!(first_offer(&ai, &open), Some(2));
+    assert_eq!(first_offer(&ai, &conquest), None);
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: open.turn,
+    };
+    for alliance in [None, Some("military".to_string())] {
+        let offer = DiplomaticDeal {
+            id: 0,
+            from: 1,
+            to: 0,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            open_borders: false,
+            friendship: true,
+            peace: false,
+            alliance,
+            joint_war_target: None,
+            promise: None,
+            demand: false,
+            expires: open.turn + 10,
+        };
+        assert!(ai.incoming_deal_value(&open, 0, &offer, &plan) > 0.0);
+        assert!(ai.incoming_deal_value(&conquest, 0, &offer, &plan) < 0.0);
+    }
+}
