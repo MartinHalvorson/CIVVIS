@@ -137,9 +137,8 @@ CIVVIS low-difficulty combat or XP bonuses. Explicit `--agent-cheat-level`
 experiments.
 
 The initial, experimental control is for scripted Hot Seat launches with an
-Ancient Era start. Modifier definitions and lifecycle have offline coverage;
-full live-game parity has not yet been measured. The desktop app, Workshop and manual lobby paths do not yet expose
-this option. The desktop control should sit on each CIVVIS row near the
+Ancient Era start. The desktop app and the manual lobby do not expose this option yet;
+the Steam mod has [its own](#in-the-steam-mod). The desktop control should sit on each CIVVIS row near the
 agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
 Do not make this a hidden change to the game's difficulty box or to HolyRoller
 itself.
@@ -179,9 +178,9 @@ Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (7 effect
 ```
 
 The summary after the level is the whole Lv 9 package: the game's own Deity
-bonuses and the raise together. This path has offline coverage only
-(`hotseat_handicap_lv9_test.lua`, `HandicapSQLTest`); it has not yet been
-measured in a live game.
+bonuses and the raise together. Seen in Single Player games
+([below](#seen-in-the-real-game-2026-12-24)); in Hot Seat it has offline coverage
+(`hotseat_handicap_lv9_test.lua`, `HandicapSQLTest`).
 
 ## Stock references and verification
 
@@ -249,8 +248,25 @@ each new entry on once as a `hotseat_handicap` event, before the
 `hotseat_turn` it is announced with. `hotseat_handicap_relay_test.lua` runs
 both scripts on one shared table.
 
-Use a short live game to compare the opening unit counts and first-city
-yields of an assisted seat with level 0. Check at least one combat preview
-and save/reload without repeating the opening grants before calling the
-preset native-parity verified. The read-back above says what the script did,
-not what the engine made of it.
+The read-back above says what the script did, not what the engine made of it.
+
+## Seen in the real game (2026-12-24)
+
+Single Player, Deity, Online, Small Continents, 14 turns each, Gathering Storm:
+
+| Seat | Yields in the city breakdown | "Combat Strength bonus due to difficulty" | Warriors on turn 1 | Extra units with its cities |
+| --- | --- | --- | ---: | --- |
+| Ours at Lv 9 | +48, +120 | +5 | 6 | Settler and Builder, Settler and Builder, Builder |
+| Computer player raised to Lv 9 | +48, +120 | +4 and +1 | 6 | the game's own, then a Builder with the third |
+| Computer player raised to Lv 10 | +56, +140 | +4 and +2 | 7 | the game's own, then a Settler and a Builder with the third |
+
+Runs `solo-20261225T062443Z` and `solo-20261225T063211Z` (computer players played by the
+CIVVIS engine) and `bonus-rhai-20261225T062755Z` (against RHAI v5.222, `match` = Lv 9).
+`bonus-item-20261225T063431Z` had the Steam mod's own setting at Lv 9: all five computer
+players were raised, and four of them had founded the third city that brings the extra
+Builder by turn 14.
+Its turn-4 autosave, reloaded (`bonus-reload-20261225T063803Z`), gave nothing twice and kept
+counting cities from the save.
+
+The base is one Warrior and one Settler. Our seat had 5 cities on turn 14 with the units
+that come with cities, and 2 in the run before they came.

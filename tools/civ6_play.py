@@ -5838,8 +5838,12 @@ def bootstrap_saved_game(tail: watch.LogTail, on_event, run_dir: Path,
         def press(count: int) -> None:
             if count > 1:
                 print(f"[load] the Load Game panel is still up {LOAD_PRESS_SETTLE_S:.0f}s "
-                      f"after press {count - 1} ({panel_reads['what']}); pressing "
-                      "its button again", flush=True)
+                      f"after press {count - 1} ({panel_reads['what']}); selecting "
+                      "the save and pressing its button again", flush=True)
+                # The click on the row can be the one that was dropped: "No file currently
+                # selected" beside three good presses (bonus-reload-20261225T063611Z).
+                click_at(*save_target)
+                time.sleep(1.5)
             click_at(*action)
 
         def look(count: int) -> str:

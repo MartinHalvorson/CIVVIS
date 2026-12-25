@@ -2381,6 +2381,9 @@ class Civ6PlayTest(unittest.TestCase):
         # The press goes through the helper only: no bare click of the button
         # is left before the first wait.
         self.assertNotIn("click_at(*action)\n\n        # A save made with", after)
+        # A second press selects the save again first: the dropped click can be the row's.
+        again = after.split("if count > 1:", 1)[1].split("click_at(*action)", 1)[0]
+        self.assertIn("click_at(*save_target)", again)
         stuck = after.split('if pressed == "stuck":', 1)[1].split("return False", 1)[0]
         self.assertIn("did not start loading", stuck)
         self.assertIn("_load_panel_reading(shot, bounds, save_label)", after)

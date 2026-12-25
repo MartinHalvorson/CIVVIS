@@ -115,10 +115,10 @@ A Single Player game takes the same levels: `civ6_play.py --cheat-level` for our
 seat (`match` for as much as the computer players get) and `--rival-cheat-level` for
 theirs ([In a Single Player game](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)).
 
-The real-game side is covered by offline tests of the modifier amounts and
-the script's logic. Neither flag's effect has yet been measured in a live
-game, so check the harness's read-back line and an early yield or combat
-preview before relying on a Lv 9 or Lv 10 table.
+Lv 9 and Lv 10 were read back from real games on 2026-12-24, for our own seat and for
+computer players: the yields and Combat Strength in the game's own breakdowns, and the
+units as they arrived
+([Seen in the real game](CIV6_HOTSEAT_HANDICAP.md#seen-in-the-real-game-2026-12-24)).
 
 ## On the site
 
