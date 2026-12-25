@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
 import subprocess
@@ -146,6 +147,63 @@ class Said(unittest.TestCase):
             self.assertEqual((now()["phase"], now()["turn"]), ("playing", 31))
             status.say(phase="playing", seats=[1, 2], turn=12)
             self.assertEqual(now()["turn"], 12, "an earlier save was loaded")
+
+
+class Sessions(unittest.TestCase):
+    """What a player's sessions leave on their disk."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+
+    def session(self, name: str, *, players: bool = True) -> Path:
+        run_dir = self.root / name
+        (run_dir / f"{name}-p1").mkdir(parents=True)
+        for journal, text in (("events.jsonl", name), ("events.session-2.jsonl", "a"), (f"{name}-p1/events.jsonl", "")):
+            (run_dir / journal).write_text(text)
+        (run_dir / solo.hotseat.ORDERS_NAME).write_text("the engine")
+        if players:
+            (run_dir / solo.SESSION).touch()
+        return run_dir
+
+    def test_the_newest_stay_packed_and_the_others_go(self) -> None:
+        # The window's own sessions are called after Hot Seat; the time in the name counts.
+        names = [f"{'single' if day % 2 else 'hotseat'}-202612{day:02}T101010Z" for day in range(10, 18)]
+        runs = [self.session(name) for name in names]
+        ours = self.session("single-20261201T101010Z", players=False)
+        solo.tidy(self.root, runs[-1])
+        self.assertEqual([run.name for run in runs if run.is_dir()], names[-1 - solo.SESSIONS_KEPT:])
+        kept = runs[-2]
+        self.assertFalse((kept / "events.jsonl").exists())
+        with gzip.open(kept / "events.jsonl.gz", "rt") as packed:
+            self.assertEqual(packed.read(), kept.name)
+        self.assertTrue((kept / "events.session-2.jsonl.gz").is_file())
+        self.assertFalse((kept / solo.hotseat.ORDERS_NAME).exists())
+        self.assertEqual(list(kept.rglob("*.tmp")), [])
+        for untouched in (runs[-1], ours):
+            self.assertEqual((untouched / "events.jsonl").read_text(), untouched.name)
+            self.assertTrue((untouched / solo.hotseat.ORDERS_NAME).is_file())
+
+    def test_a_log_that_cannot_be_packed_is_still_there(self) -> None:
+        run_dir = self.session("single-20261210T101010Z")
+        with mock.patch.object(solo.shutil, "copyfileobj", side_effect=OSError("disk full")):
+            solo.tidy(self.root, self.root / "now")
+        self.assertEqual((run_dir / "events.jsonl").read_text(), run_dir.name)
+        self.assertFalse((run_dir / "events.jsonl.gz").exists())
+        solo.tidy(self.root, self.root / "now")
+        self.assertTrue((run_dir / "events.jsonl.gz").is_file(), "the next session tries again")
+
+    def test_a_program_the_game_started_twice_leaves_nothing(self) -> None:
+        with mock.patch.object(solo.hotseat, "RUN_ROOT", self.root), \
+                mock.patch.object(solo.env, "game_pids", return_value=[1]), \
+                mock.patch.object(solo.gamelock, "acquire", return_value=False), \
+                mock.patch.object(solo.gamelock, "foreign_run", return_value="the window's"), \
+                mock.patch("builtins.print"):
+            self.assertEqual(solo.main(["--person", "--with-game", "--from-game"]), 6)
+            self.assertEqual(list(self.root.iterdir()), [])
+            self.assertEqual(solo.main(["--person", "--with-game", "--tag", "mine"]), 6)
+        self.assertTrue((self.root / "mine" / "hotseat.log").is_file(), "asked for by a person: it says why")
 
 
 class Record(unittest.TestCase):
