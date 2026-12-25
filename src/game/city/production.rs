@@ -348,10 +348,7 @@ struct ProducibleFastEntry {
 const PRODUCIBLE_FAST_CAP: usize = 32;
 
 #[inline]
-fn hash_prod_policies(
-    policies: &std::collections::BTreeSet<Name>,
-    tables: &ProductionRuleTables,
-) -> u64 {
+fn hash_prod_policies(policies: &NameSet, tables: &ProductionRuleTables) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut h = 0xcbf2_9ce4_8422_2325_u64;
     let mut count = 0u64;

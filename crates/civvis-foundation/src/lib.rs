@@ -14,6 +14,7 @@ pub mod fractal;
 pub mod hex;
 pub mod idmap;
 pub mod name;
+pub mod name_set;
 pub mod reasoning;
 pub mod rng;
 pub mod shared_sort;

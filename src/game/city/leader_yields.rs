@@ -42,7 +42,7 @@ pub(super) enum LeaderYields {
     /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
     /// the Coast.
     Gitarja,
-    /// Ludwig, Swan King: 2 Culture from a Wonder for each district beside
+    /// Ludwig, Swan King: Culture from a Wonder for each district beside
     /// it. [`Game::swan_king_tourism`] is the rest of the trait.
     SwanKing,
     /// Saladin, Righteousness of the Faith: +10% Science, Faith and Culture in
@@ -52,8 +52,6 @@ pub(super) enum LeaderYields {
 
 const MAYA_NEAR: i32 = 6;
 const FAITH_SHARE_ON_HILLS: f64 = 0.15;
-/// `LUDWIG_WONDER_ADJACENCY`, for each adjacent district.
-const SWAN_KING_CULTURE: f64 = 2.0;
 
 impl LeaderYields {
     /// The row `civ` may have. [`Game::leader_yields`] checks the leader.
@@ -114,7 +112,7 @@ impl Game {
         match row {
             LeaderYields::Khmer => {
                 if self.city_has_active_district_family(city, crate::name!("aqueduct")) {
-                    ys.faith += citizens;
+                    ys.faith += self.rules.abilities.barays_faith_population * citizens;
                 }
                 ys.food += self.holy_site_faith_adjacency(city);
             }
@@ -174,7 +172,13 @@ impl Game {
                 let capital = self.maya_capital(city.owner);
                 if let Some(capital) = capital.filter(|capital| capital.id != city.id) {
                     let near = self.wdist(capital.pos, city.pos) <= MAYA_NEAR;
-                    all_six(pct, if near { 10.0 } else { -15.0 });
+                    let amounts = &self.rules.abilities;
+                    let percent = if near {
+                        amounts.trait_leader_nearby_cities_gain_yields
+                    } else {
+                        amounts.trait_leader_nearby_cities_lose_yields
+                    };
+                    all_six(pct, percent);
                 }
             }
             LeaderYields::Nzinga => {
@@ -250,7 +254,8 @@ impl Game {
     /// it counts as a district, as it does for every other adjacency.
     fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
         let (_, neighbors) = self.district_neighbors_at(at);
-        SWAN_KING_CULTURE * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
+        self.rules.abilities.ludwig_wonder_adjacency
+            * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
     }
 
     /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
