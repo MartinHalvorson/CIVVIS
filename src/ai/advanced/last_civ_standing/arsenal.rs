@@ -10,7 +10,7 @@ use super::*;
 /// ones still being built left out of the count, three of six empires stood
 /// at 0 Gold with no army and up to 12 devices nobody could fire (seed 14,
 /// 100 turns in).
-pub(super) const FINAL_WAR_STOCKPILE: i64 = 3;
+pub(super) const FINAL_WAR_STOCKPILE: i64 = 5;
 
 /// Launchers a seat wants once it can build a device.
 pub(super) const FINAL_WAR_CARRIERS: usize = 3;
@@ -33,15 +33,6 @@ pub(super) struct Arsenal {
 }
 
 impl AdvancedAi {
-    /// EXPERIMENT ONLY.
-    pub(super) fn final_war_stockpile() -> i64 {
-        if doctrine() {
-            5
-        } else {
-            FINAL_WAR_STOCKPILE
-        }
-    }
-
     fn final_war_arsenal(g: &Game, pid: usize) -> Arsenal {
         let player = &g.players[pid];
         let count = |key: &str| player.counters.get(key).copied().unwrap_or(0).max(0);
@@ -191,8 +182,9 @@ impl AdvancedAi {
         project("build_nuclear_device")
     }
 
-    /// Research in a final war: the bomb, then what launches it, then the
-    /// thermonuclear bomb and the machine that walks through its fallout.
+    /// Research in a final war: the Bomber, the bomb, the plane no fighter
+    /// stops, the submarine that launches from the sea, then the
+    /// thermonuclear bomb.
     pub(in crate::ai::advanced) fn final_war_tech_bonus(
         &self,
         g: &Game,
@@ -202,28 +194,17 @@ impl AdvancedAi {
         if !fights_the_final_war(g, pid) {
             return 0.0;
         }
-        let goals: &[&str] = if doctrine() {
-            &[
-                "advanced_flight",
-                "nuclear_fission",
-                "stealth_technology",
-                "telecommunications",
-                "nuclear_fusion",
-            ]
-        } else {
-            &[
-                "nuclear_fission",
-                "telecommunications",
-                "robotics",
-                "nuclear_fusion",
-            ]
-        };
-        goals
-            .iter()
-            .copied()
-            .find(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
-            .filter(|goal| self.tech_leads_to(g, tech, goal))
-            .map_or(0.0, |_| 2_000.0)
+        [
+            "advanced_flight",
+            "nuclear_fission",
+            "stealth_technology",
+            "telecommunications",
+            "nuclear_fusion",
+        ]
+        .into_iter()
+        .find(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
+        .filter(|goal| self.tech_leads_to(g, tech, goal))
+        .map_or(0.0, |_| 2_000.0)
     }
 
     /// Whether another device is worth starting: something can launch it, the
@@ -240,14 +221,14 @@ impl AdvancedAi {
             })
             .count() as i64;
         let launchers = (arsenal.carriers + 2 * arsenal.silos) as i64;
-        arsenal.devices + coming < Self::final_war_stockpile() + 2 * launchers
+        arsenal.devices + coming < FINAL_WAR_STOCKPILE + 2 * launchers
             && Self::final_war_keeps_devices(g, pid, arsenal)
     }
 
     /// Whether a device already being built is still worth finishing.
     fn final_war_keeps_devices(g: &Game, pid: usize, arsenal: &Arsenal) -> bool {
         arsenal.carriers + arsenal.silos > 0
-            && arsenal.devices < Self::final_war_stockpile()
+            && arsenal.devices < FINAL_WAR_STOCKPILE
             && (arsenal.devices == 0
                 || Self::final_war_treasury_carries(
                     g,
@@ -311,8 +292,7 @@ impl AdvancedAi {
     /// -54 Gold a turn to -170 before its rivals ended it.
     fn final_war_gold_short(g: &Game, pid: usize) -> f64 {
         let player = &g.players[pid];
-        if lever(0)
-            && player.gold_per_turn < 0.0
+        if player.gold_per_turn < 0.0
             && player.gold < FINAL_WAR_RESCUE_TURNS * -player.gold_per_turn
         {
             -player.gold_per_turn
@@ -406,7 +386,7 @@ impl AdvancedAi {
                 .or_else(|| {
                     self.final_war_wing_item(g, pid, cid, &offered)
                         .filter(|item| match item {
-                            Item::Unit { unit } if lever(0) => Self::final_war_treasury_carries(
+                            Item::Unit { unit } => Self::final_war_treasury_carries(
                                 g,
                                 pid,
                                 pending + g.rules.units[*unit].maintenance,
@@ -416,10 +396,8 @@ impl AdvancedAi {
                 });
             // Leaving a project that pays Gold costs that Gold.
             let leaves = match g.cities[&cid].queue.first() {
-                Some(head) if lever(0) => {
-                    Self::final_war_gold_project(g, cid, std::slice::from_ref(head))
-                        .map_or(0.0, |(_, gold)| gold)
-                }
+                Some(head) => Self::final_war_gold_project(g, cid, std::slice::from_ref(head))
+                    .map_or(0.0, |(_, gold)| gold),
                 _ => 0.0,
             };
             if program.is_none()

@@ -6,9 +6,9 @@ use super::*;
 /// Launches a seat orders in one turn.
 const FINAL_WAR_STRIKES_A_TURN: usize = 12;
 
-/// Production a strike must be worth before it is ordered: a device's own
-/// cost, less what waiting another turn to use it is worth.
-const FINAL_WAR_STRIKE_FLOOR: f64 = 500.0;
+/// Production a strike must be worth before it is ordered. A device costs 400
+/// to 500, but one kept pays upkeep and wins nothing.
+const FINAL_WAR_STRIKE_FLOOR: f64 = 200.0;
 
 impl AdvancedAi {
     /// Turns until a soldier of ours that can take a city stands in `city`,
@@ -108,20 +108,10 @@ impl AdvancedAi {
                     return None;
                 }
                 // People and districts lost do not end a war; the city does.
-                value += f64::from(city.pop / 2) * if doctrine() { 10.0 } else { 30.0 };
+                value += f64::from(city.pop / 2) * 10.0;
                 let standing = f64::from(city.wall_hp) + f64::from(city.hp);
                 if standing > 60.0 {
-                    let odds = if doctrine() {
-                        Self::final_war_taker_odds(g, pid, pos)
-                    } else {
-                        match Self::final_war_taker_turns(g, pid, pos) {
-                            Some(0..=2) => 0.9,
-                            Some(3 | 4) => 0.7,
-                            Some(5 | 6) => 0.4,
-                            Some(7..=10) => 0.2,
-                            _ => 0.0,
-                        }
-                    };
+                    let odds = Self::final_war_taker_odds(g, pid, pos);
                     let worth = 600.0
                         + f64::from(city.pop) * 40.0
                         + if city.is_capital { 400.0 } else { 0.0 };
@@ -134,11 +124,7 @@ impl AdvancedAi {
                     .and_then(|cid| g.cities.get(&cid))
                     .is_some_and(|city| city.owner == pid);
                 if tile.district.is_some() && !tile.pillaged {
-                    value += match (ours, doctrine()) {
-                        (true, _) => -120.0,
-                        (false, true) => 20.0,
-                        (false, false) => 60.0,
-                    };
+                    value += if ours { -120.0 } else { 20.0 };
                 }
             }
             for uid in g.unit_ids_at(pos) {
@@ -203,15 +189,12 @@ impl AdvancedAi {
             // and so is one more than the stockpile holds.
             let stock = Self::final_war_devices(g, pid);
             let floor = if !Self::final_war_treasury_carries(g, pid, 0.0)
-                || stock > Self::final_war_stockpile()
+                || stock > arsenal::FINAL_WAR_STOCKPILE
             {
-                FINAL_WAR_STRIKE_FLOOR * 0.1
-            } else if stock == Self::final_war_stockpile() {
-                FINAL_WAR_STRIKE_FLOOR * 0.5
+                FINAL_WAR_STRIKE_FLOOR * 0.25
             } else {
                 FINAL_WAR_STRIKE_FLOOR
             };
-            let floor = if doctrine() { floor.min(200.0) } else { floor };
             if value < floor || g.apply(pid, &action).is_err() {
                 break;
             }

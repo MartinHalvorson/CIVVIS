@@ -26,8 +26,7 @@ impl AdvancedAi {
         {
             return 0;
         }
-        let metal = "aluminum";
-        let rate = g.strategic_resource_rate(pid, metal).max(0.0);
+        let rate = g.strategic_resource_rate(pid, "aluminum").max(0.0);
         let stock = g.strategic_stockpile(pid, crate::name!("aluminum"));
         let fed = rate + stock / WING_STOCK_TURNS;
         (fed as usize).min(FINAL_WAR_WING)
@@ -42,9 +41,6 @@ impl AdvancedAi {
         cid: u32,
         offered: &[Item],
     ) -> Option<Item> {
-        if !doctrine() {
-            return None;
-        }
         let goal = Self::final_war_wing_goal(g, pid);
         if goal < 2 {
             return None;
@@ -135,7 +131,7 @@ impl AdvancedAi {
         claimed: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut ordered = BTreeSet::new();
-        if !doctrine() || !fights_the_final_war(g, pid) {
+        if !fights_the_final_war(g, pid) {
             return ordered;
         }
         let planes: Vec<u32> = g

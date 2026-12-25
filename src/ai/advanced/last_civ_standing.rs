@@ -51,28 +51,7 @@ fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
     owner != pid && player.alive && player.is_major() && !g.same_team(pid, owner)
 }
 
-thread_local! {
-    /// EXPERIMENT ONLY: the levers of the seat taking its turn.
-    static LEVERS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// EXPERIMENT ONLY: whether the seat to move plays lever `bit`.
-#[allow(dead_code)]
-pub(super) fn lever(bit: u32) -> bool {
-    LEVERS.with(|levers| levers.get() >> bit & 1 == 1)
-}
-
-/// EXPERIMENT ONLY: off for a seat playing the doctrine of before.
-pub(super) fn doctrine() -> bool {
-    !lever(7)
-}
-
 impl AdvancedAi {
-    /// EXPERIMENT ONLY.
-    pub fn set_final_war_levers(bits: u32) {
-        LEVERS.with(|levers| levers.set(bits));
-    }
-
     /// Once "one more turn" has made the survivor the only possible result,
     /// science, culture, faith and votes can win nothing, so every civilization
     /// plays for conquest for the rest of the game.
@@ -162,8 +141,7 @@ impl AdvancedAi {
             .map(|cid| g.cities[&cid].pos)
             .collect();
         // A seat with no uranium of its own takes some.
-        let wants_uranium = doctrine()
-            && g.resource_visible_to(pid, crate::name!("uranium"))
+        let wants_uranium = g.resource_visible_to(pid, crate::name!("uranium"))
             && g.strategic_resource_rate(pid, "uranium") <= 0.0;
         let mut by_land: BTreeMap<usize, bool> = BTreeMap::new();
         let mut ranked: Vec<(u8, i32, u32, usize)> = Vec::new();

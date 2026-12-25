@@ -24,7 +24,7 @@ impl AdvancedAi {
         pid: usize,
         item: &Item,
     ) -> bool {
-        if !doctrine() || !fights_the_final_war(g, pid) {
+        if !fights_the_final_war(g, pid) {
             return false;
         }
         let (Item::Unit { unit } | Item::Formation { unit, .. }) = item else {
@@ -62,8 +62,7 @@ impl AdvancedAi {
     /// [`URANIUM_FOR_DEVICES`] a turn left over, the weakest goes until some
     /// is.
     pub(in crate::ai::advanced) fn final_war_scraps_the_robots(&self, g: &mut Game, pid: usize) {
-        if !doctrine()
-            || !fights_the_final_war(g, pid)
+        if !fights_the_final_war(g, pid)
             || !g.players[pid]
                 .science_projects
                 .contains("manhattan_project")
@@ -137,9 +136,6 @@ impl AdvancedAi {
     /// The city that trains the Builder our uranium waits for: the nearest to
     /// the first deposit that has no Builder of ours, standing or coming.
     pub(super) fn final_war_builder_city(g: &Game, pid: usize) -> Option<u32> {
-        if !doctrine() {
-            return None;
-        }
         let jobs = Self::final_war_uranium_jobs(g, pid);
         let builder = crate::name!("builder");
         let cities = g.player_city_ids(pid);
@@ -166,7 +162,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !doctrine() || !fights_the_final_war(g, pid) {
+        if !fights_the_final_war(g, pid) {
             return None;
         }
         let here = g.units[&uid].pos;
