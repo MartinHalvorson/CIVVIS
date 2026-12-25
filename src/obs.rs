@@ -970,6 +970,11 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "turn_limit": g.turn_limit(),
         "seed": g.seed,
         "game_speed": g.game_speed.id(),
+        // What a Delegation and an Embassy cost at this speed.
+        "mission_gold": {
+            "delegation": g.diplomatic_mission_gold(crate::game::DELEGATION_GOLD),
+            "embassy": g.diplomatic_mission_gold(crate::game::EMBASSY_GOLD),
+        },
         // The setup panel can faithfully read a running arena back after a
         // reload, including its selected deadline. Worlds carry the stock
         // value but never consult it.

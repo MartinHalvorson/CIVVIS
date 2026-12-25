@@ -391,8 +391,9 @@ impl AdvancedAi {
     /// In 4-player games with Diplomacy closed a Religion seat that met no
     /// such rival by turn 60 went on to win 18 of 29, one that did 1 of 13.
     fn leave_a_contested_religion(&mut self, g: &Game, pid: usize) {
+        let for_the_congress = Self::duel_crusade_takes_the_congress(g, pid);
         if self.victory_target != Some(VictoryTarget::Religion)
-            || !(self.chose_its_lane || Self::assigned_crusade_may_end(g, pid))
+            || !(self.chose_its_lane || for_the_congress || Self::assigned_crusade_may_end(g, pid))
         {
             return;
         }
@@ -423,6 +424,11 @@ impl AdvancedAi {
             }
             Self::race_beside_a_crusade(g, majors)
         };
+        let lane = if for_the_congress {
+            Some(VictoryTarget::Diplomacy)
+        } else {
+            lane
+        };
         let Some(lane) = lane else {
             return;
         };
@@ -447,6 +453,17 @@ impl AdvancedAi {
         g.victory_conditions.culture
             && (level || g.victory_conditions.diplomatic)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= fewest)
+            && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether a Religion seat in a duel may leave a lost or contested race for
+    /// Diplomacy: on level terms with that victory open, off a live board. At
+    /// Prince 100 of 151 won with this, 34 of 119 when they stayed and 51 of 132 when
+    /// they left for Culture. At Immortal none of the three won more.
+    fn duel_crusade_takes_the_congress(g: &Game, pid: usize) -> bool {
+        Self::rivals_without_teams(g, pid) == Some(1)
+            && Self::on_level_terms(g)
+            && Self::congress_decides_a_duel(g, pid)
             && !super::battle_planner::mirrored_board(g, pid)
     }
 

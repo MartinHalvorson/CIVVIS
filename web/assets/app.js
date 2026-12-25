@@ -6135,7 +6135,13 @@ function pixelToHex(sx, sy) {
 }
 
 // ---------------------------------------------------------------- net
+// A frame can wait for a draw while the viewer presses Pause or Resume.
+// Keep the map, but only take its pause setting if the read started after
+// the last button request settled. Other windows can still change it.
+let pauseSent = 0, pauseSettled = 0;
+const pauseAtRead = new WeakMap();
 async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
+  const seen = pauseSettled;
   const controller = new AbortController();
   const callerSignal = opts.signal;
   const abortForCaller = () => controller.abort();
@@ -6145,7 +6151,9 @@ async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {...opts, signal: controller.signal});
     if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
-    return await response.json();
+    const answer = await response.json();
+    if (typeof answer?.paused === "boolean") pauseAtRead.set(answer, seen);
+    return answer;
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener("abort", abortForCaller);
@@ -8632,11 +8640,18 @@ function updateBetweenGameCountdownControl(st) {
   syncFinaleCountdownChoice();
 }
 async function setPace(opts) {
+  const change = typeof opts.paused === "boolean" ? ++pauseSent : 0;
   try {
-    render(await fetchJSON("/pace", { method: "POST",
+    const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(opts) }));
-  } catch (e) {}
+      body: JSON.stringify(opts) });
+    if (change) pauseAtRead.set(frame, change);
+    render(frame);
+  } catch (e) {
+    // The next poll can recover the actual pause setting on failure.
+  } finally {
+    if (change) pauseSettled = Math.max(change, pauseSettled);
+  }
 }
 function scheduleSpec(_st) {} // server-driven; kept for legacy call sites
 function legalFor(type) { return state.legal_actions.filter(a => a.type === type); }
@@ -9104,7 +9119,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // spin control is settled against each observation the same way the compass
   // is: a walled arena and an unrolled chart both have nothing for it to do.
   updateSpinButton();
-  if (SPEC && st.paused !== undefined && st.paused !== specPaused) {
+  if (SPEC && st.paused !== undefined && st.paused !== specPaused &&
+      (!sameWorld || (pauseAtRead.get(st) ?? pauseSent) === pauseSent)) {
     specPaused = st.paused; // stay in sync with the server-side stepper
   }
   syncLiveClock(st, newWorld);
@@ -31172,6 +31188,7 @@ function drawDiplomacy() {
   const proposals = byPlayer("propose_deal");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
+  const missionGold = state.mission_gold || {};
   const jointWars = byPlayer("propose_joint_war");
   const promises = byPlayer("request_promise");
   const demands = byPlayer("demand_gold");
@@ -31232,10 +31249,10 @@ function drawDiplomacy() {
       const actions = []
         .concat((delegations.get(player.id) || []).map(action =>
           diploButton(action, "✉ Send Delegation", "",
-            "Pay 10 Gold to establish a delegation and gain one visibility level")))
+            `Pay ${missionGold.delegation} Gold to establish a delegation and gain one visibility level`)))
         .concat((embassies.get(player.id) || []).map(action =>
           diploButton(action, "🏛 Establish Embassy", "",
-            "Pay 25 Gold to replace your delegation with a Resident Embassy")))
+            `Pay ${missionGold.embassy} Gold for a Resident Embassy and one visibility level`)))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
           return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",

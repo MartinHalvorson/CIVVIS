@@ -3465,3 +3465,17 @@ The engine before this change measures **16,339 decisions /
 `0x9038_2d5b_8a91_9b0b`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v110 (2026-12-24) — Delegations end, visibility has a top, and Envoys go to a Suzerain's city-states
+
+Rules corrections (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/trade_routes.rs`). A Delegation ends with its sender's Diplomatic
+Service, neither mission goes to a rival after a denouncement, Diplomatic
+Visibility stops at four levels, and a city-state its Suzerain brought into a war
+still takes Envoys. Which of these moved the anchor was not traced.
+
+The engine before this change measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The corrected engine measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The
+legacy planning configuration and the five anchor profiles are unchanged. This
+re-pin records a rules boundary and does not establish stronger play.

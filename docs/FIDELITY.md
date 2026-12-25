@@ -7331,6 +7331,45 @@ whose Science the tenth is taken from is read off the modifier's name
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
+
+## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Delegation after Diplomatic Service | `DiplomaticActions.InitiatorObsoleteCivic`: ended, and none can be sent | stayed, and could be sent |
+| Delegation or Embassy after a denouncement | `DiplomaticStateActions` has neither under Denounced | could be sent |
+| Most Diplomatic Visibility | `Visibilities`: None and four levels above it | no limit |
+| Alliance and Listening Post | "These two actions do not add separate Diplomatic Visibility levels" | added up |
+| Several Listening Posts on one rival | the best one counts | added up |
+| Envoys to a city-state its Suzerain brought into a war against us | allowed: "as long as you were not the aggressor" (`LOC_CITY_STATES_DIPLO_WAR`) | refused |
+| Trade Policy, outcome B | `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED`: `InternationalMajors` 1, `InternationalMinors` 0, `Domestic` 0 | also ended and refused routes with city-states |
+
+A level is worth 3 Combat Strength, 6 to Mongolia, so an ally with a spy in every
+city fought far above what the game allows.
+
+**Live**, 330 games:
+
+- Our Delegations ended 336 times on the reading that first showed our
+  Diplomatic Service, and a rival's 219 times on the one that showed theirs. The
+  other 177 ended in a war, all but one. None of the 822 sent came after the
+  sender's Diplomatic Service, no Embassy came before it, and none of either went
+  to a rival whose state read Denounced.
+- None of 101,079 readings of our visibility on a rival is above 4. With a
+  mission, a Trade Route, Printing and two to four Listening Posts, all 112 stand
+  at 4. With a Trade Route and two posts, all 18 stand at 2. Without a post, our
+  sum gives 93,043 of 95,735 exactly and is never too high; the rest stand one
+  level above what the script counted, which left out Great People and
+  leaders. No reading has a post in an ally's city, so that rule rests on the
+  Civilopedia's sentence.
+- All 19,783 readings of a city-state at war with us through its Suzerain let us
+  send Envoys. All 24 of one we had declared war on did not.
+- The World Congress banned our trade 34 times. In the 658 readings from the 20
+  turns after each ban we never had a route to a rival, and in 196 of them we had
+  one to a city-state. In the 10 turns before, 79 of 325 had one to a rival.
+
+The mission tooltips named the Online prices at every speed. They read the game's
+own now (`mission_gold`).
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

@@ -616,13 +616,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24, plundered Trade Routes: Total War pays half as much again for
     // one, and Francis Drake's and Ching Shih's ships 50% and 60% more. Biremes
     // and Mandekalu Cavalry keep the Traders within four tiles safe.
+    // 2026-12-24: Vilnius says what it does (its Theater Squares, by Alliance
+    // level), which is what the rules already gave it.
     //
     // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
     // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
     // form on deep Ocean alone, droughts on Grassland and Plains.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:29a0fca8f7d5bc09"
+        "fnv1a64:31e69c4365a9c029"
     );
 }
 
