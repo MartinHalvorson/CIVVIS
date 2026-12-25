@@ -5933,6 +5933,12 @@ impl Game {
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
+        let class = self.rules.units[unit_kind].promotion_class.as_str();
+        if matches!(class, "rock_band" | "religious_apostle") {
+            self.players[pid]
+                .promotions_taken
+                .insert(Name::new(promotion));
+        }
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;

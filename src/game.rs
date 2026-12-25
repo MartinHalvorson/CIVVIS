@@ -9664,6 +9664,10 @@ pub struct Player {
     /// budget is negative: one per complete 10 Gold of deficit.
     #[serde(default)]
     pub bankruptcy_amenity_penalty: i64,
+    /// Promotions this empire's Apostles, Spies and Rock Bands have taken. The
+    /// ones not taken yet are offered first ([`Game::deal_promotions`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub promotions_taken: BTreeSet<Name>,
     /// Extra weight this empire's governors put on food when assigning
     /// citizens, added to `citizen_strategy`'s food appetite.
     ///
@@ -10060,6 +10064,7 @@ impl Player {
             gold: 0.0,
             gold_per_turn: 0.0,
             bankruptcy_amenity_penalty: 0,
+            promotions_taken: BTreeSet::new(),
             citizen_food_bias: 0.0,
             city_directives: BTreeMap::new(),
             citizen_locks: CowMap::new(),

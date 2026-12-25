@@ -8080,6 +8080,30 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
+
+Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
+Spy's were neighbours in the alphabet). The offers of 450 live games show a deck for
+each empire and kind of unit: a promotion it has taken is not offered again until fewer
+than three are left that it has not, and then those come with others at random.
+
+| Not taken yet | Offers of three | Taken ones among them |
+|---|---|---|
+| 3 or more | 1,841 | none in 1,814 (98.5%) |
+| 2 | 1,536 | one in every offer |
+| 1 | 100 | two in every offer |
+
+In 18 of the 27 others, the promotion was taken by another unit after this one had
+appeared: an offer is dealt when the unit appears and then stands (458 of 458 readings
+of a waiting unit). CIVVIS deals when it is asked, so there an offer can still change
+while two units wait. Seven more are in two games, and games continued from a save show
+the same, as if the deck starts over there; that is not settled.
+
+`Player::promotions_taken` holds what an empire took, `Game::deal_promotions` deals.
+What the game does once all are taken was not seen: CIVVIS then draws evenly. Yerevan,
+Hallyu and Non-State Actors still open the whole list, and a live board still uses the
+offer the game reports.
+
 ## A blast and the sea pillage roads (2026-12-25)
 
 `Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
