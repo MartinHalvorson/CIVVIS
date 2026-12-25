@@ -103,7 +103,8 @@ fn a_refused_city_stays_free_and_never_asks_again() {
 }
 
 /// 36 of the 70 cities that joined our seat in the logs had their Walls, three of
-/// them with a Castle and a Star Fort.
+/// them with a Castle and a Star Fort. Without Steel every damaged one was whole:
+/// 18 as they rebelled and 11 as they joined.
 #[test]
 fn a_city_keeps_its_walls_districts_and_improvements_when_it_rebels_and_joins() {
     let (mut game, city, _) = world();
@@ -138,7 +139,7 @@ fn a_city_keeps_its_walls_districts_and_improvements_when_it_rebels_and_joins() 
         );
     }
     assert!(joined.pillaged_buildings.is_empty());
-    assert_eq!(joined.wall_hp, 150, "50 of the 200 were already gone");
+    assert_eq!(joined.wall_hp, 200, "as new");
     assert!(joined.districts.contains_key(crate::name!("campus")));
     assert!(!joined
         .districts
@@ -159,5 +160,8 @@ fn an_owner_with_steel_takes_the_old_damage_over_with_the_city() {
     game.players[0].techs.insert(crate::name!("steel"));
     give_way(&mut game, city, free);
     assert_eq!(game.city_max_wall_hp(&game.cities[&city]), 400);
+    assert_eq!(game.cities[&city].wall_hp, 360);
+    // And whoever has it from them.
+    game.revolt_to_free_cities(city, 0);
     assert_eq!(game.cities[&city].wall_hp, 360);
 }

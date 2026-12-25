@@ -1716,13 +1716,26 @@ fn conquest_removes_non_capturable_empire_unique_districts_and_their_buildings()
     );
 }
 
+/// Eight cities whose Walls were down, 100 of 100, stood at 100 of 400 in the
+/// frame after our seat took them with Steel; six that had none, at 0 of 400.
 #[test]
-fn steel_captor_retains_one_quarter_urban_defenses() {
-    let mut g = game_with_capitals(2, 4_217, 300);
-    g.players[0].techs.insert(crate::name!("steel"));
-    let city = g.player_city_ids(1)[0];
-    g.capture_city(city, 0);
-    assert_eq!(g.cities[&city].wall_hp, 100);
+fn a_captor_with_steel_takes_over_the_damage_the_walls_had() {
+    let left = |walls: bool, wall_hp: i32| {
+        let mut g = game_with_capitals(2, 4_217, 300);
+        g.players[0].techs.insert(crate::name!("steel"));
+        let city = g.player_city_ids(1)[0];
+        let theirs = g.cities.get_mut(&city).unwrap();
+        if walls {
+            theirs.buildings.push(crate::name!("walls"));
+        }
+        theirs.wall_hp = wall_hp;
+        g.capture_city(city, 0);
+        assert!(!g.cities[&city].buildings.contains(&crate::name!("walls")));
+        g.cities[&city].wall_hp
+    };
+    assert_eq!(left(true, 0), 300);
+    assert_eq!(left(true, 65), 365);
+    assert_eq!(left(false, 0), 400);
 }
 
 #[test]

@@ -7958,7 +7958,6 @@ games: 110 that joined and 48 taken in war.
 | What | Live | CIVVIS before |
 |---|---|---|
 | Walls of a city that joins | 36 of the 70 that Loyalty brought had theirs, three with a Castle and a Star Fort | gone at every change of owner |
-| what is left of them | all of it, in the 31 of those whose new owner had no Steel | nothing |
 | Walls of a conquered city | none, 48 of 48 (`CaptureRemovesCityDefenses`) | the same |
 | a district its new owner cannot build yet | stays, 8 of 8: Neighborhoods, a Harbor, a Holy Site, an Industrial Zone | removed, with its buildings |
 | an improvement its new owner cannot build yet | stays, 14 of 15 | removed |
@@ -7970,8 +7969,21 @@ Two districts have `CaptureRemovesDistrict`: the Government Plaza and the
 Diplomatic Quarter. No log shows either change hands, and the engine takes them out
 of a city that joins as well 🟡.
 
-An owner with Steel takes over the damage, not what is left: Walls 40 short of 100
-become Urban Defenses 40 short of 400 🟡.
+**The damage the Walls had** depends on whether the new owner has Steel. The last
+reading before the change against the first one after it:
+
+| | the new owner has no Steel | has Steel |
+|---|---|---|
+| a city that rebels (71 with Walls) | whole, all 18 that were damaged | the same damage, all 17 |
+| a city that joins | whole, all 11 | the same damage, 10 of 11; the other one took more that turn |
+| a conquered city | no Walls | the same damage or a little more, 23 of 26 |
+
+So Walls that were down, 100 of 100, are at 300 of 400 for a conqueror with Steel,
+and a city that never had any stands at 400. The engine left a conqueror 100, and
+nothing when the loser had Steel too. The last three of the 26 read as undamaged,
+and nothing in the log says why 🟡. An Encampment follows the same rule: 7 of 100
+became 7 of 400, and a pillaged one that had lost 288 of 400 still had. The city's
+own hit points stay as they were, except in a conquest.
 
 **The city asks.** The game puts "Keep or Free City" to its new owner
 (`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for

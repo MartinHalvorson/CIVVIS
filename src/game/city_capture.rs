@@ -55,17 +55,30 @@ impl Game {
         }
     }
 
-    /// A city handed over whole keeps the damage its Walls had. Its new owner may
-    /// have Steel where the old one did not, or the other way round, so what the
-    /// Walls can hold may not be what it was.
-    fn carry_wall_damage(&mut self, cid: u32, old_max: i32) {
-        let max = self.city_max_wall_hp(&self.cities[&cid]);
-        let carried = |wall_hp: i32| (wall_hp + max - old_max).clamp(0, max);
-        let districts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
+    /// The outer defenses of a city that has just changed hands, which could hold
+    /// `old_max`. An owner with Steel takes the damage over: 100 of 100 becomes 100
+    /// of 400, and a city that never had Walls stands at 400. For any other owner
+    /// the Walls are as new, if a conquest did not take them down.
+    fn hand_over_outer_defenses(&mut self, cid: u32, old_max: i32) {
+        let city = &self.cities[&cid];
+        let max = self.city_max_wall_hp(city);
+        let steel = self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0;
+        let handed_over = |wall_hp: i32| {
+            if steel {
+                (max - (old_max - wall_hp).max(0)).max(0)
+            } else {
+                max
+            }
+        };
+        let districts: Vec<_> = self.defending_districts(city).collect();
         let city = self.cities.get_mut(&cid).unwrap();
-        city.wall_hp = carried(city.wall_hp);
-        for mut state in districts.into_iter().filter(|state| !state.pillaged) {
-            state.wall_hp = carried(state.wall_hp);
+        city.wall_hp = handed_over(city.wall_hp);
+        for mut state in districts {
+            state.wall_hp = if state.pillaged && !steel {
+                state.wall_hp.min(max)
+            } else {
+                handed_over(state.wall_hp)
+            };
             self.set_defending_district_state(cid, state);
         }
     }
@@ -197,11 +210,6 @@ impl Game {
                 )
             })
             .collect();
-        let steel_retains_defenses = conquest
-            && self.players[new_owner]
-                .techs
-                .contains(&crate::name!("steel"))
-            && !self.players[old].techs.contains(&crate::name!("steel"));
         let people_left = self.population_after_conquest(new_owner, self.cities[&cid].pop);
         let old_walls = self.city_max_wall_hp(&self.cities[&cid]);
         // A city handed back to whom it was taken from settles its charge in
@@ -242,16 +250,7 @@ impl Game {
                 // Storm: a captured city starts at 50 Loyalty whatever it had.
                 city.loyalty = 50.0;
             }
-            // A conquest strips the constructed Walls below, and the pool they
-            // filled goes with them. Any other change of owner leaves both.
-            if conquest {
-                city.wall_hp = if steel_retains_defenses { 100 } else { 0 };
-                city.encampment_wall_hp = city.wall_hp;
-            }
             for state in &mut city.defending_districts {
-                if conquest {
-                    state.wall_hp = city.encampment_wall_hp;
-                }
                 state.struck = false;
                 state.extra_strikes_used = 0;
             }
@@ -281,9 +280,7 @@ impl Game {
             }
         }
         self.restore_other_defending_districts(cid);
-        if !conquest {
-            self.carry_wall_damage(cid, old_walls);
-        }
+        self.hand_over_outer_defenses(cid, old_walls);
         if old != new_owner {
             self.invalidate_routing_paths();
         }
