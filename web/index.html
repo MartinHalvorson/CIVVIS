@@ -110,6 +110,9 @@
     // is the simulator's own page on it, which opens on the map with its
     // panels put away ("a phone opens on the map", app_standings.js): not a
     // debugger's page, and not a frame of one, which arrange themselves.
+    // `html.phone-box` is a page with the debugger's box over its map
+    // (`phoneBox`, app_standings.js): its panels are put away too, and the
+    // bar under the map opens them.
     {
       let phone = false;
       try {
@@ -118,6 +121,8 @@
       } catch (_) {}
       const mode = window.CIVVIS_PAGE_MODE;
       window.CIVVIS_PHONE = phone;
+      window.CIVVIS_PHONE_BOX = phone && window.parent === window && ["play", "strange", "worldsend"].includes(mode);
+      document.documentElement.classList.toggle("phone-box", window.CIVVIS_PHONE_BOX);
       window.CIVVIS_PHONE_STAGE = phone && window.parent === window &&
         (!mode || mode === "watch") && query.get("display") !== "dedicated";
       document.documentElement.classList.toggle("phone", phone);
@@ -1985,6 +1990,8 @@
     background: #0d1a16; color: #d8e2dd; font-size: var(--type-secondary); font-weight: 800; cursor: pointer;
   }
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
+  .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
+  .dossier-ability b { color: var(--gold-bright); }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -7118,7 +7125,16 @@
   html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
   html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
   html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  /* Under the debugger's box the bar opens the same three panels, one at a
+     time and over the map, so the tracker stands at the top without the
+     standings above it. The research card gives way to the open deck, which
+     lies where it does. */
+  html.phone-box body.debugger-view.overlay-players-hidden #maparea #victoryhud { top: var(--panel-edge); }
+  html.phone-box body.debugger-view #zoomctl-main > .phone-button { display: block; }
+  html.phone-box body.debugger-view #zoomctl #mapareaset { display: none; }
+  html.phone-box body.debugger-view:not(.sidebar-hidden) #livetracker { visibility: hidden; }
   /* The button whose panel is up is the one that puts it away again. */
+  html.phone-box #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
 
@@ -7154,9 +7170,21 @@
     grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
   }
   html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  /* A civ's window, opened from its row, takes the standings' place. */
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
+    inset: auto var(--phone-right) calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left) !important;
+    width: auto !important; min-width: 0; height: auto !important;
+    max-height: min(60%, calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px)) !important;
+    animation: phone-sheet .18s ease-out;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .widget-resize-handle { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-head { min-height: 48px; padding-right: 50px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .overlay-close { top: 2px; right: 2px; width: 44px; height: 44px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-btn { min-height: 40px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-tag:not(.civ, .war) { display: none; } /* its rows say them */
   @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame, .dossier-window) { animation: none; }
   }
 
   /* The deck lies over the map between the strip and the bar, either way up. */

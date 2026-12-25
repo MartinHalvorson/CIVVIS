@@ -13,6 +13,7 @@
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
 //!              [--genome deployment|stock] [--roster-order] [--quiet]
 //!              [--map ID] [--shape ID] [--start-era ID] [--game-modes A,B]
+//!              [--difficulty ID] [--team-size N] [--leaders civ6|historical|today]
 //!
 //! Each seed draws its own civilizations, map type and shape, so a batch plays
 //! all of them, and each game's line names its map and shape. Until 2026-12-25
@@ -83,7 +84,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use civvis::ai::{AdvancedAi, Ai, CommitmentCensus};
-use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord, GAME_MODES};
+use civvis::game::{default_speed, Action, Game, GameOptions, LeaderPool, WarRecord, GAME_MODES};
 use civvis::rules::Rules;
 use civvis::setup::{self, MapScript, MapSize, MapTopology};
 
@@ -1377,6 +1378,12 @@ fn main() {
         .filter(|mode| !mode.is_empty())
         .map(str::to_string)
         .collect();
+    let leaders = asked(&args, "--leaders", LeaderPool::from_id);
+    let difficulty = asked(&args, "--difficulty", |id| {
+        let known = rules.difficulties.contains_key(id);
+        known.then(|| id.to_string())
+    });
+    let team_size = number(&args, "--team-size", 1).max(1) as usize;
     if let Some(mode) = modes
         .iter()
         .find(|mode| !GAME_MODES.contains(&mode.as_str()))
@@ -1415,6 +1422,17 @@ fn main() {
         options.map_topology = shape.unwrap_or(SHAPES[draw % SHAPES.len()]);
         options.start_era = era.unwrap_or(0);
         options.game_modes = modes.iter().cloned().collect();
+        options.leader_pool = leaders.unwrap_or_default();
+        if let Some(id) = &difficulty {
+            options.difficulty = id.clone();
+        }
+        // Team mates sit across the table, so a turn passes between them.
+        let teams = options.players.div_ceil(team_size);
+        if team_size > 1 && teams > 1 {
+            options.teams = (0..options.players)
+                .map(|seat| Some(seat % teams))
+                .collect();
+        }
         let mut g = Game::new_with(options);
         let mut ais = AdvancedAi::fleet(&g);
         if genome != "stock" {

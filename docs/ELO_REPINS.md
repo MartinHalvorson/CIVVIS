@@ -3615,3 +3615,45 @@ The engine before this change measures **16,712 decisions /
 `0x139f_2cb6_6fff_58f8`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v121 (2026-12-25) — the first Warrior starts beside the Settler
+
+A rules correction (`src/game/start_units.rs`). Starting soldiers stand one to a tile
+around the Settler, in the game's order, where they all stood on its tile. The Aztecs
+and Gaul open with their own Warriors.
+
+The engine before this change measures **17,138 decisions /
+`0x139f_2cb6_6fff_58f8`**. The corrected engine measures
+**16,853 decisions /
+`0x16fa_24dc_f5a9_62cf`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v122 (2026-12-25) — the next Great Person is drawn at random, and past eras are over
+
+A rules correction (`src/game/great_people.rs`). Each Great Person class now draws
+at random among the unrecruited people of the earliest era that has somebody left
+and that the world has not passed, instead of walking by era and then alphabetically
+and continuing to offer past eras. Nobody new enters once the world reaches the
+Future era.
+
+The engine before this change measures **16,853 decisions /
+`0x16fa_24dc_f5a9_62cf`**. The corrected engine measures
+**16,912 decisions /
+`0x7dea_75e9_5337_6773`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v123 (2026-12-25) — a Trader walks the way that costs least
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route goes round hills and
+woods and along roads. Its turns, its road, the posts that pay it and the tile it is
+plundered on follow that way, and the road is laid tile by tile as the Trader goes. The
+first technology or civic of an era with a better road betters every road at home.
+
+The engine before this change measures **16,912 decisions /
+`0x7dea_75e9_5337_6773`**. The corrected engine measures
+**16,443 decisions /
+`0x13c0_5d22_c74c_6347`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

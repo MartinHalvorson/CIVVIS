@@ -91,28 +91,35 @@ pub(crate) fn apply_person_rivals(
 /// [`Game::seat_cheat_levels`], ours and the met rivals'. Without it a seat paid
 /// Deity's bonuses plans as if it made half of what it makes.
 ///
-/// Level 0 is the one step of yields Civ VI pays its AI at Prince, which no
-/// level of the scale names: the seat is then no person's, and reads the rung's
-/// own. So does a computer player's seat ([`Seat::computer`]) at Prince, where
-/// `Game::rung_yield_pct` pays nobody until a person is at the table, and the
-/// person may not have been met yet.
+/// A Prince AI receives a step of yields, like an older export with a
+/// reported level of zero. The lower three AI difficulties receive nothing.
+/// Record zero steps for all four so none inherits a higher table's bonuses.
 pub(crate) fn apply_cheat_levels(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
     seat_of_host: &BTreeMap<usize, usize>,
 ) {
     let top = game.rules.top_cheat_level();
-    let ours = state.cheat_level.map(|level| (0, level));
+    let ours = (0, state.cheat_level, state.bonus_difficulty);
     let theirs = state.rivals.iter().filter_map(|rival| {
         let seat = *seat_of_host.get(&rival.player)?;
-        (seat != 0 && seat < game.players.len()).then_some((seat, rival.cheat_level?))
+        (seat != 0).then_some((seat, rival.cheat_level, rival.bonus_difficulty))
     });
-    let levels: BTreeMap<usize, usize> = ours
-        .into_iter()
-        .chain(theirs)
-        .filter(|(_, level)| *level > 0)
-        .map(|(seat, level)| (seat, level.min(top)))
-        .collect();
+    let mut levels = BTreeMap::new();
+    for (seat, level, difficulty) in std::iter::once(ours).chain(theirs) {
+        let Some(player) = game.players.get(seat) else {
+            continue;
+        };
+        let difficulty = difficulty
+            .filter(|n| (1..=8).contains(n))
+            .or_else(|| (level == Some(0)).then_some(4));
+        if player.observed_bonus_difficulty != difficulty {
+            game.players[seat].observed_bonus_difficulty = difficulty;
+        }
+        if let Some(steps) = difficulty.map(|n| n.saturating_sub(4)).or(level) {
+            levels.insert(seat, steps.min(top));
+        }
+    }
     if game.seat_cheat_levels != levels {
         game.seat_cheat_levels = levels;
     }

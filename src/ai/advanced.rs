@@ -1386,27 +1386,6 @@ struct UnitTurnFlags {
     decline_settlers: bool,
 }
 
-/// One exact attack candidate after its ordinary one-unit evaluation.  Keeping
-/// the components lets the bounded friendly-volley extension replace the
-/// reply price with the reply after both teammates have acted, rather than
-/// pretending the opponent moves in the middle of a friendly volley.
-struct TacticalAttackCandidate {
-    score: f64,
-    target: Pos,
-    action: Action,
-    /// A simulated direct kill with a positive immediate exchange and a
-    /// survivable post-strike tile. It outranks a nonlethal option:
-    /// a unit that can be removed now does not get another turn to heal,
-    /// retreat, pillage, or join a focus fire sequence.
-    lethal_kill: bool,
-    /// Exact attack value, required threshold, local-odds caution, priced
-    /// forcing reply, and any cooperative-volley setup credit.
-    parts: [f64; 5],
-    /// Preserve the generator's deterministic order when scores and targets
-    /// tie (for example, a hybrid unit's ranged and melee actions).
-    order: usize,
-}
-
 /// The exact immediate result of a ground tactical attack.  The score remains
 /// available to callers that price a normal exchange; the kill bit is kept
 /// separate so a later reply estimate cannot erase an enemy that is already
@@ -5825,6 +5804,10 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
+    /// city it still owes spends a charge there first. See
+    /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
+    charge_spent_at_the_gate: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -9949,6 +9932,8 @@ mod science_ladder_takes_the_merchant_republic;
 /// eureka a short node would outrun, and buy the permission the other
 /// triggers need. Three opt-in genes; see `advanced/boost_research.rs`.
 mod boost_research;
+/// `charge-spent-at-the-gate`: see `advanced/charge_spent_at_the_gate.rs`.
+mod charge_spent_at_the_gate;
 mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;
