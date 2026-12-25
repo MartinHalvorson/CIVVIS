@@ -3487,7 +3487,7 @@ impl Game {
                         continue;
                     }
                     if op.is_free_city
-                        || (last_civ && self.major_diplomatic_counterpart(pid, other))
+                        || (last_civ && self.fight_to_the_last(pid, other))
                     {
                         mask |= 1u64 << other;
                     }
@@ -3561,7 +3561,7 @@ impl Game {
             }
             let at_war = self.barb_pid == Some(other)
                 || op.is_free_city
-                || (last_civ && self.major_diplomatic_counterpart(pid, other))
+                || (last_civ && self.fight_to_the_last(pid, other))
                 || (direct_mask & (1u64 << other)) != 0
                 || (ctrl_mask != 0 && {
                     let other_client = op.is_city_state();

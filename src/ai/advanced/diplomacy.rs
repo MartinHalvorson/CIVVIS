@@ -1612,7 +1612,10 @@ impl AdvancedAi {
         } else {
             crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
         }
-        self.propose_protective_friendship(g, pid);
+        // Nobody is left to befriend in a final war. See `last_civ_standing`.
+        if !last_civ_standing::fights_the_final_war(g, pid) {
+            self.propose_protective_friendship(g, pid);
+        }
         let incoming: Vec<u32> = g
             .pending_deals
             .iter()
@@ -1831,6 +1834,11 @@ impl AdvancedAi {
         // `advanced/faith_war_before_the_flip.rs`.
         self.faith_war_track(g, pid);
         for other in &rivals {
+            // Nothing ends the war a world plays out to its last
+            // civilization, so nobody asks.
+            if g.fight_to_the_last(pid, *other) {
+                continue;
+            }
             // `air-surge-2`: the Domination wing's own front. See
             // `AdvancedAi::air_surge_holds_front`.
             // `stalled-surge-takes-the-peace`: a surge war that has stalled

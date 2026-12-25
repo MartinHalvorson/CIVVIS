@@ -1338,6 +1338,20 @@ impl Game {
         self.open_congress_if_due();
     }
 
+    /// Take every Emergency off the ballot, and close a session that votes on
+    /// nothing else.
+    pub(super) fn drop_emergency_ballots(&mut self) {
+        let Some(session) = &mut self.congress else {
+            return;
+        };
+        session
+            .resolutions
+            .retain(|resolution| Self::emergency_id_from_resolution(&resolution.id).is_none());
+        if session.resolutions.is_empty() {
+            self.congress = None;
+        }
+    }
+
     fn resolve_emergency_session(&mut self, resolution: &CongressResolution) {
         let Some(id) = Self::emergency_id_from_resolution(&resolution.id) else {
             return;

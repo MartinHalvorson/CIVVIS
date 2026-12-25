@@ -104,7 +104,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let flags = [
         "--games", "--jobs", "--start-seed", "--levers", "--after", "--every", "--turn-limit",
-        "--players", "--force",
+        "--players", "--force", "--journal",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -121,6 +121,8 @@ fn main() {
     let turn_limit: u32 = number(&args, "--turn-limit", "0");
     // One mask for every seat instead of the coins; -1 deals the coins.
     let force: i64 = number(&args, "--force", "-1");
+    // `--journal FILE`: every seat's decisions of the final war, one game.
+    let journal_path = option(&args, "--journal", "");
     let speed = GameSpeed::Online;
     let output = Mutex::new(io::stdout());
     civvis::parallel::map(games, jobs, |index| {
@@ -186,6 +188,9 @@ fn main() {
         }
         game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));
         game.set_war_ledger(false);
+        let journal = (!journal_path.is_empty()).then(civvis::reasoning::Journal::recording);
+        let mut cursor = 0;
+        let mut said = String::new();
         let mut pressed: Option<u32> = None;
         let mut first = Value::Null;
         let mut trace: Vec<Value> = Vec::new();
@@ -207,6 +212,11 @@ fn main() {
                     break;
                 }
                 game.set_war_ledger(true);
+                if let Some(journal) = &journal {
+                    for pid in &majors {
+                        ais[*pid].attach_journal(journal.handle());
+                    }
+                }
             }
             if let Some(from) = pressed {
                 if seen_turn != Some(game.turn) {
@@ -242,6 +252,22 @@ fn main() {
             if !game.is_finished() && game.current == pid {
                 game.apply(pid, &Action::EndTurn).expect("end turn");
             }
+            if let Some(journal) = &journal {
+                use std::fmt::Write as _;
+                let window = journal.since(cursor);
+                for thought in &window.thoughts {
+                    let _ = writeln!(
+                        said,
+                        "t{} p{} {:?} {:?} {} | {}",
+                        thought.turn, thought.player, thought.topic, thought.level,
+                        thought.headline, thought.detail
+                    );
+                }
+                cursor = window.cursor;
+            }
+        }
+        if !journal_path.is_empty() {
+            std::fs::write(&journal_path, &said).expect("journal");
         }
         if pressed.is_some() {
             war_seconds = press_clock.elapsed().as_secs_f64();

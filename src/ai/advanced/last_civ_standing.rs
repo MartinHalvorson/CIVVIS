@@ -72,9 +72,15 @@ impl AdvancedAi {
     /// science, culture, faith and votes can win nothing, so every civilization
     /// plays for conquest for the rest of the game.
     pub(super) fn plays_for_the_last_civ(&mut self, g: &Game, pid: usize) {
-        if fights_the_final_war(g, pid) && self.victory_target != Some(VictoryTarget::Domination) {
+        if !fights_the_final_war(g, pid) {
+            return;
+        }
+        if self.victory_target != Some(VictoryTarget::Domination) {
             self.retarget(VictoryTarget::Domination);
         }
+        // A peace signed before the press holds nobody back.
+        self.peace_until = 0;
+        self.campaign_retry_after = 0;
     }
 
     /// Whether the treasury carries `upkeep` more Gold a turn: income stays
@@ -203,6 +209,7 @@ mod arsenal;
 mod strikes;
 mod takers;
 mod uranium;
+mod wing;
 
 #[cfg(test)]
 mod tests;

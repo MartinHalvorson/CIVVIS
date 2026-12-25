@@ -1322,7 +1322,10 @@ impl AdvancedAi {
                     || (deal.from == campaign.target && deal.to == pid))
                 && deal.expires >= g.turn
         });
-        if peace_pending || self.peace_offers.contains(&campaign.target) {
+        if peace_pending
+            || self.peace_offers.contains(&campaign.target)
+            || g.fight_to_the_last(pid, campaign.target)
+        {
             return;
         }
         think!(self.journal(), Diplomacy, Decision,

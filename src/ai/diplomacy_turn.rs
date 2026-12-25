@@ -330,6 +330,7 @@ impl BasicAi {
                 // for peace when this pair is present in the declared set.
                 && g.at_war.contains(&(pid.min(*o), pid.max(*o)))
                 && !g.emergency_war_pair(pid, *o)
+                && !g.fight_to_the_last(pid, *o)
                 && my_power < self.w.peace_ratio * g.military_power(*o)
             {
                 let _ = g.apply(pid, &Action::MakePeace { player: *o });

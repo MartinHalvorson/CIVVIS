@@ -14984,7 +14984,7 @@ impl Game {
             if pa.is_free_city || pb.is_free_city || self.is_arena() {
                 return true;
             }
-            if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+            if self.fight_to_the_last(a, b) {
                 return true;
             }
             if self.at_war.is_empty() {
@@ -15003,7 +15003,7 @@ impl Game {
         if self.is_arena() {
             return true;
         }
-        if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+        if self.fight_to_the_last(a, b) {
             return true;
         }
         if pa.is_some_and(|player| player.is_free_city)
@@ -18599,6 +18599,15 @@ impl Game {
     fn process_emergencies(&mut self) {
         // No Congress, no Emergencies: a battlefield has nobody to convene.
         if self.is_arena() {
+            return;
+        }
+        // Nor in a world played to its last civilization. A save from before
+        // that rule can hold one, and its members at peace: they go back to
+        // war here.
+        if self.plays_to_the_last_civ() {
+            if !self.active_emergencies.is_empty() || !self.pending_emergencies.is_empty() {
+                self.open_the_final_war();
+            }
             return;
         }
         self.share_emergency_visibility();

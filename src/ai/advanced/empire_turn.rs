@@ -236,6 +236,10 @@ impl AdvancedAi {
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
         self.play_a_hopeless_duel_for_score(g, pid);
+        // `last_civ_standing`: whatever those chose, conquest it stays.
+        if last_civ_standing::lever(2) {
+            self.plays_for_the_last_civ(g, pid);
+        }
     }
 
     fn read_the_lane(&self, g: &Game) -> Lane {

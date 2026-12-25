@@ -31,6 +31,19 @@ impl AdvancedAi {
             return false;
         };
         let spec = &g.rules.units[*unit];
+        // A submarine is a launcher, and a few launch every device there is:
+        // one world's seat without uranium kept twelve and never held a bomb.
+        if spec.wmd_capable && spec.domain.as_deref() == Some("sea") {
+            let boats = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| g.units[uid].kind == *unit)
+                .count();
+            return boats >= arsenal::FINAL_WAR_CARRIERS
+                || g.strategic_resource_rate(pid, "uranium") <= 0.0
+                    && g.strategic_stockpile(pid, uranium()) < 5.0
+                    && Self::final_war_devices(g, pid) == 0;
+        }
         if spec.requires_resource.as_deref() != Some("uranium") {
             return false;
         }
@@ -43,6 +56,47 @@ impl AdvancedAi {
             .sum();
         g.strategic_resource_rate(pid, "uranium") - burned - spec.resource_maintenance
             < URANIUM_FOR_DEVICES
+    }
+
+    /// Scrap the robots that eat the bomb: with the stock empty and less than
+    /// [`URANIUM_FOR_DEVICES`] a turn left over, the weakest goes until some
+    /// is.
+    pub(in crate::ai::advanced) fn final_war_scraps_the_robots(&self, g: &mut Game, pid: usize) {
+        if !lever(0)
+            || !fights_the_final_war(g, pid)
+            || !g.players[pid].science_projects.contains("manhattan_project")
+            || g.strategic_stockpile(pid, uranium()) >= 5.0
+        {
+            return;
+        }
+        let income = g.strategic_resource_rate(pid, "uranium");
+        if income <= 0.0 {
+            return;
+        }
+        let mut robots: Vec<(i32, u32, f64)> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                (spec.requires_resource.as_deref() == Some("uranium")
+                    && spec.resource_maintenance > 0.0)
+                    .then_some((unit.hp, uid, spec.resource_maintenance))
+            })
+            .collect();
+        robots.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+        let mut burned: f64 = robots.iter().map(|(_, _, burn)| burn).sum();
+        for (_, uid, burn) in robots {
+            if income - burned >= URANIUM_FOR_DEVICES {
+                break;
+            }
+            if g.apply(pid, &Action::DisbandUnit { unit: uid }).is_ok() {
+                burned -= burn;
+                think!(self.journal(), Military, Decision,
+                    "Scrapping a Giant Death Robot for its uranium";
+                    "it burns {burn:.0} a turn of the {income:.0} we dig, and a nuclear device opens a city");
+            }
+        }
     }
 
     /// Uranium under our own ground that no working mine digs, and whether

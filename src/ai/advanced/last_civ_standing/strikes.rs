@@ -13,7 +13,7 @@ const FINAL_WAR_STRIKE_FLOOR: f64 = 500.0;
 impl AdvancedAi {
     /// Turns until a soldier of ours that can take a city stands in `city`,
     /// read as the crow flies.
-    fn final_war_taker_turns(g: &Game, pid: usize, target: Pos) -> Option<i32> {
+    pub(super) fn final_war_taker_turns(g: &Game, pid: usize, target: Pos) -> Option<i32> {
         let coastal = g
             .nbrs(target)
             .into_iter()
@@ -160,6 +160,7 @@ impl AdvancedAi {
             } else {
                 FINAL_WAR_STRIKE_FLOOR
             };
+            let floor = if lever(5) { floor.min(150.0) } else { floor };
             if value < floor || g.apply(pid, &action).is_err() {
                 break;
             }

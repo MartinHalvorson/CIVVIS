@@ -13,7 +13,7 @@ use super::*;
 pub(super) const FINAL_WAR_STOCKPILE: i64 = 3;
 
 /// Launchers a seat wants once it can build a device.
-const FINAL_WAR_CARRIERS: usize = 3;
+pub(super) const FINAL_WAR_CARRIERS: usize = 3;
 
 /// Where a seat's nuclear program stands.
 pub(super) struct Arsenal {
@@ -238,6 +238,9 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize, arsenal: &Arsenal, head: &Item) -> bool {
+        if lever(4) && self.final_war_head_is_peace_work(g, pid, head) {
+            return true;
+        }
         match head {
             Item::Project { project }
                 if matches!(
@@ -258,6 +261,64 @@ impl AdvancedAi {
             }
             _ => false,
         }
+    }
+
+    /// Whether a queue head builds for a peace that is not coming: a Wonder,
+    /// or a District, a building or its repair that pays neither Production,
+    /// Gold, Amenities nor defense. Laboratories count until the war's
+    /// technologies are in.
+    fn final_war_head_is_peace_work(&self, g: &Game, pid: usize, head: &Item) -> bool {
+        let studies = |family: Name| {
+            family == "campus"
+                && ["nuclear_fission", "telecommunications", "nuclear_fusion"]
+                    .iter()
+                    .any(|tech| !g.players[pid].techs.contains(&Name::new(tech)))
+        };
+        let serves = |district: Name| {
+            let family = g.district_family(district);
+            matches!(
+                family.as_str(),
+                "industrial_zone"
+                    | "commercial_hub"
+                    | "encampment"
+                    | "aerodrome"
+                    | "harbor"
+                    | "entertainment_complex"
+                    | "water_park"
+            ) || studies(family)
+        };
+        let building_serves = |building: Name| {
+            let spec = &g.rules.buildings[building];
+            building.contains("wall") || spec.district.is_some_and(serves)
+        };
+        match head {
+            Item::Wonder { .. } => true,
+            Item::District { district, .. } => !serves(*district),
+            Item::Building { building } => !building_serves(*building),
+            Item::Repair { repair, pos } => {
+                let district = g.map.get(*pos).and_then(|tile| tile.district);
+                g.city_at(*pos).is_none()
+                    && if repair == "district" {
+                        !district.is_some_and(serves)
+                    } else {
+                        !building_serves(*repair)
+                    }
+            }
+            _ => false,
+        }
+    }
+
+    /// The project that turns this city's Production into Gold for the army's
+    /// upkeep.
+    fn final_war_gold_project(offered: &[Item]) -> Option<Item> {
+        ["commercial_hub_investment", "harbor_shipping", "encampment_training"]
+            .iter()
+            .find_map(|name| {
+                offered
+                    .iter()
+                    .find(|item| matches!(item, Item::Project { project } if project == name))
+                    .cloned()
+            })
     }
 
     /// The final war's production: the nuclear program first, then the land
@@ -281,6 +342,9 @@ impl AdvancedAi {
                 *cid,
             )
         });
+        if last_word {
+            self.final_war_scraps_the_robots(g, pid);
+        }
         let builder_city = Self::final_war_builder_city(g, pid);
         let mut pending: f64 = cities
             .iter()
@@ -319,7 +383,11 @@ impl AdvancedAi {
                 .cloned();
             let program = ruin
                 .or(digger)
-                .or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered));
+                .or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered))
+                .or_else(|| self.final_war_wing_item(g, pid, cid, &offered));
+            let funds = lever(4)
+                .then(|| Self::final_war_gold_project(&offered))
+                .flatten();
             if program.is_none()
                 && busy
                 && g.cities[&cid]
@@ -352,7 +420,11 @@ impl AdvancedAi {
                 }
                 best.map(|(_, item)| item)
             });
-            let Some(item) = item else { continue };
+            // Production the treasury cannot turn into soldiers pays for them.
+            let Some(item) = item.or(funds) else { continue };
+            if g.cities[&cid].queue.first() == Some(&item) {
+                continue;
+            }
             let upkeep = match &item {
                 Item::Unit { unit } => g.rules.units[unit].maintenance,
                 _ => 0.0,

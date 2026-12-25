@@ -1627,6 +1627,10 @@ impl AdvancedAi {
         // A final war walks into every city standing open. Nothing outside
         // one. See `last_civ_standing/takers.rs`.
         if last_civ_standing::fights_the_final_war(g, pid) {
+            let bombing = self.owned_pass(g, OrderStep::Air, |ai, g| {
+                ai.final_war_bombing(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(bombing);
             let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });

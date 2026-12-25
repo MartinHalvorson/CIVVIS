@@ -1090,9 +1090,32 @@ impl Game {
             .then_some(first)
     }
 
+    /// Whether these two are at war for good: both are civilizations left in
+    /// a world played to its last one, on different sides. No treaty, deal or
+    /// Congress ends that war.
+    pub fn fight_to_the_last(&self, a: usize, b: usize) -> bool {
+        let in_it = |seat: usize| {
+            self.players
+                .get(seat)
+                .is_some_and(|player| player.alive && player.is_major())
+        };
+        self.plays_to_the_last_civ()
+            && a != b
+            && in_it(a)
+            && in_it(b)
+            && !self.same_team(a, b)
+    }
+
     /// Put every civilization left at war with every other, and void the
-    /// agreements that could keep any two of them from fighting.
-    fn open_the_final_war(&mut self) {
+    /// agreements that could keep any two of them from fighting: an Emergency
+    /// under way or before the Congress is one, for its members keep peace
+    /// with each other, and an offer still on the table is another.
+    pub(super) fn open_the_final_war(&mut self) {
+        self.pending_emergencies.clear();
+        self.active_emergencies.clear();
+        self.aid_requests.clear();
+        self.pending_deals.clear();
+        self.drop_emergency_ballots();
         let civs: Vec<usize> = self
             .players
             .iter()
@@ -1106,7 +1129,7 @@ impl Game {
                 }
                 self.at_war.insert(pair(first, second));
                 self.peace_treaties.remove(&pair(first, second));
-                self.void_agreements(first, second);
+                self.end_bilateral_relations_for_war(first, second);
             }
         }
     }
