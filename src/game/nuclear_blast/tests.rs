@@ -331,7 +331,10 @@ fn a_strike_pillages_every_building_of_the_city_center() {
     for name in names {
         assert!(struck.pillaged_buildings.contains(&name), "{name}");
     }
-    assert!(!struck.pillaged_buildings.contains(&library), "the Campus stands");
+    assert!(
+        !struck.pillaged_buildings.contains(&library),
+        "the Campus stands"
+    );
     assert_eq!((struck.wall_hp, game.city_max_wall_hp(struck)), (0, walls));
 }
 
@@ -345,11 +348,15 @@ fn a_strike_pillages_what_no_disaster_may() {
         let held = game.cities.get_mut(&city).unwrap();
         held.districts.clear();
         held.districts.insert(crate::name!("holy_site"), campus);
-        held.buildings.extend(["shrine", "dar_e_mehr"].map(Name::new));
+        held.buildings
+            .extend(["shrine", "dar_e_mehr"].map(Name::new));
     };
     let broken = |game: &Game| {
-        ["shrine", "dar_e_mehr"]
-            .map(|name| game.cities[&city].pillaged_buildings.contains(&Name::new(name)))
+        ["shrine", "dar_e_mehr"].map(|name| {
+            game.cities[&city]
+                .pillaged_buildings
+                .contains(&Name::new(name))
+        })
     };
     let mut disaster = start.clone();
     ground(&mut disaster);

@@ -7701,8 +7701,8 @@ for no neighbour never waits.
 
 **The City Center's own buildings are pillaged with it** (2026-12-25). In 314
 strikes on our City Centers 1,296 of the 1,301 buildings there were pillaged that
-turn: every Water Mill, Palace and Tsikhe, and all but one each of the Granaries,
-Monuments, Sewers and Walls. The engine pillaged the Palace alone. Nothing else
+turn, the other five one each of the Granaries, Monuments, Sewers, Walls and
+Medieval Walls. The engine pillaged the Palace alone. Nothing else
 does it to a city that stays ours, in 272,557 city-turns; storms and floods pass
 the City Center by, as they do here.
 
