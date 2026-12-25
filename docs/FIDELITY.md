@@ -8009,4 +8009,3 @@ Floodplains of any kind pays 1 Food and 1 Culture more
 (`src/game/city/leader_land.rs`), and Floodplains she owns give the tiles beside
 them 1 Appeal where all others take 1 (`src/game/leader_appeal.rs`). Egypt's other
 leaders have neither, and a game that names no leader plays the other Cleopatra.
-||||||| c135cf6c32
