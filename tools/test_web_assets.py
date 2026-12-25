@@ -1423,14 +1423,14 @@ const won = {winner:0, last_civ_standing:null};
 const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
 const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
   'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
-check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads one more turn, charts, new game, pause, wait: ${parts}`);
-// Always on is in One more turn's box, and in no button.
-check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>One more turn<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
+check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads last civ standing, charts, new game, pause, wait: ${parts}`);
+// Always on is in Last civ standing's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>Last civ standing<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
 // Gold: what happens next, and Pause.
 const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
 check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
 alwaysPlayOn = true;
-check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, one more turn is next");
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, last civ standing is next");
 for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
   check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
 alwaysPlayOn = false;
@@ -1537,7 +1537,7 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
         self.assertEqual(final_standings_block().count('id="respawn"'), 1)
-        # Under the table the menu: One more turn, Charts, then what every
+        # Under the table the menu: Last civ standing, Charts, then what every
         # watched result has (watchedResultMenu, checked in node above).
         self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
         # The wait between games is in the watched card's menu, so only a
@@ -1554,7 +1554,8 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     def test_always_on_is_in_one_more_turns_box_and_starts_off(self):
         """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
         of one more turn", "default off but can be turned on", "move always on
-        cleanly inside the one more turn box"."""
+        cleanly inside the one more turn box". 2026-12-25: "change the one
+        more turn wording to last civ standing"."""
         standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
         block = standings[standings.index("function markNextAction() {"):standings.index("// The figures of the standings the table carries")]
         script = r"""
@@ -1583,7 +1584,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   let told; answer = () => new Promise(done => { told = done; });
   const telling = p.chooseAlwaysPlayOn(true);
   check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
-  check(next() === "play-on-box", "the gold is on One more turn at once");
+  check(next() === "play-on-box", "the gold is on Last civ standing at once");
   check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
   p.syncAlwaysPlayOn(says(false));
   check(p.on(), "an answer that left before the server heard does not untick it");
@@ -1609,7 +1610,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
         run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
         # The count says what it ends in.
-        self.assertIn('words = playsOn ? "One more turn in" : "Next game in";', self.app)
+        self.assertIn('words = playsOn ? "Last civ standing in" : "Next game in";', self.app)
 
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own over the winner.

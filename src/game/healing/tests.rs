@@ -144,3 +144,18 @@ fn twilight_valor_heals_nobody_outside_our_own_land() {
         .insert(crate::name!("twilight_valor"));
     assert_eq!(rates(&game), [before[0], 0, 0]);
 }
+
+#[test]
+fn a_land_unit_at_sea_heals_at_the_lands_rate_at_home() {
+    let (mut game, home) = fuel_game();
+    let shore = game.nbrs(home)[0];
+    game.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    let soldier = wounded(&mut game, "warrior", shore);
+    let ship = wounded(&mut game, "galley", shore);
+    assert_eq!(game.unit_heal_rate(soldier), 15);
+    assert_eq!(game.unit_heal_rate(ship), 20);
+
+    // On a Harbor's tile as well, where a land unit ashore would heal 20.
+    game.map.tiles.get_mut(&shore).unwrap().district = Some(crate::name!("harbor"));
+    assert_eq!(game.unit_heal_rate(soldier), 15);
+}
