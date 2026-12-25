@@ -441,7 +441,17 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
     game.players[0].friends_until.insert(1, 500);
     game.players[1].friends_until.insert(0, 500);
     game.players[0].open_borders_until.insert(2, 500);
-    install_alliance(&mut game, 1, 2);
+    for (seat, other) in [(1, 2), (2, 1)] {
+        game.players[seat].alliances.insert(
+            other,
+            AllianceState {
+                kind: "military".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: 500,
+            },
+        );
+    }
     game.peace_treaties.insert((0, 2), 500);
     assert!(game.set_winner(1, "diplomatic"));
 

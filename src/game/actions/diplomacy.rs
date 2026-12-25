@@ -378,7 +378,8 @@ impl Game {
             let study = self.players[student].research.as_deref();
             let teacher = &self.players[teacher];
             study.is_some_and(|tech| {
-                teacher.techs.contains(tech) || teacher.research.as_deref() == Some(tech)
+                teacher.research.as_deref() == Some(tech)
+                    || teacher.techs.contains(&Name::new(tech))
             })
         };
         helps(first, second) || helps(second, first)
