@@ -2480,6 +2480,14 @@ the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
 - `ChanceIncreasePerDegree` widens a slice by that percentage for each degree,
   and a degree is two climate points of CO2. When the slices outgrow the wheel,
   the wheel grows with them.
+- **Every slice is a whole number**, rounded down before the warming and again
+  after it: a river's floods take 26, 19 and 13 until each first strikes, where the
+  row times 1.3 is 26, 19.5 and 13. The climate screen's own chances, logged each
+  turn, say so (2026-12-25). While the wheel is less than 60% full, storms read what
+  these slices give on 24,696 of 24,711 turns on Small maps and 16,631 of 16,641 on
+  Duel ones, and droughts on 24,706 and 16,628. Before the first flood, 67 games read
+  6% with three rivers known and 85 read 13% with six; none ever read the 7% and 14%
+  of unrounded slices.
 - On a turn that gains a climate point the roll is out of 1 and nothing strikes.
 - The mild tornado has a slice and never happens: none in eleven games.
 
@@ -3411,7 +3419,7 @@ multipliers), for the same reason: a modelled total that disagrees must be able
 to name the term. Two model-side observations already fell out of the ledgers
 that were there: Firaxis does not hand a luxury to the neediest city first the
 way CIVVIS' allocator does (Rome sat at 3 luxuries → 0 with a deficit of three
-while smaller cities held theirs), and the host's `amenities_needed` is
+while smaller cities held theirs; see "Luxuries go down one queue"), and the host's `amenities_needed` is
 `ceil(pop/2)` exactly as `Game::city_amenities_required` has it.
 
 What to expect from the instrument going forward: the two `after` columns are
@@ -7720,6 +7728,36 @@ With the tree finished the game's count goes on rising as `CIVIC_FUTURE_CIVIC`
 repeats, and so does ours. The logs do not show what the free civics of a later
 start count for, and CIVVIS counts nothing for them.
 
+## Luxuries go down one queue, the widest first (2026-12-25)
+
+Each luxury serves the four neediest cities, or six. With more cities than that it
+matters which of two level cities it serves, and CIVVIS took the older one each time.
+The live log has every city's luxury Amenities every turn (`amenities_luxuries`),
+over 330 games:
+
+- **The game keeps one list of cities and sorts it again for each luxury.** Level
+  cities stay as the last luxury left them, so those just served stay ahead. The
+  list starts in the order of the empire's cities. On 5,901 turns when no city's need
+  or split had moved since the turn before, this gives the whole empire's split on
+  5,630. Taking the older city each time gave 2,326.
+- **Luxuries that serve six cities go first.** Of 203 such turns with more than six
+  cities and Cinnamon and Cloves or Perfume in hand, 196 fit that. Our order, by name,
+  fits 174, and going last fits 91.
+- **A turn's split is made before that turn's growth**, by the Amenities of the new
+  turn. Where only the need had moved, 2,920 of 4,069 turns fit the need before the
+  growth and 1,743 the need after. CIVVIS takes the split when it is asked for, and the
+  city yields of a turn are worked out before growth, so what a turn pays is the
+  same. The split it shows between turns can be a turn ahead.
+
+All Amenity sources count toward a city's need, war weariness included.
+
+Not known: why the other 271 settled turns differ. One likely cause is that the
+game's list goes by when a city joined the empire, and ours by when it was founded,
+which is not the same for a captured city.
+
+`deal_luxuries` in `src/game/amenities.rs`, and
+`luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -8339,9 +8377,9 @@ What is left is in the reading, or known:
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
   bankruptcy.** The live board does not know the last two, nor the luxuries we have by
   deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. Which of several equally needy cities a
-  luxury serves is not settled either: no order of ties that we tried matches more than
-  73% of cities. The live game's own totals correct both before the AI plans.
+  land. The live game's own totals correct
+  both before the AI plans. Which of several equally needy cities a luxury serves was
+  open here too; "Luxuries go down one queue" settles it.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
