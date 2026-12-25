@@ -25103,10 +25103,30 @@ end
 -- buys the votes it has instead of none: the count is the 98%, not the
 -- threshold. civvis-20261118T055703Z t148 had 16 Favor after the claim and
 -- cast the free vote on a count of four; three votes were 12.
+--
+-- ★ A HOT SEAT TABLE AGAINST RHAI v5 HAS ITS OWN COUNTS (`hotseat`), for the
+-- Diplomatic seat. RHAI casts a median three votes and up to eight, not one,
+-- and `CivvisHotseatForecast` names another choice. Read from the 370 other
+-- resolutions of 38 finished Prince games (2026-12-17 to 12-25), the other
+-- seats' votes held fixed: the count whose next vote no longer wins a point
+-- for about 180 Favor. In Game 6 of the filmed series this seat held 208, 331
+-- and 361 Favor at t101, t121 and t141, spent 12, 84 and 12 of them, and
+-- matched 6 of 13. Replayed over the 38 games on that income, this table and
+-- the Public Relations choice take a seat from 3.9 to 5.5 matches a game.
+-- Here a short bank buys the votes it has, whatever the count.
 CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	config = type(config) == "table" and config or {};
 	if type(costs) ~= "table" then return 1, 0; end
-	local need = ({
+	local hotseat = config.Hotseat == true and config.HotseatForecastBallot == true
+		and CivvisDiploRacer(config) and ({
+			WC_RES_MERCENARY_COMPANIES = 3, WC_RES_PUBLIC_RELATIONS = 3,
+			WC_RES_HERITAGE_ORG = 3, WC_RES_GLOBAL_ENERGY_TREATY = 3,
+			WC_RES_MILITARY_ADVISORY = 4, WC_RES_LUXURY = 4,
+			WC_RES_PATRONAGE = 4, WC_RES_MIGRATION_TREATY = 4,
+			WC_RES_WORLD_RELIGION = 5, WC_RES_WORLD_IDEOLOGY = 5,
+			WC_RES_BORDER_CONTROL = 6,
+		})[tostring(rtype)] or nil;
+	local need = hotseat or ({
 		WC_RES_MERCENARY_COMPANIES = 2, WC_RES_WORLD_RELIGION = 2,
 		WC_RES_BORDER_CONTROL = 2, WC_RES_PUBLIC_RELATIONS = 3,
 		WC_RES_SOVEREIGNTY = 4, WC_RES_URBAN_DEVELOPMENT = 4,
@@ -25119,13 +25139,16 @@ CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	})[tostring(rtype)] or 4;
 	-- See `CivvisHeritageDenial`: a racer's tourism is worth nothing, so it
 	-- buys no Heritage votes on its own; the denial buys them on B.
-	if rtype == "WC_RES_HERITAGE_ORG" and config.HeritageDenial ~= false then return 1, 0; end
+	if rtype == "WC_RES_HERITAGE_ORG" and config.HeritageDenial ~= false
+			and hotseat == nil then
+		return 1, 0;
+	end
 	need = need + (tonumber(config.DiploRacerExtraVotes) or 0);
 	local maxVotes = tonumber(costs.MaxVotes) or 1;
 	if need > maxVotes then need = maxVotes; end
 	local price = tonumber(costs[need - 1]);
 	cap = tonumber(cap) or tonumber(config.DiploRacerResolutionCap) or 60;
-	while need > 2 and need <= 4 and price ~= nil
+	while need > 2 and (need <= 4 or hotseat ~= nil) and price ~= nil
 			and (price > cap or price > (tonumber(favor) or 0)) do
 		need = need - 1;
 		price = tonumber(costs[need - 1]);
@@ -25326,19 +25349,39 @@ end
 --     Victory points, unless the ballot already takes B on a culture threat.
 --   * Heritage Organization: not a Culture seat, whose Tourism the winning B
 --     would cut; it has `CivvisHeritageCultureSeat`.
+--   * Public Relations: each RHAI seat votes B on itself (49 of 50 votes), so
+--     A on ourselves matched 1 of 51. B on the RHAI seat that entered with the
+--     most Favor wins 82% of 50 replayed ballots on the free vote and all of
+--     them with three. That Favor is on every player's own Congress screen
+--     (WorldCongressPopup.lua, `GetFavorEnteringCongress`); what a seat has
+--     left after voting is not read, for it would tell its vote. The RHAI
+--     seats are those that neither CIVVIS nor a person plays.
 -- Left alone: Patronage and Urban Development, where one seat on its own won
 -- nothing by it (B on the Holy Site also bans its buildings), and the kinds
--- whose target RHAI spreads. The vote count is still the racer's own.
+-- whose target RHAI spreads. The vote count is `CivvisRacerResolutionVotes`.
 -- `HotseatForecastBallot` is set by `civ6_hotseat.hotseat_config` at a table
 -- against RHAI v5. Returns `option, selection`, or nil to leave the ballot.
 -- Bare global: the main chunk is at the register cap.
-CivvisHotseatForecast = function(rtype, targets, config, option, leader)
+CivvisHotseatForecast = function(rtype, targets, config, option, leader, candidates)
 	if type(config) ~= "table" or config.Hotseat ~= true
 			or config.HotseatForecastBallot ~= true then
 		return nil;
 	end
 	if rtype == "WC_RES_BORDER_CONTROL" then
 		local on = option ~= 2 and CivvisCongressTargetIndex(targets, leader) or nil;
+		if on == nil then return nil; end
+		return 2, on;
+	end
+	if rtype == "WC_RES_PUBLIC_RELATIONS" then
+		local ours, on, most = {}, nil, nil;
+		for _, list in ipairs({ config.HotseatSeats or {}, config.HotseatHumanSeats or {} }) do
+			for _, seat in ipairs(list) do ours[tonumber(seat) or -1] = true; end
+		end
+		for _, c in ipairs(candidates or {}) do
+			local held = tonumber(c.favor_entering);
+			local idx = held ~= nil and not ours[c.id] and CivvisCongressTargetIndex(targets, c.id);
+			if idx and (most == nil or held > most) then on, most = idx, held; end
+		end
 		if on == nil then return nil; end
 		return 2, on;
 	end
@@ -36426,7 +36469,8 @@ local function tick()
 					-- Heritage denial) stands.
 					envoyTally.wc_forecast = nil;
 					if not racerSlowed and votes == 1 then
-						local fo, fs = CivvisHotseatForecast(rtype, targets, cfg, option, leader);
+						local fo, fs = CivvisHotseatForecast(rtype, targets, cfg, option, leader,
+							candidates);
 						if fo ~= nil then
 							option, selection = fo, fs;
 							envoyTally.wc_forecast = true;

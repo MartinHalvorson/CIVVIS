@@ -209,7 +209,7 @@ impl AdvancedAi {
     /// city, not attacked within
     /// [`super::hint_runs_the_claims::HINT_ATTACK_MEMORY`] turns, and under no
     /// visible or remembered hostile pressure.
-    fn cities_away_from_the_front(
+    pub(super) fn cities_away_from_the_front(
         &self,
         g: &Game,
         pid: usize,
@@ -252,13 +252,13 @@ impl AdvancedAi {
 
     /// Whether the claim runs this turn: a seat with an anchor
     /// ([`AdvancedAi::trade_claim_anchor`]), or any seat with
-    /// `trade-district-before-the-library`, and no major at war with us.
-    pub(super) fn trade_district_claims_open(&self, g: &Game, pid: usize) -> bool {
+    /// `trade-district-before-the-library`. At war with a major, only
+    /// safe rear cities away from the front participate.
+    pub(super) fn trade_district_claims_open(&self, g: &Game, _pid: usize) -> bool {
         (self.trade_district_follows_the_campus
             || self.culture_trade_district_follows_the_theater
             || self.trade_district_before_the_library)
             && (self.trade_claim_anchor(g).is_some() || self.trade_district_before_the_library)
-            && !g.at_war_with_a_major(pid)
     }
 
     /// Whether `cid` holds a Commercial Hub or Harbor, the foundation of
@@ -417,8 +417,8 @@ impl AdvancedAi {
     }
 
     /// What `cid` claims, which kind it is and how long it takes: see the
-    /// module. `None` with the gene off, on another seat, at war with a
-    /// major, and in a threatened or freshly attacked city.
+    /// module. `None` with the gene off, on another seat, or in a front/
+    /// threatened/freshly attacked city.
     pub(super) fn trade_claim_item(
         &self,
         g: &Game,
@@ -426,9 +426,21 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, TradeClaim, f64)> {
+        self.trade_claim_item_with_rear(g, pid, cid, plan, None)
+    }
+
+    fn trade_claim_item_with_rear(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        rear: Option<&BTreeSet<u32>>,
+    ) -> Option<(Item, TradeClaim, f64)> {
         if !self.trade_district_claims_open(g, pid) {
             return None;
         }
+        let at_major_war = g.at_war_with_a_major(pid);
         // `trade-district-before-the-library`: below the empire's trade
         // floor the anchor is waived; above it a seat without one claims
         // only the Market or Lighthouse of a standing district.
@@ -442,9 +454,25 @@ impl AdvancedAi {
         {
             return None;
         }
+        if at_major_war {
+            let safe_rear = match rear {
+                Some(set) => set.contains(&cid),
+                None => self.cities_away_from_the_front(g, pid, plan).contains(&cid),
+            };
+            if !safe_rear {
+                return None;
+            }
+        }
         let (item, kind) = match Self::trade_claim_building(g, pid, cid) {
             Some(building) => (building, TradeClaim::Building),
             None => {
+                // During a major war, only start a new trade district when no
+                // home city is threatened and the empire is still below its
+                // trade-floor ratio. Standing Hubs/Harbors still finish their
+                // Markets/Lighthouses in safe rear cities above.
+                if at_major_war && !(plan.threatened_city.is_none() && floor) {
+                    return None;
+                }
                 let anchor = match (floor, anchor) {
                     (true, _) => None,
                     (false, Some(anchor)) => Some(anchor),
@@ -523,8 +551,32 @@ impl AdvancedAi {
         {
             return false;
         }
-        // The claim runs at peace with every major.
-        if Self::capped_aqueduct_may_defer(g, pid, cid, head, false) {
+        // At war with a major, military builds and core Industrial, Campus,
+        // and Encampment buildings keep their queue.
+        let at_major_war = g.at_war_with_a_major(pid);
+        if at_major_war
+            && matches!(
+                head,
+                Item::Building { building }
+                    if matches!(
+                        building.as_str(),
+                        "workshop"
+                            | "factory"
+                            | "coal_power_plant"
+                            | "oil_power_plant"
+                            | "nuclear_power_plant"
+                            | "university"
+                            | "research_lab"
+                            | "barracks"
+                            | "stable"
+                            | "armory"
+                            | "military_academy"
+                    )
+            )
+        {
+            return false;
+        }
+        if Self::capped_aqueduct_may_defer(g, pid, cid, head, at_major_war) {
             return true;
         }
         if Self::live_gp_cultural_building_commitment(g, pid, cid, head) {
@@ -647,10 +699,15 @@ impl AdvancedAi {
         } else {
             ("trade-district-follows-the-campus", "Campus")
         };
+        let rear = g
+            .at_war_with_a_major(pid)
+            .then(|| self.cities_away_from_the_front(g, pid, plan));
         let mut buildings: Vec<(u32, Item, f64)> = Vec::new();
         let mut district: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
-            let Some((item, kind, turns)) = self.trade_claim_item(g, pid, cid, plan) else {
+            let Some((item, kind, turns)) =
+                self.trade_claim_item_with_rear(g, pid, cid, plan, rear.as_ref())
+            else {
                 continue;
             };
             // An expansion reservation can span several cities. Two
