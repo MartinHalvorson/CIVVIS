@@ -101,6 +101,7 @@
 "GetSlotPolicy": "brg",
 "GetSlotType": "brg",
 "GetSpyCapacity": "brg",
+"GetStartEra": "brga",
 "GetStartTurn": "brga",
 "GetStats": "brg",
 "GetStaycationers": "brg",
