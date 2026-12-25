@@ -31,8 +31,7 @@ use crate::specmap::SpecMap;
 
 use crate::setup::{
     BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
-    TacticsRules,
-    TurnStructure,
+    TacticsRules, TurnStructure,
 };
 use crate::world::{
     DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
