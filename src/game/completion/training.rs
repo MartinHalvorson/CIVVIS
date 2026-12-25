@@ -117,12 +117,15 @@ impl Game {
         if great_person {
             return false;
         }
+        // A foreign Trader is travelling its route and holds no tile.
+        let trader = crate::name!("trader");
         let ship = spec.domain.as_deref() == Some("sea");
         let port = ship && city.is_some_and(|city| self.city_is_coastal(city));
         (port || self.rules.is_water(tile) == ship)
             && self.unit_ids_at(pos).iter().all(|other| {
                 let other = &self.units[other];
-                other.owner == owner && !self.shares_stacking_layer(kind, other.kind)
+                other.kind == trader
+                    || (other.owner == owner && !self.shares_stacking_layer(kind, other.kind))
             })
     }
 
