@@ -549,7 +549,7 @@ impl PacedSeat {
                 self.rival_wars.insert(other);
                 self.rival_war_since.insert(other, g.turn);
                 if self.footing.is_none() {
-                    self.footing = Some((self.ai.victory_target(), g.turn + WAR_FOOTING_TURNS));
+                    self.footing = Some((self.ai.victory_target(), g.turn + scratch_dial("CIVVIS_FOOTING", f64::from(WAR_FOOTING_TURNS)) as u32));
                     self.ai.adapt();
                 }
             }
@@ -592,7 +592,7 @@ impl PacedSeat {
         if done.is_ok() {
             self.minor_war = Some(minor);
             if self.footing.is_none() {
-                self.footing = Some((self.ai.victory_target(), g.turn + WAR_FOOTING_TURNS));
+                self.footing = Some((self.ai.victory_target(), g.turn + scratch_dial("CIVVIS_FOOTING", f64::from(WAR_FOOTING_TURNS)) as u32));
                 self.ai.adapt();
             }
         }
@@ -692,7 +692,7 @@ impl Ai for PacedSeat {
                 {
                     self.declared.push((g.turn, pid, target));
                     if pace.opening && self.footing.is_none() {
-                        self.footing = Some((self.ai.victory_target(), g.turn + WAR_FOOTING_TURNS));
+                        self.footing = Some((self.ai.victory_target(), g.turn + scratch_dial("CIVVIS_FOOTING", f64::from(WAR_FOOTING_TURNS)) as u32));
                         self.ai.adapt();
                     }
                 }
