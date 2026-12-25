@@ -178,10 +178,11 @@ impl AdvancedAi {
 
         let deal_turns = g.diplomatic_deal_turns() as f64;
         let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
-        let mut value = offered_gold - deal.request_gold;
+        let requested_gold = deal.request_gold + deal.request_gpt * deal_turns;
+        let mut value = offered_gold - requested_gold;
         if deal.peace {
             let active_conquest_hold = !self.battlefront_observation
-                || offered_gold <= deal.request_gold
+                || offered_gold <= requested_gold
                 || self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || self.rival_victory_pressure(g, partner).progress >= 78
                 || self.domination_front_crushed(g, pid, partner)
@@ -296,6 +297,7 @@ impl AdvancedAi {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,
@@ -671,6 +673,7 @@ impl AdvancedAi {
                         give_gold: 0.0,
                         give_gpt: 0.0,
                         request_gold: 0.0,
+                        request_gpt: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
                             .civics
@@ -1722,8 +1725,11 @@ impl AdvancedAi {
                     // `advanced/edge_unit_takes_the_soft_city.rs`.
                     let rush_refuses =
                         self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
+                    let affordable = g.players[pid].gold >= deal.request_gold + deal.request_gpt
+                        && (deal.request_gpt <= 0.0
+                            || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
                     (
-                        worth >= 0.0 && !pins_objective && !rush_refuses,
+                        affordable && worth >= 0.0 && !pins_objective && !rush_refuses,
                         deal.peace,
                         worth,
                         deal.from,
@@ -2169,7 +2175,7 @@ impl AdvancedAi {
                 // even turn, extract gold reparations from the defeated
                 // rival's treasury; odd turns fall back to white peace so
                 // wars never stall if reparations are declined.
-                let request_gold = self.peace_reparations_ask(
+                let (request_gold, request_gpt) = self.peace_reparations_ask(
                     g,
                     pid,
                     *other,
@@ -2177,19 +2183,34 @@ impl AdvancedAi {
                     home_front_truce.is_some(),
                 );
                 let (give_gold, give_gpt) = self.peace_tribute_offer(g, pid, *other);
-                let _ = g.apply(
+                if g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
                         give_gold,
                         give_gpt,
                         request_gold,
+                        request_gpt,
                         open_borders: false,
                         friendship: false,
                         peace: true,
                         alliance: None,
                     },
-                );
+                )
+                .is_ok()
+                    && request_gpt > 0.0
+                {
+                    think!(
+                        self.journal(),
+                        Diplomacy,
+                        Decision,
+                        "Requesting {request_gold:.0} Gold + {request_gpt:.0} GPT reparations from {}",
+                        g.players[*other].civ;
+                        "peace-request-gpt: {my_power:.0} power vs their {:.0}; extracting recurring Gold over {} turns",
+                        g.military_power(*other),
+                        g.diplomatic_deal_turns()
+                    );
+                }
             }
         }
         // The host can keep an eliminated major alive and at war. That war
@@ -3927,11 +3948,17 @@ impl AdvancedAi {
         self.note_spy_order_turns(g, &patience_before);
     }
 
-    /// Gold reparations requested when offering peace to `other` from clear
-    /// military superiority. Returns `0.0` when routed, exiting an unchosen
-    /// war or home-front truce, on odd turns (so a declined reparations offer
-    /// falls back cleanly to white peace on the very next turn), or when the
-    /// rival's treasury cannot yield at least 25 Gold.
+    /// `(request_gold, request_gpt)` reparations requested when offering peace
+    /// to `other` from clear military superiority. Returns `(0.0, 0.0)` when
+    /// routed, exiting an unchosen war or home-front truce, on odd turns (so a
+    /// declined reparations offer falls back cleanly to white peace on the very
+    /// next turn), or when we do not hold at least `1.25x` military power.
+    ///
+    /// Modern controllers (`battlefront_observation`) complement lump Gold with
+    /// affordable 30-turn `request_gpt` (`DiplomacyDealView.lua:84,940-944`) up
+    /// to the 240 Gold equivalent cap so beaten low-treasury rivals pay
+    /// recurring reparations instead of leaving cash on the table. Frozen
+    /// `legacy()` retains its lump-only `>= 25` Gold ask and never asks GPT.
     pub(crate) fn peace_reparations_ask(
         &self,
         g: &Game,
@@ -3939,21 +3966,62 @@ impl AdvancedAi {
         other: usize,
         unchosen: bool,
         home_truce: bool,
-    ) -> f64 {
+    ) -> (f64, f64) {
         if self.peace_routed.contains(&other) || unchosen || home_truce || !g.turn.is_multiple_of(2)
         {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let my_power = g.military_power(pid);
         let their_power = g.military_power(other);
         if my_power < their_power * 1.25 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        let ask = (g.players[other].gold * 0.60).min(240.0).floor();
-        if ask >= 25.0 {
-            ask
+        let their_gold = g.players[other].gold.max(0.0);
+        let raw_lump = (their_gold * 0.60).min(240.0).floor();
+        if !self.battlefront_observation {
+            return if raw_lump >= 25.0 {
+                (raw_lump, 0.0)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let deal_turns = g.diplomatic_deal_turns().max(1) as f64;
+        let avail_gpt = g.available_deal_gpt(other).floor().max(0.0);
+        // Prefer lump Gold when the rival holds a healthy treasury (immediate
+        // and cancellation-proof). When cash alone falls below the 180 Gold
+        // grievance-safe ceiling, top up with conservative affordable 30-turn
+        // GPT (up to 35% of available GPT) so beaten low-treasury rivals
+        // actually accept recurring reparations instead of refusing peace.
+        let gpt_cap = 180.0;
+        let desired_gpt = if avail_gpt >= 1.0 {
+            (avail_gpt * 0.35).floor().max(1.0).min(avail_gpt)
         } else {
             0.0
+        };
+        if raw_lump >= gpt_cap {
+            return (raw_lump, 0.0);
+        }
+        let lump = if raw_lump >= 25.0 {
+            raw_lump
+        } else if desired_gpt >= 1.0 {
+            let max_gpt_by_cap = (gpt_cap / deal_turns).floor();
+            let reserved_cash = desired_gpt.min(max_gpt_by_cap).min(their_gold.floor());
+            raw_lump.min((their_gold - reserved_cash).floor().max(0.0))
+        } else {
+            0.0
+        };
+        let remaining_cap = (gpt_cap - lump).max(0.0);
+        let max_gpt_by_cap = (remaining_cap / deal_turns).floor();
+        let max_gpt_by_cash = (their_gold - lump).floor().max(0.0);
+        let gpt = desired_gpt
+            .min(max_gpt_by_cap)
+            .min(max_gpt_by_cash)
+            .max(0.0);
+        let total = lump + gpt * deal_turns;
+        if total >= 25.0 {
+            (lump, gpt)
+        } else {
+            (0.0, 0.0)
         }
     }
 

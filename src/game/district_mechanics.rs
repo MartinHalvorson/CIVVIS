@@ -3729,7 +3729,18 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
         .insert(crate::name!("civil_service"));
     routed.record_contact(0, 1);
     routed
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, true, false, Some("economic"))
+        .do_propose_deal(
+            0,
+            1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            false,
+            true,
+            false,
+            Some("economic"),
+        )
         .unwrap();
     let renewal = routed.pending_deals.last().unwrap().id;
     routed.do_accept_deal(1, renewal).unwrap();
@@ -4457,6 +4468,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         give_gold: 50.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
@@ -4502,7 +4514,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
     });
 
     assert!(game
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, false, true, None)
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, 0.0, false, false, true, None)
         .is_err());
     game.pending_deals.push(DiplomaticDeal {
         id: 902,
@@ -4511,6 +4523,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
