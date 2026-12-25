@@ -5548,10 +5548,11 @@ own city, Liberate when the founder is neither us nor the loser.
 the host city id, `pos` = the city plot. Civilization VI has one command for
 all three, `CityCommandTypes.DESTROY`, told apart by a `CityDestroyDirectives`
 value in `UnitOperationTypes.PARAM_FLAGS` — `RazeCity.lua:39` (`KEEP`), `:48`
-(`RAZE`), `:17` (`LIBERATE_FOUNDER`; the engine's `do_liberate_city` returns
-the city to `original_owner`, so the owner-before-occupation button at `:28`
-has no board action) — requested after `CanStartCommand` with the same table
-(`:18-20`). A directive the host will not take is the named refusal
+(`RAZE`), `:17` (`LIBERATE_FOUNDER`), and `:28` (`LIBERATE_PREVIOUS_OWNER`) for
+`RESTORE`, and for a `LIBERATE` whose founder also held the city before the
+occupation, where the shipped screen shows that button alone — requested after
+`CanStartCommand` with the same table (`:18-20`). A directive the host will not
+take is the named refusal
 `cannot_<verb>`; a `city_disposition` ledger event records each request.
 Liberation is reachable from the InGame UI context: `RazeCity.lua` is itself
 an InGame popup context using the same `CityManager.RequestCommand`.
@@ -7263,6 +7264,75 @@ whose Science the tenth is taken from is read off the modifier's name
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
+## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Delegation after Diplomatic Service | `DiplomaticActions.InitiatorObsoleteCivic`: ended, and none can be sent | stayed, and could be sent |
+| Delegation or Embassy after a denouncement | `DiplomaticStateActions` has neither under Denounced | could be sent |
+| Most Diplomatic Visibility | `Visibilities`: None and four levels above it | no limit |
+| Alliance and Listening Post | "These two actions do not add separate Diplomatic Visibility levels" | added up |
+| Several Listening Posts on one rival | the best one counts | added up |
+| Envoys to a city-state its Suzerain brought into a war against us | allowed: "as long as you were not the aggressor" (`LOC_CITY_STATES_DIPLO_WAR`) | refused |
+| Trade Policy, outcome B | `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED`: `InternationalMajors` 1, `InternationalMinors` 0, `Domestic` 0 | also ended and refused routes with city-states |
+
+A level is worth 3 Combat Strength, 6 to Mongolia, so an ally with a spy in every
+city fought far above what the game allows.
+
+**Live**, 330 games:
+
+- Our Delegations ended 336 times on the reading that first showed our
+  Diplomatic Service, and a rival's 219 times on the one that showed theirs. The
+  other 177 ended in a war, all but one. None of the 822 sent came after the
+  sender's Diplomatic Service, no Embassy came before it, and none of either went
+  to a rival whose state read Denounced.
+- None of 101,079 readings of our visibility on a rival is above 4. With a
+  mission, a Trade Route, Printing and two to four Listening Posts, all 112 stand
+  at 4. With a Trade Route and two posts, all 18 stand at 2. Without a post, our
+  sum gives 93,043 of 95,735 exactly and is never too high; the rest stand one
+  level above what the script counted, which left out Great People and
+  leaders. No reading has a post in an ally's city, so that rule rests on the
+  Civilopedia's sentence.
+- All 19,783 readings of a city-state at war with us through its Suzerain let us
+  send Envoys. All 24 of one we had declared war on did not.
+- The World Congress banned our trade 34 times. In the 658 readings from the 20
+  turns after each ban we never had a route to a rival, and in 196 of them we had
+  one to a city-state. In the 10 turns before, 79 of 325 had one to a rival.
+
+The mission tooltips named the Online prices at every speed. They read the game's
+own now (`mission_gold`).
+
+## Giving a captured city back (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Whom it can go back to | the founder, and the owner before the occupation when that is somebody else (`RazeCity_Expansion2.lua:45` and `:54`) | the founder only |
+| Favor for bringing a civilization back | `FAVOR_FOR_REVIVE_PLAYER` 200, once for each civilization (`GetHasRevivedPlayer`, `:41`) | every time |
+| Loyalty afterwards | "This city will be immune to Loyalty pressure from your cities and governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`) | the liberator pressed on it like anybody else |
+| Grievances against the liberator | `WARMONGER_LIBERATE_POINTS` 32 | up to 50 by population, 50 for a city-state |
+
+**Live**, 330 games. No text says what the 32 points do, so this is read off the
+ledgers around each city that went back to its founder:
+
+- A city-state came back nine times, and the Envoys there name who freed it. In
+  every case where we held 96 Grievances or more against that one we lost exactly
+  96: 710 to 614, 704 to 608, 563 to 467, 138 to 42. Three smaller sums went to 0,
+  and twice there was nothing to lose. The city of the 138 came out of the Free
+  Cities.
+- A major's city freed from another major took off 32, in the one case logged:
+  150 to 118.
+- We gave one major's city back ourselves, out of the Free Cities. It paid 100
+  Favor, and the 95 Grievances one rival held against us stayed 95.
+
+The last two rest on one case each. No log shows a major brought back, a major's
+original Capital freed, or how long the Loyalty rule lasts: here a major's city
+always counts 32, and the rule holds until the city changes hands again. Eleanor's
+Great Works still count.
+
+The AI does not use the second choice. The control mod can order it
+(`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
+log does not say who held a city before.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:
@@ -7279,6 +7349,7 @@ signs for the same 30 turns, so it cannot make peace before they are up either;
 that follows from the row's `Duration` and no log shows it. The scripted
 controllers answer such an offer as they answer any Joint War, and do not make
 one.
+
 
 ## Four leaders' missing rows (2026-12-24)
 

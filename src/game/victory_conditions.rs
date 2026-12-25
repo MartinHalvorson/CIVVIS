@@ -1910,7 +1910,7 @@ fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
     let city = g.found_city_for(1, position, Some("Occupied".to_string()));
     g.capture_city(city, 2);
     g.do_keep_city(2, city).unwrap();
-    g.players[1].grievances.insert(0, 40.0);
+    g.players[1].grievances.insert(0, 30.0);
 
     g.capture_city(city, 0);
     assert!(g.legal_actions(0).contains(&Action::LiberateCity { city }));

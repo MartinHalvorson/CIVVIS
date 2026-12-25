@@ -20282,8 +20282,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- LIBERATE is the FOUNDER button (`:17`; the host shows it only when
 	-- `CanLiberateCityTo(GetOriginalOwner())` and the founder is not the
 	-- loser, `:90`), because the engine's `do_liberate_city` returns the city
-	-- to `original_owner`; the owner-before-occupation button (`:28`) has no
-	-- board action. `CanStartCommand` with the SAME table gates the request,
+	-- to `original_owner`. RESTORE is the owner-before-occupation button
+	-- (`:28`). `CanStartCommand` with the SAME table gates the request,
 	-- so a directive the host will not take (RAZE on a capital or on the
 	-- founder's own city, LIBERATE with nobody to hand it to) is the named
 	-- refusal `cannot_<verb>`, never a silent no-op. Until this branch every
@@ -20318,8 +20318,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if city == nil then return false, "city_missing:" .. tostring(subject); end
 		local directiveName = ({
 			KEEP = "KEEP", RAZE = "RAZE", LIBERATE = "LIBERATE_FOUNDER",
+			RESTORE = "LIBERATE_PREVIOUS_OWNER",
 		})[verb];
 		if directiveName == nil then return false, "unknown_city_verb_" .. verb; end
+		-- The shipped screen shows only the second button when the founder is
+		-- also the owner before the occupation (Expansion2 `RazeCity`:45,:54).
+		if verb == "LIBERATE" and try(function()
+			return city:GetOwnerBeforeOccupation() == city:GetOriginalOwner();
+		end, false) then
+			directiveName = "LIBERATE_PREVIOUS_OWNER";
+		end
 		local directive = try(function() return CityDestroyDirectives[directiveName]; end, nil);
 		if directive == nil then return false, "no_destroy_directive_" .. directiveName; end
 		local params = {};

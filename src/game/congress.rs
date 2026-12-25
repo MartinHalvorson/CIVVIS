@@ -712,7 +712,7 @@ impl Game {
                             let Some(destination) = self.cities.get(&route.dest) else {
                                 return true;
                             };
-                            origin.owner != destination.owner
+                            self.trade_ban_covers(origin.owner, destination.owner)
                                 && (origin.owner == target || destination.owner == target)
                         })
                         .cloned()
