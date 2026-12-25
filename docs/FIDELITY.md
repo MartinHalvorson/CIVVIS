@@ -2726,6 +2726,54 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## Balanced and Legendary starts (2026-12-25)
+
+Civ VI's Start Position has three settings, and CIVVIS played only Standard.
+`--start-position balanced|standard|legendary` now takes all three, by
+`AssignStartingPlots.lua` (`src/mapgen/starts/sites.rs`, `starts/gifts.rs`).
+Standard is still the default, and its worlds are the same as before, seed for
+seed.
+
+**Balanced** asks more of a major's site (`__GetValidAdjacent`) and changes the
+ground around it (`__AddResourcesBalanced`):
+
+| | Standard | Balanced |
+|---|---:|---:|
+| impassable plots beside it, at most | 1 | 0 |
+| water plots beside it, at most | 2 | 1 |
+| water and impassable together, at most | 3 | 2 |
+| Desert, Snow, its own plot included, at most | 2, 1 | 1, 0 |
+
+- **One resource within three plots is taken away.** `__RemoveBonus` means a bonus
+  resource, but it searches the list of all of them in table order. So a start
+  with no bonus resource in reach loses a luxury. Bananas, the first row, are
+  never taken, because `ipairs` starts at the second.
+- **Each strategic resource of the opening era and the eras beside it is within
+  three plots,** laid within two where one of them can take it. From the Ancient
+  era that is Horses and Iron (`RevealedEra` files Iron under Classical).
+- 🟡 **No luxury and no bonus resource is added.** The script has a loop for each,
+  which runs while the fertility of the start's own plot is at least 250 or 75.
+  `GetPlotFertility` is compiled. Its shipped terms are 1 for a river or a
+  Mountain, 2 for fresh water and 5 for a luxury, `Continents.lua` asks 150 of a
+  whole region, and 455 recorded starts were chosen by their own plot alone. So
+  a plot cannot come near 75. This is read from the script and not checked against
+  a recorded Balanced game.
+
+**Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
+lays the same strategic resources, and shares out three luxuries and five bonus
+resources. The script counts both down over all the starts together, so the first
+start in line gets nearly all of them. A start with two continents within four
+plots spends a luxury and gets none; water counts as another continent there
+(`GetContinentType` is -1).
+
+Neither setting reaches a True Start, a mirrored world, a Portals world or an
+arena, which place their starts by rules of their own. A globe has no west to
+walk from, so its plots are tried in the order of its lattice.
+
+Over 120 starts on six-player Continents, Horses and Iron are both in reach of 5%
+at Standard, 93% at Balanced and 89% at Legendary. The rest have no plot that can
+take one.
+
 ## Closed: Tribal Villages and the wonder buffer
 
 Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
@@ -2733,8 +2781,7 @@ Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
 `__NaturalWonderBuffer` refuses a site with a wonder within
 `START_DISTANCE_MAJOR_NATURAL_WONDER` 2 or `START_DISTANCE_MINOR_NATURAL_WONDER`
 3, that distance included. CIVVIS allowed a wonder at exactly that distance. The
-shipped buffer is skipped under the Legendary Start setting. CIVVIS has no such
-setting, so the buffer always applies.
+Legendary Start setting skips it, here too.
 
 **Tribal Villages** now follow `AddGoodies` and `CanPlaceGoodyAt` in
 `MapUtilities.lua`, run last as the scripts run them. CIVVIS had rolled 2.5% of
@@ -6261,6 +6308,40 @@ beside mines read below zero.
 Four readings in rivals' land were 0 instead (three on Mountains, one on
 Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
 not know why.
+
+## Appeal, tile by tile, and what National Parks are (2026-12-25)
+
+`src/game/city/parks.rs`. The Appeal of ordinary land at the end of 330 live
+games, against the sum over its neighbours by our rules: 40,738 of 43,742 tiles
+exact (land nobody owns, and ours in the 257 games where one figure for the
+whole empire explains three quarters of it). Every feature, improvement and
+district that occurs has the Appeal we give it, but for this:
+
+| Beside a pillaged | Tiles | We said | The game says |
+|---|---:|---|---|
+| Mine, Quarry, Oil Well, Encampment, Industrial Zone, Spaceport, camp, each -1 | 666 | an improvement -1, a district -2 | -2, 568 exact |
+| Holy Site, Theater Square, Dam, Entertainment Complex, Chateau, each +1 | 151 | an improvement -1, a district 0 | 0, 134 exact |
+| anything else | 2,023 | -1 | -1, 1,762 exact |
+
+So pillage takes 1 and leaves what stands there its own.
+
+**Some of the rest is late.** The host does not count again at once: the
+neighbours of an Angkor Wat finished on turn 105 gained their 1 on turn 115, and
+those of two other Wonders six and seven turns after. Ours gain it at once.
+
+**Old Woods gain nothing from Conservation.** Its text says that Woods "that have
+never been removed (old-growth) gain +1 Appeal". No row does it, and nor does the
+game: over the dozen turns after we learned it in 77 games, 2,280 of 2,409 of our
+tiles beside our own Woods and with nothing else new kept their Appeal, as 3,138
+of 3,316 beside none did.
+
+**National Parks.** All 62 seen whole are a tile, two below it and one below
+those, each of Appeal 2 or more; 19 of their tiles had a road and 35 a resource.
+None reads an improvement (`GetImprovementType`, 248 of 248 tiles), where ours
+carry one, so a Grove or a Sanctuary beside a park, a Shipyard and Reyna's
+Forestry Management took park land for improved. They no longer do. 🟡 That the
+game pays them there is read from their rows, which ask for no improvement; no
+log has a park beside a Preserve.
 
 ## Appeal for Australia and Brazil (2026-12-23)
 

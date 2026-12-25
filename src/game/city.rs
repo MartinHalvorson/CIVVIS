@@ -3695,7 +3695,7 @@ impl Game {
                 Some((_, ctx)) => ctx.fresh_water_tile_food != 0.0,
                 None => tile.owner_city.is_some(),
             };
-        let need_preserve = tile.improvement.is_none()
+        let need_preserve = parks::is_unimproved(tile)
             && tile.district.is_none()
             && tile.wonder.is_none()
             && match city_ctx {
@@ -4029,7 +4029,7 @@ impl Game {
 
             if !tile.pillaged && ctx.has_established_governor {
                 if ctx.unimproved_feature_gold != 0.0
-                    && tile.improvement.is_none()
+                    && parks::is_unimproved(tile)
                     && tile.feature.is_some()
                 {
                     yields.gold += ctx.unimproved_feature_gold;
@@ -4065,7 +4065,7 @@ impl Game {
                 if is_coast_or_lake {
                     yields.food += ctx.coast_tile_food;
                     yields.gold += ctx.coast_tile_gold;
-                    if tile.improvement.is_none() {
+                    if parks::is_unimproved(tile) {
                         yields.production += ctx.unimproved_coast_production;
                     }
                 }
@@ -5222,7 +5222,7 @@ impl Game {
             && !player.governor_roster.is_empty()
             && self.city_has_established_governor(pid, city.id)
         {
-            if tile.improvement.is_none() && tile.feature.is_some() {
+            if parks::is_unimproved(tile) && tile.feature.is_some() {
                 yields.gold +=
                     self.governor_effect(pid, city.id, crate::name!("unimproved_feature_gold"));
             }
@@ -5280,7 +5280,7 @@ impl Game {
             if is_coast_or_lake {
                 yields.food += self.city_building_effect(city, crate::name!("coast_tile_food"));
                 yields.gold += self.city_building_effect(city, crate::name!("coast_tile_gold"));
-                if tile.improvement.is_none() {
+                if parks::is_unimproved(tile) {
                     yields.production += self
                         .city_building_effect(city, crate::name!("unimproved_coast_production"));
                 }

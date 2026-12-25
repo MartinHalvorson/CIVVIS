@@ -32,13 +32,18 @@ fn good_board() -> WorldMap {
 }
 
 fn major(wm: &WorldMap, script: MapScript) -> u8 {
+    major_at(wm, script, StartPosition::Standard)
+}
+
+fn major_at(wm: &WorldMap, script: MapScript, position: StartPosition) -> u8 {
     let rules = Rules::embedded();
-    SiteTests::new(&rules, wm, Rows::of(None), script, 2, 3).major(site())
+    SiteTests::new(&rules, wm, Rows::of(None), script, position, 2, 3).major(site())
 }
 
 fn minor(wm: &WorldMap, script: MapScript) -> u8 {
     let rules = Rules::embedded();
-    SiteTests::new(&rules, wm, Rows::of(None), script, 2, 3).minor(site())
+    let standard = StartPosition::Standard;
+    SiteTests::new(&rules, wm, Rows::of(None), script, standard, 2, 3).minor(site())
 }
 
 /// The ring's plots from the second on, the first being the coast.
@@ -120,13 +125,49 @@ fn a_major_site_is_asked_the_scripts_tests_in_order() {
 }
 
 #[test]
+fn a_balanced_start_is_allowed_one_less_of_every_bad_neighbour() {
+    let pangaea = MapScript::Pangaea;
+    let balanced = StartPosition::Balanced;
+    // Each board is as bad as Standard allows; the good board has one coast.
+    assert_eq!(major_at(&good_board(), pangaea, balanced), MAJOR_TESTS);
+    for (terrain, standard) in [("mountain", 1), ("coast", 1), ("desert", 2), ("snow", 1)] {
+        let mut wm = good_board();
+        paint_ring(&mut wm, standard, |tile| tile.terrain = terrain.into());
+        assert_eq!(major(&wm, pangaea), MAJOR_TESTS, "{terrain}");
+        assert_eq!(major_at(&wm, pangaea, balanced), 2, "{terrain}");
+    }
+    let mut wm = good_board();
+    paint_ring(&mut wm, 1, |tile| tile.terrain = "desert".into());
+    assert_eq!(major_at(&wm, pangaea, balanced), MAJOR_TESTS);
+}
+
+#[test]
+fn a_legendary_start_may_stand_beside_a_wonder() {
+    let mut wm = good_board();
+    let beside = wm.neighbors(site())[3];
+    wm.tiles.get_mut(&beside).unwrap().feature = Some("uluru".into());
+    let at = |position| major_at(&wm, MapScript::Pangaea, position);
+    assert_eq!(at(StartPosition::Legendary), MAJOR_TESTS);
+    assert!(at(StartPosition::Standard) < MAJOR_TESTS);
+    assert!(at(StartPosition::Balanced) < MAJOR_TESTS);
+}
+
+#[test]
 fn no_major_starts_in_the_rows_at_the_poles() {
     let rules = Rules::embedded();
     let mut wm = board("grassland");
     for tile in wm.tiles.values_mut() {
         tile.resource = Some("silk".into());
     }
-    let tests = SiteTests::new(&rules, &wm, Rows::of(None), MapScript::Pangaea, 2, 3);
+    let tests = SiteTests::new(
+        &rules,
+        &wm,
+        Rows::of(None),
+        MapScript::Pangaea,
+        StartPosition::Standard,
+        2,
+        3,
+    );
     let open: Vec<i32> = (0..26)
         .filter(|row| tests.clear_of_the_poles(hex::offset_to_axial(20, *row)))
         .collect();
@@ -163,6 +204,7 @@ fn a_crowded_map_stops_asking_for_a_luxury() {
             &wm,
             Rows::of(None),
             MapScript::Pangaea,
+            StartPosition::Standard,
             majors,
             minors,
         );
@@ -243,6 +285,7 @@ fn rolled_majors_pass_the_scripts_tests() {
                 &wm,
                 Rows::of(None),
                 script,
+                StartPosition::Standard,
                 size.default_players,
                 size.default_city_states,
             );

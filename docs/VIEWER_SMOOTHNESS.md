@@ -1831,6 +1831,16 @@ and nothing may rewrite the module behind it. When the tool meets an
 instruction it does not know, or Node is missing, the engine is published
 without hints and the run carries a warning.
 
+**That warning stood on 21 publishes of 22 up to 2026-12-25,** and the engines
+went out without hints. The copy that counts kept its counters at address 0
+until the engine had answered a first call, the one that asked it for their
+room. That call is counted too: three of its counts landed in the text of the
+rules, which then would not parse. Where they land follows the order the
+compiler puts the functions in, so one build in some was whole. The counters
+now get memory of their own before the engine runs at all. On the engine `/test`
+served that morning the hints are worth -4.7% in Node (the middle of twelve
+pairs, six worlds to turn 130, the same games).
+
 ## A patched engine keeps its compiled code (2026-12-24)
 
 Chrome keeps the code it compiled for the engine and the next visit takes it up: a

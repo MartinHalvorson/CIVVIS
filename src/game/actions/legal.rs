@@ -1549,10 +1549,8 @@ impl Game {
         unit_purchase_ctx: &super::UnitPurchaseFastCtx,
         cache_unit_prices: bool,
         has_city_religion: bool,
-        city_owned: bool,
         formations_land: bool,
         formations_sea: bool,
-        ships_cache: &mut Option<bool>,
         purchases: &mut Vec<Action>,
     ) {
         for (&unit, spec) in &self.rules.units {
@@ -1598,24 +1596,7 @@ impl Game {
                     continue;
                 }
                 if !special_faith {
-                    let ok = if prefilter.fast_unit_production_gate && city_owned {
-                        let ships_hint = (spec.domain.as_deref() == Some("sea")).then(|| {
-                            *ships_cache.get_or_insert_with(|| self.city_launches_ships(city))
-                        });
-                        self.can_produce_unit_fast(
-                            pid,
-                            cid,
-                            city,
-                            unit,
-                            true,
-                            0.0,
-                            ships_hint,
-                            Some(prefilter.tech_civic_bits),
-                        ) && (unit != names.trader || self.trader_is_for_sale(pid, cid))
-                    } else {
-                        self.can_supply(pid, cid, &Item::Unit { unit })
-                    };
-                    if !ok {
+                    if !self.can_supply(pid, cid, &Item::Unit { unit }) {
                         continue;
                     }
                     verified_unit_producible = true;
@@ -2166,10 +2147,8 @@ impl Game {
                 unit_purchase_ctx,
                 cache_unit_prices,
                 has_city_religion,
-                city_owned,
                 formations_land,
                 formations_sea,
-                &mut ships_cache,
                 &mut purchases,
             );
         }

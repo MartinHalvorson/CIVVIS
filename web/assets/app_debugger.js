@@ -10762,8 +10762,10 @@ const TOMORROW_STYLE = `
     font-size: 11px; font-weight: 700; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis;
   }
   #tmr-wake:hover:not(:disabled) { color: #fff; border-color: #eef3f7; }
-  /* With little room the name goes over the line, beside the buttons. */
-  @media (max-width: 900px) {
+  /* With little room the name goes over the line, beside the buttons. The
+     left panel takes 220 pixels of these: in a window 1,000 wide the line
+     between the name and the buttons was 14 pixels long until 2026-12-25. */
+  @media (max-width: 1200px) {
     #tomorrowbar { grid-template-columns: minmax(0, 1fr) auto; }
     #tomorrowbar .tmr-name { grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 12px; }
     #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; }
@@ -10792,6 +10794,21 @@ const TOMORROW_STYLE = `
     }
     #tmr-jump span { letter-spacing: 0; }
     #tomorrowbar .tmr-said { min-height: 28px; line-height: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  }
+  /* A phone held sideways has the width and not the height: the loop, the
+     pickers and the buttons are one row, over a lower line. The bar took 161
+     of 390 pixels until 2026-12-25. */
+  @media (max-height: 500px) and (orientation: landscape) {
+    html.phone #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.phone #tomorrowbar .tmr-name b, html.phone #tomorrowbar .autoplay-field > span { display: none; }
+    html.phone #tomorrowbar .tmr-acts {
+      grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
+      grid-template-areas: "turns ai jump auto wake"; gap: 0 7px;
+    }
+    html.phone #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    html.phone #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
+    html.phone #tomorrowbar .tmr-rail { height: 28px; }
+    html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; }
   }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
@@ -11304,14 +11321,16 @@ if (TOMORROW) {
   // The standings and the victory tracker open with the game: the Civilization
   // VI screen's Rankings are opened before its first state is drawn, and the
   // choice a played game keeps between visits (`settleSoloRankings`) is not
-  // read. Rankings still folds them for a look at the map.
+  // read. Rankings still folds them for a look at the map. On a phone they
+  // cover the map (sideways, all of it), so it opens without them, as every
+  // page does on a phone, and Rankings brings them up.
   soloRankingsSettled = true;
   let ranked = false;
   // Behind `render` and `drawTurnLoop`, as the debugger's bar is: every
   // state is read for the loops, and the buttons follow the turn's standing.
   const drawState = render;
   render = function (st, ...rest) {
-    if (!ranked) { ranked = true; toggleRankingsReport(true, false); }
+    if (!ranked) { ranked = true; toggleRankingsReport(window.CIVVIS_PHONE !== true, false); }
     const drawn = drawState(st, ...rest);
     try { tomorrowWatch(); tomorrowDraw(); tomorrowWords(); } catch (error) { console.error("edge of tomorrow", error); }
     return drawn;
