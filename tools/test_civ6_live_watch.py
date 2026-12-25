@@ -232,6 +232,23 @@ class StallRescueTests(_Watched):
         self.assertEqual(self.end(stall, stall, stall, stall), stall)
         self.assertEqual(self.hands.dialogue.call_count, 3)
 
+    def test_a_rescue_that_worked_is_not_held_against_the_next_one(self) -> None:
+        """civvis-20260731T040858Z stalled at t118, t130, t146 and t198, moved on
+        after each of its three rescues, and was given up at the fourth."""
+        turns = iter([118, 130, 146, 198, 198, 198, 198])
+        reasons = iter(["stalled: no event for 240s"] * 7)
+
+        def follow() -> str:
+            self.state["turn"] = next(turns)
+            return next(reasons)
+
+        with mock.patch.object(self.watch, "follow", follow):
+            self.assertEqual(self.watch.to_the_end(), "stalled: no event for 240s")
+        self.assertEqual(list(turns), [], "three tries for each screen")
+        self.assertEqual(self.hands.dialogue.call_count, 6)
+        self.assertEqual(self.photograph.call_args.args, (RUN / "stalled-6.png",))
+        self.assertEqual(self.said.getvalue().count("recovered from stall"), 3)
+
     def test_the_main_menu_has_nothing_to_rescue(self) -> None:
         self.menu.return_value = True
         self.assertEqual(self.end("stalled: no event for 420s"), "stalled: main menu")

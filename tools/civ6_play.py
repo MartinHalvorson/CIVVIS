@@ -7369,7 +7369,10 @@ class GameWatch:
     #
     # `--stall-rescues` reads "times to try dismissing a blocking screen before giving
     # up", and that is what it now means: give up on a screen the sweep cannot clear,
-    # not on a game that has been rescued before.
+    # not on a game that has been rescued before. The sign that a rescue worked is
+    # a new turn: `follow` only returns when the game ends or stalls again, so
+    # until 2026-12-25, when the count started over only for a game that had
+    # ended, it never did, and six recorded games were given up as before.
     def to_the_end(self) -> str:
         """Follow the game to its end, rescuing it from stalls; the reason."""
         reason = self.follow()
@@ -7396,8 +7399,9 @@ class GameWatch:
             # A queued desktop rescue may be driving the same screen right now.
             self.rescues.drain(30.0)
             dismiss_leader_dialogue()
+            stalled_at = self.state.get("turn")
             reason = self.follow()
-            if not reason.startswith("stalled"):
+            if not reason.startswith("stalled") or self.state.get("turn") != stalled_at:
                 print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
                 consecutive = 0
         return reason
@@ -8843,7 +8847,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "damage. Pass a large value to restore that behaviour "
                          "and withhold the fix.")
     ap.add_argument("--stall-rescues", type=int, default=3,
-                    help="times to try dismissing a blocking screen before giving up")
+                    help="times to try dismissing a blocking screen before giving up; "
+                         "a new turn starts the count over")
     # ⚠ A FALSE STALL IS NOT FREE. The rescue SWEEPS CLICKS across the game window,
     # which is safe only because a stall means a leader screen is up; on a live map a
     # click selects a unit and the next one orders it to move. Overnight on 2026-07-31
