@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import sys
 import shutil
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -2143,6 +2144,21 @@ class UserModsFolderInstallTest(unittest.TestCase):
         (self.user / "CivvisControl.modinfo").write_text("<Mod/>")
         self.assertTrue(install.uninstall())
         self.assertFalse(self.user.exists() or self.dlc.exists())
+
+    def test_a_read_only_mark_is_taken_off_before_windows_removes_the_mod(self) -> None:
+        self.assertEqual(install.install(self.PERSON), self.user)
+        self.user.chmod(0o555)
+        rmtree = shutil.rmtree
+
+        def windows(folder: Path) -> None:
+            if not folder.stat().st_mode & stat.S_IWUSR:
+                raise PermissionError(13, "Access is denied")
+            rmtree(folder)
+
+        with patch.object(install, "_use_finder", return_value=False), \
+                patch.object(install.shutil, "rmtree", side_effect=windows):
+            self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists())
 
     def test_a_copy_that_cannot_be_removed_stops_the_install(self) -> None:
         install.install(self.UNATTENDED)
