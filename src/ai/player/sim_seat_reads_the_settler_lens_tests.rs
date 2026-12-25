@@ -32,6 +32,9 @@ fn hidden_rival() -> (Game, Pos, Pos) {
     game.found_city_for(0, home, None);
     let city = game.found_city_for(1, rival, None);
     game.cities.get_mut(&city).unwrap().pop = 10;
+    // Only a civilization that has met us presses on our cities.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
     game.players[0].explored = game.wdisk(site, 1).into_iter().collect();
     (game, site, rival)
 }
