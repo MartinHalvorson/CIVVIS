@@ -35521,6 +35521,36 @@ CivvisPolicy.settleDeck = function(turn, now)
 	return false;
 end;
 
+-- ★★ THE CONGRESS HANDS A SEAT ITS TURN BACK BEFORE IT ASKS FOR THE BALLOT.
+--
+-- Civ VI gives every Hot Seat player a second, short turn for the Congress vote. The
+-- seat reads active about 30 ms before the vote's end-turn prompt goes up, and the hold
+-- that protects the ballot (`congressBallotPending`) needs that prompt. A tick in those
+-- 30 ms found nothing to answer and ended the turn, and Civ VI recorded one free vote for
+-- the first choice on every resolution. Solo games vote from the popup and lost none of 941
+-- ballots; the filmed Hot Seat games lost 16 of 471 regular ballots and 20 of 209
+-- emergency ones. SwingVote's was among them at turn 162 of rhai5-ffa-20261224T213307Z: some
+-- 640 Favor in the bank, and its free vote for the +2 Diplomatic Victory points went to a rival.
+--
+-- So from the handback until this turn's ballot is in, End Turn is refused for up to
+-- `CongressPromptSeconds` ("wait"). After that the tick votes without the prompt
+-- ("cast"), and the turn ends as before whatever came of it. False otherwise.
+CivvisQueue.congressOwed = function(turn)
+	if cfg.Hotseat ~= true or CivvisQueue.congressHandoffTurn ~= turn
+			or envoyTally.ballot_turn == turn or CivvisQueue.congressCastTurn == turn then
+		return false;
+	end
+	local seen = softSeen["ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"];
+	if seen ~= nil and seen.voted_turn == turn then return false; end
+	local now, since = CivvisClock.now(), CivvisQueue.congressOwedSince;
+	if type(now) ~= "number" or now ~= now then return false; end
+	if since == nil or since.turn ~= turn or now < since.at then
+		since = { turn = turn, at = now };
+		CivvisQueue.congressOwedSince = since;
+	end
+	return now - since.at < (tonumber(cfg.CongressPromptSeconds) or 3) and "wait" or "cast";
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -35551,8 +35581,9 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 			return false;
 		end
 	end
-	-- Hotseat only: a turn the engine handed back has its units settled first,
-	-- and no end goes out in the same breath as a unit order (see below).
+	-- Hotseat only: a turn the engine handed back has its units settled first, no end
+	-- goes out in the same breath as a unit order (see below), and a Congress ballot
+	-- still owed is cast first (`congressOwed`).
 	if cfg.Hotseat == true then
 		local diagHeld = false;
 		if CivvisSeat.standInDiag ~= nil then
@@ -35563,6 +35594,7 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 			CivvisQueue.endTurnRetryTurn = turn;
 			return false;
 		end
+		if CivvisQueue.congressOwed(turn) == "wait" then return false; end
 	end
 	if CivvisPolicy.settleDeck(turn, now) then
 		CivvisQueue.endTurnRetryTurn = turn;
@@ -36614,6 +36646,13 @@ local function tick()
 		-- dismissed, and a controller that treats it as a gate sits on the same
 		-- turn until the run times out. Answering and then ending loses at most
 		-- the value of one decision; waiting loses the whole game.
+		if CivvisQueue.congressOwed(turn) == "cast" then
+			CivvisQueue.congressCastTurn = turn;
+			local cast, spent, why, leader, leaderPoints, leaderScore, mode = voteWorldCongress(pid, turn);
+			emit("wc_vote", { turn = turn, cast = cast, spent = spent, why = why, leader = leader,
+			                  leader_points = leaderPoints, leader_score = leaderScore,
+			                  source = "handback", mode = mode });
+		end
 		local blocker = currentBlocker(pid);
 		blocker = CivvisSeeCongressResults(pid, turn, blocker);
 		CivvisSendChosenBelief(player, pid, turn);
