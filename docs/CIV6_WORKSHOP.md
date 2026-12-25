@@ -74,6 +74,16 @@ Global → CIVVIS AI fix** for its breakdown. Keep the mod enabled on reload.
 Old saves retain their starting choice. The setting is hidden for
 **Firaxis (original AI)**, non-Ancient starts and unsupported rulesets.
 
+**Still on the original Steam version 8?** Open **Single Player** in the
+companion before starting Civ VI. If the game is already open, quit to
+desktop and restart it once when prompted. The companion adds this picker
+beside that version in **CIVVIS Single Player**. Keep both mods enabled when
+loading the save. The original version's report has no level indicator.
+Check the companion window after each CIVVIS rival has played a turn.
+It confirms the level from the rivals' own game data. Once the newer AI fix
+arrives, open the companion before launching Civ VI so it can retire its
+extra copy. It never edits your subscription.
+
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
 mod enabled while continuing a save that uses it.
