@@ -1082,8 +1082,8 @@ const GOD_OF_WAR_HOLY_SITE_RANGE: i32 = 8;
 const STANDARD_DEAL_TURNS: u32 = 30;
 /// `DiplomaticActions.Cost` of `DIPLOACTION_DIPLOMATIC_DELEGATION` and
 /// `_RESIDENT_EMBASSY`, at Standard speed ([`Game::diplomatic_mission_gold`]).
-const DELEGATION_GOLD: f64 = 25.0;
-const EMBASSY_GOLD: f64 = 50.0;
+pub(crate) const DELEGATION_GOLD: f64 = 25.0;
+pub(crate) const EMBASSY_GOLD: f64 = 50.0;
 /// Civ VI's published grievance caps and one-off values. City occupation and
 /// razing begin from a population-scaled share of the capture cap; the
 /// casus-belli profile below applies the published proportional modifiers.

@@ -351,6 +351,8 @@ impl BasicAi {
                 .filter(|other| {
                     !g.players[*other].is_minor
                         && !g.is_at_war(pid, *other)
+                        && !g.denounced_active(pid, *other)
+                        && !g.denounced_active(*other, pid)
                         && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
                 })
                 .min_by(|first, second| {

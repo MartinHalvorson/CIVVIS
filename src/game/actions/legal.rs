@@ -3644,12 +3644,13 @@ impl Game {
                         acts.push(Action::Denounce { player: o.id });
                     }
                     if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
+                        && self.diplomatic_mission_open(pid, o.id, "delegation")
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
                     if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
-                        && p.civics.contains(&crate::name!("diplomatic_service"))
+                        && self.diplomatic_mission_open(pid, o.id, "embassy")
                         && !self
                             .diplomatic_mission_to(pid, o.id)
                             .is_some_and(|mission| mission.kind == "embassy")

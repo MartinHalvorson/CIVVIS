@@ -354,3 +354,57 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
     game.apply(0, &order).unwrap();
     assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
 }
+
+/// `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED`: `InternationalMajors` 1,
+/// `InternationalMinors` and `Domestic` 0. In 658 logged turns under a ban of our
+/// own we had no route to a rival, and our routes to city-states ran on.
+#[test]
+fn a_trade_ban_leaves_city_states_alone() {
+    let mut game = Game::new_full(3, 44, 28, 7431, 250, 1, false);
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    let mut homes: Vec<u32> = (0..3)
+        .map(|pid| {
+            let settler = game
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            game.found_city_for(pid, game.units[&settler].pos, None)
+        })
+        .collect();
+    homes.push(game.player_city_ids(minor)[0]);
+    let ways = [(0, 1), (1, 0), (0, 3), (1, 2)];
+    for (from, to) in ways {
+        game.routes.push(TradeRoute {
+            origin: homes[from],
+            dest: homes[to],
+            owner: from,
+            ends: game.turn + 90,
+        });
+    }
+    let trade = CongressResolution {
+        id: "trade_policy".to_string(),
+        title: "Trade Policy".to_string(),
+        choices: vec!["B:0".to_string()],
+        ballots: [(1, ("B:0".to_string(), 1))].into(),
+    };
+    game.congress = Some(CongressSession {
+        convened: game.turn,
+        closes: game.turn + 1,
+        resolutions: vec![trade],
+    });
+    game.turn += 1;
+    game.process_congress();
+    assert!(game.congress_effect_active("trade_policy", "B", "0"));
+
+    let running: Vec<(u32, u32)> = game.routes.iter().map(|r| (r.origin, r.dest)).collect();
+    assert_eq!(running, [(homes[0], homes[3]), (homes[1], homes[2])]);
+    let banned = |from: usize, to: usize| {
+        game.validate_trade_route_destination(from, homes[from], homes[to])
+            .is_err_and(|refusal| refusal.contains("embargoes"))
+    };
+    assert_eq!(
+        ways.map(|(from, to)| banned(from, to)),
+        [true, true, false, false]
+    );
+}
