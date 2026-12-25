@@ -28,6 +28,8 @@ Examples:
       --games 64 --confirm-blocks 2 --block-stride 100000 --jobs 4
   python3 tools/deity_gene_screen.py run --profile deity-no-diplo-religion --mode bundle \\
       --with settle-sooner --without raids-cut-tourism --games 40 --jobs 4
+  python3 tools/deity_gene_screen.py run --hosted --work-dir ~/deity_run \\
+      --profile rhai-5-live --genes battle-planner --games 200
   python3 tools/deity_gene_screen.py analyze --manifest /tmp/deity_run/manifest.json
 """
 
@@ -49,6 +51,11 @@ from typing import Any, Callable, Iterable, Sequence
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import hosted_games  # noqa: E402
+
 DEFAULT_LEDGER = ROOT / "docs" / "gene_ledger.json"
 DEFAULT_RANKING = ROOT / "GENE_HEURISTIC_RANKING.md"
 DEFAULT_BOOTSTRAP_SAMPLES = 2000
@@ -2460,7 +2467,19 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
             "so confirmation blocks use disjoint map seeds"
         )
 
-    binary = discover_gene_screen_binary(Path(args.binary) if args.binary else None)
+    hosted = bool(getattr(args, "hosted", False))
+    if hosted and args.binary:
+        raise SystemExit("--hosted builds gene_screen from this checkout's commit: leave out --binary")
+    if hosted and not args.work_dir:
+        raise SystemExit("--hosted needs a --work-dir: the rows come back there, also after a cut")
+    if hosted:
+        binary = Path("gene_screen")
+    else:
+        binary = discover_gene_screen_binary(Path(args.binary) if args.binary else None)
+    asked_for_a_plan = args.dry_run
+    if hosted:
+        # Every run is planned below, and all of them are played as one batch.
+        args = argparse.Namespace(**{**vars(args), "dry_run": True})
     baseline = load_baseline_genome(Path(args.baseline_genome) if args.baseline_genome else None)
     all_tags = load_screenable_tags()
     families = build_families(all_tags)
@@ -2492,7 +2511,7 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
             "confirm_blocks": confirm_blocks,
             "block_stride": block_stride,
             "jobs": args.jobs,
-            "binary": str(binary),
+            "binary": "built on GitHub's runners" if hosted else str(binary),
             "profile_args": p_args,
         }
 
@@ -2779,7 +2798,12 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
         manifest_path = work_dir / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-        if args.dry_run:
+        if hosted and not asked_for_a_plan:
+            try:
+                hosted_games.play_all([cmd[1:] for cmd in planned_cmds])
+            except hosted_games.Refused as why:
+                raise SystemExit(f"--hosted: {why}") from why
+        elif args.dry_run:
             return {
                 "kind": "deity_gene_screen_dry_run",
                 "profile": profile.name,
@@ -3092,6 +3116,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--binary", help="Explicit path to gene_screen binary.")
     p_run.add_argument("--baseline-genome", help="Baseline genome file (default: docs/gene_ledger.json).")
     p_run.add_argument("--work-dir", help="Directory to store arm JSONL files and manifest.json.")
+    p_run.add_argument(
+        "--hosted",
+        action="store_true",
+        help="Play the games on GitHub's runners (tools/hosted_games.py), at this checkout's "
+             "commit, which must be pushed. --jobs and --nice then say nothing.",
+    )
     p_run.add_argument("--resume", action="store_true", help="Reuse completed arm JSONLs in --work-dir.")
     p_run.add_argument("--ranking", default=str(DEFAULT_RANKING), help="Path to GENE_HEURISTIC_RANKING.md.")
     p_run.add_argument("--bootstrap", type=int, default=DEFAULT_BOOTSTRAP_SAMPLES, help="Bootstrap resamples (default: 2000).")

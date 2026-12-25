@@ -115,9 +115,41 @@ pub(super) fn set_process_switches(args: &[String]) {
     }
 }
 
+/// The games of a batch that one process plays: every `of`-th, from `index`.
+///
+/// ⚠ A SLICE IS NOT A SMALLER BATCH. A game's index in its batch decides its
+/// rival chairs, its measured seat and its draw as well as its map, so the
+/// same seeds started as batches of their own are other games: on 2026-12-25
+/// games 1 and 2 of a batch of three, each played as a batch of one, had
+/// another civilization in the measured seat. The slices of one batch are its
+/// own games, and their rows together are the rows of the whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Slice {
+    pub(super) index: usize,
+    pub(super) of: usize,
+}
+
+impl Slice {
+    pub(super) const WHOLE: Slice = Slice { index: 0, of: 1 };
+
+    /// `I/N`, with `I` from 0 to `N`-1.
+    pub(super) fn parse(spec: &str) -> Option<Slice> {
+        let (index, of) = spec.split_once('/')?;
+        let (index, of) = (index.parse().ok()?, of.parse().ok()?);
+        (index < of).then_some(Slice { index, of })
+    }
+
+    /// The indices of its games in a batch of `games`.
+    pub(super) fn games(self, games: usize) -> Vec<usize> {
+        (self.index..games).step_by(self.of).collect()
+    }
+}
+
 /// How many games, from which seed, and how they are run.
 pub(super) struct Run {
     pub(super) games: usize,
+    /// Which of them this process plays.
+    pub(super) slice: Slice,
     /// The size the whole screen was registered at, over all its sessions.
     pub(super) target_games: usize,
     pub(super) start_seed: u64,
@@ -128,8 +160,23 @@ pub(super) struct Run {
 impl Run {
     pub(super) fn from_args(args: &[String]) -> Run {
         let games = number(args, "--games", 200).max(1) as usize;
+        let slice = match (present(args, "--slice"), text(args, "--slice")) {
+            (false, _) => Slice::WHOLE,
+            (true, spec) => spec
+                .as_deref()
+                .and_then(Slice::parse)
+                .filter(|slice| slice.index < games)
+                .unwrap_or_else(|| {
+                    refuse(format!(
+                        "gene_screen: --slice takes I/N, game I of the {games} and every N-th \
+                         after it (I from 0 to N-1, and below {games}), got {}",
+                        spec.unwrap_or_default()
+                    ))
+                }),
+        };
         Run {
             games,
+            slice,
             // ⭐ PRE-REGISTER THE SIZE. A single-session batch declares it by
             // playing it, so `--games` is the default target and no operator has
             // to remember a second flag. `--target-games` is for the screen
@@ -664,4 +711,30 @@ fn victory_mask(spec: &str, victories: VictoryConditions) -> VictoryMask {
         ));
     }
     mask
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Slice;
+
+    #[test]
+    fn the_slices_of_a_batch_play_each_of_its_games_once() {
+        for (games, of) in [(1, 1), (7, 3), (96, 8), (5, 5)] {
+            let mut played: Vec<usize> = (0..of)
+                .flat_map(|index| Slice { index, of }.games(games))
+                .collect();
+            played.sort_unstable();
+            assert_eq!(played, (0..games).collect::<Vec<_>>(), "{games} over {of}");
+        }
+        assert_eq!(Slice { index: 1, of: 3 }.games(7), [1, 4]);
+        assert_eq!(Slice::WHOLE.games(3), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_slice_is_one_of_n_counted_from_zero() {
+        assert_eq!(Slice::parse("2/8"), Some(Slice { index: 2, of: 8 }));
+        for bad in ["8/8", "0/0", "1", "-1/3", "a/3", "1/3/5", ""] {
+            assert_eq!(Slice::parse(bad), None, "{bad:?}");
+        }
+    }
 }

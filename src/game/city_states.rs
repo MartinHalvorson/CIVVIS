@@ -98,7 +98,93 @@ impl CachedCityStateTypes {
     }
 }
 
+/// The share of the living majors that must know a technology or a civic
+/// before the city-states are taught it. The shipped rule is compiled; this is
+/// the share `BARBARIAN_TECH_PERCENT` names, and the one live games fit (see
+/// `Game::city_state_learns`).
+const CITY_STATE_LEARNS_PERCENT: usize = 50;
+
 impl Game {
+    /// A city-state keeps up with the majors: each turn it learns one
+    /// technology and one civic that at least half of the living majors know,
+    /// the cheapest first, unless its own research finished one this turn.
+    ///
+    /// Read off the score of live city-states (2 a technology, 3 a civic), all
+    /// 6-player Online games of 2026-12: at turn 60 they knew 17.8 technologies
+    /// and 13.6 civics, at turn 100 32.8 and 24.1, where this engine's, on
+    /// their own few Science, knew 8 technologies and 12. On 1,538 city-state
+    /// turns with every rival's trees in the log their count is that of the
+    /// nodes known to three of the six majors, 1.8 to 2.6 technologies apart
+    /// on average; two majors or four miss by twice that. Two technologies on
+    /// one turn is 1% of turns, and a run of them comes on consecutive turns.
+    pub(super) fn city_state_learns(
+        &mut self,
+        pid: usize,
+        tech_finished: bool,
+        civic_finished: bool,
+    ) {
+        if !tech_finished {
+            if let Some(tech) = self.next_common_node(pid, true) {
+                self.grant_free_technology(pid, tech);
+                for city in self.player_city_ids(pid) {
+                    self.modernize_unit_queue(pid, city);
+                }
+                self.drop_obsolete_production(pid);
+            }
+        }
+        if !civic_finished {
+            if let Some(civic) = self.next_common_node(pid, false) {
+                let player = &mut self.players[pid];
+                player.civics.insert(civic);
+                player.boosted_civics.remove(&civic);
+                if player.civic.as_deref() == Some(civic.as_str()) {
+                    player.civic = None;
+                    player.civic_progress = 0.0;
+                }
+                self.apply_tree_completion(pid, false, &civic, true);
+            }
+        }
+    }
+
+    /// The cheapest technology (or civic) `pid` could study now that at least
+    /// `CITY_STATE_LEARNS_PERCENT` of the living majors already know.
+    fn next_common_node(&self, pid: usize, technologies: bool) -> Option<Name> {
+        fn known(player: &Player, technologies: bool) -> &BTreeSet<Name> {
+            if technologies {
+                &player.techs
+            } else {
+                &player.civics
+            }
+        }
+        let majors: Vec<&BTreeSet<Name>> = self
+            .players
+            .iter()
+            .filter(|player| player.alive && player.is_major())
+            .map(|player| known(player, technologies))
+            .collect();
+        let own = known(&self.players[pid], technologies);
+        let nodes = if technologies {
+            &self.rules.techs
+        } else {
+            &self.rules.civics
+        };
+        nodes
+            .iter()
+            .filter(|(node, spec)| {
+                !own.contains(*node)
+                    && spec
+                        .requires
+                        .iter()
+                        .all(|need| own.contains(&Name::new(need)))
+            })
+            .filter(|(node, _)| {
+                let knowers = majors.iter().filter(|set| set.contains(*node)).count();
+                knowers > 0 && knowers * 100 >= majors.len() * CITY_STATE_LEARNS_PERCENT
+            })
+            .min_by(|(a, x), (b, y)| x.cost.total_cmp(&y.cost).then_with(|| a.cmp(b)))
+            .map(|(node, _)| *node)
+    }
+
     /// The shipped `MinorCivBonuses` type a city-state pays its 1/3/6 Envoy
     /// thresholds in. Every seat the roster names carries one; a name the
     /// roster does not know (a mod's own city-state) falls back to Trade,

@@ -3737,11 +3737,15 @@ function responsiveTextTargets(root) {
 
 // The boxes a fitted size leaves behind: the element's own, the run inside it,
 // and the parent it is measured against. Read only while every size is written
-// and no layout is owed, so asking costs nothing the next paint would not.
-function responsiveFitBox(element) {
+// and no layout is owed, so asking costs nothing the next paint would not. The
+// parent's width is part of it for a rule that measures against that width, and
+// for no other: a cell that comes to lead its column loses the hairline at its
+// left and is a pixel wider inside, and each time the whole masthead was gone
+// over once more for it (2026-12-25).
+function responsiveFitBox(element, rule) {
   const parent = element.parentElement;
   return `${element.clientWidth},${element.clientHeight},${element.scrollWidth},` +
-    `${element.scrollHeight},${parent?.clientWidth},${parent?.clientHeight}`;
+    `${element.scrollHeight},${rule.parentWidth ? parent?.clientWidth : ""},${parent?.clientHeight}`;
 }
 
 function responsiveFitHolds(element, rule, skipBox = false) {
@@ -3752,7 +3756,7 @@ function responsiveFitHolds(element, rule, skipBox = false) {
   if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
       element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
   if (skipBox && fit.box !== null) return true;
-  return fit.box === responsiveFitBox(element);
+  return fit.box === responsiveFitBox(element, rule);
 }
 
 // A column fitted `together` has one size, so one cell of it going stale puts
@@ -3874,28 +3878,39 @@ function fitResponsiveType() {
   }
   responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear(); hudColumnsThisPass.clear();
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
-  let stale = [], moved = false;
+  const cells = new Set();                                 // the standings' cells whose words moved
+  let stale = [];
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
     if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
       if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
-      moved = true;
+      const cell = !whole.has(element) && r?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+      if (cell) cells.add(cell);
     }
   }
   // Words that moved can move the box beside them, whether or not their own size
-  // had to be measured: the boxes are gone over either way.
-  for (let round = 0; (stale.length || (moved && !round)) && round < 3; round++) {
+  // had to be measured: the boxes are gone over either way. But a column of the
+  // standings is as wide as its share and a row one height, so words in a cell
+  // move nothing outside it, and where all it says has been in it before, the
+  // sizes and boxes are those it had: a turn of those reads nothing, and has the
+  // page laid out once, by the picture that shows it.
+  let beside = new Set();                                  // the boxes to go over; null: all of them
+  if (cells.size) for (const [element, rule] of targets)
+    if (cells.has(element.closest("[data-hud-col]")) && !recallHudFit(element, rule, rootOf.get(element), targets)) beside.add(element);
+  for (let round = 0; (stale.length || (beside?.size && !round)) && round < 3; round++) {
     if (stale.length) {
       stale = responsiveFitWithColumns(stale, targets);
       responsiveFit(stale, targets);
+      // Not in those cells alone: a word in none of them, a whole column, the page.
+      if (beside && stale.some(element => !beside.has(element))) beside = null;
     }
     const fresh = new Set(stale); stale = [];
-    for (const element of targets.keys()) {
+    for (const element of beside || targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
-      const box = responsiveFitBox(element);
-      if (fresh.has(element)) {
+      const box = responsiveFitBox(element, fit.rule);
+      if (fresh.has(element) || !fit.box) {
         fit.box = box;
         const r = rootOf.get(element);
         if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
@@ -29249,7 +29264,8 @@ function syncPlayerLockPins() {
 // cannot feed itself: the pins are `position: sticky`, so they take their own
 // space in the flow either way and toggling one never resizes the ribbon.
 const playerRibbonSizeObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver(() => {
+  ? new ResizeObserver(entries => {
+      noteStandingsWidth(entries);
       syncPlayerLockPins(); syncPlayerHudColumns(); schedulePlayerHudWindowRefill();
     })
   : null;
@@ -30417,6 +30433,17 @@ function allianceWord(player) {
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
 }
+// Whoever answers a declaration of war on `player`: an Alliance is a Defensive
+// Pact, but it does not set friends of ours against us.
+function warAnsweredBy(player) {
+  return ((state.world_politics || {}).bonds || [])
+    .filter(bond => (bond.kind === "alliance" || bond.kind === "team") &&
+      (bond.first === player.id || bond.second === player.id))
+    .map(bond => state.players[bond.first === player.id ? bond.second : bond.first])
+    .filter(ally => ally && ally.id !== state.player && ally.alive &&
+      !ally.friend && !ally.allied && !ally.at_war_with_me)
+    .map(ally => ally.civ);
+}
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
   if (player.at_war_with_me) return {tone: "war", word: "At war", mark: "⚔"};
@@ -31116,7 +31143,6 @@ function dealWords(action) {
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
-  if (action.defensive_pact) parts.push("a Defensive Pact");
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
@@ -31147,7 +31173,6 @@ function drawDiplomacy() {
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
   const missionGold = state.mission_gold || {};
-  const defensivePacts = byPlayer("propose_defensive_pact");
   const jointWars = byPlayer("propose_joint_war");
   const promises = byPlayer("request_promise");
   const demands = byPlayer("demand_gold");
@@ -31203,6 +31228,8 @@ function drawDiplomacy() {
         : relationship === "friendly" ? "Friendly"
         : relationship === "unfriendly" ? "Unfriendly"
         : opinionWord(opinion);
+      const answered = player.is_minor ? [] : warAnsweredBy(player);
+      const joined = answered.length ? `. ${answered.join(" and ")} will join the war against you` : "";
       const actions = []
         .concat((delegations.get(player.id) || []).map(action =>
           diploButton(action, "✉ Send Delegation", "",
@@ -31210,9 +31237,6 @@ function drawDiplomacy() {
         .concat((embassies.get(player.id) || []).map(action =>
           diploButton(action, "🏛 Establish Embassy", "",
             `Pay ${missionGold.embassy} Gold for a Resident Embassy and one visibility level`)))
-        .concat((defensivePacts.get(player.id) || []).map(action =>
-          diploButton(action, "🛡 Propose Defensive Pact", "",
-            "An ally may accept a 30-turn pact that brings them into a defensive war")))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
           return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
@@ -31232,10 +31256,10 @@ function drawDiplomacy() {
             "They may refuse; Quick Deals shows what they would accept today")))
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
-            "A surprise war. Everyone who knows you will hold it against you")))
+            `A surprise war. Everyone who knows you will hold it against you${joined}`)))
         .concat((casus.get(player.id) || []).map(action =>
           diploButton(action, `⚔ ${titleCase(action.casus_belli)}`, "danger",
-            "A justified war carries far fewer grievances than a surprise one")))
+            `A justified war carries far fewer grievances than a surprise one${joined}`)))
         .concat((denounce.get(player.id) || []).map(action =>
           diploButton(action, "☒ Denounce", "",
             "Say publicly what you think of them. A war declared after this is not a surprise war")));
@@ -31260,7 +31284,8 @@ function drawDiplomacy() {
           meter("Their stance", titleCase(relationship)) +
           meter("Your mission", missionName(player.mission_to_them || player.delegation_to_them)) +
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
-          meter("Defensive Pact", player.defensive_pact ? `until ${player.defensive_pact}` : "none") +
+          meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
+            answered.length ? "bad" : "") +
           meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +

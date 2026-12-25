@@ -1323,7 +1323,7 @@ fn a_black_swan_strikes_the_open_turn_and_lets_go_of_the_turns_ahead() {
 /// rules, the agents or the page's state document cannot go on from.
 #[test]
 fn a_game_is_played_on_through_every_black_swan() {
-    for seed in [20_261_118_u64, 20_261_124] {
+    for seed in [20_261_119_u64, 20_261_124] {
         let mut params = stock_opening_params(seed);
         params.spectate = false;
         params.num_players = 3;

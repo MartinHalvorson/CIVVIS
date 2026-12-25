@@ -282,6 +282,75 @@ fn an_idle_conquest_is_left_from_turn_75() {
     assert_eq!(lane(&g, &campaign), VictoryTarget::Domination, "a campaign");
 }
 
+/// A duel at `rung` and Online speed, every victory open, at turn 75.
+fn idle_duel(rung: &str) -> (Game, AdvancedAi) {
+    let mut g = Game::new_full(2, 44, 26, 936_511, 250, 0, false);
+    for pid in 0..g.players.len() {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| g.units[unit].kind == "settler");
+        if let Some(unit) = settler {
+            let _ = g.apply(pid, &Action::FoundCity { unit });
+        }
+    }
+    g.difficulty = rung.to_string();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.turn = 75;
+    for victory in ["science", "culture", "religious", "diplomatic"] {
+        assert!(g.victory_conditions.is_enabled(victory), "{victory}");
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_stalled_conquest_takes_science();
+    (g, ai)
+}
+
+/// With Religion closed the seat leaves for Culture at any difficulty. With it
+/// open the usual clock holds against a bonus.
+#[test]
+fn an_idle_duel_with_religion_closed_is_left_for_culture() {
+    for rung in ["prince", "king", "immortal", "deity"] {
+        let (mut g, ai) = idle_duel(rung);
+        g.victory_conditions.religious = false;
+        assert_eq!(lane(&g, &ai), VictoryTarget::Culture, "{rung}");
+        let mut early = g.clone();
+        early.turn = 74;
+        assert_eq!(lane(&early, &ai), VictoryTarget::Domination, "{rung}");
+        g.victory_conditions.diplomatic = false;
+        assert_eq!(lane(&g, &ai), VictoryTarget::Culture, "{rung}");
+        g.victory_conditions.culture = false;
+        assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "{rung}");
+    }
+    let (g, ai) = idle_duel("immortal");
+    assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "Religion is open");
+}
+
+/// On level terms with Religion open it leaves for Diplomacy. With Diplomacy
+/// closed the usual clock and Science hold.
+#[test]
+fn an_idle_duel_on_level_terms_is_left_for_diplomacy() {
+    let (open, ai) = idle_duel("prince");
+    assert_eq!(lane(&open, &ai), VictoryTarget::Diplomacy);
+    let mut early = open.clone();
+    early.turn = 74;
+    assert_eq!(lane(&early, &ai), VictoryTarget::Domination, "too early");
+    let mut war = open.clone();
+    war.at_war.insert((0, 1));
+    assert_eq!(lane(&war, &ai), VictoryTarget::Domination, "at war");
+    war.turn = 125;
+    assert_eq!(lane(&war, &ai), VictoryTarget::Diplomacy);
+    let mut live = open.clone();
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "a live board");
+
+    let mut closed = open.clone();
+    closed.victory_conditions.diplomatic = false;
+    assert_eq!(lane(&closed, &ai), VictoryTarget::Domination);
+    closed.turn = 125;
+    assert_eq!(lane(&closed, &ai), VictoryTarget::Science);
+}
+
 #[test]
 fn a_conquest_under_way_waits_for_the_usual_clock_and_then_plays_culture() {
     let (g, ai) = level(75);

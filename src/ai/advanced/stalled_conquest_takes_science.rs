@@ -39,7 +39,10 @@
 //! Science: at Immortal 11 of 441 won when they left at turn 125 and 50 of 477
 //! at turn 75, and Culture did worse than that (16 of 216 against 25 of 209 in
 //! the same games). `docs/VICTORY_GENES.md`, section 12, has the other tables.
-//! In teams, in duels and on a live board nothing changes.
+//!
+//! **A duel is left from turn 75 too**, where a better race than Science is open
+//! ([`AdvancedAi::stalled_duel_lane`]).
+//! In teams and on a live board nothing changes.
 
 use super::*;
 
@@ -72,11 +75,31 @@ impl AdvancedAi {
             && Self::conquest_among_several(g, pid)
     }
 
+    /// Where a duel's stalled conquest goes. With Religion closed, Culture: it
+    /// won 91 of 122 at Prince and 63 of 73 at Immortal, where the usual clock
+    /// and Science won 12 of 105 and 20 of 78. With Religion open, Diplomacy on
+    /// level terms: 73 of 97 against 33 of 94. `None` leaves the usual clock and
+    /// lanes. No plan won more than those with Religion open against a bonus or
+    /// with Diplomacy closed.
+    fn stalled_duel_lane(g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if Self::rivals_without_teams(g, pid) != Some(1)
+            || super::battle_planner::mirrored_board(g, pid)
+        {
+            return None;
+        }
+        let rules = &g.victory_conditions;
+        if !rules.religious {
+            return rules.culture.then_some(VictoryTarget::Culture);
+        }
+        (Self::on_level_terms(g) && Self::congress_decides_a_duel(g, pid))
+            .then_some(VictoryTarget::Diplomacy)
+    }
+
     /// Whether such a seat leaves conquest before the usual clock: it is at
     /// peace with every major and holds no city one of them founded.
     fn idle_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
         let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
-        Self::conquest_among_several(g, pid)
+        (Self::conquest_among_several(g, pid) || Self::stalled_duel_lane(g, pid).is_some())
             && self.forced_target_player.is_none()
             && 100 * g.turn >= IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
             && !g.at_war_with_a_major(pid)
@@ -101,9 +124,13 @@ impl AdvancedAi {
         })
     }
 
-    /// The lane a stalled conquest takes: Culture where that wins most
+    /// The lane a stalled conquest takes: a duel's own
+    /// ([`Self::stalled_duel_lane`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
     fn stalled_conquest_lane(g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if let Some(lane) = Self::stalled_duel_lane(g, pid) {
+            return Some(lane);
+        }
         if Self::stalled_conquest_plays_culture(g, pid) {
             return Some(VictoryTarget::Culture);
         }
