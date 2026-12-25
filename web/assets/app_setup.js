@@ -6433,23 +6433,26 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // pixel of the globe what the ground's shaders do
 // (docs/VIEWER_SMOOTHNESS.md, "Without a graphics processor").
 //
-// What the canvas costs goes by tiles, and this by pixels. So a view with fewer
-// than PLANET_SOFT_TILES known tiles on it is the canvas's still (one people's
-// view, most of it bare parchment), and so is one closer than the largest face
-// serves, PLANET_SOFT_STRETCH times what that is sharpest for.
-const PLANET_SOFT_TILES = 1000;
+// It is the quicker however few tiles are known: one people's first forty, on a
+// globe of bare parchment, too. A view closer than the largest face serves,
+// PLANET_SOFT_STRETCH times what that is sharpest for, is the canvas's still.
 const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
 }
-// Whether so few known tiles face the viewer that the canvas is the quicker. A
-// tenth more than that hands them to the pixels, which then keep them until
-// they are fewer: a globe that turns on the line does not change hands.
-function planetSoftFewTiles(map, {basis:{out}, sheet}) {
-  const behind = sheet ?? -.03, enough = PLANET_SOFT_TILES * (map.soft.drawn ? 1 : 1.1); let known = 0;
-  for (let cell = 0; cell < map.cells.length && known < enough; cell++) if (dot3(map.cells[cell].center, out) > behind && TMAP.get(map.cellKeys[cell])) known++;
-  return !(map.soft.drawn = known >= enough);
+// The squares take several frames' time to paint, and the canvas one picture in
+// a fraction of that. So a page's first pictures are the canvas's, and the
+// squares are painted a frame after the stage has been seen (`stage-settled`,
+// above): the world shows as soon as it can, and nothing moves on it yet.
+function planetSoftWaits(gpu) {
+  if (gpu.seen === undefined) {
+    gpu.seen = false;
+    const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled");
+    const next = () => requestAnimationFrame(() => unseen() ? next() : requestAnimationFrame(() => setTimeout(() => { gpu.seen = true; if (state) draw(); })));
+    next();
+  }
+  return !gpu.seen;
 }
 // A pixel is some forty steps of arithmetic, and vector instructions take four
 // channels or four pixels a step: `planetSoftFill` below, built from
