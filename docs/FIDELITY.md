@@ -3448,18 +3448,54 @@ Continents, Online, Deity):
 
 | By turn | Land soldiers | Ships | Scouts and their successors | Seats that met siege, support or heavy cavalry |
 |---|---:|---:|---:|---:|
-| 20 | 1.8 / 2.5 | 0.3 / 0.3 | 1.3 / 2.3 | 0% / 0% |
-| 60 | 9.0 / 10.5 | 2.0 / 1.4 | 3.0 / 5.6 | 4% / 6% |
-| 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
-| 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
+| 20 | 1.8 / 2.2 | 0.3 / 0.3 | 1.3 / 1.8 | 0% / 0% |
+| 60 | 9.0 / 9.7 | 2.0 / 1.4 | 3.0 / 5.1 | 4% / 0% |
+| 100 | 14.6 / 15.0 | 3.8 / 3.7 | 4.2 / 7.0 | 12% / 6% |
+| 150 | 22.9 / 20.5 | 6.3 / 7.4 | 5.6 / 9.6 | 24% / 6% |
 
-🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
-the nearest city from their first turn.
+🟡 A seat still meets more Scouts here than in the game, and fewer city assaults reach
+it. Neither has been explained.
 
 Two things are ours. A party still on the road, or still on its way home, after 15
 turns is given up, because the trees set no limit. And the pause between two reports
 follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
 where the library takes that of the player reported.
+
+## How a Barbarian Scout looks for cities (2026-12-25)
+
+The Scouting tree of `BarbarianTribes` only takes a Scout home with its news. Until
+it has any, it moves by the exploring every computer player's units share, which is
+compiled and was read in the game's own library. CIVVIS sent it straight to the
+nearest city of a full civilization, wherever that was. The code is
+`src/game/barbarians/scouting.rs`.
+
+- It weighs the tiles it can stop on this turn, and takes the one from which it would
+  see the most tiles no Barbarian has seen. A tile that overlooks a road goes before
+  the first that does not. If it has movement left it chooses again, three times at
+  most.
+- It never stops on a player's land, because Barbarians are at war with every owner.
+  Nor does it stop where a unit it sees could attack next turn, within reach of
+  standing walls it sees, or where another Scout is going.
+- With nothing new in reach it makes for the nearest tile no Barbarian has seen.
+- With more than half its health gone it stays where it is.
+
+🟡 The game looks for that nearest tile region by region, its own first. Here it is
+the nearest of the landmass, or of the sea for a Galley.
+
+The same 24 simulated games beside 299 logged ones, for Scouts seen on two turns
+running:
+
+| | Live | Simulated |
+|---|---:|---:|
+| Stays where it is | 37% | 42% |
+| Moves 1, 2, 3 tiles | 32%, 24%, 6% | 31%, 21%, 5% |
+| 4 to 8 tiles from the seat's nearest city: comes nearer | 31% | 32% |
+| keeps its distance | 54% | 52% |
+| goes farther off | 15% | 16% |
+
+🟡 A Scout is seen on somebody's land 15% of the time in the logs and 6% here, nearly
+always within 2 tiles of a city of ours. It is seen within 3 tiles of one 54% of
+the time there and 28% here, so the game's Scouts stay about a city that ours leave.
 
 ## Where a Barbarian camp stands (2026-12-25)
 

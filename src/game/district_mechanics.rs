@@ -1883,6 +1883,10 @@ fn barbarian_scout_takes_the_settler_beside_it() {
                 game.remove_unit(unit);
             }
         }
+        // Nor does a camp's own Scout get there first.
+        for unit in game.player_unit_ids(barbarian) {
+            game.remove_unit(unit);
+        }
         let at = game.units[&settler].pos;
         if guarded {
             game.spawn_unit("warrior", 0, at);
