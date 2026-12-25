@@ -9345,6 +9345,32 @@ on at one end at least:
 | at a bend | 10 of 120 |
 | straight, with no such tile | 21 of 1,228 |
 
+Each end is open water, a city, a Canal, or a plot of the same empire that could
+take a Canal with the wonder's own tile counted as one of its two waters. That is
+how the 43 placed ones with known surroundings stood in 330 games, and it is the
+text's condition too. The wonder comes with a Canal on each end that has none of the
+three. CIVVIS used to cut Canals on up to two neighbours that could take one *without*
+the wonder, wherever they lay. These Canals leave the Woods or
+Rainforest they cross (12 of 12), which an ordinary Canal clears (0 of 44 kept).
+
+🟡 The game lays them out, unfinished, on the turn the wonder is begun, and takes them
+back if a rival finishes it first. CIVVIS adds them with the finished wonder.
+
+**What a building clears.** The improvement goes, Woods, Rainforest and Marsh go
+(except under Vietnam's districts, the Mbanza and a Wonder that asks for them), and so
+does a Bonus resource, on the turn the site is laid out:
+
+| Laid out over a Bonus resource | the resource is gone | still there |
+|---|---:|---:|
+| a district other than a Canal | 2,400 | 0 |
+| a Canal not beside a Panama Canal | 52 | 0 |
+| a Canal of the Panama Canal | 10 | 6 |
+| a Wonder | 557 | 1 |
+
+CIVVIS left it under the building, where a Batey beside it and the suzerain of
+Buenos Aires still counted it. What decides the 6 is not known; CIVVIS clears
+those too. Luxury and strategic resources stay for their owner.
+
 **The Golden Gate Bridge** needs land on two opposite sides, with water between
 them both ways round.
 
