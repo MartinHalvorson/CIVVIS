@@ -6519,6 +6519,10 @@ pub struct AdvancedAi {
     /// showed a column beside one of our cities, by (city, rival).
     frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
+    /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
+    /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
+    idle_army_takes_the_open_city: bool,
     /// This turn's reading of `advanced/table_guards_its_faith.rs`.
     guards_its_faith: bool,
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
@@ -8614,10 +8618,6 @@ pub struct AdvancedAi {
     /// treasury read, a garrison in the city taken and peace after it. See
     /// `advanced/score_takes_what_pays.rs`. Opt-in.
     score_seat_takes_what_pays_2: bool,
-    /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
-    /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
-    /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
-    idle_army_takes_the_open_city: bool,
     /// `score-seat-keeps-friends`: every seat but a Domination one (the name
     /// is the Score seat it was written for) accepts every friendship a major
     /// offers and offers one to every met major the host allows, nearest

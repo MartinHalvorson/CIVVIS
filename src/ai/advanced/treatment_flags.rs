@@ -540,6 +540,9 @@ impl AdvancedAi {
         /// `advanced/frontier_walls_before_the_surprise.rs`.
         frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in `idle-army-takes-the-open-city`; see
+        /// `advanced/score_takes_what_pays.rs`.
+        idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
         heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;
@@ -923,9 +926,6 @@ impl AdvancedAi {
         /// Opt-in `score-seat-takes-what-pays-2`; see
         /// `advanced/score_takes_what_pays.rs`.
         score_seat_takes_what_pays_2 => enable_score_seat_takes_what_pays_2, disable_score_seat_takes_what_pays_2;
-        /// Opt-in `idle-army-takes-the-open-city`; see
-        /// `advanced/score_takes_what_pays.rs`.
-        idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
         /// Opt-in `score-seat-founds-early`; see `advanced/score_seat_founds_early.rs`.
         score_seat_founds_early => enable_score_seat_founds_early, disable_score_seat_founds_early;
         /// Opt-in gene `score-seat-builds-the-bath`; see
