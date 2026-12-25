@@ -2589,6 +2589,24 @@ land before resources and starts existed, and refused rivers.
 | Other villages | `GoodyRange` 3, walking `dx` and `dy` from -3 to 2, so some plots at 3 are not checked | nearest neighbour never under 3, 14 at exactly 3 against 60 at 4 |
 | Starts | `dx` and `dy` from -3 to 3 with a range of 4, every start plot | not censused |
 
+### What a village gives (2026-12-24)
+
+The game logs two rolls for each village, "Choosing a Goody Hut Type" and
+"Choosing a Sub Type", with the range of each. CIVVIS drew the seven kinds of
+reward evenly every time. In two logged games 20 villages have a known finder,
+and all 20 pairs of ranges follow from these rules:
+
+| Rule | In the log |
+|---|---|
+| A kind weighs 800, and half as much each time that player has had it | first villages 4,000 to 5,600, then 400 less for each kind had; no player of eight got one kind twice |
+| A kind with nothing to give today is left out | 800 less while no city-state is met, before the Governor and Favor rewards open |
+| No healing for a healthy finder | kind Military out of 75, not 100 |
+| No Trader without a free Trade Route slot | kind Survivors out of 75 for two players whose one route was running |
+| A village swallowed by borders has no finder | kind Military out of 20, no Survivors |
+
+How far the halving goes is not known: no logged kind weighs less than 200.
+The Epic Quest's reward for a cleared camp is taken to count like a village.
+
 ## Closed: major start spacing
 
 `START_DISTANCE_MAJOR_CIVILIZATION` is **12** with `START_DISTANCE_RANGE_MAJOR`
@@ -7441,6 +7459,8 @@ Not modelled: +6 for a religious unit that has rested and fortified (12 defender
 `theology-fights-count-the-host-edge` gave the AI's own reading some of this, and
 has nothing left to add.
 
+
+
 ## A starved city grows back at once (2026-12-24)
 
 When a city's Food ran out CIVVIS took a citizen and left the bank empty, so the
@@ -7458,7 +7478,6 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
-
 
 ## Four leaders' missing rows (2026-12-24)
 
