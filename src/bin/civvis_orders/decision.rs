@@ -1,0 +1,1373 @@
+//! One reply to the host: the plan of a turn, and every order that comes of it.
+//!
+//! [`decide`] lists the stages. Their order is the contract: a filter sees what the
+//! stages before it left, the host carries the orders out in the order they are
+//! sent, and what is written down as sent is what really went.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use civvis::ai::finishing::WarFinishingVolley;
+use civvis::ai::{AdvancedAi, HostFrameMovement, PlanReport};
+use civvis::game::{Action, Game};
+use civvis::hex;
+use civvis::mirror::{self, LiveMirror, Snapshot, StateSnapshot};
+
+use super::board_note::{BeforeTurn, Note};
+use super::planned_actions::Crossed;
+use super::*;
+
+/// The immutable live-arm identity. Keeping it as one value prevents a new
+/// experimental gene from growing the already busy turn-decider signature.
+#[derive(Clone, Copy)]
+pub(super) struct DecisionArm<'a> {
+    pub(super) war_from_plan: bool,
+    pub(super) forced_on: &'a [&'a str],
+    pub(super) withheld: &'a [String],
+}
+
+/// Per-run state the decider carries between host turns.
+pub(super) struct DecisionMemory<'a> {
+    pub(super) ours: &'a mut BTreeMap<i64, String>,
+    pub(super) host_peace_retries: &'a mut HostPeaceRetries,
+    pub(super) host_move_refusals: &'a mut HostMoveRefusals,
+    /// The actuation contract's memory: orders the host has provably refused.
+    pub(super) host_order_refusals: &'a mut HostOrderRefusals,
+    pub(super) air_assault_continuation: &'a mut air_assault_continuation::Continuation,
+    pub(super) governor_exchange: &'a mut governor_exchange::Continuation,
+}
+
+pub(super) fn decide(
+    mirror_state: &mut LiveMirror,
+    ai: &mut AdvancedAi,
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: DecisionMemory<'_>,
+) -> String {
+    // Every live-bridge adapter and repair, in one place, so that the headless
+    // measurement arms play the controller the bridge deploys. The names were
+    // checked before the first board was read; a registry that has drifted since must
+    // not turn a treatment arm into the deployment arm in the middle of a game.
+    if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+        eprintln!("civvis-orders: {why}");
+        std::process::exit(2);
+    }
+    ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_space_chop(&mirror_state.game, 0);
+    // `unseen-capital-is-unseen`: the city memory was taken before the host's facts
+    // about capitals reached the board, and still crowns each rival's first city.
+    if ai.unseen_capital_is_unseen() {
+        mirror::refresh_city_memory(&mut mirror_state.game);
+    }
+
+    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory);
+    let work = turn.cross_the_plan(arm.withheld);
+    turn.cross_the_queues();
+    let plan = turn.ai.plan_report();
+    let buys_material = turn.bargain(plan.as_ref());
+    turn.use_great_people();
+    turn.note_production();
+    let reclaim = turn.war_peace_and_aid(plan.as_ref(), arm.war_from_plan);
+    turn.keep_the_sequence();
+    turn.evacuate_writings();
+    turn.pass_great_people();
+    turn.hang_the_art();
+    turn.route_traders_and_spies();
+
+    let walks = turn.fold_walks();
+    turn.cap_walks(&walks);
+    turn.choose_better_ground();
+    turn.drop_replays();
+    turn.continue_exchanges();
+    turn.withhold_refused();
+    turn.hold_unready_work(work.bound_work);
+    turn.record_moves(&walks);
+    let peace_waits = turn.limit_the_batch();
+
+    turn.buy_a_great_work();
+    turn.hotseat_deals();
+    turn.one_session_at_a_time(buys_material);
+    turn.last_asks();
+    turn.reserve_envoys(reclaim);
+    turn.note_the_board(&peace_waits, work.skipped);
+    turn.close();
+    turn.reply()
+}
+
+/// A turn on its way to the host.
+struct Turn<'a> {
+    /// The last state the host exported. The plan never touches it.
+    mirror: &'a LiveMirror,
+    snapshot: &'a Snapshot,
+    state: &'a StateSnapshot,
+    ai: &'a mut AdvancedAi,
+    memory: DecisionMemory<'a>,
+    /// The board the plan was made on, a throwaway.
+    planned: Game,
+    /// The attacks that finish a war, made before the ordinary plan.
+    finishers: WarFinishingVolley,
+    /// Where the ordinary plan starts in the planned board's log.
+    planned_from: usize,
+    before: BeforeTurn,
+    opening: Opening,
+    orders: Vec<Order>,
+    notes: Vec<String>,
+}
+
+/// What was settled before the plan was made and is told or used after it.
+struct Opening {
+    walls_adopted: usize,
+    hints_consumed: usize,
+    hints_expired: usize,
+    queues_released: usize,
+    builder_operations_held: usize,
+    air_assault_resumed: bool,
+    first_pads: Option<FirstPads>,
+    friend_gift: FriendGift,
+    /// The movement memory before this frame was planned, for
+    /// `own-column-is-not-a-refusal`; `None` with the gene off.
+    own_column: Option<HostFrameMovement>,
+    /// Each Trader before the turn, in words for the note.
+    traders: Vec<String>,
+}
+
+/// The cities the producer rule lets start a first launch pad, by host id, and what
+/// each city was last asked for when the frame opened.
+struct FirstPads {
+    allowed: BTreeSet<i64>,
+    asked: BTreeMap<i64, String>,
+}
+
+/// The Gold gift of the turn, or why there is none; `None` with the genes off or a
+/// board without the host's rules, where the older pickers answer.
+type FriendGift = Option<Result<friend_price::Gift, &'static str>>;
+
+/// What the walks of the batch looked like before each became one order.
+struct Walks {
+    /// By unit, the first step onto a plot the host has not shown.
+    first_unknown_steps: BTreeMap<i64, (i32, i32)>,
+    steps: BTreeMap<i64, Vec<(i32, i32)>>,
+}
+
+/// A peace that wins back a city-state, and the Envoys to keep for it.
+struct EnvoyReclaim {
+    /// The city-state itself, or its hostile Suzerain.
+    peace_with: i64,
+    minor: i64,
+    needed: i64,
+}
+
+/// The seat's plan of the turn, as the diplomacy lanes read it.
+fn plan_facts(plan: Option<&PlanReport>) -> Option<(&str, Option<&str>)> {
+    plan.map(|report| (report.strategy, report.victory_target))
+}
+
+// ---- before the orders --------------------------------------------------------
+
+impl<'a> Turn<'a> {
+    /// Tell the agent what the host shows, and have it play the turn.
+    ///
+    /// `Ai::take_turn` is a whole simulated turn: it changes queues, spends and ends
+    /// the turn. None of that happened in Civilization VI because we asked for a
+    /// recommendation, so it plays on a clone, and the next decision never sees a
+    /// mixture of one real turn and one imagined one.
+    fn plan(
+        mirror: &'a LiveMirror,
+        ai: &'a mut AdvancedAi,
+        snapshot: &'a Snapshot,
+        state: &'a StateSnapshot,
+        memory: DecisionMemory<'a>,
+    ) -> Self {
+        let game = &mirror.game;
+        let ours = &mut *memory.ours;
+        let walls_adopted = adopt_emergency_wall_production(ours, state);
+        let (hints_consumed, hints_expired) = settle_deferred_production_hints(ours, state);
+        let late_pads = ai.native_first_pad_past_flight(game, 0);
+        let first_pads = ai
+            .native_first_pad_allowed_cities(game, 0)
+            .map(|allowed| FirstPads {
+                allowed: mirror
+                    .cid_of
+                    .iter()
+                    .filter(|(_, city)| {
+                        let late = late_pads
+                            .as_ref()
+                            .is_some_and(|(_, l)| l.contains_key(city));
+                        allowed.contains(city) && !late
+                    })
+                    .map(|(host, _)| *host)
+                    .collect(),
+                asked: ours.clone(),
+            });
+
+        let mut planned = game.clone();
+        // A hostile seen as the frame opened stays known while our own units walk out
+        // of sight of it. See `Game::rival_unit_sight`.
+        planned.mark_observed_by(0);
+        let friend_gift = set_the_gift_aside(ai, mirror, state, &mut planned);
+        ai.native_plan_for_space_people(&mut planned, state);
+        if let Some((deadline, late)) = &late_pads {
+            ai.native_plan_skips_late_first_pads(&mut planned, *deadline, late);
+        }
+        planned.log.track_work_sites();
+        ai.observe_air_surge_city_owners(game);
+        ai.observe_frame_cities(game);
+        keep_paid_queues(ai, mirror, state, ours);
+        // The host shows a Trader on its way; the model turns it into a route. Left
+        // on the planning board it would be sent a second `TRADE_ROUTE`.
+        remove_active_route_traders_from_plan(&mut planned, mirror);
+        keep_the_capitals_guard_queue(ai, mirror, state, ours);
+        let queues_released = release_foreign_production(&mut planned, &mirror.cid_of, state, ours);
+
+        let logged = planned.log.len();
+        let own_column = ai.host_frame_movement();
+        // Before the volley, which takes the raiders it wounds off the board: a
+        // Settler stepping afterwards must still price them, for the host has left
+        // such kills alive. See `AdvancedAi::observe_turn_start_hostiles`.
+        ai.observe_confirmed_host_deaths(&planned, state);
+        let refusals = &mut *memory.host_order_refusals;
+        let builder_operations_held =
+            tell_refusals(ai, mirror, snapshot, state, refusals, &mut planned);
+        let (finishers, planned_from, air_assault_resumed) = memory
+            .air_assault_continuation
+            .plan_frame(ai, &mut planned, state, &mirror.civ6_of);
+        let (before, traders) = board_before_the_turn(mirror, logged);
+        Turn {
+            mirror,
+            snapshot,
+            state,
+            ai,
+            memory,
+            planned,
+            finishers,
+            planned_from,
+            before,
+            opening: Opening {
+                walls_adopted,
+                hints_consumed,
+                hints_expired,
+                queues_released,
+                builder_operations_held,
+                air_assault_resumed,
+                first_pads,
+                friend_gift,
+                own_column,
+                traders,
+            },
+            orders: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+}
+
+/// Choose the Gold gift that warms a cold rival, at the host's price, and take the
+/// Gold off the planning board before the plan can spend it. See `friend_price`.
+fn set_the_gift_aside(
+    ai: &AdvancedAi,
+    mirror: &LiveMirror,
+    state: &StateSnapshot,
+    planned: &mut Game,
+) -> FriendGift {
+    let armed =
+        ai.tribute_buys_the_friendship_enabled() || ai.tribute_warms_the_neighbour_enabled();
+    let mut choice = armed
+        .then(|| {
+            friend_price::choose(state, ai.friend_gift_grants_borders_enabled(), |player| {
+                ai.friend_gift_sent_lately(player, state.turn)
+            })
+        })
+        .filter(|gift| *gift != Err("friend_gift_hold:no_rules"));
+    let mut neutral_seat = None;
+    if let Some(Ok(gift)) = choice {
+        let seat = (1..planned.players.len())
+            .find(|seat| host_player_target(mirror, state, *seat) == Some(gift.player as i64));
+        if seat.is_some_and(|seat| ai.mission_goes_first(planned, 0, seat)) {
+            choice = Some(Err("friend_gift_hold:mission_first"));
+        } else {
+            planned.players[0].gold -= gift.gold as f64;
+            neutral_seat = seat.filter(|_| gift.neutral);
+        }
+    }
+    ai.expect_friend_gift(neutral_seat);
+    choice
+}
+
+/// A short frontier wall yields to faster work the host has already paid for. Where
+/// the wall we asked for did not become the host's queue, the unit it shows there is
+/// ours now, instead of an idle slot for a Builder or a Trader. Other queues of the
+/// host are not adopted.
+fn keep_paid_queues(
+    ai: &mut AdvancedAi,
+    mirror: &LiveMirror,
+    state: &StateSnapshot,
+    ours: &mut BTreeMap<i64, String>,
+) {
+    let game = &mirror.game;
+    ai.observe_native_frontier_wall_production(game, 0);
+    ai.observe_native_builder_queue(game, 0, state.frame);
+    for city in &state.cities {
+        let unit = city.producing.as_deref();
+        let Some(unit) = unit.filter(|head| head.starts_with("UNIT_")) else {
+            continue;
+        };
+        let asked = ours.get(&city.id).map(String::as_str);
+        if matches!(
+            asked,
+            Some("BUILDING_WALLS" | "BUILDING_CASTLE" | "BUILDING_STAR_FORT")
+        ) && mirror
+            .cid_of
+            .get(&city.id)
+            .is_some_and(|cid| ai.native_frontier_wall_should_keep_host_queue(game, 0, *cid))
+        {
+            ours.insert(city.id, unit.to_string());
+        }
+    }
+}
+
+fn keep_the_capitals_guard_queue(
+    ai: &mut AdvancedAi,
+    mirror: &LiveMirror,
+    state: &StateSnapshot,
+    ours: &mut BTreeMap<i64, String>,
+) {
+    let producing = |cid: u32| {
+        let mut cities = state.cities.iter();
+        let city = cities.find(|city| mirror.cid_of.get(&city.id) == Some(&cid))?;
+        let head = city.producing.as_ref().filter(|head| !head.is_empty())?;
+        Some((city.id, head.clone()))
+    };
+    ai.observe_native_capital_ground_queue(&mirror.game, 0, |cid| producing(cid).is_some());
+    let kept = ai.native_capital_ground_cover_paid_host_queue(&mirror.game, 0);
+    if let Some((city, head)) = kept.and_then(producing) {
+        ours.insert(city, head);
+    }
+}
+
+/// What the host has lately refused, so that the plan does not ask for it again.
+/// Returns how many Builder operations are held for it.
+fn tell_refusals(
+    ai: &mut AdvancedAi,
+    mirror: &LiveMirror,
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    refusals: &mut HostOrderRefusals,
+    planned: &mut Game,
+) -> usize {
+    let civ6_of = &mirror.civ6_of;
+    let operations =
+        builder_operation_refusals::refused_operations(planned, civ6_of, state, refusals);
+    let held = operations
+        .values()
+        .flat_map(|sites| sites.values())
+        .map(|operations| operations.len())
+        .sum();
+    ai.set_refused_builder_operations(operations);
+    ai.observe_held_builder_steps(planned, civ6_of, &state.held_builder_steps);
+    air_assault::apply_cooldowns(planned, civ6_of, state.turn, refusals);
+    air_assault::observe(ai, snapshot, state);
+    ai.set_refused_combinations(formation_refusals::refused_pairs(
+        civ6_of, state.turn, refusals,
+    ));
+    // `refused-friendship-waits`: read only with the gene on.
+    let majors = mirror::modeled_major_player_count(&mirror.game);
+    ai.set_refused_friendships(friendship_refusals::refused_seats(
+        &mirror::host_major_seat_map(state, majors),
+        state,
+        refusals,
+    ));
+    // The planner must not count placements the outbound cap will discard.
+    ai.set_envoy_order_budget(Some(ENVOY_ORDERS_PER_TURN));
+    held
+}
+
+/// The board's figures before anything acts, and a line on each of our Traders. Asked
+/// afterwards, a healthy turn reads no legal action and no unit that can move.
+fn board_before_the_turn(mirror: &LiveMirror, logged: usize) -> (BeforeTurn, Vec<String>) {
+    let game = &mirror.game;
+    let legal = game.legal_actions(0);
+    let mine = game.units.iter().filter(|(_, unit)| unit.owner == 0);
+    let traders = mine
+        .filter(|(_, unit)| unit.kind == "trader")
+        .map(|(uid, unit)| {
+            let civ6 = mirror.civ6_of.get(uid).copied().unwrap_or_default();
+            let active = mirror.active_trade_route_traders.contains(&civ6);
+            let is_route =
+                |action: &&Action| matches!(action, Action::TradeRoute { unit, .. } if unit == uid);
+            let routes = if active {
+                0
+            } else {
+                legal.iter().filter(is_route).count()
+            };
+            let city = game.city_at(unit.pos).and_then(|cid| game.cities.get(&cid));
+            format!(
+                "civ6={civ6} city={} moves={:.1} active={active} routes={routes}",
+                city.map_or("none", |city| city.name.as_str()),
+                unit.moves_left
+            )
+        })
+        .collect();
+    let wars = legal
+        .iter()
+        .filter(|action| board_note::declares_war(action));
+    let before = BeforeTurn {
+        legal_actions: legal.len(),
+        legal_wars: wars.count(),
+        movable: board_note::movable(game),
+        logged,
+    };
+    (before, traders)
+}
+
+// ---- what the plan asks for ---------------------------------------------------
+
+impl Turn<'_> {
+    /// Say `name=count` in the note, unless nothing was counted.
+    fn note(&mut self, name: &str, count: usize) {
+        self.notes.push_count(name, count);
+    }
+
+    fn gold_after_the_plan(&self) -> f64 {
+        self.planned.players[0].gold
+    }
+
+    /// The finishing attacks, the questions to the host's combat preview, the
+    /// citizens' focus and then the plan itself, action by action.
+    fn cross_the_plan(&mut self, withheld: &[String]) -> Crossed {
+        let mut positions = BTreeMap::new();
+        for action in &self.finishers.actions {
+            let order = translate_with_pos(action, self.mirror, self.state, &mut positions);
+            self.orders.extend(order);
+        }
+        self.ask_for_previews();
+        self.note(
+            "builder_operations_held",
+            self.opening.builder_operations_held,
+        );
+        let ai = &*self.ai;
+        let focused = append_citizen_growth_orders(
+            self.snapshot,
+            self.state,
+            ai.food_focus_grows_the_small_city(),
+            citizen_growth::ProductionLeans {
+                settler_pump: ai.settler_pump_leans_on_production(),
+                space_city: ai.space_city_leans_on_production(),
+                diplo_wonder: ai.diplo_wonder_leans_on_production(),
+                capped_city: ai.capped_city_leans_on_production(),
+            },
+            &mut self.orders,
+        );
+        self.note("citizen_growth_orders", focused);
+        if self.opening.air_assault_resumed {
+            self.notes.push("air_assault_continuation=1".into());
+        }
+        board_note::append_plan_note(
+            self.mirror,
+            withheld,
+            &self.opening.traders,
+            &self.finishers,
+            &mut self.notes,
+        );
+        planned_actions::append(
+            self.ai,
+            self.mirror,
+            self.state,
+            &self.planned,
+            self.planned_from,
+            self.memory.ours,
+            &mut positions,
+            &mut self.orders,
+            &mut self.notes,
+        )
+    }
+
+    /// `battle-planner-3`: the pairs the kill plan wants priced, ahead of the frame's
+    /// strikes. Nothing moves for a `preview`; the mod answers it, and the answer
+    /// reaches `Game::host_previews` on the turn's next frame.
+    fn ask_for_previews(&mut self) {
+        for (unit, target, ranged) in self.ai.wanted_previews() {
+            if let Some(civ6) = self.mirror.civ6_of.get(&unit) {
+                let attack = if ranged { "RANGE_ATTACK" } else { "ATTACK" };
+                self.orders.push(Order {
+                    kind: "preview",
+                    subject: Some(*civ6),
+                    verb: Some(attack.to_string()),
+                    pos: Some(hex::axial_to_offset(target.0, target.1)),
+                });
+            }
+        }
+    }
+
+    /// What each city builds after its present work, and the work that goes first.
+    fn cross_the_queues(&mut self) {
+        let (mirror, state) = (self.mirror, self.state);
+        let ours = &mut *self.memory.ours;
+        let orders = &mut self.orders;
+        let hints =
+            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours);
+        let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
+        let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
+        self.note("production_next_hints", hints);
+        self.note("production_next_consumed", self.opening.hints_consumed);
+        self.note("production_next_expired", self.opening.hints_expired);
+        self.note("short_native_industrial_repairs", repairs);
+        if let Some(lijia) = lijia {
+            self.notes.push(format!("native_lijia_food={lijia:?}"));
+        }
+    }
+
+    /// Say what became of the queues that were not our own. A `released` that stays
+    /// high all game means our choices are not taking: read the refusal ledger.
+    fn note_production(&mut self) {
+        self.note("released", self.opening.queues_released);
+        self.note(
+            "emergency_wall_production_adopted",
+            self.opening.walls_adopted,
+        );
+    }
+}
+
+// ---- deals, people and peace --------------------------------------------------
+
+impl Turn<'_> {
+    /// The deals with rivals, the most needed first: each lane reads the asks already
+    /// in the batch. Returns whether the army's upgrade material was asked for.
+    fn bargain(&mut self, plan: Option<&PlanReport>) -> bool {
+        let facts = plan_facts(plan);
+        self.hold_alliances(facts);
+        let (mirror, state) = (self.mirror, self.state);
+        let ai = &*self.ai;
+        let (orders, notes) = (&mut self.orders, &mut self.notes);
+        paid_diplomacy::favor(ai, mirror, state, facts, orders, notes);
+        paid_diplomacy::passage(ai, mirror, self.snapshot, state, facts, orders, notes);
+        paid_diplomacy::captives(ai, mirror, state, facts, orders, notes);
+        match self.opening.friend_gift {
+            Some(gift) => self.send_the_friend_gift(gift),
+            None => paid_diplomacy::tributes(ai, state, orders, notes),
+        }
+
+        let ai = &*self.ai;
+        let (orders, notes) = (&mut self.orders, &mut self.notes);
+        let refusals = &mut *self.memory.host_order_refusals;
+        resource_asks::gun_resource(ai, mirror, state, refusals, orders, notes);
+        // Coal for a laser station the seat has paid for, ahead of the optional fuel
+        // for its research buildings.
+        native_laser_power::support(ai, &mirror.game, state, orders, notes);
+        resource_asks::science_power_fuel(ai, mirror, state, orders, notes);
+        resource_asks::luxury_swap(ai, mirror, state, orders, notes);
+        self.buy_luxuries();
+        self.sell_a_great_work();
+
+        let gold = self.gold_after_the_plan().floor() as i64;
+        let (orders, notes) = (&mut self.orders, &mut self.notes);
+        let material = resource_asks::army_materials(self.ai, mirror, state, gold, orders, notes);
+        let sales = orders.iter().filter(|order| order.kind == "sell").count();
+        self.note("sales", sales);
+        material
+    }
+
+    fn hold_alliances(&mut self, facts: Option<(&str, Option<&str>)>) {
+        // `military-alliance-shield-2`: the host player and the type its ask went to.
+        let ask = self.ai.military_alliance_shield_ask();
+        let shield = ask.and_then(|(partner, kind)| {
+            let partner = host_player_target(self.mirror, self.state, partner)?;
+            Some((partner, civ6_alliance_type(kind)?))
+        });
+        // A computer player's seat allies with other engines alone, as in our own game:
+        // they answer by their own plans, not by Civ VI's opinion of us.
+        let held = if self.state.seat.computer {
+            0
+        } else {
+            let allies = self.ai.seat_allies_armed();
+            drop_off_lane_alliances(facts, allies, shield, &mut self.orders)
+        };
+        self.note("alliance_hold:off_lane", held);
+    }
+
+    fn send_the_friend_gift(&mut self, gift: Result<friend_price::Gift, &'static str>) {
+        let sent = gift.and_then(|gift| {
+            friend_price::append(gift, &mut self.orders)?;
+            self.ai.note_friend_gift(gift.player, self.state.turn);
+            Ok(gift)
+        });
+        match sent {
+            Ok(gift) => self.notes.push(format!(
+                "friend_gift={}:{}{}{}",
+                gift.player,
+                gift.gold,
+                if gift.neutral { ":neutral" } else { "" },
+                if gift.borders { ":borders" } else { "" }
+            )),
+            Err("friend_gift_hold:none_in_reach") => {}
+            Err(why) => self.notes.push(why.to_string()),
+        }
+    }
+
+    /// Gold for a luxury the seat lacks (`luxury-buy-asks`), and a second round three
+    /// turns later (`luxury-asks-twice-a-week`). The note has the holds worth a
+    /// glance: a shortage that stands because the seat cannot pay or nobody sells.
+    fn buy_luxuries(&mut self) {
+        if self.ai.luxury_buy_asks_enabled() {
+            match append_luxury_buy_order(self.state, &mut self.orders) {
+                None => self.notes.push("luxury_buy=1".to_string()),
+                Some(
+                    why @ ("luxury_buy_hold:income"
+                    | "luxury_buy_hold:treasury"
+                    | "luxury_buy_hold:no_stock"
+                    | "luxury_buy_hold:no_seller"),
+                ) => self.notes.push(why.to_string()),
+                Some(_) => {}
+            }
+        }
+        if self.ai.luxury_asks_twice_a_week_enabled() {
+            match luxury_second_round::append(self.state, &mut self.orders) {
+                None => self.notes.push("luxury_second=1".to_string()),
+                Some("luxury_second_hold:cadence" | "luxury_second_hold:no_lift") => {}
+                Some(why) => self.notes.push(why.to_string()),
+            }
+        }
+    }
+
+    /// Sell a placed Great Work to free its slot for a person who has none.
+    fn sell_a_great_work(&mut self) {
+        // `great-works-never-wait`: the Culture seat sells none. The note names the
+        // turns a sale would have gone out, which depends on the deals in the batch.
+        if self.ai.culture_keeps_its_great_works(&self.mirror.game) {
+            let deals = self.orders.iter();
+            let mut deals: Vec<Order> = deals
+                .filter(|order| matches!(order.kind, "sell" | "buy"))
+                .map(|order| Order {
+                    kind: order.kind,
+                    subject: order.subject,
+                    verb: order.verb.clone(),
+                    pos: order.pos,
+                })
+                .collect();
+            if append_work_sale_order(self.state, &mut deals).is_none() {
+                self.notes
+                    .push("work_sale_held=culture_keeps_its_works".to_string());
+            }
+            return;
+        }
+        match append_work_sale_order(self.state, &mut self.orders) {
+            None => self.notes.push("work_sale=1".to_string()),
+            // A person whose kind has no placed work to free, or nobody at peace to
+            // sell to.
+            Some(why @ ("work_sale_hold:no_matching_work" | "work_sale_hold:no_buyer")) => {
+                self.notes.push(why.to_string());
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// Orders for the Great People on the map, by the rules on where each may go.
+    fn use_great_people(&mut self) {
+        let (ai, state, game) = (&*self.ai, self.state, &self.mirror.game);
+        let notes = &mut self.notes;
+        let (mut people, stall) =
+            great_person_orders_led(state, ai.generals_lead_the_army_enabled());
+        if ai.writers_skip_the_palace(game) {
+            let moved = great_works_never_wait::retarget_writers(state, &mut people);
+            notes.push_count("writer_palace_retargets", moved);
+        }
+        if ai.palace_makes_room_for_the_music_on() {
+            let moved = palace_makes_room_for_the_music::keep_the_palace(state, &mut people);
+            notes.push_count("music_palace_retargets", moved);
+        }
+        if ai.kristina_fills_to_theme_on(game, 0) {
+            let moved = kristina_fills_to_theme::retarget(state, &mut people);
+            notes.push_count("kristina_theme_retargets", moved);
+        }
+        // The host refuses Activate to every Great Person on a shared plot.
+        if ai.stacked_great_people_step_apart_on() {
+            let stepped = stacked_great_people_step_apart::step_apart(state, &mut people);
+            notes.push_count("stacked_people_stepped_apart", stepped);
+            let freed = stacked_great_people_step_apart::free_the_slot(state, &mut people);
+            notes.push_count("idle_people_freed_a_slot", freed);
+        }
+        notes.push_count("generals_leading", stall.generals_leading);
+        notes.push_count("great_people_orders", people.len());
+        notes.push_count("retired_founded_prophets", stall.retired_prophets);
+        if stall.total() > 0 {
+            // The split tells a cooldown frame from a person the empire cannot use.
+            notes.push(format!(
+                "great_people_without_activation_target={} (cooldown={} no_plot={} no_empty_slot={})",
+                stall.total(),
+                stall.on_cooldown,
+                stall.no_activation_plot,
+                stall.no_empty_slot,
+            ));
+        }
+        // Retirements go first: other units of this batch want to walk through the
+        // plot, and the host carries the orders out in turn.
+        let (retired, others): (Vec<Order>, Vec<Order>) = people
+            .into_iter()
+            .partition(|order| order.verb.as_deref() == Some("DELETE"));
+        self.orders.splice(0..0, retired);
+        self.orders.extend(others);
+    }
+
+    /// The plan's wars and peaces, the gift to an emergency, and the peace that wins
+    /// a city-state back.
+    fn war_peace_and_aid(
+        &mut self,
+        plan: Option<&PlanReport>,
+        war_from_plan: bool,
+    ) -> Option<EnvoyReclaim> {
+        let state = self.state;
+        planned_war_and_peace::append_planned_war_and_peace(
+            plan,
+            war_from_plan,
+            state,
+            mirror::modeled_major_player_count(&self.mirror.game),
+            &mut self.orders,
+            &mut self.notes,
+        );
+        match append_aid_gift_order(state, &mut self.orders) {
+            None => self.notes.push("aid_gift=1".to_string()),
+            // The one hold worth telling: the emergency could be finished, but
+            // another order of this batch changes how we stand with its target.
+            Some(why @ "aid_gift_hold:diplomacy_conflict") => self.notes.push(why.to_string()),
+            Some(_) => {}
+        }
+        // Peace with the city-state itself comes first, for it cannot cost a war with
+        // a major. Failing that, a peace the plan chose with its hostile Suzerain.
+        if let Some((minor, needed)) = queue_city_state_envoy_reclaim(&mut self.orders, state) {
+            return Some(EnvoyReclaim {
+                peace_with: minor,
+                minor,
+                needed,
+            });
+        }
+        planned_suzerain_peace_envoy_reclaim(&self.orders, state).map(
+            |(suzerain, minor, needed)| EnvoyReclaim {
+                peace_with: suzerain,
+                minor,
+                needed,
+            },
+        )
+    }
+
+    /// Hold what may only follow an order of this batch once the host has answered.
+    fn keep_the_sequence(&mut self) {
+        let orders = std::mem::take(&mut self.orders);
+        let (orders, waiting) = defer_great_person_plot_conflicts(orders, self.state);
+        self.orders = orders;
+        self.note("deferred_activation_plot_conflicts", waiting);
+        let waiting = air_assault::defer_followups(
+            &mut self.orders,
+            self.ai.planned_air_city_assault(),
+            self.snapshot,
+            &self.mirror.civ6_of,
+        );
+        self.note("air_assault_phase_deferred", waiting);
+    }
+
+    /// Pass the offered Great People the seat cannot use, or who would take the place
+    /// of a space-race person still to come.
+    fn pass_great_people(&mut self) {
+        let (ai, game) = (&mut *self.ai, &self.mirror.game);
+        for (kind, class) in stranded_scientist_passes_the_claim::CLASSES {
+            let person = ai.stranded_person_to_pass(game, 0, kind);
+            let (dropped, passed) =
+                stranded_scientist_passes_the_claim::apply(class, person, &mut self.orders);
+            if dropped > 0 || passed {
+                let passed = u8::from(passed);
+                self.notes
+                    .push(format!("stranded_{kind}_dropped={dropped},passed={passed}"));
+            }
+        }
+        let waits = ai.space_person_waits(game, 0);
+        let (dropped, passed) = space_person_is_worth_the_wait::apply(waits, &mut self.orders);
+        if dropped > 0 || passed > 0 {
+            self.notes.push(format!(
+                "space_person_wait_dropped={dropped},passed={passed}"
+            ));
+        }
+    }
+}
+
+// ---- works, routes and walks --------------------------------------------------
+
+impl Turn<'_> {
+    fn move_a_work(&mut self, kind: &'static str, work: (i64, String, i64, i32)) -> bool {
+        let (source, work, destination, slot) = work;
+        let Ok(destination) = i32::try_from(destination) else {
+            return false;
+        };
+        self.orders.push(Order {
+            kind,
+            subject: Some(source),
+            verb: Some(work),
+            pos: Some((destination, slot)),
+        });
+        true
+    }
+
+    /// Take the Writings out of a city that may fall.
+    fn evacuate_writings(&mut self) {
+        let (state, game) = (self.state, &self.mirror.game);
+        for work in self.ai.native_writing_evacuations(game, 0, state) {
+            self.move_a_work("writing_evacuation", work);
+        }
+    }
+
+    /// The mod makes at most one `palace_rehang` or `museum_swap` a turn
+    /// (`CivvisMuseumSwaps.lastTurn`), so a Palace that makes room for a Musician
+    /// leaves the museums for another turn.
+    fn hang_the_art(&mut self) {
+        let (state, game) = (self.state, &self.mirror.game);
+        if self.ai.palace_makes_room_for_the_music_on() {
+            if let Some(rehang) = palace_makes_room_for_the_music::rehang(state) {
+                self.notes.push("palace_rehang=1".to_string());
+                self.orders.push(rehang);
+                return;
+            }
+        }
+        // A work inside its ten-turn lock is not proposed. See `locked_art`.
+        let mut locked = 0;
+        for swap in self.ai.native_art_museum_swaps(game, 0, state) {
+            if locked_art::locked(state, swap.0, &swap.1, swap.2, swap.3) {
+                locked += 1;
+            } else if self.move_a_work("museum_swap", swap) {
+                break;
+            }
+        }
+        self.note("museum_swaps_wait_for_the_art_lock", locked);
+    }
+
+    fn route_traders_and_spies(&mut self) {
+        let mirror = self.mirror;
+        let (held, relocated) = trader_origin_coverage::prepare(
+            self.ai,
+            &mirror.game,
+            &mirror.uid_of,
+            &mirror.active_trade_route_traders,
+            &mut self.orders,
+            self.state,
+        );
+        self.note("culture_trade_origin_transfers", relocated);
+        self.note("trader_routes_wait_for_movement", held);
+        if rear_trade_route::apply(self.ai, mirror, &mut self.orders, self.memory.ours) {
+            self.notes.push("rear_second_trade_slot=1".to_owned());
+        }
+        let held = spy_travel_posts::hold_spent_departures(&mut self.orders, self.state);
+        self.note("spy_travel_waits_for_movement", held);
+    }
+
+    /// Make each unit's steps one order to its last hex, where the host can walk the
+    /// whole way, and mend the ends that a unit of ours stands on.
+    fn fold_walks(&mut self) -> Walks {
+        let (mirror, state) = (self.mirror, self.state);
+        // Read before the fold. `HostMoveRefusals` uses the step only if the host then
+        // leaves the unit exactly where it stood.
+        let first_unknown_steps = first_unknown_coalesced_steps(&self.orders, self.snapshot);
+        // The site rides on the found, so the mod founds only where the walk was meant
+        // to end.
+        let sites = stamp_found_sites(&mut self.orders, state);
+        self.note("found_sites", sites);
+        let local_routes = self.local_routes();
+        self.note("wounded_local_routes", local_routes.len());
+        let steps = open_walk_steps(&self.orders);
+
+        let held = friendly_held_on_board(&self.orders, mirror);
+        let crossed = cross_friendly_held_steps(&mut self.orders, held);
+        self.note("own_line_crossed", crossed);
+        let (orders, waiting, folded) = coalesce_unit_paths_except(
+            std::mem::take(&mut self.orders),
+            state.seat.order_queue,
+            &local_routes,
+            &capture_tiles(state),
+        );
+        self.orders = orders;
+        let dropped = drop_noop_opening_moves(&mut self.orders, state);
+        self.note("noop_opening_moves_dropped", dropped);
+        self.note("coalesced_path_steps", folded);
+        if self.ai.own_column_is_not_a_refusal_enabled() && !steps.is_empty() {
+            let held = friendly_held_on_board(&self.orders, mirror);
+            let moved = retarget_friendly_held_walks(&mut self.orders, &steps, held);
+            self.note("own_column_retargeted", moved);
+        }
+        self.note("deferred_unit_followups", waiting);
+        if self.ai.ranged_before_melee_enabled() {
+            let moved = ranged_before_melee(&mut self.orders);
+            self.note("ranged_before_melee", moved);
+        }
+        Walks {
+            first_unknown_steps,
+            steps,
+        }
+    }
+
+    /// The units that walk step by step: the wounded, and those whose long walk the
+    /// host has just left where it began.
+    fn local_routes(&self) -> BTreeSet<i64> {
+        let state = self.state;
+        let retries = self.memory.host_move_refusals.local_retry.iter();
+        let stuck = retries.filter(|(uid, (turn, from))| {
+            let mut units = state.units.iter();
+            *turn == state.turn && units.any(|unit| unit.id == **uid && (unit.x, unit.y) == *from)
+        });
+        let mut routes = wounded_local_routes(state);
+        routes.extend(stuck.map(|(uid, _)| *uid));
+        routes
+    }
+
+    /// Stop walks at the edge of what the host has shown, and part two walks that end
+    /// on one hex.
+    fn cap_walks(&mut self, walks: &Walks) {
+        let state = self.state;
+        if state.seat.moves_at_turn_start {
+            // Units the host had walked before this frame. Zero is the healthy reading
+            // once every MOVE_TO is capped to the turn's reach.
+            self.note("moves_short", self.mirror.units_short_of_movement());
+        }
+        let probes = self.memory.host_move_refusals.cap_pending_frontier_moves(
+            &mut self.orders,
+            state,
+            &walks.first_unknown_steps,
+        );
+        self.note("host_frontier_probes", probes);
+        let parted =
+            resolve_same_frame_move_collisions(&mut self.orders, &walks.steps, self.mirror, state);
+        self.note("same_frame_move_collisions_resolved", parted);
+    }
+
+    /// Move sites the plan chose to ground that serves better by the host's own facts.
+    fn choose_better_ground(&mut self) {
+        let (ai, mirror) = (&*self.ai, self.mirror);
+        let memory = &mut self.memory;
+        let (orders, notes) = (&mut self.orders, &mut self.notes);
+        let dead = &memory.host_move_refusals.dead;
+        let jobs = culture_ski_resorts::append(ai, mirror, dead, orders);
+        notes.push_count("culture_ski_jobs", jobs);
+        let moved = campus_above_sea::retarget(ai, mirror, orders);
+        notes.push_count("campus_above_the_sea", moved);
+        let moved = spaceport_above_sea::retarget(ai, mirror, orders);
+        notes.push_count("spaceport_above_the_sea", moved);
+        let moved = native_district_high_ground::retarget(ai, mirror, orders);
+        notes.push_count("native_district_high_ground", moved);
+        let moved = wonder_ground::retarget(ai, mirror, orders);
+        notes.push_count("wonder_ground", moved);
+        let refusals = &mut *memory.host_order_refusals;
+        let saved = worked_improvement::retarget(ai, mirror, refusals, self.state.turn, orders);
+        notes.push_count("worked_improvements_saved", saved);
+        if let Some(pads) = &self.opening.first_pads {
+            let ours = &mut *memory.ours;
+            let held = keep_observed_first_pad_floor(orders, &pads.allowed, &pads.asked, ours);
+            notes.push_count("observed_first_pad_held", held);
+        }
+    }
+}
+
+// ---- what the host would refuse -----------------------------------------------
+
+impl Turn<'_> {
+    /// A second frame of one turn is planned from the first frame's tiles. Drop what
+    /// was already sent; a strike may be tried again.
+    fn drop_replays(&mut self) {
+        let state = self.state;
+        let detours = native_settler_detour::continue_route(
+            self.memory.host_order_refusals,
+            self.snapshot,
+            state,
+            &mut self.orders,
+        );
+        self.note("settler_detour", detours);
+        let moves = &mut *self.memory.host_move_refusals;
+        let replays = moves.suppress_same_turn_replays(&mut self.orders, state, self.memory.ours);
+        let resent = moves.resend_cleared_chained_moves(&mut self.orders, state);
+        self.note("same_turn_replays", replays);
+        self.note("chained_moves_resent", resent);
+    }
+
+    /// Exchanges begun on an earlier turn. They pass the same refusal filter and enter
+    /// the same record as an order planned now.
+    fn continue_exchanges(&mut self) {
+        let state = self.state;
+        if let Some(note) = self
+            .memory
+            .governor_exchange
+            .prepare(state, &mut self.orders)
+        {
+            self.notes.push(format!("governor_exchange={note}"));
+        }
+        if let Some((city, uid, chop, pos)) = self.ai.native_space_chop_choice(state.turn) {
+            let orders = &mut self.orders;
+            if apply_ready_native_space_chop(self.mirror, state, orders, city, uid, chop, pos) {
+                self.ai.note_native_space_chop_order(state.turn, uid);
+                self.notes.push("native_space_chop=1".to_owned());
+            }
+        }
+    }
+
+    /// The actuation contract: an order that failed `ORDER_REFUSAL_STRIKES` times
+    /// running for one reason is not sent for `ORDER_REFUSAL_COOLDOWN_TURNS`. It comes
+    /// after every other suppressor, so that it judges the orders that would really
+    /// have gone, and before `record_moves`, which writes down what was sent.
+    fn withhold_refused(&mut self) {
+        let (mirror, state) = (self.mirror, self.state);
+        let refusals = &mut *self.memory.host_order_refusals;
+        let (orders, notes) = (&mut self.orders, &mut self.notes);
+        // `tribute-and-friendship-land`: a friendship ask goes alone, without a
+        // delegation or an embassy to the same rival, and is never withheld here. Its
+        // three "failures" are one refusal and the two turns after it, which the mod's
+        // own five-turn window refuses unasked.
+        let friendship_lands = self.ai.tribute_and_friendship_land_enabled();
+        if friendship_lands {
+            let held = friendship_asks_alone(orders);
+            notes.push_count("mission_held_for_friendship", held);
+        }
+        if mirror.game.victory_conditions.science {
+            let retries = &mut *self.memory.host_peace_retries;
+            retries.observe(state);
+            if let Some((target, cap)) =
+                native_launch_peace::price_retry(orders, state, retries, refusals)
+            {
+                notes.push(format!("launch_peace_retry={target} cap={cap}"));
+            }
+        }
+        // Reads the district sites as the batch now has them, deferred ones included.
+        orders.extend(native_plot_swap::choose(self.snapshot, state, orders));
+        let moved = refusals.retarget_city_strikes(mirror, state, orders);
+        notes.push_count("city_strike_retargeted", moved);
+
+        let (kept, refused, spared) = withhold_refused_orders_sparing(
+            std::mem::take(orders),
+            state,
+            refusals,
+            |order, reason| {
+                (friendship_lands && order.kind == "friendship")
+                    || declined_peace_is_paced_elsewhere(order, reason)
+            },
+        );
+        *orders = kept;
+        notes.push_count("diplomacy_ask_spared", spared);
+        if !refused.is_empty() {
+            let count = refused.len();
+            notes.push(format!("withheld_refused={count} [{}]", refused.join("; ")));
+        }
+        let sent = orders.len();
+        orders.retain(|order| !builder_operation_refusals::is_current_denial(order, state));
+        notes.push_count("same_turn_builder_denials", sent - orders.len());
+    }
+
+    /// Hold the work whose plot is not reached or not yet ours, take back escort orders
+    /// that undo each other, and part a Settler from a guard that walks elsewhere. Only
+    /// on orders the host can still receive: a move
+    /// withheld above cannot depend on an escort.
+    fn hold_unready_work(&mut self, bound: builder_work_sites::BoundSites) {
+        let (snapshot, state) = (self.snapshot, self.state);
+        let (orders, notes) = (&mut self.orders, &mut self.notes);
+        notes.push_count("deferred_tile_work", bound.defer_unreached(orders, state));
+        let rules = &self.mirror.game.rules;
+        let held = defer_unowned_same_frame_improvements(orders, snapshot, state, rules);
+        notes.push_count("deferred_unowned_improves", held);
+        let cancelled = formation_cancellation::cancel(orders, state);
+        notes.push_count("cancelled_escort_pairs", cancelled);
+        notes.push_count("parted_escorts", escorts_part_ways::part(orders, state));
+        if state.seat.order_queue {
+            // The actions that still ride the mod's queue for a unit this frame.
+            notes.push_count("sequenced_unit_followups", sequenced_unit_followups(orders));
+        }
+    }
+
+    /// Write down where each move sends which unit, so that the next turn's positions
+    /// can prove a destination closed. See `HostMoveRefusals`.
+    fn record_moves(&mut self, walks: &Walks) {
+        let state = self.state;
+        let assault = self.ai.planned_air_city_assault();
+        let air = &mut *self.memory.air_assault_continuation;
+        air.record(state, assault, &self.orders);
+        let moves = &mut *self.memory.host_move_refusals;
+        moves.record(&self.orders, state, &walks.first_unknown_steps);
+        self.notes.push_count("host_dead_plots", moves.dead.len());
+        self.notes
+            .push_count("host_closed_fog_plots", moves.closed_fog_plots);
+    }
+
+    /// The host's limits on Governors, Envoys and peace asks. Returns the rivals whose
+    /// peace waits out its cooldown.
+    fn limit_the_batch(&mut self) -> Vec<i64> {
+        let (state, game) = (self.state, &self.mirror.game);
+        let (orders, waiting) = defer_governor_followups(std::mem::take(&mut self.orders));
+        self.note("deferred_governor_followups", waiting);
+        let (orders, waiting) = bound_envoy_orders(orders);
+        let sent = orders.iter().filter(|order| order.kind == "envoy").count();
+        if sent > 0 || waiting > 0 {
+            // `envoys unspent N` in the economy note is the same fact from the host.
+            let held = game.players[0].envoys_free;
+            self.notes.push(format!(
+                "envoy_orders={sent} deferred={waiting} held={held}"
+            ));
+        }
+        // Only now: an offer held back before a sortie was never made, so it may not
+        // start the retry clock, nor reserve Envoys for a peace that did not happen.
+        let (orders, peace_waits) =
+            defer_host_peace_retries(orders, state, self.memory.host_peace_retries);
+        self.orders = orders;
+        let first = peace_priority::prioritize(state, &mut self.orders, |a, b| game.wdist(a, b));
+        if let Some(rival) = first {
+            self.notes.push(format!("peace_first={rival}"));
+        }
+        peace_waits
+    }
+}
+
+// ---- the last deals, and the reply --------------------------------------------
+
+impl Turn<'_> {
+    /// Buy a Great Work, unless the batch already buys something the seat needs more.
+    /// The AI says whether and from whom; the host names a work that is for sale.
+    fn buy_a_great_work(&mut self) {
+        if self.orders.iter().any(|order| order.kind == "buy") {
+            return;
+        }
+        let state = self.state;
+        let activation_pending = state.units.iter().any(|unit| self.fills_a_slot(unit));
+        let Some((seller, ceiling, max_gold, max_gpt)) = self.ai.culture_work_purchase_ask(
+            &self.mirror.game,
+            0,
+            self.gold_after_the_plan(),
+            state.gold_per_turn,
+            activation_pending,
+        ) else {
+            return;
+        };
+        if let Some(rival) = mirror::host_rival_for_seat(state, seller, 0) {
+            self.orders.push(Order {
+                kind: "buy",
+                subject: Some(rival.player as i64),
+                verb: Some(format!("GREATWORK_ANY;GPT_CAP={max_gpt}")),
+                pos: Some((ceiling, max_gold)),
+            });
+            self.notes.push("culture_work_buy=1".to_string());
+        }
+    }
+
+    /// Whether `unit` is a Writer, an Artist or a Musician about to fill a slot.
+    fn fills_a_slot(&self, unit: &mirror::StateUnit) -> bool {
+        let Some(person) = &unit.great_person else {
+            return false;
+        };
+        let ordered = || {
+            self.orders.iter().any(|order| {
+                order.kind == "unit"
+                    && order.subject == Some(unit.id)
+                    && order.verb.as_deref() == Some("ACTIVATE_GREAT_PERSON")
+            })
+        };
+        (person.can_activate || ordered())
+            && matches!(
+                person.class.as_deref(),
+                Some(
+                    "GREAT_PERSON_CLASS_WRITER"
+                        | "GREAT_PERSON_CLASS_ARTIST"
+                        | "GREAT_PERSON_CLASS_MUSICIAN"
+                )
+            )
+    }
+
+    /// Deals at a table with people, by the seat's own prices. See `hotseat_deals`.
+    fn hotseat_deals(&mut self) {
+        let state = self.state;
+        // The mod refuses an ask for equal terms from a human seat unsent.
+        let dropped = hotseat_deals::drop_human_seat_asks(state, &mut self.orders);
+        self.note("human_seat_asks_dropped", dropped);
+        let answers = self.ai.own_price_answers_the_deal_enabled();
+        let proposes = self.ai.own_price_proposes_the_deal_enabled();
+        if answers || proposes {
+            let held = hotseat_deals::hold_human_sessions(state, &mut self.orders);
+            self.note("own_price_human_sessions_held", held);
+        }
+        let (ai, mirror) = (&*self.ai, self.mirror);
+        self.orders
+            .extend(hotseat_deals::pact_welcome(state, |player| {
+                (0..mirror.game.players.len()).any(|seat| {
+                    host_player_target(mirror, state, seat) == Some(player as i64)
+                        && ai.welcomes_a_pact(&mirror.game, 0, seat)
+                })
+            }));
+        let target = self.ai.victory_target();
+        let refusals = &*self.memory.host_order_refusals;
+        let mut deals = Vec::new();
+        if answers {
+            let (orders, notes) = hotseat_deals::answer_orders(state, target);
+            deals.extend(orders);
+            self.notes.extend(notes);
+        }
+        if proposes {
+            if let Some((order, note)) = hotseat_deals::propose_order(state, target, refusals) {
+                deals.push(order);
+                self.notes.push(note);
+            }
+        }
+        // `withhold_refused` ran before these were made.
+        let withheld = hotseat_deals::withheld_deal_orders(&mut deals, refusals, state.turn);
+        if !withheld.is_empty() {
+            let count = withheld.len();
+            let withheld = withheld.join("; ");
+            self.notes
+                .push(format!("own_price_deal_withheld={count} [{withheld}]"));
+        }
+        self.orders.extend(deals);
+    }
+
+    /// A deal, a war, a peace and an alliance each open a session with the rival, and
+    /// the host refuses a second beside it, or freezes. A war or a peace goes before a
+    /// deal, the army's material before an alliance, an alliance before other deals.
+    fn one_session_at_a_time(&mut self, buys_material: bool) {
+        let dropped = drop_deals_beside_war_or_peace(&mut self.orders);
+        self.note("deals_dropped_for_war_or_peace", dropped);
+        let waiting = defer_alliances_for_defensive_material(&mut self.orders, buys_material);
+        self.note("alliances_deferred_for_upgrade_material", waiting);
+        let held = hold_deals_beside_an_alliance(&mut self.orders);
+        self.note("deals_held_beside_alliance", held);
+    }
+
+    /// The asks that take only what the batch leaves. They come last so that none can
+    /// displace a deal, a peace or a rescue already asked for.
+    fn last_asks(&mut self) {
+        let state = self.state;
+        if prepare_favor_market(state, &mut self.orders) {
+            self.notes.push("favor_market=1".to_string());
+        }
+        let gold = self.gold_after_the_plan();
+        if !self.ai.captives_come_home_enabled()
+            && launch_spy_rescue::append(&self.mirror.game, state, &mut self.orders, gold)
+        {
+            self.notes.push("native_empty_network_ransom=1".to_owned());
+        }
+        let spares = self.market_spares();
+        let width = self.planned.map.width;
+        if let Some((first, verb, floor)) =
+            luxury_market::offer(state, &self.orders, &spares, width)
+        {
+            self.notes.push(format!("luxury_market={verb}"));
+            self.orders.push(Order {
+                kind: "luxury_market",
+                subject: Some(first),
+                verb: Some(verb),
+                pos: Some((floor, 0)),
+            });
+        }
+    }
+
+    /// Keep the Envoys a city-state needs, if the peace that wins it back is still in
+    /// the batch.
+    fn reserve_envoys(&mut self, reclaim: Option<EnvoyReclaim>) {
+        let Some(EnvoyReclaim {
+            peace_with,
+            minor,
+            needed,
+        }) = reclaim
+        else {
+            return;
+        };
+        let asked = |order: &Order| order.kind == "peace" && order.subject == Some(peace_with);
+        if !self.orders.iter().any(asked) {
+            return;
+        }
+        let free = self.state.envoys_free.unwrap_or_default();
+        let deferred = reserve_envoys_for_submitted_reclaim(&mut self.orders, minor, free, needed);
+        self.notes.push(if peace_with == minor {
+            format!("envoy_reclaim_peace={minor} needed={needed} deferred_envoys={deferred}")
+        } else {
+            format!(
+                "envoy_suzerain_reclaim_peace={peace_with} minor={minor} needed={needed} \
+                 deferred_envoys={deferred}"
+            )
+        });
+    }
+
+    /// What the board could not show, and how far its economy is from the host's.
+    fn note_the_board(&mut self, peace_waits: &[i64], skipped: untranslated::Tally) {
+        let mirror = self.mirror;
+        let notes = &mut self.notes;
+        if !peace_waits.is_empty() {
+            let rivals: Vec<String> = peace_waits.iter().map(ToString::to_string).collect();
+            notes.push(format!("peace_host_cooldown=[{}]", rivals.join(",")));
+        }
+        if !mirror.unmapped.is_empty() {
+            notes.push(format!("unmapped: {}", mirror.unmapped.join(",")));
+        }
+        // Told, never put on the board. See `mirror::economy_drift`.
+        notes.extend(mirror::economy_drift(&mirror.game, self.state));
+        // Units the host named and the board refused, with the reason: fog, water, a
+        // type without a translation, a plot we may not stack on. No order reaches
+        // them, and they stand where they were built.
+        if !mirror.dropped_units.is_empty() {
+            notes.push(format!(
+                "dropped_units={} [{}]",
+                mirror.dropped_units.len(),
+                mirror.dropped_units.join(" ")
+            ));
+        }
+        skipped.note(notes);
+        board_note::append_board_note(mirror, self.snapshot, &self.before, notes);
+    }
+
+    /// The policy cards, the movement memory of units whose walk was not sent, and
+    /// whatever the batch says twice.
+    fn close(&mut self) {
+        let (mirror, state) = (self.mirror, self.state);
+        policy_leases::append_policy_leases(self.ai, mirror, state, &mut self.orders);
+        if let Some(before) = self.opening.own_column.take() {
+            let planned = self.planned.log.since(self.before.logged);
+            let planned = planned.map(|(seat, action)| (*seat, action));
+            let (sent, unsent) = split_planned_movers(&self.orders, planned, &mirror.civ6_of);
+            let undone = self
+                .ai
+                .note_host_moves(&mirror.game, Some(before), &sent, &unsent);
+            self.note("own_column_rolled_back", undone);
+        }
+        repeated_orders::drop_repeated_orders(
+            self.ai,
+            state,
+            self.memory.host_move_refusals,
+            &mut self.orders,
+            &mut self.notes,
+        );
+    }
+
+    fn reply(&self) -> String {
+        let (mirror, state) = (self.mirror, self.state);
+        let orders: Vec<String> = self.orders.iter().map(Order::to_json).collect();
+        let logged = self.planned.log.since(self.before.logged);
+        let actions: Vec<&Action> = logged
+            .filter(|(seat, _)| *seat == 0)
+            .map(|(_, action)| action)
+            .collect();
+        let decision = serde_json::json!({
+            "schema": 1,
+            "player_contract": civvis::ai::player::CONTRACT,
+            "turn": state.turn,
+            "victory_portfolio": self.ai.victory_portfolio_snapshot(),
+            "frame": state.frame,
+            "native_actions": actions,
+            "finishing_lines": self.finishers.execution,
+            "unit_ids": mirror.civ6_of,
+            "city_ids": mirror.cid_of,
+            "unmapped": mirror.unmapped,
+        });
+        format!(
+            "{{\"turn\":{},\"orders\":[{}],\"note\":{},\"decision\":{}}}",
+            state.turn,
+            orders.join(","),
+            quote(&self.notes.join("; ")),
+            decision,
+        )
+    }
+
+    /// What the seat can trade away after the plan: not what its guns and the army's
+    /// upgrades are waiting for.
+    fn market_spares(&self) -> Vec<civvis::ai::BarterSpare> {
+        let (ai, planned) = (&*self.ai, &self.planned);
+        let wants = ai.siege_gun_resource_wants(planned, 0);
+        let mut held = ai.siege_gun_resources_held(planned, 0, &wants);
+        if ai.army_upgrade_materials_enabled() {
+            let upgrades = ai.army_upgrade_material_wants(planned, 0);
+            held.extend(upgrades.into_iter().map(|want| want.resource));
+        }
+        ai.siege_barter_spares(planned, 0, &held)
+    }
+}

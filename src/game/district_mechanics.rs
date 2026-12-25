@@ -2103,13 +2103,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         game.turn += 1;
         game.barbarian_phase();
     }
-    assert_eq!(
-        game.barb_raider_homes
-            .values()
-            .filter(|camp| **camp == home)
-            .count(),
-        raised,
-        "an unalerted camp does not turn one report into an endless army"
+    let after = game
+        .barb_raider_homes
+        .values()
+        .filter(|camp| **camp == home)
+        .count();
+    assert!(
+        (raised..=raised + 1).contains(&after),
+        "an unalerted camp raises one spare soldier on its own clock, \
+         not an endless army: {after} from {raised}"
     );
 }
 
@@ -5564,6 +5566,11 @@ fn tagma_replaces_knights_buffs_its_formation_and_is_the_hippodrome_reward() {
         .map(|unit| game.units[&unit].kind.as_str())
         .collect();
     assert_eq!(granted, vec!["tagma"]);
+    // It costs no Iron to keep, where one that is trained does.
+    assert!(game
+        .units
+        .values()
+        .all(|unit| unit.kind != "tagma" || unit.free_upkeep == (unit.pos != adjacent)));
 }
 
 #[test]

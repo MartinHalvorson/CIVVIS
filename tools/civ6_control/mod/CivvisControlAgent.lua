@@ -20657,7 +20657,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		CivvisSolo.welcome(verb);
 		return true, "pact_welcome_noted";
 	end
-	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo.fellow(subject) then
+	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then
 		return CivvisSolo.pact(subject, kind == "alliance" and verb or nil);
 	end
 

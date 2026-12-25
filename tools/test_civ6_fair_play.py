@@ -151,7 +151,7 @@ class FairPlay(unittest.TestCase):
         self.assertLess(made.index("diplomacy:IsAtWarWith(order.Target) then return; end"), made.index("SetHas"))
         agent = code(MOD / "CivvisControlAgent.lua")
         self.assertIn('(kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true '
-                      "and CivvisSolo.fellow(subject) then", agent)
+                      "and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then", agent)
 
     def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
         tables = {

@@ -59,6 +59,41 @@ class CompareDecidersTest(unittest.TestCase):
         self.assertIn("sales=2", said)
         self.assertIn("5 decisions of 1 recorded games: 1 differ", said)
 
+    def test_changed_reasons_differ_and_a_changed_list_of_genes_does_not(self):
+        def says(name: str, genes: str, why: str) -> str:
+            return self.decider(name, f'echo "{genes}" >&2; echo "[why] {why}" >&2; echo "turn $4"')
+
+        old = says("old", "genes: a b", "a wall first")
+        status, said = self.compare(old, says("new", "genes: a", "a wall first"))
+        self.assertEqual(status, 0, said)
+        status, said = self.compare(old, says("other", "genes: a b", "a barracks first"))
+        self.assertEqual(status, 1, said)
+        self.assertIn("DIFFERENT long same replies for science", said)
+        self.assertIn("a barracks first", said)
+
+    def test_a_whole_game_goes_through_one_process(self):
+        def counts(name: str, forgets: int) -> str:
+            """Replies how many turns it remembers, and forgets them all after turn `forgets`."""
+            return self.decider(name, 'while read turn; do seen=$((seen + 1)); echo "turn $turn seen=$seen"; '
+                                      f'[ "$turn" = {forgets} ] && seen=0; done; :')
+
+        old = counts("old", 0)
+        status, said = self.compare(old, old, "--whole-games", "--victory", "culture", "--reach", "turn 90 seen=90")
+        self.assertEqual(status, 0, said)
+        self.assertIn("90 decisions of 1 recorded games: 0 differ", said)
+
+        status, said = self.compare(old, counts("new", 40), "--whole-games", "--victory", "culture")
+        self.assertEqual(status, 1, said)
+        self.assertIn("DIFFERENT long turn 41 for culture", said)
+        self.assertIn("50 differ", said)
+
+    def test_a_game_cut_short_differs_from_there_on(self):
+        whole = self.decider("whole", 'while read turn; do echo "turn $turn"; done')
+        short = self.decider("short", 'while read turn; do echo "turn $turn"; [ "$turn" = 80 ] && exit 3; done')
+        status, said = self.compare(whole, short, "--whole-games", "--victory", "culture")
+        self.assertEqual(status, 1, said)
+        self.assertIn("DIFFERENT long turn 81 for culture (exit 0, 3)", said)
+
     def test_a_build_that_stops_answering_is_a_difference(self):
         status, said = self.compare(self.decider("old", "echo reply"), self.decider("new", "exit 3"))
         self.assertEqual(status, 1, said)
@@ -68,7 +103,7 @@ class CompareDecidersTest(unittest.TestCase):
         silent = self.decider("silent", "exit 2")
         status, said = self.compare(silent, silent)
         self.assertEqual(status, 2, said)
-        self.assertIn("10 more had no reply from either build", said)
+        self.assertIn("10 more had no reply from the old build", said)
 
         same = self.decider("same", "echo reply")
         status, said = self.compare(same, same, "--reach", "science_power_fuel")

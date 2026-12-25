@@ -158,9 +158,15 @@ fn only_lincoln_pleases_the_factory_towns() {
     let (mut game, id) = board("America");
     install_test_district(&mut game, id, "industrial_zone");
     assert_eq!(edge(&game, id), (0.0, 2));
-    let leaders = Arc::make_mut(&mut game.observed_leader_types);
-    leaders.insert(0, "LEADER_T_ROOSEVELT".into());
-    assert_eq!(edge(&game, id), (0.0, 0));
+    for (leader, amenities) in [
+        ("LEADER_ABRAHAM_LINCOLN", 2),
+        ("LEADER_T_ROOSEVELT", 0),
+        ("LEADER_T_ROOSEVELT_ROUGHRIDER", 0),
+    ] {
+        let leaders = Arc::make_mut(&mut game.observed_leader_types);
+        leaders.insert(0, leader.into());
+        assert_eq!(edge(&game, id), (0.0, amenities), "{leader}");
+    }
 }
 
 #[test]
