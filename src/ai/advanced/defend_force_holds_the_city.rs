@@ -284,7 +284,7 @@ fn full_ring_posts(
         let Some(choices) = fits.get_mut(&tile) else {
             return BTreeMap::new();
         };
-        choices.sort_by_key(|&uid| ring_preference(g, uid, tile));
+        choices.sort_by_key_shared(|&uid| ring_preference(g, uid, tile));
         if !assign(tile, &fits, &mut assigned, &mut BTreeSet::new()) {
             return BTreeMap::new();
         }
