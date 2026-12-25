@@ -26,7 +26,8 @@
 //! turn. Until 2026-12-25 it opened on nothing without the Score victory or with
 //! two or three civilizations, and turned to Science at turn 120. Where
 //! **conquest is the only victory**, every seat plays for that. It opened on
-//! nothing there too.
+//! nothing there too. Nor does it make friends or allies, whom it could not
+//! attack ([`AdvancedAi::conquest_bars_pacts`]).
 //!
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
@@ -172,6 +173,13 @@ impl AdvancedAi {
             && !(rules.science || rules.culture || rules.diplomatic || rules.religious)
             && !rules.score
             && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether this seat makes no friends or allies because every rival has to
+    /// be conquered: a friendship bars both sides from declaring war, and
+    /// seats renewed theirs all game.
+    pub(super) fn conquest_bars_pacts(&self, g: &Game, pid: usize) -> bool {
+        self.adaptive_early_victory && Self::only_conquest_wins(g, pid)
     }
 
     /// Whether a duel opens on Diplomacy. A rival that defends its cities
