@@ -1197,8 +1197,8 @@ What was wrong:
   The blow is struck with the fraction (next section).
 - **Diplomatic Visibility is between major civilizations**: named in none of
   2,292 strikes on barbarians, Free Cities and city-states.
-- **An Emergency takes strength from its target** (2, or 3 for a Betrayal) and
-  gives its members none.
+- **An Emergency takes strength from its target's units against a member's
+  units** (2, or 3 for a Betrayal) and gives its members none.
 - **City-states' units have nothing for the suzerain's Envoys.** The city's own
   strength still does; no preview of one names it either way.
 - **The AI's bonus is 1, 2 and 3 at King, Emperor and Immortal**, not 0, 1 and
@@ -1514,8 +1514,7 @@ decided by whose city it is:
 | "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
 | Wars of Religion, +4 | 4 | 4 | 0 |
 
-`matchup_bonus` had both, and the rest of its kind (an Emergency's target loses
-2 or 3, Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+`matchup_bonus` had both, and the rest of its kind (Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
@@ -1968,10 +1967,19 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-Two rows remain, the Dark Age cards Twilight Valor and Letters of Marque. The
-file that deletes them loads only in the Dramatic Ages mode
+One row remains, the Dark Age card Letters of Marque. The file that deletes it
+and Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
-Age offers both: 54 and 43 of 241 logged seats had them on the menu.
+Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Twilight Valor** has its rules since 2026-12-24
+(`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
+Strength to melee, anti-cavalry, cavalry, naval melee and recon units, and to the
+Nihang, when they attack, whatever they attack. The War Cart carries none of
+these class tags and gets nothing. Its owner's units do not heal outside their
+own territory. The game's text says "your territory" and its two modifiers name
+foreign and neutral land; that a suzerain's units do not heal in the land of
+their city-state either is our reading and has not been seen in a game.
 
 ## Running the audit without an install
 
@@ -4263,8 +4271,9 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 (+50% Gold with a Stock Exchange, +25% Production with a Factory, -2 Amenities
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
-their slot. Twilight Valor and Letters of Marque are not modelled yet. An
-ordinary game offers them; only the Dramatic Ages mode deletes them.
+their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
+healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
 
@@ -6729,8 +6738,136 @@ every 10 turns.
 is the City-State Emergency's goal, and paid the target when a member kept or razed
 the city.
 
-Still missing: the Religious, Nuclear and Betrayal Emergencies, more than one
-request in a Special Session, and the 30 Favor it costs to call one.
+Still missing: more than one request in a Special Session, and the 30 Favor it
+costs to call one. The Religious, Nuclear and Betrayal Emergencies are in "The
+three other Emergencies".
+
+
+
+
+
+## Promises and refusals (2026-12-24)
+
+`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
+the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
+it is done after one. The live log keeps which stand with each rival and the
+balance of Grievances: 736 of them in 361 games.
+
+| | The game | The engine had |
+|---|---|---|
+| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
+| Asking | 30 Favor, returned on a refusal | free |
+| Refusing | 25, each time | 25, 50, 75 |
+| Doing it again after refusing | 25 each time, for 30 turns | nothing |
+| Not answering | the same as refusing | nothing |
+| Breaking a promise | 100, each time | 100, 125, 150 |
+| How long either stands | 30 turns at every speed | 20 on Online |
+| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
+| Spying | a Spy caught or killed | any mission, from its first turn |
+| At war with the one who asked | nothing counts | counted |
+| A refused demand for Gold | no Grievances | 25, 50, 75 |
+
+A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
+caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
+got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
+one (131 of 386), and 1 of 80 at 9 hexes.
+
+**The live seat.** The export calls these `promises_received`, and the mirror took
+them for promises the rival had made to us. They are what it asked of us, and our
+controller answers every request with a refusal. `src/mirror/rivals.rs` now books
+them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
+them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
+
+
+## The three other Emergencies (2026-12-24)
+
+CIVVIS had the Military and City-State Emergencies. In 1,500 live games the world
+was also asked for a Religious one 549 times, a Nuclear one 119 and a Betrayal one
+30. `EmergencyAlliances`, `EmergencyBuffs`, `EmergencyRewards` and
+`EmergencyScoreSources` in `Expansion1_Emergencies.xml` describe them:
+
+| | Religious | Nuclear | Betrayal |
+|---|---|---|---|
+| Called by | a religious unit's spread that turns another faith's Holy City | a nuclear weapon used on a city | a war on a partner of an Alliance that reached level 2 |
+| Asked to join | founders of a religion | everyone | everyone, the target's friends and allies too |
+| Friends and allies of the target | not asked | not asked | asked |
+| Turns (Online) | 30 (20) | 60 (40) | 60 (40) |
+| Members must | keep the city off the new faith for half the turns | take the target's Capital | take the target's Capital |
+| War, open borders, shared sight | no | yes | yes |
+| Meanwhile | nothing | target's units -2 against a member's, +1 Movement in its land | -3, +1 Movement, +2 Production on a route between members |
+| Members who scored win | 100 Favor and a Relic | 100 Favor, and -3 for the target's units from then on | the same as Nuclear, in attacks on cities as well |
+| The target wins | 200 Favor and 250 pressure in every city within 9 | 200 Favor, and members' Citizens press 1 less on Loyalty | 200 Favor and the row below |
+
+**Whom a Military Emergency is called on.** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY`,
+in the text "leading in some victory type". The engine asked for the lead in score. Of
+220 in the live log 92 were called on the leader in score, and 175 on a leader in some
+lane: score, Diplomatic Victory points, visiting tourists, civilizations converted,
+Capitals taken or the space race (the others at the table led in one 56% of the time).
+🟡 The other 45 led in none that the log can show. Its members need a city on the
+continent of the one that fell (`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine
+asked everybody.
+
+**When a Religious one ends.** It is over as soon as it is decided. Of the 17 that
+live games saw to the end, 20 turns each, nine were lost on turn 11, the first that
+leaves fewer than ten, and three on turn 13. The five won ones took 12 to 14 turns.
+
+**Score.** An attack on a city of the target is 5 points and a unit killed 5. The
+engine gave 1 for any blow and 1 more for a kill, so a member that only scratched a
+unit took the reward. A Religious Emergency scores 1 a turn for each religious unit in
+the land of the Holy City.
+
+**Unit against unit.** All the running buffs ask for
+`REQUIRES_COMBAT_UNIT_VS_UNIT`. The engine also took them off an attack on a
+member's city.
+
+**A nuclear strike costs no Grievances of its own.** The engine charged 150 to each
+civilization whose land was hit. The live log has 59 strikes by one rival
+that halved one of our cities. In 48 of those turns the Grievances between us did not
+move, and in the other 11 they moved by anything from -147 to 258.
+
+🟡 No row names the city of a Nuclear or Betrayal Emergency. In the four Betrayal
+ones against us it was our Capital. No log shows the inside of a Nuclear one, which is
+read the same way.
+
+🟡 `BACKSTAB_EMERGENCY_TARGET_WAR_WEARINESS_REWARD` is +50. Every row that lessens
+weariness is negative (Propaganda -25), and Fascism's +20 adds to it, so the target
+that holds out tires *faster* at war with a member. The text promises the opposite.
+CIVVIS follows the row.
+
+
+
+## Promises and refusals (2026-12-24)
+
+`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
+the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
+it is done after one. The live log keeps which stand with each rival and the
+balance of Grievances: 736 of them in 361 games.
+
+| | The game | The engine had |
+|---|---|---|
+| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
+| Asking | 30 Favor, returned on a refusal | free |
+| Refusing | 25, each time | 25, 50, 75 |
+| Doing it again after refusing | 25 each time, for 30 turns | nothing |
+| Not answering | the same as refusing | nothing |
+| Breaking a promise | 100, each time | 100, 125, 150 |
+| How long either stands | 30 turns at every speed | 20 on Online |
+| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
+| Spying | a Spy caught or killed | any mission, from its first turn |
+| At war with the one who asked | nothing counts | counted |
+| A refused demand for Gold | no Grievances | 25, 50, 75 |
+
+A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
+caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
+got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
+one (131 of 386), and 1 of 80 at 9 hexes.
+
+**The live seat.** The export calls these `promises_received`, and the mirror took
+them for promises the rival had made to us. They are what it asked of us, and our
+controller answers every request with a refusal. `src/mirror/rivals.rs` now books
+them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
+them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -7180,6 +7317,54 @@ What is left is mostly in the reading:
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
   Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
+
+## What a finished build leaves over (2026-12-24)
+
+`City_BuildQueue.csv`, a log the game writes itself, has one row a turn for each
+city: the Production added, what the build has now, what it needs and what it
+leaves over. In two Online games with six computer seats
+(`single-20261224T214233Z`, `single-20261224T225040Z`), 3,408 builds were
+finished by cities whose own Production our export also gives.
+
+The leftover is the work paid in before this turn, plus the city's plain
+Production, less the cost. So two things help to finish a build and are never
+passed on:
+
+- **The leftover of the build before.** El Mirador brought 18.8 into a Shrine of
+  35 on turn 102 and added 135.7: it kept 100.7, not 119.5. Of 1,119 builds
+  finished in one turn with a leftover brought in, 899 kept exactly the excess
+  without it, and 8 the whole excess.
+- **Production only that kind of build gets** (a card, a Governor, a leader), in
+  full. We had divided the excess by the bonus instead.
+
+| | Builds as logged | Left over in all |
+|---|---|---|
+| The game | 3,408 | 85,660 |
+| This rule | 2,962 | 85,559 |
+| Before | 1,545 | 123,427 |
+
+A build counts as logged when it is within 0.6 (our export rounds a city's
+Production down) or, for this rule, between what the city's Production on that
+turn and on the turn before would leave. The extra 37,800 was 5.7% of all the
+Production those cities made.
+
+A leftover belongs to the city and not to the build in hand: choosing another
+build takes it along. Once a turn has gone into a longer build it is work like
+any other.
+
+Two more things are left over for the next build, and are lost the same way when
+it does not need them:
+
+- **The turns of a city without a build.** We threw them away. Mbamba had nothing
+  in hand on turn 93 and put 136 into a Museum on turn 94, two turns of 68.
+  City-states bank for as long as they have nothing to build.
+- **Half of the work in a Wonder that another city finished.** We kept all of it,
+  and only when our own work would have been done. Uruk had 299.5 in Chichen
+  Itza: 273.4 went into the next build, half of that and two turns of 61.8.
+
+Of 41 pauses in our cities (without a city-state that shares its name with one of
+them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
+and not lost it, and most had an item's own bonus on the last turn.
 
 ## What is in sight (2026-12-24)
 

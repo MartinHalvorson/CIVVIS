@@ -28,7 +28,7 @@
 //! majors' and city-states' cities only, the Free Cities' only as owned
 //! plots — so it reads as unseen here too. The row then still points at the
 //! fog beside that rival's ground, which is where such a city would stand.
-use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind, RowState};
+use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind};
 use super::{AdvancedAi, Game, VictoryTarget};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
@@ -445,24 +445,17 @@ impl AdvancedAi {
 
     fn capital_recon_row(key: ObjectiveKey, goal: Pos, label: String) -> Objective {
         Objective {
-            kind: ObjectiveKind::Recon,
-            key,
-            at: goal,
-            value: FIND_CAPITAL_ROW_VALUE,
             requirement: ForceNeed {
-                strength: 0.0,
-                melee: 0,
-                ranged: 0,
-                siege: 0,
                 bodies: 1,
+                ..ForceNeed::default()
             },
-            deadline: None,
-            state: RowState::Open,
-            depends_on: None,
-            land: true,
-            sea: false,
-            label,
-            urgent: false,
+            ..Objective::new(
+                ObjectiveKind::Recon,
+                key,
+                goal,
+                FIND_CAPITAL_ROW_VALUE,
+                label,
+            )
         }
     }
 }

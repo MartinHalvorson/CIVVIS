@@ -276,10 +276,7 @@ impl AdvancedAi {
                 (plan.strategy, promise),
                 (GrandStrategy::Expansion, "no_settling")
                     | (GrandStrategy::Religion, "no_conversion")
-                    | (
-                        GrandStrategy::Conquest | GrandStrategy::Recovery,
-                        "no_city_state_attack"
-                    )
+                    | (GrandStrategy::Culture, "no_excavating")
             );
             value += if conflicts_with_plan { -130.0 } else { 20.0 };
         }
@@ -724,6 +721,14 @@ impl AdvancedAi {
             }
             if !proposal.eligible.contains(&pid) {
                 return None;
+            }
+            // A Religious Emergency is no war and can only gain a member
+            // something. A Betrayal Emergency also asks the target's friends.
+            if !crate::game::emergency_is_a_war(&proposal.kind) {
+                return Some("A:support".to_string());
+            }
+            if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {
+                return Some("B:oppose".to_string());
             }
             let grievance = g.players[pid]
                 .grievances
