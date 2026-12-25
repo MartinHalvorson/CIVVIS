@@ -1296,8 +1296,8 @@ impl Game {
             return None;
         }
         // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
-        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The native
-        // host requires the full cost before the action: "3 Movement Points,
+        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The game
+        // requires the full cost before the action: "3 Movement Points,
         // or all your movement (if you have Movement Points of less than 3)"
         // (Civilopedia_Concepts_Text.xml). So a Warrior pillages at 2 of 2,
         // and Rocket Artillery at 2.5 of 3 is refused.
@@ -1306,11 +1306,6 @@ impl Game {
         } else {
             3.0
         };
-        if unit.owner != crate::game::MIRRORED_SEAT || self.host_observed.is_empty() {
-            // Preserve the standalone game's clamp. This compatibility
-            // correction is for proposals to the observed native host.
-            return Some(cost.min(unit.moves_left));
-        }
         let due = cost.min(self.unit_max_moves(unit.id));
         if unit.moves_left + 1e-9 >= due {
             return Some(due.min(unit.moves_left));
