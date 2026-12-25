@@ -174,6 +174,9 @@ pub(crate) const SCORE_TAKE_TALLY_MARGIN: u32 = 2;
 pub(crate) const SCORE_TAKE_TAKER_HP: i32 = 50;
 /// How often the board line repeats while it names the same city.
 const SCORE_TAKE_LINE_EVERY: u32 = 10;
+/// The least a city is worth to an idle army: five and three citizens. A
+/// Settler costs a hundred Production and founds a city of one.
+pub(crate) const IDLE_ARMY_MIN_POINTS: f64 = 8.0;
 
 /// A city on the board and what it pays.
 #[derive(Clone, Debug, PartialEq)]
@@ -232,11 +235,26 @@ impl AdvancedAi {
     /// version off. A seat plays at most one of the family; the grab
     /// overrides it.
     pub(crate) fn score_take_version(&self) -> u8 {
-        if self.score_seat_takes_what_pays_2 {
+        if self.idle_army_takes() || self.score_seat_takes_what_pays_2 {
             2
         } else {
             u8::from(self.score_seat_takes_what_pays)
         }
+    }
+
+    /// Whether the family plays as `idle-army-takes-the-open-city`: that gene
+    /// on, for a seat on one of the four lanes that plan no war.
+    pub(crate) fn idle_army_takes(&self) -> bool {
+        self.idle_army_takes_the_open_city
+            && matches!(
+                self.victory_target,
+                Some(
+                    VictoryTarget::Science
+                        | VictoryTarget::Culture
+                        | VictoryTarget::Religion
+                        | VictoryTarget::Diplomacy
+                )
+            )
     }
 
     /// Whether a graded version (`-2`, `-3`) or the grab plays.
@@ -246,6 +264,9 @@ impl AdvancedAi {
 
     /// The most the owner's military may be, as a multiple of ours.
     pub(crate) fn score_take_power_ratio(&self) -> f64 {
+        if self.idle_army_takes() {
+            return SCORE_TAKE_POWER_RATIO;
+        }
         match self.score_take_version() {
             2 => SCORE_TAKE_POWER_RATIO_2,
             3 => SCORE_TAKE_POWER_RATIO_3,
@@ -264,9 +285,11 @@ impl AdvancedAi {
     }
 
     /// Whether the gene acts for this seat: a version on, and on the Score
-    /// lane.
+    /// lane; for the idle army, on the four lanes that plan no war.
     pub(crate) fn score_take_on(&self, g: &Game) -> bool {
-        self.score_take_version() > 0 && self.active_victory_target(g) == Some(VictoryTarget::Score)
+        self.idle_army_takes()
+            || (self.score_take_version() > 0
+                && self.active_victory_target(g) == Some(VictoryTarget::Score))
     }
 
     /// The named city as this frame knows it: its owner and id, resolved
@@ -298,7 +321,9 @@ impl AdvancedAi {
     /// gene off; the name is only ever held on the Score lane
     /// (`score_take_observe` clears it elsewhere).
     pub(crate) fn score_take_lifts_the_cap(&self) -> bool {
-        self.score_take_version() > 0 && self.score_take_state.named.is_some()
+        self.score_take_version() > 0
+            && !self.idle_army_takes()
+            && self.score_take_state.named.is_some()
     }
 
     /// The city's score to its holder: 5, its citizens, its districts, 1 a
@@ -553,8 +578,14 @@ impl AdvancedAi {
         board
     }
 
-    /// Whether a priced city pays.
-    pub(crate) fn score_take_pays(take: &ScoreTake) -> bool {
+    /// Whether a priced city pays: for the idle army, a major's city its
+    /// standing soldiers take with nothing built for it.
+    pub(crate) fn score_take_pays(&self, take: &ScoreTake) -> bool {
+        if self.idle_army_takes() {
+            return !take.minor
+                && take.standing == take.bodies
+                && take.points >= IDLE_ARMY_MIN_POINTS;
+        }
         take.points >= SCORE_TAKE_MIN_POINTS
             && take.production <= SCORE_TAKE_MAX_PRODUCTION
             && take.per_hundred >= SCORE_TAKE_PER_HUNDRED
@@ -692,6 +723,10 @@ impl AdvancedAi {
                     unit.owner == pid && g.rules.units[unit.kind].class == "military"
                 })
             });
+            // The idle army's owner is no stronger than us: either holds.
+            if self.idle_army_takes() && (home.wall_hp > 0 || garrisoned) {
+                continue;
+            }
             if home.wall_hp <= 0 || !garrisoned {
                 return Err(format!(
                     "{} lies within {SCORE_TAKE_BORDER_REACH} tiles of its owner without {}",
@@ -730,7 +765,7 @@ impl AdvancedAi {
         }
         self.score_take_board(g, pid)
             .into_iter()
-            .filter(Self::score_take_pays)
+            .filter(|take| self.score_take_pays(take))
             .find(|take| {
                 self.score_take_circumstances(g, pid, take, threatened)
                     .is_ok()
@@ -941,7 +976,7 @@ impl AdvancedAi {
             None => {
                 let paying: Vec<&ScoreTake> = board
                     .iter()
-                    .filter(|take| Self::score_take_pays(take))
+                    .filter(|take| self.score_take_pays(take))
                     .collect();
                 match paying.first() {
                     None if board.is_empty() => {

@@ -916,6 +916,9 @@ impl AdvancedAi {
         /// Opt-in `score-seat-takes-what-pays-2`; see
         /// `advanced/score_takes_what_pays.rs`.
         score_seat_takes_what_pays_2 => enable_score_seat_takes_what_pays_2, disable_score_seat_takes_what_pays_2;
+        /// Opt-in `idle-army-takes-the-open-city`; see
+        /// `advanced/score_takes_what_pays.rs`.
+        idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
         /// Opt-in `score-seat-founds-early`; see `advanced/score_seat_founds_early.rs`.
         score_seat_founds_early => enable_score_seat_founds_early, disable_score_seat_founds_early;
         /// Opt-in gene `score-seat-builds-the-bath`; see

@@ -138,7 +138,7 @@ fn the_open_city_pays_and_is_picked_only_with_the_gene_on_a_score_seat() {
         take.standing >= 1 && take.bodies <= SCORE_TAKE_MAX_BODIES,
         "{take:?}"
     );
-    assert!(AdvancedAi::score_take_pays(&take));
+    assert!(AdvancedAi::default().score_take_pays(&take));
 }
 
 #[test]

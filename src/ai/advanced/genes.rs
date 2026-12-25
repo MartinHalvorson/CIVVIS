@@ -5033,6 +5033,12 @@ pub const GENES: &[Gene] = &[
     // forecast at the declaration), walled and garrisoned border cities and a
     // funded corps; a garrison in the city taken and peace after it.
     Gene { tag: "score-seat-takes-what-pays-2", field: "score_seat_takes_what_pays_2", kind: Kind::OptIn, enable: AdvancedAi::enable_score_seat_takes_what_pays_2, disable: AdvancedAi::disable_score_seat_takes_what_pays_2 },
+    // In 45 Single Player games of 2026-12-24 five engine rivals declared one
+    // war on the person, who held one unwalled city, for 25-29 idle soldiers
+    // five to eight tiles away. The same machinery on the four peaceful lanes,
+    // with the army that stands and nothing built for it. See
+    // `advanced/score_takes_what_pays.rs`.
+    Gene { tag: "idle-army-takes-the-open-city", field: "idle_army_takes_the_open_city", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_army_takes_the_open_city, disable: AdvancedAi::disable_idle_army_takes_the_open_city },
     // Version 2: live v1 (11-13 00:40Z) built 1-5 wonders but cities at t100
     // fell 8.2 -> 6.5 and losses rose 0.8 -> 2.0; the lanes hold for
     // expansion before t80 and beside a 1.5x neighbour. See
