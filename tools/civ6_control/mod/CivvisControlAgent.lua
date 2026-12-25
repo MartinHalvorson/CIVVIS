@@ -12329,18 +12329,20 @@ local function exportState(player, pid, turn, frame, eventKind)
         holyCityObservation.religion_created = religionCreated;
     end
 	CivvisExportClock.mark("government_religion_policies");
-	-- What the bonus script did for each seat, once each (CivvisHotseatHandicap.lua;
-	-- in a Hot Seat game the hand-over screen says it). The cursor is shared, so of
-	-- several seats' agents one says it.
+	-- What the bonus script did, once each (CivvisHotseatHandicap.lua; in a Hot Seat game
+	-- the hand-over screen says it). Our own seat's log hears about every seat; the log of
+	-- a computer player the engine plays, about that seat alone.
 	if cfg.Hotseat ~= true or cfg.SoloSeat == true then
 		pcall(function()
 			local reports = ExposedMembers.CivvisHandicapReports;
 			if type(reports) ~= "table" then return; end
-			for i = (tonumber(ExposedMembers.CivvisHandicapRelayed) or 0) + 1, #reports do
-				ExposedMembers.CivvisHandicapRelayed = i;
-				local entry = {};
-				for key, value in pairs(reports[i]) do entry[key] = value; end
-				emit("seat_bonus", entry);
+			for i = (CivvisK.bonusReportsSaid or 0) + 1, #reports do
+				CivvisK.bonusReportsSaid = i;
+				if cfg.SoloSeat ~= true or reports[i].seat == pid then
+					local entry = {};
+					for key, value in pairs(reports[i]) do entry[key] = value; end
+					emit("seat_bonus", entry);
+				end
 			end
 		end);
 	end
