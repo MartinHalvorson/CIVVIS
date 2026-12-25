@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): which layer of the playing front page makes the browser take 11 ms to put a frame together?
+# runner"): which styles make the browser put a frame together in several passes?
 
 on:
   pull_request:
@@ -27,6 +27,7 @@ jobs:
         env:
           PYTHONUTF8: '1'
           PAGES: ',?mode=fronts'
+          CSS: 'no backdrop-filter=>*, *::before, *::after { backdrop-filter: none !important; }||opacity 1=>*, *::before, *::after { opacity: 1 !important; }||no isolate=>* { isolation: auto !important; }||no radius=>* { border-radius: 0 !important; }||no masks=>*, *::before, *::after { mask: none !important; }||no blend=>*, *::before, *::after { mix-blend-mode: normal !important; }||no filter=>*, *::before, *::after { filter: none !important; }||no animation=>*, *::before, *::after { animation: none !important; transition: none !important; }||no pseudo=>*::before, *::after { display: none !important; }||no clip-path=>* { clip-path: none !important; }||no text shadow=>* { text-shadow: none !important; box-shadow: none !important; }||no backdrop, opacity, blend, filter=>*, *::before, *::after { backdrop-filter: none !important; mix-blend-mode: normal !important; filter: none !important; opacity: 1 !important; }||no spin-speed=>#spin-speed { display: none !important; }||no buildmark=>#buildmark { display: none !important; }||neither=>#spin-speed, #buildmark { display: none !important; }||no will-change=>* { will-change: auto !important; }'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
           """What the browser's own thread pays to put a frame of a playing page together, without a graphics processor: its layers, the styles that need a surface of their own, and the cost with each layer hidden."""
@@ -109,18 +110,21 @@ jobs:
                   print(f"\n== {page_ or 'front page'} {w}x{h}", flush=True); first = viz(dev); print("  as it is", json.dumps(first), flush=True); tree = layers(dev)
                   for l in tree: print("  layer", l[0], f"{l[2]}x{l[3]}", "draws" if l[4] else "-", ",".join(l[5]))
                   # every element that needs a surface of its own, by its style
-                  print("  styles:", dev.evaluate("""JSON.stringify([...document.querySelectorAll('body *')].filter(e => e.getClientRects().length).flatMap(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), why = []; if (s.filter !== 'none') why.push('filter ' + s.filter.slice(0, 40)); if (s.backdropFilter && s.backdropFilter !== 'none') why.push('backdrop ' + s.backdropFilter); if (s.maskImage && s.maskImage !== 'none') why.push('mask ' + s.maskImage.slice(0, 30)); if (s.mixBlendMode !== 'normal') why.push('blend ' + s.mixBlendMode); if (+s.opacity < 1 && r.width * r.height > 2000) why.push('opacity ' + s.opacity); if (s.willChange !== 'auto') why.push('will ' + s.willChange); if (s.isolation !== 'auto') why.push('isolate'); const moving = e.getAnimations().filter(a => a.playState === 'running').map(a => a.animationName || a.transitionProperty); if (moving.length) why.push('moves ' + moving.join('+')); return why.length ? [`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className?.baseVal ?? e.className).split(' ').slice(0, 2).join('.')} ${Math.round(r.width)}x${Math.round(r.height)}: ${why.join('; ')}`] : []; }).slice(0, 90))"""), flush=True)
+                  print("  styles:", dev.evaluate("""JSON.stringify([...document.querySelectorAll('body *')].filter(e => e.getClientRects().length).flatMap(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), why = []; if (s.filter !== 'none') why.push('filter ' + s.filter.slice(0, 40)); if (s.backdropFilter && s.backdropFilter !== 'none') why.push('backdrop ' + s.backdropFilter); if (s.maskImage && s.maskImage !== 'none') why.push('mask ' + s.maskImage.slice(0, 30)); if (s.mixBlendMode !== 'normal') why.push('blend ' + s.mixBlendMode); if (+s.opacity < 1 && r.width * r.height > 2000) why.push('opacity ' + s.opacity); if (s.willChange !== 'auto') why.push('will ' + s.willChange); if (s.isolation !== 'auto') why.push('isolate'); const moving = e.getAnimations().filter(a => a.playState === 'running').map(a => a.animationName || a.transitionProperty); if (moving.length) why.push('moves ' + moving.join('+')); for (const pseudo of ['::before', '::after']) { const q = getComputedStyle(e, pseudo); if (q.content === 'none' || q.content === 'normal') continue; const w = []; if (q.filter !== 'none') w.push('filter'); if (q.backdropFilter && q.backdropFilter !== 'none') w.push('backdrop ' + q.backdropFilter); if (q.maskImage && q.maskImage !== 'none') w.push('mask'); if (q.mixBlendMode !== 'normal') w.push('blend ' + q.mixBlendMode); if (+q.opacity < 1) w.push('opacity ' + q.opacity); if (q.willChange !== 'auto') w.push('will ' + q.willChange); if (w.length) why.push(pseudo + ' ' + w.join(',')); }
+                      if (s.clipPath !== 'none') why.push('clip-path'); if (s.overflow !== 'visible' && parseFloat(s.borderTopLeftRadius) > 0 && r.width * r.height > 20000) why.push('round clip ' + s.borderTopLeftRadius);
+                      return why.length ? [`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className?.baseVal ?? e.className).split(' ').slice(0, 2).join('.')} ${Math.round(r.width)}x${Math.round(r.height)}: ${why.join('; ')}`] : []; }).slice(0, 90))"""), flush=True)
                   names = []
                   for l in tree:
                       if l[1] and l[0] not in ("?", "html", "#document", "body") and l[0] not in [n for n, _ in names]: names.append((l[0], l[1]))
                   dev.call("DOM.getDocument", {"depth": 0})
-                  for k, (name, node) in enumerate(names[:26]):
+                  for k, (name, node) in enumerate([] if os.environ.get('CSS') else names[:26]):
                       try: obj = dev.call("DOM.resolveNode", {"backendNodeId": node})["object"]["objectId"]
                       except RuntimeError: continue
                       dev.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": "function () { this.__was = this.style.cssText; this.style.setProperty('display', 'none', 'important'); }"}); time.sleep(.35); got = viz(dev, 1.2); got.pop("names"); print(f"  without {name}", json.dumps(got), flush=True)
                       dev.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": "function () { this.style.cssText = this.__was; }"}); time.sleep(.2)
                       if k % 5 == 4: again = viz(dev, 1.2); again.pop("names"); print("  as it is", json.dumps(again), flush=True)
-                  for what, css in [x.split("=>", 1) for x in os.environ.get("CSS", "").split("||") if x]:
+                  for k, (what, css) in enumerate([x.split("=>", 1) for x in os.environ.get("CSS", "").split("||") if x]):
+                      if k % 4 == 0: again = viz(dev, 1.5); again.pop("names"); print("  as it is", json.dumps(again), flush=True)
                       dev.evaluate(f"(() => {{ const s = document.createElement('style'); s.id = 'probe'; s.textContent = {json.dumps(css)}; document.head.append(s); }})()"); time.sleep(.4); got = viz(dev, 1.5); got.pop("names"); print(f"  {what}", json.dumps(got), flush=True); dev.evaluate("document.getElementById('probe').remove()"); time.sleep(.2)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           EOF_PY
