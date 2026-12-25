@@ -32,10 +32,10 @@ def report(readings: dict[str, float], star: dict[str, float] | None = None,
 STEADY = {f"steady-{n}" for n in range(30)}
 
 
-def decide(prior, proposed, reports, families=(), held_off=()):
+def decide(prior, proposed, reports, families=(), held_off=(), live_only=()):
     """`floor.decide` on a genome that also holds `STEADY`, which is left out of the answer."""
     genome, why = floor.decide(set(prior) | STEADY, set(proposed) | STEADY, reports,
-                               [list(f) for f in families], frozenset(held_off))
+                               [list(f) for f in families], frozenset(held_off), frozenset(live_only))
     return genome - STEADY, why
 
 
@@ -145,6 +145,20 @@ class Floor(unittest.TestCase):
     def test_a_held_off_gene_stays_off_whatever_it_reads(self):
         genome, why = decide(set(), {"g"}, [report({"g": 9.0})], held_off={"g"})
         self.assertEqual((genome, why["proposed_on"]), (set(), 0))
+
+    def test_a_gene_only_the_live_game_acts_on_stays_as_it_ships(self):
+        """Its readings are chance, whatever they are: resolved, dear, or
+        harmful in the north-star games."""
+        read = report({"off": 9.0, "on": -9.0, "sim": -9.0}, star={"on": -9.0}, cost={"on": 5.0})
+        for proposed in ({"off"}, {"on", "sim"}, set()):
+            with self.subTest(proposed=proposed):
+                genome, why = decide({"on", "sim"}, proposed, [read], live_only={"off", "on"})
+                self.assertEqual(genome - {"sim"}, {"on"})
+                self.assertNotIn("on", why["off"] + why["ripped"] + why["star_off"])
+
+    def test_a_measured_version_still_takes_a_live_only_ones_place(self):
+        genome, _ = decide({"g"}, {"g-2"}, [report({"g": 0.0, "g-2": 3.0})], families=[["g", "g-2"]], live_only={"g"})
+        self.assertEqual(genome, {"g-2"})
 
     def test_the_note_names_every_flip(self):
         _, why = decide({"hurts"}, {"helps"}, [report({"helps": 2.5, "hurts": -2.5})])
