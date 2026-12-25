@@ -341,14 +341,16 @@ hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace 525`:
+`--rival-host-tactics` and `--rival-war-pace 560`:
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
-| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
+| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn, 47 games |
+| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×1.6 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
-| Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
+| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.8 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; 129 wars in 8,235 rival-turns |
+| Wars between the chairs (`RHAI_PAIR_WAR`, `RHAI_PAIR_PEACE`) | 307 such wars in 43 live games |
+| Wars to take a city-state within 6 tiles: 3% a turn from turn 45 (`RHAI_TAKES_A_CITY_STATE`) | 65 live games: 16% of those we met by turn 40 are a rival's at turn 100, 33% at 150 |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
 | Genome: a frozen list (`rhai_live_chairs.txt`) | the published defaults of 2026-12-22 |
 
@@ -432,6 +434,45 @@ them become neighbors (1.2 a game, live 1.7). Each screen row now carries the tu
 a chair became one (`rival_contacts`, `near`). Survival is 1.5 standard errors
 under live on both map sets, so read a rule's difference between two arms here,
 not the level.
+
+**Refitted a third time 2026-12-24: armies of the live size, wars with each other,
+city-states taken, and a war rate of 560.** The field killed our seat too often
+after turn 100: 17% lived to turn 150, against 48% of 47 live games. Two causes were
+found. Wars on us came too often and several at a time. And the chairs had the
+technologies of live rivals, but nothing ever retired a soldier, so by turn 80 each
+had 40 where a live rival has 28, with old Warriors and Archers among them.
+
+| | Live (47 games) | Before, at 525 (100) | **Now, fresh maps (200)** |
+| --- | ---: | ---: | ---: |
+| A rival's soldiers / their strength, turn 80 | 28 / 1,081 | 40 / 1,181 | 27 / 1,012 |
+| Soldiers in sight within 3 tiles of our cities, per rival at war with us, t60-79 / 80-99 / 100-119 / 120-150 | 1.9 / 2.8 / 2.6 / 2.8 | 4.6 / 4.3 / 4.1 / 3.6 | 3.2 / 2.9 / 2.3 / 2.0 |
+| Wars per 100 rival-turns met and at peace, t31-60 / 61-90 / 91-120 / 121-150 | 2.0 / 1.5 / 0.9 / 0.9 | 2.2 / 2.1 / 1.4 / 1.3 | 1.9 / 1.6 / 1.1 / 1.3 |
+| Cities we lost per 100 war turns with a rival, t1-59 / 60-119 / 120-150 | 4.4 / 3.5 / 6.0 | 5.2 / 7.2 / 12.5 | 3.6 / 5.5 / 8.5 |
+| Turns a met rival is at war with another major, t31-60 / 61-90 / 91-120 / 121-150 | 21% / 36% / 50% / 59% | 0% | 24% / 45% / 66% / 77% |
+| City-states we met by turn 40 that a rival holds at turn 100 / 150 | 16% / 33% | 0% / 4% | 8% / 23% |
+| Seat alive at turn 100 / 150 | 70% / 48% | 56% / 17% | **79% / 39%** |
+
+The old column is seeds 905652000+ (its armies counted on 30 of them), the new one
+905653000+, both to turn 250 with the live seat's genome. The 47 live games are mixed: the 12 with the Diplomatic
+victory on, as in both simulated columns, kept 84% / 66% alive and won 8, and the
+new column wins 22%.
+
+**It missed one of the three marks set before the games.** Alive at turn 100 was to
+be 57% to 77%, and is 79%. Turn 150 (36% to 60%) and the war starts from turn 31 to
+150 (within 20% of live, 15% over) passed. So the field is a little gentle to turn 100
+and still too hard after it: past turn 60 our seat loses about half again as many
+cities per war turn as live, though from turn 80 no more soldiers stand near them.
+
+What did not matter, 100 maps an arm: assault odds of ×2.5, ×1.6 or ×1.0 (×1.6 was
+nearest live), a war footing of 30, 15, 10 or 6 turns, and wars between the chairs.
+Those wars and the city-states are in because live rivals fight them, not because they
+spare our seat: live, a rival at war with us and with others took our cities as often
+(2.4 per 100 war turns) as one at war with us alone (2.6).
+
+**A survival result on this field from before this refit was judged against too many
+soldiers and too many wars.** A rule that failed there on survival alone may be worth another
+test.
+
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
