@@ -18,19 +18,6 @@
 
 use super::*;
 
-/// What the first half of a turn hands the second, across production.
-pub(super) struct AfterProduction {
-    pub(super) active_victory_target: Option<VictoryTarget>,
-    pub(super) lane_delegating: bool,
-    pub(super) surprise_defense_purchase: bool,
-    pub(super) held_acropolis_site: Option<culture_theater_first::CultureSiteReservation>,
-    pub(super) first_keshig_queues: native_duel_first_keshig::NativeDuelFirstKeshigQueues,
-    pub(super) screened_first_campus: native_screened_first_campus::ScreenedCampusOpening,
-    pub(super) builder_review: Option<builder_policy::BuilderReview>,
-    pub(super) upkeep_review: Option<host_government_deck::UpkeepReview>,
-    pub(super) campus_review: Option<campus_policy::CampusReview>,
-}
-
 /// Whether the orders planned since `begin` and the queues now standing leave
 /// the production governor nothing new to weigh: no city is idle, and the
 /// frame has ordered nothing a queue is chosen from. A trade is not such an
