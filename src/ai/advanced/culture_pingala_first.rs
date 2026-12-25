@@ -137,6 +137,15 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) -> GrandStrategy {
+        if let Some(order) = probe_pingala(g, pid) {
+            let founded = g.players[pid]
+                .governor_roster
+                .get("pingala")
+                .is_some_and(|state| state.promotions.len() >= 2);
+            if strategy != GrandStrategy::Recovery && !founded {
+                return order;
+            }
+        }
         let culture_opening =
             strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g);
         let science_opening = strategy != GrandStrategy::Recovery
