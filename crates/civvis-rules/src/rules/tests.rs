@@ -2037,8 +2037,14 @@ fn modeled_unit_classes_have_complete_promotion_trees() {
         .units
         .values()
         // Spy promotions are resolved by the off-map espionage engine,
-        // not the seven-node map-unit XP trees validated here.
-        .filter(|unit| !unit.promotion_class.is_empty() && unit.promotion_class != "espionage")
+        // not the seven-node map-unit XP trees validated here. The Giant Death
+        // Robot earns none: technologies give it its four (`modifiers.json`).
+        .filter(|unit| {
+            !matches!(
+                unit.promotion_class.as_str(),
+                "" | "espionage" | "giant_death_robot"
+            )
+        })
         .map(|unit| unit.promotion_class.as_str())
         .collect();
     let promotion_count = |class: &str| match class {

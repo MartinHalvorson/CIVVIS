@@ -202,7 +202,7 @@ fn an_encampments_wall_takes_the_siege_cannon_whole() {
         game.map.tiles.get_mut(&camp).unwrap().district = Some(crate::name!("encampment"));
         let held = game.cities.get_mut(&city).unwrap();
         held.districts.insert(crate::name!("encampment"), camp);
-        held.buildings.insert(crate::name!("walls"));
+        held.buildings.push(crate::name!("walls"));
         held.encampment_hp = 100;
         held.encampment_wall_hp = 100;
         if cannon {
