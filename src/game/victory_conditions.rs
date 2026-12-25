@@ -2938,6 +2938,7 @@ fn a_stale_emergency_queue_does_not_cost_the_world_its_regular_session() {
         original_owner: 2,
         eligible: BTreeSet::from([0, 2]),
         requested: 30,
+        religion: None,
     });
     g.process_congress();
     assert!(
@@ -3411,6 +3412,7 @@ fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
         original_owner: 1,
         eligible: BTreeSet::from([0, 2]),
         requested: 0,
+        religion: None,
     };
     g.turn = 40;
     g.pending_emergencies = vec![proposal(1), proposal(2)];
@@ -3876,7 +3878,7 @@ fn palace_supplies_the_stock_capital_yield_package_and_moves_when_captured() {
 }
 
 #[test]
-fn production_switching_preserves_item_progress_without_banking_idle_turns() {
+fn production_switching_preserves_item_progress() {
     let mut g = game_with_capitals(2, 411, 300);
     let pid = 1;
     let cid = g.player_city_ids(pid)[0];
@@ -3888,13 +3890,6 @@ fn production_switching_preserves_item_progress_without_banking_idle_turns() {
     };
 
     g.cities.get_mut(&cid).unwrap().queue.clear();
-    g.cities.get_mut(&cid).unwrap().production = 0.0;
-    g.process_city(pid, cid);
-    assert_eq!(
-        g.cities[&cid].production, 0.0,
-        "idle turns do not bank Production"
-    );
-
     g.do_produce(pid, cid, &monument).unwrap();
     g.cities.get_mut(&cid).unwrap().production = 20.0;
     g.do_produce(pid, cid, &builder).unwrap();
@@ -3926,13 +3921,126 @@ fn gathering_storm_overflow_removes_item_specific_production_bonus() {
     g.do_produce(0, cid, &walls).unwrap();
     let base = g.city_yields(cid).production;
     let cost = g.item_cost_for(0, &walls);
-    g.cities.get_mut(&cid).unwrap().production = cost - base;
-    g.process_city(0, cid);
-    assert!(g.cities[&cid].buildings.contains(&crate::name!("walls")));
-    assert!(
-        (g.cities[&cid].production - base / 2.0).abs() < 1e-9,
-        "only the unused base Production survives a +100% Limes completion"
+    let finish_with = |paid: f64| {
+        let mut g = g.clone();
+        g.cities.get_mut(&cid).unwrap().production = paid;
+        g.process_city(0, cid);
+        assert!(g.cities[&cid].buildings.contains(&crate::name!("walls")));
+        g.cities[&cid].production
+    };
+    assert_eq!(
+        finish_with(cost - base),
+        0.0,
+        "plain Production alone paid it off"
     );
+    assert_eq!(
+        finish_with(cost - 1.5 * base),
+        0.0,
+        "the half that Limes added is not passed on"
+    );
+    assert!((finish_with(cost - 0.25 * base) - 0.75 * base).abs() < 1e-9);
+}
+
+/// Mbamba, `single-20261224T214233Z`: nothing was in hand on turn 93, and turn
+/// 94 put 136 into a Museum, two turns of 68.
+#[test]
+fn a_city_without_a_build_keeps_its_production_for_the_next_one() {
+    let mut g = game_with_capitals(2, 411, 300);
+    let cid = g.player_city_ids(1)[0];
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.retain(|building| building != "monument");
+    city.queue.clear();
+    (city.production, city.leftover_production) = (0.0, 0.0);
+    let mut banked = 0.0;
+    for _ in 0..2 {
+        banked += g.city_yields(cid).production;
+        g.process_city(1, cid);
+        assert!((g.cities[&cid].production - banked).abs() < 1e-9);
+    }
+    // All of it is a leftover: what the next build does not need is lost.
+    let cost = g.item_cost_for_city(1, cid, &monument);
+    let plain = g.city_yields(cid).production;
+    let city = g.cities.get_mut(&cid).unwrap();
+    (city.production, city.leftover_production) = (cost + 9.0, cost + 9.0);
+    g.do_produce(1, cid, &monument).unwrap();
+    g.process_city(1, cid);
+    assert!(g.cities[&cid].buildings.contains(&crate::name!("monument")));
+    assert_eq!(g.cities[&cid].production, (plain - cost).max(0.0));
+}
+
+/// Uruk, `single-20261224T225040Z`: 299.5 into Chichen Itza when another city
+/// finished it, then 273.4 into the next build: half, and two turns of 61.8.
+#[test]
+fn a_lost_wonder_leaves_half_its_work_to_the_next_build() {
+    let mut g = game_with_capitals(2, 411, 300);
+    let (ours, theirs) = (g.player_city_ids(0)[0], g.player_city_ids(1)[0]);
+    let pyramids = crate::name!("pyramids");
+    let at = g.cities[&ours].pos;
+    let city = g.cities.get_mut(&ours).unwrap();
+    city.queue = vec![Item::Wonder {
+        wonder: pyramids,
+        pos: at,
+    }];
+    (city.production, city.leftover_production) = (61.0, 1.0);
+    g.cities
+        .get_mut(&theirs)
+        .unwrap()
+        .wonders
+        .insert(pyramids, at);
+    assert!(g.wonder_built("pyramids"));
+    let plain = g.city_yields(ours).production;
+    g.process_city(0, ours);
+    let city = &g.cities[&ours];
+    assert!(city.queue.is_empty());
+    assert!((city.production - (31.0 + plain)).abs() < 1e-9);
+    assert_eq!(city.leftover_production, city.production);
+}
+
+/// El Mirador, `single-20261224T225040Z`: turn 100 left 14.6 over, and turn 101
+/// finished a 111-Production Holy Site with 129.8 more. The host kept 18.8.
+#[test]
+fn what_a_build_leaves_over_helps_the_next_one_and_goes_no_further() {
+    let mut g = game_with_capitals(2, 412, 300);
+    let cid = g.player_city_ids(0)[0];
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let base = g.city_yields(cid).production;
+    let cost = g.item_cost_for_city(0, cid, &monument);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.retain(|building| building != "monument");
+    city.queue.clear();
+    (city.production, city.leftover_production) = (cost + 5.0, cost + 5.0);
+
+    // It is the city's, not the item's: another choice takes it along.
+    g.do_produce(0, cid, &builder).unwrap();
+    g.do_produce(0, cid, &monument).unwrap();
+    assert_eq!(g.cities[&cid].production, cost + 5.0);
+    assert_eq!(
+        g.item_remaining_cost_for_city(0, cid, &builder),
+        g.item_cost_for_city(0, cid, &builder)
+    );
+
+    // It pays for the Monument, and what the Monument did not need is lost.
+    let mut paid = g.clone();
+    paid.process_city(0, cid);
+    assert!(paid.cities[&cid]
+        .buildings
+        .contains(&crate::name!("monument")));
+    assert_eq!(paid.cities[&cid].production, (base - cost).max(0.0));
+
+    // Once a turn has gone into a longer build it is work like any other.
+    let city = g.cities.get_mut(&cid).unwrap();
+    (city.production, city.leftover_production) = (3.0, 3.0);
+    g.process_city(0, cid);
+    assert_eq!(g.cities[&cid].production, 3.0 + base);
+    assert_eq!(g.cities[&cid].leftover_production, 0.0);
 }
 
 #[test]

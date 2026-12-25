@@ -4317,6 +4317,10 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
+    // Its members have a city on the continent of the one that fell.
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     let position = game
         .map
         .tiles
@@ -4426,6 +4430,8 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
 
     assert!(game
@@ -4474,9 +4480,15 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         })
         .expect("test map has an open land skirmish");
     let attacker = game.spawn_test_unit("warrior", 0, attacker_pos);
-    game.spawn_test_unit("warrior", 1, defender_pos);
+    let defender = game.spawn_test_unit("warrior", 1, defender_pos);
+    // `MILITARY_EMERGENCY_SCORE_KILLED_ENEMY` 5; there is no row for a blow
+    // that leaves the enemy standing.
+    let mut wounded = game.clone();
+    wounded.do_attack(0, attacker, defender_pos).unwrap();
+    assert!(wounded.active_emergencies[0].contributions.is_empty());
+    game.units.get_mut(&defender).unwrap().hp = 1;
     game.do_attack(0, attacker, defender_pos).unwrap();
-    assert!(game.active_emergencies[0].contributions[&0] > 0);
+    assert_eq!(game.active_emergencies[0].contributions[&0], 5);
 
     game.resolve_emergency(901, true);
     assert_eq!(game.players[0].diplomatic_favor, 100.0);

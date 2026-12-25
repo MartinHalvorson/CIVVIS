@@ -1759,6 +1759,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         original_owner: 1,
         eligible: [2].into_iter().collect(),
         requested: vote_game.turn,
+        religion: None,
     }];
     vote_game.congress = Some(crate::game::CongressSession {
         convened: vote_game.turn,
@@ -1821,6 +1822,8 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         contributions: BTreeMap::new(),
         started: conquest.turn,
         ends: conquest.turn + 30,
+        religion: None,
+        turns_held: 0,
     }];
     conquest.current = 2;
     let emergency_plan = ai.assess(&conquest, 2);
