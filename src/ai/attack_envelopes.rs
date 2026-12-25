@@ -312,7 +312,8 @@ thread_local! {
 
 /// Exact lower bound on a single road step cost on `g`'s current tile grid:
 /// Ancient/Medieval roads (`road <= 2`) cost 1.0 MP, Industrial (`3`) 0.75,
-/// Modern (`4`) 0.5, Railroad (`5`) or Golden Gate Bridge 0.25. Cached per
+/// Modern (`4`) 0.5, Railroad (`5`) or Golden Gate Bridge 0.25. On a board with
+/// portals it is the least a tile of any step costs, road or not. Cached per
 /// `TileGridWeak` in TLS with incremental single-tile write reconciliation so
 /// routine tile writes never rescan the full map.
 #[inline]
@@ -422,8 +423,14 @@ pub(in crate::ai) fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlag
         });
         cost
     });
-    raw.min(table.min_non_road_step_cost)
-        .max(table.min_road_step_cost)
+    let step = raw
+        .min(table.min_non_road_step_cost)
+        .max(table.min_road_step_cost);
+    // A trip through the mountains is one step and may be this many tiles.
+    match g.portals() {
+        Some(portals) => step / f64::from(portals.longest().max(1)),
+        None => step,
+    }
 }
 
 #[inline]
@@ -858,7 +865,7 @@ impl BasicAi {
         // own: `air_patrols` — a scan of every unit in the world, hoisted out
         // of `can_enter_past` precisely because a flood asks it once per
         // neighbour of every tile it expands — was rebuilt once per enemy, and
-        // so were `passage_improvements`, `traversal` and `movement`. One
+        // so were `traversal` and `movement`. One
         // 150-turn game at the standard shape computes 35,181 tables from
         // 218,269 floods, so 83.9% of those scopes were the second flood of a
         // table paying again for the first one's answers.
@@ -1161,6 +1168,11 @@ impl BasicAi {
             for &tile in flood {
                 seed(tile);
             }
+            // A trip ends far from the flood when something stands in the way
+            // there, and a new portal can lengthen one.
+            if let Some(portals) = g.portals() {
+                portals.tiles().for_each(|at| seed(tiles[at as usize].pos));
+            }
             // ★★★ A ZONE OF CONTROL TWO TILES OUT SHAPES THE FLOOD. The flood
             // holds only tiles the unit stands on with moves left
             // (`NEEDS_MOVEMENT_LEFT`), so a tile where an adjacent unit's zone
@@ -1356,7 +1368,8 @@ impl BasicAi {
     /// almost always for one to five tiles. The map now keeps a short log of
     /// what it opened (`TileGrid::writes_since`), and the tiles are tested
     /// against each envelope's `sight`: the disk around the unit out to its
-    /// farthest flood tile plus its attack range. That is everything both
+    /// farthest flood tile, or on a board with portals the farthest tile that
+    /// decides where one leads, plus its attack range. That is everything both
     /// floods read off the map. The attack reach reads tile costs, borders,
     /// cliffs, rivers and districts along its flood and one step beyond it,
     /// and line of sight from every flood tile out to its range; the strike
@@ -2198,6 +2211,11 @@ impl BasicAi {
                     farthest = farthest.max(d);
                 }
             }
+            if let Some(portals) = g.portals() {
+                let tiles = g.map.tiles.values().as_slice();
+                let away = |at: u32| g.wdist(unit.pos, tiles[at as usize].pos);
+                farthest = farthest.max(portals.tiles().map(away).max().unwrap_or(0));
+            }
             // One past the strike: the second sensitive ring lies there.
             (unit.pos, farthest + g.unit_attack_range(unit.id).max(1) + 1)
         });
@@ -2270,7 +2288,7 @@ impl BasicAi {
                 ((max_moves / min_step) + 1e-9).floor() as i32
             } else {
                 let start_road = g.map.get(unit.pos).map_or(1, |t| t.road);
-                if start_road == 0 {
+                if start_road == 0 && g.portals().is_none() {
                     if max_moves <= min_non_road {
                         0
                     } else {

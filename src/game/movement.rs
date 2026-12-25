@@ -48,6 +48,19 @@ const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
 const MOV_U16_IGNORE_SHORES: u16 = 1 << 12;
 const MOV_U16_NAVAL_RAIDER: u16 = 1 << 13;
 
+/// The shipped route ladder (`Base/Assets/Gameplay/Data/Routes.xml`), per tile
+/// by `Tile::road`: Ancient and Medieval roads cost 1 MP, Industrial 0.75,
+/// Modern 0.5, Railroads 0.25.
+#[inline]
+fn road_price(level: u8) -> f64 {
+    match level {
+        5 => 0.25,
+        4 => 0.5,
+        3 => 0.75,
+        _ => 1.0,
+    }
+}
+
 #[inline]
 fn civ_prefix8(bytes: &[u8]) -> u64 {
     let mut buf = [0u8; 8];
@@ -149,7 +162,7 @@ pub(crate) struct MovementTables {
     feature_move_cost: Vec<f64>,
     /// `Improvements.MovementChange`, which only the Polder has.
     improvement_move_cost: Vec<(Name, f64)>,
-    passage_improvement: PassageTable,
+    portal_improvement: Vec<bool>,
     district_flags: Vec<u8>,
     wonder_naval_passage: Vec<bool>,
     unit_class_flags: Vec<u16>,
@@ -252,17 +265,16 @@ impl MovementTables {
             }
         }
 
-        let mut passage_improvement = Vec::new();
+        let mut portal_improvement = Vec::new();
         for (&name, spec) in &rules.improvements {
             let id = name.id() as usize;
-            if id >= passage_improvement.len() {
-                passage_improvement.resize(id + 1, false);
+            if id >= portal_improvement.len() {
+                portal_improvement.resize(id + 1, false);
             }
             if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
-                passage_improvement[id] = true;
+                portal_improvement[id] = true;
             }
         }
-        let passage_improvement: PassageTable = Arc::new(passage_improvement);
 
         let mut district_flags = Vec::new();
         for (&name, spec) in &rules.districts {
@@ -568,7 +580,7 @@ impl MovementTables {
                     Some((name, change))
                 })
                 .collect(),
-            passage_improvement,
+            portal_improvement,
             district_flags,
             wonder_naval_passage,
             unit_class_flags,
@@ -816,7 +828,6 @@ impl MovementTables {
     #[inline(never)]
     fn class_can_traverse_slow(
         &self,
-        game: Option<&Game>,
         class: TraversalClass,
         tile: &Tile,
         tf: u8,
@@ -830,22 +841,7 @@ impl MovementTables {
                     .unwrap_or(false)
             });
         if !passable {
-            let improvement_passage = !tile.pillaged
-                && tile.improvement.is_some_and(|improvement| match game {
-                    Some(game) => game
-                        .passage_improvements()
-                        .get(improvement.id() as usize)
-                        .copied()
-                        .unwrap_or(false),
-                    None => self
-                        .passage_improvement
-                        .get(improvement.id() as usize)
-                        .copied()
-                        .unwrap_or(false),
-                });
-            if !improvement_passage {
-                return false;
-            }
+            return false;
         }
         let water = tf & MOV_T_WATER != 0;
         if water && (tf & MOV_T_OCEAN != 0) && !class.ocean {
@@ -878,7 +874,6 @@ impl MovementTables {
     #[inline]
     fn class_can_traverse_with_city(
         &self,
-        game: Option<&Game>,
         class: TraversalClass,
         tile: &Tile,
         has_city: impl FnOnce() -> bool,
@@ -920,7 +915,7 @@ impl MovementTables {
                 {
                     return true;
                 }
-            } else if (tf & MOV_T_PASSABLE) == 0 && tile.improvement.is_none() {
+            } else if (tf & MOV_T_PASSABLE) == 0 {
                 return false;
             }
         } else {
@@ -947,12 +942,12 @@ impl MovementTables {
                 if !has_city() {
                     return false;
                 }
-                return self.class_can_traverse_slow(game, class, tile, tf, true);
+                return self.class_can_traverse_slow(class, tile, tf, true);
             } else {
-                return self.class_can_traverse_slow(game, class, tile, tf, has_city());
+                return self.class_can_traverse_slow(class, tile, tf, has_city());
             }
         }
-        self.class_can_traverse_slow(game, class, tile, tf, false)
+        self.class_can_traverse_slow(class, tile, tf, false)
     }
 
     #[inline]
@@ -963,7 +958,7 @@ impl MovementTables {
         tile: &Tile,
         city_slots: &[u32],
     ) -> bool {
-        self.class_can_traverse_with_city(None, class, tile, || {
+        self.class_can_traverse_with_city(class, tile, || {
             pos_map::CityIndex::names_a_city(city_slots.get(index))
         })
     }
@@ -990,7 +985,6 @@ impl MovementTables {
         out.reserve(tiles.len());
         let terrain_flags = self.terrain_flags.as_slice();
         let feature_impassable = self.feature_impassable.as_slice();
-        let passage_improvement = self.passage_improvement.as_slice();
         let can_ocean = class.ocean;
         if !class.sea {
             const LAND_NEVER: u8 = 0;
@@ -1045,13 +1039,6 @@ impl MovementTables {
                                 .unwrap_or(false)
                         });
                         passable
-                            || (!tile.pillaged
-                                && tile.improvement.is_some_and(|improvement| {
-                                    passage_improvement
-                                        .get(improvement.id() as usize)
-                                        .copied()
-                                        .unwrap_or(false)
-                                }))
                     }
                     LAND_WATER_GGB => {
                         if tile.wonder != ggb {
@@ -1069,24 +1056,9 @@ impl MovementTables {
                                         .unwrap_or(false)
                                 });
                             passable
-                                || (!tile.pillaged
-                                    && tile.improvement.is_some_and(|improvement| {
-                                        passage_improvement
-                                            .get(improvement.id() as usize)
-                                            .copied()
-                                            .unwrap_or(false)
-                                    }))
                         }
                     }
-                    _ => {
-                        !tile.pillaged
-                            && tile.improvement.is_some_and(|improvement| {
-                                passage_improvement
-                                    .get(improvement.id() as usize)
-                                    .copied()
-                                    .unwrap_or(false)
-                            })
-                    }
+                    _ => false,
                 };
                 out.push(ok as u8);
             }
@@ -1139,23 +1111,8 @@ impl MovementTables {
                                 .unwrap_or(false)
                         });
                         passable
-                            || (!tile.pillaged
-                                && tile.improvement.is_some_and(|improvement| {
-                                    passage_improvement
-                                        .get(improvement.id() as usize)
-                                        .copied()
-                                        .unwrap_or(false)
-                                }))
                     }
-                    SEA_WATER_IMPASSABLE => {
-                        !tile.pillaged
-                            && tile.improvement.is_some_and(|improvement| {
-                                passage_improvement
-                                    .get(improvement.id() as usize)
-                                    .copied()
-                                    .unwrap_or(false)
-                            })
-                    }
+                    SEA_WATER_IMPASSABLE => false,
                     _ => {
                         let sea_ok = pos_map::CityIndex::names_a_city(city_slots.get(index))
                             || (!tile.pillaged
@@ -1188,13 +1145,6 @@ impl MovementTables {
                                         .unwrap_or(false)
                                 });
                             passable
-                                || (!tile.pillaged
-                                    && tile.improvement.is_some_and(|improvement| {
-                                        passage_improvement
-                                            .get(improvement.id() as usize)
-                                            .copied()
-                                            .unwrap_or(false)
-                                    }))
                         }
                     }
                 };
@@ -1304,6 +1254,9 @@ fn movement_names() -> &'static MovementNames {
 
 #[cfg(test)]
 mod flood_tests;
+
+mod portals;
+pub(crate) use portals::Portals;
 
 #[cfg(test)]
 mod step_price_tests;
@@ -1441,7 +1394,7 @@ impl Game {
         tile: &Tile,
     ) -> bool {
         let city_slots = self.city_by_pos.slots().as_slice();
-        tables.class_can_traverse_with_city(None, class, tile, || {
+        tables.class_can_traverse_with_city(class, tile, || {
             pos_map::CityIndex::names_a_city(city_slots.get(index))
         })
     }
@@ -1552,23 +1505,6 @@ impl Game {
                 at == pos && patrol_owner != owner && self.is_at_war(owner, patrol_owner)
             })
         })
-    }
-
-    /// `true` at `Name::id` for every improvement whose `passage` effect is
-    /// positive — the test `class_can_traverse` makes per tile.
-    ///
-    /// Sized to the largest improvement id, so an id past the end simply names
-    /// something that is not an improvement and reads `false`, which is what
-    /// the `BTreeMap` miss it replaces returned.
-    pub(super) fn passage_improvements(&self) -> PassageTable {
-        if let Some(cached) = self.query_memo.passage_improvements.borrow().as_ref() {
-            return Arc::clone(cached);
-        }
-        let table = Arc::clone(&movement_tables(&self.rules).passage_improvement);
-        if self.query_memo.yields.borrow().is_some() {
-            *self.query_memo.passage_improvements.borrow_mut() = Some(Arc::clone(&table));
-        }
-        table
     }
 
     /// The unit's half of a step cost, from the memo when a scope is live.
@@ -2080,7 +2016,7 @@ impl Game {
         has_city: impl FnOnce() -> bool,
     ) -> bool {
         with_movement_tables(&self.rules, |tables| {
-            tables.class_can_traverse_with_city(Some(self), class, tile, has_city)
+            tables.class_can_traverse_with_city(class, tile, has_city)
         })
     }
 
@@ -2107,6 +2043,9 @@ impl Game {
             Some(idx) => &tiles_slice[idx],
             None => &self.map.tiles[&to],
         };
+        if self.wdist_capped(from, to, 1) > 1 && self.portals_join(unit, from, to) {
+            return self.trip_price(&self.step_terms(unit), from_tile, to_tile);
+        }
         let cached_terms = self
             .query_memo
             .movement
@@ -2252,16 +2191,9 @@ impl Game {
             self.city_at(to).is_some()
         });
         if origin.road > 0 && tile.road > 0 {
-            // The shipped route ladder (`Base/Assets/Gameplay/Data/Routes.xml`),
-            // per tile: Ancient and Medieval roads cost 1 MP, Industrial 0.75,
-            // Modern 0.5, Railroads 0.25. Stepping across mixed route tiers pays
-            // the slower of the two connected routes (`min(origin.road, tile.road)`).
-            let mut route: f64 = match origin.road.min(tile.road) {
-                5 => 0.25,
-                4 => 0.5,
-                3 => 0.75,
-                _ => 1.0,
-            };
+            // Stepping across mixed route tiers pays the slower of the two
+            // connected routes.
+            let mut route = road_price(origin.road.min(tile.road));
             if (origin.wonder.is_some() || tile.wonder.is_some())
                 && (origin.wonder == Some(tables.golden_gate_bridge)
                     || tile.wonder == Some(tables.golden_gate_bridge))
@@ -2340,12 +2272,7 @@ impl Game {
             pos_map::CityIndex::names_a_city(city_slots.get(dest_index))
         });
         if cur_road > 0 && tile.road > 0 {
-            let mut route: f64 = match cur_road.min(tile.road) {
-                5 => 0.25,
-                4 => 0.5,
-                3 => 0.75,
-                _ => 1.0,
-            };
+            let mut route = road_price(cur_road.min(tile.road));
             if cur_is_ggb || tile.wonder == Some(tables.golden_gate_bridge) {
                 route = route.min(0.5);
             }
@@ -3065,7 +2992,8 @@ impl Game {
             .is_some()
     }
 
-    /// Check whether `uid` may take one adjacent step to `pos` and return its
+    /// Check whether `uid` may take one step to `pos`, beside it or a trip
+    /// through the mountains away (`movement/portals.rs`), and return its
     /// exact step cost (`Game::unit_step_cost`) when admitted. `zoc_checked`
     /// skips the `formation_movement_locked_by_zoc_for` test when the caller
     /// already verified it on the unchanged board.
@@ -3095,7 +3023,8 @@ impl Game {
         if u.linked_to.is_some() && !self.is_linked_leader(uid) {
             return None;
         }
-        if self.wdist_capped(u.pos, pos, 1) != 1 {
+        let trip = self.wdist_capped(u.pos, pos, 1) != 1;
+        if trip && !self.portals_join(u, u.pos, pos) {
             return None;
         }
         if !zoc_checked && self.formation_movement_locked_by_zoc_for(u) {
@@ -3132,11 +3061,21 @@ impl Game {
             Some(idx) => &tiles_slice[idx],
             None => &self.map.tiles[&u.pos],
         };
-        let cost = self.can_pay_step_tiles_cost(u, tables, from_index, from_tile, to_tile)?;
+        let pays = |unit: &Unit, from_index, from_tile: &Tile| {
+            if trip {
+                let price = self.trip_price(&self.step_terms(unit), from_tile, to_tile);
+                self.pays(unit, tables, from_index, from_tile, price)
+            } else {
+                self.can_pay_step_tiles_cost(unit, tables, from_index, from_tile, to_tile)
+            }
+        };
+        let cost = pays(u, from_index, from_tile)?;
         if let Some(peer) = u.linked_to {
             let peer_unit = &self.units[&peer];
             let peer_pos = peer_unit.pos;
-            if self.wdist_capped(peer_pos, pos, 1) != 1 {
+            if self.wdist_capped(peer_pos, pos, 1) != 1
+                && !self.portals_join(peer_unit, peer_pos, pos)
+            {
                 return None;
             }
             let peer_entry = self.entry_at_neighbor_resolved(
@@ -3166,13 +3105,7 @@ impl Game {
                 };
                 (idx, tile)
             };
-            self.can_pay_step_tiles_cost(
-                peer_unit,
-                tables,
-                peer_from_idx,
-                peer_from_tile,
-                to_tile,
-            )?;
+            pays(peer_unit, peer_from_idx, peer_from_tile)?;
         }
         Some(cost)
     }
@@ -3236,12 +3169,7 @@ impl Game {
         }
         let mut amphibious: Option<f64> = None;
         if origin.road > 0 && tile.road > 0 {
-            let mut route: f64 = match origin.road.min(tile.road) {
-                5 => 0.25,
-                4 => 0.5,
-                3 => 0.75,
-                _ => 1.0,
-            };
+            let mut route = road_price(origin.road.min(tile.road));
             if (origin.wonder.is_some() || tile.wonder.is_some())
                 && (origin.wonder == Some(tables.golden_gate_bridge)
                     || tile.wonder == Some(tables.golden_gate_bridge))
@@ -3340,6 +3268,20 @@ impl Game {
         } else {
             self.price_single_step_lazy(unit, tables, from_tile, to_tile)
         };
+        self.pays(unit, tables, from_idx, from_tile, cost)
+    }
+
+    /// `cost` if `unit` has it left, or has all its movement, which pays for
+    /// any one step.
+    #[inline]
+    fn pays(
+        &self,
+        unit: &Unit,
+        tables: &MovementTables,
+        from_idx: Option<usize>,
+        from_tile: &Tile,
+        cost: f64,
+    ) -> Option<f64> {
         // Both tests are pure, so their order cannot change the answer. The
         // step's cost is the cheaper one and nearly always passes; the whole
         // allowance (the full-movement exception) is only needed when it fails.
@@ -3815,7 +3757,7 @@ impl Game {
             let Some(class) = traversal else {
                 return false;
             };
-            if !tables.class_can_traverse_with_city(None, class, to_tile, || {
+            if !tables.class_can_traverse_with_city(class, to_tile, || {
                 pos_map::CityIndex::names_a_city(city_slots.get(to_index))
             }) {
                 return false;
@@ -4164,7 +4106,7 @@ impl Game {
     /// that is not theirs: how far can that thing reach, given that whatever
     /// is parked in front of it can walk away or die before it matters.
     pub(super) fn entry_at(&self, uid: u32, from: Pos, pos: Pos, through_units: bool) -> Entry {
-        if self.wdist(from, pos) != 1 {
+        if self.wdist(from, pos) != 1 && !self.portals_join(&self.units[&uid], from, pos) {
             return Entry::Blocked;
         }
         self.entry_at_neighbor(uid, from, pos, through_units)
@@ -4215,6 +4157,25 @@ impl Game {
         )
     }
 
+    /// Whether the borders on `pos`, which `owner` holds, let `u` in.
+    #[inline]
+    fn borders_admit(&self, u: &Unit, pos: Pos, owner: Option<usize>) -> bool {
+        match owner {
+            // The owner is on the board, so ordinary diplomacy is authoritative.
+            Some(owner) => owner == u.owner || self.unit_has_territory_access(u, owner),
+            // Nobody on this board holds it — but a live host may still say
+            // somebody does, and a border whose owning city has never been seen
+            // resolves to `None` here. See [`Game::closed_borders`]: without this
+            // arm a scout re-sends the same one-hex step for fifty turns while
+            // the empire goes blind. Empty in an ordinary CIVVIS game.
+            None => {
+                !(self.closed_borders_bind(u.owner)
+                    && self.closed_borders.contains(&pos)
+                    && !self.unit_ignores_closed_borders(u))
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn entry_at_neighbor_resolved(
         &self,
@@ -4249,26 +4210,8 @@ impl Game {
         // Music Censorship is part of the territory gate below, so the route
         // planner and this step can no longer disagree about it.
         let to_territory_owner = to_tile.owner_city.and_then(|cid| self.cities.owner_of(cid));
-        match to_territory_owner {
-            // The owner is on the board, so ordinary diplomacy is authoritative.
-            Some(owner) => {
-                if owner != u.owner && !self.unit_has_territory_access(u, owner) {
-                    return Entry::Blocked;
-                }
-            }
-            // Nobody on this board holds it — but a live host may still say
-            // somebody does, and a border whose owning city has never been seen
-            // resolves to `None` here. See [`Game::closed_borders`]: without this
-            // arm a scout re-sends the same one-hex step for fifty turns while
-            // the empire goes blind. Empty in an ordinary CIVVIS game.
-            None => {
-                if self.closed_borders_bind(u.owner)
-                    && self.closed_borders.contains(&pos)
-                    && !self.unit_ignores_closed_borders(u)
-                {
-                    return Entry::Blocked;
-                }
-            }
+        if !self.borders_admit(u, pos, to_territory_owner) {
+            return Entry::Blocked;
         }
         let city_slot = self.city_by_pos.slots().get(to_index);
         if pos_map::CityIndex::names_a_city(city_slot)
