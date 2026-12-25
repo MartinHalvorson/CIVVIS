@@ -344,7 +344,7 @@ impl Game {
         // becomes of the rebels' own when a Free City joins a civilization is
         // not measured.
         if !conquest && !self.players[old].is_free_city {
-            self.turn_out_the_garrison(cid);
+            self.turn_out_the_garrison(cid, &evacuation_positions);
             evacuation_positions.clear();
         }
         for position in evacuation_positions {
@@ -423,10 +423,13 @@ impl Game {
     /// new owner's now stand outside it, unhurt, and aircraft fly to another
     /// base. Civilians and religious units stay where they are
     /// (docs/FIDELITY.md, "Who stays in a city that changes hands").
-    fn turn_out_the_garrison(&mut self, cid: u32) {
+    ///
+    /// `positions` are its [`Self::garrisoned_plots`] before it changed hands: a
+    /// new owner without the technology loses the district, not the aircraft.
+    fn turn_out_the_garrison(&mut self, cid: u32, positions: &BTreeSet<Pos>) {
         let owner = self.cities[&cid].owner;
-        for position in self.garrisoned_plots(cid) {
-            for uid in self.units_at(position) {
+        for position in positions {
+            for uid in self.units_at(*position) {
                 let leaves = |uid: u32| {
                     let spec = &self.rules.units[self.units[&uid].kind];
                     matches!(spec.class.as_str(), "military" | "support")
@@ -451,7 +454,7 @@ impl Game {
                     None => self.remove_unit(uid),
                 }
             }
-            self.scatter_aircraft_from(position);
+            self.scatter_aircraft_from(*position);
         }
     }
 
@@ -847,7 +850,7 @@ impl Game {
         }
         self.invalidate_routing_paths();
         // The liberator's own soldiers go too.
-        self.turn_out_the_garrison(cid);
+        self.turn_out_the_garrison(cid, &self.garrisoned_plots(cid));
         if !self.cities[&cid].wonders.is_empty() {
             self.trim_policies_to_slots(pid);
         }
