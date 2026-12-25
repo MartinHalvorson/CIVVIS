@@ -8203,7 +8203,16 @@ building or district there earns. The game keeps two kinds apart by effect type:
 | `ADJUST_DISTRICT_GREAT_PERSON_POINTS` | the city | Oracle, Divine Spark for a Holy Site, Taxis, a level 2 Cultural Alliance | yes |
 | `ADJUST_GREAT_PERSON_POINTS` | the empire | Divine Spark for a Library and an Amphitheater, cards that name a building, Stockholm, Bologna, the Nobel Prize, the Lavra's | no |
 
-RESULTS
+| `board_great_person_points` in 40 games, 18,311 readings | Before | After |
+|---|---|---|
+| right | 15,193 | 15,572 |
+| ours a turn early or late: the game reports what it paid last turn | 2,184 | 2,305 |
+| 15 or more apart, as when a district's project pays | 353 | 360 |
+| wrong | 581 | 74 |
+
+The wrong ones were a point too many in every class for a Suzerain of Bologna, one for
+Divine Spark, and six for the Nobel Prize card's 2 and 4 (University and Research Lab,
+Factory and Power Plant).
 
 Scotland's points for happy cities have an effect type of their own, no logged game
 shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
@@ -8214,7 +8223,7 @@ of these 40 held it.
 
 Every city defends with the strongest unit its owner ever had, less 10, and strikes
 with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
-of the defence alone, and a robot in neither.
+of the defence alone, and counted a robot for both.
 
 | Unit | Strike | Defence |
 |---|---|---|

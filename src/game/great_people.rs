@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::leader_grants::PrizePoints;
 use super::*;
 use crate::small_list::SmallList;
 
