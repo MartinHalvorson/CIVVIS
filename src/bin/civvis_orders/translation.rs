@@ -320,6 +320,7 @@ pub(crate) fn translate_with_pos(
         | Action::DemandGold { .. }
         | Action::PlunderTradeRoute { .. }
         | Action::PriorityTarget { .. }
+        | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
