@@ -30,7 +30,7 @@ jobs:
           CORES: '0,2'
         run: |
           cat > "$RUNNER_TEMP/engine_wait.py" <<'EOF_PY'
-          """First visits and repeat visits to the published page, its files served from this machine, with the engine started as the page opens (now), once the first world is seen (wait), or fetched at once and started then (fetch)."""
+          """Round 2. First visits and repeat visits to the published page, its files served from this machine, with the engine started as the page opens (now), once the first world is seen (wait), or fetched at once and started then (fetch)."""
           import base64, collections, hashlib, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
@@ -56,21 +56,23 @@ jobs:
           PAGE = """(() => { if (top !== window || !location.pathname.startsWith('/test')) return; const m = window.__m = {arm: ARM, turns: {}}; const now = () => Math.round(performance.now());
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.picture = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
             addEventListener('DOMContentLoaded', () => { m.read = now(); });
-            const held = [], post = Worker.prototype.postMessage; let open = ARM === 'now';
+            if (ARM.startsWith('bank')) try { localStorage.removeItem('civvis-engine-seen'); } catch {}
+            const held = [], post = Worker.prototype.postMessage; let open = !ARM.endsWith('ready');
             const release = () => { if (open) return; open = true; m.released = now(); for (const [worker, given] of held) post.apply(worker, given); held.length = 0; };
-            Worker.prototype.postMessage = function (...given) { if (open || !(given[0] && (given[0].wasmUrl || given[0].engineFrom || held.length))) return post.apply(this, given);
-              if (ARM === 'fetch' && given[0].wasmUrl && !m.fetched) { m.fetched = now(); fetch(given[0].wasmUrl, {priority: 'low'}).then(r => r.arrayBuffer()).then(() => { m.whole = now(); }).catch(() => {}); }
+            Worker.prototype.postMessage = function (...given) { if (open || !(given[0] && (given[0].wasmUrl || held.length))) return post.apply(this, given);
+              if (given[0].wasmUrl && !m.asked) { m.asked = now(); post.call(this, {id: -1, fork: 'leave', wasmUrl: given[0].wasmUrl}); }
               held.push([this, given]); };
-            setTimeout(release, 8000);
-            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); release(); })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
+            setTimeout(release, 3000);
+            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('seat-known')) { o.disconnect(); m.drawn = now(); setTimeout(release); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
+            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
             let last = 0; const step = t => { if (m.world && last && t - last > 50) { m.late = (m.late || 0) + Math.round(t - last); m.worst = Math.max(m.worst || 0, Math.round(t - last)); } last = t; if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
               try { const turn = state?.turn; for (const n of [2, 3, 5, 10]) if (turn >= n && !m.turns[n]) m.turns[n] = now(); } catch {} requestAnimationFrame(step); }; requestAnimationFrame(step); })();"""
-          KEYS = ["picture", "read", "world", "engine", "turn 2", "turn 5", "turn 10", "late", "worst"]
+          KEYS = ["picture", "read", "drawn", "world", "engine", "turn 2", "turn 5", "turn 10", "late", "worst"]
           def visit(dev, seconds):
               dev.call("Page.navigate", {"url": base.replace("127.0.0.1", "localhost") + "/about"}); time.sleep(1.5); dev.call("Page.navigate", {"url": base + "/test/"}); time.sleep(seconds)
               m = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify(window.__m || {})", "returnByValue": True})["result"]["value"]); t = m.get("turns", {})
-              return {**{k: m.get(k) for k in ("picture", "read", "world", "engine", "late", "worst", "released", "whole")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
-          def browser(arm, cores):
+              return {**{k: m.get(k) for k in ("picture", "read", "world", "engine", "late", "worst", "released", "drawn")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
+          def browser(arms, cores):
               prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
               command = [EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-features=BackForwardCache", "--window-size=1366,720", "about:blank"]
               run = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -79,18 +81,20 @@ jobs:
                   for _ in range(60):
                       try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.5)
-                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))}); time.sleep(2)
-                  return [visit(dev, 14), visit(dev, 14)]
+                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); time.sleep(2); got = []
+                  for arm in arms:
+                      put = dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))})["identifier"]; got.append(visit(dev, 9)); dev.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": put})
+                  return got
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
-          ARMS = os.environ.get("ARMS", "now,wait,fetch").split(","); browser("now", 0)  # the files fetched, and not counted
+          ARMS = [a.split("/") for a in os.environ.get("ARMS", "now/now/bank,ready/bankready/now").split(",")]; browser(["now"], 0)  # the files fetched, and not counted
           for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
               rows = collections.defaultdict(list)
               for r in range(ROUNDS):
-                  for arm in ARMS[r % len(ARMS):] + ARMS[:r % len(ARMS)]:
-                      for kind, got in zip(("first", "repeat"), browser(arm, cores)): rows[kind, arm].append(got); print(f"cores {cores or 'all'} round {r} {kind:6} {arm:5} " + ", ".join(f"{k} {v}" for k, v in got.items() if v is not None), flush=True)
-              print(f"\n== medians of {ROUNDS}, cores {cores or 'all'}\n{'':14}" + "".join(f"{k:>9}" for k in KEYS))
-              for (kind, arm), got in sorted(rows.items()): print(f"{kind:7}{arm:7}" + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>9}" for k in KEYS), flush=True)
+                  for arms in ARMS[r % len(ARMS):] + ARMS[:r % len(ARMS)]:
+                      for n, (arm, got) in enumerate(zip(arms, browser(arms, cores))): kind = "repeat" if n else "first"; rows[kind, arm].append(got); print(f"cores {cores or 'all'} round {r} {kind:6} {arm:9} " + ", ".join(f"{k} {v}" for k, v in got.items() if v is not None), flush=True)
+              print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>9}" for k in KEYS))
+              for (kind, arm), got in sorted(rows.items()): print(f"{kind:7}{arm:10}{len(got):>3}  " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>9}" for k in KEYS), flush=True)
           EOF_PY
           python --version; nproc
           python "$(cygpath -m "$RUNNER_TEMP")/engine_wait.py" 6
