@@ -622,7 +622,7 @@ impl Turn<'_> {
                 Some(_) => {}
             }
         }
-        if self.ai.luxury_asks_twice_a_week_enabled() {
+        if self.ai.luxury_asks_twice_a_week_enabled() || self.state.deals.is_some() {
             match luxury_second_round::append(self.state, &mut self.orders) {
                 None => self.notes.push("luxury_second=1".to_string()),
                 Some("luxury_second_hold:cadence" | "luxury_second_hold:no_lift") => {}

@@ -11420,7 +11420,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 				our_tradeable_resources = try(function()
 					-- Hot Seat proposes to other seats on the opening frame of
 					-- any turn. Read what we can give that particular player.
-					if cfg.Hotseat == true and (frame or 0) == 0 and CivvisTrade.seatKind(otherId) ~= "ai" then
+					-- A computer player is offered our spares on turn 0 of the
+					-- six-turn deal week, clear of the Favor sale on turn 3.
+					if cfg.Hotseat == true and (frame or 0) == 0
+							and (turn % 6 == 0 or CivvisTrade.seatKind(otherId) ~= "ai") then
 						return CivvisK.offerAmounts(player, pid, otherId, true);
 					end
 					if (turn % 6 == 5 or turn % 6 == 2) and (frame or 0) == 0 and cfg.Hotseat ~= true then
