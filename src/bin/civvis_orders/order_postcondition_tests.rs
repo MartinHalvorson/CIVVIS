@@ -2028,6 +2028,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         issued.len() > 10,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
+    println!("ISSUED {issued:?}");
     let after = frame(2);
     let repair_evidence = [serde_json::json!({
         "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
@@ -2588,6 +2589,7 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
     after.units = before.units.clone();
+    println!("KINDS {kinds:?}");
     // Some kinds are answered from a part of the board that a bare frame lacks:
     // the dedications, the hotseat deals, and a plot the host has shown again.
     after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
