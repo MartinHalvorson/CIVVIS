@@ -1097,6 +1097,18 @@ fn pingala_executes_population_gpp_space_and_curator_effects() {
         2.0 * without_grants.players[0].gpp["scientist"]
     );
 
+    // The empire's own bonuses for a building here are not doubled
+    // (`EFFECT_ADJUST_GREAT_PERSON_POINTS`); a district's are.
+    for (seat, pays) in [(&game, 2.0), (&without_grants, 1.0)] {
+        let mut spark = seat.clone();
+        set_district(&mut spark, city, sites[1], "holy_site");
+        let before = spark.great_person_points_per_turn(0);
+        spark.players[0].pantheon = Some("divine_spark".to_string());
+        let after = spark.great_person_points_per_turn(0);
+        assert_eq!(after["scientist"] - before["scientist"], 1.0);
+        assert_eq!(after["prophet"] - before["prophet"], pays);
+    }
+
     set_district(&mut game, city, sites[1], "spaceport");
     let project = Item::Project {
         project: crate::name!("launch_earth_satellite"),
@@ -2161,9 +2173,9 @@ fn mines_and_quarries_lower_the_appeal_of_their_neighbours() {
     // and an Ice Hockey Rink; the +1 tier is the Chateau and Golf Course.
     game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("sphinx"));
     assert_eq!(game.tile_appeal(centre), before + 2);
-    // Pillaging stops the grant and costs the tile its own Appeal point.
+    // Pillage costs the tile's neighbours a point and leaves them the grant.
     game.map.tiles.get_mut(&site).unwrap().pillaged = true;
-    assert_eq!(game.tile_appeal(centre), before - 1);
+    assert_eq!(game.tile_appeal(centre), before + 1);
 }
 
 #[test]
@@ -2789,4 +2801,98 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
     game.cities.get_mut(&city).unwrap().buildings.push(chamber);
     assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
     assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
+}
+
+/// Whether the city's own list sells its owner the unit in this formation for Gold.
+fn lists_for_gold(game: &Game, city: u32, unit: Name, formation: u8) -> bool {
+    let purchase = Action::Buy {
+        city,
+        unit,
+        formation,
+        currency: "gold".to_string(),
+    };
+    let owner = game.cities[&city].owner;
+    game.legal_purchase_actions_for_city(owner, city)
+        .0
+        .contains(&purchase)
+}
+
+/// The Black Marketeer cuts a Swordsman from 20 Iron to 4. A city that can pay that much
+/// has stopped training Warriors, so it has stopped selling them too.
+#[test]
+fn a_city_stops_selling_a_unit_when_it_stops_training_it() {
+    for (iron, sells_warriors) in [(3.0, true), (4.0, false), (20.0, false)] {
+        let mut game = Game::new_with(GameOptions {
+            civs: vec!["Brazil".to_string()],
+            ..GameOptions::new(1, 26, 16, 91_782, 200, 0)
+        });
+        let city = found_capital(&mut game, 0);
+        appoint_established(
+            &mut game,
+            0,
+            "magnus",
+            city,
+            &["provision", "black_marketeer"],
+        );
+        let center = game.cities[&city].pos;
+        for unit in game.unit_ids_at(center).to_vec() {
+            game.remove_unit(unit);
+        }
+        let player = &mut game.players[0];
+        player.gold = 10_000.0;
+        player.techs.insert(crate::name!("iron_working"));
+        player
+            .strategic_resources
+            .insert(crate::name!("iron"), iron);
+        game.board_written();
+
+        let unit = crate::name!("warrior");
+        let trains = game.can_produce(0, city, &Item::Unit { unit });
+        let sells = lists_for_gold(&game, city, unit, 0);
+        assert_eq!(
+            (trains, sells),
+            (sells_warriors, sells_warriors),
+            "{iron} Iron"
+        );
+    }
+}
+
+/// The Treasure Fleet forms Fleets and Armadas from Mercantilism on, so a Spanish Seaport
+/// sells both while everyone else waits for Nationalism and Mobilization.
+#[test]
+fn a_spanish_seaport_sells_armadas_from_mercantilism_on() {
+    for (civ, sells) in [("Spain", true), ("Brazil", false)] {
+        let mut game = Game::new_with(GameOptions {
+            civs: vec![civ.to_string()],
+            ..GameOptions::new(1, 26, 16, 91_782, 200, 0)
+        });
+        let city = found_capital(&mut game, 0);
+        let center = game.cities[&city].pos;
+        let port = *game.cities[&city]
+            .owned_tiles
+            .iter()
+            .find(|&&pos| pos != center)
+            .unwrap();
+        game.map.tiles.get_mut(&port).unwrap().terrain = crate::name!("coast");
+        set_district(&mut game, city, port, "harbor");
+        let city_mut = game.cities.get_mut(&city).unwrap();
+        for building in ["lighthouse", "shipyard", "seaport"] {
+            city_mut.buildings.push(Name::new(building));
+        }
+        let player = &mut game.players[0];
+        player.gold = 100_000.0;
+        player.techs.insert(crate::name!("cartography"));
+        player.civics.insert(crate::name!("mercantilism"));
+        game.board_written();
+
+        let caravel = crate::name!("caravel");
+        assert!(lists_for_gold(&game, city, caravel, 0), "{civ}");
+        for formation in [1, 2] {
+            assert_eq!(
+                lists_for_gold(&game, city, caravel, formation),
+                sells,
+                "{civ}, formation {formation}"
+            );
+        }
+    }
 }

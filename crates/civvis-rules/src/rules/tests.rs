@@ -627,9 +627,32 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25. A ten-point Warrior award in native combat gave the AI
     // 11 XP at Prince through 15 at Deity. Carry that step into levels 9 and 10.
     // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
+    // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
+    // mountain.
+    // 2026-12-25: the Giant Death Robot is of its own class, not a melee unit.
+    // 2026-12-25: Geothermal Fissures and burnt or burning Woods and Rainforest
+    // take no district; Civil Engineering retires the Battering Ram and the
+    // Siege Tower; the two great bomb projects ask for no Industrial Zone.
+    // 2026-12-25: a Reef and a Volcano take no district and no Wonder either,
+    // as their rows say (`civ6_fidelity.py` now compares the column).
+    // 2026-12-25: `BarbarianFree`, `DisasterResistant` and `MajorCivOnly`; units
+    // may pillage the Great Wall, the Roman Fort, the Pa and the Feitoria; a
+    // drought has its shipped rows and the nine improvements they name.
+    // 2026-12-25: what six Great People still owed: a luxury each from Colaeus
+    // and Magellan, al-Zahrawi's healing, Todar Mal's routes, Leakey's Artifacts
+    // and the works in Medici's Bank.
+    // 2026-12-25: `Buildings_XP2.Pillage`: the capture of its city leaves a Flood
+    // Barrier whole. The Dar-e Mehr's own effect takes the same name.
+    // 2026-12-25: Vesuvius, Kilimanjaro and Eyjafjallajokull erupt by their own
+    // rows, eruptions leave Science and Culture, and the worst reach a second ring.
+    // 2026-12-25: each Great Person retires where their own row says: eight Merchants
+    // at a Commercial Hub, Magellan at a Harbor, al-Zahrawi anywhere.
+    // 2026-12-25: `Units.ParkCharges`: a Mountie founds two National Parks.
+    // 2026-12-25: Ibrahim, the Governor Suleiman's trait brings, and the note
+    // on what a Mapuche Governor teaches.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba174b9b38f36c0a"
+        "fnv1a64:1fbfc20176376008"
     );
 }
 
@@ -2034,8 +2057,14 @@ fn modeled_unit_classes_have_complete_promotion_trees() {
         .units
         .values()
         // Spy promotions are resolved by the off-map espionage engine,
-        // not the seven-node map-unit XP trees validated here.
-        .filter(|unit| !unit.promotion_class.is_empty() && unit.promotion_class != "espionage")
+        // not the seven-node map-unit XP trees validated here. The Giant Death
+        // Robot earns none: technologies give it its four (`modifiers.json`).
+        .filter(|unit| {
+            !matches!(
+                unit.promotion_class.as_str(),
+                "" | "espionage" | "giant_death_robot"
+            )
+        })
         .map(|unit| unit.promotion_class.as_str())
         .collect();
     let promotion_count = |class: &str| match class {

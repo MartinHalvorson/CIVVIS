@@ -389,6 +389,7 @@ pub enum MapScript {
     #[serde(alias = "portals")]
     Lakes,
     InlandSea,
+    SevenSeas,
     TeninsBall,
     GrandCanals,
     GrandCanalsTwo,
@@ -397,7 +398,10 @@ pub enum MapScript {
     Earth,
     TrueStartEarth,
     Continents,
+    ContinentsIslands,
     SmallContinents,
+    Primordial,
+    TiltedAxis,
     Fjords,
     Islands,
     WaterWorld,
@@ -442,6 +446,7 @@ impl MapScript {
             Self::LandOnly => "land_only",
             Self::Lakes => "lakes",
             Self::InlandSea => "inland_sea",
+            Self::SevenSeas => "seven_seas",
             Self::TeninsBall => "tenins_ball",
             Self::GrandCanals => "grand_canals",
             Self::GrandCanalsTwo => "grand_canals_2",
@@ -449,7 +454,10 @@ impl MapScript {
             Self::Earth => "earth",
             Self::TrueStartEarth => "true_start_earth",
             Self::Continents => "continents",
+            Self::ContinentsIslands => "continents_islands",
             Self::SmallContinents => "small_continents",
+            Self::Primordial => "primordial",
+            Self::TiltedAxis => "tilted_axis",
             Self::Fjords => "fjords",
             Self::Islands => "islands",
             Self::WaterWorld => "water_world",
@@ -642,7 +650,8 @@ impl MapScript {
     /// named for: its four faces are one board, carried onto each other by
     /// the solid's own symmetries, and no other shape has those to offer
     /// (`mapgen::mirror_world::faces`). The Möbius Strip world is the strip
-    /// it is named for.
+    /// it is named for. Tilted Axis is a flat map with its pole in the middle:
+    /// a globe tipped over is only a globe.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
             Self::DuelPangaea
@@ -651,6 +660,7 @@ impl MapScript {
             | Self::MirrorContinents => Some(MapTopology::Planet),
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
+            Self::TiltedAxis => Some(MapTopology::Flat),
             _ => None,
         }
     }
@@ -734,11 +744,15 @@ impl MapScript {
         match self {
             Self::Lakes
             | Self::InlandSea
+            | Self::SevenSeas
             | Self::Pangaea
             | Self::Earth
             | Self::TrueStartEarth
             | Self::Continents
+            | Self::ContinentsIslands
             | Self::SmallContinents
+            | Self::Primordial
+            | Self::TiltedAxis
             | Self::Islands => MapMenuGroup::Original,
             Self::DuelPangaea
             | Self::MirrorPlanet
@@ -769,18 +783,21 @@ impl MapScript {
     /// this total; its separate relief profile divides that sixty percent into
     /// forty percent ordinary land and twenty percent mountains.
     ///
-    /// The six types the game ships are drawn by its own scripts, which aim at
+    /// The types the game ships are drawn by its own scripts, which aim at
     /// a sea level rather than a land share, so theirs are measured rather
     /// than chosen: each is midway between what the script leaves on a flat
     /// map and what the same world comes to wrapped round a globe, where the
     /// polar rows shrink. Continents is 35% on a flat map and 43% on a globe,
     /// Pangaea 40% and 49%, Small Continents 36% and 40%, Islands 32% and 34%,
-    /// Inland Sea 84% and 76%, Lakes 88% and 90%.
+    /// Inland Sea 84% and 76%, Lakes 88% and 90%, Seven Seas 60% and 58%,
+    /// Continents & Islands 45% and 46%, Primordial 47% and 46%. Tilted Axis is
+    /// flat alone, at 45%.
     pub const fn land_percent(self) -> u32 {
         match self {
             Self::LandOnly => 95,
             Self::Lakes => 88,
             Self::InlandSea => 80,
+            Self::SevenSeas => 59,
             // The seam is the world's only ordinary water on a flat map. A
             // globe also holds its pentagons and, with poles, its caps out of
             // the ground, so this is the share both shapes come out near.
@@ -800,7 +817,10 @@ impl MapScript {
             // difference is where their civilizations begin.
             Self::Earth | Self::TrueStartEarth => 29,
             Self::Continents => 39,
+            Self::ContinentsIslands => 46,
             Self::SmallContinents => 38,
+            Self::Primordial => 47,
+            Self::TiltedAxis => 45,
             // Forty percent open water, forty percent ordinary land, and
             // twenty percent mountains. Mountains are land in the generator,
             // so this is sixty percent total non-water terrain.
@@ -1123,6 +1143,80 @@ pub const MAP_POLES: [MapPolesSpec; 2] = [
     },
 ];
 
+/// Civ VI's own Start Position setting: what a start site must offer, and
+/// what the ground around it is given once every start is chosen.
+///
+/// The names and numbers are the shipped `StartPosition` rows, which reach
+/// `AssignStartingPlots.lua` as `START_CONFIG` 1, 2 and 3. A single-player game
+/// opens on Standard and so does every world here. A multiplayer lobby opens
+/// on Balanced, and league games are played on it (`docs/COMPETITIVE.md`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPosition {
+    /// Stricter ground around the site, and Horses and Iron near every start.
+    Balanced,
+    #[default]
+    Standard,
+    /// The same strategic resources, more luxuries and bonus resources, and
+    /// Natural Wonders as near as they fall.
+    Legendary,
+}
+
+impl StartPosition {
+    pub const ALL: [Self; 3] = [Self::Balanced, Self::Standard, Self::Legendary];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Balanced => "balanced",
+            Self::Standard => "standard",
+            Self::Legendary => "legendary",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|position| position.id() == id)
+    }
+
+    pub fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
+/// Civ VI's own World Age setting: how much of the land is raised. A new world
+/// has more Hills and Volcanoes and an old one fewer. Its Mountains stand in
+/// more ranges and fewer lone peaks, which comes to about as many.
+///
+/// The game's fourth choice, Random, is a draw between these and is not one of
+/// its own. League games are played on New (`docs/COMPETITIVE.md`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldAge {
+    New,
+    #[default]
+    Standard,
+    Old,
+}
+
+impl WorldAge {
+    pub const ALL: [Self; 3] = [Self::New, Self::Standard, Self::Old];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Standard => "standard",
+            Self::Old => "old",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|age| age.id() == id)
+    }
+
+    pub fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
 /// The parts of the lobby's Map menu, in the order it lists them.
 ///
 /// The menu had grown to one long list of every world type there is. It is
@@ -1209,7 +1303,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 28] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1227,6 +1321,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
         name: "Inland Sea",
         description: "A broad connected landmass surrounding a central sea.",
         script: MapScript::InlandSea,
+    },
+    MapScriptSpec {
+        id: "seven_seas",
+        name: "Seven Seas",
+        description: "More land than water, wrapped around several seas that rarely meet.",
+        script: MapScript::SevenSeas,
     },
     MapScriptSpec {
         id: "tenins_ball",
@@ -1271,10 +1371,28 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
         script: MapScript::Continents,
     },
     MapScriptSpec {
+        id: "continents_islands",
+        name: "Continents & Islands",
+        description: "A few large landmasses, with islands of every size in the sea between them.",
+        script: MapScript::ContinentsIslands,
+    },
+    MapScriptSpec {
         id: "small_continents",
         name: "Small Continents",
         description: "Several smaller landmasses with more coastline and sea lanes.",
         script: MapScript::SmallContinents,
+    },
+    MapScriptSpec {
+        id: "primordial",
+        name: "Primordial",
+        description: "A young, wet world: broken land and islands, four times the volcanoes, more marsh and rainforest, and more shore for a rising sea to take.",
+        script: MapScript::Primordial,
+    },
+    MapScriptSpec {
+        id: "tilted_axis",
+        name: "Tilted Axis",
+        description: "A flat world tipped on its side: ice and snow round the middle of the map, green country in a ring about it, and cold again in the corners. Four edges, none of them joined.",
+        script: MapScript::TiltedAxis,
     },
     MapScriptSpec {
         id: "fjords",

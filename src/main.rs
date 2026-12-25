@@ -11,7 +11,10 @@ use civvis::game::{
 };
 use civvis::leader_roster;
 use civvis::rules::Rules;
-use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
+use civvis::setup::{
+    self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
+    WorldAge,
+};
 
 /// `advanced_v1` — `AdvancedAi::legacy()`, every gene off — freezes the
 /// planning configuration, but deliberately shares the production
@@ -72,14 +75,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x5ec8_b1f6_4628_c62c;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xa549_a2ae_8655_22bd;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_531;
+const ANCHOR_DECISIONS: usize = 16_657;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -229,6 +232,26 @@ fn map_topology(args: &[String]) -> MapTopology {
 /// Whether the world has cold ends.
 fn map_poles(args: &[String]) -> MapPoles {
     MapPoles::from_id(&arg_text(args, "--poles", "poles")).unwrap_or_default()
+}
+
+/// How the starts are chosen, and what is laid around them.
+fn start_position(args: &[String]) -> StartPosition {
+    let id = arg_text(args, "--start-position", StartPosition::default().id());
+    StartPosition::from_id(&id).unwrap_or_else(|| {
+        let known = StartPosition::ALL.map(StartPosition::id).join(", ");
+        eprintln!("unknown start position {id:?}; choose one of: {known}");
+        std::process::exit(2);
+    })
+}
+
+/// How much of the land is Hills, and how many Volcanoes it has.
+fn world_age(args: &[String]) -> WorldAge {
+    let id = arg_text(args, "--world-age", WorldAge::default().id());
+    WorldAge::from_id(&id).unwrap_or_else(|| {
+        let known = WorldAge::ALL.map(WorldAge::id).join(", ");
+        eprintln!("unknown world age {id:?}; choose one of: {known}");
+        std::process::exit(2);
+    })
 }
 
 /// Which published game's rules the world is played by.
@@ -550,6 +573,8 @@ fn game_options(
         map_script: map_script(args),
         map_topology: map_topology(args),
         map_poles: map_poles(args),
+        start_position: start_position(args),
+        world_age: world_age(args),
         difficulty,
         barbarian_difficulty,
         speed,
@@ -785,6 +810,13 @@ fn refuse_unhonoured_entrant_flag(cmd: &str, args: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match question(&args) {
+        Some(Question::Help) => return print_help(),
+        Some(Question::Version) => {
+            return println!("{}", version_line(option_env!("CIVVIS_RELEASE")))
+        }
+        None => {}
+    }
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
     // Mods replace the ruleset for the whole process, so they have to be
     // installed before anything reads it.
@@ -808,6 +840,16 @@ fn main() {
         }
     }
     refuse_unhonoured_entrant_flag(cmd, &args);
+    if let Some((word, near)) = unknown_option(&args) {
+        let hint = near.map_or(String::new(), |near| format!(" Did you mean {near}?"));
+        eprintln!("civvis has no option {word}.{hint} `civvis --help` lists them.");
+        // Whoever runs the viewer sees what they got, and a service with an
+        // option since retired has to stay up. Everywhere else the answer
+        // would be to another question than the one asked.
+        if cmd != "play" {
+            std::process::exit(2);
+        }
+    }
     match cmd {
         "simulate" => simulate_command(args),
         "soak" => soak_command(args),
@@ -855,7 +897,10 @@ fn main() {
         "play" => play_command(args),
         "pedia" => pedia_command(args),
         "validate" => validate_command(args),
-        _ => print_usage(),
+        _ => {
+            eprintln!("civvis has no command {cmd:?}. `civvis --help` lists them.");
+            std::process::exit(2);
+        }
     }
 }
 
@@ -2026,6 +2071,10 @@ fn play_command(args: Vec<String>) {
             map_script,
             map_topology,
             map_poles,
+            start_position: play_options.start_position,
+            world_age: play_options.world_age,
+            disaster_intensity: play_options.disaster_intensity,
+            barbarians: play_options.barbarians,
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),
@@ -2100,14 +2149,103 @@ fn validate_command(args: Vec<String>) {
     }
 }
 
-/// The usage line, for `help` and anything unrecognised.
-fn print_usage() {
+/// What someone asks of the program itself, before it does anything.
+#[derive(Debug, PartialEq, Eq)]
+enum Question {
+    Help,
+    Version,
+}
+
+/// Whether a command line asks for help or for the version. `--help` counts
+/// wherever it stands: `civvis play --help` used to start the game.
+fn question(args: &[String]) -> Option<Question> {
+    let first = args.first().map(String::as_str);
+    if matches!(first, None | Some("help")) || args.iter().any(|arg| arg == "--help" || arg == "-h")
+    {
+        Some(Question::Help)
+    } else if matches!(first, Some("version" | "--version" | "-V")) {
+        Some(Question::Version)
+    } else {
+        None
+    }
+}
+
+/// The options `usage` lists.
+fn listed_options() -> impl Iterator<Item = &'static str> {
+    usage()
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|word| word.starts_with("--"))
+}
+
+/// The first option on the command line that no command reads, and the listed
+/// one it was probably meant to be.
+///
+/// Such a word used to be dropped in silence: `soak --map-script continents`
+/// played its games on the stock map and reported them (2026-12-25).
+fn unknown_option(args: &[String]) -> Option<(&str, Option<&'static str>)> {
+    let options = || args.iter().filter(|word| word.starts_with("--"));
+    let word = options().find(|word| listed_options().all(|option| option != *word))?;
+    let near = listed_options()
+        .map(|option| (edits(word, option), option))
+        .filter(|(edits, option)| *edits <= 2 || word.starts_with(option))
+        .min();
+    Some((word, near.map(|(_, option)| option)))
+}
+
+/// How many letters have to be added, dropped or changed to make `a` into `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.bytes().enumerate() {
+            let changed = diagonal + usize::from(x != y);
+            diagonal = row[j + 1];
+            row[j + 1] = changed.min(diagonal + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+/// The answer to `--version`: the release this program was downloaded from
+/// (`release.yml` builds it with `CIVVIS_RELEASE`), or that it has none.
+fn version_line(release: Option<&str>) -> String {
+    match release.filter(|tag| !tag.is_empty()) {
+        Some(tag) => format!("civvis {tag}"),
+        None => match civvis::server::runtime_commit_or_none() {
+            Some(commit) => format!("civvis, built from {commit}"),
+            None => "civvis, built from source: no release number".to_owned(),
+        },
+    }
+}
+
+/// The commands a newcomer wants, as the download page (`beta/download.html`)
+/// gives them, and then every command with every flag.
+fn print_help() {
     println!(
-        "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
+        "CIVVIS, a Civilization VI simulator (https://civvis.ai)
+
+  civvis play                               Play in your browser (Ctrl+C here stops it)
+  civvis play --spectate                    Watch the AI play every side
+  civvis simulate --players 8 --turns 500   Play one whole game and print the result
+  civvis soak --games 24                    Play 24 games at once and flag anything odd
+  civvis benchmark                          Turns a second on this computer
+  civvis pedia archer                       Look up a unit, building or rule
+  civvis --version                          Which release this is
+
+Every command and flag:
+{}",
+        usage().replace(" [", "\n  [")
+    );
+}
+
+/// Every command and every flag, in one line.
+fn usage() -> &'static str {
+    "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--map land_only|lakes|inland_sea|seven_seas|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|continents_islands|small_continents|primordial|tilted_axis|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
+              [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
               [--speed online|quick|standard|epic|marathon] \
@@ -2120,8 +2258,21 @@ fn print_usage() {
               [--leader-pool civ6|historical|today] \
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \
-              [--native-competitions] [--spectate] [--supervised] [--resume checkpoint.json] [--strict] \
-              [--generations N] [--pop N] \
+              [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
+              [--future-era classic|modified] [--ruleset civ6] \
+              [--civs Rome,Egypt (the seats in order; --civ is the same)] \
+              [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
+              [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
+              [--tactics-turn-limit N] [--tactics-best-of N] [--tactics-unique-units on|off] \
+              [--tactics-fog on|off] [--tactics-flag on|off] [--tactics-heal on|off] \
+              [--jobs N (games at once, or a single game's workers)] \
+              [--start-seed N (the first seed of soak, chaos-monkey and odds-audit)] \
+              [--spectate (play; --watch is the same)] [--paused (play)] [--supervised] \
+              [--resume checkpoint.json] [--strict] \
+              [--mirror DIR --state FILE --dump-state FILE --live-pause (play: show a running Civ VI game)] \
+              [--generations N --pop N --threads N --dir DIR (evolve)] \
+              [--adjudicate-start N --every N --thresholds 0.90,0.95 (odds-audit)] [--samples N (rollouts)] \
+              [--fog-honest on|off (autosearch)] \
               [--spec spec.json --cores N --offers plans.json --robust 101,102 (autosearch)] \
               [--no-documents (site-bench: play the frames, skip the page's state documents)] \
               [--no-kept-yields (site-bench: derive every city yield afresh)] \
@@ -2130,20 +2281,95 @@ fn print_usage() {
               [--audit-kept-yields (site-bench: re-derive every reused yield and compare)] \
               [--shortcuts envelopes-across-own-moves (site-bench: this changes play)] \
               [--shortcut-seats 0,1 (site-bench: the player ids that take them; every seat when absent)]"
-    );
 }
 
 #[cfg(test)]
 mod tests {
 
     use super::{
-        game_options, jobs_arg, map_topology, simultaneous_soak_job_split,
-        single_simulation_jobs_arg, start_era, tactics_rules, turn_structure, ANCHOR_BEHAVIOUR_FNV,
+        game_options, jobs_arg, listed_options, map_topology, question,
+        simultaneous_soak_job_split, single_simulation_jobs_arg, start_era, tactics_rules,
+        turn_structure, unknown_option, version_line, Question, ANCHOR_BEHAVIOUR_FNV,
         ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
     };
     use civvis::ai::AdvancedAi;
     use civvis::game::{Action, Game};
     use civvis::setup::{GameSpeed, MapScript, MapSize, MapTopology, TurnStructure};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn a_question_about_the_program_never_starts_a_command() {
+        let ask = |line: &str| {
+            let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+            question(&args)
+        };
+        for line in [
+            "",
+            "help",
+            "--help",
+            "-h",
+            "play --help",
+            "simulate --players 8 -h",
+        ] {
+            assert_eq!(ask(line), Some(Question::Help), "civvis {line}");
+        }
+        for line in ["--version", "-V", "version"] {
+            assert_eq!(ask(line), Some(Question::Version), "civvis {line}");
+        }
+        for line in [
+            "play",
+            "simulate --players 8 --turns 500",
+            "pedia version",
+            "pedia help",
+        ] {
+            assert_eq!(ask(line), None, "civvis {line}");
+        }
+    }
+
+    /// The help is what `unknown_option` refuses by, so an option read and not
+    /// listed could not be used, and one listed and not read would do nothing.
+    #[test]
+    fn the_help_lists_exactly_the_options_the_program_reads() {
+        let source = include_str!("main.rs");
+        let (program, _) = source.split_once("\nmod tests {").unwrap();
+        let read: BTreeSet<&str> = program
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(|line| line.split('"').skip(1).step_by(2))
+            .filter(|word| word.len() > 2 && word.starts_with("--"))
+            .filter(|word| !word.contains(' '))
+            // Refused by name, and asked before any command runs.
+            .filter(|word| !["--ais", "--help", "--version"].contains(word))
+            .collect();
+        assert_eq!(listed_options().collect::<BTreeSet<_>>(), read);
+    }
+
+    #[test]
+    fn an_option_no_command_reads_is_named_with_the_one_meant() {
+        let ask = |line: &str| {
+            let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+            unknown_option(&args).map(|(word, near)| (word.to_owned(), near))
+        };
+        for (line, word, near) in [
+            ("soak --map-script earth", "--map-script", Some("--map")),
+            ("soak --map=earth", "--map=earth", Some("--map")),
+            ("simulate --plyers 8", "--plyers", Some("--players")),
+            ("simulate --players 8 --quietly", "--quietly", None),
+        ] {
+            assert_eq!(ask(line), Some((word.to_owned(), near)), "civvis {line}");
+        }
+        for line in ["play", "soak --games 8 --chaos -1", "pedia archer"] {
+            assert_eq!(ask(line), None, "civvis {line}");
+        }
+    }
+
+    #[test]
+    fn a_release_says_its_number_and_a_build_of_your_own_says_it_has_none() {
+        assert_eq!(version_line(Some("v0.7.13")), "civvis v0.7.13");
+        for own in [None, Some("")] {
+            assert!(version_line(own).contains("built from"), "{own:?}");
+        }
+    }
 
     /// `--start-era random` spreads a sweep over the whole unit roster
     /// instead of teaching one era's matchups, and does it reproducibly: the

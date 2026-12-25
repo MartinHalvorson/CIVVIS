@@ -242,15 +242,19 @@ fn apply_live_great_person_activation_needs(
     game.players[0].live_great_person_activation_needs = needs;
 }
 
-/// The person a live offer names, as the roster spells them.
+/// The person a live offer names, as the roster spells them. Rembrandt is the
+/// one of its 202 people whom the two spell differently.
 fn live_individual(offer: &StateGreatPersonOffer) -> Option<String> {
     let individual = offer.individual.as_deref()?.trim();
-    (!individual.is_empty()).then(|| {
-        individual
-            .strip_prefix("GREAT_PERSON_INDIVIDUAL_")
-            .unwrap_or(individual)
-            .to_ascii_lowercase()
-    })
+    let name = individual
+        .strip_prefix("GREAT_PERSON_INDIVIDUAL_")
+        .unwrap_or(individual)
+        .to_ascii_lowercase();
+    match name.as_str() {
+        "" => None,
+        "rembrandt_van_rijn" => Some("rembrandt".to_string()),
+        _ => Some(name),
+    }
 }
 
 fn apply_live_great_person_offer_blockers(
@@ -545,5 +549,36 @@ mod missing_building_tests {
             Some(engine_engineer.as_str())
         );
         assert_eq!(game.gp_cost(0, "engineer"), 310.0);
+    }
+
+    /// Rembrandt was on offer in 17 of 60 recorded games.
+    #[test]
+    fn the_live_board_knows_rembrandt_by_the_games_name() {
+        let mut game = Game::new_full(2, 16, 12, 9103, 250, 0, false);
+        let artist = "GREAT_PERSON_CLASS_ARTIST".to_string();
+        let state = StateSnapshot {
+            turn: 120,
+            great_person_costs: Some(BTreeMap::from([(artist.clone(), 420.0)])),
+            great_person_offers: Some(BTreeMap::from([(
+                artist,
+                StateGreatPersonOffer {
+                    individual: Some("GREAT_PERSON_INDIVIDUAL_REMBRANDT_VAN_RIJN".to_string()),
+                    required_district: None,
+                    required_missing_building: None,
+                    required_great_work: None,
+                },
+            )])),
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &state, &mut Vec::new());
+        assert_eq!(
+            game.current_great_person("artist").map(|(id, _)| id),
+            Some("rembrandt")
+        );
+        assert_eq!(game.gp_cost(0, "artist"), 420.0);
+        assert_eq!(
+            game.live_great_person_offer_individual(0, "artist"),
+            Some("rembrandt")
+        );
     }
 }

@@ -114,6 +114,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::LandOnly,
             MapScript::Lakes,
             MapScript::InlandSea,
+            MapScript::SevenSeas,
             MapScript::TeninsBall,
             MapScript::GrandCanals,
             MapScript::GrandCanalsTwo,
@@ -121,7 +122,10 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::Earth,
             MapScript::TrueStartEarth,
             MapScript::Continents,
+            MapScript::ContinentsIslands,
             MapScript::SmallContinents,
+            MapScript::Primordial,
+            MapScript::TiltedAxis,
             MapScript::Fjords,
             MapScript::Islands,
             MapScript::WaterWorld,
@@ -677,6 +681,11 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         Some(MapTopology::Mobius)
     );
     assert!(MapScript::MobiusStrip.scatters_climate());
+    // Tilted Axis is flat whatever is asked for: tipped over, a globe is the
+    // globe it was.
+    for shape in [MapTopology::Planet, MapTopology::Mobius, MapTopology::Flat] {
+        assert_eq!(MapScript::TiltedAxis.shape_built(shape), MapTopology::Flat);
+    }
     // Portals is a shape any rolled map is laid out on. A world with a shape
     // of its own keeps it, and so does the one Earth of the homelands.
     for spec in CIV6_MAP_SCRIPTS {
@@ -932,4 +941,26 @@ fn dimensions_round_trip_for_every_stock_size() {
             Some(size)
         );
     }
+}
+
+#[test]
+fn a_start_position_is_named_as_the_lobby_names_it() {
+    use super::StartPosition;
+    for position in StartPosition::ALL {
+        assert_eq!(StartPosition::from_id(position.id()), Some(position));
+    }
+    assert_eq!(StartPosition::default(), StartPosition::Standard);
+    assert_eq!(StartPosition::from_id("fair"), None);
+}
+
+#[test]
+fn a_world_age_is_named_as_the_lobby_names_it() {
+    use super::WorldAge;
+    assert_eq!(WorldAge::ALL.map(WorldAge::id), ["new", "standard", "old"]);
+    for age in WorldAge::ALL {
+        assert_eq!(WorldAge::from_id(age.id()), Some(age));
+        assert_eq!(serde_json::to_value(age).unwrap(), age.id());
+        assert_eq!(age.is_standard(), age == WorldAge::default());
+    }
+    assert_eq!(WorldAge::from_id("random"), None);
 }

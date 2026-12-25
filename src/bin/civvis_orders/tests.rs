@@ -4836,6 +4836,23 @@ fn religious_unit_actions_reach_firaxis_unit_orders() {
         assert_eq!(operation.pos, None);
     }
 
+    // A mountain is improved from beside it, so that order names the plot.
+    let road = translate(
+        &Action::ImproveBeside {
+            unit,
+            improvement: civvis::name!("qhapaq_nan"),
+            pos: civvis::hex::offset_to_axial(6, 5),
+        },
+        &mirror,
+        &state,
+    )
+    .expect("the aimed improvement crosses");
+    assert_eq!(
+        road.verb.as_deref(),
+        Some("IMPROVE:IMPROVEMENT_MOUNTAIN_ROAD")
+    );
+    assert_eq!(road.pos, Some((6, 5)));
+
     // ★★★ And the one order that touches an ENEMY religious unit. It used
     // to fall through this match's `_ => None` and be counted
     // untranslatable, so a rival Apostle standing in our territory —
@@ -8467,10 +8484,10 @@ fn luxury_buys_fill_the_amenity_gap() {
     assert_eq!(wide_orders.len(), 2);
     assert_eq!(wide_orders[0].pos, Some((150, 0)));
 
-    // Content, or with only a ledger the host never sent: no ask.
+    // Every city Happy, or with only a ledger the host never sent: no ask.
     let mut held = Vec::new();
     let mut content = state.clone();
-    content.cities = vec![short(4.0, 4.0), short(3.0, 4.0)];
+    content.cities = vec![short(4.0, 7.0), short(3.0, 7.0)];
     assert_eq!(
         append_luxury_buy_order(&content, &mut held),
         Some("luxury_buy_hold:content")

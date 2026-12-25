@@ -51,6 +51,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "civ6_control"))
 
+import ai_bonuses  # noqa: E402
 import start_with_civ  # noqa: E402
 
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -143,10 +144,9 @@ SINGLE_SETUP = "single"
 SINGLE_PLAYER_COMMAND = "single-player"
 SINGLE_STATUS = "single-player.json"
 SINGLE_NOTE = (
-    "Play Single Player as you always do. The CIVVIS engine takes the turns of your "
-    "computer rivals, up to eleven of them, with the bonuses your difficulty gives them and "
-    "no others. Press Play first, then start or load a game in Civ VI. Your own mods stay as "
-    "they are."
+    "Press Play, then start or load a Gathering Storm game in Civ VI. The engine plays up "
+    "to eleven rivals. They use the game difficulty unless you choose separate CIVVIS bonuses "
+    "with CIVVIS AI fix."
 )
 CROWDED_MAP = "Pangaea.lua"
 CROWDED_MAP_SIZE = "MAPSIZE_TINY"
@@ -357,11 +357,9 @@ def seat_choices(lanes: dict[str, str], handles: dict[str, str],
 
 def seat_text(label: str, setup: str) -> str:
     """A seat's choice as the window writes it. A CIVVIS agent in a Hot Seat
-    row gets no AI bonuses, so it is Lv 4 (Prince); in a Single Player game it
-    plays a computer rival, which keeps the bonuses of the difficulty chosen
-    in Civ VI, and this window does not know that one."""
+    row gets no AI bonuses. In Single Player the level is set in Civ VI."""
     if setup == SINGLE_SETUP and label.startswith(CIVVIS_LEVEL):
-        return label.replace(CIVVIS_LEVEL, "CIVVIS", 1) + ", at the game's level"
+        return label.replace(CIVVIS_LEVEL, "CIVVIS", 1) + ", level set in Civ VI"
     return label
 
 
@@ -1096,11 +1094,10 @@ RESUME_LOBBY_STEPS = (
 
 #: A Single Player game, from the main menu.
 SINGLE_STEPS = (
-    "In the main menu choose Single Player, then Create Game or Load Game.",
-    "Choose your leader, difficulty, map and rivals as you like. With CIVVIS AI fix from "
-    "Steam, Choose AI says which rivals CIVVIS plays and how.",
-    "Press Start Game. A game you had open already: save it and load it again, and CIVVIS "
-    "joins it.",
+    "Open Single Player. Choose Create Game or Load Game. Saves keep their original bonuses.",
+    "With CIVVIS AI fix, pick your rivals under Choose AI. For a new Ancient Era game, "
+    "open Advanced Setup → CIVVIS bonuses. Keep Match game difficulty or pick a level.",
+    "Press Start Game. To join a game already in progress, save it and load it again.",
 )
 
 VICTORY_LABELS = {
@@ -1315,6 +1312,25 @@ def last_line(text: str) -> str:
     return lines[-1]
 
 
+def checks_text(snapshot: Snapshot, single: bool) -> str:
+    """The line of what was found, at the window's foot. Single Player has an add-on of its
+    own, which its program puts in before it says anything (`SINGLE_STATUS`): the Hot Seat
+    mod (`mod_installed`) is never added for it, and is not what a player waits for."""
+    if snapshot.install is None:
+        return ""
+    marks = ["Civilization VI found"]
+    if snapshot.steam is False:
+        marks.append("Steam is not running")
+    if single:
+        # The last run's status stays on disk even after Remove. A stopped
+        # process can also leave a stale "playing" record behind.
+        if snapshot.child_running and (snapshot.single or {}).get("phase") in ("restart", "ready", "playing"):
+            marks.append("CIVVIS added for Single Player")
+    else:
+        marks.append("CIVVIS mod added" if snapshot.mod_installed else "CIVVIS mod not added yet")
+    return "   ·   ".join(marks)
+
+
 def ended_text(reason: str | None, mod_installed: bool, civ_running: bool,
                single: bool = False) -> str:
     """How a Play ended, for a person, from the harness's `reason`."""
@@ -1371,6 +1387,11 @@ def starting_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> Vi
     return None
 
 
+def _bonus_name(level: int | None) -> str:
+    names = ai_bonuses.PICKER_NAMES
+    return names[level - 1] if type(level) is int and 1 <= level <= len(names) else ""
+
+
 def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View:
     """The screen of a Single Player game, once its program is up (`SINGLE_STATUS`)."""
     now = snapshot.single or {}
@@ -1383,15 +1404,45 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
                     primary=focus, secondary=stop, tone="warn")
     if now.get("phase") == "playing" and snapshot.civ_running:
         seats, turn = now.get("seats") or [], now.get("turn")
+        if now.get("all_defeated"):
+            return View("single_none", "All CIVVIS rivals have been defeated",
+                        "Keep this window open if you want CIVVIS to play any rival that returns to the game.",
+                        secondary=stop)
         if not seats:
             return View("single_none", "CIVVIS has no rival in this game",
                         "Choose AI gives this game's computer players to Civilization VI's own "
                         "AI. Start a game with another choice and CIVVIS joins it by itself.",
                         secondary=stop, tone="warn")
         rivals = "your computer rival" if len(seats) == 1 else f"your {len(seats)} computer rivals"
+        levels = now.get("levels") or {}
+        selected = _bonus_name(now.get("requested"))
+        # Older saves can have different levels. Only living rivals count.
+        reported = {_bonus_name(levels.get(str(seat))) for seat in seats}
+        known = reported - {""}
+        detail = ""
+        if len(known) > 1:
+            detail = "CIVVIS rivals reported different bonus levels."
+        elif selected and known and selected not in known:
+            detail = f"You selected {selected}. The game reported {next(iter(known))}."
+        elif now.get("bonus_error"):
+            detail = f"The game could not verify {selected or 'the selected bonuses'} for every rival."
+        if detail:
+            return View("single_playing", "Check CIVVIS bonuses",
+                        f"Turn {turn}. {detail} To change bonuses, start a new Ancient Era game "
+                        "with the standard starting rules.", secondary=stop, tone="warn")
+        confirmed = ""
+        if "" not in reported:
+            confirmed = f" CIVVIS bonuses confirmed at {next(iter(known))}."
+        elif selected:
+            confirmed = f" Checking {selected} as each rival takes a turn."
+        if now.get("pending_units"):
+            return View("single_playing", "Waiting for room for bonus units",
+                        f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
+                        "each turn until there is space.",
+                        secondary=stop, tone="warn")
         return View("single_playing", "CIVVIS is playing your rivals",
-                    f"Turn {turn}. CIVVIS plays {rivals}. Play as you always do: save, load or "
-                    "start another game, and it follows. Keep this window open.",
+                    f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
+                    "Save, load or start another game as usual.",
                     secondary=stop, tone="good")
     return (starting_screen(snapshot, want, stop)
             or View("single_ready", "Start your Single Player game", "In Civilization VI:",
@@ -2298,9 +2349,8 @@ def with_civ(on: bool) -> str:
 
 
 def remove_mod(closing: bool = False) -> str:
-    """Take the control mod out of the game; what happened, for a person. When the window
-    is only `closing`, an engine that starts by itself with Civ VI keeps its switch and
-    the Single Player mod it plays through: nobody asked for that to end."""
+    """On window close, keep auto-start and the bonus rules needed by old saves.
+    The Remove button explicitly removes the helper and turns off auto-start."""
     env, hotseat, _launcher, modinstall = backend()
     if env.game_pids():
         return "Quit Civilization VI first: the game is using the mod."
@@ -2312,7 +2362,7 @@ def remove_mod(closing: bool = False) -> str:
         single = False
         if not (closing and start_with_civ.agent().is_file()):
             start_with_civ.turn_off()
-            single = solo.remove()
+            single = solo.remove(keep_bonuses=closing)
         return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
@@ -3495,12 +3545,7 @@ class App:
                 self.choices_box.pack_forget()
             self.fit()
         snapshot = self.session.snapshot
-        marks = []
-        if snapshot.install is not None:
-            marks.append("Civilization VI found")
-            if snapshot.steam is False:
-                marks.append("Steam is not running")
-            marks.append("CIVVIS mod added" if snapshot.mod_installed else "CIVVIS mod not added yet")
+        checks = checks_text(snapshot, self.vars["setup"].get() == SINGLE_SETUP)
         lines = ((snapshot.log_tail or self.session.own_output())
                  if self.details_open else None)
         mods_text = mods_status_text(self.options.standard_mods, self.options.bbs,
@@ -3514,7 +3559,7 @@ class App:
                      or ("  ".join(snapshot.mod_warnings[:2]) if snapshot.mod_warnings else ""))
         note_warn = not self.note and (bool(path_warning) or bool(snapshot.mod_warnings))
         saves_key = tuple((s.get("name"), s.get("age"), s.get("auto")) for s in snapshot.recent_saves)
-        around = ("   ·   ".join(marks), note_text, note_warn, lines, mods_text, saves_key)
+        around = (checks, note_text, note_warn, lines, mods_text, saves_key)
         if around == self.around:
             return
         self.around = around
@@ -3713,9 +3758,8 @@ class App:
             pass
 
     def close(self) -> None:
-        """Closing the window stops CIVVIS (never the game), and takes the mod
-        back out when the game is not running — off the Tk thread so the window
-        never freezes."""
+        """Stop CIVVIS and clean up temporary mods after Civ VI exits.
+        Work off the Tk thread so the window stays responsive."""
         from tkinter import messagebox  # noqa: PLC0415
 
         if self._closing_in_progress:

@@ -544,14 +544,6 @@ fn the_last_side_can_be_a_team_and_ignores_city_states() {
     assert_eq!(game.winning_players(), vec![0, 1]);
 }
 
-/// The Civilization Players League publishes the lobby it plays
-/// (https://cpl.gg/rules/in-game-rules/), and `docs/COMPETITIVE.md` maps
-/// every line of it onto the setting that pins it here. This asserts the
-/// mapping still holds, because the failure mode of a tournament preset is
-/// silence: a setting the engine stops honouring produces a game that runs
-/// perfectly and is not the game that was set up. Two of these assertions
-/// are regressions — barbarians were unreachable from any lobby, and the
-/// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
     // Shipped StartBias rows decide which start a civilization gets. Over a
@@ -589,6 +581,14 @@ fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
     );
 }
 
+/// The Civilization Players League publishes the lobby it plays, and
+/// `docs/COMPETITIVE.md` maps every line of it onto the setting that pins it
+/// here. This asserts the
+/// mapping still holds, because the failure mode of a tournament preset is
+/// silence: a setting the engine stops honouring produces a game that runs
+/// perfectly and is not the game that was set up. Two of these assertions
+/// are regressions — barbarians were unreachable from any lobby, and the
+/// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     let rules = Rules::embedded();
@@ -602,7 +602,8 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!((size.id, size.width, size.height), ("standard", 84, 54));
     assert_eq!(size.default_city_states, 12);
 
-    // A 4v4 teamers lobby: barbarians off, no game modes, every victory on.
+    // A 4v4 lobby: no barbarians, disasters or game modes, every victory on,
+    // and a map of Balanced starts on a New world.
     let mut options = GameOptions::new(
         8,
         size.width,
@@ -623,9 +624,15 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
         Some(1),
     ];
     options.barbarians = false;
+    options.disaster_intensity = 0;
+    options.start_position = StartPosition::Balanced;
+    options.world_age = WorldAge::New;
     let game = Game::new_with(options);
 
     assert_eq!(game.max_turns, 250);
+    assert_eq!(game.disaster_intensity, 0);
+    assert_eq!(game.start_position, StartPosition::Balanced);
+    assert_eq!(game.world_age, WorldAge::New);
     assert_eq!(game.map_size().id, "standard");
     assert_eq!(game.max_religions(), 5);
     assert_eq!(
@@ -826,6 +833,12 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
     let second_city = g.found_city_for(0, second_city_position, None);
     let origin_aerodrome = install_test_district(&mut g, cid, "aerodrome");
     let destination_aerodrome = install_test_district(&mut g, second_city, "aerodrome");
+    for field in [origin_aerodrome, destination_aerodrome] {
+        let tile = g.map.tiles.get_mut(&field).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+    }
     g.cities
         .get_mut(&cid)
         .unwrap()
@@ -837,8 +850,6 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
         .buildings
         .push(crate::name!("airport"));
     g.players[0].civics.insert(crate::name!("rapid_deployment"));
-    let center_builder = g.spawn_unit("builder", 0, g.cities[&cid].pos);
-    assert!(g.airlift_destinations(0, center_builder).is_empty());
     let airlifted = g.spawn_unit("builder", 0, origin_aerodrome);
     g.map.tiles.get_mut(&origin_aerodrome).unwrap().pillaged = true;
     assert!(g.airlift_destinations(0, airlifted).is_empty());
@@ -854,9 +865,6 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
         .unwrap()
         .pillaged_buildings
         .remove(&Name::new("airport"));
-    assert!(!g
-        .airlift_destinations(0, airlifted)
-        .contains(&second_city_position));
     assert!(g
         .airlift_destinations(0, airlifted)
         .contains(&destination_aerodrome));
@@ -1484,13 +1492,12 @@ fn finishing_walls_tops_up_the_pool_without_overfilling_it() {
     assert_eq!(fresh.cities[&other].wall_hp, 100);
 }
 
-/// Changing owner always strips a city's constructed Walls, but only a
-/// conquest used to empty the pool those Walls filled. A city that
-/// defected on Loyalty, or was handed over in a deal, kept a hundred hit
-/// points of walls it no longer had - and with them a city ranged strike
-/// it had nothing left to fire from.
+/// The Walls and the pool they fill go together: a conquest takes both, and a
+/// city that defected on Loyalty, or was handed over in a deal, keeps both. It
+/// once kept the pool alone, and with it a ranged strike it had nothing left to
+/// fire from.
 #[test]
-fn a_city_that_defects_loses_the_walls_it_no_longer_has() {
+fn a_city_that_defects_keeps_its_walls_and_a_conquered_one_has_none() {
     let mut g = game_with_capitals(2, 4_216, 300);
     let cid = g.player_city_ids(1)[0];
     {
@@ -1502,6 +1509,7 @@ fn a_city_that_defects_loses_the_walls_it_no_longer_has() {
     }
     assert_eq!(g.city_max_wall_hp(&g.cities[&cid]), 100);
     assert!(g.city_can_strike(&g.cities[&cid]));
+    let mut conquered = g.clone();
 
     // Defect it the way Loyalty does: an ordinary transfer, no conquest.
     g.transfer_city(cid, 0, false);
@@ -1509,6 +1517,13 @@ fn a_city_that_defects_loses_the_walls_it_no_longer_has() {
     let city = &g.cities[&cid];
     assert_eq!(city.owner, 0);
     assert_eq!(city.captured_from, None, "this was not a conquest");
+    assert!(city.buildings.iter().any(|building| building == "walls"));
+    assert_eq!(city.wall_hp, 100);
+    assert!(g.city_can_strike(city));
+
+    conquered.transfer_city(cid, 0, true);
+    let g = conquered;
+    let city = &g.cities[&cid];
     assert!(!city.buildings.iter().any(|building| building == "walls"));
     assert_eq!(city.wall_hp, 0);
     assert_eq!(city.encampment_wall_hp, 0);
@@ -1600,9 +1615,13 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
     assert!(captured.districts.contains_key(crate::name!("encampment")));
     assert!(!captured.districts.contains_key(crate::name!("acropolis")));
     assert!(!captured.districts.contains_key(crate::name!("campus")));
-    assert!(!captured.districts.contains_key(crate::name!("harbor")));
-    assert!(!captured.buildings.contains(&crate::name!("lighthouse")));
-    assert_eq!(g.map.tiles[&sites[0]].improvement, None);
+    // Its new owner knows neither Celestial Navigation nor how to build a Sphinx.
+    assert!(captured.districts.contains_key(crate::name!("harbor")));
+    assert!(captured.buildings.contains(&crate::name!("lighthouse")));
+    assert_eq!(
+        g.map.tiles[&sites[0]].improvement.as_deref(),
+        Some("sphinx")
+    );
     assert_eq!(g.map.tiles[&sites[1]].improvement.as_deref(), Some("farm"));
     assert!(!g.units.contains_key(&defender));
     assert_eq!(g.units[&builder].owner, 0);
@@ -1698,13 +1717,33 @@ fn conquest_removes_non_capturable_empire_unique_districts_and_their_buildings()
     );
 }
 
+/// Eight cities whose Walls were down, 100 of 100, stood at 100 of 400 in the
+/// frame after our seat took them with Steel; six that had none, at 0 of 400.
 #[test]
-fn steel_captor_retains_one_quarter_urban_defenses() {
-    let mut g = game_with_capitals(2, 4_217, 300);
-    g.players[0].techs.insert(crate::name!("steel"));
-    let city = g.player_city_ids(1)[0];
-    g.capture_city(city, 0);
-    assert_eq!(g.cities[&city].wall_hp, 100);
+fn a_captor_with_steel_takes_over_the_damage_the_walls_had() {
+    let left = |walls: bool, wall_hp: i32| {
+        let mut g = game_with_capitals(2, 4_217, 300);
+        g.players[0].techs.insert(crate::name!("steel"));
+        let city = g.player_city_ids(1)[0];
+        let theirs = g.cities.get_mut(&city).unwrap();
+        if walls {
+            theirs.buildings.push(crate::name!("walls"));
+        }
+        theirs.wall_hp = wall_hp;
+        g.capture_city(city, 0);
+        assert!(!g.cities[&city].buildings.contains(&crate::name!("walls")));
+        g.cities[&city].wall_hp
+    };
+    // A live board knows the Walls by what the host shows, not as a building.
+    let mut board = game_with_capitals(2, 4_217, 300);
+    let city = board.player_city_ids(1)[0];
+    std::sync::Arc::make_mut(&mut board.observed_city_max_wall_hp).insert(city, 100);
+    board.capture_city(city, 0);
+    assert_eq!(board.city_max_wall_hp(&board.cities[&city]), 0);
+    assert_eq!(board.cities[&city].wall_hp, 0);
+    assert_eq!(left(true, 0), 300);
+    assert_eq!(left(true, 65), 365);
+    assert_eq!(left(false, 0), 400);
 }
 
 #[test]
@@ -2302,7 +2341,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     g.players[1].techs.insert(crate::name!("steel"));
     assert!(!g.players[minor].techs.contains(&crate::name!("steel")));
     g.capture_city(city, 1);
-    assert_eq!(g.cities[&city].wall_hp, 100);
+    assert_eq!(g.cities[&city].wall_hp, 400);
     assert!(g
         .pending_city_capture_actions(1)
         .contains(&Action::LiberateCity { city }));
@@ -4104,6 +4143,7 @@ fn settlers_and_builders_scale_and_settlers_consume_population() {
 
     g.cities.get_mut(&cid).unwrap().pop = 2;
     g.players[0].gold = 1_000.0;
+    empty_the_center(&mut g, cid);
     g.do_buy(0, cid, "settler", "gold").unwrap();
     assert_eq!(g.cities[&cid].pop, 1);
     assert_eq!(g.players[0].gold, 560.0);

@@ -34,8 +34,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1142,6 +1144,11 @@ def _supply_bonus_files(target: Path, key: str) -> str:
 
     files = rivals.bonuses()
     for name, body in files.items():
+        if name == "CivvisBonuses.sql":
+            # A player who used the companion with the original Workshop
+            # version can still have its optional helper enabled. Tell
+            # it Control is already applying the chosen level this game.
+            body += "\nINSERT INTO GlobalParameters (Name, Value) VALUES ('CIVVIS_CONTROL_BONUSES', '1');\n"
         if name.endswith(".lua"):
             _write_script(target / name, body)
         else:
@@ -1223,6 +1230,18 @@ def solo_seat_config(config: dict, seat: int, settings: dict) -> dict:
             "RunTag": hotseat_seat_tag(config.get("RunTag"), seat)}
 
 
+def _solo_private(text: str) -> str:
+    """Keep the unattended turn driver separate from a player's installed AI fix.
+
+    Civ VI shares filenames, gameplay events, exposed members and strategy
+    names across mods. Even an idle Workshop copy clears its own seats at
+    load. Keep the agent's UI-context-local table `CivvisSolo` as is so
+    every agent runs the same unmodified, fingerprinted body.
+    """
+    return (re.sub(r"CivvisSolo(?=[A-Z]|\.(?:lua|sql)\b)", "CivvisControlSolo", text)
+            .replace("CIVVIS_ENGINE_SEAT", "CIVVIS_CONTROL_ENGINE_SEAT"))
+
+
 def solo_modinfo(text: str, seats: list[int]) -> str:
     """The modinfo with one agent context per rival seat and the turn scripts."""
     names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
@@ -1237,8 +1256,8 @@ def solo_modinfo(text: str, seats: list[int]) -> str:
                f'\t\t</AddGameplayScripts>\n\t\t<AddUserInterfaces id="CivvisSoloSeats">\n'
                f'\t\t\t<Properties>\n\t\t\t\t<Context>InGame</Context>\n\t\t\t</Properties>\n'
                f'{contexts}\t\t</AddUserInterfaces>\n')
-    return (text.replace("\t</Files>", listed + "\t</Files>", 1)
-            .replace("\t</InGameActions>", actions + "\t</InGameActions>", 1))
+    return (text.replace("\t</Files>", _solo_private(listed) + "\t</Files>", 1)
+            .replace("\t</InGameActions>", _solo_private(actions) + "\t</InGameActions>", 1))
 
 
 def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, settings: dict) -> None:
@@ -1249,9 +1268,9 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
     if config.get("Hotseat"):
         raise SystemExit("SoloSeats is a Single Player game's; a Hot Seat game has HotseatSeats")
     context = (MOD_SOURCE / f"{SOLO_MARK}.xml").read_text()
-    adapter = installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text())
+    adapter = _solo_private(installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text()))
     for seat in seats:
-        name = SOLO_AGENT.format(seat=seat)
+        name = _solo_private(SOLO_AGENT.format(seat=seat))
         _write_script(target / f"{name}.lua",
                       prelude(solo_seat_config(agent_config, seat, settings)) + adapter + agent)
         (target / f"{name}.xml").write_text(context)
@@ -1261,12 +1280,13 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
     extra = Path(settings["SoloExtraLua"]).read_text() if settings.get("SoloExtraLua") else ""
     live = installed_lua((MOD_SOURCE / f"{SOLO_LIVE}.lua").read_text())
     for name in (SOLO_TURNS, SOLO_MARK):
-        _write_script(target / f"{name}.lua", own + (live if name == SOLO_MARK else "")
-                      + installed_lua((MOD_SOURCE / f"{name}.lua").read_text()) + extra)
-    (target / f"{SOLO_MARK}.xml").write_text(context)
+        script = (live if name == SOLO_MARK else "") + installed_lua((MOD_SOURCE / f"{name}.lua").read_text())
+        _write_script(target / _solo_private(f"{name}.lua"), own + _solo_private(script + extra))
+    (target / _solo_private(f"{SOLO_MARK}.xml")).write_text(context)
     _write_script(target / f"{SOLO_NOTIFICATIONS}.lua",
                   installed_lua((MOD_SOURCE / f"{SOLO_NOTIFICATIONS}.lua").read_text()))
-    shutil.copy2(MOD_SOURCE / f"{SOLO_TURNS}.sql", target / f"{SOLO_TURNS}.sql")
+    sql = (MOD_SOURCE / f"{SOLO_TURNS}.sql").read_text()
+    (target / _solo_private(f"{SOLO_TURNS}.sql")).write_text(_solo_private(sql))
     modinfo = target / "CivvisControl.modinfo"
     modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
 
@@ -1303,6 +1323,12 @@ def _write_mod(target: Path, config: dict) -> None:
                     raised = {key: config[key] for key in ("HotseatFiraxisCheatLevels",
                                                            "HotseatFiraxisBaseLevel")
                               if config.get("HotseatFiraxisCheatLevels") and key in config}
+                    if single_bonuses and config.get("HandicapExact"):
+                        # The automated full engine already knows its seats.
+                        # Keep the recorded levels numeric for verification.
+                        stock = dict.fromkeys(config.get("AiFixStockBonuses") or {}, "stock")
+                        raised["HotseatFiraxisCheatLevels"] = {**stock, **raised["HotseatFiraxisCheatLevels"]}
+                        raised["HandicapExact"] = True
                     _write_script(target / src.name, prelude({
                         **({"HandicapHumanDifficulty": config["HandicapHumanDifficulty"]}
                            if single_bonuses and config.get("HandicapHumanDifficulty") else {}),
@@ -1387,6 +1413,11 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
     if single_bonuses and handicap:
         modinfo = target / "CivvisControl.modinfo"
         modinfo.write_text(handicap_modinfo(modinfo.read_text()))
+        if config.get("HandicapExact"):
+            # Same order as the item. Clone the active modifiers before
+            # removing the shared opening from the major leader trait.
+            source = MOD_SOURCE.parent / "rivals" / "CivvisOpening.sql"
+            _bench_database(target, "InGameActions", "CivvisOpening", 100001, source.read_text(encoding="utf-8"))
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
@@ -1587,9 +1618,51 @@ def mod_present(target: Path | None = None) -> bool:
     return (target / "CivvisControl.modinfo").is_file()
 
 
+def linked(path: Path) -> bool:
+    """Include Windows directory junctions, even in an older source checkout."""
+    if path.is_symlink():
+        return True
+    if hasattr(path, "is_junction"):
+        return path.is_junction()
+    return (os.name == "nt" and path.exists()
+            and path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def clear_readonly(path: Path) -> bool:
+    """OneDrive can mark even an empty folder read-only (Windows, 2026-12-25).
+    Clear that bit only on the entry Windows refused to remove. A link, junction
+    or hard-linked file can lead to a player's files outside this mod."""
+    if not env.on_windows() or linked(path):
+        return False
+    info = path.lstat()
+    if info.st_mode & stat.S_IWRITE or (stat.S_ISREG(info.st_mode) and info.st_nlink > 1):
+        return False
+    path.chmod(info.st_mode | stat.S_IWRITE)
+    return True
+
+
+def _retry_readonly(operation, name, error) -> None:
+    """Retry just the failed deletion. A scan or access error must still be reported."""
+    if (not isinstance(error, PermissionError) or operation not in (os.unlink, os.rmdir)
+            or not clear_readonly(Path(name))):
+        raise error
+    operation(name)
+
+
+def _remove_tree(path: Path) -> None:
+    if linked(path):
+        raise OSError(f"Cannot remove a linked mod folder: {path}")
+    if not env.on_windows():
+        shutil.rmtree(path)
+    elif sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_retry_readonly)
+    else:
+        shutil.rmtree(path, onerror=lambda op, name, exc: _retry_readonly(op, name, exc[1]))
+
+
 def _remove(path: Path) -> None:
     try:
-        shutil.rmtree(path)
+        _remove_tree(path)
     except PermissionError:
         if not _use_finder():
             raise
@@ -1618,10 +1691,10 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):
         raise SystemExit("AiFixSeats is for a strength test, not a game a person plays")
-    if own and (key := _item_bonus_key(config)):
+    if own:
         folder = _existing_ai_fix(target)
         own = folder is None
-        if folder and _needs_bonus_files(folder, key):
+        if folder and (key := _item_bonus_key(config)) and _needs_bonus_files(folder, key):
             config = dict(config, AiFixLegacyBonuses=True)
             print("[bonuses] AI fix version 8: supplying the bonus files for this controller game")
         elif "AiFixLegacyBonuses" in config:
@@ -1696,7 +1769,7 @@ def _replace_dir(source: Path, target: Path) -> None:
     macOS `PermissionError` when operating inside `Civ6.app/Contents/Assets/DLC`."""
     try:
         if target.exists():
-            shutil.rmtree(target)
+            _remove_tree(target)
         shutil.copytree(source, target)
     except PermissionError:
         if not _use_finder():

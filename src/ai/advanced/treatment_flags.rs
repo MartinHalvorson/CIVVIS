@@ -535,7 +535,14 @@ impl AdvancedAi {
         /// Opt-in gene `faith-war-at-match-point-2`; see
         /// `advanced/faith_war_at_match_point_2.rs`.
         faith_war_at_match_point_2 => enable_faith_war_at_match_point_2, disable_faith_war_at_match_point_2;
+        /// Three visible soldiers of one peaceful rival within six tiles of a
+        /// city start its Walls at any power ratio. See
+        /// `advanced/frontier_walls_before_the_surprise.rs`.
+        frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in `idle-army-takes-the-open-city`; see
+        /// `advanced/score_takes_what_pays.rs`.
+        idle_army_takes_the_open_city => enable_idle_army_takes_the_open_city, disable_idle_army_takes_the_open_city;
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
         heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;

@@ -899,18 +899,29 @@ if NAME == "DiplomacyActionView" and type(DefaultHandlers) == "table" then
         -- FIRST_MEET_NO_MANS_INFO_EXCHANGE then offers CHOICE_POSITIVE
         -- LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO ("Exchanging information on
         -- our capitals"). What it costs is our capital's position, told to a
-        -- rival that has already met one of our units. Our own invitation
-        -- (NEAR_INITIATOR) shows them our city and shows us nothing, so it
-        -- still exits.
+        -- rival that has already met one of our units.
+        --
+        -- Our own invitation (NEAR_INITIATOR, "Would you like to visit our
+        -- nearby city") is made too. It shows us nothing, but the rival is
+        -- already beside that city, and the game scores a friendly meeting
+        -- (Leaders.xml STANDARD_DIPLOMATIC_HAD_FRIENDLY_MEETING, +2 for ten
+        -- turns, then +1) on the one turn a point counts most: in 102 live
+        -- games against RHAI v5 a rival met at -8 or worse, our Delegation
+        -- counted, was our friend within 20 turns 7 times in 131, at -7 or -6
+        -- 14 in 48, at -5 to -3 21 in 39. The exchange above earned the +2 in
+        -- 19 of 52 meetings; an invitation was never sent, so what it earns is
+        -- read from the "Friendly meeting" row of `rivals[].opinion_modifiers`.
         for _, selection in ipairs(parsed.Selections or {}) do
             if not selection.IsDisabled then
                 -- Greeting their nearby scout reveals nothing; the follow-up
                 -- invitation is accepted, and so is the exchange on neutral
-                -- ground. Our invitation always exits.
+                -- ground. A rival met near our city is invited in; its reply
+                -- offers CHOICE_EXIT alone.
                 local safePositive = selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT"
                     or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_RECIPIENT_POSITIVE"
                     or selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE"
-                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO";
+                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"
+                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_INITIATOR_POSITIVE";
                 if selection.Key == "CHOICE_EXIT" and firstMeetChoice == nil then
                     firstMeetChoice, firstMeetText = selection.Key, selection.Text;
                 elseif selection.Key == "CHOICE_POSITIVE" and safePositive then
@@ -2097,6 +2108,15 @@ else
 		wonderAnimationWaitReported = false;
 	end
 
+	-- Gathering Storm re-registers OnShow in LateInitialize
+	-- (DiplomacyActionView_Expansion2.lua:304). A statement can already be
+	-- waiting by OnShow, so clearing choices there would lose its answer.
+	-- DiplomacyActionView.lua:2102-2123 emits this once per InitializeView,
+	-- before ApplyStatement, even when no hidden update separated the views.
+	local diplomacyInit = NAME == "DiplomacyActionView" and pcall(function()
+		LuaEvents.DiplomacyActionView_HideIngameUI.Add(resetShownAttemptState);
+	end);
+
 	-- The shipped scripts install `OnShow` during their Initialize path. Preserve
 	-- it exactly and layer the accounting reset around the same context callback;
 	-- this is native lifecycle evidence, not a timer guess or a desktop action.
@@ -2108,7 +2128,7 @@ else
 		pcall(function()
 			ContextPtr:SetShowHandler(function() resetShownAttemptState(); end);
 		end);
-	elseif type(shippedOnShow) == "function" then
+	elseif type(shippedOnShow) == "function" and not diplomacyInit then
 		pcall(function()
 			ContextPtr:SetShowHandler(function(...)
 				resetShownAttemptState();

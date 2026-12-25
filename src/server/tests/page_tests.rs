@@ -2,7 +2,7 @@
 //! order they are read in and the names the script and the stylesheet share.
 
 use super::*;
-use crate::setup::MAP_POLES;
+use crate::setup::{StartPosition, WorldAge, MAP_POLES};
 
 #[test]
 fn text_is_readable() {
@@ -481,6 +481,8 @@ fn the_lobby_asks_in_the_order_its_questions_depend_on() {
         "class=\"small game-advanced-setting civ6-hidden\" data-advanced-order=\"40\">Leader selection",
         "class=\"custom-leader-selection game-advanced-setting civ6-hidden\" data-advanced-order=\"45\"",
         "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"50\">Thermal distribution",
+        "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"51\">World age",
+        "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"52\">Start position",
         "class=\"overlay-options game-advanced-setting civ6-hidden tactics-hidden\" id=\"flat-map-wrap-settings\"",
         "class=\"small game-advanced-setting civ6-hidden\" data-advanced-order=\"60\">Map seed",
     ] {
@@ -1004,6 +1006,88 @@ fn teams_and_climate_are_settings_of_the_world() {
             "the lobby does not name {} as {:?}",
             spec.id,
             spec.name
+        );
+    }
+}
+
+/// Civ VI's Start Position and World Age by its own names, each on its
+/// single-player default.
+#[test]
+fn the_lobby_offers_every_start_position_and_world_age() {
+    let offered = |select: &str| {
+        let menu = EMBEDDED_INDEX.split_once(&format!("<select id=\"{select}\""));
+        let options = menu.unwrap().1.split_once("</select>").unwrap().0;
+        let options = options.split("<option value=\"").skip(1);
+        let (mut ids, mut chosen) = (Vec::new(), Vec::new());
+        for option in options {
+            let id = option.split('"').next().unwrap();
+            ids.push(id);
+            if option.contains(" selected>") {
+                chosen.push(id);
+            }
+        }
+        assert_eq!(chosen, ["standard"], "{select}");
+        ids
+    };
+    let positions = StartPosition::ALL.map(StartPosition::id);
+    assert_eq!(offered("startposition"), positions);
+    assert_eq!(offered("worldage"), WorldAge::ALL.map(WorldAge::id));
+    for wired in [
+        "start_position: startPosition,",
+        "value = settings.start_position;",
+        "world_age: worldAge,",
+        "value = settings.world_age;",
+    ] {
+        assert!(EMBEDDED_APP_SETUP_JS.contains(wired), "{wired}");
+    }
+}
+
+/// The league's button asks for the lobby `docs/COMPETITIVE.md` lists, in words
+/// the menus have, on maps that are the game's own.
+#[test]
+fn the_league_button_asks_for_the_leagues_own_lobby() {
+    assert!(EMBEDDED_INDEX.contains("<span class=\"lbl\">8P League 4v4</span>"));
+    let after = |text: &'static str, start: &str, end: &str| {
+        let rest = text
+            .split_once(start)
+            .unwrap_or_else(|| panic!("no {start}"))
+            .1;
+        rest.split_once(end).unwrap().0
+    };
+    let lobby = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_LOBBY = {", "};");
+    for (select, value) in [
+        ("np", "8"),
+        ("gamespeed", "online"),
+        ("startera", "ancient"),
+        ("teams", "2"),
+        ("startposition", "balanced"),
+        ("worldage", "new"),
+        ("disasters", "0"),
+        ("barbarians", "off"),
+    ] {
+        assert!(
+            lobby.contains(&format!("{select}: \"{value}\"")),
+            "{select}"
+        );
+        let menu = after(
+            &EMBEDDED_INDEX,
+            &format!("<select id=\"{select}\""),
+            "</select>",
+        );
+        assert!(
+            menu.contains(&format!("<option value=\"{value}\"")),
+            "{select}"
+        );
+    }
+    let maps = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_MAPS = [", "];");
+    for map in maps.split(", ").map(|map| map.trim_matches('"')) {
+        let shipped = crate::civ6::MAPS
+            .iter()
+            .any(|spec| spec.civvis == Some(map));
+        assert!(shipped && MapScript::from_id(map).is_some(), "{map}");
+        assert!(
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            "{map}"
         );
     }
 }

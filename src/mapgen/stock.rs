@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::shipped::{self, Climate, Grid, StockScript, PLOT_HILLS, PLOT_MOUNTAIN, PLOT_OCEAN};
 use crate::name::Name;
 use crate::rng::Rng;
-use crate::setup::{MapPoles, MapScript};
+use crate::setup::{MapPoles, MapScript, WorldAge};
 use crate::sphere::{trig, Sphere};
 use crate::world::WorldMap;
 use crate::{hex, Pos};
@@ -44,6 +44,10 @@ pub(super) fn stock_script(script: MapScript) -> Option<StockScript> {
         MapScript::Islands => Some(StockScript::IslandPlates),
         MapScript::InlandSea => Some(StockScript::InlandSea),
         MapScript::Lakes => Some(StockScript::Lakes),
+        MapScript::SevenSeas => Some(StockScript::SevenSeas),
+        MapScript::ContinentsIslands => Some(StockScript::ContinentsIslands),
+        MapScript::Primordial => Some(StockScript::Primordial),
+        MapScript::TiltedAxis => Some(StockScript::TiltedAxis),
         _ => None,
     }
 }
@@ -51,7 +55,7 @@ pub(super) fn stock_script(script: MapScript) -> Option<StockScript> {
 /// Whether a flat world drawn by this script has four edges instead of
 /// wrapping east to west. `InlandSea.lua` asks for exactly that map
 /// (`WrapX = false`): its sea is ringed by land, and a ring that wrapped
-/// would be a band.
+/// would be a band. So does `Tilted_Axis.lua`, whose climates are rings.
 pub(super) fn stock_world_is_bounded(script: StockScript) -> bool {
     !shipped::wraps_east_west(script)
 }
@@ -151,7 +155,9 @@ impl Chart {
 }
 
 /// Whether the world a script draws is land in an ocean, which is every
-/// stock world but the two that are water inside land. The ocean scripts
+/// stock world but the two that are water inside land. Seven Seas is mostly
+/// land too, but its script turns the emptiest rows to the poles, and three
+/// plots in five of those are sea. The ocean scripts
 /// keep the top and bottom of their maps as sea but for a stray island, and
 /// such an island read on past the chart would run to the pole as a wedge.
 fn lies_in_an_ocean(script: StockScript) -> bool {
@@ -175,6 +181,7 @@ pub(super) fn paint_stock_world(
     wm: &mut WorldMap,
     script: StockScript,
     poles: MapPoles,
+    age: WorldAge,
     rng: &mut Rng,
 ) -> StockGround {
     let scattered_heat = matches!(poles, MapPoles::Randomized);
@@ -188,7 +195,7 @@ pub(super) fn paint_stock_world(
             wrap_x: wm.wraps_east_west(),
         },
     };
-    let world = shipped::generate(script, grid, scattered_heat, rng);
+    let world = shipped::generate(script, grid, age, scattered_heat, rng);
 
     let pentagons: BTreeSet<Pos> = wm
         .sphere()

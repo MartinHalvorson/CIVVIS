@@ -154,7 +154,8 @@ impl Layer {
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
             | Action::LiberateCity { .. }
-            | Action::RestoreCity { .. } => Layer::Cities,
+            | Action::RestoreCity { .. }
+            | Action::RefuseCity { .. } => Layer::Cities,
             Action::Government { .. }
             | Action::SlotPolicy { .. }
             | Action::UnslotPolicy { .. }

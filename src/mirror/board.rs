@@ -116,6 +116,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
                 tile.district = None;
                 tile.district_foundation = None;
                 tile.wonder = None;
+                tile.wonder_foundation = None;
                 tile.owner_city = None;
                 tile.build_road(0);
                 tile.continent = None;
@@ -128,6 +129,8 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
                 tile.disaster_faith = 0.0;
                 tile.disaster_food = 0.0;
                 tile.disaster_production = 0.0;
+                tile.disaster_science = 0;
+                tile.disaster_culture = 0;
                 continue;
             };
             tile.assumed_traversable = false;
@@ -223,6 +226,8 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
             tile.disaster_faith = 0.0;
             tile.disaster_food = 0.0;
             tile.disaster_production = 0.0;
+            tile.disaster_science = 0;
+            tile.disaster_culture = 0;
         }
     }
     // `place_city` initially claims its complete first ring. When part of that

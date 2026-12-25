@@ -829,7 +829,7 @@ impl AdvancedAi {
         }
         if tile.flooded
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || tile.improvement == Some(crate::name!("national_park"))
             || !g.rules.is_passable(tile)
@@ -852,13 +852,6 @@ impl AdvancedAi {
         }
         let vietnam = g.players[pid].civ == "Vietnam";
         if let Some(feature) = tile.feature {
-            if g.rules
-                .features
-                .get_interned(feature)
-                .is_some_and(|spec| spec.natural_wonder || spec.blocks_district)
-            {
-                return false;
-            }
             if !vietnam {
                 let needed = match feature.as_str() {
                     "forest" => Some(crate::name!("mining")),
@@ -871,31 +864,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if let Some(res_spec) = tile
-            .resource
-            .and_then(|res| g.rules.resources.get_interned(res))
-        {
-            let visible = res_spec
-                .tech
-                .as_ref()
-                .is_none_or(|t| g.players[pid].techs.contains(t))
-                && res_spec
-                    .civic
-                    .as_ref()
-                    .is_none_or(|c| g.players[pid].civics.contains(c));
-            if visible {
-                if !matches!(res_spec.class.as_str(), "bonus" | "artifact") {
-                    return false;
-                }
-                if g.rules.improvements[&res_spec.improvement]
-                    .tech
-                    .is_some_and(|tech| !g.players[pid].techs.contains(&tech))
-                {
-                    return false;
-                }
-            }
-        }
-        true
+        !g.plot_is_never_cleared(pid, tile)
     }
 
     /// Ring-2/3 frontier chokepoint tile buyout (`chokepoint-claim` +

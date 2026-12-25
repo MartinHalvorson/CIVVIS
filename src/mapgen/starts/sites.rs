@@ -19,7 +19,8 @@ pub(super) const MAJOR_TESTS: u8 = 6;
 pub(super) const MINOR_TESTS: u8 = 4;
 
 /// `START_MIN_Y` and `START_MAX_Y`, the percent of the rows at each pole no
-/// major starts in. Every map script CIVVIS draws passes 15 for both.
+/// major starts in. Every map script CIVVIS draws passes 15 for both, but for
+/// Tilted Axis, whose poles are not at its edges and which passes neither.
 const POLAR_ROWS_PERCENT: i32 = 15;
 
 /// How often the game takes a site over a bare one, in tenths, for each thing
@@ -93,6 +94,8 @@ pub(super) struct SiteTests<'a> {
     rows: Rows,
     /// The script's `WATER` argument, which lets more of the ring be sea.
     water_map: bool,
+    /// The Start Position setting, which only a major's tests read.
+    position: StartPosition,
     /// Whether a major must see a luxury. The script gives that up on a map
     /// with more seats than its size is made for.
     pub(super) wants_luxury: bool,
@@ -104,6 +107,7 @@ impl<'a> SiteTests<'a> {
         wm: &'a WorldMap,
         rows: Rows,
         script: MapScript,
+        position: StartPosition,
         majors: usize,
         minors: usize,
     ) -> SiteTests<'a> {
@@ -112,6 +116,7 @@ impl<'a> SiteTests<'a> {
             rules,
             wm,
             rows,
+            position,
             water_map: matches!(
                 script,
                 MapScript::SmallContinents
@@ -176,7 +181,11 @@ impl<'a> SiteTests<'a> {
     /// zero and refuses `y <= min` and `y > height - max`.
     pub(super) fn clear_of_the_poles(&self, pos: Pos) -> bool {
         let rows = self.rows.count(self.wm);
-        let polar = (rows * POLAR_ROWS_PERCENT + 99) / 100;
+        let polar = if self.rows.plots_to_pole(pos).is_some() {
+            0
+        } else {
+            (rows * POLAR_ROWS_PERCENT + 99) / 100
+        };
         let row = self.rows.row(self.wm, pos);
         row > polar && row <= rows - polar
     }
@@ -197,13 +206,15 @@ impl<'a> SiteTests<'a> {
         ring
     }
 
-    /// The rest of `__GetValidAdjacent(plot, 0)`, at the Standard start.
+    /// The rest of `__GetValidAdjacent(plot, 0)`. A Balanced start is allowed
+    /// one less of everything.
     fn major_ring(&self, ring: &Ring) -> bool {
-        ring.impassable < 2
-            && (self.water_map || ring.water + ring.impassable < 4)
-            && ring.water < 3
-            && ring.desert <= 2
-            && ring.snow <= 1
+        let balanced = i32::from(self.position == StartPosition::Balanced);
+        ring.impassable < 2 - balanced
+            && (self.water_map || ring.water + ring.impassable < 4 - balanced)
+            && ring.water < 3 - balanced
+            && ring.desert <= 2 - balanced
+            && ring.snow <= 1 - balanced
     }
 
     /// `__GetValidAdjacent(plot, 2)`.
@@ -214,14 +225,16 @@ impl<'a> SiteTests<'a> {
             && ring.snow <= 2
     }
 
-    /// `__NaturalWonderBuffer`: no wonder at `floor` plots or nearer.
+    /// `__NaturalWonderBuffer`: no wonder at `floor` plots or nearer. The
+    /// Legendary setting does not ask.
     pub(super) fn clear_of_wonders(&self, pos: Pos, floor: i32) -> bool {
-        !self.wm.disk(pos, floor).into_iter().any(|plot| {
-            self.wm
-                .get(plot)
-                .and_then(|tile| tile.feature)
-                .is_some_and(|feature| self.rules.features[feature].natural_wonder)
-        })
+        self.position == StartPosition::Legendary
+            || !self.wm.disk(pos, floor).into_iter().any(|plot| {
+                self.wm
+                    .get(plot)
+                    .and_then(|tile| tile.feature)
+                    .is_some_and(|feature| self.rules.features[feature].natural_wonder)
+            })
     }
 
     /// No resource, or one the city can be founded over (`__BonusResource`).

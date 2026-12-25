@@ -4455,8 +4455,10 @@ pub struct AdvancedAi {
     /// `advanced/astrology_before_the_second_city.rs`. Off by default.
     astrology_before_the_second_city: bool,
     /// `builders-route-around-mountains`: our Builders route as the host moves
-    /// them, never onto a mountain. See
-    /// `Game::observed_builders_avoid_mountains`.
+    /// them, never onto a mountain. That is the engine's own rule for every
+    /// unit since #9831 (`game/built_from_beside.rs`), so the flag decides
+    /// nothing; the tag stays while `deploy/live-force-on.txt` names it.
+    #[allow(dead_code)]
     builders_route_around_mountains: bool,
     /// `backlog-builder-takes-the-queue`: while the worked backlog runs
     /// ahead of the Builder charges, the city that trains a Builder soonest
@@ -6510,7 +6512,17 @@ pub struct AdvancedAi {
     /// emergency home condemner recruitment. See
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
+    /// `frontier-walls-read-the-massing`: see
+    /// `advanced/frontier_walls_before_the_surprise.rs`. Off by default.
+    frontier_walls_read_the_massing: bool,
+    /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
+    /// showed a column beside one of our cities, by (city, rival).
+    frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
+    /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
+    /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
+    /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
+    idle_army_takes_the_open_city: bool,
     /// This turn's reading of `advanced/table_guards_its_faith.rs`.
     guards_its_faith: bool,
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
@@ -7417,6 +7429,8 @@ pub struct AdvancedAi {
     neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
+    /// The neighbour it builds soldiers for, until it can attack it.
+    neighbour_to_arm_for: Option<String>,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -10454,6 +10468,9 @@ mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
+/// One idle Spy goes to guard our own Spaceport. See
+/// `advanced/home_counterspy.rs`.
+mod home_counterspy;
 /// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
 /// See `advanced/hopeless_duel_plays_for_score.rs`.
 mod hopeless_duel_plays_for_score;
@@ -10678,6 +10695,8 @@ mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
 /// less finishes first at full health. See `advanced/paused_district_finish.rs`.
 mod paused_district_finish;
+#[cfg(test)]
+mod picker_takes_the_art_museum_tests;
 /// `pillaged-districts-repair-first`: see `advanced/pillaged_repairs_first.rs`.
 mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
@@ -11302,6 +11321,9 @@ impl AdvancedAi {
         self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.founding_raider_holds.clear();
+        self.spy_orders_until.clear();
+        self.spy_order_turns.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -11310,6 +11332,7 @@ impl AdvancedAi {
         self.charting_goals.get_mut().clear();
         self.rival_seekers.get_mut().clear();
         self.spreader_hold_streaks.get_mut().clear();
+        *self.corps_errands.get_mut() = Default::default();
         self.force_groups.clear();
         self.force_groups_dirty = true;
     }
@@ -11396,6 +11419,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, goal)| map.get(uid).map(|new| (*new, *goal)))
             .collect();
+        self.corps_errands.get_mut().remap(map);
         // A hold belongs to the same spreader across native frames. A new
         // unit at a departed Missionary's board id must start at zero.
         let holds = self.spreader_hold_streaks.get_mut();
@@ -11509,6 +11533,17 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
+        self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
+            .into_iter()
+            .filter_map(|(uid, held)| map.get(&uid).map(|new| (*new, held)))
+            .collect();
+        // A Spy's standing order: another Spy at the old id would sit it out.
+        for turns in [&mut self.spy_orders_until, &mut self.spy_order_turns] {
+            *turns = std::mem::take(turns)
+                .into_iter()
+                .filter_map(|(uid, turn)| map.get(&uid).map(|new| (*new, turn)))
+                .collect();
+        }
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();
         self.force_groups_dirty = true;
@@ -11632,6 +11667,8 @@ impl AdvancedAi {
             faith_bank_raises_the_chapel: false,
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
+            frontier_walls_read_the_massing: false,
+            frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
@@ -20391,6 +20428,12 @@ impl AdvancedAi {
         } else {
             desired_military
         };
+        // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
+        let desired_military = self
+            .soldiers_for_the_neighbour()
+            .map_or(desired_military, |a_city| {
+                desired_military.max((a_city * city_count as f64).ceil() as usize)
+            });
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
@@ -21323,6 +21366,13 @@ impl AdvancedAi {
                         + wartime_infrastructure_debt
                         + self.culture_floor_building_bonus(g, pid, spec)
                         + self.dig_museum_bonus(g, pid, *building)
+                        + self.base.wrong_museum_tiebreak(
+                            g,
+                            pid,
+                            cid,
+                            *building,
+                            self.dig_museum_bonus(g, pid, *building) > 0.0,
+                        )
                         + if building == "monument" && g.turn < 120 {
                             240.0
                         } else {

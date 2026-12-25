@@ -4760,6 +4760,7 @@ impl BasicAi {
         self.settler_targets.clear();
         self.unit_memories.get_mut().clear();
         self.unit_motion.clear();
+        self.settler_idle.clear();
         self.move_refusal_watch.get_mut().clear();
         self.band_trips.get_mut().clear();
         self.band_stall_strikes.get_mut().clear();
@@ -4813,6 +4814,12 @@ impl BasicAi {
         *self.unit_memories.get_mut() = unit_memories
             .into_iter()
             .filter_map(|(uid, memory)| map.get(&uid).map(|new| (*new, memory)))
+            .collect();
+        // How long a Settler has stood still: `parked_settlers` and
+        // `stranded_settlers` count turns, so a lost entry restarts at zero.
+        self.settler_idle = std::mem::take(&mut self.settler_idle)
+            .into_iter()
+            .filter_map(|(uid, idle)| map.get(&uid).map(|new| (*new, idle)))
             .collect();
         self.unit_motion = self
             .unit_motion

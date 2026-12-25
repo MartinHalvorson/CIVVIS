@@ -28,7 +28,7 @@ use crate::rules::Rules;
 use crate::setup::{
     battlefield_sizes, future_era_from_id, future_era_id, start_era_from_id, start_era_id,
     turn_structure_id, BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize,
-    MapTopology, TacticsEra, TacticsRules, TurnStructure,
+    MapTopology, StartPosition, TacticsEra, TacticsRules, TurnStructure, WorldAge,
 };
 use crate::Pos;
 
@@ -564,6 +564,14 @@ pub struct Params {
     pub map_topology: MapTopology,
     /// Whether the world has cold ends.
     pub map_poles: MapPoles,
+    /// How the starts are chosen: Civ VI's Balanced, Standard or Legendary.
+    pub start_position: StartPosition,
+    /// How much of the land is Hills: Civ VI's New, Standard or Old.
+    pub world_age: WorldAge,
+    /// Civ VI's Disaster Intensity, 0 to 4. See `Game::disaster_intensity`.
+    pub disaster_intensity: u8,
+    /// Whether Barbarians are in the game. A battlefield never has them.
+    pub barbarians: bool,
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub victory_conditions: VictoryConditions,
@@ -2313,6 +2321,10 @@ impl Session {
             map_script: params.map_script,
             map_topology: params.map_topology,
             map_poles: params.map_poles,
+            start_position: params.start_position,
+            world_age: params.world_age,
+            disaster_intensity: params.disaster_intensity,
+            barbarians: params.barbarians,
             difficulty: params.difficulty.clone(),
             speed: params.speed.clone(),
             human_seats,
@@ -2438,6 +2450,14 @@ impl Session {
         params.turn_structure = game.turn_structure;
         params.map_script = game.map_script;
         params.map_poles = game.map_poles;
+        params.start_position = game.start_position;
+        params.world_age = game.world_age;
+        params.disaster_intensity = game.disaster_intensity;
+        // A battlefield has none whatever was asked for, so it says nothing
+        // about the world after it.
+        if !game.map_script.is_battlefield() {
+            params.barbarians = game.barb_pid.is_some();
+        }
         params.game_speed = game.game_speed;
         params.max_turns = game.max_turns;
         params.difficulty = game.difficulty.clone();
@@ -3067,6 +3087,7 @@ impl Session {
                 o["simultaneous"] = json!(self.simultaneous_census);
             }
             o["teams"] = json!(major_teams(&self.game));
+            o["barbarians"] = json!(self.game.barb_pid.is_some());
             o["victory_conditions"] = json!(self.game.effective_victory_conditions());
             o["mercy_rule"] = json!(self.game.mercy_rule);
             o["required_victory_types"] = json!(self.game.effective_required_victories());
@@ -3127,6 +3148,7 @@ impl Session {
         o["leader_pool"] = json!(self.game.leader_pool.id());
         o["turn_structure"] = json!(self.game.turn_structure.id());
         o["teams"] = json!(major_teams(&self.game));
+        o["barbarians"] = json!(self.game.barb_pid.is_some());
         o["victory_conditions"] = json!(self.game.effective_victory_conditions());
         o["mercy_rule"] = json!(self.game.mercy_rule);
         o["required_victory_types"] = json!(self.game.effective_required_victories());
@@ -3986,6 +4008,10 @@ fn stock_opening_params(seed: u64) -> Params {
         // A first visit opens on latitude-banded heat: hot at the equator,
         // cold at the poles. Explicit setup choices still take precedence.
         map_poles: MapPoles::Poles,
+        start_position: StartPosition::Standard,
+        world_age: WorldAge::Standard,
+        disaster_intensity: crate::game::DEFAULT_DISASTER_INTENSITY,
+        barbarians: true,
         game_speed: GameSpeed::Online,
         max_turns: GameSpeed::Online.turn_limit(),
         victory_conditions: VictoryConditions {
@@ -4055,6 +4081,10 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         "map": params.map_script.id(),
         "shape": params.map_topology.id(),
         "poles": params.map_poles.id(),
+        "start_position": params.start_position.id(),
+        "world_age": params.world_age.id(),
+        "disasters": params.disaster_intensity,
+        "barbarians": params.barbarians,
         "speed": params.game_speed.id(),
         "leader_pool": params.leader_pool.id(),
         "teams": params.teams,
@@ -4200,6 +4230,21 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     p.map_topology = p.map_script.shape_built(p.map_topology);
     if let Some(v) = request["map_poles"].as_str().and_then(MapPoles::from_id) {
         p.map_poles = v;
+    }
+    if let Some(v) = request["start_position"]
+        .as_str()
+        .and_then(StartPosition::from_id)
+    {
+        p.start_position = v;
+    }
+    if let Some(v) = request["world_age"].as_str().and_then(WorldAge::from_id) {
+        p.world_age = v;
+    }
+    if let Some(v) = request["disasters"].as_u64().filter(|v| *v <= 4) {
+        p.disaster_intensity = v as u8;
+    }
+    if let Some(v) = request["barbarians"].as_bool() {
+        p.barbarians = v;
     }
     // Heat was a boolean once — poles on or off. Only its `true` still names a
     // world that exists, and it names it plainly, so an old client sending it

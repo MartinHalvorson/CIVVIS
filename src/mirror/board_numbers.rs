@@ -23,13 +23,22 @@ pub struct BoardNumber {
 }
 
 /// The board without the game's own answers. What a rule reads as its input
-/// stays: the plots worked, Appeal, fresh water, Power, the routes' yields.
-fn without_answers(game: &Game) -> Game {
+/// stays: the plots worked, Appeal, fresh water, Power, the routes' yields, the
+/// Luxuries held.
+pub(super) fn without_answers(game: &Game) -> Game {
     let mut game = game.clone();
     let host: &mut crate::game::HostMirror = &mut game;
     host.host_buildable = Default::default();
     host.host_purchasable = Default::default();
+    host.host_plot_purchases = Default::default();
     host.host_district_capacity = Default::default();
+    host.host_district_plots = Default::default();
+    host.host_district_sites = Default::default();
+    host.host_wonder_sites = Default::default();
+    host.blocked_wonders = Default::default();
+    host.blocked_districts = Default::default();
+    host.host_unit_resource_prices = Default::default();
+    host.host_laser_power_shortfalls = Default::default();
     host.host_maintenance = Default::default();
     host.observed_trade_capacity = Default::default();
     host.observed_spy_capacity = None;
@@ -89,7 +98,7 @@ pub const BOARD_NUMBERS: &[(&str, &str, &str)] = &[
     (
         "board_amenities_without_luxuries",
         "amenities",
-        "per-city Amenities before luxuries, war weariness and bankruptcy",
+        "per-city Amenities before luxuries and bankruptcy",
     ),
     (
         "board_amenities_needed",
@@ -157,6 +166,11 @@ pub const BOARD_NUMBERS: &[(&str, &str, &str)] = &[
         "faith/turn",
         "the seat's Faith, from the game's own figure for each city",
     ),
+    (
+        "board_luxury_copies",
+        "copies",
+        "copies of each Luxury, against our own tiles, city-states and Great Merchants",
+    ),
     ("board_trade_capacity", "routes", "Trade Route capacity"),
     ("board_spy_capacity", "spies", "Spy capacity"),
     (
@@ -218,16 +232,12 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
             "board_amenities",
             key(),
             Some(held.amenities),
-            game.city_amenities(city) as f64,
+            (game.city_amenities(city) - player.bankruptcy_amenity_penalty) as f64,
         );
-        // The board does not know the luxuries we have by deals, which of two
-        // equally needy cities one serves, how weary the empire is or how long
-        // it has been bankrupt. The host counts the last two as what they take.
-        // Every other source is compared by itself.
-        let taken: f64 = [held.amenities_war_weariness, held.amenities_bankruptcy]
-            .into_iter()
-            .filter(|part| *part > 0.0)
-            .sum();
+        // Which of two equally needy cities a Luxury serves goes by turns past,
+        // and a debt by how long it has lasted: neither is on the board. Every
+        // other source is compared by itself.
+        let taken = held.amenities_bankruptcy.max(0.0);
         put(
             "board_amenities_without_luxuries",
             key(),
@@ -367,6 +377,27 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
             ("board_empire_faith", state.faith_per_turn, ours.faith),
         ] {
             put(name, seat(), live.filter(|rate| *rate >= 0.0), ours);
+        }
+    }
+    if let Some(told) = &state.luxury_counts {
+        let mut alone = game.clone();
+        let host: &mut crate::game::HostMirror = &mut alone;
+        host.observed_luxury_adjustments = Default::default();
+        for (luxury, spec) in &alone.rules.resources {
+            if spec.class != "luxury" {
+                continue;
+            }
+            let live = told
+                .iter()
+                .find(|(civ6, _)| {
+                    super::civvis_node_name(&alone.rules.resources, civ6, "RESOURCE_").as_deref()
+                        == Some(luxury.as_str())
+                })
+                .map_or(0.0, |(_, copies)| *copies);
+            let ours = f64::from(alone.resource_access_count(0, luxury.as_str()));
+            if live > 0.0 || ours > 0.0 {
+                put("board_luxury_copies", luxury.to_string(), Some(live), ours);
+            }
         }
     }
     put(

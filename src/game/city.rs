@@ -40,13 +40,18 @@ mod mother_russia;
 mod natural_wonder_gifts;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
+/// Canals and the two Wonders that cut a ship passage. See
+/// `game/city/passages.rs`.
+mod passages;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+pub(in crate::game) use production::Menu;
 pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
+mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
@@ -290,7 +295,6 @@ struct CityYieldNames {
     city_tundra_culture: Name,
     city_mine_quarry_production: Name,
     amani: Name,
-    art_museum: Name,
     archaeological_museum: Name,
     coast: Name,
     national_park: Name,
@@ -455,7 +459,6 @@ impl CityYieldNames {
             city_tundra_culture: Name::new("city_tundra_culture"),
             city_mine_quarry_production: Name::new("city_mine_quarry_production"),
             amani: Name::new("amani"),
-            art_museum: Name::new("art_museum"),
             archaeological_museum: Name::new("archaeological_museum"),
             coast: Name::new("coast"),
             national_park: Name::new("national_park"),
@@ -2394,7 +2397,9 @@ impl Game {
             .units
             .values()
             .filter(|u| u.owner == owner)
-            .map(|u| self.rules.units[u.kind].ranged_strength)
+            .map(|u| &self.rules.units[u.kind])
+            .filter(|spec| spec.arms_cities())
+            .map(|spec| spec.ranged_strength)
             .fold(3.0, f64::max);
         let base = self.players[owner]
             .counters
@@ -2462,7 +2467,8 @@ impl Game {
     /// A garrison counts its own strength and its corps or army's, less its
     /// wounds; what it would add in a fight of its own does not count. Neither
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
-    /// (civvis-20261223T082112Z, turn 152).
+    /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
+    /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
     pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
         let strongest_built = self.players[owner]
             .counters
@@ -2473,7 +2479,7 @@ impl Game {
                     .values()
                     .filter(|u| u.owner == owner)
                     .map(|u| &self.rules.units[u.kind])
-                    .filter(|spec| spec.domain.as_deref() != Some("air"))
+                    .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });
@@ -2572,10 +2578,10 @@ impl Game {
 
     /// Ground that pays nothing at all whoever holds it: a flooded lowland
     /// waiting on a Flood Barrier, a plot inside a nuclear accident's fallout,
-    /// and a district that is placed but not yet built.
+    /// and a district or wonder that is placed but not yet built.
     #[inline]
     pub(super) fn tile_pays_nothing(&self, tile: &crate::world::Tile) -> bool {
-        tile.flooded || tile.fallout_until > self.turn || tile.district_foundation.is_some()
+        tile.flooded || tile.fallout_until > self.turn || tile.is_a_building_site()
     }
 
     /// ★★★★★ WHAT THE GROUND ITSELF PAYS, before any owner's techs and civics.
@@ -2904,6 +2910,8 @@ impl Game {
         // trade, not a pure loss: the ground they wreck comes back richer.
         yields.food += tile.disaster_food;
         yields.production += tile.disaster_production;
+        yields.science += f64::from(tile.disaster_science);
+        yields.culture += f64::from(tile.disaster_culture);
         if tile.drought {
             self.apply_drought_food_penalty(tile, &mut yields);
         }
@@ -3308,6 +3316,8 @@ impl Game {
                         yields.faith += tile.disaster_faith;
                         yields.food += tile.disaster_food;
                         yields.production += tile.disaster_production;
+                        yields.science += f64::from(tile.disaster_science);
+                        yields.culture += f64::from(tile.disaster_culture);
                         return yields;
                     }
                 }
@@ -3691,7 +3701,7 @@ impl Game {
                 Some((_, ctx)) => ctx.fresh_water_tile_food != 0.0,
                 None => tile.owner_city.is_some(),
             };
-        let need_preserve = tile.improvement.is_none()
+        let need_preserve = parks::is_unimproved(tile)
             && tile.district.is_none()
             && tile.wonder.is_none()
             && match city_ctx {
@@ -4025,7 +4035,7 @@ impl Game {
 
             if !tile.pillaged && ctx.has_established_governor {
                 if ctx.unimproved_feature_gold != 0.0
-                    && tile.improvement.is_none()
+                    && parks::is_unimproved(tile)
                     && tile.feature.is_some()
                 {
                     yields.gold += ctx.unimproved_feature_gold;
@@ -4061,7 +4071,7 @@ impl Game {
                 if is_coast_or_lake {
                     yields.food += ctx.coast_tile_food;
                     yields.gold += ctx.coast_tile_gold;
-                    if tile.improvement.is_none() {
+                    if parks::is_unimproved(tile) {
                         yields.production += ctx.unimproved_coast_production;
                     }
                 }
@@ -5218,7 +5228,7 @@ impl Game {
             && !player.governor_roster.is_empty()
             && self.city_has_established_governor(pid, city.id)
         {
-            if tile.improvement.is_none() && tile.feature.is_some() {
+            if parks::is_unimproved(tile) && tile.feature.is_some() {
                 yields.gold +=
                     self.governor_effect(pid, city.id, crate::name!("unimproved_feature_gold"));
             }
@@ -5276,7 +5286,7 @@ impl Game {
             if is_coast_or_lake {
                 yields.food += self.city_building_effect(city, crate::name!("coast_tile_food"));
                 yields.gold += self.city_building_effect(city, crate::name!("coast_tile_gold"));
-                if tile.improvement.is_none() {
+                if parks::is_unimproved(tile) {
                     yields.production += self
                         .city_building_effect(city, crate::name!("unimproved_coast_production"));
                 }
@@ -5587,7 +5597,6 @@ impl Game {
             }
         });
         *q.air_patrols.borrow_mut() = None;
-        *q.passage_improvements.borrow_mut() = None;
     }
 
     #[inline(never)]
@@ -6042,11 +6051,7 @@ impl Game {
         {
             self.cities.with_ids_for_owner(owner, |cids| {
                 for cid in cids {
-                    rival.yields.remove(cid);
-                    rival.plans.remove(cid);
-                    rival.housing.remove(cid);
-                    rival.local_amenities.remove(cid);
-                    rival.district_yields.remove(cid);
+                    rival.forget_city(*cid);
                 }
             });
             rival.luxuries.remove(&owner);
@@ -6086,8 +6091,8 @@ impl Game {
         result
     }
 
-    /// Derive every reused yield again and panic if the two differ. An
-    /// instrument for tests and `civvis site-bench --audit-kept-yields`: it
+    /// Derive every reused yield again, and every kept one after each action,
+    /// and panic if the two differ. An instrument for tests and `civvis site-bench --audit-kept-yields`: it
     /// costs more than keeping nothing would.
     pub fn audit_rival_yields(&mut self, on: bool) {
         self.query_memo.audits_rival_yields.set(on);
@@ -6149,7 +6154,7 @@ impl Game {
         } else if memo.keeps_own_yields.get() {
             // The two settings an agent writes on its own seat most, read
             // back rather than trusted to be reported.
-            let stamp = self.own_settings_stamp();
+            let stamp = self.own_settings_stamp(self.current);
             if memo.own_yields_stamp.get() != stamp {
                 memo.own_yields.borrow_mut().clear();
                 memo.own_yields_stamp.set(stamp);
@@ -6158,30 +6163,6 @@ impl Game {
         } else {
             None
         }
-    }
-
-    /// The acting seat's policy deck and food bias, folded to one number.
-    ///
-    /// These are what an agent rearranges in place to ask what-if: the policy
-    /// scorer seats a card, reads the empire and unseats it. Both writers
-    /// call `board_written`; this is the second lock, so a what-if written
-    /// tomorrow against the deck cannot read today's kept yields because
-    /// somebody forgot to. FNV-1a over the interned card ids and the bias.
-    fn own_settings_stamp(&self) -> u64 {
-        let Some(seat) = self.players.get(self.current) else {
-            return 0;
-        };
-        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
-        let mut fold = |value: u64| {
-            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        for card in &seat.policies {
-            fold(u64::from(card.id()));
-        }
-        fold(seat.policies.len() as u64);
-        fold(seat.citizen_food_bias.to_bits());
-        fold(seat.city_directives.len() as u64);
-        stamp
     }
 
     fn kept_city_yields(
@@ -6199,25 +6180,59 @@ impl Game {
         memo.rival_yields_reused
             .set(memo.rival_yields_reused.get() + 1);
         if memo.audits_rival_yields.get() {
-            // Nothing kept may answer inside the comparison, or a stale
-            // neighbour would vouch for a stale city.
-            memo.auditing_rival_yields.set(true);
-            let fresh = {
-                let _memo = self.query_memo();
-                self.city_yields_uncached(cid)
-            };
-            memo.auditing_rival_yields.set(false);
-            assert!(
-                fresh == kept,
-                "a kept city yield went stale: city {cid} of seat {} on turn {} while seat {} \
-                 acts. Kept {kept:?}, the board now gives {fresh:?}. Something wrote the board \
-                 without an action, a tile write or `Game::board_written`.",
-                self.cities[&cid].owner,
-                self.turn,
-                self.current,
+            self.assert_still_derived(
+                cid,
+                kept,
+                "Something wrote the board without an action, a tile write or \
+                 `Game::board_written`.",
             );
         }
         Some(kept)
+    }
+
+    /// With the audit on, every yield still kept once `action` is over must be
+    /// what the board gives, whether or not anybody goes on to read it.
+    pub(in crate::game) fn audit_kept_after(&self, action: &Action) {
+        let memo = &self.query_memo;
+        if !memo.keeps_rival_yields.get()
+            || memo.acting.get() != 0
+            || memo.rival_yields_epoch.get() != self.map.tiles.epoch()
+        {
+            return;
+        }
+        let own = memo.own_yields_stamp.get() == self.own_settings_stamp(self.current);
+        for held in [Some(&memo.rival_yields), own.then_some(&memo.own_yields)]
+            .into_iter()
+            .flatten()
+        {
+            let kept = held.borrow().yields.clone();
+            for (cid, kept) in kept {
+                if self.cities.contains_key(&cid) {
+                    self.assert_still_derived(cid, kept, &format!("{action:?} left it so."));
+                }
+            }
+        }
+    }
+
+    /// Derive `cid`'s yields again and panic, giving `why`, unless they are
+    /// `kept`. Nothing kept may answer inside the comparison, or a stale
+    /// neighbour would vouch for a stale city.
+    fn assert_still_derived(&self, cid: u32, kept: Yields, why: &str) {
+        let memo = &self.query_memo;
+        memo.auditing_rival_yields.set(true);
+        let fresh = {
+            let _memo = self.query_memo();
+            self.city_yields_uncached(cid)
+        };
+        memo.auditing_rival_yields.set(false);
+        assert!(
+            fresh == kept,
+            "a kept city yield went stale: city {cid} of seat {} on turn {} while seat {} \
+             acts. Kept {kept:?}, the board now gives {fresh:?}. {why}",
+            self.cities[&cid].owner,
+            self.turn,
+            self.current,
+        );
     }
 
     /// The citizen plan kept for this city, if one is and may answer.
@@ -6988,7 +7003,11 @@ impl Game {
                     }
                 }
             }
-            if city.buildings.contains(&names.art_museum)
+            let art: usize = ["art", "religious_art"]
+                .iter()
+                .filter_map(|kind| works.get(*kind))
+                .sum();
+            if art >= 2
                 || city.buildings.contains(&names.archaeological_museum)
                 || self.players[city.owner]
                     .great_work_pieces
@@ -8371,7 +8390,7 @@ impl Game {
             || tile.flooded
             || tile.submerged
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             || self.city_economic_improvement(city).is_some()
@@ -8693,7 +8712,7 @@ impl Game {
     /// accepts, in the same order, deciding no other. `keep` is handed each
     /// improvement's spec as the ruleset holds it (`None` for a name the
     /// ruleset does not list), so a test of the spec costs no lookup.
-    fn valid_improvements_where(
+    pub(super) fn valid_improvements_where(
         &self,
         pid: usize,
         pos: Pos,
@@ -8766,7 +8785,7 @@ impl Game {
         let park = names.national_park;
         if t.flooded
             || t.district.is_some()
-            || t.district_foundation.is_some()
+            || t.is_a_building_site()
             || t.wonder.is_some()
             || t.improvement == Some(park)
             || self.city_id_at_index(pos_index).is_some()
@@ -9220,7 +9239,7 @@ impl Game {
             || tile.submerged
             || tile.improvement.as_deref() == Some("national_park")
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
         {
@@ -9590,6 +9609,10 @@ mod hidden_resource_district_tests;
 
 #[cfg(test)]
 mod hidden_resource_wonder_tests;
+#[cfg(test)]
+mod menu_rules_tests;
+#[cfg(test)]
+mod site_clearing_tests;
 #[cfg(test)]
 mod wonder_progress_tests;
 

@@ -65,6 +65,10 @@ pub struct Tile {
     pub district_foundation: Option<DistrictFoundation>,
     #[serde(default)]
     pub wonder: Option<Name>,
+    /// A wonder under way here, or a Canal the Panama Canal will bring. It
+    /// holds the tile, and gives nothing until it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wonder_foundation: Option<Name>,
     pub owner_city: Option<u32>,
     #[serde(default)]
     /// River segments on this hex's six edges, in `hex::DIRS` order.
@@ -106,6 +110,11 @@ pub struct Tile {
     pub disaster_food: f64,
     #[serde(default)]
     pub disaster_production: f64,
+    /// Permanent Science and Culture an eruption left in its Volcanic Soil.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disaster_science: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disaster_culture: u8,
     /// Whether this tile is currently suffering a drought's -1 Food effect.
     #[serde(default)]
     pub drought: bool,
@@ -133,7 +142,17 @@ fn no_route(level: &u8) -> bool {
     *level == 0
 }
 
+fn is_zero(count: &u8) -> bool {
+    *count == 0
+}
+
 impl Tile {
+    /// A district or a wonder is laid out here and not finished.
+    #[inline]
+    pub(crate) fn is_a_building_site(&self) -> bool {
+        self.district_foundation.is_some() || self.wonder_foundation.is_some()
+    }
+
     /// Its road is pillaged, if it has one.
     pub(crate) fn pillage_road(&mut self) {
         if self.road > 0 {
@@ -166,6 +185,7 @@ impl Tile {
             district,
             district_foundation,
             wonder,
+            wonder_foundation,
             owner_city,
             river_edges,
             riverside,
@@ -176,6 +196,8 @@ impl Tile {
             disaster_faith,
             disaster_food,
             disaster_production,
+            disaster_science,
+            disaster_culture,
             drought,
             coastal_lowland,
             flooded,
@@ -204,11 +226,14 @@ impl Tile {
             | (opt_name(*improvement) ^ opt_name(other.improvement))
             | (opt_name(*district) ^ opt_name(other.district))
             | (opt_name(*wonder) ^ opt_name(other.wonder))
+            | (opt_name(*wonder_foundation) ^ opt_name(other.wonder_foundation))
             | (opt_name(*storm) ^ opt_name(other.storm))
             | u64::from(*fallout_until ^ other.fallout_until)
             | u64::from(*road ^ other.road)
             | u64::from(*pillaged_road ^ other.pillaged_road)
             | u64::from(*coastal_lowland ^ other.coastal_lowland)
+            | u64::from(*disaster_science ^ other.disaster_science)
+            | u64::from(*disaster_culture ^ other.disaster_culture)
             | u64::from(*hills ^ other.hills)
             | u64::from(*pillaged ^ other.pillaged)
             | u64::from(*riverside ^ other.riverside)
@@ -1104,6 +1129,7 @@ impl Tile {
             district: None,
             district_foundation: None,
             wonder: None,
+            wonder_foundation: None,
             owner_city: None,
             river_edges: [false; 6],
             riverside: false,
@@ -1114,6 +1140,8 @@ impl Tile {
             disaster_faith: 0.0,
             disaster_food: 0.0,
             disaster_production: 0.0,
+            disaster_science: 0,
+            disaster_culture: 0,
             drought: false,
             coastal_lowland: 0,
             flooded: false,
@@ -1250,6 +1278,11 @@ const EMPTY_SLOT: u32 = u32::MAX;
 /// every reader of the bare epoch is told about any write at all.
 const WRITE_LOG: usize = 1024;
 const TILE_DIFF_CACHE_SLOTS: usize = 16;
+
+/// How many tiles a patch names one by one. Most readers follow at most 256
+/// writes back, so a larger patch is told as a whole-map write and leaves the
+/// log to the small ones.
+const NAMED_PATCH: usize = 256;
 
 struct TileDiffCacheEntry {
     a_sid: u64,
@@ -1400,6 +1433,31 @@ impl TileGrid {
         data.chunk_ver.resize(chunks, self.state_id);
         data.chunk_ver.fill(self.state_id);
         &mut data.tiles
+    }
+
+    /// Log the tiles a patch has just changed, as a history of its own.
+    ///
+    /// The chain names the tiles written and not what was written to them
+    /// (see [`Self::record_write`]), and two views of one board can patch the
+    /// same tiles with different ground. The nonce tells the two apart, as it
+    /// does for a whole-map write. A reader that holds the grid as it stood
+    /// before the patch is still told which tiles to read again.
+    fn note_patch(&mut self, changed: &[usize]) {
+        if changed.len() > NAMED_PATCH {
+            self.note_write(None);
+            self.make_tiles_mut_bulk();
+            return;
+        }
+        if !changed.is_empty() {
+            self.write_chain ^= next_tile_state_nonce();
+        }
+        for &index in changed {
+            self.note_write(Some(self.tiles.tiles[index].pos));
+            let versions = &mut std::sync::Arc::make_mut(&mut self.tiles).chunk_ver;
+            if let Some(version) = versions.get_mut(index / 64) {
+                *version = self.state_id;
+            }
+        }
     }
 
     fn rebuild(&mut self, mut tiles: Vec<Tile>) {
@@ -1602,10 +1660,12 @@ impl TileGrid {
         if state_id == self.state_id {
             return Some(&[]);
         }
-        let slice = if let Some(at) = self
+        // Every write draws the next number of one counter, so the log's
+        // states ascend. A cache tries every player's map it holds something
+        // of, and most of them are not in this log.
+        let slice = if let Ok(at) = self
             .writes
-            .iter()
-            .rposition(|&(_, seen, _)| seen == state_id)
+            .binary_search_by_key(&state_id, |&(_, seen, _)| seen)
         {
             &self.writes[at + 1..]
         } else if self.base_state_id == state_id {
@@ -2296,6 +2356,11 @@ pub struct WorldMap {
     adjacency_indices: std::sync::Arc<Vec<NeighborIndices>>,
     adjacency_slot: std::sync::Arc<Vec<u32>>,
     adjacency_topology: Topology,
+    /// Whether the globe's cells and the grid's tiles carry the same numbers,
+    /// as they do when no tile is missing. Told once, when the map is built:
+    /// neither changes after, and proving it reads the whole map. A grid
+    /// swapped in by hand is caught by `adjacency_slot`.
+    cells_in_order: bool,
     /// Each river's floodplain, in the order the rivers were laid. Two that
     /// touch still flood apart, so the tiles alone cannot say which is which.
     /// Empty on a board nobody generated: a mirrored game, a posed battle.
@@ -2345,21 +2410,39 @@ impl From<WorldMap> for WorldMapSer {
 }
 
 impl WorldMap {
-    /// Match the neighbor table to the grid before using tile indices for
-    /// writes. A hand-edited map can change its topology, swap its grid or
-    /// even keep a tile outside the coordinate index.
-    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
-        let grid = &mut self.tiles;
-        if self.adjacency_topology != self.topology
-            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
-            || (!grid.is_complete_dense()
-                && grid
+    /// Whether no tile is missing: a flat grid with every cell filled, or a
+    /// globe's grid numbered as its cells are.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.tiles.is_complete_dense() || self.cells_are_tiles().is_some()
+    }
+
+    /// The globe, if its cell numbers are this grid's tile indices.
+    fn cells_are_tiles(&self) -> Option<&crate::sphere::Sphere> {
+        self.sphere().filter(|_| {
+            self.cells_in_order && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
+        })
+    }
+
+    /// Whether the neighbor table speaks of this grid's tile indices, asked
+    /// before using them for writes. A hand-edited map can change its
+    /// topology, swap its grid or even keep a tile outside the coordinate
+    /// index.
+    fn neighbors_match_grid(&self) -> bool {
+        let grid = &self.tiles;
+        self.adjacency_topology == self.topology
+            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
+            && (self.is_whole()
+                || grid
                     .values()
                     .enumerate()
-                    .any(|(i, tile)| grid.index_of(tile.pos) != Some(i)))
-        {
+                    .all(|(i, tile)| grid.index_of(tile.pos) == Some(i)))
+    }
+
+    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
+        if !self.neighbors_match_grid() {
             return None;
         }
+        let grid = &mut self.tiles;
         let data = std::sync::Arc::make_mut(&mut grid.tiles);
         Some((
             &self.adjacency_indices,
@@ -2379,22 +2462,32 @@ impl WorldMap {
     /// (such as freshly built decision views) that record a single whole-map
     /// write instead of hashing and logging every individual frontier tile.
     pub(crate) fn indexed_tiles_bulk_mut(&mut self) -> Option<(&[NeighborIndices], &mut [Tile])> {
-        let grid = &mut self.tiles;
-        if self.adjacency_topology != self.topology
-            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
-            || (!grid.is_complete_dense()
-                && grid
-                    .values()
-                    .enumerate()
-                    .any(|(i, tile)| grid.index_of(tile.pos) != Some(i)))
-        {
+        if !self.neighbors_match_grid() {
             return None;
         }
+        let grid = &mut self.tiles;
         grid.note_write(None);
         Some((
             &self.adjacency_indices,
             grid.make_tiles_mut_bulk().as_mut_slice(),
         ))
+    }
+
+    /// Change a few tiles by index and log exactly those. `edit` gets the
+    /// neighbor table, the tiles, and a list on which it must put every tile
+    /// it left different, each once. Returns whether `edit` ran.
+    pub(crate) fn patch_tiles(
+        &mut self,
+        edit: impl FnOnce(&[NeighborIndices], &mut [Tile], &mut Vec<usize>),
+    ) -> bool {
+        if !self.neighbors_match_grid() {
+            return false;
+        }
+        let mut changed = Vec::new();
+        let data = std::sync::Arc::make_mut(&mut self.tiles.tiles);
+        edit(&self.adjacency_indices, &mut data.tiles, &mut changed);
+        self.tiles.note_patch(&changed);
+        true
     }
 
     pub fn new(width: i32, height: i32) -> WorldMap {
@@ -2448,6 +2541,9 @@ impl WorldMap {
         let portals = PortalMap::build(&tiles, topology);
         let (adjacency, adjacency_indices) =
             Self::build_adjacency(&tiles, topology, globe.as_deref(), portals.as_deref());
+        let cells_in_order = globe
+            .as_deref()
+            .is_some_and(|globe| globe.positions().eq(tiles.keys().copied()));
         WorldMap {
             width: tiles.width,
             height: tiles.height,
@@ -2456,6 +2552,7 @@ impl WorldMap {
             adjacency,
             adjacency_indices,
             adjacency_topology: topology,
+            cells_in_order,
             tiles,
             topology,
             globe,
@@ -2482,19 +2579,39 @@ impl WorldMap {
             .collect();
         let mut rivers = Vec::new();
         while let Some(source) = left.pop_first() {
-            let mut river = vec![source];
-            let mut reached = 0;
-            while let Some(position) = river.get(reached).copied() {
-                reached += 1;
-                river.extend(
-                    self.neighbors(position)
-                        .into_iter()
-                        .filter(|next| left.remove(next)),
-                );
-            }
-            rivers.push(river);
+            rivers.push(self.patch_around(source, |next| left.remove(&next)));
         }
         std::borrow::Cow::Owned(rivers)
+    }
+
+    /// The floodplains `position` lies on, each as its tiles: two where a
+    /// tributary shares ground with its main river, none on dry land.
+    pub(crate) fn floodplains_at(&self, position: Pos) -> Vec<std::borrow::Cow<'_, [Pos]>> {
+        let known: Vec<_> = self
+            .floodplains
+            .iter()
+            .filter(|river| river.contains(&position))
+            .map(|river| std::borrow::Cow::Borrowed(river.as_slice()))
+            .collect();
+        let floods = |at: Pos| self.get(at).is_some_and(Tile::is_floodplain);
+        if !known.is_empty() || !floods(position) {
+            return known;
+        }
+        let mut met = std::collections::BTreeSet::from([position]);
+        let patch = self.patch_around(position, |next| floods(next) && met.insert(next));
+        vec![std::borrow::Cow::Owned(patch)]
+    }
+
+    /// `source` and every tile reached from it by steps `takes` accepts.
+    fn patch_around(&self, source: Pos, mut takes: impl FnMut(Pos) -> bool) -> Vec<Pos> {
+        let mut patch = vec![source];
+        let mut reached = 0;
+        while let Some(position) = patch.get(reached).copied() {
+            reached += 1;
+            let next = self.neighbors(position).into_iter();
+            patch.extend(next.filter(|next| takes(*next)));
+        }
+        patch
     }
 
     fn build_adjacency(
@@ -2866,6 +2983,30 @@ impl WorldMap {
             return;
         }
         self.for_each_disk(center, radius, |pos| visit(pos, None));
+    }
+
+    /// [`WorldMap::for_each_disk_with_distance`] for a caller that wants the
+    /// tile itself: hands out each tile's index in the grid too, without
+    /// looking it up where the globe's ring table holds it.
+    pub(crate) fn for_each_disk_tile(
+        &self,
+        center: Pos,
+        radius: i32,
+        mut visit: impl FnMut(usize, Pos, Option<i32>),
+    ) {
+        if radius > crate::sphere::NEAR_RADIUS {
+            if let Some(sphere) = self.cells_are_tiles() {
+                sphere.for_each_disk_cell(center, radius, |index, pos, distance| {
+                    visit(index, pos, Some(distance));
+                });
+                return;
+            }
+        }
+        self.for_each_disk_with_distance(center, radius, |pos, distance| {
+            if let Some(index) = self.tiles.index_of(pos) {
+                visit(index, pos, distance);
+            }
+        });
     }
 
     pub(crate) fn for_each_disk(&self, center: Pos, radius: i32, mut visit: impl FnMut(Pos)) {

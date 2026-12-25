@@ -169,8 +169,7 @@ impl Game {
     /// Every espionage promotion the ruleset declares, in name order.
     ///
     /// `SpecMap` keeps its keys sorted, so this walks the class in exactly the
-    /// order the old constant listed it and the deterministic three-card offer
-    /// below is unchanged.
+    /// order the old constant listed it.
     pub(crate) fn spy_promotion_roster(&self) -> impl Iterator<Item = &str> {
         self.rules
             .promotions
@@ -198,7 +197,7 @@ impl Game {
 
     /// Promotion offers are stable across saves and action enumeration. Non-
     /// State Actors exposes the complete tree; otherwise each earned level
-    /// receives a deterministic three-node offer, mirroring Civ VI's choice.
+    /// is dealt three ([`Self::deal_promotions`]).
     pub(crate) fn available_spy_promotions(&self, spy_id: u32) -> Vec<Name> {
         let Some(spy) = self.spies.get(&spy_id) else {
             return Vec::new();
@@ -222,17 +221,15 @@ impl Game {
                 .copied()
                 .collect();
         }
-        let available: Vec<&str> = self
+        let mut available: Vec<Name> = self
             .spy_promotion_roster()
             .filter(|promotion| !spy.promotions.contains(*promotion))
+            .map(Name::new)
             .collect();
-        if self.spy_modifiers(spy.owner).5 {
-            return available.into_iter().map(Name::new).collect();
+        if !self.spy_modifiers(spy.owner).5 {
+            self.deal_promotions(spy.owner, spy.id, spy.level as i32, &mut available);
         }
-        let start = (spy.id as usize + spy.level.max(0) as usize * 5) % available.len().max(1);
-        (0..available.len().min(3))
-            .map(|offset| Name::new(available[(start + offset) % available.len()]))
-            .collect()
+        available
     }
 
     /// Gathering Storm UnitOperations.(Turns, BaseProbability). Zero is
@@ -874,6 +871,9 @@ impl Game {
             .unwrap()
             .promotions
             .insert(promotion.to_string());
+        self.players[pid]
+            .promotions_taken
+            .insert(Name::new(promotion));
         Ok(())
     }
 
@@ -1053,23 +1053,15 @@ impl Game {
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                let floodplains: Vec<Pos> = city
-                    .owned_tiles
-                    .iter()
-                    .copied()
-                    .filter(|position| {
-                        matches!(
-                            self.map.tiles[position].feature.as_deref(),
-                            Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-                        )
-                    })
-                    .collect();
+                // "Flooding the river valley containing a Dam."
+                let rivers = self.map.floodplains_at(mission.target);
+                let valley = rivers.first().map_or_else(Vec::new, |river| river.to_vec());
                 // A breached dam floods like the worst river flood.
                 let mut rng = self.disaster_rng(
                     "river_flood",
                     mission.target.0 as u64 ^ (mission.target.1 as u64) << 8,
                 );
-                self.resolve_flood(&floodplains, 3, &mut rng);
+                self.resolve_flood(&valley, 3, &mut rng);
             }
             "fabricate_scandal" => {
                 let victim = self
@@ -1219,7 +1211,7 @@ impl Game {
         let pieces = &self.players[from].great_work_pieces;
         if let Some(index) = which.or_else(|| pieces.iter().rposition(|piece| piece.kind == kind)) {
             let mut piece = self.players[from].great_work_pieces.remove(index);
-            piece.in_art_museum = None;
+            piece.kept_in = None;
             self.players[to].great_work_pieces.push(piece);
         }
     }

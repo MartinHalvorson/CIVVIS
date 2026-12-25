@@ -646,18 +646,26 @@ fn gathering_storm_pillage_rewards_are_data_driven_and_complete() {
         assert_eq!(spec.plunder_amount, amount, "{improvement}");
     }
     for improvement in [
-        "great_wall",
-        "corporation",
         "national_park",
         "ski_resort",
         "mountain_tunnel",
+        "qhapaq_nan",
     ] {
         assert!(
             !game.rules.improvements[improvement].unit_pillageable,
-            "{improvement} is disaster-only or otherwise not unit-pillageable"
+            "{improvement} cannot be pillaged"
         );
     }
-    for improvement in ["fort", "airstrip", "missile_silo"] {
+    // "Can only be pillaged (never destroyed) by natural disasters" is about
+    // the disaster: a unit takes the 50 Gold the Great Wall's row pays.
+    for improvement in ["great_wall", "corporation", "rock_hewn_church"] {
+        let spec = &game.rules.improvements[improvement];
+        assert!(
+            spec.unit_pillageable && spec.disaster_resistant,
+            "{improvement}"
+        );
+    }
+    for improvement in ["fort", "roman_fort", "maori_pa", "airstrip", "missile_silo"] {
         let spec = &game.rules.improvements[improvement];
         assert!(spec.unit_pillageable, "{improvement}");
         assert_eq!(spec.plunder_type, None, "{improvement}");
@@ -3656,7 +3664,7 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         g.units[&veteran].level, 1,
         "earned promotions remain explicit choices"
     );
-    for expected_level in 2..=8 {
+    for expected_level in 2..=6 {
         let promotion = g.available_promotions(veteran)[0];
         g.apply(
             0,
@@ -3671,10 +3679,12 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
             g.available_promotions(veteran).is_empty(),
             "a promotion consumes the unit's turn"
         );
-        if expected_level < 8 {
-            g.begin_turn(0);
-        }
+        g.begin_turn(0);
     }
+    assert!(
+        g.available_promotions(veteran).is_empty() && !g.promotion_pending(veteran),
+        "level 6 is the last, whatever the experience"
+    );
 
     let (mut g, _, ring) = controlled_game(316);
     let unit = g.spawn_unit("warrior", 0, ring[0]);

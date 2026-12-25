@@ -2,14 +2,18 @@ use super::*;
 use crate::game::{LeaderPool, VictoryConditions};
 use crate::server::Params;
 use crate::setup::{
-    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapTopology, TacticsRules,
-    TurnStructure,
+    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapTopology, StartPosition,
+    TacticsRules, TurnStructure, WorldAge,
 };
 
 fn params() -> Params {
     Params {
         map_topology: MapTopology::Flat,
         map_poles: MapPoles::Poles,
+        start_position: StartPosition::Standard,
+        world_age: WorldAge::Standard,
+        disaster_intensity: crate::game::DEFAULT_DISASTER_INTENSITY,
+        barbarians: true,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),

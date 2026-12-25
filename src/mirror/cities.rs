@@ -764,8 +764,20 @@ pub(super) fn apply_observed_city_economy(
                         );
                         if let Some(piece) = game.players[0].great_work_pieces.last_mut() {
                             piece.object = art_object(&work.object);
-                            piece.in_art_museum = matches!(kind, "art" | "religious_art")
-                                .then(|| work.building == "BUILDING_MUSEUM_ART");
+                            piece.kept_in = matches!(kind, "art" | "religious_art")
+                                .then(|| {
+                                    let named = &work.building;
+                                    civvis_node_name(&game.rules.buildings, named, "BUILDING_")
+                                        .or_else(|| {
+                                            civvis_node_name(
+                                                &game.rules.wonders,
+                                                named,
+                                                "BUILDING_",
+                                            )
+                                        })
+                                })
+                                .flatten()
+                                .map(|hall| crate::name::Name::new(&hall));
                         }
                         if let Some(cid) = cid {
                             *housing
@@ -874,6 +886,38 @@ pub(super) fn apply_observed_city_economy(
     // stand where both exist. See `apply_observed_plot_yields`.
     if let Some(snapshot) = snapshot {
         apply_observed_plot_yields(game, snapshot);
+    }
+
+    // What wars and debt take from our cities: the Luxuries go to whoever that
+    // leaves short.
+    let positive = |amenities: f64| (amenities > 0.0).then_some(amenities.round() as i64);
+    let weary = state
+        .cities
+        .iter()
+        .filter_map(|city| positive(city.amenities_war_weariness))
+        .sum();
+    game.observe_war_weariness(0, weary);
+    game.players[0].bankruptcy_amenity_penalty = state
+        .cities
+        .iter()
+        .filter_map(|city| positive(city.amenities_bankruptcy))
+        .max()
+        .unwrap_or(0);
+
+    // The host's count of our Luxuries, before the Amenities below are measured
+    // against them. A board has no deals on it; an older export has no count.
+    let told = state.luxury_counts.as_ref().map(|counts| {
+        counts
+            .iter()
+            .filter_map(|(civ6, copies)| {
+                let name = civvis_node_name(&game.rules.resources, civ6, "RESOURCE_")?;
+                Some((Name::new(&name), copies.round() as i32))
+            })
+            .collect::<BTreeMap<Name, i32>>()
+    });
+    match told {
+        Some(copies) => game.observe_luxuries(0, &copies),
+        None => Arc::make_mut(&mut game.observed_luxury_adjustments).clear(),
     }
 
     // Exact citizen assignments and durable Great Work state are now in place.

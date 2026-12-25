@@ -130,6 +130,67 @@ fn great_works_obey_typed_and_universal_slots() {
     game.players[0].counters.remove("great_work:writing");
     assert!(!game.can_house_additional_great_work(0, "writing"));
     assert!(game.can_house_additional_great_work(0, "artifact"));
+
+    // The Palace takes any work but an Artifact.
+    game.players[0].counters.remove("great_work:relic");
+    let artifacts = "great_work:artifact".to_string();
+    game.players[0].counters.insert(artifacts.clone(), 3);
+    assert!(game.can_house_additional_great_work(0, "writing"));
+    assert!(!game.can_house_additional_great_work(0, "artifact"));
+    game.players[0].counters.insert(artifacts, 4);
+    game.query_memo.housed_works.borrow_mut().take();
+    assert_eq!(game.housed_great_works(0)[&city].get("artifact"), Some(&3));
+    assert!(game.can_house_additional_great_work(0, "writing"));
+}
+
+/// `Unit_BuildingPrereqs.NumSupported` 1 (docs/FIDELITY.md, "One Archaeologist for
+/// each Archaeological Museum").
+#[test]
+fn a_museum_supports_one_archaeologist_while_it_has_room() {
+    let (mut game, city) = game_with_capital(4_122);
+    let archaeologist = crate::name!("archaeologist");
+    let item = Item::Unit {
+        unit: archaeologist,
+    };
+    let offered = |game: &Game| {
+        // What an action would do after the edits below.
+        game.query_memo.producible.borrow_mut().clear();
+        let listed = game.producible_items(0, city).contains(&item);
+        assert_eq!(listed, game.can_produce(0, city, &item));
+        assert_eq!(listed, game.can_supply(0, city, &item));
+        listed
+    };
+    let civic = crate::name!("natural_history");
+    game.players[0].civics.insert(civic);
+    assert!(!offered(&game), "no museum");
+    let museum = crate::name!("archaeological_museum");
+    game.cities.get_mut(&city).unwrap().buildings.push(museum);
+    assert!(offered(&game));
+
+    let digger = game.place_city_unit(city, archaeologist).unwrap();
+    assert_eq!(game.units[&digger].home_museum, Some(city));
+    assert!(!offered(&game), "its Archaeologist lives");
+    let saved: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(!offered(&saved));
+    game.units.get_mut(&digger).unwrap().home_museum = Some(city + 1);
+    assert!(offered(&game), "another city's Archaeologist");
+    game.units.get_mut(&digger).unwrap().home_museum = Some(city);
+    game.remove_unit(digger);
+    assert!(offered(&game));
+
+    let pillaged = &mut game.cities.get_mut(&city).unwrap().pillaged_buildings;
+    pillaged.insert(museum);
+    assert!(!offered(&game), "a pillaged museum");
+    let pillaged = &mut game.cities.get_mut(&city).unwrap().pillaged_buildings;
+    pillaged.clear();
+    game.players[0]
+        .counters
+        .insert("great_work:artifact".to_string(), 2);
+    assert!(offered(&game));
+    game.players[0]
+        .counters
+        .insert("great_work:artifact".to_string(), 3);
+    assert!(!offered(&game), "a full museum");
 }
 
 #[test]

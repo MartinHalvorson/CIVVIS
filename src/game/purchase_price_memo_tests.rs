@@ -57,7 +57,7 @@ fn several_cities(seed: u64) -> Game {
 /// decision holds open across several such helpers. Sharing that answer must
 /// not change which purchases come back, their order, or their fields: a
 /// cold ask and a warm ask under the same guard must be byte-identical, and
-/// every memoized answer must equal an uncached re-derivation.
+/// every memoized answer must equal the one worked out without a guard.
 #[test]
 fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
     let game = several_cities(91_401);
@@ -85,8 +85,10 @@ fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
         "a warm price memo must not change which purchases are legal, or their order"
     );
 
-    // Every memoized answer must equal an uncached re-derivation, for every
-    // unit, formation and currency, in every city of the fixture.
+    // Every memoized answer must equal the same question asked outside any
+    // guard, for every unit, formation and currency, in every city of the
+    // fixture.
+    let unguarded = several_cities(91_401);
     for cid in game.player_city_ids(0) {
         for unit in game
             .rules
@@ -99,9 +101,8 @@ fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
                 for currency in ["gold", "faith"] {
                     let memoized =
                         game.unit_purchase_cost_for_formation(0, cid, unit, formation, currency);
-                    let direct = game.unit_purchase_cost_for_formation_uncached(
-                        0, cid, unit, formation, currency,
-                    );
+                    let direct = unguarded
+                        .unit_purchase_cost_for_formation(0, cid, unit, formation, currency);
                     assert_eq!(
                         memoized, direct,
                         "city {cid} unit {unit} formation {formation} currency {currency}"
@@ -139,13 +140,12 @@ fn standalone_purchase_menu_matches_the_stock_purchase_projection() {
 /// An earlier version of this memo was scoped like `producible_items`:
 /// outlives `QueryMemo`, cleared only at explicit sites (a successful
 /// `Game::apply`, the mirror-input `replace_*` calls). It went stale here —
-/// `land_combat_purchase_slot_open` reads live unit occupancy and the
-/// production queue head, and `relocate` plus a direct queue edit are
-/// `pub(crate)` and do not go through `Game::apply`.
+/// `purchase_slot_open` reads live unit occupancy, and `relocate` is
+/// `pub(crate)` and does not go through `Game::apply`.
 /// `district_building_wonder_runtime_tests::
-/// land_combat_purchase_requires_an_unreserved_city_center_combat_layer`
-/// caught it directly (a queue edit and a `relocate` between two identical
-/// asks, expecting the second to differ).
+/// a_soldier_is_bought_into_a_city_with_room_for_one` caught it directly
+/// (a `relocate` between two identical asks, expecting the second to
+/// differ).
 ///
 /// The fix scopes the memo like `Game::tile_appeal`'s `appeal` cache instead:
 /// live only for one `QueryMemo` guard. This test pins that shape rather than

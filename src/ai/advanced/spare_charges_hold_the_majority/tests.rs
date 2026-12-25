@@ -195,3 +195,35 @@ fn the_gate_opens_at_a_won_rival_only_with_charges_to_spare() {
 fn spare_charges_hold_the_majority_is_opt_in() {
     assert!(!AdvancedAi::new().spare_charges_hold_the_majority);
 }
+
+/// The live board numbers its units afresh several times a turn (Game 7,
+/// `rhai5-ffa-20261225T120025Z`, by turn 109: 13% of the units a frame, 10%
+/// from turn to turn). An errand stays with its spreader and its city.
+#[test]
+fn an_errand_follows_its_spreader_to_a_new_number() {
+    let (mut g, mut ai) = fixture();
+    let first = spreader(&mut g, (22, 12), 3);
+    let second = spreader(&mut g, (16, 6), 3);
+    assert_eq!(errand(&ai, &g, first), Some(OWED));
+    assert_eq!(errand(&ai, &g, second), Some(WON));
+
+    // The two swap numbers on the next frame's board.
+    for (uid, pos) in [(first, (16, 6)), (second, (22, 12))] {
+        g.units.get_mut(&uid).unwrap().pos = pos;
+    }
+    let swapped = BTreeMap::from([(first, second), (second, first)]);
+    ai.remap_unit_memory(&swapped);
+    assert_eq!(errand(&ai, &g, second), Some(OWED));
+    assert_eq!(errand(&ai, &g, first), Some(WON));
+
+    // On the next turn the kept city still counts as the spreader's own.
+    next_turn(&mut g);
+    ai.remap_unit_memory(&swapped);
+    g.units.get_mut(&first).unwrap().pos = (18, 12);
+    g.units.get_mut(&second).unwrap().pos = (22, 13);
+    assert_eq!(errand(&ai, &g, first), Some(OWED));
+
+    // A spreader the new board does not hold leaves no errand behind.
+    ai.remap_unit_memory(&BTreeMap::from([(first, first)]));
+    assert_eq!(errand(&ai, &g, second), None);
+}

@@ -149,14 +149,16 @@ impl Game {
             .count() as i64
     }
 
-    /// `TRAIT_FOREIGN_CONTINENT_MELEE_UNIT`, with the route's counter, as
-    /// `pid` founds a city at `pos`.
-    pub(super) fn settle_for_pax_britannica(&mut self, pid: usize, pos: Pos) {
+    /// Counts the Trade Route for a city of `pid`'s at `pos` when it is
+    /// Victoria's first on a foreign continent, and says whether it is. The
+    /// soldier (`TRAIT_FOREIGN_CONTINENT_MELEE_UNIT`) comes to whoever founds
+    /// it and not to a board that is given a city already standing.
+    pub(super) fn settle_for_pax_britannica(&mut self, pid: usize, pos: Pos) -> bool {
         if !self.led_by_victoria(pid) || !self.on_foreign_continent(pid, pos) {
-            return;
+            return false;
         }
         let Some(continent) = self.map.get(pos).and_then(|tile| tile.continent) else {
-            return;
+            return false;
         };
         let key = format!("{PAX_BRITANNICA}{continent}");
         // A board rebuilt from the host has no counters, but it has the cities.
@@ -166,10 +168,10 @@ impl Game {
                 && self.map.get(city.pos).and_then(|tile| tile.continent) == Some(continent)
         });
         if settled || self.players[pid].counters.contains_key(&key) {
-            return;
+            return false;
         }
         self.players[pid].counters.insert(key, 1);
-        self.grant_strongest(pid, pos, |class| class == "melee");
+        true
     }
 
     /// `TRAIT_ROYAL_NAVY_DOCKYARD_NAVAL_UNIT`.

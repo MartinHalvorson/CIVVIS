@@ -6131,3 +6131,94 @@ Instructions retired, three rounds on globes and two on flat maps, against
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 12 seeds | -0.37% | -0.13% to -0.59% | yes |
 | flat, 100 turns, 4 seeds | -0.31% | -0.27% to -0.33% | yes |
+
+## 2026-12-25 — a view names the tiles that changed
+
+About thirty caches ask the tile grid which tiles were written since they last
+looked, and read only those again. A player's view is built by patching the
+last one, a few tiles at a time. When a patch revealed ground, which most do,
+it was logged as a write to the whole map, and every one of those caches began
+again, about 1,400 times in a hundred turns.
+
+`WorldMap::patch_tiles` logs the tiles that did change: the patched ones and
+the unknown ones whose guess (`assumed_traversable`, `assumed_navigable`) came
+out different. A patch is still a history of its own, as a whole-map write is:
+the log says where something was written, never what, and two views can patch
+the same tiles with different ground. Past 256 tiles, where most readers give
+up, it stays a whole-map write. Naming up to 900 saved nothing more.
+
+About 145 whole-map writes a game are left, one for each view built from
+nothing.
+
+### Evidence
+
+Instructions retired, against `main` at `928d965fb5`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -2.62% | -2.28% to -2.82% | yes |
+| flat, 100 turns, 4 seeds | +0.01% | -0.15% to +0.15% | yes |
+
+Four globe games with all 25 `CIVVIS_*_AUDIT` switches on found no stale
+answer. With one patched tile in five left out of the log on purpose, all four
+stopped at the first comparison.
+
+## 2026-12-25 — a walk over a globe's disk hands out the tile
+
+Callers that walk a disk usually want the tiles on it. On a flat map they
+compute a tile's index as they go; on a globe they were handed positions and
+looked each one up again. The globe keeps its rings by cell number as well,
+and a globe's cells carry the same numbers as the grid's tiles while none is
+missing. `WorldMap::for_each_disk_tile` hands out index, position and distance
+from there.
+
+Whether a tile is missing is told once, when the map is built. Two readers
+asked `is_complete_dense`, which is never true of a globe, whose grid leaves
+corners empty by design: the check before a view is patched looked up every
+tile on the map again, and the kept border sight was dropped at every change
+of terrain. Both ask `is_whole` now.
+
+| part (globe, 8 seeds, one round) | change |
+| --- | ---: |
+| `is_whole` in both places | -0.32% |
+| loyalty around each city, nine tiles out | -0.32% |
+| tiles near a city, for Settler sites | -0.21% |
+| land around a Scout's goal | -0.10% |
+
+Left as they were, for saving nothing: sight lines, dropping kept site values
+around a changed tile, and shelter for a wounded unit. Up to three tiles out
+the walk by position is shorter and is still taken.
+
+Another idea that cost more than it saved: a view rebuilt from nothing, after
+a city changed hands or a resource was revealed, could keep the last view's
+history and name the tiles that differ. +0.46% on eight globes: the caches do
+better starting over there.
+
+### Evidence
+
+Instructions retired, two rounds, against `main` at `9ad056dee6`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.88% | -0.81% to -0.96% | yes |
+| flat, 100 turns, 4 seeds | +0.01% | -0.05% to +0.14% | yes |
+
+## 2026-12-25 — a state is found in the write log by halves
+
+A cache that holds something of several players' maps asks each of them whether
+the map at hand came from it. Most did not, and to say so the log of up to
+1,024 writes was read from end to end: some 67,000 times in a hundred turns on
+a globe. The states in a log ascend, so `single_writes_since_state` halves its
+way to the answer.
+
+Tried beside it and left out: patching the mask of tiles next to a Natural
+Wonder where it is rebuilt (870 times a game). All of it is about 0.1%.
+
+### Evidence
+
+Instructions retired, against `main` at `d80b743222`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.39% | -0.32% to -0.75% | yes |
+| flat, 100 turns, 4 seeds, two rounds | -0.37% | -0.27% to -0.45% | yes |

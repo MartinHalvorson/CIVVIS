@@ -6,7 +6,7 @@ their difficulty already gives them, whoever plays them: Civ VI's AI, a mod, or 
 CIVVIS engine (`civ6_solo.py`). N is a place on the scale of cheating
 (docs/CHEAT_SCALE.md): 1 to 4 are King to Deity, 5 and 6 the two steps past Deity. The
 mod's half is `CivvisHotseatHandicap.sql` and `.lua`, which Hot Seat games use too.
-`--ai-fix-difficulty` for Workshop opponents and `--civvis-difficulty` for
+`--ai-fix-difficulty` for Workshop or full-engine opponents and `--civvis-difficulty` for
 the original controller use the setup numbers (1 Settler through 8 Deity).
 The diagnostic record counts from Prince so the first three choices
 are -3, -2 and -1. None of these gives the AI a bonus.
@@ -115,16 +115,44 @@ def rival_levels(asked: list[int] | None, difficulty: str, majors: int) -> dict[
     return {str(seat): level for seat, level in zip(seats, asked) if level}
 
 
+def engine_seats(text: str, majors: int) -> list[int]:
+    """The explicit computer seats in a civ6_solo game, never the local player."""
+    if majors < 2:
+        raise ValueError("--solo-seats needs a map with computer opponents or an explicit --players count")
+    numbers = [n.strip() for n in text.split(",")]
+    if not all(n.isdecimal() and 1 <= int(n) < majors for n in numbers):
+        raise ValueError(f"--solo-seats needs computer seats from 1 through {majors - 1}")
+    return sorted({int(n) for n in numbers})
+
+
 def config(args: argparse.Namespace, majors: int) -> dict:
     """The control mod's settings for this game; nothing at all when nobody asked."""
     theirs = rival_levels(getattr(args, "rival_cheat_level", None), args.difficulty, majors)
     legacy = getattr(args, "ai_fix_bonuses", None)
     difficulty = getattr(args, "ai_fix_difficulty", None)
     lineup = getattr(args, "ai_fix_lineup", None)
+    solo = getattr(args, "solo_seats", None)
+    mods = getattr(args, "rival_mods", None) or []
     item = {}
-    if difficulty is not None or legacy is not None:
+    # The unattended full engine installs its own copy of the seat scripts.
+    # Installing AI fix as well would open each rival's turn twice.
+    if solo and OWN_MOD in mods:
+        raise ValueError(f"--solo-seats already runs the engine. Omit --rival-mods {OWN_MOD} "
+                         "and use --ai-fix-difficulty for the selected seats")
+    partial = False
+    if solo and difficulty is not None:
+        if legacy is not None or not 1 <= difficulty <= 8:
+            raise ValueError("use --ai-fix-difficulty 1 to 8 on its own")
+        if mods or lineup or theirs:
+            raise ValueError("--solo-seats with --ai-fix-difficulty sets the engine seats directly. "
+                             "Omit --ai-fix-lineup, --rival-mods and --rival-cheat-level")
+        seats = engine_seats(solo, majors)
+        theirs = {str(seat): difficulty - 4 for seat in seats}
+        item["HandicapExact"] = True
+        partial = len(seats) < majors - 1
+    elif difficulty is not None or legacy is not None:
         flag = "--ai-fix-difficulty" if difficulty is not None else "--ai-fix-bonuses"
-        if OWN_MOD not in (getattr(args, "rival_mods", None) or []) or theirs:
+        if OWN_MOD not in mods or theirs:
             raise ValueError(f"{flag} needs --rival-mods {OWN_MOD} and no --rival-cheat-level")
         if majors < 2:
             raise ValueError(f"{flag} needs a computer opponent")
@@ -146,11 +174,16 @@ def config(args: argparse.Namespace, majors: int) -> dict:
             if majors < 3:
                 raise ValueError("--ai-fix-lineup split needs at least two computer opponents")
             picked = {seat: level for seat, level in picked.items() if int(seat) % 2}
-            # Only the exact package moves the stock opening to the script.
-            base = stock_level(args.difficulty)
-            if item.get("AiFixExactDifficulty") and base is not None:
-                item["AiFixStockBonuses"] = {str(s): base for s in range(2, majors, 2)}
+            partial = True
         item["AiFixBonuses"] = picked
+
+    # Only the exact package moves the stock opening to the script. Every
+    # ordinary computer must get back its own effects, including on Prince.
+    if partial and (item.get("HandicapExact") or item.get("AiFixExactDifficulty")):
+        base = stock_level(args.difficulty)
+        selected = item.get("AiFixBonuses") or theirs
+        if base is not None:
+            item["AiFixStockBonuses"] = {str(s): base for s in range(1, majors) if str(s) not in selected}
 
     choice = getattr(args, "cheat_level", None)
     own_difficulty = getattr(args, "civvis_difficulty", None)
@@ -160,13 +193,13 @@ def config(args: argparse.Namespace, majors: int) -> dict:
         ours = own_difficulty - 4
     else:
         opponents = {**theirs, **item.get("AiFixBonuses", {}), **item.get("AiFixStockBonuses", {})}
-        ours = seat_level(choice, args.difficulty, getattr(args, "rival_mods", None), opponents.values())
+        ours = seat_level(choice, args.difficulty, mods, opponents.values())
         if choice == MATCH and ours is None:
             # Matching a lower AI removes the help Civ VI gives a person.
             # A split table can still have e.g. Warlord Firaxis opponents
             # alongside Settler CIVVIS opponents. Neither has a stock grant.
             low = list(opponents.values())
-            if (not low or lineup == "split") and args.difficulty in LOW_DIFFICULTIES:
+            if (not low or partial) and args.difficulty in LOW_DIFFICULTIES:
                 low.append(LOW_DIFFICULTIES.index(args.difficulty) - 3)
             ours = max(low, default=None)
         if choice == MATCH and ours is not None and ours <= 4:
@@ -209,7 +242,8 @@ def marker(settings: dict) -> dict | None:
     levels = asked(settings)
     if not levels:
         return None
-    return {"kind": KIND, "label": label(levels, picked=settings.get("AiFixExactDifficulty", False)),
+    exact = settings.get("HandicapExact") or settings.get("AiFixExactDifficulty", False)
+    return {"kind": KIND, "label": label(levels, picked=exact),
             "cheat_levels": {str(seat): level for seat, level in levels.items()}}
 
 
@@ -242,6 +276,9 @@ def said(event: dict) -> str:
     if status == "city_units":
         return (f"{who}: city {event.get('city')} brought {event.get('settlers')} extra Settler, "
                 f"{event.get('builders')} extra Builder")
+    if status == "city_pending":
+        return (f"{who}: city {event.get('city')} is waiting for room "
+                f"({event.get('settlers')} Settler, {event.get('builders')} Builder)")
     if status == "carried":
         return f"{who}: AI bonuses of {named}, from the save"
     return f"⚠ {who}: no AI bonuses ({status}): {event.get('why') or event}"
@@ -270,6 +307,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     warriors = {}
     placed = {}
     grants = {}
+    waiting = {}
     bases = {}
     for event in events:
         if event.get("status") in ("applied", "carried") and event.get("level") is not None:
@@ -286,8 +324,11 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
                 count = event.get("attachments")
                 if count is not None and count not in ((0,) if level < 0 else (7, 8, 9)):
                     problems.append(f"seat {seat} reported {count} effects at level {level + 4}")
+        elif event.get("status") == "city_pending":
+            waiting[event["seat"], event["city"]] = event
         elif event.get("status") == "city_units":
             key = (event["seat"], event["city"])
+            waiting.pop(key, None)
             if key in grants:
                 problems.append(f"duplicate grant for seat {key[0]}, city {key[1]}")
             grants[key] = (event.get("settlers"), event.get("builders"))
@@ -298,6 +339,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
         elif event.get("status") != "loaded":
             problems.append(said(event))
     problems.extend(said(event) for event in warriors.values() if event.get("pending"))
+    problems.extend(said(event) for event in waiting.values())
     for seat, base in bases.items():
         expected = max(levels.get(seat, 0), 0) - base
         if placed.get(seat, 0) != expected:
@@ -307,7 +349,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     # city count, so never infer missing grants from the cities it opens with.
     if founded is not None and 0 in bases:
         for city in range(1, min(founded, (levels.get(0, 0) + 1) // 2) + 1):
-            if (0, city) not in grants:
+            if (0, city) not in grants and (0, city) not in waiting:
                 problems.append(f"no unit report for our city {city}")
     for (seat, city), actual in grants.items():
         if seat not in bases:
