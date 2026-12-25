@@ -28,9 +28,10 @@
 //! nearby city-state. `--lane <science|culture|religious|domination>` seats
 //! our agent on that victory lane instead of Domination. Each seed's row also
 //! says when we were first at war with the target's owner (`war_turn`), how
-//! many of the owner's cities we took (`owner_cities_taken`) and how many of
-//! ours we lost (`cities_lost`). `--why-match a,b` adds headline needles to
-//! `--why`'s journal print (seed 0).
+//! many of the owner's cities we hold at the end (`owner_cities_taken`), how
+//! many we burnt down (`owner_cities_razed`) and how many of ours we lost
+//! (`cities_lost`). `--why-match a,b` adds headline needles to `--why`'s
+//! journal print (seed 0).
 
 use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Action, Game};
@@ -74,6 +75,8 @@ struct Outcome {
     war_turn: Option<u32>,
     /// Cities the target's owner held at the start that are ours at the end.
     owner_cities_taken: usize,
+    /// Cities of that owner we captured and burnt down.
+    owner_cities_razed: usize,
     /// Cities of ours at the start that are not ours at the end.
     cities_lost: usize,
     /// Our empire at the end: summed city science, production and population.
@@ -139,6 +142,7 @@ fn replay(
         any_captures: 0,
         war_turn: None,
         owner_cities_taken: 0,
+        owner_cities_razed: 0,
         cities_lost: 0,
         science: 0.0,
         production: 0.0,
@@ -163,7 +167,16 @@ fn replay(
         .collect();
     while g.winner.is_none() && g.turn < start + turns {
         let pid = g.current;
+        let standing: Vec<(i32, i32)> = owners_at_start
+            .iter()
+            .copied()
+            .filter(|pos| pid == 0 && g.city_at(*pos).is_some())
+            .collect();
         ais[pid].take_turn(&mut g, pid);
+        out.owner_cities_razed += standing
+            .iter()
+            .filter(|pos| g.city_at(**pos).is_none())
+            .count();
         if g.winner.is_none() && g.current == pid {
             let _ = g.apply(pid, &Action::EndTurn);
         }
@@ -331,7 +344,7 @@ fn main() {
         captured += usize::from(out.captured.is_some());
         breached += usize::from(out.walls_down.is_some());
         println!(
-            "{{\"seed\":{seed},\"walls_down\":{},\"captured\":{},\"min_hp\":{},\"min_walls\":{},\"units_lost\":{},\"turns\":{},\"any_captures\":{},\"war_turn\":{},\"owner_cities_taken\":{},\"cities_lost\":{},\"science\":{:.1},\"production\":{:.1},\"population\":{}}}",
+            "{{\"seed\":{seed},\"walls_down\":{},\"captured\":{},\"min_hp\":{},\"min_walls\":{},\"units_lost\":{},\"turns\":{},\"any_captures\":{},\"war_turn\":{},\"owner_cities_taken\":{},\"owner_cities_razed\":{},\"cities_lost\":{},\"science\":{:.1},\"production\":{:.1},\"population\":{}}}",
             out.walls_down.map_or("null".into(), |t| t.to_string()),
             out.captured.map_or("null".into(), |t| t.to_string()),
             out.min_hp,
@@ -341,6 +354,7 @@ fn main() {
             out.any_captures,
             out.war_turn.map_or("null".into(), |t| t.to_string()),
             out.owner_cities_taken,
+            out.owner_cities_razed,
             out.cities_lost,
             out.science,
             out.production,

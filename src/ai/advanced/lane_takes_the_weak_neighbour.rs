@@ -23,11 +23,20 @@
 //! one and a half times and twice on 4 of 10: hence [`WEAK_NEIGHBOUR_EDGE`].
 //! Culture seats' science rose 16% and Science seats' fell 9%, so a Science seat
 //! keeps its lane. On the 13 Culture and Religion boards the gene itself took
-//! 0.94 cities against 0, lost 0.08 against 0.06, and made 251 Production
-//! against 234.
+//! or razed 1.25 of the neighbour's cities against 0 (0.23 to 2.27), lost 0.08
+//! against 0.06, and made 252 Production against 234. Its patience starts again
+//! when the war opens: counted from the turn it left its lane, two boards that
+//! marched for 9 to 16 turns gave up the siege and took 0.75 and 1.0 cities
+//! instead of 2.5 and 1.75.
 //!
-//! Those rivals are our own AI, with only the units our seat could see, and 40
-//! turns name no winner. How often it wins is not measured.
+//! Played on for 135 turns, six seeds on each of the six boards with twice the
+//! army, the seat ended with 3.2 of those cities taken or razed against 0.2 and
+//! 39% more Production. By turn 250 it had won 1 of 36 either way, and a rival 6
+//! either way, all by Science. That does not settle how often the gene wins:
+//! those rivals are our own AI, with only the units our seat could see, and most
+//! of the boards were still undecided at turn 250.
+//!
+//! It is rare: 6 of 81 filmed seats that reached turn 120 had such a neighbour.
 //!
 //! ## The rule
 //!
@@ -61,7 +70,7 @@ pub(crate) struct NeighbourCampaign {
     pub(crate) lane: VictoryTarget,
     /// The neighbour, by name: a live board may renumber its players.
     pub(crate) civ: String,
-    /// The turn it began, or the last one a city was taken.
+    /// The turn it began, its war opened or it last took a city.
     pub(crate) since: u32,
     /// The neighbour's cities when last counted.
     pub(crate) cities: usize,
@@ -154,6 +163,11 @@ impl AdvancedAi {
                     campaign.since = g.turn;
                 }
                 campaign.cities = cities;
+                // The march to the first city is not time spent at war.
+                if !campaign.at_war && g.is_at_war(pid, rival) {
+                    campaign.at_war = true;
+                    campaign.since = g.turn;
+                }
             }
             if let Some(because) = self.neighbour_campaign_over(g, pid, &campaign, rival) {
                 think!(self.journal(), Strategy, Strategy,
@@ -165,7 +179,6 @@ impl AdvancedAi {
                 return;
             }
             let rival = rival.expect("a campaign without a rival is over");
-            campaign.at_war |= g.is_at_war(pid, rival);
             self.forced_target_player = Some(rival);
             self.neighbour_campaign = Some(campaign);
             return;

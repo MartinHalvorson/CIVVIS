@@ -155,3 +155,19 @@ fn the_stalled_conquest_clock_leaves_it_alone() {
     ai.hand_over_a_stalled_conquest(&g, 0);
     assert_ne!(ai.victory_target, Some(VictoryTarget::Domination));
 }
+
+#[test]
+fn the_march_does_not_use_up_the_war() {
+    let (mut g, mut ai) = board(VictoryTarget::Religion);
+    ai.take_the_weak_neighbour(&g, 0);
+    let patience = g.standard_duration(WEAK_NEIGHBOUR_PATIENCE);
+    g.turn += patience - 1;
+    g.at_war.insert((0, 1));
+    ai.take_the_weak_neighbour(&g, 0);
+    g.turn += patience - 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN, "the clock runs from the declaration");
+    g.turn += 1;
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Religion), None));
+}
