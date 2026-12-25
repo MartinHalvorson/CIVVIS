@@ -558,6 +558,7 @@ impl Game {
             Action::Move { unit, .. }
             | Action::MoveTo { unit, .. }
             | Action::AirRebase { unit, .. }
+            | Action::Paradrop { unit, .. }
             | Action::AirPatrol { unit, .. } => {
                 let uid = *unit;
                 let before_on_city = self
@@ -694,7 +695,7 @@ impl Game {
             Action::AppointGovernor { governor, .. }
             | Action::ReassignGovernor { governor, .. }
             | Action::PromoteGovernor { governor, .. }
-                if no_host_gate && governor != "amani" =>
+                if no_host_gate && !governor_posts::goes_abroad(*governor) =>
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
@@ -1303,6 +1304,7 @@ impl Game {
                 | Action::MoveTo { .. }
                 | Action::Ranged { .. }
                 | Action::AirRebase { .. }
+                | Action::Paradrop { .. }
                 | Action::AirStrike { .. }
                 | Action::AirPatrol { .. }
                 | Action::ContributeProject { .. }
@@ -1348,6 +1350,7 @@ impl Game {
             | Action::ClearContamination { unit }
             | Action::CoastalRaid { unit, .. }
             | Action::AirRebase { unit, .. }
+            | Action::Paradrop { unit, .. }
             | Action::AirStrike { unit, .. }
             | Action::AirPillage { unit, .. }
             | Action::PriorityTarget { unit, .. }
@@ -1473,6 +1476,7 @@ impl Game {
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
+            Action::Paradrop { unit, to } => self.do_paradrop(pid, *unit, *to),
             Action::AirStrike { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_air_strike(pid, *unit, *target)
@@ -1651,6 +1655,7 @@ impl Game {
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
             Action::RestoreCity { city } => self.do_restore_city(pid, *city),
+            Action::RefuseCity { city } => self.do_refuse_city(pid, *city),
             Action::EndTurn => {
                 self.do_end_turn();
                 Ok(())
@@ -1727,6 +1732,7 @@ impl Game {
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. }
                     | Action::RestoreCity { .. }
+                    | Action::RefuseCity { .. }
             ) {
                 // Mid-turn freshness for the spectator's war infobox only;
                 // headless rollouts switch it off and rely on the
@@ -1759,57 +1765,6 @@ impl Game {
         self.own_unit_ref(pid, uid).cloned()
     }
 
-    pub(super) fn airlift_destinations(&self, pid: usize, uid: u32) -> Vec<Pos> {
-        let Some(unit) = self.units.get(&uid) else {
-            return vec![];
-        };
-        if unit.owner != pid || unit.moves_left <= 0.0 || unit.linked_to.is_some() {
-            return vec![];
-        }
-        let Some(origin_tile) = self.map.get(unit.pos) else {
-            return vec![];
-        };
-        let Some(origin_district) = origin_tile.district else {
-            return vec![];
-        };
-        let Some(origin) = origin_tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-        else {
-            return vec![];
-        };
-        let spec = &self.rules.units[unit.kind];
-        if spec
-            .domain
-            .as_deref()
-            .is_some_and(|domain| domain != "land")
-            || self.tree_effect(pid, "airport_transfer") <= 0.0
-            || !self.district_is_family(origin_district, crate::name!("aerodrome"))
-            || !self.district_is_active(origin, origin_district, unit.pos)
-            || self.city_building_effect(origin, crate::name!("airlift")) <= 0.0
-        {
-            return vec![];
-        }
-        self.cities
-            .values()
-            .filter_map(|city| {
-                if city.owner != pid
-                    || city.id == origin.id
-                    || self.city_building_effect(city, crate::name!("airlift")) <= 0.0
-                {
-                    return None;
-                }
-                let destination =
-                    self.city_active_district_family_position(city, crate::name!("aerodrome"))?;
-                (!self.unit_ids_at(destination).iter().any(|other| {
-                    let other = &self.units[other];
-                    other.owner != pid || self.rules.units[other.kind].class == spec.class
-                }))
-                .then_some(destination)
-            })
-            .collect()
-    }
-
     pub(super) fn do_move(&mut self, pid: usize, uid: u32, to: Pos) -> Result<(), String> {
         self.do_move_step(pid, uid, to, true)
     }
@@ -1835,22 +1790,11 @@ impl Game {
         if self.formation_movement_locked_by_zoc(uid) {
             return Err("stopped by zone of control".into());
         }
-        if linked_to.is_none()
-            && self.map.get(from).is_some_and(|tile| {
-                tile.district.is_some_and(|district| {
-                    self.district_is_family(district, crate::name!("aerodrome"))
-                })
-            })
+        if self.wdist(from, to) > 1
+            && !self.tunnels_join(&self.units[&uid], from, to)
             && self.airlift_destinations(pid, uid).contains(&to)
         {
-            self.relocate(uid, to);
-            self.units.update_in_place(&uid, |unit| {
-                unit.moves_left = 0.0;
-                unit.acted = true;
-                unit.moved = true;
-                unit.fortified = false;
-                unit.fortify_turns = 0;
-            });
+            self.do_airlift(uid, to);
             return Ok(());
         }
         let Some(step_cost) = self.can_move_step_with_cost(uid, to, stopping, true) else {
@@ -2629,6 +2573,8 @@ impl Game {
             won_in_war: false,
             held_before: None,
             freed_by: None,
+            asks_to_join: false,
+            refused_by: BTreeSet::new(),
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -5897,6 +5843,7 @@ impl Game {
                 | Action::CondemnHeretic { unit, .. }
                 | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
+                | Action::Paradrop { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
                 }
@@ -5941,6 +5888,12 @@ impl Game {
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
+        let class = self.rules.units[unit_kind].promotion_class.as_str();
+        if matches!(class, "rock_band" | "religious_apostle") {
+            self.players[pid]
+                .promotions_taken
+                .insert(Name::new(promotion));
+        }
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;
@@ -6999,10 +6952,8 @@ impl Game {
             && !self.denounced_active(first, second)
             && !self.denounced_active(second, first)
             && !(self.is_at_war(first, target) && self.is_at_war(second, target))
-            && !self.are_friends(first, target)
-            && !self.are_friends(second, target)
-            && !self.are_allied(first, target)
-            && !self.are_allied(second, target)
+            && !self.pact_bars_war(first, target)
+            && !self.pact_bars_war(second, target)
             && !self.emergency_coalition_pair(first, target)
             && !self.emergency_coalition_pair(second, target)
             && self.peace_treaty_until(first, target).is_none()

@@ -34,12 +34,12 @@ fn a_village_teaches_the_earliest_era_that_has_a_boost_left() {
         assert!(ancient.len() > 3 && classical.len() > 3);
         // One village at a time empties the Ancient era, then moves on.
         for taught in 1..=ancient.len() {
-            game.grant_village_boosts(0, 1, techs);
+            game.grant_earliest_boosts(0, 1, techs);
             assert_eq!(boosted(&game).len(), taught);
             assert!(boosted(&game).is_subset(&ancient), "{:?}", boosted(&game));
         }
         // Two from one village: the second is drawn after the first is given.
-        game.grant_village_boosts(0, 2, techs);
+        game.grant_earliest_boosts(0, 2, techs);
         let later: BTreeSet<Name> = boosted(&game).difference(&ancient).copied().collect();
         assert_eq!(later.len(), 2);
         assert!(later.is_subset(&classical), "{later:?}");

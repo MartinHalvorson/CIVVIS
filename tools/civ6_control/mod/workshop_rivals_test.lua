@@ -72,10 +72,13 @@ local function world(mode, multiplayer, hotseat)
     local gc = {IsAnyMultiplayer=constant(multiplayer),
         GetStartTurn=constant(1), GetGameSpeedType=constant(1)}
     function gc.GetValue(key)
-        if key == "CIVVIS_LINEUP" then return h.mode end
+        -- No value at all, not nil, for a setting the game was not begun with, as Civ VI does.
+        local own = {CIVVIS_LINEUP="mode", CIVVIS_OPEN_BOOK="open", CIVVIS_BONUSES="bonuses"}
+        if own[key] then
+            if h[own[key]] ~= nil then return h[own[key]] end
+            return
+        end
         if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
-        if key == "CIVVIS_OPEN_BOOK" then return h.open end
-        if key == "CIVVIS_BONUSES" then return h.bonuses end
         if key == "GAME_HANDICAP" then return h.difficulty end
         if key == "RULESET" then return h.ruleset end
         return 0

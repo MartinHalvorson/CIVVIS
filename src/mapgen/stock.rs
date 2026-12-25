@@ -47,6 +47,7 @@ pub(super) fn stock_script(script: MapScript) -> Option<StockScript> {
         MapScript::SevenSeas => Some(StockScript::SevenSeas),
         MapScript::ContinentsIslands => Some(StockScript::ContinentsIslands),
         MapScript::Primordial => Some(StockScript::Primordial),
+        MapScript::TiltedAxis => Some(StockScript::TiltedAxis),
         _ => None,
     }
 }
@@ -54,7 +55,7 @@ pub(super) fn stock_script(script: MapScript) -> Option<StockScript> {
 /// Whether a flat world drawn by this script has four edges instead of
 /// wrapping east to west. `InlandSea.lua` asks for exactly that map
 /// (`WrapX = false`): its sea is ringed by land, and a ring that wrapped
-/// would be a band.
+/// would be a band. So does `Tilted_Axis.lua`, whose climates are rings.
 pub(super) fn stock_world_is_bounded(script: StockScript) -> bool {
     !shipped::wraps_east_west(script)
 }

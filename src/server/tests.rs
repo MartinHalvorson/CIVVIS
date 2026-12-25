@@ -4605,7 +4605,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 26] = [
+const UNSENT: [&str; 27] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4620,6 +4620,7 @@ const UNSENT: [&str; 26] = [
     "fortify_turns",
     "free_city",
     "free_upkeep",
+    "home_museum",
     "host_embarked",
     "levied_from",
     "levied_until",
@@ -4918,6 +4919,38 @@ fn the_lobbys_map_settings_travel_from_the_request_to_the_save_and_back() {
     let saved = serde_json::to_value(&standard).unwrap();
     assert!(saved.get("start_position").is_none());
     assert!(saved.get("world_age").is_none());
+}
+
+/// Disaster Intensity and Barbarians reach the world as asked, from the lobby
+/// and from the command line (both make a `Session` of `Params`), and a loaded
+/// save asks for them again. `civvis play` used to drop both: a game asked for
+/// with `--disasters 0 --barbarians off` had Barbarians in it, at 2.
+#[test]
+fn the_lobbys_disasters_and_barbarians_are_the_ones_the_world_is_made_with() {
+    let stock = new_game_params(&current(), &json!({"disasters": 5, "barbarians": "off"}));
+    assert_eq!((stock.disaster_intensity, stock.barbarians), (2, true));
+    let ordinary = Session::new(stock);
+    assert!(!ordinary.game.barb_camps.is_empty());
+    assert_eq!(ordinary.state()["barbarians"], true);
+    assert_eq!(ordinary.state()["disaster_intensity"], 2);
+
+    let asked = json!({"disasters": 0, "barbarians": false});
+    let params = new_game_params(&current(), &asked);
+    let settings = simulation_settings(&params);
+    assert_eq!(settings["disasters"], 0);
+    assert_eq!(settings["barbarians"], false);
+    let league = Session::new(params);
+    assert_eq!(league.game.disaster_intensity, 0);
+    assert_eq!(league.game.barb_pid, None);
+    assert!(league.game.barb_camps.is_empty());
+    assert_eq!(league.state()["barbarians"], false);
+    assert_eq!(league.state()["disaster_intensity"], 0);
+
+    let saved = serde_json::to_value(&league.game).unwrap();
+    let loaded: Game = serde_json::from_value(saved).unwrap();
+    let resumed = Session::from_game(current(), loaded);
+    assert_eq!(resumed.params.disaster_intensity, 0);
+    assert!(!resumed.params.barbarians);
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
@@ -5585,6 +5618,8 @@ fn current() -> Params {
         map_poles: MapPoles::Poles,
         start_position: StartPosition::Standard,
         world_age: WorldAge::Standard,
+        disaster_intensity: crate::game::DEFAULT_DISASTER_INTENSITY,
+        barbarians: true,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),
@@ -7733,7 +7768,7 @@ fn browser_key_bindings_match_the_requested_set() {
     assert!(EMBEDDED_INDEX.contains("function isSecondaryMapButton(ev)"));
     assert!(EMBEDDED_INDEX.contains("function issueSelectedUnitOrder(pos)"));
     assert!(EMBEDDED_INDEX.contains("issueSelectedUnitOrder(pos);"));
-    assert!(EMBEDDED_INDEX.contains("for (const p of (sel.reachable || [])) hl[key(p)] = 1;"));
+    assert!(EMBEDDED_INDEX.contains("for (const p of reachTiles()) hl[key(p)] = 1;"));
     let ordinary_click = EMBEDDED_INDEX
         .split_once("cv.addEventListener(\"click\", ev => {")
         .expect("the map must have an ordinary click handler")
@@ -10436,6 +10471,8 @@ fn selected_settings_wait_for_the_next_automatic_game() {
             "poles": "poles",
             "start_position": "standard",
             "world_age": "standard",
+            "disasters": 2,
+            "barbarians": true,
             "speed": "quick",
             "leader_pool": "historical",
             "teams": [],
@@ -10681,6 +10718,8 @@ fn supervised_new_game_request_normalizes_settings_without_replacing_the_live_ga
             "poles": "poles",
             "start_position": "standard",
             "world_age": "standard",
+            "disasters": 2,
+            "barbarians": true,
             "speed": "quick",
             "leader_pool": "historical",
             "teams": [],
@@ -16231,7 +16270,7 @@ fn the_leaders_a_player_has_met_ride_the_top_of_the_map() {
     assert!(EMBEDDED_INDEX.contains("fill: var(--civ-trim); clip-path: circle(50%);"));
     assert!(EMBEDDED_APP_JS
         .contains("const kind = held && typeof held === \"object\" ? held.kind : held;"));
-    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 3);
+    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 4);
     assert!(!EMBEDDED_APP_JS.contains("titleCase(player.alliance"));
     assert!(EMBEDDED_APP_JS.contains("`data-seat=\"${player.id}\">` +"));
     assert_eq!(

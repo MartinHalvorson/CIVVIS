@@ -1088,21 +1088,18 @@ against 56 of 210) while the other seats let a crusade through. Since #9506 they
 defend their cities against conversion, a seat that stays wins far less, and the
 three- and four-player rows were played after that.
 
-Above Prince it takes five civilizations, and Culture and Diplomacy both open. Six
-players, every victory open:
+Above Prince the seat plays the race out. For a day it left there too, with five or
+more players and Culture and Diplomacy both open (#9572): 39 of 340 against 15 of
+359 at Immortal and 49 of 338 against 29 of 317 at Deity. Those games came before
+computer players were paid one step more (#9562). Since then leaving wins no more
+than staying. Six players, every victory open:
 
 | Difficulty | Stays | May leave |
 |---|---:|---:|
-| Immortal | 15 of 359 | **39 of 340** |
-| Deity | 29 of 317 | **49 of 338** |
+| Immortal | 69 of 562 | 71 of 529 |
+| Deity | 49 of 260 | 47 of 236 |
 
-Both were played before computer players were paid one step more (#9562). At
-Deity as it is now it makes no difference: 47 of 236 against 49 of 260. A first,
-smaller set at Emperor, Immortal and Deity, also from before, read like the table
-(40 of 265 against 65 of 293). In its games with Diplomacy closed the seat left
-for Science and won no more, so there it stays. Five and eight players were not
-played above Prince. Seats in teams and on a live Civilization VI board still play
-the race out.
+Seats in teams and on a live Civilization VI board play the race out too.
 
 **A duel at Prince or below is left for Diplomacy**, when that is open (later the
 same day). Duels on Pangaea with every victory open, wins of assigned seats:
@@ -1727,3 +1724,22 @@ refusing, 46 wins to 41 and 40 to 49. Lowering the odds
 game, added nothing (92 of 120 games against 87). With every victory open in a
 duel it decided little: Domination seats won 72 of 160 and 67 without it. So
 those lobbies keep their friendships.
+
+### Religion alone is raced for (2026-12-25)
+
+A seat entered the race for a Prophet only with another victory to fall back on if
+the last one went elsewhere. With Religion the only victory open there was none,
+so a default seat opened on nothing and never founded a religion for the win.
+Default seats and seats assigned Religion dealt at random (Continents, 250 turns;
+wins of seats):
+
+| Table, only Religion open | Games | Default seat | Assigned Religion |
+|---|---:|---:|---:|
+| 2 players, Prince | 120 | 3 of 114 | **33 of 126** |
+| 2 players, Immortal | 86 | 3 of 86 | **28 of 86** |
+| 4 players, Prince | 100 | 0 of 190 | **28 of 210** |
+| 6 players, Prince | 80 | 0 of 216 | 2 of 264 |
+
+So every seat that can still found a religion now opens on it there. With six
+players almost nobody converts the whole table in 250 turns. A live Civilization VI
+board keeps what it had.

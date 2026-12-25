@@ -650,15 +650,15 @@ impl Game {
         }
         let mut acts = Vec::new();
         if let Some(city) = target_city {
-            if !self.cities.get(&city).is_some_and(|c| c.owner == pid)
-                || p.governor_roster
-                    .values()
-                    .any(|other| other.city == Some(city))
+            if p.governor_roster
+                .values()
+                .any(|other| other.city == Some(city))
             {
                 return acts;
             }
             for (governor, state) in &p.governor_roster {
-                if state.city != Some(city) && self.turn >= state.disabled_until {
+                if self.turn >= state.disabled_until && self.may_post_governor(pid, *governor, city)
+                {
                     acts.push(Action::ReassignGovernor {
                         governor: Name::new(governor),
                         city,
@@ -669,7 +669,8 @@ impl Game {
         }
         let cities = self.player_city_ids(pid);
         for (governor, state) in &p.governor_roster {
-            for &city in &cities {
+            let abroad = self.foreign_governor_posts(pid, *governor);
+            for &city in cities.iter().chain(&abroad) {
                 if state.city != Some(city)
                     && self.turn >= state.disabled_until
                     && !p
@@ -1333,6 +1334,21 @@ impl Game {
         plots
     }
 
+    /// The buildings on [`Self::legal_purchase_actions`] that Faith buys, in the order it
+    /// lists them. Few cities sell one, and nothing else on the list is priced to find out.
+    pub(crate) fn legal_faith_building_purchases(&self, pid: usize) -> Vec<Action> {
+        let mut buildings = Vec::new();
+        if self.players[pid].is_minor {
+            return buildings;
+        }
+        let _memo = self.query_memo();
+        for cid in self.purchase_action_city_ids(pid) {
+            self.push_faith_building_purchases(pid, cid, &mut buildings);
+        }
+        buildings.retain(|action| !self.purchase_action_is_blocked(action));
+        buildings
+    }
+
     pub(crate) fn legal_purchase_actions(&self, pid: usize) -> Vec<Action> {
         let city_ids = self.purchase_action_city_ids(pid);
         if city_ids.is_empty() {
@@ -1409,7 +1425,9 @@ impl Game {
         let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
-            self.legal_unit_upgrade_actions(pid)
+            let mut acts = self.asking_city_actions(pid);
+            acts.extend(self.legal_unit_upgrade_actions(pid));
+            acts
         } else {
             Vec::new()
         };
@@ -1648,6 +1666,7 @@ impl Game {
                         to: destination,
                     });
                 }
+                acts.extend(self.paradrop_actions(pid, uid));
                 if spec.class == "military" {
                     if !embarked
                         && spec.has_ranged_attack()
@@ -2311,8 +2330,12 @@ impl Game {
         }
         if p.governor_titles_spent < self.governor_titles(pid) {
             for governor in self.rules.governors.keys() {
+                if !self.may_have_governor(pid, *governor) {
+                    continue;
+                }
                 if !p.governor_roster.contains_key(governor) {
-                    for city in self.player_city_ids(pid) {
+                    let abroad = self.foreign_governor_posts(pid, *governor);
+                    for city in self.player_city_ids(pid).into_iter().chain(abroad) {
                         if !p
                             .governor_roster
                             .values()
@@ -2335,7 +2358,8 @@ impl Game {
             }
         }
         for (governor, state) in &p.governor_roster {
-            for city in self.player_city_ids(pid) {
+            let abroad = self.foreign_governor_posts(pid, *governor);
+            for city in self.player_city_ids(pid).into_iter().chain(abroad) {
                 if state.city != Some(city)
                     && self.turn >= state.disabled_until
                     && !p
@@ -2461,8 +2485,7 @@ impl Game {
                         || self.emergency_coalition_pair(pid, o.id);
                     if !non_aggression
                         && !self.host_blocks_war(pid, o.id)
-                        && !self.are_friends(pid, o.id)
-                        && !self.are_allied(pid, o.id)
+                        && !self.pact_bars_war(pid, o.id)
                     {
                         if self.surprise_war_allowed(pid, o.id) {
                             acts.push(Action::DeclareWar { player: o.id });
@@ -2534,15 +2557,25 @@ impl Game {
                             alliance: None,
                         });
                     }
-                    if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
+                    // Teammates too: theirs is an alliance without a kind, and
+                    // `DiplomaticStateActions` offers them each of these as
+                    // `TeamOnly`.
+                    if self.can_ally(pid, o.id) && self.alliance_with(pid, o.id).is_none() {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
+                            // "You already have an Alliance of this type with
+                            // another civilization", or they have.
+                            if self.alliance_kind_taken(pid, pid, kind)
+                                || self.alliance_kind_taken(pid, o.id, kind)
+                            {
+                                continue;
+                            }
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,
                                 give_gpt: 0.0,
                                 request_gold: 0.0,
                                 open_borders: self.tree_effect(pid, "open_borders") > 0.0,
-                                friendship: true,
+                                friendship: !self.same_team(pid, o.id),
                                 peace: false,
                                 alliance: Some(kind.to_string()),
                             });
@@ -2560,8 +2593,7 @@ impl Game {
                     }
                 } else if !p.is_minor
                     && !self.host_blocks_war(pid, o.id)
-                    && !self.are_friends(pid, o.id)
-                    && !self.are_allied(pid, o.id)
+                    && !self.pact_bars_war(pid, o.id)
                     && self.peace_treaty_until(pid, o.id).is_none()
                     && self.surprise_war_allowed(pid, o.id)
                 {

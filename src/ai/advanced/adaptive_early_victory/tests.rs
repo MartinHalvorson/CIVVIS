@@ -273,16 +273,30 @@ fn a_lone_computer_seat_takes_the_race_its_table_is_won_by() {
 }
 
 #[test]
-fn the_prophet_race_requires_a_usable_exit() {
+fn three_players_race_for_a_prophet_with_conquest_or_the_tally_beside_it() {
     let mut g = opening(3);
     lobby(&mut g, "religious,domination");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
     lobby(&mut g, "religious,score");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    lobby(&mut g, "religious");
-    assert_eq!(choice(&g), None);
-    g.players[0].prophet_pending = true;
-    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+}
+
+#[test]
+fn a_lobby_that_only_religion_wins_is_played_for_religion() {
+    for players in [2, 3, 4, 6, 8] {
+        for rung in ["prince", "immortal"] {
+            let mut g = opening(players);
+            for player in g.players.iter_mut().take(players) {
+                player.civ = "Rome".into();
+            }
+            g.difficulty = rung.to_string();
+            lobby(&mut g, "religious");
+            let plan = vec![Some(VictoryTarget::Religion); players];
+            assert_eq!(openings(&g, players), plan, "{players} at {rung}");
+            g.players[0].civ = "Kongo".into();
+            assert_eq!(choice(&g), None);
+        }
+    }
 }
 
 #[test]
@@ -382,13 +396,13 @@ fn an_assigned_crusade_is_left_for_culture_or_in_a_duel_diplomacy() {
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         g.turn = 49;
         assert_eq!(after(&g), VictoryTarget::Religion, "too early");
-        // Against a bonus only at the larger tables, and with Diplomacy open too.
         for rung in ["king", "deity"] {
-            let mut g = table(players, rung);
-            let left = [VictoryTarget::Religion, VictoryTarget::Culture][usize::from(players > 4)];
-            assert_eq!(after(&g), left, "{players} players at {rung}");
-            g.victory_conditions.diplomatic = false;
-            assert_eq!(after(&g), VictoryTarget::Religion, "Diplomacy is closed");
+            let g = table(players, rung);
+            assert_eq!(
+                after(&g),
+                VictoryTarget::Religion,
+                "{players} players at {rung}"
+            );
         }
         // Never a second seat in the race for Diplomatic points.
         let mut g = table(players, "prince");

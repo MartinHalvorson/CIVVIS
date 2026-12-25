@@ -401,6 +401,7 @@ pub enum MapScript {
     ContinentsIslands,
     SmallContinents,
     Primordial,
+    TiltedAxis,
     Fjords,
     Islands,
     WaterWorld,
@@ -456,6 +457,7 @@ impl MapScript {
             Self::ContinentsIslands => "continents_islands",
             Self::SmallContinents => "small_continents",
             Self::Primordial => "primordial",
+            Self::TiltedAxis => "tilted_axis",
             Self::Fjords => "fjords",
             Self::Islands => "islands",
             Self::WaterWorld => "water_world",
@@ -648,7 +650,8 @@ impl MapScript {
     /// named for: its four faces are one board, carried onto each other by
     /// the solid's own symmetries, and no other shape has those to offer
     /// (`mapgen::mirror_world::faces`). The Möbius Strip world is the strip
-    /// it is named for.
+    /// it is named for. Tilted Axis is a flat map with its pole in the middle:
+    /// a globe tipped over is only a globe.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
             Self::DuelPangaea
@@ -657,6 +660,7 @@ impl MapScript {
             | Self::MirrorContinents => Some(MapTopology::Planet),
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
+            Self::TiltedAxis => Some(MapTopology::Flat),
             _ => None,
         }
     }
@@ -748,6 +752,7 @@ impl MapScript {
             | Self::ContinentsIslands
             | Self::SmallContinents
             | Self::Primordial
+            | Self::TiltedAxis
             | Self::Islands => MapMenuGroup::Original,
             Self::DuelPangaea
             | Self::MirrorPlanet
@@ -785,7 +790,8 @@ impl MapScript {
     /// polar rows shrink. Continents is 35% on a flat map and 43% on a globe,
     /// Pangaea 40% and 49%, Small Continents 36% and 40%, Islands 32% and 34%,
     /// Inland Sea 84% and 76%, Lakes 88% and 90%, Seven Seas 60% and 58%,
-    /// Continents & Islands 45% and 46%, Primordial 47% and 46%.
+    /// Continents & Islands 45% and 46%, Primordial 47% and 46%. Tilted Axis is
+    /// flat alone, at 45%.
     pub const fn land_percent(self) -> u32 {
         match self {
             Self::LandOnly => 95,
@@ -814,6 +820,7 @@ impl MapScript {
             Self::ContinentsIslands => 46,
             Self::SmallContinents => 38,
             Self::Primordial => 47,
+            Self::TiltedAxis => 45,
             // Forty percent open water, forty percent ordinary land, and
             // twenty percent mountains. Mountains are land in the generator,
             // so this is sixty percent total non-water terrain.
@@ -1296,7 +1303,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 27] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 28] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1380,6 +1387,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 27] = [
         name: "Primordial",
         description: "A young, wet world: broken land and islands, four times the volcanoes, more marsh and rainforest, and more shore for a rising sea to take.",
         script: MapScript::Primordial,
+    },
+    MapScriptSpec {
+        id: "tilted_axis",
+        name: "Tilted Axis",
+        description: "A flat world tipped on its side: ice and snow round the middle of the map, green country in a ring about it, and cold again in the corners. Four edges, none of them joined.",
+        script: MapScript::TiltedAxis,
     },
     MapScriptSpec {
         id: "fjords",

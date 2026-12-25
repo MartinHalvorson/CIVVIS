@@ -27,7 +27,9 @@
 //! two or three civilizations, and turned to Science at turn 120. Where
 //! **conquest is the only victory**, every seat plays for that. It opened on
 //! nothing there too. Nor does it make friends or allies, whom it could not
-//! attack ([`AdvancedAi::conquest_bars_pacts`]).
+//! attack ([`AdvancedAi::conquest_bars_pacts`]). Where **Religion is the only
+//! victory**, every seat that can still found one races for a Prophet; it used
+//! to need another victory to fall back on.
 //!
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
@@ -59,7 +61,7 @@
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
-//! seat assigned Religion, for Culture, on level terms and among five or more.
+//! seat assigned Religion, for Culture, on level terms and among three or more.
 //!
 //! In a team one member founds a religion and stays with it; the others play
 //! for Science in a team of three or more and for Culture in a pair
@@ -171,6 +173,16 @@ impl AdvancedAi {
         let rules = &g.victory_conditions;
         rules.domination
             && !(rules.science || rules.culture || rules.diplomatic || rules.religious)
+            && !rules.score
+            && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether converting every civilization is the one way to win. A live board
+    /// was not measured and opens as before.
+    fn only_religion_wins(g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.religious
+            && !(rules.science || rules.culture || rules.diplomatic || rules.domination)
             && !rules.score
             && !super::battle_planner::mirrored_board(g, pid)
     }
@@ -359,10 +371,11 @@ impl AdvancedAi {
             return true;
         }
         // Only risk a contested founding when we can switch out if the last
-        // Prophet goes elsewhere. The model has a civilization but no separate
+        // Prophet goes elsewhere, or when nothing else wins the game anyway.
+        // The model has a civilization but no separate
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
-        Self::race_after_religion(g, majors).is_some()
+        (Self::race_after_religion(g, majors).is_some() || Self::only_religion_wins(g, pid))
             && us.civ != "Kongo"
             && !Self::religion_race_lost(g, pid)
     }
@@ -501,20 +514,17 @@ impl AdvancedAi {
     }
 
     /// Whether a seat assigned Religion may leave a lost or contested race as
-    /// one that chose it does: for Culture, without teams. On level terms it
-    /// may among three civilizations or more: at Prince 54 of 376 six-player
-    /// seats won with this and 13 of 348 without. With four it did nothing
-    /// until the others defended their cities against conversion
-    /// (`table_guards_its_faith.rs`). Against a difficulty bonus it takes more
-    /// than [`CRUSADE_MAJORS`] and Diplomacy open too; with it closed the seat
-    /// would leave for Science, which won no more. A live Civilization VI seat
-    /// keeps its assignment.
+    /// one that chose it does: for Culture, on level terms, without teams and
+    /// among three civilizations or more. At Prince 54 of 376 six-player seats
+    /// won with this and 13 of 348 without. With four it did nothing until the
+    /// others defended their cities against conversion
+    /// (`table_guards_its_faith.rs`). Against a difficulty bonus it wins no more
+    /// than staying: at Immortal 71 of 529 and 69 of 562. A live Civilization VI
+    /// seat keeps its assignment.
     fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
-        let level = Self::on_level_terms(g);
-        let fewest = if level { 2 } else { CRUSADE_MAJORS };
         g.victory_conditions.culture
-            && (level || g.victory_conditions.diplomatic)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= fewest)
+            && Self::on_level_terms(g)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= 2)
             && !super::battle_planner::mirrored_board(g, pid)
     }
 

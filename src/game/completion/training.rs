@@ -114,6 +114,10 @@ impl Game {
         if places.is_empty() {
             places.push(center);
         }
-        self.start_near(kind, owner, &places)
+        let unit = self.start_near(kind, owner, &places)?;
+        if kind == crate::name!("archaeologist") {
+            self.units.get_mut(&unit)?.home_museum = Some(cid);
+        }
+        Some(unit)
     }
 }

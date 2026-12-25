@@ -14,7 +14,9 @@ CIVVIS treats "tournament rules" as two distinct layers:
 
 ## Implemented competitive behavior
 
-- Official free-for-all and pre-game team relationships and team victory rules.
+- Official free-for-all and pre-game team relationships and team victory rules,
+  including the alliances teammates may sign and the friendships that keep a team
+  from war ([FIDELITY.md](FIDELITY.md)).
 - Deterministic seeded games, stock map sizes/speeds, selectable maps and
   victories, full save/restore, fog-filtered observations, and an omniscient
   spectator view.
@@ -43,10 +45,10 @@ FFA are from that reading, and no current page was found to check them against.
 | Limit Turns: By Game Speed | default (`data/speeds.json`; Online is 250) |
 | Map size: Standard, for eight players | default (`MapSize::for_players`) |
 | City-States: 12 | default for that size (`--city-states` overrides) |
-| Disaster: 0 | `--disasters 0`; not the default |
+| Disaster: 0 | `--disasters 0`; not the default. "Disaster intensity" on the setup page |
 | Start Position: Balanced (4v4 and FFA) | `--start-position balanced`, by the script's own rules; not the default — see below |
 | World age: New (4v4 and FFA) | `--world-age new`, by the scripts' own numbers; not the default — see below |
-| No Barbarians in 4v4; FFA plays with them | `--barbarians on\|off` |
+| No Barbarians in 4v4; FFA plays with them | `--barbarians on\|off`. "Barbarians" on the setup page |
 | Victory Conditions: all but Territorial | default (`--victories` pins a subset) |
 | Tribal Villages: on | default (`data/goody_huts.json`) |
 | Teams Share Visibility: Yes | implied by `--teams` |
@@ -81,7 +83,7 @@ The Season 6 pool has nine maps, and each match drafts from it:
 | Seven Seas | `--map seven_seas`, by the game's script |
 | Continents & Islands | `--map continents_islands`, by the game's script |
 | Primordial | `--map primordial`, by the game's script |
-| Tilted Axis | in the game; not ported yet |
+| Tilted Axis | `--map tilted_axis`, by the game's script; flat only |
 | Rich Highlands, Rich Riverlands | BBM's variants of the game's Highlands, which is not ported yet |
 | Pangaea Ultima East-West | BBM's own |
 
@@ -128,7 +130,8 @@ make the map:
 A league free-for-all map is both together:
 
 ```bash
-civvis play --players 6 --speed online --start-position balanced --world-age new
+civvis play --players 6 --speed online --start-position balanced --world-age new \
+  --disasters 0
 ```
 
 A league 4v4, as near as the game's own rules come to it:
@@ -139,12 +142,24 @@ civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --speed online --map lakes \
   --spectate
 ```
 
+In a played game on the site, **8P League 4v4** over Start new game asks for the
+same lobby, on one of the six maps above drawn at random. A link asks for the
+map settings with `start_position`, `world_age`, `disasters` and `barbarians`
+(`beta/README.md`).
+
+Seventy-two such games between the stock computer players (12 on each of the six
+maps, 2026-12-25) all finished: Science won 63, Diplomacy 8 and Religion 1, at a
+median of turn 205 to 216 by map. With the default settings in place of the
+league's (Standard starts and World Age, disasters at 2, Barbarians), 24 of the
+same 4v4 games on Lakes and on Continents & Islands ended about 30 turns later,
+and Science won 7 of them where it had won 20.
+
 ## Remaining tournament-specific gaps
 
 | Layer | Current boundary |
 |---|---|
 | BBG balance/content | Overlay files can change existing data, but many BBG leader, civilization, policy, belief, and wonder changes require the general modifier interpreter in [MODIFIERS.md](MODIFIERS.md). CIVVIS seats 50 civilizations with one leader each, where the game has more than one for several. |
-| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and seven of the league's nine maps remain to be ported. |
+| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and three of the league's nine maps remain to be ported. |
 | Multiplayer Helper | Lobby validation, dynamic turn timers, ready checks, pause/remap voting, reconnect administration, concede detection, and tournament result reporting are client/server work rather than simulation rules. |
 | Turn mode | The authoritative engine is sequential. Simultaneous-turn ordering, dynamic/hybrid turns during war, and network lockstep remain separate protocol work. |
 | Event policy | Drafts, civilization bans, disconnect/reload policy, no-quit enforcement, scheduling, and referee decisions belong to a tournament harness, not `Game` state transitions. |

@@ -19,12 +19,18 @@ kept selectable for verification.
 The operator's framing, 2026-07-31: *"a mix of single player and AI simulation
 in a way"*. That is exactly right, and it decides every question below.
 
-It is **single player** in the way that matters to the game: there is one human
-seat, it is ours, and the difficulty setting is real. Civilization VI hands its
-handicap bonuses to *human* seats only — which is why `docs/GROUNDING.md`'s
-autoplay measurements cannot say anything about difficulty at all, and why the
-ladder in `docs/CIV6_COMPUTER_CONTROL.md` is only climbable from a seat. Taking
-that seat is the entire point.
+Civilization VI runs a **Single Player** game with CIVVIS in the human seat.
+The browser's Difficulty setting supplies `--difficulty`. Firaxis opponents
+receive the AI bonuses for that level, and the controller keeps the usual
+human adjustments. In the earlier [autoplay trials](GROUNDING.md), Firaxis
+played every seat.
+
+The browser offers only the game difficulty. To set independent AI bonus
+levels from **1 (Settler)** to **8 (Deity)**, use the
+[controller commands](CIV6_COMPUTER_CONTROL.md#choosing-a-difficulty).
+`--civvis-difficulty` sets the controller's level and `--ai-fix-difficulty`
+sets the CIVVIS AI fix opponents' level. See
+[Single Player AI bonuses](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game).
 
 It is an **AI simulation** in the way that matters to the person watching:
 nobody is at the keyboard. You do not end turns, choose production, or move a
