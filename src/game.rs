@@ -1769,6 +1769,8 @@ struct PlayerFastEntry {
     pantheon_idx: Option<usize>,
     gov_idx: Option<usize>,
     era: usize,
+    /// [`Game::game_progress_ratio`].
+    progress: f64,
     tech_bits: u128,
     civic_bits: u128,
     techs_snapshot: Vec<Name>,
@@ -16206,6 +16208,7 @@ impl Game {
             pantheon_idx,
             gov_idx,
             era,
+            progress: self.count_progress(player),
             tech_bits,
             civic_bits,
             techs_snapshot: player.techs.iter().copied().collect(),
@@ -16256,6 +16259,7 @@ impl Game {
         {
             let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
             entry.era = era;
+            entry.progress = self.count_progress(player);
             entry.tech_bits = tech_bits;
             entry.civic_bits = civic_bits;
             entry.techs_snapshot.clear();
@@ -16504,6 +16508,11 @@ impl Game {
     #[inline]
     pub(in crate::game) fn player_fast_era(&self, pid: usize) -> Option<usize> {
         self.with_player_fast(pid, |entry| entry.era)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_fast_progress(&self, pid: usize) -> Option<f64> {
+        self.with_player_fast(pid, |entry| entry.progress)
     }
 
     #[inline]
