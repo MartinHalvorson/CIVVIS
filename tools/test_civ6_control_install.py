@@ -2787,13 +2787,19 @@ class SwapVerbIsWiredTest(unittest.TestCase):
         import re
 
         source = self._agent_source()
-        bridge = (Path(__file__).resolve().parents[1] / "src/bin/civvis_orders.rs").read_text(
-            encoding="utf-8"
+        bridge = Path(__file__).resolve().parents[1] / "src/bin"
+        literals = re.findall(
+            r'kind: "unit",\s*subject: [^\n]*\s*verb: Some\("([A-Z_]+)"\.to_string\(\)\)',
+            (bridge / "civvis_orders.rs").read_text(encoding="utf-8"),
         )
-        unit_orders = re.findall(
-            r'kind: "unit",\s*subject: [^\n]*\s*verb: Some\("([A-Z_]+)"\.to_string\(\)\)', bridge
+        # The translation table: `bridge.act(*unit, "FOUND_CITY")`.
+        calls = re.findall(
+            r'\b(?:act|aim|join|unit)\(\s*\*?\w+,\s*"([A-Z_]+)"',
+            (bridge / "civvis_orders/translation.rs").read_text(encoding="utf-8"),
         )
-        self.assertGreater(len(unit_orders), 10, "the scan found the bridge's unit orders")
+        self.assertGreater(len(literals), 1, "the scan found the bridge's literals")
+        self.assertGreater(len(calls), 25, "the scan found the table's unit orders")
+        unit_orders = literals + calls
         for verb in sorted(set(unit_orders)):
             handled = f'"{verb}"' in source or f'"UNITOPERATION_{verb}"' in source
             self.assertTrue(handled, f"the mod has no handler for the bridge's {verb}")

@@ -25757,7 +25757,7 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
   cx.globalAlpha = alpha;
-  cx.lineCap = "round";
+  cx.lineCap = "round"; cx.lineJoin = "round";
   cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
@@ -25859,6 +25859,7 @@ function drawUnitMovementTails(unitAlpha) {
   if (UNIT_TAIL_TURNS <= 0) return;
   const trails = state.unit_move_trails;
   if (!Array.isArray(trails) || !trails.length) return;
+  const unseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const trail of trails) {
     const age = state.turn - trail.turn;
     if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
@@ -25872,6 +25873,7 @@ function drawUnitMovementTails(unitAlpha) {
       nearX = point.x; nearY = point.y;
       return mapPointToView(point);
     });
+    if (unseen?.(points)) continue;
     strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),
                         unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS));
   }
@@ -26170,6 +26172,7 @@ function drawFlatGround(now0) {
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
   const marks = flatMarkStamper(cityTiles, campSet, districtBuildings);
+  marks?.ready(onscreen);
   for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
@@ -26188,9 +26191,8 @@ function drawFlatGround(now0) {
       }
       continue;
     }
-    if (!marks?.stamp(t, k, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
+    if (!marks?.stamp(t, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
   }
-  marks?.made();
   for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
   // geometry and controls alone. Empire goes first because Settler's site
@@ -26367,6 +26369,7 @@ function drawFlatOverGround(ground, now0) {
     const y = yy - (ct ? elev(ct) : 0)
               - (ct?.hills ? HILL_SEATED_SYMBOL_LIFT : 0);
     if (cityHidden?.(x, y)) continue;
+    cx.lineJoin = "miter";  // not whatever the city before it left
     const cityState = ownerIsCityState(c.owner);
     if (cityState) {
       cx.save();
@@ -26407,7 +26410,7 @@ function drawFlatOverGround(ground, now0) {
       cx.globalAlpha = 1;
       cx.font = "700 " + (11 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 3;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 3; cx.lineJoin = "round";
       // below the ring, not above it: above is where the nameplate lives and
       // the number simply vanished behind it
       // an amenity deficit reads as a negative number, loyalty as a bare one,
@@ -26491,7 +26494,7 @@ function drawFlatOverGround(ground, now0) {
     if (left > 0) {
       cx.font = "700 " + (10 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6; cx.lineJoin = "round";
       cx.strokeText(left + "t", bx, by + 11 * k);
       cx.fillStyle = "#e6dfcd"; cx.fillText(left + "t", bx, by + 11 * k);
     }
@@ -26505,10 +26508,12 @@ function drawFlatOverGround(ground, now0) {
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
-  const unitHidden = typeof flatCoverTest === "function" ? flatCoverTest(FLAT_COVER_TILE * S) : null;
+  const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
+  const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
     const [tileX, tileY] = worldXY(u.pos);
     if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
+    cx.lineJoin = "miter";
     let x = tileX, y = tileY;
     let moving = false;
     let moveSample = null, trailPoints = null;
@@ -26524,6 +26529,7 @@ function drawFlatOverGround(ground, now0) {
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
       mv.e = moveSample.e;
       moving = true;
+      if (pathUnseen?.(trailPoints) && anim.strike?.id !== u.id) continue;
     }
     // A comet tail behind anything on the move. Watching a turn resolve, the
     // eye can otherwise only catch whichever unit it happened to be pointed
@@ -26632,7 +26638,7 @@ function drawFlatOverGround(ground, now0) {
     cx.stroke();
     cx.globalAlpha = 1;
   }
-  cx.font = "bold 13px sans-serif"; cx.textAlign = "center";
+  cx.font = "bold 13px sans-serif"; cx.textAlign = "center"; cx.lineJoin = "round";
   for (let i = anim.floats.length - 1; i >= 0; i--) {
     const f = anim.floats[i];
     const e = (now - f.t0) / 700;
@@ -32392,6 +32398,23 @@ const PROMISE_WORDS = {
   no_conversion: "Promise Not to Convert My Cities",
   no_excavating: "Promise Not to Dig Up My Artifacts",
 };
+const COMPETITION_NAMES = {
+  EMERGENCY_WORLDS_FAIR: "World's Fair", EMERGENCY_WORLD_GAMES: "World Games",
+  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "Space Station",
+  EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
+  EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
+};
+// A World Congress vote in words: the resolution's own title, whom a request
+// is about, and Support or Oppose where that is the question.
+function congressVoteLabel(vote) {
+  const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
+  const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
+  const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
+  const [side, target] = vote.choice.split(":");
+  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
+    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
+  return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
+}
 function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // How a finished game's result is denoted. An ordinary result is named by its
 // victory type — a "Science victory". A Mercy Rule ending is denoted by the
@@ -34277,9 +34300,10 @@ function drawSide(force = true) {
   const govs = noGov ? [] : legalFor("government"), dedications = noGov ? [] : legalFor("choose_dedication");
   const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
   const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
+  const competitions = noGov ? [] : (state.competitions || []);
   const levies = noGov ? [] : legalFor("levy_military");
   const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || levies.length || dealReplies.length)) {
+  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || competitions.length || levies.length || dealReplies.length)) {
     if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
@@ -34304,6 +34328,19 @@ function drawSide(force = true) {
           `<b>${target} · ${turns}t${progress}</b></div>`;
       }).join("");
     }
+    politics += competitions.map(running => {
+      const scores = running.scores || {}, turns = Math.max(0, running.ends - state.turn);
+      const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+      const ours = running.target === me.id ? "your request"
+        : running.members?.length && !running.members.includes(me.id) ? "you take no part"
+        : `your score ${compactStat(scores[me.id] || 0)}`;
+      const ahead = best > 0 && Number(leader) !== me.id
+        ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+      const asker = Number.isInteger(running.target) && running.target !== me.id
+        ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+      return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+        `<b>${ours}${ahead} · ${turns}t</b></div>`;
+    }).join("");
     if (!SPEC && dedications.length) {
       politics += `<div class="row"><span class="muted">Age dedication</span><b>${titleCase(me.age)}</b></div>` +
         dedications.map(a => `<button onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}</button>`).join("");
@@ -34316,7 +34353,7 @@ function drawSide(force = true) {
       const onePerResolution = congressVotes.filter((vote, index, votes) =>
         votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
-        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${titleCase(a.resolution)}: ${titleCase(a.choice)} (${a.votes})</button>`).join("");
+        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
     }
     if (!SPEC && aidActions.length) {
       const requests = new Map((state.active_emergencies || [])
@@ -38370,7 +38407,7 @@ function actionOptionsFor(next) {
     const votes = legalFor("congress_vote").filter((vote, index, all) =>
       all.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
     return votes.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "⚖",
-      name: `${escapeAttr(titleCase(action.resolution))}: ${escapeAttr(titleCase(action.choice))}`,
+      name: escapeAttr(congressVoteLabel(action)),
       note: `${action.votes} vote${action.votes === 1 ? "" : "s"}`,
       onclick: `send(${JSON.stringify(action)})`})).join("") +
       actionMore(votes.length, `openEmpire("government")`, "Government");

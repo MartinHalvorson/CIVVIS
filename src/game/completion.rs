@@ -835,18 +835,7 @@ impl Game {
                 // The score the project declares only means something while a
                 // competition CIVVIS runs itself is open; a mirrored one is
                 // counted by the host and must not be counted twice.
-                if spec.competition_score > 0.0 && self.victory_eligible(pid) {
-                    if let Some(running) = self.competition.as_mut() {
-                        if running.ends > self.turn
-                            && running.target != Some(pid)
-                            && spec
-                                .host_competition_kinds()
-                                .any(|kind| kind == running.kind)
-                        {
-                            *running.scores.entry(pid).or_insert(0.0) += spec.competition_score;
-                        }
-                    }
-                }
+                self.score_competition_project(pid, &spec);
                 if !spec.repeatable
                     && self.players[pid]
                         .science_projects
