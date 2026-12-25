@@ -93,7 +93,7 @@ fn each_force_forms_up_along_its_own_front() {
         let game = Game::new_with(options);
         let plan = historical_terrain::by_id(scenario.id).unwrap();
         let rules = Rules::embedded();
-        for side in 0..2 {
+        for (side, &front) in plan.fronts.iter().enumerate() {
             // Aircraft are based rather than drawn up: a squadron belongs
             // to whatever can carry it, not to a place in the line, so it
             // is not held to the front the ground and the ships form on.
@@ -118,7 +118,6 @@ fn each_force_forms_up_along_its_own_front() {
             // Four hexes is loose on purpose: a line spills backward when
             // its own front is short, and some of these fronts are two
             // tiles wide by design.
-            let front = plan.fronts[side];
             let (fx, fy) = historical_terrain::chart_point(&game.map, front.from);
             let (tx, ty) = historical_terrain::chart_point(&game.map, front.to);
             for pos in &placed {
