@@ -7263,6 +7263,7 @@ whose Science the tenth is taken from is read off the modifier's name
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
+
 ## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7294,14 +7295,12 @@ city fought far above what the game allows.
   Civilopedia's sentence.
 - All 19,783 readings of a city-state at war with us through its Suzerain let us
   send Envoys. All 24 of one we had declared war on did not.
-
 - The World Congress banned our trade 34 times. In the 658 readings from the 20
   turns after each ban we never had a route to a rival, and in 196 of them we had
   one to a city-state. In the 10 turns before, 79 of 325 had one to a rival.
 
 The mission tooltips named the Online prices at every speed. They read the game's
 own now (`mission_gold`).
-
 
 ## Four leaders' missing rows (2026-12-24)
 
