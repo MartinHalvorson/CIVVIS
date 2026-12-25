@@ -1097,6 +1097,9 @@ const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
 /// and the next request takes a turn to convene: 956 pairs of sessions in 1,500
 /// live Online games are exactly 17 turns apart, and none are closer.
 const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
+
+/// `FAVOR_COST_FOR_EMERGENCY`: what each request costs the one who calls it.
+pub const SPECIAL_SESSION_FAVOR: f64 = 30.0;
 /// Measured: 8 of 8 razed in live games cost exactly this with every major
 /// that had met the city-state.
 const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
@@ -8135,6 +8138,10 @@ pub struct EmergencyProposal {
     /// The faith a Religious Emergency's Holy City was turned to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub religion: Option<String>,
+    /// Who paid to put it to the next Special Session. It waits until somebody
+    /// does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub called_by: Option<usize>,
 }
 
 /// A passed Emergency. A member's contributions are its score
@@ -10340,6 +10347,10 @@ pub enum Action {
         choice: String,
         votes: u32,
     },
+    /// Pay 30 Favor to put a waiting request to a Special Session.
+    CallSpecialSession {
+        request: u32,
+    },
     AssignSpy {
         spy: u32,
         city: u32,
@@ -10553,6 +10564,7 @@ impl Action {
                 | Action::RejectDeal { .. }
                 | Action::Trade { .. }
                 | Action::CongressVote { .. }
+                | Action::CallSpecialSession { .. }
                 | Action::AssignSpy { .. }
                 | Action::SpyMission { .. }
                 | Action::PromoteSpy { .. }
@@ -19165,8 +19177,8 @@ impl Game {
     /// Seat the oldest still-valid queued Emergency, if a Special Session is
     /// allowed to open at all. A queued proposal simply waits its turn rather
     /// than being dropped, because the crisis has not gone away.
-    /// Open a Special Session on every request that still stands. Of 3,198 in
-    /// live games 449 heard more than one, up to seven.
+    /// Open a Special Session on every request that was called and still
+    /// stands. Of 3,198 in live games 449 heard more than one, up to seven.
     fn convene_pending_emergency(&mut self) {
         if self.congress.is_some()
             || self.last_special_session > 0
@@ -19192,23 +19204,25 @@ impl Game {
             }
         }
         self.pending_emergencies = heard;
-        if self.pending_emergencies.is_empty() {
+        let resolutions: Vec<CongressResolution> = self
+            .pending_emergencies
+            .iter()
+            .filter(|proposal| proposal.called_by.is_some())
+            .map(|proposal| CongressResolution {
+                id: Self::emergency_resolution_id(proposal.id),
+                title: emergencies::emergency_title(&proposal.kind).to_string(),
+                choices: vec!["A:support".to_string(), "B:oppose".to_string()],
+                ballots: BTreeMap::new(),
+            })
+            .collect();
+        if resolutions.is_empty() {
             return;
         }
         self.last_special_session = self.turn;
         self.congress = Some(CongressSession {
             convened: self.turn,
             closes: self.congress_vote_deadline(),
-            resolutions: self
-                .pending_emergencies
-                .iter()
-                .map(|proposal| CongressResolution {
-                    id: Self::emergency_resolution_id(proposal.id),
-                    title: emergencies::emergency_title(&proposal.kind).to_string(),
-                    choices: vec!["A:support".to_string(), "B:oppose".to_string()],
-                    ballots: BTreeMap::new(),
-                })
-                .collect(),
+            resolutions,
         });
     }
 
@@ -19268,6 +19282,7 @@ impl Game {
             eligible,
             requested: self.turn,
             religion: None,
+            called_by: None,
         });
         // A one-round ballot has to start before the first player acts.
         // Earlier players would miss a session opened during this capture, so
