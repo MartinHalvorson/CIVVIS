@@ -5873,47 +5873,23 @@ impl Game {
         }
 
         let mut key_buf = [0u8; 48];
-        let mut has_founded_city: Option<bool> = None;
+        let mut new_continents: Vec<usize> = Vec::new();
         while continent_mask != 0 {
             let continent = continent_mask.trailing_zeros() as usize;
             continent_mask &= continent_mask - 1;
             let key_str = format_continent_key(&mut key_buf, continent);
-            if self.players[pid].counters.contains_key(key_str) {
-                continue;
-            }
-            self.players[pid].counters.insert(key_str.to_string(), 1);
-            let founded = *has_founded_city
-                .get_or_insert_with(|| self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty()));
-            if founded {
-                self.first_historic_moment(
-                    pid,
-                    &format!("continent:{continent}"),
-                    None,
-                    Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                );
-                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
         }
-        if let Some(overflow) = continent_overflow {
-            for continent in overflow {
-                let key_str = format_continent_key(&mut key_buf, continent);
-                if self.players[pid].counters.contains_key(key_str) {
-                    continue;
-                }
-                self.players[pid].counters.insert(key_str.to_string(), 1);
-                let founded = *has_founded_city.get_or_insert_with(|| {
-                    self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty())
-                });
-                if founded {
-                    self.first_historic_moment(
-                        pid,
-                        &format!("continent:{continent}"),
-                        None,
-                        Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                    );
-                    self.dedication_trigger(pid, "continent_or_wonder", 1);
-                }
+        for continent in continent_overflow.into_iter().flatten() {
+            let key_str = format_continent_key(&mut key_buf, continent);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
+        }
+        if !new_continents.is_empty() {
+            self.note_new_continents(pid, &new_continents);
         }
 
         // Only ground nobody had seen can close the ring, so this is asked on
@@ -5967,6 +5943,44 @@ impl Game {
             }
         }
         (true, seen_city_owners, remembered_a_new_city)
+    }
+
+    /// `pid` sees ground on `continents` for the first time.
+    ///
+    /// The one its people start on is theirs and earns nothing, and so nobody
+    /// is the first to find it later: of 259 homelands of rivals sighted in
+    /// logged games none paid. Any other pays whoever sees it first, from the
+    /// first turn on.
+    fn note_new_continents(&mut self, pid: usize, continents: &[usize]) {
+        let known = &self.players[pid].counters;
+        // ';' is the character after ':'.
+        let knows_one = known.has_rule_in_range("discovered_continent:", "discovered_continent;");
+        let home = if knows_one {
+            None
+        } else {
+            let stands_on = |uid: &u32| self.map.tiles[&self.units[uid].pos].continent;
+            let units = self.player_unit_ids(pid);
+            let settler = units.iter().find(|uid| self.units[uid].kind == "settler");
+            settler
+                .and_then(stands_on)
+                .or_else(|| units.iter().find_map(stands_on))
+                .or(continents.first().copied())
+        };
+        for &continent in continents {
+            self.players[pid]
+                .counters
+                .insert(format!("discovered_continent:{continent}"), 1);
+            let found = home != Some(continent);
+            self.first_historic_moment(
+                pid,
+                &format!("continent:{continent}"),
+                None,
+                found.then_some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
+            );
+            if found {
+                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            }
+        }
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of

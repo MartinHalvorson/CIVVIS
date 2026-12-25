@@ -879,6 +879,10 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             "HotseatSparesSeatFaith": False,
             "HotseatBuysSeatFaith": False,
         })
+    if "rhai-5" in (getattr(args, "rival_mods", None) or []):
+        # The World Congress votes RHAI v5 usually casts, from finished games
+        # (CivvisControlAgent.lua `CivvisHotseatForecast`).
+        config["HotseatForecastBallot"] = True
     # `--person-board` (off unless asked): the person's own board, for a mirror
     # of the game as their seat sees it (CivvisPersonBoard.lua). Read by the
     # installer (`install.hotseat_person_board_wanted`) and by that script.
