@@ -91,3 +91,18 @@ fn a_conquest_takes_the_garrison_and_sends_the_archaeologist_home() {
     assert_eq!(game.units[&digger].pos, (4, 8));
     assert_eq!(game.units[&builder].owner, 1);
 }
+
+/// "Will not be pillaged if the city is captured": the Flood Barrier alone.
+#[test]
+fn a_captured_city_keeps_its_flood_barrier_whole() {
+    let (mut game, city) = world();
+    let [granary, barrier] = ["granary", "flood_barrier"].map(Name::new);
+    let held = game.cities.get_mut(&city).unwrap();
+    held.pop = 6;
+    held.buildings.extend([granary, barrier]);
+    game.capture_city(city, 1);
+    let taken = &game.cities[&city];
+    assert!(taken.buildings.contains(&granary) && taken.buildings.contains(&barrier));
+    assert!(taken.pillaged_buildings.contains(&granary));
+    assert!(!taken.pillaged_buildings.contains(&barrier));
+}

@@ -78,7 +78,10 @@ The Season 6 pool has nine maps, and each match drafts from it:
 |---|---|
 | Lakes | `--map lakes`, by the game's script |
 | Pangaea, Classic Ridges | `--map pangaea`, by the game's script; BBM redraws one with too much water in its middle |
-| Seven Seas, Continents & Islands, Primordial, Tilted Axis | in the game; not ported yet |
+| Seven Seas | `--map seven_seas`, by the game's script |
+| Continents & Islands | `--map continents_islands`, by the game's script |
+| Primordial | `--map primordial`, by the game's script |
+| Tilted Axis | in the game; not ported yet |
 | Rich Highlands, Rich Riverlands | BBM's variants of the game's Highlands, which is not ported yet |
 | Pangaea Ultima East-West | BBM's own |
 

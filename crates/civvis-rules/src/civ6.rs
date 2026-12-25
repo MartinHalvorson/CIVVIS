@@ -94,7 +94,7 @@ pub const MAPS: [MapSpec; 15] = [
     MapSpec {
         id: "Seven_Seas.lua",
         name: "Seven Seas",
-        civvis: None,
+        civvis: Some("seven_seas"),
     },
     MapSpec {
         id: "Shuffle.lua",
@@ -119,12 +119,12 @@ pub const MAPS: [MapSpec; 15] = [
     MapSpec {
         id: "Continents_Islands.lua",
         name: "Continents & Islands",
-        civvis: None,
+        civvis: Some("continents_islands"),
     },
     MapSpec {
         id: "Primordial.lua",
         name: "Primordial",
-        civvis: None,
+        civvis: Some("primordial"),
     },
     MapSpec {
         id: "Splintered_Fractal.lua",

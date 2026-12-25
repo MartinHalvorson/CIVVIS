@@ -107,6 +107,7 @@ CROSS_EXPANSION = re.compile(r"_Expansion[12]\.xml$", re.IGNORECASE)
 TABLE_KEYS = {
     "Units": "UnitType",
     "Units_XP2": "UnitType",
+    "Buildings_XP2": "BuildingType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
@@ -403,6 +404,10 @@ class Database:
                         del rows[key]
 
     def rows(self, table: str) -> list[dict]:
+        # Unlisted, a table is never loaded, and every comparison against it
+        # would pass on nothing.
+        if table not in TABLE_KEYS:
+            raise KeyError(f"{table} is not in TABLE_KEYS")
         return list(self.tables.get(table, {}).values())
 
 
@@ -2386,6 +2391,11 @@ def project_buildings(database: Database) -> dict[str, dict]:
         slug(row["BuildingType"], "BUILDING_"): number(row.get("TourismBombValue"))
         for row in database.rows("Building_TourismBombs_XP2")
     }
+    spared = {
+        slug(row["BuildingType"], "BUILDING_")
+        for row in database.rows("Buildings_XP2")
+        if row.get("Pillage") is not None and not truthy(row["Pillage"])
+    }
     projected = {}
     for row in database.rows("Buildings"):
         if truthy(row.get("IsWonder")):
@@ -2402,6 +2412,7 @@ def project_buildings(database: Database) -> dict[str, dict]:
             "yields": yields.get(name, {}),
             "regional_range": number(row.get("RegionalRange")),
             "rock_concert_tourism": concerts.get(name, 0),
+            "not_pillaged": name in spared,
         }
         if row.get("PrereqTech"):
             entry["tech"] = slug(row["PrereqTech"], "TECH_")
@@ -3203,6 +3214,7 @@ def ours_buildings() -> dict[str, dict]:
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
             "rock_concert_tourism": entry.get("effects", {}).get("rock_concert_tourism", 0),
+            "not_pillaged": bool(entry.get("effects", {}).get("not_pillaged", 0)),
         }
         for key in (
             "tech",
