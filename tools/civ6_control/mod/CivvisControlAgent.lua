@@ -12230,6 +12230,18 @@ local function exportState(player, pid, turn, frame, eventKind)
 						end
 					end
 					table.sort(promotions);
+					-- GovernorDetailsPanel.lua:186 asks the game before enabling
+					-- the button. Missing APIs and an explicit refusal are distinct.
+					local canEarnEmbrasure = nil;
+					if definition.GovernorType == "GOVERNOR_THE_DEFENDER"
+							and type(governor_points) == "number" and type(governor_points_spent) == "number"
+							and governor_points - governor_points_spent == 1 then
+						canEarnEmbrasure = try(function()
+							local promotion = GameInfo.GovernorPromotions["GOVERNOR_PROMOTION_EMBRASURE"];
+							local offered = governors:CanEarnPromotion(definition.Hash, promotion.Hash);
+							if type(offered) == "boolean" then return offered; end
+						end, nil);
+					end
 					local city = try(function() return governor:GetAssignedCity(); end);
 					governor_roster[#governor_roster + 1] = {
 						type = definition.GovernorType,
@@ -12246,6 +12258,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 							return governor:GetNeutralizedTurns();
 						end, 0),
 						promotions = promotions,
+						can_earn_embrasure = canEarnEmbrasure,
 					};
 				end);
 			end

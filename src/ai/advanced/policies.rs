@@ -194,6 +194,7 @@ impl HeldPoliciesSnapshot {
 mod bastions;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
+mod victor;
 
 #[cfg(test)]
 #[path = "policies/rationalism_tests.rs"]
@@ -2315,6 +2316,15 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
+        if governor == "victor"
+            && available.iter().any(|p| p == "defense_logistics")
+            && available.iter().any(|p| p == "embrasure")
+            && self.victor_has_a_shot(g, pid)
+        {
+            think!(self.journal(), Government, Decision, "Victor takes Embrasure before Defense Logistics";
+                   "his walls have a shot at an invading army and the city can still heal");
+            return Some("embrasure".to_owned());
+        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         Self::governor_promotion_priority(strategy, governor)
             .iter()

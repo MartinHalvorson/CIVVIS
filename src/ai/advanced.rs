@@ -2807,6 +2807,8 @@ pub struct AdvancedAi {
     /// the host accepts them as separate asynchronous operations; this adapter
     /// is therefore bridge-specific and remains off in engine play.
     pub live_governor_assignment_adapter: bool,
+    /// The host offered Victor an extra shot at this post on this turn.
+    native_embrasure: Option<(u32, Pos)>,
     /// Let more than one settler exist at a time, up to the shortfall against
     /// the city target.
     ///
