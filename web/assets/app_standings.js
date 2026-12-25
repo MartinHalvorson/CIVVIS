@@ -599,6 +599,9 @@ if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) {
     toggleSpecPause();
     drawPhoneBar();
   });
+  // The site's name over the globe goes with the first finger on the map.
+  document.getElementById("map").addEventListener("pointerdown", () =>
+    document.documentElement.classList.add("phone-touched"), {once: true, passive: true});
   // The rows are shorter on a phone's side, and their height is kept by what
   // the table is, which a turn of the phone does not change.
   matchMedia("(orientation: landscape)").addEventListener("change", () => {

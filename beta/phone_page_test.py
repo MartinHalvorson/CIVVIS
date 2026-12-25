@@ -272,6 +272,36 @@ class OnAPhone(first_frame.Drawn):
         small = [one for one in controls if min(one[1], one[2]) < FINGER]
         self.assertEqual(small, [], "controls a finger misses")
 
+    def test_it_says_what_the_page_is_until_a_finger_moves_the_map(self):
+        # The left panel says it, and a phone opens with that panel closed.
+        # Until 2026-12-25 nothing on the screen named the site or the game.
+        name = """(() => {
+          const one = document.getElementById('phone-name'), style = getComputedStyle(one);
+          if (!one.offsetWidth || style.visibility === 'hidden') return null;
+          const lines = [...one.children].filter(line => line.offsetWidth), words = document.createRange();
+          const at = lines.map(line => { words.selectNodeContents(line); return words.getBoundingClientRect(); });
+          return {box: [Math.min(...at.map(line => line.left)), at[0].top, Math.max(...at.map(line => line.right)), at.at(-1).bottom].map(Math.round),
+            says: lines.map(line => line.textContent)};
+        })()"""
+        dev = self.visits.dev
+        said = dev.evaluate(name)
+        panel = dev.evaluate("[document.querySelector('#side h1').textContent, ...[...document.querySelectorAll('#side .tagline > span')].map(line => line.textContent)]")
+        self.assertEqual(said["says"], panel[:len(said["says"])], "the left panel's own words")
+        self.assertEqual(len(said["says"]), 4 if self.tall > 700 else 3)
+        left, top, right, bottom = said["box"]
+        self.assertTrue(0 <= left < right <= self.wide, said)
+        self.assertGreaterEqual(top, self.before["strip"][3], "under the strip")
+        self.assertLess(bottom, 170, "on the sky, not down the map")
+        # The menu says it in its own place, and the name is back behind it.
+        self.tap("#paneltoggle")
+        self.assertIsNone(dev.evaluate(name))
+        self.tap("#paneltoggle")
+        self.assertEqual(dev.evaluate(name), said)
+        # A finger goes through it to the map, and it does not come back.
+        self.assertEqual(dev.evaluate(f"document.elementFromPoint({(left + right) // 2}, {(top + bottom) // 2}).id"), "map")
+        self.tap("#phone-name")
+        self.assertIsNone(dev.evaluate(name))
+
     def test_under_the_debugger_s_box_the_map_ends_where_the_screen_does(self):
         # The page does not scroll. Until 2026-12-25 the map area was a whole
         # screen tall under the box, and the bar at its foot was off a phone.
