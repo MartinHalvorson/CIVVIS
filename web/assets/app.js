@@ -32404,7 +32404,9 @@ function congressVoteLabel(vote) {
   const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
   const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
   const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
-  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] || titleCase(vote.choice);
+  const [side, target] = vote.choice.split(":");
+  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
+    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
   return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
 }
 function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
