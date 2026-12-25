@@ -7832,26 +7832,32 @@ sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:
 
 | What happened | Roads | |
 |---|---|---|
-| the sea floods a Coastal Lowland tile | 381 | every one pillaged |
-| the tile goes under for good | 24 | every road gone |
-| a nuclear strike | 1,084 | in 190 places with two roads or more, 189 of them no wider than a blast; Railroads and City Centers too |
-| one road alone | 40 | not told apart |
-| an improvement pillaged by anything but the sea, on a road | 835 | 660 roads stayed whole; most of the other 175 lie in blasts |
+| the sea flooded the tile | 381 | every road it flooded |
+| anything else | 1,124 | in 230 places, 229 of them no wider than a blast; 204 in City Centers, 57 Railroads |
 
-None was pillaged before turn 111, though storms, floods and raiders come from the start. So
-those leave a road alone.
+The logs do not name the blasts, so the second row rests on its shape and on the shipped
+column. Storms, river floods and raiders are not in it. Where something other than the sea
+pillaged an improvement on a road and no other road within two tiles was hit, 657 of 659
+roads stayed whole. No road was pillaged before turn 111.
 
-**A pillaged road is no road.** Of 93 steps of our own units onto or off one, none was
-cheaper for it. Here `road` is 0 and `pillaged_road` keeps the level, so all that reads a
-road finds none.
+A tile that goes under for good loses its road. All 316 roads that vanished went that way,
+292 of them pillaged before.
 
-**It stays so.** Traders walked over one 8 times and mended none, and here they lay none
-there. 1,202 were still pillaged when the log ended, after 12 turns in the middle case and 20
-or more in 437. A Military Engineer's new Railroad is whole again.
+**A pillaged road is no road.** None of 93 steps of our own units onto or off one paid the
+price of a road. 67 paid exactly that of the ground; the other 26 are unexplained. Here
+`road` is 0 and `pillaged_road` keeps the level, so all that reads a road finds none.
+
+**Only a better road mends it.** 1,199 were still pillaged when the log ended, 437 of them
+after 20 turns or more. Not one came back as the road it had been. The 15 that did come back
+were a better kind, 11 Modern Roads and 4 Railroads. Traders walked over a pillaged Modern
+Road 8 times and left it so. Here a Trader, too, mends one only with a better road, and a
+Military Engineer with a Railroad.
+
+**A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
 
 **Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
 pillage a road and another repair it. The rows name neither the units nor a price, and no
-log shows a repair for certain.
+log shows either for certain.
 
 ## Four leaders' missing rows (2026-12-24)
 
