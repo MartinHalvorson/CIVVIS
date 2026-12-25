@@ -5578,7 +5578,7 @@ mod tests {
     /// `the_storming`'s board with its army removed: a 200-hit-point city
     /// of player 1 behind 100 points of wall, and nothing else.
     pub(super) fn walled_city() -> (Game, u32) {
-        let mut g = build(position("the_storming").expect("known"), 4).expect("buildable");
+        let mut g = build(position("the_storming").expect("known"), 9).expect("buildable");
         let seeded: Vec<u32> = (0..2).flat_map(|pid| g.player_unit_ids(pid)).collect();
         for uid in seeded {
             g.remove_unit(uid);

@@ -81,7 +81,7 @@ fn only_a_refusal_that_stops_the_frame_is_stepped_past() {
 /// and not once every one of them is spent.
 #[test]
 fn explored_ground_re_opens_the_turn_only_for_a_seat_that_can_still_move() {
-    let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
+    let mut game = Game::new_full(2, 24, 16, 42, 20, 0, false);
     let (unit, to) = game
         .player_unit_ids(0)
         .into_iter()

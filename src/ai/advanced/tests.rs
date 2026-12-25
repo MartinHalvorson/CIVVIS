@@ -5910,7 +5910,7 @@ fn the_civs_own_unique_unit_earns_its_window() {
 
 #[test]
 fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
-    let seed = crate::rng::fixture_seed("ENVOYPRIORITY", 71_009);
+    let seed = crate::rng::fixture_seed("ENVOYPRIORITY", 71_010);
     let mut game = Game::new_full(2, 20, 14, seed, 500, 1, false);
     let settler = game
         .player_unit_ids(0)
@@ -8856,7 +8856,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
 #[test]
 fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
     let setup = |version: u8| {
-        let (mut game, city, _) = empire_with_a_capital(79_149);
+        let (mut game, city, _) = empire_with_a_capital(79_213);
         game.cities.get_mut(&city).unwrap().pop = 3;
         game.players[0].government = Some("chiefdom".to_string());
         game.players[0].civics.extend([
@@ -10502,7 +10502,7 @@ struct ThreatDetourBoard {
 }
 
 fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
-    let (mut game, home) = camp_bounty_board(92_043);
+    let (mut game, home) = camp_bounty_board(92_046);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     // The route fixture intentionally makes all nearby sites dry. Keep
