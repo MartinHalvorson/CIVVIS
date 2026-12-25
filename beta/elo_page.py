@@ -616,12 +616,12 @@ def player_name(level: int, who: str, version: str | None = None) -> str:
 
 
 def version(at: object) -> str | None:
-    """A day as CIVVIS's version, `26-12-24`, and January 5, 2027 as `27-1-5`
-    (operator 2026-12-24: "maybe we should version civvis too ... We can just
-    use the date format. Jan can be simply 1 rather than 01"): a time, or a
-    text that begins with one. `strategies::version_date` in the viewer."""
+    """A day as CIVVIS's version, `20261224`, and January 5, 2027 as `20270105`
+    (operator 2026-12-24: "maybe we should version civvis too", then "lets use
+    20261224 instead of 26-12-24"): a time, or a text that begins with one.
+    `strategies::version_date` in the viewer."""
     day = re.match(r"(\d{4})-(\d\d)-(\d\d)", at.isoformat() if hasattr(at, "isoformat") else str(at or ""))
-    return f"{int(day[1]) % 100}-{int(day[2])}-{int(day[3])}" if day else None
+    return "".join(day.groups()) if day else None
 
 
 def centaur_name(person: str, turn: int | None, agent: str) -> str:

@@ -33,7 +33,7 @@ def node(script: str):
 
 
 PANEL = r"""
-let named = true, widths = {name: 137, rating: 48}, wrote = [];
+let named = true, widths = {name: 143, rating: 48}, wrote = [];
 const namedTableInPlay = () => named, document = {fonts: {status: "loaded"}};
 const HUD_ELO_MAX_TYPE_SIZE = 13;
 const widestPlayerHudText = cells => cells[0].kind === "name" ? widths.name : widths.rating;
@@ -60,7 +60,7 @@ class TheFirstTableIsSeatedByTheWidthsItWillHave(unittest.TestCase):
           openRatedPlayerFloors(hud); const opened = did(); seat();
           const moved = syncRatedPlayerFloors(hud);
           console.log(JSON.stringify({opened, moved, after: did(), again: syncRatedPlayerFloors(hud)}));""")
-        self.assertEqual(out, {"opened": ["--hud-player-min 137px", "--hud-elo-min 48px"], "moved": False, "after": [], "again": False})
+        self.assertEqual(out, {"opened": ["--hud-player-min 143px", "--hud-elo-min 48px"], "moved": False, "after": [], "again": False})
 
     def test_a_table_of_other_widths_is_still_measured_and_moves_them(self):
         out = node(PANEL + """
