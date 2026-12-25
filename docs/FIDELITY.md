@@ -7075,6 +7075,40 @@ What is left is mostly in the reading:
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
   Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
 
+## What a finished build leaves over (2026-12-24)
+
+`City_BuildQueue.csv`, a log the game writes itself, has one row a turn for each
+city: the Production added, what the build has now, what it needs and what it
+leaves over. In two Online games with six computer seats
+(`single-20261224T214233Z`, `single-20261224T225040Z`), 3,408 builds were
+finished by cities whose own Production our export also gives.
+
+The leftover is the work paid in before this turn, plus the city's plain
+Production, less the cost. So two things help to finish a build and are never
+passed on:
+
+- **The leftover of the build before.** El Mirador brought 18.8 into a Shrine of
+  35 on turn 102 and added 135.7: it kept 100.7, not 119.5. Of 1,119 builds
+  finished in one turn with a leftover brought in, 899 kept exactly the excess
+  without it, and 8 the whole excess.
+- **Production only that kind of build gets** (a card, a Governor, a leader), in
+  full. We had divided the excess by the bonus instead.
+
+| | Builds as logged | Left over in all |
+|---|---|---|
+| The game | 3,408 | 85,660 |
+| This rule | 2,962 | 85,559 |
+| Before | 1,545 | 123,427 |
+
+A build counts as logged when it is within 0.6 (our export rounds a city's
+Production down) or, for this rule, between what the city's Production on that
+turn and on the turn before would leave. The extra 37,800 was 5.7% of all the
+Production those cities made.
+
+A leftover belongs to the city and not to the build in hand: choosing another
+build takes it along. Once a turn has gone into a longer build it is work like
+any other.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
