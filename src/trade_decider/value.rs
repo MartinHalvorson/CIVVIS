@@ -443,6 +443,10 @@ pub struct Position {
     /// caller fills it: a work is worth nothing to a seat with nowhere to put
     /// it, and the board does not list free slots.
     pub great_work_room: BTreeMap<String, i64>,
+    /// Gold a point of Favor is worth to a seat whose bank decides nothing.
+    /// Unset, the market's [`FAVOR_GOLD_PER_POINT`] stands; a Diplomacy seat
+    /// never reads it.
+    pub idle_favor_gold: Option<f64>,
     pub cities: Vec<CityMood>,
 }
 
@@ -511,6 +515,7 @@ impl Position {
             strategic_needs,
             great_works,
             great_work_room: BTreeMap::new(),
+            idle_favor_gold: None,
             cities,
         }
     }
@@ -746,7 +751,7 @@ impl Position {
         if self.lane == Some(VictoryTarget::Diplomacy) {
             FAVOR_GOLD_PER_POINT * DIPLOMACY_FAVOR_PREMIUM
         } else {
-            FAVOR_GOLD_PER_POINT
+            self.idle_favor_gold.unwrap_or(FAVOR_GOLD_PER_POINT)
         }
     }
 

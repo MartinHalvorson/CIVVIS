@@ -197,19 +197,24 @@ class RoundTripTest(unittest.TestCase):
     """A real settings file read by the real loader, against the table the DLC
     install would have baked in (`install.prelude`)."""
 
-    def lua_config(self, script: str, db: Path | None = None) -> dict:
+    def lua_config(self, script: str, occupied: Path | None = None) -> dict:
         rt = lua51.LuaRuntime(unpack_returned_tuples=True)
         con = sqlite3.connect(":memory:")
         con.row_factory = sqlite3.Row
 
         def query(sql):
-            if db is not None:
-                sql = sql.replace(workshop.shared_db().as_posix(), db.as_posix())
             rows = [dict(r) for r in con.execute(sql).fetchall()]
             return rt.table_from([rt.table_from(r) for r in rows])
         rt.globals().DB = rt.table_from({"Query": query})
-        rt.execute(script)
-        return self.plain(rt.globals().CivvisControlConfig)
+        try:
+            if occupied:
+                con.execute("ATTACH DATABASE ? AS civvisboot", (str(occupied),))
+            rt.execute(script)
+            attached = [row["name"] for row in con.execute("PRAGMA database_list")]
+            self.assertEqual("civvisboot" in attached, bool(occupied))
+            return self.plain(rt.globals().CivvisControlConfig)
+        finally:
+            con.close()
 
     def plain(self, table) -> dict:
         out = {}
@@ -223,7 +228,9 @@ class RoundTripTest(unittest.TestCase):
             db = workshop.publish(config, Path(tmp) / "c.sqlite")
             for seat, baked in workshop.seat_configs(config).items():
                 want = self.lua_config(install.prelude(baked) + "return")
-                got = self.lua_config(workshop.loader(None if seat < 0 else seat), db)
+                # Tell the loader its real test path. Rewriting only the SQL
+                # would attach a different file than the one it must verify.
+                got = self.lua_config(workshop.loader(None if seat < 0 else seat, {"test": db.resolve().as_posix()}))
                 want["RequireHarness"] = True
                 if seat > 0:
                     self.assertEqual(got["HotseatSeat"], seat)
@@ -241,8 +248,16 @@ class RoundTripTest(unittest.TestCase):
 
     def test_no_settings_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            got = self.lua_config(workshop.loader(2), Path(tmp) / "missing" / "c.sqlite")
+            path = Path(tmp).resolve() / "missing" / "c.sqlite"
+            got = self.lua_config(workshop.loader(2, {"test": path.as_posix()}))
         self.assertEqual(got, {"RequireHarness": True, "HotseatSeat": 2})
+
+    def test_a_name_in_use_is_never_borrowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            present = workshop.publish(person_config(), Path(tmp) / "occupied.sqlite").resolve()
+            for path in (present, present.with_name("other.sqlite")):
+                got = self.lua_config(workshop.loader(None, {"test": path.as_posix()}), occupied=present)
+                self.assertEqual(got, {"RequireHarness": True})
 
 
 if __name__ == "__main__":

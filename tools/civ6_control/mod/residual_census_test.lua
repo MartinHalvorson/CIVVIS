@@ -306,7 +306,7 @@ print("forfeit: the congress session is not forced before its ballot")
 -- ownership guard returned `civvis_complete` forever. Keep both halves: the
 -- export makes the normal CIVVIS order possible and the residual bridge clears
 -- a prompt that still survives a completed reply.
-local dedicationCount = agentSrc:find("dedication_choices = try(function()", 1, true)
+local dedicationCount = agentSrc:find("dedication_choices = CivvisK.readEra(function()", 1, true)
 local dedicationAllowance = dedicationCount
 	and agentSrc:find("GetPlayerNumAllowedCommemorations(pid)", dedicationCount, true)
 assert(dedicationCount and dedicationAllowance and dedicationCount < dedicationAllowance,

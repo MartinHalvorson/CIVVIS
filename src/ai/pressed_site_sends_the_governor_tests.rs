@@ -10,7 +10,7 @@ use std::sync::Arc;
 /// Our capital and two candidate sites four and five tiles away, with no
 /// Governor yet.
 fn board() -> (Game, u32, Pos, Pos) {
-    let mut game = Game::new_full(2, 30, 20, 918, 250, 0, false);
+    let mut game = Game::new_full(2, 30, 20, 919, 250, 0, false);
     game.clear_mirror_cities();
     let land: Vec<Pos> = game
         .map
