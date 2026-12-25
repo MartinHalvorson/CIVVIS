@@ -114,11 +114,18 @@ impl Game {
                 .max_by_key(|running| running.ends)?;
             let ours = native.scores.get(&pid).copied().unwrap_or(0.0);
             let leader = native.scores.values().copied().fold(0.0, f64::max);
+            let rival = native
+                .scores
+                .iter()
+                .filter(|(member, _)| **member != pid)
+                .map(|(_, score)| *score)
+                .reduce(f64::max);
             return Some(HostCompetition {
                 kind: native.kind.clone(),
                 ends: native.ends,
                 ours,
                 leader,
+                rival,
             });
         }
         (pid == 0)

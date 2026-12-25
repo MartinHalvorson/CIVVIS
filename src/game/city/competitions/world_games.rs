@@ -169,6 +169,7 @@ mod tests {
             ends: game.turn,
             ours: 10.,
             leader: 10.,
+            rival: None,
         }]);
         game.close_native_competition();
         assert_eq!(game.tourism_per_turn_model(0), 0.);

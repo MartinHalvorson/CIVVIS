@@ -1515,6 +1515,9 @@ pub(crate) struct SeatGift {
     pub favor: f64,
     /// Pingala holds the first titles: 1 Researcher first, 2 Connoisseur first.
     pub pingala: f64,
+    /// A Religion seat no rival follows turns to Culture (1) or Science (2)
+    /// inside this window of turns.
+    pub leave: Option<(u32, u32, f64)>,
     /// A Religion or Culture seat claims its Government Plaza too.
     pub plaza: f64,
 }
@@ -1522,7 +1525,10 @@ pub(crate) struct SeatGift {
 /// The product of every window of `list` that holds `turn`.
 pub(crate) fn gift_factors(list: &[(u32, u32, Yields)], turn: u32) -> Option<Yields> {
     let mut out: Option<Yields> = None;
-    for (_, _, y) in list.iter().filter(|(from, to, _)| (*from..*to).contains(&turn)) {
+    for (_, _, y) in list
+        .iter()
+        .filter(|(from, to, _)| (*from..*to).contains(&turn))
+    {
         let o = out.get_or_insert(Yields {
             food: 1.0,
             production: 1.0,
@@ -1600,6 +1606,7 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "greatpeople" => gift.great_people = value,
                 "favor" => gift.favor = value,
                 "pingala" => gift.pingala = value,
+                "leave" => gift.leave = Some((from, to, value)),
                 "plaza" => gift.plaza = value,
                 "tourism" => gift.tourism = value,
                 "envoys" => gift.growth_envoys = value > 0.0,
@@ -8328,6 +8335,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -14330,6 +14341,12 @@ impl Game {
             // like a human one: Settler and Warrior only. A seat dealt its own
             // cheat level gets that level's units instead.
             g.deal_start_units(i, *pos);
+            for _ in 0..seat_gift()
+                .filter(|_| g.is_handicap_exempt(i))
+                .map_or(0, |gift| gift.settlers)
+            {
+                g.spawn_unit("settler", i, *pos);
+            }
             g.reveal(i, *pos, 3);
         }
         if map_script.is_battlefield() {
@@ -14858,7 +14875,10 @@ impl Game {
                 if from == 0 || self.turn < from || (self.turn - from) % 10 != 0 {
                     continue;
                 }
-                let Some(home) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos)
+                let Some(home) = self
+                    .player_city_ids(pid)
+                    .first()
+                    .map(|cid| self.cities[cid].pos)
                 else {
                     continue;
                 };
@@ -14914,7 +14934,11 @@ impl Game {
         }) else {
             return;
         };
-        if let Some(pos) = self.player_city_ids(pid).first().map(|cid| self.cities[cid].pos) {
+        if let Some(pos) = self
+            .player_city_ids(pid)
+            .first()
+            .map(|cid| self.cities[cid].pos)
+        {
             for _ in 0..count {
                 self.spawn_unit("builder", pid, pos);
             }

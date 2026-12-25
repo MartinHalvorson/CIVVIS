@@ -55,47 +55,6 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
     })
 }
 
-/// Hoisted map-distance mode so tight exploration sweeps avoid repeated sphere
-/// and topology dispatch per pair.
-#[derive(Clone, Copy)]
-enum ExploreDist {
-    Cylinder(i32),
-    Rectangle,
-    General,
-}
-
-impl ExploreDist {
-    #[inline]
-    fn of(map: &crate::world::WorldMap) -> Self {
-        if map.sphere().is_none() {
-            match map.topology {
-                crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
-                crate::world::Topology::Rectangle => return Self::Rectangle,
-                _ => {}
-            }
-        }
-        Self::General
-    }
-
-    #[inline]
-    fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist(a, b),
-        }
-    }
-
-    #[inline]
-    fn capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist_capped(a, b, cap),
-        }
-    }
-}
-
 impl SafeHealingTargets {
     pub(super) fn build_blocked_bits(
         g: &Game,
@@ -2701,7 +2660,10 @@ impl BasicAi {
                 .iter()
                 .filter(|(_, city)| !explored.contains(city))
                 .flat_map(|(_, city)| {
-                    (1..=3).flat_map(|ring| g.wring(*city, ring)).filter(|pos| open(*pos)).take(1)
+                    (1..=3)
+                        .flat_map(|ring| g.wring(*city, ring))
+                        .filter(|pos| open(*pos))
+                        .take(1)
                 })
                 .min_by_key(|pos| (g.wdist(origin, *pos), *pos));
         }
@@ -2712,12 +2674,22 @@ impl BasicAi {
             .values()
             .map(|tile| tile.pos)
             .filter(|pos| !explored.contains(pos) && open(*pos))
-            .filter(|pos| reserved.iter().all(|held| g.wdist(*held, *pos) > DARK_RADIUS))
+            .filter(|pos| {
+                reserved
+                    .iter()
+                    .all(|held| g.wdist(*held, *pos) > DARK_RADIUS)
+            })
             .map(|pos| {
-                let dark = g.map.disk_count(pos, DARK_RADIUS, |near| !explored.contains(&near));
+                let dark = g
+                    .map
+                    .disk_count(pos, DARK_RADIUS, |near| !explored.contains(&near));
                 let away = g.wdist(origin, pos);
                 // Per-mille so the ranking stays whole-numbered.
-                (dark as i32 * 1000 / (away + 8), std::cmp::Reverse(away), pos)
+                (
+                    dark as i32 * 1000 / (away + 8),
+                    std::cmp::Reverse(away),
+                    pos,
+                )
             })
             .max()
             .map(|(_, _, pos)| pos)
@@ -2763,7 +2735,7 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
-        let explore_dist = ExploreDist::of(&g.map);
+        let explore_dist = advanced::FlatDist::of(&g.map);
         let mut own_city_count = 0usize;
         let mut home: Option<(bool, u32, Pos)> = None;
         g.cities.with_ids_for_owner(pid, |cids| {
@@ -2840,7 +2812,7 @@ impl BasicAi {
         let threatened = |pos: Pos| {
             has_threats
                 && threats.iter().any(|t| {
-                    explore_dist.capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
+                    explore_dist.dist_capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
                         <= EXPLORE_COMMIT_THREAT_RADIUS
                 })
         };
@@ -2988,7 +2960,7 @@ impl BasicAi {
                 && (!dry_only || !movement_tables.is_water(tile))
                 && (!has_reserved
                     || !reserved.iter().any(|held| {
-                        explore_dist.capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
+                        explore_dist.dist_capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
                             <= EXPLORE_COMMIT_SEPARATION
                     }))
                 && !threatened(*pos)
@@ -3811,8 +3783,10 @@ impl BasicAi {
                     let mut last = self.explore_last.borrow_mut();
                     // Inside `settle-sooner`, a goal a charted walk reaches is
                     // measured along that walk. See `charted_fog_goal.rs`.
-                    let routed = Self::follows_the_route(g, pid, uid)
-                        .then(|| g.route_step_and_len(uid, target, 0).map_or(i32::MAX, |(_, len)| len as i32));
+                    let routed = Self::follows_the_route(g, pid, uid).then(|| {
+                        g.route_step_and_len(uid, target, 0)
+                            .map_or(i32::MAX, |(_, len)| len as i32)
+                    });
                     let distance = routed.unwrap_or_else(|| {
                         self.charted_walk_measure(g, pid, uid, target)
                             .unwrap_or_else(|| g.wdist(upos, target))

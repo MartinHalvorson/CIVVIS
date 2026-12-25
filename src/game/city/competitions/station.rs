@@ -240,6 +240,7 @@ mod tests {
             ends: game.turn,
             ours: 90.0,
             leader: 90.0,
+            rival: None,
         }]);
         game.close_native_competition();
         assert_eq!(game.exoplanet_speed(0), 1.0);

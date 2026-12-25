@@ -35,7 +35,7 @@ const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 /// Hoisted map-distance mode so tight settlement loops avoid repeated sphere
 /// and topology checks per pair.
 #[derive(Clone, Copy)]
-pub(super) enum FlatDist {
+pub(in crate::ai) enum FlatDist {
     Cylinder(i32),
     Rectangle,
     General,
@@ -43,7 +43,7 @@ pub(super) enum FlatDist {
 
 impl FlatDist {
     #[inline]
-    pub(super) fn of(map: &crate::world::WorldMap) -> Self {
+    pub(in crate::ai) fn of(map: &crate::world::WorldMap) -> Self {
         if map.sphere().is_none() {
             match map.topology {
                 crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
@@ -55,7 +55,7 @@ impl FlatDist {
     }
 
     #[inline]
-    pub(super) fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
+    pub(in crate::ai) fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
         match self {
             Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
             Self::Rectangle => crate::hex::distance(a, b),
@@ -64,7 +64,7 @@ impl FlatDist {
     }
 
     #[inline]
-    pub(super) fn dist_capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
+    pub(in crate::ai) fn dist_capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
         match self {
             Self::Cylinder(w) => {
                 if (a.1 - b.1).abs() > cap {

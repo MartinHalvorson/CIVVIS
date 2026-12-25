@@ -79,6 +79,9 @@ impl AdvancedAi {
             return;
         }
         if self.victory_target.is_some() {
+            if self.probe_leaves_the_crusade(g, pid) {
+                return;
+            }
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
             }
@@ -124,6 +127,42 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
+    }
+
+    /// Experiment: the seat that carries the gift leaves a Religion race no
+    /// rival follows it in.
+    fn probe_leaves_the_crusade(&mut self, g: &Game, pid: usize) -> bool {
+        let Some((from, to, lane)) = crate::game::seat_gift().and_then(|gift| gift.leave) else {
+            return false;
+        };
+        if self.victory_target != Some(VictoryTarget::Religion)
+            || !g.is_handicap_exempt(pid)
+        {
+            return false;
+        }
+        // Lane 0: stays in the race whatever the published rules say.
+        if lane == 0.0 {
+            return true;
+        }
+        if !(from..=to).contains(&g.turn) {
+            return false;
+        }
+        let ours = g.players[pid].religion.as_deref();
+        if ours.is_some_and(|faith| {
+            g.players.iter().any(|p| {
+                p.id != pid && p.alive && p.is_major() && g.civ_follows_religion(p.id, faith)
+            })
+        }) {
+            return false;
+        }
+        let lane = if lane > 1.0 {
+            VictoryTarget::Science
+        } else {
+            VictoryTarget::Culture
+        };
+        eprintln!("PROBE leaves t{} for {}", g.turn, lane.as_str());
+        self.retarget(lane);
+        true
     }
 
     /// Whether a duel opens on Diplomacy. A rival that defends its cities
