@@ -221,7 +221,7 @@ impl Game {
 
     // ---- districts
 
-    fn complete_district(&mut self, pid: usize, cid: u32, district: Name, pos: Pos) -> bool {
+    pub(in crate::game) fn complete_district(&mut self, pid: usize, cid: u32, district: Name, pos: Pos) -> bool {
         if !self.district_sites(cid, district).contains(&pos) {
             return false;
         }

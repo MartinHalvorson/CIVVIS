@@ -162,3 +162,14 @@ pub fn meetpal() -> Option<(u32, u64)> {
         Some((from.parse().ok()?, percent.parse().ok()?))
     })
 }
+
+/// `CIVVIS_CAMP=from:count`: from that turn our seat's `count` cities nearest a
+/// rival each get an Encampment for nothing, on the rival's side.
+pub fn camp() -> Option<(u32, usize)> {
+    static ON: std::sync::OnceLock<Option<(u32, usize)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_CAMP").ok()?;
+        let (from, count) = word.split_once(':')?;
+        Some((from.parse().ok()?, count.parse().ok()?))
+    })
+}

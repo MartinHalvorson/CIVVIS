@@ -807,7 +807,42 @@ impl Game {
         }
     }
 
+    /// SCRATCH: `CIVVIS_CAMP`: the ceiling of building Encampments.
+    fn scratch_camp(&mut self, pid: usize) {
+        let Some((from, count)) = crate::scratch::camp() else { return };
+        if self.turn < from
+            || self.planning_role != PlanningRole::Off
+            || !self.handicap_exempt.contains(&pid)
+            || !self.players[pid].alive
+        {
+            return;
+        }
+        let camp = crate::name!("encampment");
+        let foes: Vec<Pos> = self
+            .cities
+            .values()
+            .filter(|city| city.owner != pid && self.players[city.owner].is_major() && self.has_met(pid, city.owner))
+            .map(|city| city.pos)
+            .collect();
+        let edge = |g: &Self, at: Pos| foes.iter().map(|&foe| g.wdist(at, foe)).min().unwrap_or(99);
+        let mut ours: Vec<(i32, u32)> =
+            self.player_city_ids(pid).into_iter().map(|cid| (edge(self, self.cities[&cid].pos), cid)).collect();
+        ours.sort_unstable();
+        for (far, cid) in ours.into_iter().take(count) {
+            if self.cities[&cid].districts.iter().any(|(district, _)| self.district_is_family(*district, camp)) {
+                continue;
+            }
+            let Some(site) = self.district_sites(cid, camp).into_iter().min_by_key(|&at| (edge(self, at), at)) else {
+                continue;
+            };
+            if self.complete_district(pid, cid, camp, site) {
+                crate::scratch::note(self.seed, format!("CMP t{} city {cid} foe {far} people {}", self.turn, self.cities[&cid].pop));
+            }
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_camp(pid);
         self.scratch_meetpal(pid);
         self.scratch_pal(pid);
         self.scratch_annex(pid);
