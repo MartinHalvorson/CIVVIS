@@ -1442,10 +1442,13 @@
   }
   .turn-count .turn-label { font-size: 1em; }
   .turn-count.turn-count-playing-on { flex-wrap: wrap; }
+  /* A row and not a grid: Safari kept a grid's column as wide as the number
+     before, and a number with one digit more ran 18 px into the "/ 250". */
   .turn-progress {
-    flex: 0 0 auto; display: grid; grid-template-columns: auto auto; align-items: baseline;
+    flex: 0 0 auto; display: flex; align-items: baseline;
     column-gap: .3em; white-space: nowrap;
   }
+  .turn-progress > * { flex: none; }
   /* Late-game four-digit turns keep the same one-line reading by spending a
      little less space on its supporting labels, not by wrapping the number. */
   .turn-count.turn-count-long { column-gap: .2em; }

@@ -106,6 +106,15 @@ class AnEdgeThatIsDragged(unittest.TestCase):
         self.assertIn("paintMapOnceAfter(() => applyHudWidgetMetrics(gesture.name, next));", moved)
 
 
+class SafariMakesRoomForTheNumber(unittest.TestCase):
+    def test_the_turn_and_its_total_stand_in_a_row_and_not_in_a_grid(self):
+        """Safari left the grid's column as wide as the number before (2026-12-25)."""
+        rules = [b for sel, b in re.findall(r"([^{}]+)\{([^{}]*)\}", STYLE) if sel.strip() == ".turn-progress"]
+        self.assertEqual(len(rules), 1)
+        self.assertRegex(rules[0], r"display: flex;")
+        self.assertNotIn("grid", rules[0])
+
+
 class OnlyWhatReadsItIsRestyled(unittest.TestCase):
     def test_every_reader_of_a_kept_property_is_given_it(self):
         self.assertGreater(len(KEPT), 20)
