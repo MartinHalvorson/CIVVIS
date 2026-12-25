@@ -3123,6 +3123,25 @@ there are more of them than when the city-state asked, so one that is captured
 counts too; the logs do not say whether it should. The next quest is drawn evenly
 from the kinds that can be done, as the live ones are.
 
+### What is on each list (2026-12-24)
+
+`RandCalls.csv` logs each draw with its range, which is the length of the list it
+draws from. In two games with five recorded players each, 22 draws can be tied to
+the one quest that appeared. The lists below have the logged length in all 22, and
+the quest asked for stands at the drawn place in 20. In the other two a District
+is one place off. That count leaves out what a leader may never have: Mvemba's
+Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+
+| List | Civilization VI | CIVVIS before |
+|---|---|---|
+| Units | of the player's era, and needing a technology or civic: 4 in all 13 draws of the first 30 turns | also Warriors, Slingers and Scouts: 7 |
+| Districts | a Government Plaza or Diplomatic Quarter only while the player has none | always both |
+| Great People | a class whose first person is at most one era ahead: no Engineer in the Ancient era, no Artist before the Medieval, no Musician before the Renaissance | all nine from the start |
+| A Trade Route | also before the first route is open: 7 of 7 asked in the first ten turns | only with a route open |
+
+A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
+quest in the Ancient era cannot be done for a hundred turns.
+
 ## What a city's religion exerts each turn (2026-12-24)
 
 The Holy City row above (2026-11-09) was read from the table alone. The host's own
@@ -7129,38 +7148,6 @@ CIVVIS follows the row.
 
 
 
-## Promises and refusals (2026-12-24)
-
-`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
-the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
-it is done after one. The live log keeps which stand with each rival and the
-balance of Grievances: 736 of them in 361 games.
-
-| | The game | The engine had |
-|---|---|---|
-| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
-| Asking | 30 Favor, returned on a refusal | free |
-| Refusing | 25, each time | 25, 50, 75 |
-| Doing it again after refusing | 25 each time, for 30 turns | nothing |
-| Not answering | the same as refusing | nothing |
-| Breaking a promise | 100, each time | 100, 125, 150 |
-| How long either stands | 30 turns at every speed | 20 on Online |
-| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
-| Spying | a Spy caught or killed | any mission, from its first turn |
-| At war with the one who asked | nothing counts | counted |
-| A refused demand for Gold | no Grievances | 25, 50, 75 |
-
-A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
-caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
-got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
-one (131 of 386), and 1 of 80 at 9 hexes.
-
-**The live seat.** The export calls these `promises_received`, and the mirror took
-them for promises the rival had made to us. They are what it asked of us, and our
-controller answers every request with a refusal. `src/mirror/rivals.rs` now books
-them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
-them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
-
 ## Friends and allies share the Grievances of a war only (2026-12-24)
 
 `SHARE_WAR_GRIEVANCES_ALLY` 50 and `SHARE_WAR_GRIEVANCES_DECLARED_FRIENDS` 25 are the
@@ -7490,6 +7477,26 @@ reading of 13 stands alone.
 Not modelled: +6 for a religious unit that has rested and fortified (12 defenders).
 `theology-fights-count-the-host-edge` gave the AI's own reading some of this, and
 has nothing left to add.
+
+
+
+## A starved city grows back at once (2026-12-24)
+
+When a city's Food ran out CIVVIS took a citizen and left the bank empty, so the
+citizen cost a whole growth to win back. In 330 logged games our own cities ran out
+and lost one citizen 862 times. In 830 of them the bank then held the growth cost of
+the smaller size less that turn's deficit: 16 - 1 = 15 at three citizens, 89 - 11 = 78
+at fifteen. In 22 more it was a whole number of Food short of that cost, so the
+deficit had changed since the last reading. What was left in the bank is lost. All 41
+cities that came to exactly 0 Food kept their citizens, but for one whose deficit
+changed too.
+
+So a city that can feed five and not six is five and six by turns. Live city-states
+do that: their capitals shrink about 10 times in 1,000 turns, and about half are back
+within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
+
+No log shows a lone citizen starving; here it stays. Only Online was measured, and
+the other speeds use their own growth costs.
 
 ## Four leaders' missing rows (2026-12-24)
 

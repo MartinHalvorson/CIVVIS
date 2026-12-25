@@ -1255,6 +1255,13 @@ impl Turn<'_> {
                 pos: Some((floor, 0)),
             });
         }
+        let sales = hotseat_spares::asks(state, &self.orders, &spares);
+        if !sales.is_empty() {
+            let named: Vec<_> = sales.iter().filter_map(|ask| ask.verb.as_deref()).collect();
+            self.notes
+                .push(format!("hotseat_spares={}", named.join(",")));
+            self.orders.extend(sales);
+        }
     }
 
     /// Keep the Envoys a city-state needs, if the peace that wins it back is still in
