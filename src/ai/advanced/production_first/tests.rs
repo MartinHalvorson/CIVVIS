@@ -145,7 +145,7 @@ fn the_choice_pays_back_soonest() {
 /// attack and the threatened one are left alone.
 #[test]
 fn only_idle_and_safe_cities_are_claimed() {
-    let (mut game, ranked) = industrial_empire(3);
+    let (mut game, ranked) = industrial_empire(6);
     let ai = armed();
     // Four cities with one district slot open, so each has a choice.
     let open = &ranked[2..];

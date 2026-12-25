@@ -41,7 +41,7 @@ def function(name: str, file: str = "app.js") -> str:
 PAGE = """
 const S = 10, SQ3 = Math.sqrt(3), YS = .92, COSR = 1, SINR = 0;
 let DPR = 1, MAPW = 200, MAPH = 150, mapLens = "", wraps = true, wrapsDown = false, tilt = 1, veiled = false, open = false, pane = false;
-let falloutHeld = new Set(), glowing = [], sites = new Map(), paintings = [], shows = [], clips = [], failing = false, seesAll = true;
+let gpuNeedsSettledPaint = false, cameraZoom = null, cameraFlight = null, touchGesture = null, clock = 0, falloutHeld = new Set(), glowing = [], sites = new Map(), paintings = [], shows = [], clips = [], failing = false, seesAll = true;
 const canvasOf = (width, height) => {
   let px = null, w = width, h = height;
   const fresh = () => { px = new Int32Array(w * h); };
@@ -49,7 +49,7 @@ const canvasOf = (width, height) => {
   const each = (x, y, across, down, go) => { for (let j = Math.max(0, y); j < Math.min(h, y + down); j++) for (let i = Math.max(0, x); i < Math.min(w, x + across); i++) go(j * w + i); };
   const ink = {canvas: c, setTransform() {}, save() {}, restore() {}, beginPath() { ink.path = []; }, lineTo(x, y) { ink.path.push([x, y]); }, closePath() {},
     clip() { clips.push(ink.path); }, fillRect() {}, clearRect(...box) { each(...box, i => { px[i] = 0; }); },
-    drawImage(from, ...at) { if (at.length === 2) shows.push(at); else each(...at.slice(4), i => { if (from.px[i]) px[i] = from.px[i]; }); },
+    drawImage(from, ...at) { if (at.length <= 4) shows.push(at); else each(...at.slice(4), i => { if (from.px[i]) px[i] = from.px[i]; }); },
     disc(x, y, r, value) { each(Math.floor(x - r), Math.floor(y - r), 2 * r + 3, 2 * r + 3, i => { if (Math.hypot(i % w + .5 - x, Math.floor(i / w) + .5 - y) <= r) px[i] = value; }); }};
   c.getContext = () => ink; fresh(); return c;
 };
@@ -100,7 +100,7 @@ const turn = (changes = {}, more = {}) => {
   const tiles = state.map.tiles.slice(); for (const [at, change] of Object.entries(changes)) tiles[at] = {...tiles[at], ...change};
   TMAP = new Map(tiles.map(t => [key(t.pos), t])); state = {...state, turn: state.turn + 1, map: {...state.map, tiles}, ...more};
 };
-const show = (moving = null) => { flatGround.moving = moving; try { return chartedFlatGround(0); } finally { flatGround.moving = null; } };
+const show = (moving = null) => { flatGround.moving = moving; try { return chartedFlatGround(clock); } finally { flatGround.moving = null; } };
 // Pixels of the kept picture that a whole painting has otherwise.
 const wrong = () => { const kept = flatChart.canvas.px.slice(), was = [flatChart.tiles, flatChart.beside, flatChart.turns, flatChart.lasts, {...flatChart.stats}, paintings.slice()];
   paintFlatChart(0, true); const now = flatChart.canvas.px; let n = 0; for (let i = 0; i < now.length; i++) if (now[i] !== kept[i]) n++;
@@ -170,7 +170,7 @@ out.first = [show() === null, show() !== null, stats()];
 show(); out.askedAgain = stats(); show(true); show(false); out.frames = stats();
 turn(); show(true); show(); out.settles = stats();
 // It is not trusted for long at first.
-begin(); flatChart.asked = ""; flatChart.lasts = 32; show(); show(); out.wholeAt = []; for (let i = 1; i <= 100; i++) { const n = flatChart.stats.whole; turn({[i]: {owner: 1}}); show(); if (flatChart.stats.whole > n) out.wholeAt.push(i); }
+begin(); flatChart.view = ""; flatChart.lasts = 32; show(); show(); out.wholeAt = []; for (let i = 1; i <= 100; i++) { const n = flatChart.stats.whole; turn({[i]: {owner: 1}}); show(); if (flatChart.stats.whole > n) out.wholeAt.push(i); }
 flatChart.tiles = null; turn(); const n = flatChart.stats.whole; show(); out.owed = flatChart.stats.whole - n;
 failing = true; turn({5: {owner: 2}}); try { show(); } catch (e) { out.failed = [cx === cv.getContext("2d"), MAPW, MAPH, cam.y, flatChart.near === null]; } failing = false; show(); out.afterwards = wrong();
 turn({50: {feature: "peak"}}); show(); const k = flatChart.stats.whole; paintings.length = 0; turn({50: {storm: 1}, 0: {owner: 1}}); show(); out.stormOnAPeak = [flatChart.stats.whole - k, paintings.map(p => p.wonders)];
@@ -203,10 +203,8 @@ tried("openChart", () => { open = true; }, () => { open = false; });
 tried("strange", () => { pane = true; }, () => { pane = false; });
 tried("otherCanvas", () => { cx = canvasOf(400, 300).getContext(); }, () => { cx = cv.getContext(); });
 tried("near", () => { cam.scale = 3; }, () => { cam.scale = 1; });
-show(); show(); const had = Boolean(flatChart.canvas), zoomed = [1, 2, 3].map(() => { cam.scale *= 1.01; return show(true) === null; });
-out.zooming = [had, zoomed.every(Boolean), flatChart.canvas];
 """)
-        self.assertEqual(len(out), 14)
+        self.assertEqual(len(out), 13)
         for name, seen in out.items():
             self.assertEqual(seen, [True, True, None], name)
 
@@ -236,6 +234,69 @@ wraps = false; show(); show(); shows.length = clips.length = 0; show(true); out.
         self.assertLessEqual(max(out["copies"]), 3)
         self.assertEqual((out["missing"], out["twice"]), (0, 0))
         self.assertEqual(out["bounded"], [1, 0])
+
+    def test_a_zoom_is_shown_the_picture_there_is_and_a_rest_a_sharp_one(self):
+        out = self.page("""
+show(); show(); const {canvas} = flatChart, told = () => { const s = gpuNeedsSettledPaint; gpuNeedsSettledPaint = false; return s; };
+paintings.length = 0; out.frames = [];
+for (const scale of [1.2, 1.7, 2, 1.4, .8, .5]) { cam.scale = scale; shows.length = 0; const over = show(true); const [at] = shows;
+  out.frames.push([over !== null, at.length === 4 && Math.abs(at[2] / canvas.width - scale) < 1e-9 && Math.abs(at[3] / canvas.height - scale) < 1e-9, told()]);
+  // The world's middle of the picture is where the camera has it.
+  const mid = shows.map(([x, y, w, h]) => [x + w / 2 - 100 - scale * (wrapX(flatChart.x) - cam.x), y + h / 2 - 75 - scale * YS * (flatChart.y - cam.y)]);
+  out.placed = Math.max(out.placed || 0, Math.min(...mid.map(([x, y]) => Math.hypot(x, y)))); }
+out.unpainted = [paintings.length, flatChart.scale, flatChart.canvas === canvas];
+// A turn in mid-zoom is a patch at the picture's own scale.
+turn({60: {improvement: "farm"}}); cam.scale = .7; show(true); out.turn = [paintings.length, paintings[0].drawn < paintings[0].of / 4, flatChart.scale, cam.scale, wrong()];
+failing = true; turn({61: {improvement: "farm"}}); cam.scale = .71; try { show(true); } catch (e) { out.failed = [cam.scale, cam.x, MAPW]; } failing = false;
+// The camera rests: the page asks once more, and then it is as sharp as ever.
+told(); shows.length = 0; const settled = show(); out.rest = [settled !== null, flatChart.scale, shows.at(-1).length, told(), wrong()];
+// Past twice as near or as far another is painted, for the scale of that frame.
+const zoomTo = scale => { const n = flatChart.stats.whole; cam.scale = scale; show(true); return [flatChart.stats.whole - n, flatChart.scale]; };
+out.far = [zoomTo(.4), zoomTo(.34), zoomTo(.3)]; out.near = [zoomTo(.5), zoomTo(.7)];
+// So near that a picture would be too large it still serves up to twice, and is then dropped.
+out.over = [zoomTo(1.4), zoomTo(1.5), zoomTo(2.9)]; cam.scale = 3.1; out.dropped = [show(true) === null, flatChart.canvas];
+// A camera that only moves is shown nothing stretched, and one that jumps while nobody zooms is painted.
+cam.scale = 1; show(); show(); cam.scale = 1.1; show(true); shows.length = 0; cam.x += 2; show(true); out.moved = [shows.at(-1).length, flatChart.scale, told()];
+""")
+        self.assertEqual(out["frames"], [[True, True, True]] * 6)
+        self.assertLess(out["placed"], 1e-9)
+        self.assertEqual(out["unpainted"], [0, 1, True])
+        self.assertEqual(out["turn"], [1, True, 1, .7, 0])
+        self.assertEqual(out["failed"], [.71, 40, 200])
+        self.assertEqual(out["rest"], [True, .71, 2, False, 0])
+        self.assertEqual(out["far"], [[0, .71], [1, .34], [0, .34]])
+        self.assertEqual(out["near"], [[0, .34], [1, .7]])
+        self.assertEqual(out["over"], [[0, .7], [1, 1.5], [0, 1.5]])
+        self.assertEqual(out["dropped"], [True, None])
+        self.assertEqual(out["moved"], [2, 1.1, True])
+
+    def test_a_turn_in_mid_zoom_is_no_rest(self):
+        # A turn draws for itself, between two frames of a zoom and at the scale of the first.
+        out = self.page("""
+const wholes = () => flatChart.stats.whole; let n = 0; const since = go => { n = wholes(); go(); return wholes() - n; };
+const begun = () => { cameraZoom = cameraFlight = touchGesture = null; cam.scale = 1; clock += 1000; show(); show(); flatChart.lasts = 32; flatChart.turns = 0; gpuNeedsSettledPaint = false; };
+const zoom = () => { for (let i = 1; i <= 8; i++) { clock += 40; cam.scale = 1 + i / 20; show(true); clock += 9; turn({[i]: {owner: 1}}); if (!show()) out.gone = true; } };
+out.wholes = {}; out.wrong = {};
+for (const [name, start] of [["wheel", () => { cameraZoom = {scale: 1.4}; }], ["flight", () => { cameraFlight = {scale: 1.4}; }], ["pinch", () => { touchGesture = {}; }]]) {
+  begun(); start(); out.wholes[name] = [since(zoom), flatChart.scale]; out.wrong[name] = wrong();
+  // At its end it is painted once, sharp: a wheel's lets go, and fingers only have to rest.
+  if (name !== "pinch") cameraZoom = cameraFlight = null; else { out.held = since(() => { clock += 60; show(); }); clock += 100; }
+  out.wholes[name].push(since(() => show()), flatChart.scale, since(() => { turn({40: {owner: 2}}); show(); }));
+}
+// What is asked again in mid-zoom, as when badges are switched off, is owed until the end of it.
+begun(); cameraFlight = {scale: 1}; show(true); gpuNeedsSettledPaint = false; out.asked = [since(() => show()), gpuNeedsSettledPaint];
+gpuNeedsSettledPaint = false; show(true); turn({}); show(); out.unasked = gpuNeedsSettledPaint;
+// A zoom past twice paints another in a turn's drawing as in a frame. A page that jumps so far without a zoom does not.
+begun(); cameraZoom = {}; show(true); cam.scale = .45; out.glides = [since(() => { turn({}); show(); }), flatChart.scale]; begun(); cam.scale = .45; out.jumps = [since(() => { if (show() === null) out.jumped = true; }), flatChart.canvas];
+// Nor is one begun by the first frame of a view.
+begun(); flatChart.asked = flatChart.view = ""; out.firstFrame = [show(true) === null, show(true) !== null];
+""")
+        self.assertEqual(out["wholes"], {name: [0, 1, 1, 1.4, 0] for name in ("wheel", "flight", "pinch")})
+        self.assertEqual(out["wrong"], {"wheel": 0, "flight": 0, "pinch": 0})
+        self.assertNotIn("gone", out)
+        self.assertEqual((out["held"], out["asked"], out["unasked"]), (0, [0, True], False))
+        self.assertEqual((out["glides"], out["jumps"], out["jumped"]), ([1, .45], [0, None], True))
+        self.assertEqual(out["firstFrame"], [True, True])
 
     def test_a_change_shows_on_the_neighbours_and_past_the_seam(self):
         out = self.page("""

@@ -683,7 +683,7 @@ impl Game {
         let killed = (before - city.pop).max(0) as u32;
         if city.pop < before {
             self.tally_disaster_loss(owner, |losses| losses.citizens += killed);
-            self.open_native_aid_request(
+            self.ask_for_aid(
                 owner,
                 NativeCompetitionTrigger::RandomDisasterPopulationLoss,
             );

@@ -318,7 +318,7 @@ fn a_refused_production_order_is_blocked_in_the_next_frames_view() {
 /// seat has never seen: the board refuses a city there and the fog-honest
 /// view cannot say why.
 fn site_beside_a_hidden_city() -> (Game, u32, crate::Pos) {
-    let mut game = Game::new_full(2, 40, 26, 91_170, 200, 0, false);
+    let mut game = Game::new_full(2, 40, 26, 91_171, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
