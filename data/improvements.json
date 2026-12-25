@@ -489,6 +489,7 @@
   }
  },
  "ski_resort": {
+  "disaster_resistant": true,
   "build_on_adjacent_plot": true,
   "civic": "professional_sports",
   "same_adjacent_valid": false,
@@ -579,6 +580,7 @@
   ]
  },
  "mountain_tunnel": {
+  "disaster_resistant": true,
   "build_on_adjacent_plot": true,
   "can_build_outside_territory": true,
   "tech": "chemistry",
@@ -611,6 +613,7 @@
   }
  },
  "corporation": {
+  "disaster_resistant": true,
   "plunder_type": "gold",
   "plunder_amount": 50,
   "tech": "economics",
@@ -625,8 +628,7 @@
    "salt"
   ],
   "resource_only": true,
-  "unbuildable": true,
-  "unit_pillageable": false
+  "unbuildable": true
  },
  "pairidaeza": {
   "plunder_type": "faith",
@@ -680,6 +682,7 @@
   }
  },
  "rock_hewn_church": {
+  "disaster_resistant": true,
   "plunder_type": "faith",
   "plunder_amount": 25,
   "civic": "drama_poetry",
@@ -731,6 +734,7 @@
   }
  },
  "great_wall": {
+  "disaster_resistant": true,
   "plunder_type": "gold",
   "plunder_amount": 50,
   "tech": "masonry",
@@ -752,8 +756,7 @@
   ],
   "feature": [
    "volcanic_soil"
-  ],
-  "unit_pillageable": false
+  ]
  },
  "nubian_pyramid": {
   "plunder_type": "faith",
@@ -962,7 +965,6 @@
   "unique_to": "Portugal",
   "same_adjacent_valid": false,
   "builder_buildable": false,
-  "unit_pillageable": false,
   "water": true,
   "terrain": [
    "coast",
@@ -1160,7 +1162,6 @@
   "can_build_outside_territory": true,
   "unique_to": "Maori",
   "builder_buildable": false,
-  "unit_pillageable": false,
   "requires_hills": true,
   "terrain": [
    "desert",
@@ -1177,6 +1178,7 @@
   }
  },
  "qhapaq_nan": {
+  "disaster_resistant": true,
   "build_on_adjacent_plot": true,
   "can_build_outside_territory": true,
   "civic": "foreign_trade",
@@ -1193,7 +1195,6 @@
   "can_build_outside_territory": true,
   "unique_to": "Rome",
   "builder_buildable": false,
-  "unit_pillageable": false,
   "terrain": [
    "desert",
    "grassland",

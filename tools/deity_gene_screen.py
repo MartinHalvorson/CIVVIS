@@ -1986,7 +1986,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
     if not candidates:
         raise FileNotFoundError(
             "no built `gene_screen` binary found; build with "
-            "`nice -n 10 cargo build --release --features developer-tools --bin gene_screen --jobs 4` "
+            "`nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4` "
             "or pass --binary PATH"
         )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)

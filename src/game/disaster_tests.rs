@@ -13,7 +13,10 @@ fn quiet_game() -> Game {
 }
 
 fn game_with_capitals() -> Game {
-    let mut game = quiet_game();
+    with_capitals(quiet_game())
+}
+
+fn with_capitals(mut game: Game) -> Game {
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
@@ -768,7 +771,7 @@ fn a_drought_holds_its_tiles_then_lifts_on_schedule() {
     let mut game = quiet_game();
     let farm = land_tile(&game);
     game.map.tiles.get_mut(&farm).unwrap().improvement = Some(crate::name!("farm"));
-    game.resolve_drought(&[farm]);
+    game.resolve_drought(&[farm], 1, &mut crate::rng::Rng::new(1));
     game.droughts.push(Drought {
         tiles: vec![farm],
         severity: 1,
@@ -834,8 +837,9 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
 #[test]
 fn disasters_actually_fire_over_a_full_game() {
     // The rates are per-game expectations, so a real run has to produce
-    // events; a system that never triggers is the failure this guards.
-    let mut game = Game::new_full(2, 30, 18, 31337, 200, 0, false);
+    // events; a system that never triggers is the failure this guards. The
+    // two sit still, and in the open Barbarians would end the game.
+    let mut game = with_capitals(Game::new_full(2, 30, 18, 31337, 200, 0, false));
     game.disaster_intensity = 4;
     let mut storms = 0usize;
     let mut droughts = 0usize;
