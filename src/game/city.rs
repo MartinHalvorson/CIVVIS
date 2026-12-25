@@ -2336,7 +2336,7 @@ impl Game {
         }
         let built = self.city_built_wall_hp(city);
         if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
-            built.max(400)
+            built.max(self.rules.abilities.steel_unlock_urban_defenses as i32)
         } else {
             built
         }

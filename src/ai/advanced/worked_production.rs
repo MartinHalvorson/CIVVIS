@@ -204,7 +204,7 @@ impl AdvancedAi {
     ) -> f64 {
         if self.active_victory_target(g) != Some(VictoryTarget::Science)
             || city.pop < 10
-            || city.pop >= 15
+            || city.pop as f64 >= g.rules.abilities.requires_city_has_high_population
             || !g.city_has_district_family(city, crate::name!("campus"))
         {
             return 0.0;

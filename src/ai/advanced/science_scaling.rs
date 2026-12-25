@@ -128,7 +128,7 @@ mod tests {
         // Below the threshold the model pays nothing for the adjacency half,
         // and neither does the gene: a low-adjacency Campus is priced as it
         // always was.
-        assert!(raw(&game) < super::super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD);
+        assert!(raw(&game) < game.rules.abilities.requires_campus_has_high_adjacency);
         let before = game.city_yields(city).science;
         let mut ai = AdvancedAi::new();
         ai.enable_campus_adjacency_threshold();
@@ -164,7 +164,7 @@ mod tests {
         let now = raw(&game);
         let paid_more = game.city_yields(city).science > before;
         assert_eq!(
-            now >= super::super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD,
+            now >= game.rules.abilities.requires_campus_has_high_adjacency,
             paid_more,
             "raw adjacency {now}: the constant and the engine must agree on the gate"
         );
