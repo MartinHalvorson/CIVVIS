@@ -9374,3 +9374,7 @@ mod verification_turns_tests;
 #[cfg(test)]
 #[path = "civvis_orders/culture_war_materials_tests.rs"]
 mod culture_war_materials_tests;
+
+#[cfg(test)]
+#[path = "/private/tmp/claude-501/s/631462440610/scratchpad/old_against_new.rs"]
+mod old_against_new;
