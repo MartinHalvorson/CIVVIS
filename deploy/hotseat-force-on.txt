@@ -44,6 +44,7 @@ fresh-war-holds-the-home
 # goes back to its own victory. The owner asked for an AI that attacks other players.
 # 360 paired Prince maps: 0.33 cities a seat against 0.07, 348 games won against 350,
 # our wins 1.9 turns later. Filmed seats that would act: 16 of 62, in 11 of 31 games.
+# A Science seat that has Rocketry stays with its space race.
 lane-takes-the-weak-neighbour
 # A friendship ask a seat refused was sent again every turn (105 offers in one self-play
 # duel); at a hotseat table nobody answers during another seat's turn (#6029).
