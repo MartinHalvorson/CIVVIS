@@ -1164,6 +1164,12 @@ pub struct CityKeepsakes {
     pub perfume: i16,
     pub cosmetics: i16,
     pub toys: i16,
+    /// Great Works of any kind its Bank also holds.
+    pub bank_works: i16,
+    /// What Colaeus and Magellan sent to this Capital: a copy of the luxury
+    /// they retired on.
+    #[serde(skip_serializing_if = "no_luxuries")]
+    pub sent_home: [Option<Name>; 2],
     /// Its Holy Site's Faith adjacency is paid in Science too.
     pub holy_site_science: i16,
     /// Aircraft its Aerodrome bases beyond the usual.
@@ -1176,8 +1182,12 @@ pub struct CityKeepsakes {
     pub military_unit_production_pct: i16,
 }
 
+fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
+    sent_home.iter().all(Option::is_none)
+}
+
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 18] {
+    fn fields(&self) -> [i16; 19] {
         [
             self.housing,
             self.amenities,
@@ -1197,6 +1207,7 @@ impl CityKeepsakes {
             self.adjacency_tourism,
             self.happiness_yield_pct,
             self.military_unit_production_pct,
+            self.bank_works,
         ]
     }
 
@@ -1211,6 +1222,12 @@ impl CityKeepsakes {
         .into_iter()
         .filter(|(_, copies)| *copies > 0)
         .map(|(luxury, copies)| (luxury, i32::from(copies)))
+        .chain(
+            self.sent_home
+                .into_iter()
+                .flatten()
+                .map(|luxury| (luxury, 1)),
+        )
     }
 
     #[inline]
@@ -1233,11 +1250,22 @@ impl CityKeepsakes {
         self.perfume += other.perfume;
         self.cosmetics += other.cosmetics;
         self.toys += other.toys;
+        for luxury in other.sent_home.into_iter().flatten() {
+            self.send_home(luxury);
+        }
         self.holy_site_science += other.holy_site_science;
         self.air_slots += other.air_slots;
         self.adjacency_tourism += other.adjacency_tourism;
         self.happiness_yield_pct += other.happiness_yield_pct;
         self.military_unit_production_pct += other.military_unit_production_pct;
+        self.bank_works += other.bank_works;
+    }
+
+    /// One more luxury somebody retired on. There are two such people.
+    pub fn send_home(&mut self, luxury: Name) {
+        if let Some(free) = self.sent_home.iter_mut().find(|kept| kept.is_none()) {
+            *free = Some(luxury);
+        }
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.
@@ -1246,12 +1274,19 @@ impl CityKeepsakes {
         if self.is_empty() {
             return 0;
         }
-        self.fields().iter().fold(1, |stamp: u64, &field| {
-            stamp
-                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                .rotate_left(17)
-                .wrapping_add(u64::from(field as u16))
-        })
+        let sent_home = self
+            .sent_home
+            .iter()
+            .map(|kept| kept.map_or(0, |luxury| 1 + u64::from(luxury.id())));
+        (self.fields().iter())
+            .map(|&field| u64::from(field as u16))
+            .chain(sent_home)
+            .fold(1, |stamp: u64, field| {
+                stamp
+                    .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .rotate_left(17)
+                    .wrapping_add(field)
+            })
     }
 }
 
