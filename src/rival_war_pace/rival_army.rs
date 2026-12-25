@@ -96,6 +96,10 @@ pub fn raise(g: &mut Game, pid: usize, seed: u64) {
             for &(_, unit) in force.iter().take(force.len() - most) {
                 let _ = g.apply(pid, &Action::DisbandUnit { unit });
             }
+            if super::scratch_dial("CIVVIS_SWAP", 0.0) > 0.0 && army(g, pid) < live_army(g.turn) {
+                raise_to(g, pid, seed, live_army(g.turn));
+                return;
+            }
             upgrade_the_oldest(g, pid);
             return;
         }
