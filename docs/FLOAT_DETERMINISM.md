@@ -91,7 +91,17 @@ decision rather than an accident:
   (`tools/hosted_games.py`), agree on every field of their 1,200 rows. The one
   exception shows that the libraries do round differently: the sums of those
   odds in `chair_tactics` part in the eighth digit or later in 107 of the games,
-  and no game took another turn for it. This used to carry a second objection: converting those
+  and no game took another turn for it.
+  ⚠ **One game has since.** Of 120 victory-clock games (`clock_export`, commit
+  77c7876aa3: three majors, Pangaea, Domination only), 119 rows are the same to
+  the last character on that Mac and on the runners. Seed 20270114150006 (start
+  era 1, a standard map) parts at turn 79, first in the
+  Production of two seats, and goes its own way from there. Three plays on the Mac agree and so
+  do two on different runners, so it is the platform and not chance. The call
+  that rounds differently has not been traced: the calls of this list are the
+  candidates. Until one is found and converted, play both arms of a paired test
+  on one kind of machine.
+  This used to carry a second objection: converting those
   files re-pinned the `advanced_v1` byte-hash source contract. That hash is
   gone (#1841); the anchor is now pinned by its decision stream, so a
   conversion that changes no float result changes nothing to re-pin — and one

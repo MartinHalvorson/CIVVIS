@@ -1682,20 +1682,77 @@ tiles the Trader walks, and lets it start the count again on the way.
 | Shipbuilding embarks Traders too | `Technologies.EmbarkAll` | the games without Celestial Navigation were wrong until it counted |
 | A finished route leaves a Trading Post at both ends | Civilopedia TRADE_4: "to or from that city" | a later route to the city it left from found one 142 of 150 times, to our own city it went to 1,181 of 1,188 |
 | A post in a city-state counts, and pays 1 Gold | `TRADING_POST_GOLD_IN_FOREIGN_CITY` 1 | seen in Bologna, Lisbon, Armagh and Preslav |
-| A post in one of our own cities starts the count again | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30 | by land, all 933 offers and 23 of 31 refusals |
+| A post on the way starts the count again, in anybody's city but an enemy's | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30; Civilopedia TRADE_4 | 41,502 of 42,195 offers in 178 games, below |
 | Portugal: 15 tiles more by water, Traders embark at once, routes abroad only between coastal cities or Harbors | `TRAIT_WATER_TRADE_ROUTE_RANGE`, `TRAIT_TRADER_EARLY_EMBARK`, `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES` | none logged |
 
 An origin counts here only where the export held all its offers: it sends the 12
 richest from each city.
 
-**Where the logs and the text differ.** Civilopedia TRADE_4 lets a route refuel in
-any city with your post, another player's included. The host does not: counting
-those posts explains 66 more offers and allows 735 pairs it refused. CIVVIS
-follows the host.
+**A post abroad counts too.** Until 2026-12-25 CIVVIS let a route refuel only in
+one of its owner's cities, against Civilopedia TRADE_4: a first count had found
+735 pairs the host refused past a post abroad. It left out war. Of 871 such
+refusals in a wider count, 569 lay past the posts of enemies only. Every sixth
+turn of the 178 games with a post abroad, 43,227 pairs:
 
-**Not settled.** With Traders afloat and posts on the way, 23,644 of 24,762 pairs
-agree. A refill of 15 on water, and not the shipped 30, would agree with 86 more.
-Mountain Tunnels carry no route yet.
+| A post refuels in | Offered and out of range | Refused and within it |
+|---|---|---|
+| our own cities | 4,456 | 386 |
+| and the cities of players we are at peace with | 693 | 536 |
+| and an enemy's | 649 | 590 |
+| the second row, with 15 tiles afloat and not 30 | 3,501 | 441 |
+
+The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
+posts in our own cities allow, and none further than posts anywhere do.
+
+**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
+yet.
+
+## What a route's way adds to its Gold (2026-12-25)
+
+`src/game/trade_routes/range.rs`. CIVVIS doubled a route's Gold from a Commercial
+Hub, a Harbor and a Government Plaza when it passed the Golden Gate Bridge or the
+Panama Canal, and paid nothing for any other way. The game pays a part of a
+route's Gold again for every water and Railroad tile it crosses, and the two
+Wonders count as such tiles, only worth more.
+
+A route abroad gets, on top of the Gold its destination's City Center and
+districts pay, that Gold x score / tiles, at the most as much again and cut to a
+256th:
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
+| 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
+| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
+| Both ends count as tiles | no row | the counts above |
+| Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
+
+**The way** is the one of the fewest tiles within the Trader's range; of two as
+short the one past more Trading Posts, then the one with more water and Railroads.
+Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
+post passed abroad:
+
+| | Offers exact | Mean miss |
+|---|---|---|
+| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
+| this rule | 5,527 of 6,455 | 0.19 Gold |
+
+Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
+way.
+
+**A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
+its owner holds: of 1,452 changes between land and water in logged walks, 1,415
+were at one.
+
+**Not settled.** About one logged walk abroad in five has a stretch one to three
+tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
+hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
+85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
+way, as Railroads are laid under it. Here it is what it was when the Trader left,
+as only the ends of a route are kept and not its way. For the same reason the
+turns a route takes, the tile it is plundered on and the posts it is paid for
+still follow a straight walk.
 
 ## Leaders' own trade routes (2026-12-23)
 
@@ -3122,6 +3179,25 @@ turn on which the player entered a new one. A district or unit now counts when
 there are more of them than when the city-state asked, so one that is captured
 counts too; the logs do not say whether it should. The next quest is drawn evenly
 from the kinds that can be done, as the live ones are.
+
+### What is on each list (2026-12-24)
+
+`RandCalls.csv` logs each draw with its range, which is the length of the list it
+draws from. In two games with five recorded players each, 22 draws can be tied to
+the one quest that appeared. The lists below have the logged length in all 22, and
+the quest asked for stands at the drawn place in 20. In the other two a District
+is one place off. That count leaves out what a leader may never have: Mvemba's
+Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+
+| List | Civilization VI | CIVVIS before |
+|---|---|---|
+| Units | of the player's era, and needing a technology or civic: 4 in all 13 draws of the first 30 turns | also Warriors, Slingers and Scouts: 7 |
+| Districts | a Government Plaza or Diplomatic Quarter only while the player has none | always both |
+| Great People | a class whose first person is at most one era ahead: no Engineer in the Ancient era, no Artist before the Medieval, no Musician before the Renaissance | all nine from the start |
+| A Trade Route | also before the first route is open: 7 of 7 asked in the first ten turns | only with a route open |
+
+A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
+quest in the Ancient era cannot be done for a hundred turns.
 
 ## What a city's religion exerts each turn (2026-12-24)
 
@@ -6724,6 +6800,32 @@ charged 10.
 `City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
 price. The live board cannot tell a bought tile from a grown one, so there every
 tile past the founding seven counts, and its prices can be too high.
+
+## Which tile a city's borders take next (2026-12-24)
+
+Two recorded games name every tile a city owns at the start of each turn, for
+ten players. 1,350 tiles came alone between two turns, so Culture took them, and
+the board of the turn before gives every tile the city could have had instead.
+How often the tile it took is the cheapest, or tied for it:
+
+| Price | Cheapest | Tied tiles, by chance |
+|---|---:|---:|
+| The engine had: 100 a ring, resources worth 105 | 62.3% | 24.5% |
+| 200 a ring | 93.5% | 28.1% |
+| + water with a Resource is not charged for being water | 94.5% | 28.1% |
+| + a free tile beside any Resource counts, bonus ones too | 96.4% | 27.5% |
+| + no price for the kind of ground | 97.0% | 24.0% |
+| + such neighbours count to the fifth ring | 97.9% | 23.4% |
+| + what lies under Ice yields nothing | **98.6%** | 23.4% |
+
+- **A ring is 200:** `PLOT_INFLUENCE_DISTANCE_MULTIPLIER` 100 and
+  `PLOT_INFLUENCE_RING_COST` 100 both count, and the engine read one of them. So
+  a Resource (105) never outbids a free tile one ring nearer: 453 of 454 cities
+  with such a choice finished the ring.
+- **A Resource nobody can see yet does not count.** In 96 choices a strategic
+  Resource its owner had not revealed lay in the nearest ring; 22 were taken,
+  25.6 expected if they are plain ground.
+- The `Terrains.InfluenceCost` column makes the fit worse and is left out.
 
 ## What an unpaid fuel bill costs (2026-12-24)
 

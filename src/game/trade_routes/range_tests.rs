@@ -64,7 +64,7 @@ fn a_route_by_land_walks_fifteen_tiles_and_round_the_mountains() {
 }
 
 #[test]
-fn a_post_in_our_own_city_starts_the_count_again() {
+fn a_post_on_the_way_starts_the_count_again_but_not_an_enemys() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
     let midway = game.place_city(0, at(17), None);
@@ -75,13 +75,13 @@ fn a_post_in_our_own_city_starts_the_count_again() {
     );
     game.establish_trading_post(0, midway);
     assert!(reaches(&game, home, far));
-    // Another player's city, with a post of ours in it, does not.
-    game.players[0]
-        .counters
-        .remove(&format!("trading_post_city:{midway}"));
-    let theirs = game.place_city(1, at(24), None);
-    game.establish_trading_post(0, theirs);
-    game.cities.get_mut(&midway).unwrap().owner = 1;
+    // It does as well in a city of somebody else's, until we fight them.
+    let state = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    game.cities.get_mut(&midway).unwrap().owner = state;
+    assert!(reaches(&game, home, far));
+    game.at_war.insert(pair(0, state));
     assert!(!reaches(&game, home, far));
 }
 
@@ -149,6 +149,153 @@ fn portugal_trades_abroad_from_shore_to_shore() {
     assert!(reaches(&game, home, ours), "at home it goes where it likes");
 }
 
+#[test]
+fn owned_coast_is_no_place_to_embark() {
+    let mut game = plain();
+    strip(&mut game, 8, 12, "coast");
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    let home = game.place_city(0, at(6), None);
+    let port = game.place_city(1, at(13), None);
+    for col in 7..=8 {
+        game.map.tiles.get_mut(&at(col)).unwrap().owner_city = Some(home);
+    }
+    assert!(!reaches(&game, home, port), "home stands a tile inland");
+    let tile = game.map.tiles.get_mut(&at(8)).unwrap();
+    tile.district = Some(crate::name!("harbor"));
+    assert!(reaches(&game, home, port), "by land to the Harbor");
+}
+
+/// The Gold a route from `from` to `to` is offered for its way.
+fn offered(game: &Game, from: u32, to: u32) -> f64 {
+    game.offered_way_gold(0, &game.cities[&from], &game.cities[&to])
+}
+
+/// The Gold a route on the road from `from` to `to` has for its way.
+fn paid(game: &Game, from: u32, to: u32) -> f64 {
+    game.route_way_gold(from, &game.cities[&to])
+}
+
+#[test]
+fn water_doubles_the_gold_of_the_destinations_districts() {
+    let mut game = plain();
+    strip(&mut game, 6, 9, "coast");
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    let home = game.place_city(0, at(5), None);
+    let port = game.place_city(1, at(10), None);
+    let inland = game.place_city(1, at(19), None);
+    // Four of six tiles are water, more than the half that doubles: the City
+    // Center's 3 Gold, and no more with 3 for a Commercial Hub than twice that.
+    assert_eq!(offered(&game, home, port), 3.0);
+    let hub = at(11);
+    let city = game.cities.get_mut(&port).unwrap();
+    city.districts.insert(crate::name!("commercial_hub"), hub);
+    assert_eq!(offered(&game, home, port), 6.0);
+    // Four tiles in fifteen, cut to a 256th: 2 x 4 / 15 is 136 of them.
+    assert_eq!(offered(&game, home, inland), 3.0 * 136.0 / 256.0);
+    // At home districts pay Food and Production, and the way adds nothing.
+    let ours = game.place_city(0, at(14), None);
+    assert_eq!(offered(&game, home, ours), 0.0);
+}
+
+#[test]
+fn railroads_count_like_water_and_roads_do_not() {
+    let mut game = plain();
+    let home = game.place_city(0, at(5), None);
+    let far = game.place_city(1, at(15), None);
+    for col in 6..=8 {
+        game.map.tiles.get_mut(&at(col)).unwrap().road = 4;
+    }
+    assert_eq!(offered(&game, home, far), 0.0, "Modern Roads");
+    for col in 6..=8 {
+        game.map.tiles.get_mut(&at(col)).unwrap().road = 5;
+    }
+    // Three tiles of eleven: 2 x 3 / 11 is 139 of 256.
+    assert_eq!(offered(&game, home, far), 3.0 * 139.0 / 256.0);
+}
+
+#[test]
+fn a_canal_wonder_on_the_way_is_worth_fifteen() {
+    let mut game = plain();
+    let home = game.place_city(0, at(2), None);
+    let midway = game.place_city(0, at(16), None);
+    let far = game.place_city(1, at(30), None);
+    game.establish_trading_post(0, midway);
+    // Mountains on both sides leave one way through.
+    strip(&mut game, 22, 22, "mountain");
+    let gap = game.map.tiles.get_mut(&at(22)).unwrap();
+    gap.terrain = crate::name!("grassland");
+    assert_eq!(offered(&game, home, far), 0.0);
+    let gap = game.map.tiles.get_mut(&at(22)).unwrap();
+    gap.wonder = Some(crate::name!("panama_canal"));
+    // 15 for 29 tiles is 132 of 256.
+    assert_eq!(offered(&game, home, far), 3.0 * 132.0 / 256.0);
+}
+
+#[test]
+fn of_two_ways_as_long_the_trader_takes_the_one_past_a_post() {
+    let mut game = plain();
+    let from = at(5);
+    let to = crate::hex::offset_to_axial(12, 18);
+    let home = game.place_city(0, from, None);
+    let far = game.place_city(1, to, None);
+    // Tiles four steps out, each on a way as short as any.
+    let halfway: Vec<Pos> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&pos| {
+            game.wdist(from, pos) == 4 && 4 + game.wdist(pos, to) == game.wdist(from, to)
+        })
+        .collect();
+    let (railroad, city) = (halfway[0], *halfway.last().unwrap());
+    assert!(game.wdist(railroad, city) >= 2, "{halfway:?}");
+    game.map.tiles.get_mut(&railroad).unwrap().road = 5;
+    let midway = game.place_city(0, city, None);
+    assert!(offered(&game, home, far) > 0.0, "past the Railroad");
+    game.establish_trading_post(0, midway);
+    assert_eq!(offered(&game, home, far), 0.0, "past the post");
+}
+
+#[test]
+fn a_route_keeps_the_bonus_it_left_with() {
+    let mut game = plain();
+    let home = game.place_city(0, at(5), None);
+    let far = game.place_city(1, at(15), None);
+    for col in 6..=8 {
+        game.map.tiles.get_mut(&at(col)).unwrap().road = 5;
+    }
+    game.current = 0;
+    let trader = game.place_new_unit("trader", 0, at(5)).unwrap();
+    let before = game.city_yields(home).gold;
+    game.do_trade_route(0, trader, far).unwrap();
+    let left_with = 3.0 * 139.0 / 256.0;
+    assert_eq!(paid(&game, home, far), left_with);
+    let with_route = game.city_yields(home).gold;
+    assert!(
+        with_route >= before + 3.0 + left_with - 1e-9,
+        "{before} to {with_route}"
+    );
+    for col in 9..=14 {
+        game.map.tiles.get_mut(&at(col)).unwrap().road = 5;
+    }
+    assert_eq!(
+        offered(&game, home, far),
+        3.0,
+        "a new route would have more"
+    );
+    assert_eq!(paid(&game, home, far), left_with);
+    // It is saved with the game, seen by its owner, and gone with the route.
+    let saved = serde_json::to_string(&game).unwrap();
+    let loaded: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(paid(&loaded, home, far), left_with);
+    assert_eq!(game.player_decision_view(0).route_bonuses.len(), 1);
+    assert!(game.player_decision_view(1).route_bonuses.is_empty());
+    game.routes.clear();
+    game.note_route_bonus(0, home, home);
+    assert!(game.route_bonuses.is_empty());
+}
+
 /// What is kept between two questions is what a board that kept nothing finds,
 /// through a game's cities, borders, Harbors and floods.
 #[test]
@@ -168,8 +315,8 @@ fn a_kept_reach_is_the_one_a_fresh_board_finds() {
         for &(owner, from) in cities.iter().filter(|city| city.0 == pid) {
             for &(_, to) in &cities {
                 assert_eq!(
-                    game.trade_route_reaches(owner, from, to),
-                    fresh.trade_route_reaches(owner, from, to),
+                    game.trade_route_way(owner, from, to),
+                    fresh.trade_route_way(owner, from, to),
                     "turn {}, {from:?} to {to:?}",
                     game.turn
                 );
