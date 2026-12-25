@@ -59,6 +59,11 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 - `--rival-cheat-level N[,N...]` raises the computer players, whoever plays them. They
   have their difficulty's bonuses from the game, a CIVVIS one too, so only the steps
   past them are given, and a level at or below them is refused.
+- In a direct bonus game the original controller uses the live ocean opening
+  for an embarked Settler that cannot find land. This lets Kupe sail with an
+  escort before founding the capital. The summary records the added strategy
+  in `forced`. An explicit selection, exclusion or screen of the voyage
+  family takes precedence.
 - The ranked-game loop reads `CIVVIS_CHEAT_LEVEL` from the policy file at each game.
 
 Such a game is off the record: its folder is marked before it starts, and neither the
