@@ -15822,11 +15822,8 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 	-- (rhai5-ffa-20261224T034131Z to -20261225T120025Z) stopped 29 alliances
 	-- with declared friends here and let 10 through; the rival took all 10.
 	-- The offers in the way were 2 to 51 turns old, most of them answered.
-	if CivvisTrade.awaitsAnswer(pid, subject, turn) or CivvisTrade.sessions[subject] ~= nil then
-		return nil, "alliance_session_busy";
-	end
-	if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
-		CivvisTrade.withdrawOld(pid, subject, turn);
+	if CivvisTrade.awaitsAnswer(pid, subject, turn) or CivvisTrade.sessions[subject] ~= nil
+			or try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
 		return nil, "alliance_session_busy";
 	end
 	local state = try(function()
@@ -17920,15 +17917,39 @@ CivvisTrade.seatAcceptAi = function(player, pid, other, x, turn)
 	trade.aiDealAccepted[other] = { id = id, turn = turn };
 	return true, CivvisTrade.SEAT_DONE.ACCEPT;
 end;
--- Hot Seat: our own proposal an AI has left unanswered for
--- `TradeResponseTurns` is taken back, as `aiDealCheck` below takes one back.
-CivvisTrade.withdrawOld = function(pid, other, turn)
-	local mine = cfg.Hotseat == true and CivvisTrade.seat.mine[other] or nil;
-	if not mine or CivvisTrade.seatKind(other) ~= "ai"
-			or turn - (mine.first or turn) < (cfg.TradeResponseTurns or 2) then return false; end
-	return CivvisK.attempt(function()
-		DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, other);
-	end) == true;
+-- ★ HOT SEAT: A HAGGLE NOBODY TAKES LEAVES THE TABLE. An AI answers an ask of
+-- ours with a counter, and both deals then stay pending until one is taken.
+-- rhai5-ffa-20261224T034131Z: one Ivory asked at 24 Gold and answered with 1
+-- closed that rival to every sale, purchase, gift and alliance from t55 to
+-- t98. Seven filmed games: 674 rival-turns in such waits of three turns or
+-- more, 157 sales and purchases refused. After `TradeResponseTurns` ours is
+-- taken back and theirs refused, as the peace arm clears a pair
+-- (`CivvisHotseatAiPeace`); a war's deals are left to it.
+CivvisTrade.clearOldHaggles = function(player, pid, turn)
+	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
+	if diplomacy == nil then return; end
+	CivvisTrade.haggleCleared = CivvisTrade.haggleCleared or {};
+	local cleared = CivvisTrade.haggleCleared;
+	for other, mine in pairs(CivvisTrade.seat.mine) do
+		if cleared[other] ~= turn and turn - (mine.first or turn) >= (cfg.TradeResponseTurns or 2)
+				and CivvisTrade.sessions[other] == nil and CivvisTrade.seatKind(other) == "ai"
+				and try(function() return diplomacy:IsAtWarWith(other); end, true) == false then
+			local ours, theirs = CivvisTrade.aiPeacePair(pid, other);
+			if ours then
+				cleared[other] = turn;
+				local row = { turn = turn, target = other, asked_turn = mine.first };
+				row.withdrawn = CivvisK.attempt(function()
+					DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, other);
+				end) == true;
+				if theirs then
+					row.refused = CivvisK.attempt(function()
+						DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, other);
+					end) == true;
+				end
+				emit("deal_cleared", row);
+			end
+		end
+	end
 end;
 -- The planner asks a partner once in thirty turns and counts the ask as made
 -- (`alliance_remembers_the_refusal.rs`). One that met a busy rival never left,
@@ -21158,9 +21179,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "aid_gift_not_major";
 		end
 		local trade = CivvisTrade;
-		if trade.pending[subject] ~= nil then
-			return false, "aid_gift_trade_pending";
-		end
+		if trade.awaitsAnswer(pid, subject, turn) then return false, "aid_gift_trade_pending"; end
 		if borders and CivvisTrade.sessionThisTurn(subject, turn) then
 			return false, "aid_gift_session_open";
 		end
@@ -33535,7 +33554,10 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisPace.batch(pid, turn, "after");
 	-- Hotseat: an AI's pending peace is answered on the frame it is read.
 	CivvisK.guard(function() CivvisHotseatAiPeaceTick(player, pid, turn); end);
-	if cfg.Hotseat == true then CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end); end
+	if cfg.Hotseat == true then
+		CivvisK.guard(function() CivvisTrade.aiDealCheck(pid, turn); end);
+		CivvisK.guard(function() CivvisTrade.clearOldHaggles(player, pid, turn); end);
+	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
