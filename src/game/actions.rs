@@ -2491,6 +2491,7 @@ impl Game {
         }
         self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
+        self.start_units_with_a_city(pid, self.cities[&cid].pos);
         self.grant_nihithaw_trader(pid);
         Ok(())
     }
