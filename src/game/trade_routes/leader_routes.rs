@@ -112,6 +112,12 @@ impl Game {
         u8::from(self.owns_civ_unique(pid, "Persia"))
     }
 
+    /// `ELIZABETH_PLUNDER_ABILITY`: her ships plunder Trade Routes for twice
+    /// the Gold.
+    pub(super) fn leader_plunders_at_sea(&self, pid: usize) -> bool {
+        self.route_trait(pid) == Some(RouteTrait::Elizabeth)
+    }
+
     fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
         let player = &self.players[pid];
         if player.is_minor {

@@ -1,0 +1,191 @@
+//! Where a Trader is, who may stop it and what that pays
+//! (`docs/FIDELITY.md`, "Plundered Trade Routes").
+
+use super::*;
+
+/// Open grassland at Online speed. Player 0 has two cities four tiles apart and
+/// a Trader in the first; player 1 is at war with player 0.
+fn road() -> (Game, [u32; 2], u32) {
+    let mut game = Game::new_full(2, 32, 20, 742_407, 250, 0, false);
+    game.game_speed = GameSpeed::Online;
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for pos in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.wonder = None;
+        tile.rivers.clear();
+    }
+    game.turn = 60;
+    let cities = [(6, 10), (10, 10)].map(|pos| game.place_city(0, pos, None));
+    game.players[0].civics.insert(crate::name!("foreign_trade"));
+    game.at_war.insert((0, 1));
+    let trader = game.spawn_test_unit("trader", 0, (6, 10));
+    (game, cities, trader)
+}
+
+/// Who acts now, as `Game::do_end_turn` leaves it.
+fn when(game: &mut Game, turn: u32, player: usize) {
+    game.turn = turn;
+    game.current = player;
+}
+
+fn plunder(unit: u32) -> Action {
+    Action::PlunderTradeRoute { unit }
+}
+
+#[test]
+fn a_trader_walks_a_tile_a_turn_out_and_home_again() {
+    let (mut game, cities, trader) = road();
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    assert_eq!(game.routes[0].ends, 76, "two round trips of four tiles");
+    let route = game.routes[0].clone();
+    let mut seen = Vec::new();
+    for turn in 60..76 {
+        when(&mut game, turn, 0);
+        let before = game.trader_position(&route).unwrap();
+        when(&mut game, turn, 1);
+        let after = game.trader_position(&route).unwrap();
+        assert_eq!(game.wdist(before, after), 1, "one step as its owner ends");
+        seen.push(game.wdist((6, 10), after));
+    }
+    let trip = [1, 2, 3, 4, 3, 2, 1, 0];
+    assert_eq!(seen, [trip, trip].concat());
+}
+
+#[test]
+fn a_route_lasts_whole_trips_of_the_road_and_not_of_the_line() {
+    let (mut game, cities, trader) = road();
+    // A mountain in the way: five tiles each way and not four.
+    game.map.tiles.get_mut(&(8, 10)).unwrap().terrain = crate::name!("mountain");
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    assert_eq!(game.trader_steps((6, 10), (10, 10)), 5);
+    assert_eq!(game.routes[0].ends, 80);
+    let route = game.routes[0].clone();
+    when(&mut game, 80, 0);
+    assert_eq!(game.trader_position(&route), Some((6, 10)));
+}
+
+#[test]
+fn a_raider_ends_every_route_on_its_tile_and_its_own_turn() {
+    let (mut game, cities, trader) = road();
+    let other = game.spawn_test_unit("trader", 0, (10, 10));
+    game.players[0].counters.insert("trade_capacity".into(), 9);
+    std::sync::Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 9);
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    game.do_trade_route(0, other, cities[0]).unwrap();
+    // Two turns on, the two meet half way.
+    when(&mut game, 61, 1);
+    let raider = game.spawn_test_unit("horseman", 1, (8, 10));
+    let bystander = game.spawn_test_unit("warrior", 1, (8, 12));
+    let gold = game.players[1].gold;
+    assert!(game.legal_actions(1).contains(&plunder(raider)));
+    assert!(!game.legal_actions(1).contains(&plunder(bystander)));
+    game.apply(1, &plunder(raider)).unwrap();
+    assert!(game.routes.is_empty());
+    assert_eq!(game.players[1].gold, gold + 100.0, "50 for each");
+    assert_eq!(game.units[&raider].moves_left, 0.0);
+    assert!(
+        !game.units.values().any(|unit| unit.kind == "trader"),
+        "a plundered Trader does not come home"
+    );
+    assert!(game.apply(1, &plunder(raider)).is_err());
+}
+
+#[test]
+fn only_a_combat_unit_at_war_may_plunder() {
+    let (mut game, cities, trader) = road();
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    when(&mut game, 60, 1);
+    let builder = game.spawn_test_unit("builder", 1, (7, 10));
+    assert!(game.apply(1, &plunder(builder)).is_err());
+    game.remove_unit(builder);
+    let warrior = game.spawn_test_unit("warrior", 1, (7, 10));
+    let mut peace = game.clone();
+    peace.at_war.remove(&(0, 1));
+    assert!(peace.apply(1, &plunder(warrior)).is_err());
+    let mut later = game.clone();
+    when(&mut later, 61, 1);
+    assert!(later.apply(1, &plunder(warrior)).is_err(), "it walked on");
+    game.apply(1, &plunder(warrior)).unwrap();
+}
+
+/// Five for a point of the route's Gold and ten for any other, on Online.
+#[test]
+fn the_pay_is_the_routes_yields_and_never_under_fifty() {
+    let (mut game, cities, trader) = road();
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    let route = game.routes[0].clone();
+    let raider = game.spawn_test_unit("warrior", 1, (7, 10));
+    let raider = game.units[&raider].clone();
+    let least = game.plunder_gold(1, &raider, &route);
+    assert_eq!(least, 50.0);
+    for (district, pos) in [("campus", (11, 10)), ("holy_site", (10, 11))] {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.district = Some(Name::new(district));
+        tile.owner_city = Some(cities[1]);
+        let city = game.cities.get_mut(&cities[1]).unwrap();
+        city.districts.insert(Name::new(district), pos);
+        if !city.owned_tiles.contains(&pos) {
+            city.owned_tiles.push(pos);
+        }
+    }
+    game.players[0]
+        .policies
+        .insert(crate::name!("collectivization"));
+    let paid = game.whole_route_yields(&route);
+    let others = paid.food + paid.production + paid.science + paid.culture + paid.faith;
+    let pay = game.plunder_gold(1, &raider, &route);
+    assert!(others > 5.0, "{paid:?}");
+    assert_eq!(pay, 5.0 * paid.gold + 10.0 * others);
+    assert_eq!(game.routes.len(), 1, "pricing leaves the routes alone");
+
+    game.players[1].policies.insert(crate::name!("total_war"));
+    assert_eq!(game.plunder_gold(1, &raider, &route), 1.5 * pay);
+    // Francis Drake's half as much again is for ships.
+    game.players[1]
+        .counters
+        .insert("great_person:naval_trade_plunder_pct".into(), 50);
+    assert_eq!(game.plunder_gold(1, &raider, &route), 1.5 * pay);
+    let galley = Unit {
+        kind: crate::name!("galley"),
+        ..raider.clone()
+    };
+    assert_eq!(game.plunder_gold(1, &galley, &route), 2.0 * pay);
+}
+
+#[test]
+fn some_traders_cannot_be_plundered() {
+    let (mut game, cities, trader) = road();
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    when(&mut game, 60, 1);
+    assert_eq!(game.traders_open_to(1), [(7, 10)]);
+
+    let mut golden = game.clone();
+    golden.players[0].age = "golden".into();
+    golden.players[0]
+        .dedications
+        .insert("reform_the_coinage".into());
+    assert!(golden.traders_open_to(1).is_empty());
+
+    // Mali's cavalry guards Traders on land and Phoenicia's Biremes at sea,
+    // each out to four tiles.
+    for (guard, pos, safe) in [
+        ("mandekalu_cavalry", (11, 10), true),
+        ("mandekalu_cavalry", (12, 10), false),
+        ("bireme", (7, 12), false),
+    ] {
+        let mut guarded = game.clone();
+        guarded.spawn_test_unit(guard, 0, pos);
+        assert_eq!(guarded.traders_open_to(1).is_empty(), safe, "{guard}");
+    }
+    let mut at_sea = game.clone();
+    at_sea.map.tiles.get_mut(&(7, 10)).unwrap().terrain = crate::name!("coast");
+    assert_eq!(at_sea.traders_open_to(1).len(), 1);
+    at_sea.spawn_test_unit("bireme", 0, (7, 12));
+    assert!(at_sea.traders_open_to(1).is_empty());
+}

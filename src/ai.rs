@@ -482,6 +482,7 @@ mod settlers;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
+mod trade_raids;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -2821,6 +2822,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// Combat units plunder the enemy Trade Routes they can reach. See
+    /// `ai/trade_raids.rs`. On in every current controller; off on the frozen
+    /// anchor (`AdvancedAi::legacy`), as the religious hunt is.
+    pub(crate) plunders_trade_routes: bool,
     /// A Settler is due only in a city that can train one. See
     /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
     /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
@@ -4228,6 +4233,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            plunders_trade_routes: true,
             settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,

@@ -631,6 +631,10 @@ const LASTING_EFFECTS: [(&str, &str); 22] = [
         "great_person:naval_combat_strength",
     ),
     (
+        "naval_trade_plunder_pct",
+        "great_person:naval_trade_plunder_pct",
+    ),
+    (
         "war_weariness_reduction_pct",
         "great_person:war_weariness_reduction_pct",
     ),

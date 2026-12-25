@@ -11513,6 +11513,8 @@ impl AdvancedAi {
         // The same gate for the barbarian religious hunt (2026-08-24): on in
         // every current controller, off on the anchor.
         ai.base.barbarian_heretic_hunt = false;
+        // And for the raids on Trade Routes (2026-12-24).
+        ai.base.plunders_trade_routes = false;
         // Nor does it ask whether a city can train the Settler it is due
         // (2026-12-24): the same gate, off on the anchor.
         ai.base.settler_due_asks_the_city = false;
