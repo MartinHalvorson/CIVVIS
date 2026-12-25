@@ -1165,6 +1165,10 @@ BUILD_MANIFEST = (
 #: Cleared to hold every answer to build.json, as a slow line would.
 HOLD_BUILD = threading.Event()
 HOLD_BUILD.set()
+#: Cleared to hold the page's own script (`late.js`, in `LATE_PAGE`) the same way.
+HOLD_PAGE = threading.Event()
+HOLD_PAGE.set()
+LATE_PAGE = "late.html"
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -1176,10 +1180,57 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.split("?")[0] == "/build.json":
             HOLD_BUILD.wait(timeout=30)
+        if self.path.split("?")[0] == "/late.js":
+            HOLD_PAGE.wait(timeout=30)
         super().do_GET()
 
     def log_message(self, fmt, *args):
         pass
+
+
+def check_the_curtain_waits_for_the_page_s_own_scripts(dev, port: int) -> None:
+    """On a slow line the engine can answer before the page's scripts are in.
+
+    Until 2026-12-25 the curtain went with that answer, off a page that could
+    not be used: a phone showed its menu for two and a half seconds, with
+    buttons that did nothing."""
+    curtain = """(() => { const one = document.getElementById('civvis-beta-loading');
+      return one ? (one.classList.contains('gone') ? 'going' : 'up') : 'gone'; })()"""
+
+    def until(expression: str, wanted, why: str) -> None:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            seen = dev.evaluate(expression)
+            if seen == wanted:
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"{why}: {seen!r}")
+
+    ready = "!!(window.__civvisBeta && window.__civvisBeta.ready)"
+    HOLD_PAGE.clear()
+    try:
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{LATE_PAGE}?slow=1&site=1&late=1"})
+        until("location.search.includes('late=1') && !!window.heldRuntime && document.readyState", "loading", "the page is still arriving")
+        until(curtain, "up", "the curtain is up")
+        dev.evaluate("window.releaseRuntime(), true")
+        until(ready, True, "the engine has answered")
+        time.sleep(0.6)
+        assert dev.evaluate(curtain) == "up", "the curtain left a page that cannot be used yet"
+    finally:
+        HOLD_PAGE.set()
+    until("window.pageRan === true", True, "the page's script has run")
+    until(curtain, "gone", "and the curtain goes")
+    # One that was never needed is not raised for them: a browser that holds
+    # the engine is answered before the curtain's short grace is over.
+    HOLD_PAGE.clear()
+    try:
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{LATE_PAGE}?site=1&late=2"})
+        until(f"location.search.includes('late=2') && {ready}", True, "the engine answers at once")
+        time.sleep(0.6)
+        assert dev.evaluate(curtain) == "gone", "a curtain was raised over a page whose engine is ready"
+    finally:
+        HOLD_PAGE.set()
+    until("window.pageRan === true", True, "the page's script has run")
 
 
 def main() -> int:
@@ -1187,6 +1238,8 @@ def main() -> int:
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-shim-"))
     shutil.copy(here / "shim.js", stage / "shim.js")
     (stage / "index.html").write_text(HARNESS, encoding="utf-8")
+    (stage / LATE_PAGE).write_text(HARNESS.replace("<body></body>", '<body><script src="late.js"></script></body>'), encoding="utf-8")
+    (stage / "late.js").write_text("window.pageRan = true;\n", encoding="utf-8")
     (stage / NOTHING).write_text("<!doctype html><title>nothing</title>\n", encoding="utf-8")
     build = stage / "build.json"
     build.write_text(BUILD_MANIFEST, encoding="utf-8")
@@ -1469,6 +1522,7 @@ def main() -> int:
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
         check_a_page_that_is_left_writes_nothing(dev, port)
+        check_the_curtain_waits_for_the_page_s_own_scripts(dev, port)
         check_a_first_visit_draws_a_baked_opening(dev, port)
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)

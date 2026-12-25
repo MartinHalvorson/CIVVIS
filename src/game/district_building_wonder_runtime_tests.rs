@@ -1908,6 +1908,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         tile.feature = Some(crate::name!("grassland_floodplains"));
         tile.improvement = Some(crate::name!("farm"));
         tile.pillaged = false;
+        tile.wonder = Some(crate::name!("great_bath"));
     }
     game.cities
         .get_mut(&city)
@@ -1941,6 +1942,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .unwrap()
         .wonders
         .remove(&Name::new("great_bath"));
+    game.map.tiles.get_mut(&position).unwrap().wonder = None;
     install_district(&mut game, city, position, "holy_site");
     game.cities
         .get_mut(&city)

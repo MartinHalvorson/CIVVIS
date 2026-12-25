@@ -2496,9 +2496,11 @@ impl Game {
             mix(&mut sig, wall_invested_mask);
         }
 
-        // Fold every built wonder on the board (and any wonder built in fog
-        // recorded on `host_unavailable_wonders` by redacted decision views)
-        // so wonder uniqueness and empire mountain-wonder adjacency stay exact.
+        // Fold every built wonder on the board, in the cities and on the tiles
+        // (and any wonder built in fog recorded on `host_unavailable_wonders` by
+        // redacted decision views), so wonder uniqueness and empire
+        // mountain-wonder adjacency stay exact.
+        mix(&mut sig, self.tile_wonders_sig());
         for c in self.cities.values() {
             if !c.wonders.is_empty() {
                 mix(&mut sig, (c.owner as u64) << 32 | u64::from(c.id));
@@ -3272,11 +3274,9 @@ impl Game {
                                     {
                                         return false;
                                     }
-                                    if t.wonder.is_some()
-                                        || t.district_foundation.as_ref().is_some_and(|f| {
-                                            tables.is_empire_limited_district(f.district)
-                                        })
-                                    {
+                                    if t.district_foundation.as_ref().is_some_and(|f| {
+                                        tables.is_empire_limited_district(f.district)
+                                    }) {
                                         return false;
                                     }
                                 }

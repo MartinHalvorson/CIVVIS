@@ -343,3 +343,16 @@ fn a_persons_garrison_is_worth_what_the_difficulty_says() {
         }
     }
 }
+
+#[test]
+fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
+    let (mut g, [paris, egypt, _]) = board("France", Some("LEADER_ELEANOR_FRANCE"));
+    open_a_library(&mut g, paris);
+    let rate = |g: &Game| {
+        let view = g.player_decision_view(1);
+        view.city_loyalty_per_turn(&view.cities[&egypt])
+    };
+    let before = rate(&g);
+    hang_three_works(&mut g);
+    assert_eq!(rate(&g), before - 3.0);
+}

@@ -214,7 +214,7 @@ fn railroads_count_like_water_and_roads_do_not() {
 }
 
 #[test]
-fn a_canal_wonder_on_the_way_is_worth_fifteen() {
+fn a_canal_on_the_way_is_worth_fifteen_the_wonder_or_the_district() {
     let mut game = plain();
     let home = game.place_city(0, at(2), None);
     let midway = game.place_city(0, at(16), None);
@@ -228,6 +228,10 @@ fn a_canal_wonder_on_the_way_is_worth_fifteen() {
     let gap = game.map.tiles.get_mut(&at(22)).unwrap();
     gap.wonder = Some(crate::name!("panama_canal"));
     // 15 for 29 tiles is 132 of 256.
+    assert_eq!(offered(&game, home, far), 3.0 * 132.0 / 256.0);
+    let gap = game.map.tiles.get_mut(&at(22)).unwrap();
+    gap.wonder = None;
+    gap.district = Some(crate::name!("canal"));
     assert_eq!(offered(&game, home, far), 3.0 * 132.0 / 256.0);
 }
 

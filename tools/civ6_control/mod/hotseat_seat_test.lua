@@ -16,9 +16,9 @@ local gateBlock = assert(agent:match("(CivvisSeat = { seat = .-\nfunction Civvis
 	"the agent defines CivvisSeat.mine and CivvisSeat.gate")
 local localPlayer = 0
 local paused = false
-local function seatEnv(seat)
+local function seatEnv(seat, rivals)
 	local env = {
-		cfg = { HotseatSeat = seat },
+		cfg = { HotseatSeat = seat, SoloSeats = rivals },
 		tonumber = tonumber, type = type, pcall = pcall,
 		Game = { GetLocalPlayer = function() return localPlayer end },
 		PlayerConfigurations = setmetatable({}, { __index = function()
@@ -36,6 +36,16 @@ local solo = seatEnv(nil)
 local handler = function() return "ran" end
 assert(solo.gate(handler) == handler, "single player keeps every handler as it is")
 assert(solo.mine() == true)
+assert(seatEnv(nil, {}).gate(handler) == handler)
+
+local trial = seatEnv(nil, { 1, 3 })
+local play = trial.gate(handler)
+assert(play() == "ran")
+localPlayer = 3
+assert(play() == nil, "the controller must never act for a rival ending its turn")
+assert(solo.gate(handler) == handler)
+localPlayer = 0
+assert(play() == "ran")
 
 -- A seat context acts only while its own seat is the local player.
 local seat2 = seatEnv(2)

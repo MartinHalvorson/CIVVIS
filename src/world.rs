@@ -2551,19 +2551,39 @@ impl WorldMap {
             .collect();
         let mut rivers = Vec::new();
         while let Some(source) = left.pop_first() {
-            let mut river = vec![source];
-            let mut reached = 0;
-            while let Some(position) = river.get(reached).copied() {
-                reached += 1;
-                river.extend(
-                    self.neighbors(position)
-                        .into_iter()
-                        .filter(|next| left.remove(next)),
-                );
-            }
-            rivers.push(river);
+            rivers.push(self.patch_around(source, |next| left.remove(&next)));
         }
         std::borrow::Cow::Owned(rivers)
+    }
+
+    /// The floodplains `position` lies on, each as its tiles: two where a
+    /// tributary shares ground with its main river, none on dry land.
+    pub(crate) fn floodplains_at(&self, position: Pos) -> Vec<std::borrow::Cow<'_, [Pos]>> {
+        let known: Vec<_> = self
+            .floodplains
+            .iter()
+            .filter(|river| river.contains(&position))
+            .map(|river| std::borrow::Cow::Borrowed(river.as_slice()))
+            .collect();
+        let floods = |at: Pos| self.get(at).is_some_and(Tile::is_floodplain);
+        if !known.is_empty() || !floods(position) {
+            return known;
+        }
+        let mut met = std::collections::BTreeSet::from([position]);
+        let patch = self.patch_around(position, |next| floods(next) && met.insert(next));
+        vec![std::borrow::Cow::Owned(patch)]
+    }
+
+    /// `source` and every tile reached from it by steps `takes` accepts.
+    fn patch_around(&self, source: Pos, mut takes: impl FnMut(Pos) -> bool) -> Vec<Pos> {
+        let mut patch = vec![source];
+        let mut reached = 0;
+        while let Some(position) = patch.get(reached).copied() {
+            reached += 1;
+            let next = self.neighbors(position).into_iter();
+            patch.extend(next.filter(|next| takes(*next)));
+        }
+        patch
     }
 
     fn build_adjacency(
