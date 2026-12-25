@@ -20,6 +20,9 @@ use super::*;
 #[path = "native_formation_receipts.rs"]
 mod native_formation_receipts;
 
+#[path = "trade_counter.rs"]
+mod trade_counter;
+
 pub(super) struct VerificationContext<'a> {
     later_great_person: bool,
     later_states: &'a [civvis::mirror::StateSnapshot],
@@ -410,7 +413,9 @@ fn verify_order_with_context(
             }
         }
         "sell" | "buy" => {
-            if deal_answered(evidence, order.subject) {
+            if deal_answered(evidence, order.subject)
+                || trade_counter::answered(order, turn, before, evidence, &context)
+            {
                 Verdict::Verified
             } else {
                 failed("no_deal_response".to_string())

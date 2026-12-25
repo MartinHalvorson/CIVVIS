@@ -6749,6 +6749,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "combat",
     "deal_closed",
     "deal_declined",
+    "deal_offer",
     "deal_session",
     "peace_response",
     "peace_result",
