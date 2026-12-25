@@ -231,7 +231,7 @@ fn audit_land(g: &Game, before: &Before, reported: &mut Reported, found: &mut Fi
 fn audit_player(g: &Game, before: &Before, reported: &mut Reported, found: &mut Findings) {
     let (pid, turn) = (before.pid, before.turn);
     let player = &g.players[pid];
-    if player.is_minor || player.is_barbarian || !player.alive {
+    if !player.is_major() || !player.alive {
         return;
     }
     let civ = &player.civ;
