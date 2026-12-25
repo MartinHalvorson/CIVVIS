@@ -114,3 +114,42 @@ fn globe_predicates_cover_each_tile_once_and_stop_at_a_match() {
         }
     }
 }
+
+/// The walk by tile is the walk by position with each tile looked up: the
+/// same tiles in the same order with the same distances. On a globe it takes
+/// the cells' own numbers for the tiles', which holds only while none is
+/// missing.
+#[test]
+fn the_walk_by_tile_is_the_walk_by_position() {
+    let globe = WorldMap::globe(6);
+    let mut tiles = globe.tiles.values().copied().collect::<Vec<_>>();
+    let gone = tiles.remove(150).pos;
+    let mut holed = globe.clone();
+    holed.tiles = TileGrid::from_tiles(globe.width, globe.height, tiles.clone());
+    let saved = WorldMap::from_parts(holed.tiles.clone(), globe.topology, globe.globe.clone());
+    let flat = WorldMap::new(24, 16);
+    for (map, whole) in [
+        (&globe, true),
+        (&holed, false),
+        (&saved, false),
+        (&flat, true),
+    ] {
+        assert_eq!(map.is_whole(), whole);
+        let centers = map.tiles.keys().copied().step_by(17);
+        for center in centers.chain([gone, (-90, -90)]) {
+            for radius in 0..=14 {
+                let mut by_position = Vec::new();
+                map.for_each_disk_with_distance(center, radius, |pos, distance| {
+                    if let Some(index) = map.tiles.index_of(pos) {
+                        by_position.push((index, pos, distance));
+                    }
+                });
+                let mut by_tile = Vec::new();
+                map.for_each_disk_tile(center, radius, |index, pos, distance| {
+                    by_tile.push((index, pos, distance));
+                });
+                assert_eq!(by_tile, by_position, "{center:?} at {radius}");
+            }
+        }
+    }
+}

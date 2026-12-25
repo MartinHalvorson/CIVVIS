@@ -139,7 +139,7 @@ const RING_RADIUS: i32 = 6;
 /// The radius of [`Sphere`]'s near rings: most disk readers ask for radius 2
 /// or 3, and these let them filter the 37 tiles they can want rather than
 /// the 127 of a full ring.
-const NEAR_RADIUS: i32 = 3;
+pub const NEAR_RADIUS: i32 = 3;
 
 /// How far past [`RING_RADIUS`] a centre's rings are kept once it has been
 /// walked from. Loyalty is felt nine tiles out and a settler looks for land
@@ -885,6 +885,12 @@ impl Sphere {
         radius: i32,
         mut visit: impl FnMut(Pos, Option<i32>),
     ) {
+        if radius > RING_RADIUS {
+            self.for_each_disk_cell(center, radius, |_, pos, distance| {
+                visit(pos, Some(distance));
+            });
+            return;
+        }
         let Some(from) = self.index_of(center) else {
             return;
         };
@@ -892,23 +898,42 @@ impl Sphere {
             visit(center, Some(0));
             return;
         }
-        if radius <= RING_RADIUS {
-            for &(pos, distance) in self.ring_within(from, radius) {
-                if distance as i32 <= radius {
-                    visit(pos, Some(distance as i32));
-                }
+        for &(pos, distance) in self.ring_within(from, radius) {
+            if distance as i32 <= radius {
+                visit(pos, Some(distance as i32));
             }
-            return;
         }
-        for &(pos, distance) in &self.rings[from as usize] {
-            visit(pos, Some(distance as i32));
+    }
+
+    /// [`Sphere::for_each_disk_with_distance`], in the same order, also
+    /// handing each tile's storage index. It reads the full ring whatever the
+    /// radius, so up to [`NEAR_RADIUS`] the walk by position is shorter.
+    pub fn for_each_disk_cell(
+        &self,
+        center: Pos,
+        radius: i32,
+        mut visit: impl FnMut(usize, Pos, i32),
+    ) {
+        let Some(from) = self.index_of(center) else {
+            return;
+        };
+        let ring = self.ring_indices[from as usize]
+            .iter()
+            .zip(&self.rings[from as usize]);
+        for (&(cell, distance), &(pos, _)) in ring {
+            if distance as i32 <= radius {
+                visit(cell as usize, pos, distance as i32);
+            }
+        }
+        if radius <= RING_RADIUS {
+            return;
         }
         if radius <= KEPT_RADIUS {
             if let Some(kept) = self.kept_rings(from) {
                 let mut start = 0;
                 for (step, &end) in (RING_RADIUS + 1..=radius).zip(&kept.ends) {
                     for &cell in &kept.cells[start..end] {
-                        visit(self.pos[cell as usize], Some(step));
+                        visit(cell as usize, self.pos[cell as usize], step);
                     }
                     start = end;
                 }
@@ -922,7 +947,7 @@ impl Sphere {
                 }
                 wide.advance(self);
                 for &cell in &wide.frontier {
-                    visit(self.pos[cell as usize], Some(step));
+                    visit(cell as usize, self.pos[cell as usize], step);
                 }
             }
         });
