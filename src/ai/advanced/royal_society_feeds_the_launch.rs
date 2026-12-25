@@ -89,10 +89,7 @@ fn is_protected_head(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
             true
         }
         Item::Building { building } => {
-            g.rules
-                .buildings
-                .get(building)
-                .is_some_and(|spec| spec.outer_defense > 0)
+            g.rules.is_wall(*building)
                 || matches!(
                     building.as_str(),
                     "royal_society"

@@ -19,7 +19,7 @@ fn takes_gold(game: &Game, spec: &BuildingSpec) -> bool {
     spec.worship_belief.is_none()
         // Walls, the Flood Barrier and the Government Plaza's have no
         // `PurchaseYield` at all.
-        && spec.outer_defense <= 0
+        && !spec.is_wall()
         && !spec
             .effects
             .get("protect_coastal_lowlands")
@@ -117,7 +117,8 @@ impl Shop<'_, '_> {
         let mut discount = self.district_discount() + buyer.government_discount(currency);
         // Walls take a further 50% off, on top of a government's percentage and
         // not after it (`MINOR_CIV_VALLETTA_PURCHASE_CHEAPER_*_BONUS`): 40 Faith
-        // for Walls of 40 Production, and 25 under Theocracy.
+        // for Walls of 40 Production, and 25 under Theocracy. The game names the three
+        // buildings, and no log says whether the last one covers the Tsikhe.
         if matches!(
             building.as_str(),
             "walls" | "medieval_walls" | "renaissance_walls"
