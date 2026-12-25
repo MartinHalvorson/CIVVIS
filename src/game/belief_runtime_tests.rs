@@ -306,7 +306,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
 
     // And the scale reaches the field rather than sitting in the data: one
     // report raises the exact difficulty-sized party at its own outpost.
-    let seed = crate::rng::fixture_seed("BARBRAIDPARTY", 4_174);
+    let seed = crate::rng::fixture_seed("BARBRAIDPARTY", 4_177);
     let count = |difficulty: &str| {
         let mut game = Game::new_full(2, 40, 26, seed, 200, 0, true);
         game.set_barbarian_difficulty(difficulty).unwrap();

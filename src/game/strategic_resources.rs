@@ -15,6 +15,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::small_list::SmallList;
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy)]
@@ -829,39 +830,14 @@ impl Game {
             self.players[pid].strategic_resource_shortages.clear();
             return;
         }
-        let mut resources_buf = [StrategicNames::get().horses; 16];
-        let mut n_res = 0usize;
-        let mut overflow_res: Vec<Name> = Vec::new();
+        let mut resources = SmallList::<Name, 16>::new(StrategicNames::get().horses);
         for (&resource, spec) in self.rules.resources.iter() {
             if spec.class == "strategic" {
-                if n_res < resources_buf.len() && overflow_res.is_empty() {
-                    resources_buf[n_res] = resource;
-                    n_res += 1;
-                } else {
-                    if overflow_res.is_empty() {
-                        overflow_res.extend_from_slice(&resources_buf[..n_res]);
-                    }
-                    overflow_res.push(resource);
-                }
+                resources.push(resource);
             }
         }
-        let resources: &[Name] = if overflow_res.is_empty() {
-            &resources_buf[..n_res]
-        } else {
-            &overflow_res
-        };
         let capacity = self.strategic_stockpile_capacity(pid);
-        let mut demands_buf = [0.0f64; 16];
-        let mut overflow_demands: Vec<f64> = if overflow_res.is_empty() {
-            Vec::new()
-        } else {
-            vec![0.0; overflow_res.len()]
-        };
-        let demands: &mut [f64] = if overflow_res.is_empty() {
-            &mut demands_buf[..n_res]
-        } else {
-            &mut overflow_demands
-        };
+        let mut demands = SmallList::<f64, 16>::filled(0.0, resources.len());
         self.units.with_owner_ids(pid, |uids| {
             for &uid in uids {
                 let unit = &self.units[&uid];
@@ -881,28 +857,8 @@ impl Game {
                 }
             }
         });
-        let mut accumulated_buf = [0.0f64; 16];
-        let mut overflow_acc: Vec<f64> = if overflow_res.is_empty() {
-            Vec::new()
-        } else {
-            vec![0.0; overflow_res.len()]
-        };
-        let accumulated: &mut [f64] = if overflow_res.is_empty() {
-            &mut accumulated_buf[..n_res]
-        } else {
-            &mut overflow_acc
-        };
-        let mut plant_emissions_buf = [0.0f64; 16];
-        let mut overflow_em: Vec<f64> = if overflow_res.is_empty() {
-            Vec::new()
-        } else {
-            vec![0.0; overflow_res.len()]
-        };
-        let plant_emissions: &mut [f64] = if overflow_res.is_empty() {
-            &mut plant_emissions_buf[..n_res]
-        } else {
-            &mut overflow_em
-        };
+        let mut accumulated = SmallList::<f64, 16>::filled(0.0, resources.len());
+        let mut plant_emissions = SmallList::<f64, 16>::filled(0.0, resources.len());
         let emissions = self.emissions_factor();
         for (i, &resource) in resources.iter().enumerate() {
             accumulated[i] = (self.strategic_stockpile(pid, resource)

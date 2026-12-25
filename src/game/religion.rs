@@ -13,6 +13,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::small_list::SmallList;
 
 #[derive(Clone, Copy)]
 struct BeliefSlot {
@@ -345,11 +346,9 @@ impl Game {
         let pop_f = pop as f64;
         let atheist = city.atheist_pressure.max(0.0);
         // Most cities hold 1-4 active faith rows; collect `(pressure, part)`
-        // in one pass into a stack buffer so we never walk `city.pressure`
+        // in one pass, on the stack, so we never walk `city.pressure`
         // twice or recompute `pop * pressure / total` and `.floor()`.
-        let mut stack = [(0.0f64, 0.0f64); 16];
-        let mut overflow: Vec<(f64, f64)> = Vec::new();
-        let mut count = 0usize;
+        let mut entries = SmallList::<(f64, f64), 16>::new((0.0, 0.0));
         let mut seated = 0.0;
         let mut target = None;
         for (name, &pressure) in &city.pressure {
@@ -361,17 +360,9 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if row == Some(name.as_str()) {
-                target = Some((count, pressure, whole, part));
+                target = Some((entries.len(), pressure, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (pressure, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((pressure, part));
-            }
-            count += 1;
+            entries.push((pressure, part));
         }
         if atheist > 0.0 {
             let quota = pop_f * atheist / total;
@@ -379,27 +370,14 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if row.is_none() {
-                target = Some((count, atheist, whole, part));
+                target = Some((entries.len(), atheist, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (atheist, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((atheist, part));
-            }
-            count += 1;
+            entries.push((atheist, part));
         }
         let Some((index, pressure, whole, part)) = target else {
             return 0;
         };
         let left = pop_f - seated;
-        let entries: &[(f64, f64)] = if overflow.is_empty() {
-            &stack[..count]
-        } else {
-            &overflow
-        };
         let mut ahead = 0usize;
         for (other, &(other_pressure, other_part)) in entries.iter().enumerate() {
             if other_part > part
@@ -425,9 +403,7 @@ impl Game {
     ) -> (i32, i32) {
         let pop_f = pop as f64;
         let atheist = city.atheist_pressure.max(0.0);
-        let mut stack = [(0.0f64, 0.0f64); 16];
-        let mut overflow: Vec<(f64, f64)> = Vec::new();
-        let mut count = 0usize;
+        let mut entries = SmallList::<(f64, f64), 16>::new((0.0, 0.0));
         let mut seated = 0.0;
         let mut best_target = None;
         let mut atheist_target = None;
@@ -440,17 +416,9 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if name.as_str() == best_row {
-                best_target = Some((count, pressure, whole, part));
+                best_target = Some((entries.len(), pressure, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (pressure, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((pressure, part));
-            }
-            count += 1;
+            entries.push((pressure, part));
         }
         if atheist > 0.0 {
             let quota = pop_f * atheist / total;
@@ -458,24 +426,11 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if need_atheist {
-                atheist_target = Some((count, atheist, whole, part));
+                atheist_target = Some((entries.len(), atheist, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (atheist, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((atheist, part));
-            }
-            count += 1;
+            entries.push((atheist, part));
         }
         let left = pop_f - seated;
-        let entries: &[(f64, f64)] = if overflow.is_empty() {
-            &stack[..count]
-        } else {
-            &overflow
-        };
         let seat = |target: Option<(usize, f64, f64, f64)>| -> i32 {
             let Some((index, pressure, whole, part)) = target else {
                 return 0;

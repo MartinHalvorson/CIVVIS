@@ -6063,3 +6063,23 @@ whole turn, and V8's switches for inlining, loop unrolling, tiering and stack
 checks move nothing beyond noise. So there is no one place to arrange better:
 work that is not done is what saves time, and code that runs once a turn costs
 more than its instructions say.
+
+## 2026-12-25 — the standings' clocks add up each empire's income once a frame
+
+The victory clocks beside the standings are worked out for every seat, and each
+seat's Culture road reads the income of every rival, from two forecasts. Cities
+answer that once a frame (`Game::query_memo`); what an empire earns beside its
+cities was derived again each time, about 70 times a frame with six seats.
+`player_yield_extras` is kept in the same scope now.
+
+The Science road asks what research is still owed at each of up to five stages,
+each stage a few technologies more than the last. `ResearchOwed` reads the
+seat's costs once and grows by goal, where every stage had started afresh.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `cf435bc937`:
+
+| boards | change | pair by pair | same games and frames |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.94% | -0.83% to -1.02% | yes |
