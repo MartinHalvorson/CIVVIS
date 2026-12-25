@@ -356,19 +356,6 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn eagle_capture_chance(&self, uid: u32, opponent: &Unit) -> f64 {
-        let unit = &self.units[&uid];
-        if unit.kind != "eagle_warrior"
-            || self.players[opponent.owner].is_barbarian
-            || self.rules.units[opponent.kind].class != "military"
-        {
-            return 0.0;
-        }
-        let attacker = self.rules.units[unit.kind].strength;
-        let defender = self.rules.units[opponent.kind].strength;
-        (50.0 + (attacker - defender) * 2.5).clamp(0.0, 100.0)
-    }
-
     /// Everything a defeated unit pays its killer.
     ///
     /// ⚠ Named for promotions and never only about them — the policy card
@@ -942,11 +929,9 @@ impl Game {
                     }
                 }
             }
-            let capture_chance = self.eagle_capture_chance(uid, &d);
-            let captured_as_builder = d_dead
-                && !attacker_dead
-                && capture_chance > 0.0
-                && self.rng.uniform(0.0, 100.0) < capture_chance;
+            let prisoner = (d_dead && !attacker_dead)
+                .then(|| self.takes_prisoner(&attacker, &d))
+                .flatten();
             if d_dead {
                 self.note_underdog_kill(pid, &attacker, &d);
                 self.note_great_person_assisted_kill(pid, &attacker);
@@ -955,8 +940,8 @@ impl Game {
                 self.kill_rewards(&attacker, &d);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
-                if captured_as_builder {
-                    self.spawn_unit("builder", pid, target);
+                if let Some(kind) = prisoner {
+                    self.place_prisoner(pid, kind, target);
                 }
             }
             if attacker_dead {
@@ -1230,8 +1215,12 @@ impl Game {
                     }
                 }
                 let downer = self.units[&did].owner;
+                let prisoner = self.takes_prisoner(&attacker, &defender);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
+                if let Some(kind) = prisoner {
+                    self.place_prisoner(pid, kind, target);
+                }
             }
         } else if let Some(cid) = city_id {
             let starting_hp = self.cities[&cid].hp;

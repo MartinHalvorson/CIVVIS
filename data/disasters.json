@@ -14,6 +14,9 @@
         "district_pillaged": 0.75,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.2,
+        "city_garrison": [1.0, 40.0, 60.0],
+        "city_walls": [1.0, 40.0, 60.0],
         "land_units": [1.0, 40.0, 60.0]
       },
       {
@@ -22,12 +25,14 @@
         "district_pillaged": 0.8,
         "building_pillaged": 1.0,
         "civilian_killed": 0.35,
+        "citizen_killed": 0.35,
+        "city_garrison": [1.0, 60.0, 80.0],
+        "city_walls": [1.0, 60.0, 80.0],
         "land_units": [1.0, 60.0, 80.0]
       }
     ],
     "fertility_chance": [0.35, 0.5, 0.75],
     "fertility_production_chance": [0.15, 0.25, 0.35],
-    "population_loss": [0, 1, 2],
     "radius": [1, 1, 1]
   },
   "river_flood": {
@@ -45,6 +50,9 @@
         "district_pillaged": 0.5,
         "building_pillaged": 1.0,
         "civilian_killed": 0.15,
+        "citizen_killed": 0.15,
+        "city_garrison": [1.0, 30.0, 50.0],
+        "city_walls": [1.0, 30.0, 50.0],
         "land_units": [1.0, 30.0, 50.0]
       },
       {
@@ -53,6 +61,9 @@
         "district_pillaged": 0.8,
         "building_pillaged": 1.0,
         "civilian_killed": 0.25,
+        "citizen_killed": 0.25,
+        "city_garrison": [1.0, 50.0, 70.0],
+        "city_walls": [1.0, 50.0, 70.0],
         "land_units": [1.0, 50.0, 70.0]
       }
     ],
@@ -62,7 +73,6 @@
       "plains_floodplains": {"food": [0.3, 0.45, 0.6], "production": [0.0, 0.1, 0.15]}
     },
     "mitigated_fertility_loss": 0.5,
-    "population_loss": [0, 0, 1],
     "radius": [2, 3, 4]
   },
   "drought": {
@@ -71,7 +81,6 @@
     "severities": 2,
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
-    "population_loss": [0, 0],
     "duration": [5, 10],
     "radius": [1, 1]
   },
@@ -95,13 +104,13 @@
         "building_pillaged": 1.0,
         "coastal_lowland_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.15,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [1.0, 60.0, 80.0]
       }
     ],
     "fertility_chance": [0.3, 0.45],
     "fertility_production_chance": [0.0, 0.15],
-    "population_loss": [0, 1],
     "duration": [3, 3],
     "radius": [1, 2],
     "terrains": ["coast", "ocean"]
@@ -123,13 +132,13 @@
         "district_pillaged": 0.75,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.2,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [1.0, 40.0, 60.0]
       }
     ],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
-    "population_loss": [0, 1],
     "duration": [3, 3],
     "radius": [0, 1],
     "terrains": ["plains", "grassland"]
@@ -151,13 +160,13 @@
         "district_pillaged": 0.5,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.15,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [0.6, 40.0, 60.0]
       }
     ],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.0, 0.0],
-    "population_loss": [0, 0],
     "duration": [3, 3],
     "radius": [1, 2],
     "terrains": ["tundra", "snow"]
@@ -179,13 +188,13 @@
         "district_pillaged": 0.75,
         "building_pillaged": 1.0,
         "civilian_killed": 0.2,
+        "citizen_killed": 0.2,
         "land_units": [1.0, 40.0, 60.0],
         "naval_units": [0.6, 40.0, 60.0]
       }
     ],
     "fertility_chance": [0.1, 0.2],
     "fertility_production_chance": [0.2, 0.3],
-    "population_loss": [0, 0],
     "duration": [3, 3],
     "radius": [1, 1],
     "terrains": ["desert"]

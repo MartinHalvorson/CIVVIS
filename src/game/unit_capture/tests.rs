@@ -1,0 +1,121 @@
+use super::super::combat_scenarios::controlled_game;
+use super::*;
+
+/// The two units of `(civ, kind)` beside each other, at war: ours first.
+fn face_off(ours: (&str, &str), theirs: (&str, &str)) -> (Game, u32, u32, Pos) {
+    let (mut g, target, ring) = controlled_game(3_144);
+    g.players[0].civ = ours.0.to_string();
+    g.players[1].civ = theirs.0.to_string();
+    if ours.1 == "sea_dog" || theirs.1 == "sea_dog" {
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("coast");
+        }
+    }
+    let uid = g.spawn_unit(ours.1, 0, ring[0]);
+    let foe = g.spawn_unit(theirs.1, 1, target);
+    g.at_war.insert(pair(0, 1));
+    (g, uid, foe, target)
+}
+
+/// What the first unit makes of the second, and the odds.
+fn odds(ours: (&str, &str), theirs: (&str, &str)) -> Option<(String, f64)> {
+    let (g, uid, foe, _) = face_off(ours, theirs);
+    g.prisoner_odds(&g.units[&uid], &g.units[&foe])
+        .map(|(kind, odds)| (kind.to_string(), odds))
+}
+
+fn builder(odds: f64) -> Option<(String, f64)> {
+    Some(("builder".to_string(), odds))
+}
+
+/// Previews of `civvis-t12-20261224T195337Z` and of a game against Montezuma,
+/// `civvis-t12-20261222T152134Z`. They print 69 for 70 and 42 for 42.5.
+#[test]
+fn an_eagle_warrior_makes_builders_and_can_be_made_one() {
+    let eagle = ("Aztec", "eagle_warrior");
+    assert_eq!(odds(eagle, ("Rome", "warrior")), builder(70.0));
+    assert_eq!(odds(eagle, ("Rome", "scout")), builder(95.0));
+    assert_eq!(odds(eagle, ("Rome", "horseman")), builder(30.0));
+    assert_eq!(odds(("Khmer", "archer"), eagle), builder(42.5));
+    assert_eq!(odds(("Khmer", "horseman"), eagle), builder(70.0));
+    assert_eq!(odds(("Khmer", "courser"), eagle), builder(95.0));
+    assert_eq!(odds(eagle, ("Rome", "settler")), None);
+    assert_eq!(odds(("Khmer", "archer"), ("Rome", "warrior")), None);
+
+    let (mut g, uid, foe, _) = face_off(eagle, ("Rome", "warrior"));
+    g.players[1].is_barbarian = true;
+    assert_eq!(g.prisoner_odds(&g.units[&uid], &g.units[&foe]), None);
+}
+
+/// The previews of nine games of Genghis Khan's.
+#[test]
+fn genghis_khan_captures_cavalry_with_cavalry() {
+    let taken = |ours: &str, theirs: &str| odds(("Mongolia", ours), ("Rome", theirs));
+    let whole = |kind: &str, odds: f64| Some((kind.to_string(), odds));
+    assert_eq!(taken("courser", "courser"), whole("courser", 50.0));
+    assert_eq!(taken("tank", "cavalry"), whole("cavalry", 100.0));
+    assert_eq!(taken("keshig", "cuirassier"), whole("cuirassier", 2.5));
+    assert_eq!(taken("keshig", "keshig"), whole("keshig", 75.0));
+    assert_eq!(taken("swordsman", "courser"), None);
+    assert_eq!(taken("courser", "pikeman"), None);
+    assert_eq!(odds(("Rome", "courser"), ("Mongolia", "courser")), None);
+
+    // The preview of a Cuirassier on an Army of them says 7.
+    let (mut g, uid, foe, _) = face_off(("Mongolia", "cuirassier"), ("Rome", "cuirassier"));
+    g.units.get_mut(&foe).unwrap().formation = 2;
+    let odds_now = |g: &Game| g.prisoner_odds(&g.units[&uid], &g.units[&foe]).unwrap().1;
+    assert_eq!(odds_now(&g), 7.5);
+    g.units.get_mut(&uid).unwrap().formation = 2;
+    assert_eq!(odds_now(&g), 50.0);
+
+    std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_KUBLAI_KHAN".into());
+    assert_eq!(g.prisoner_odds(&g.units[&uid], &g.units[&foe]), None);
+}
+
+/// `civvis-t9-20261203T004851Z` t161: a Tank beat a Cavalry at (31, 15), which
+/// stood there in the next frame as ours, with 25 hit points and no movement.
+#[test]
+fn a_captured_cavalry_stands_where_it_was_beaten() {
+    let (mut g, uid, foe, target) = face_off(("Mongolia", "tank"), ("Rome", "cavalry"));
+    let from = g.units[&uid].pos;
+    g.units.get_mut(&foe).unwrap().hp = 1;
+    g.do_attack(0, uid, target).unwrap();
+    assert!(!g.units.contains_key(&foe));
+    let taken = g
+        .units
+        .values()
+        .find(|unit| unit.kind == "cavalry")
+        .expect("the odds are 100%");
+    assert_eq!((taken.owner, taken.pos), (0, target));
+    assert_eq!((taken.hp, taken.moves_left, taken.level), (25, 0.0, 1));
+    assert_eq!(g.units[&uid].pos, from, "the tile is taken");
+}
+
+/// The same game against Montezuma, t71: a Horseman struck an Eagle Warrior at
+/// (49, 31), and a Builder of ours stood there with no movement.
+#[test]
+fn whoever_beats_an_eagle_warrior_can_have_a_builder_of_it() {
+    let (mut g, uid, foe, target) = face_off(("Khmer", "field_cannon"), ("Aztec", "eagle_warrior"));
+    g.units.get_mut(&foe).unwrap().hp = 1;
+    g.do_ranged(0, uid, target).unwrap();
+    let taken: Vec<_> = g
+        .units
+        .values()
+        .filter(|unit| unit.id != uid)
+        .map(|unit| (unit.owner, unit.kind.to_string(), unit.pos, unit.moves_left))
+        .collect();
+    assert_eq!(taken, vec![(0, "builder".to_string(), target, 0.0)]);
+}
+
+/// A Battleship of Gilgamesh's on a Sea Dog: 100%, for 70 against 40.
+#[test]
+fn a_sea_dog_takes_ships_and_can_be_taken_by_one() {
+    let dog = ("England", "sea_dog");
+    let whole = |kind: &str, odds: f64| Some((kind.to_string(), odds));
+    assert_eq!(
+        odds(("Sumeria", "battleship"), dog),
+        whole("sea_dog", 100.0)
+    );
+    assert_eq!(odds(dog, ("Rome", "frigate")), whole("frigate", 75.0));
+    assert_eq!(odds(("Rome", "frigate"), ("Rome", "caravel")), None);
+}
