@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): which styles make the browser put a frame together in several passes?
+# runner"): what do the grain and the blurs cost a playing page, and can the grain be seen at all?
 
 on:
   pull_request:
@@ -27,10 +27,13 @@ jobs:
         env:
           PYTHONUTF8: '1'
           PAGES: ',?mode=fronts'
-          CSS: 'no backdrop-filter=>*, *::before, *::after { backdrop-filter: none !important; }||opacity 1=>*, *::before, *::after { opacity: 1 !important; }||no isolate=>* { isolation: auto !important; }||no radius=>* { border-radius: 0 !important; }||no masks=>*, *::before, *::after { mask: none !important; }||no blend=>*, *::before, *::after { mix-blend-mode: normal !important; }||no filter=>*, *::before, *::after { filter: none !important; }||no animation=>*, *::before, *::after { animation: none !important; transition: none !important; }||no pseudo=>*::before, *::after { display: none !important; }||no clip-path=>* { clip-path: none !important; }||no text shadow=>* { text-shadow: none !important; box-shadow: none !important; }||no backdrop, opacity, blend, filter=>*, *::before, *::after { backdrop-filter: none !important; mix-blend-mode: normal !important; filter: none !important; opacity: 1 !important; }||no spin-speed=>#spin-speed { display: none !important; }||no buildmark=>#buildmark { display: none !important; }||neither=>#spin-speed, #buildmark { display: none !important; }||no will-change=>* { will-change: auto !important; }'
+          CORES: '0,2'
+          ROUNDS: '3'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """What the browser's own thread pays to put a frame of a playing page together, without a graphics processor: its layers, the styles that need a surface of their own, and the cost with each layer hidden."""
+          """The grain and the blurs of a playing page by turns: frames, processor time, and whether a standing picture is any different without them. Also how long each globe fill takes and what it was asked."""
+          import re
+          import statistics
           import collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
@@ -62,71 +65,78 @@ jobs:
                       elif m.get("method") == "Tracing.tracingComplete": self.done.set()
           site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
 
-          def layers(dev):
-              seen = []
-              dev.layers = None; dev.call("DOM.enable"); dev.call("LayerTree.enable"); time.sleep(1.5); tree = dev.layers or []
-              for l in tree:
-                  if l.get("invisible"): continue
-                  name = "?"
-                  if l.get("backendNodeId"):
-                      try: n = dev.call("DOM.describeNode", {"backendNodeId": l["backendNodeId"]})["node"]; a = dict(zip(n.get("attributes", [])[::2], n.get("attributes", [])[1::2])); name = n["nodeName"].lower() + (f"#{a['id']}" if a.get("id") else "") + "".join(f".{c}" for c in a.get("class", "").split()[:3])
-                      except RuntimeError: pass
-                  try: why = dev.call("LayerTree.compositingReasons", {"layerId": l["layerId"]}).get("compositingReasonIds", [])
-                  except RuntimeError: why = []
-                  seen.append((name, l.get("backendNodeId"), round(l["width"]), round(l["height"]), l.get("drawsContent"), why))
-              dev.call("LayerTree.disable"); return seen
-          class Dev2(Dev):
-              layers = None
-              def _listen(self):
-                  self.trace, self.done = [], threading.Event()
-                  while self.alive:
-                      m = json.loads(self.ws.recv())
-                      if "id" in m:
-                          with self.lock: waiting = self.answers.pop(m["id"], None)
-                          if waiting: waiting.put(m)
-                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
-                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
-                      elif m.get("method") == "LayerTree.layerTreeDidChange" and m["params"].get("layers"): self.layers = m["params"]["layers"]
-          def viz(dev, seconds=1.6):
-              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,viz,cc", "transferMode": "ReportEvents"}); time.sleep(seconds); dev.call("Tracing.end"); dev.done.wait(60)
-              names = {(e["pid"], e["tid"]): e["args"]["name"] for e in dev.trace if e.get("name") == "thread_name"}; got = collections.defaultdict(lambda: [0, 0.0])
-              for e in dev.trace:
-                  if e.get("ph") == "X" and "Viz" in names.get((e["pid"], e["tid"]), ""): g = got[e["name"]]; g[0] += 1; g[1] += e.get("dur", 0) / 1000
-              quads, passes = got["SoftwareRenderer::DoDrawQuad"], got["DirectRenderer::DrawRenderPass"]; frames = max(got["DirectRenderer::DrawFrame"][0], got["Display::DrawAndSwap"][0], 1)
-              return {"frames a s": round(frames / seconds), "quads": round(quads[0] / frames, 1), "ms": round(quads[1] / frames, 2), "passes": round(passes[0] / frames, 1), "names": sorted(got, key=lambda k: -got[k][1])[:9]}
-          for page_ in PAGES:
+          import base64, ctypes
+          from ctypes import wintypes
+          subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=True)
+          import io
+          from PIL import Image, ImageChops
+          K = ctypes.WinDLL("kernel32", use_last_error=True); K.OpenProcess.restype = wintypes.HANDLE; K.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]; K.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.c_void_p] * 4; K.SetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
+          def tree(pid):
+              rows = json.loads(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress"], capture_output=True, text=True).stdout or "[]"); rows = rows if isinstance(rows, list) else [rows]
+              kids, seen = collections.defaultdict(list), {}
+              for r in rows: kids[r["ParentProcessId"]].append(r)
+              todo = [r for r in rows if r["ProcessId"] == pid]
+              while todo:
+                  r = todo.pop(); kind = re.search(r"--type=([\w-]+)", r["CommandLine"] or ""); seen[r["ProcessId"]] = kind[1] if kind else "browser"; todo += kids[r["ProcessId"]]
+              return seen
+          def cpu(procs):
+              out = collections.Counter()
+              for pid, kind in procs.items():
+                  h = K.OpenProcess(0x1000, False, pid)
+                  if not h: continue
+                  t = [ctypes.c_ulonglong() for _ in range(4)]
+                  if K.GetProcessTimes(h, *[ctypes.byref(x) for x in t]): out[kind] += (t[2].value + t[3].value) / 1e7
+                  K.CloseHandle(h)
+              return out
+          STYLES = {"as it is": "", "no grain": "body::after { display: none !important; }", "no grain, no blur": "body::after { display: none !important; } *, *::before, *::after { backdrop-filter: none !important; }"}
+          COUNT = """new Promise(done => { const at = []; const tick = t => { at.push(t); if (t - at[0] < 4000) requestAnimationFrame(tick); else { const gaps = at.slice(1).map((x, i) => x - at[i]); done({fps: 1000 * gaps.length / (at.at(-1) - at[0]), late: gaps.filter(g => g > 25).length, worst: Math.max(...gaps)}); } }; requestAnimationFrame(tick); })"""
+          def style(dev, css): dev.evaluate(f"(() => {{ let s = document.getElementById('probe'); if (!s) {{ s = document.createElement('style'); s.id = 'probe'; document.head.append(s); }} s.textContent = {json.dumps(css)}; }})()")
+          def shot(dev): time.sleep(.5); return Image.open(io.BytesIO(base64.b64decode(dev.call("Page.captureScreenshot", {"format": "png"})["data"]))).convert("RGB")
+          def differ(a, b):
+              d = ImageChops.difference(a, b); hist = d.histogram(); most = max(i % 256 for i, n in enumerate(hist) if n); any_ = d.convert("RGB").point(lambda v: 255 if v else 0).convert("L").point(lambda v: 255 if v else 0).histogram()[255]
+              return f"{100 * any_ / (a.width * a.height):.2f}% of pixels differ, by {most} of 255 at most"
+          FILLS = """addEventListener('DOMContentLoaded', () => { const m = window.__fills = [], was = window.planetSoftFillFast; if (!was) return; let n = 0;
+            window.planetSoftFillFast = function (stage, ocean, basis, size, faces, ids, soft, slot, sheet) { const args = arguments, t = performance.now(), got = was.apply(this, args), ms = performance.now() - t; n++; const again = [];
+              if (n % 40 === 20) for (let k = 0; k < 4; k++) { const u = performance.now(); was.apply(this, args); again.push(+(performance.now() - u).toFixed(1)); }
+              let pixels = 0; for (let r = 0; r < stage.rows; r++) pixels += Math.max(0, stage.to[r] - stage.from[r]);
+              m.push([Math.round(t), +ms.toFixed(1), stage.width, stage.rows, pixels, size, Math.round(stage.R), stage.spread ? 1 : 0, slot, ids.filter(i => i !== window.__none && i.length > 1).length, state?.map?.tiles?.length, again]); return got; }; });"""
+          rows = collections.defaultdict(list)
+          for cores in [int(x) for x in os.environ.get("CORES", "0,2").split(",")]:
+            for page_ in PAGES:
               prof = tempfile.mkdtemp(prefix="exp-"); port = 9471; w, h = os.environ.get("WINDOW", "1366,720").split(",")
               run = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={w},{h}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if cores: K.SetProcessAffinityMask(int(run._handle), (1 << cores) - 1)
               try:
                   for _ in range(60):
                       try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.5)
-                  dev = Dev2(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.navigate", {"url": base + "/test/" + page_}); start = time.time()
-                  while time.time() - start < 60:
-                      time.sleep(.5)
-                      try:
-                          if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= 12: break
-                      except RuntimeError: pass
-                  print(f"\n== {page_ or 'front page'} {w}x{h}", flush=True); first = viz(dev); print("  as it is", json.dumps(first), flush=True); tree = layers(dev)
-                  for l in tree: print("  layer", l[0], f"{l[2]}x{l[3]}", "draws" if l[4] else "-", ",".join(l[5]))
-                  # every element that needs a surface of its own, by its style
-                  print("  styles:", dev.evaluate("""JSON.stringify([...document.querySelectorAll('body *')].filter(e => e.getClientRects().length).flatMap(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), why = []; if (s.filter !== 'none') why.push('filter ' + s.filter.slice(0, 40)); if (s.backdropFilter && s.backdropFilter !== 'none') why.push('backdrop ' + s.backdropFilter); if (s.maskImage && s.maskImage !== 'none') why.push('mask ' + s.maskImage.slice(0, 30)); if (s.mixBlendMode !== 'normal') why.push('blend ' + s.mixBlendMode); if (+s.opacity < 1 && r.width * r.height > 2000) why.push('opacity ' + s.opacity); if (s.willChange !== 'auto') why.push('will ' + s.willChange); if (s.isolation !== 'auto') why.push('isolate'); const moving = e.getAnimations().filter(a => a.playState === 'running').map(a => a.animationName || a.transitionProperty); if (moving.length) why.push('moves ' + moving.join('+')); for (const pseudo of ['::before', '::after']) { const q = getComputedStyle(e, pseudo); if (q.content === 'none' || q.content === 'normal') continue; const w = []; if (q.filter !== 'none') w.push('filter'); if (q.backdropFilter && q.backdropFilter !== 'none') w.push('backdrop ' + q.backdropFilter); if (q.maskImage && q.maskImage !== 'none') w.push('mask'); if (q.mixBlendMode !== 'normal') w.push('blend ' + q.mixBlendMode); if (+q.opacity < 1) w.push('opacity ' + q.opacity); if (q.willChange !== 'auto') w.push('will ' + q.willChange); if (w.length) why.push(pseudo + ' ' + w.join(',')); }
-                      if (s.clipPath !== 'none') why.push('clip-path'); if (s.overflow !== 'visible' && parseFloat(s.borderTopLeftRadius) > 0 && r.width * r.height > 20000) why.push('round clip ' + s.borderTopLeftRadius);
-                      return why.length ? [`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className?.baseVal ?? e.className).split(' ').slice(0, 2).join('.')} ${Math.round(r.width)}x${Math.round(r.height)}: ${why.join('; ')}`] : []; }).slice(0, 90))"""), flush=True)
-                  names = []
-                  for l in tree:
-                      if l[1] and l[0] not in ("?", "html", "#document", "body") and l[0] not in [n for n, _ in names]: names.append((l[0], l[1]))
-                  dev.call("DOM.getDocument", {"depth": 0})
-                  for k, (name, node) in enumerate([] if os.environ.get('CSS') else names[:26]):
-                      try: obj = dev.call("DOM.resolveNode", {"backendNodeId": node})["object"]["objectId"]
-                      except RuntimeError: continue
-                      dev.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": "function () { this.__was = this.style.cssText; this.style.setProperty('display', 'none', 'important'); }"}); time.sleep(.35); got = viz(dev, 1.2); got.pop("names"); print(f"  without {name}", json.dumps(got), flush=True)
-                      dev.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": "function () { this.style.cssText = this.__was; }"}); time.sleep(.2)
-                      if k % 5 == 4: again = viz(dev, 1.2); again.pop("names"); print("  as it is", json.dumps(again), flush=True)
-                  for k, (what, css) in enumerate([x.split("=>", 1) for x in os.environ.get("CSS", "").split("||") if x]):
-                      if k % 4 == 0: again = viz(dev, 1.5); again.pop("names"); print("  as it is", json.dumps(again), flush=True)
-                      dev.evaluate(f"(() => {{ const s = document.createElement('style'); s.id = 'probe'; s.textContent = {json.dumps(css)}; document.head.append(s); }})()"); time.sleep(.4); got = viz(dev, 1.5); got.pop("names"); print(f"  {what}", json.dumps(got), flush=True); dev.evaluate("document.getElementById('probe').remove()"); time.sleep(.2)
+                  dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": FILLS})
+                  for round_ in range(int(os.environ.get("ROUNDS", "4"))):
+                      # a game of its own each round, every style in it, in turning order; `?fx=full` or the page would turn itself lean on the way
+                      dev.call("Page.navigate", {"url": base + "/test/" + page_ + ("&" if "?" in page_ else "?") + "fx=full"}); start = time.time()
+                      while time.time() - start < 60:
+                          time.sleep(.5)
+                          try:
+                              if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= 8: break
+                          except RuntimeError: pass
+                      if round_ == 0:
+                          last = None
+                          for f in dev.evaluate("window.__fills") or []:
+                              key = tuple(f[2:4]) + tuple(f[5:10])
+                              if key != last or f[11]: print("   fill", f)
+                              last = key
+                      procs = tree(run.pid); order = list(STYLES); order = order[round_ % 3:] + order[:round_ % 3]
+                      for name in order + order[::-1]:
+                          style(dev, STYLES[name]); time.sleep(.4); before = cpu(procs); t = time.time(); got = dev.call("Runtime.evaluate", {"expression": COUNT, "awaitPromise": True, "returnByValue": True})["result"]["value"]; spent = cpu(procs); spent.subtract(before); took = time.time() - t
+                          rows[(cores, page_, name)].append((got["fps"], got["late"], got["worst"], 100 * sum(spent.values()) / took, 100 * spent["gpu-process"] / took, 100 * spent["renderer"] / took))
+                  # the same standing picture with and without: nothing moves, and the first is taken twice
+                  dev.evaluate("(() => { for (let i = 0; i < 100000; i++) { clearTimeout(i); cancelAnimationFrame(i); } window.requestAnimationFrame = () => 0; window.setTimeout = window.setInterval = () => 0; Worker.prototype.postMessage = () => {}; document.getAnimations().forEach(a => a.pause()); })()"); time.sleep(2)
+                  shots = {}
+                  for name in list(STYLES) + ["as it is again"]: style(dev, STYLES.get(name, "")); shots[name] = shot(dev)
+                  for name in list(shots)[1:]: print(f"  pictures, {page_ or 'front page'}, cores {cores or 'all'}: '{name}' against 'as it is': {differ(shots['as it is'], shots[name])}", flush=True)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+              print(f"\n== medians, {page_ or 'front page'}, cores {cores or 'all'}, {w}x{h}\n{'':20}" + "".join(f"{k:>12}" for k in ("fps", "late", "worst ms", "cpu %", "gpu-proc %", "renderer %")))
+              for name in STYLES: got = rows[(cores, page_, name)]; print(f"{name:20}" + "".join(f"{statistics.median(r[i] for r in got):12.1f}" for i in range(6)), flush=True)
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
