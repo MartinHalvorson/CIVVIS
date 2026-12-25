@@ -1,30 +1,25 @@
 # [CIVVIS.ai](https://www.civvis.ai/) (CIV VI Simulator)
 
-On a quest to fix Civ 6 AI
+On a quest to fix Civ 6 AI!
 
-All for fun. Everything is free, open source, and runs locally. Only ask is that you don't use AI against other players in multiplayer online.
+All for fun. Everything from me is free, open source, and runs locally. Please don't use AI against other players in multiplayer online.
 
 CIVVIS has won on Deity (Lv 8) across all six victory types ([Lv 8 Wins Playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) — 6P Continents Online for Science, Culture, Religion, and Diplomacy; 2P Pangaea Online for Domination and Score). Live ratings, benchmark rates, and milestones are updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/).
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
 <a id="play-against-civvisai-agents-in-civ-6"></a>
 
-## Battle CIVVIS AI in Civ 6
+## Battle CIVVIS AI yourself in Civ 6
 
-[**CIVVIS AI fix on the Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) ([docs](docs/CIV6_WORKSHOP.md)) packages five
-CIVVIS strategies as normal single-player computer opponents inside Civ VI (public beta).
+There are two setup paths. Either should work. In both paths, you need your own copy of the original Civ 6 with Gathering Storm (to support the original team).
 
-**Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns.
+Recommended Setup Path: [**Steam mod: "CIVVIS AI fix"**](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) Available on Steam. Setup is the standard Steam mod setup Go subscribe to the mod. I think things should just work after that. This has CIVVIS play in a Firaxis Civ 6 "AI seat".
 
-It's not a polished process yet but roughly:
-1. Buy or make sure you already own Civ 6 with Gathering Storm (to support the original team).
-2. Follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute).
+Alternative Setup Path: **Desktop Hot Seat** runs the full CIVVIS engine and plays individual turns. This has CIVVIS play in a Firaxis Civ 6 "Human seat". It's not perfectly polished yet but follow the [Windows](https://civvis.ai/battle-civvis-ai-in-civ-6/#windows) or [Mac](https://civvis.ai/battle-civvis-ai-in-civ-6/#mac) instructions to set up a game against CIVVIS agents (1 command and ~1 minute).
 
 [Here's](https://www.youtube.com/watch?v=gv5xTUIISX4) a 1 minute video showcasing the Mac install.
 
-At present, it's probably the most fun for Lv 7 Immortal players.
-
-(I haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
+(I have tested both Windows and Mac, but I obviously haven't tested this on every combination of hardware and software yet so there may be bugs :) Today's LLMs can probably work through any bugs you encounter but please let me know of anything I can help clean up by opening an issue.)
 
 ## CIVVIS (CIV VI Simulator)
 
