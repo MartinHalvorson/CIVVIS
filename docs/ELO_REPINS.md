@@ -3382,7 +3382,20 @@ The engine before this change measures **17,697 decisions /
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
-## v104 (2026-12-24) — city-states keep up with the majors and never revolt
+## v104 (2026-12-24) — Barbarian camps and soldiers as the game logs them
+
+A rules correction (`src/game/barbarians.rs`, `src/game/barbarians/camp_recruits.rs`,
+`src/game/barbarians/raids.rs`). How many camps the world wants, where a new one
+stands, when a camp raises a soldier and how a raid gathers now follow the game's
+own logs. The counts are in `docs/FIDELITY.md`.
+
+The engine before this change measures **16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The corrected engine measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v105 (2026-12-24) — city-states keep up with the majors and never revolt
 
 A rules correction in three parts, counted on live games in `docs/FIDELITY.md`
 ("city-states learn what half of the majors know, and never revolt"). Each turn a
@@ -3391,8 +3404,8 @@ majors know (`Game::city_state_learns`); its units need no strategic resources; 
 its Loyalty stays at 100. The anchor's city-states now defend with the units and
 Walls of the age and keep their cities, so every profile with one plays on.
 
-The engine before this change measures **16,241 decisions /
-`0x5837_08e9_e79b_952f`**. The corrected engine measures **15,884 decisions /
-`0x6a33_7182_dca5_4380`**. The legacy planning configuration and the five anchor profiles are
+The engine before this change measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The corrected engine measures **NEWDEC decisions /
+`NEWFNV`**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
