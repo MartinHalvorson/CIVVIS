@@ -146,6 +146,8 @@ pub(in crate::game) struct CitySiteScan {
     pub(in crate::game) city_adj_districts: Vec<Name>,
     pub(in crate::game) foundations: Vec<(Pos, Name, Name)>,
     pub(in crate::game) foundation_specialty_count: usize,
+    /// The wonders the city's player has begun, with the city and the tile.
+    pub(in crate::game) begun_wonders: Vec<(Name, u32, Pos)>,
     pub(in crate::game) any_water: bool,
     pub(in crate::game) any_land: bool,
     pub(in crate::game) any_hills: bool,
@@ -686,6 +688,7 @@ impl Game {
             city_adj_districts: bufs.city_adj_districts,
             foundations: bufs.foundations,
             foundation_specialty_count: 0,
+            begun_wonders: self.wonders_begun_by(city.owner),
             any_water: false,
             any_land: false,
             any_hills: false,
@@ -789,6 +792,7 @@ impl Game {
                 if tile.flooded
                     || tile.fallout_until > self.turn
                     || tile.district.is_some()
+                    || tile.is_a_building_site()
                     || tile.wonder.is_some()
                     || tile.improvement == Some(names.national_park)
                 {
@@ -1044,6 +1048,10 @@ impl Game {
         {
             return;
         }
+        if let Some(site) = self.site_of_a_begun_wonder(city.id, wname, &scan.begun_wonders) {
+            items.extend(site.map(|pos| Item::Wonder { wonder: wname, pos }));
+            return;
+        }
         let names = DistrictSiteNames::get();
         let (placement, free_monks) = with_site_rule_tables(&self.rules, |stables| {
             let wid = wname.id() as usize;
@@ -1183,7 +1191,9 @@ impl Game {
                 WonderPlacement::AdjacentCapital => (st.flags & SITE_ADJ_OWN_CAPITAL) != 0,
                 WonderPlacement::LakeAdjacentLand => (st.flags & SITE_ADJ_LAND) != 0,
                 WonderPlacement::PanamaCanal => {
-                    (st.flags & SITE_HILLS) == 0 && self.panama_canal_fits(city.owner, st.pos)
+                    (st.flags & SITE_HILLS) == 0
+                        && (self.panama_canal_fits(city.owner, st.pos)
+                            || Self::wonder_is_begun_at(city, wname, st.pos))
                 }
                 WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(st.pos),
                 _ => true,
@@ -1626,7 +1636,7 @@ impl Game {
         let bits = self.player_tech_civic_bits(pid);
         !tile.flooded
             && tile.fallout_until <= self.turn
-            && tile.district_foundation.is_none()
+            && !tile.is_a_building_site()
             && tile.wonder.is_none()
             && tile.improvement != Some(DistrictSiteNames::get().national_park)
             && self.rules.is_passable(tile)
@@ -1737,6 +1747,7 @@ impl Game {
                 || t.fallout_until > self.turn
                 || t.district.is_some()
                 || t.wonder.is_some()
+                || t.wonder_foundation.is_some()
                 || t.improvement == Some(national_park)
                 || !self.rules.is_passable(t)
             {
@@ -1935,6 +1946,10 @@ impl Game {
         {
             return Vec::new();
         }
+        let begun = self.wonders_begun_by(city.owner);
+        if let Some(site) = self.site_of_a_begun_wonder(cid, wname, &begun) {
+            return site.into_iter().collect();
+        }
         let names = DistrictSiteNames::get();
         if !spec.effects.is_empty()
             && spec
@@ -1977,7 +1992,7 @@ impl Game {
             if tile.flooded
                 || tile.fallout_until > self.turn
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some()
                 || tile.improvement == Some(national_park)
                 || spec.hills.is_some_and(|hills| tile.hills != hills)
@@ -2079,7 +2094,9 @@ impl Game {
                         .iter()
                         .any(|&ni| !self.rules.is_water(&tiles_slice[ni as usize])),
                     WonderPlacement::PanamaCanal => {
-                        !tile.hills && self.panama_canal_fits(city.owner, pos)
+                        !tile.hills
+                            && (self.panama_canal_fits(city.owner, pos)
+                                || Self::wonder_is_begun_at(city, wname, pos))
                     }
                     WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(pos),
                     _ => true,
@@ -2162,7 +2179,9 @@ impl Game {
                     })
                 }),
                 WonderPlacement::PanamaCanal => {
-                    !tile.hills && self.panama_canal_fits(city.owner, pos)
+                    !tile.hills
+                        && (self.panama_canal_fits(city.owner, pos)
+                            || Self::wonder_is_begun_at(city, wname, pos))
                 }
                 WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(pos),
                 WonderPlacement::LakeAdjacentLand => neighbors.iter().any(|neighbor| {

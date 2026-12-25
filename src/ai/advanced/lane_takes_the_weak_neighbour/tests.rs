@@ -130,6 +130,34 @@ fn it_goes_back_when_the_campaign_goes_nowhere() {
 }
 
 #[test]
+fn a_science_seat_with_rocketry_neither_leaves_nor_arms_and_goes_back() {
+    let rocketry = |g: &mut Game| {
+        g.players[0].techs.insert(crate::name!("rocketry"));
+    };
+    let (mut g, mut ai) = board(VictoryTarget::Science);
+    rocketry(&mut g);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Science), None), "it stays");
+    power(&mut g, [180.0, 100.0, 400.0]);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(ai.soldiers_for_the_neighbour(), None, "and does not arm");
+
+    let (mut g, mut ai) = board(VictoryTarget::Science);
+    ai.take_the_weak_neighbour(&g, 0);
+    g.at_war.insert((0, 1));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    rocketry(&mut g);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Science), None), "it is back");
+
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    rocketry(&mut g);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN, "a Culture seat still leaves");
+}
+
+#[test]
 fn a_city_taken_restarts_the_clock() {
     let (mut g, mut ai) = board(VictoryTarget::Culture);
     ai.take_the_weak_neighbour(&g, 0);

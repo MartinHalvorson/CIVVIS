@@ -272,6 +272,7 @@ impl Game {
                 .get_mut(&position)
                 .unwrap()
                 .district_foundation = None;
+            self.free_wonder_ground(position);
         }
         for (district, position, retained) in &converted_districts {
             let tile = self.map.tiles.get_mut(position).unwrap();
@@ -718,6 +719,7 @@ impl Game {
             if let Some(tile) = self.map.tiles.get_mut(position) {
                 tile.district_foundation = None;
             }
+            self.free_wonder_ground(*position);
         }
         // Wonder tiles remain as inert ruins. `wonder_built` includes them so
         // a unique World Wonder cannot be constructed for a second time.

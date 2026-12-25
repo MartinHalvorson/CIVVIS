@@ -218,6 +218,17 @@ class WindowsTest(unittest.TestCase):
 
 
 class InputsTest(unittest.TestCase):
+    def test_original_steam_item_can_use_the_bundled_bonus_scripts(self):
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                                  deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                                  version="2026.12.25", system=system)
+            for name in ("CivvisOpening.sql", "CivvisBonusOptions.sql", "Observe.lua", "Bonuses.lua"):
+                source = pack.RIVALS_WORKSHOP.with_name(name)
+                self.assertTrue(source.is_file())
+                self.assertIn(repr((str(source), "civ6_control/rivals")), spec)
+
     def test_the_bundle_ships_the_published_elo_where_the_frozen_program_finds_it(self):
         # `--agents strongest` reads data/strategy_elo.json; a bundle without it
         # quietly played the all-rounder (found 2026-12-02 with the agent picker).

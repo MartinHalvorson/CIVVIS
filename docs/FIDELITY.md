@@ -9271,6 +9271,11 @@ cannot share a tile with:
 | a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
 | a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
 
+A Trader of somebody else's that rests in the City Center on its way takes no room
+either. In 40 games the host listed 898 soldiers, 198 civilians and 66 religious units
+in cities with one, all refused by the simulator. Other foreign units are too rare to
+say (5 games of 240), and still take the room.
+
 Traders and religious units are in nobody's way, and a Trader can be bought into
 any city. A Trader shares its tile with every civilian, another Trader included:
 the logs hold 5,468 pairs of Traders on one tile and 2,906 of a Trader and a
@@ -9297,6 +9302,45 @@ unit at all. Contamination of the center does not stop the districts.
 The checks are `Game::training_places` and `Game::purchase_slot_open`
 (`src/game/completion/training.rs`), which every menu asks; the tests beside them
 hold the tables.
+
+## What a city can buy, compared with the game's own list (2026-12-25)
+
+`live_divergence` now compares purchases as well (`buy:gold:…`, `buy:faith:…` in
+`menus`): what the game lists for a city against what our rules would sell there,
+plots included. The game lists only what its owner can pay for, so the engine shops
+with a full purse and the price is left to `board_gold_price` and
+`board_faith_price`. Settlers and Builders are priced from the game's own cost: a
+board does not know how many were trained. The same 40 games before and after:
+
+| Readings | Both sell | The game alone | The engine alone |
+|---|---|---|---|
+| Units for Gold | 61,066 → 62,263 | 1,649 → 452 | 367 → 379 |
+| Units for Faith | 19,439 → 19,542 | 146 → 43 | 129 |
+| Buildings for Gold | 11,372 | 0 | 96 |
+| Buildings for Faith | 516 → 575 | 60 → 1 | 0 |
+| Districts | 124 | 1 | 0 |
+| Plots | 306,188 | 48 | 417 |
+
+Most of the 452 are Traders whose Trade Routes come from Great Merchants, which one
+turn of the log does not show, and Builders in ruined cities on contaminated ground,
+which these logs do not show either. Most of the 417 plots and the 96 buildings last one
+reading: something was bought in the middle of the turn.
+
+**Valletta sells Walls.** Its Suzerain buys every building of the City Center and
+the Encampment for Faith, those without a `PurchaseYield` included: on 2,062
+readings in 13 of 240 games Walls, Medieval Walls or Renaissance Walls were on the
+list, and 69 were bought. The simulator refused them since August, when two games
+had refused 99 orders. They cost half of what other buildings do: 40 Faith for Walls
+of 40 Production. Theocracy's 15% adds to that half and does not follow it (25 Faith
+for the same Walls, 75 for Medieval Walls of 110). A Flood Barrier costs 80 Faith at
+Online speed on all 94 readings, however many tiles it guards. One game lost the
+whole bonus from turn 102 on, and the Walls went with it (265 readings).
+
+**A rebuilt board is not a new city.** The live board places our cities anew when it
+is built. Victoria's first city on each foreign continent brings a melee unit, and it
+came every time: in one of the 40 games a soldier who did not exist stood in
+Manchester on 44 turns, and the seat could count on him. `Game::place_city` now places a city without what
+founding one brings.
 
 ## Where a district and a Wonder may stand (2026-12-25)
 
@@ -9378,6 +9422,33 @@ on at one end at least:
 | at a bend | 10 of 120 |
 | straight, with no such tile | 21 of 1,228 |
 
+Each end is open water, a city, a Canal, or a plot of the same empire that could
+take a Canal with the wonder's own tile counted as one of its two waters. That is
+how the 43 placed ones with known surroundings stood in 330 games, and it is the
+text's condition too. The wonder comes with a Canal on each end that has none of the
+three. CIVVIS used to cut Canals on up to two neighbours that could take one *without*
+the wonder, wherever they lay. These Canals leave the Woods or
+Rainforest they cross (12 of 12), which an ordinary Canal clears (0 of 44 kept).
+
+The game lays them out, unfinished, on the turn the wonder is begun, on the land of
+whichever city of the empire holds the tile. No city can work on them: they stand when
+the wonder does, and go when a rival finishes it first.
+
+**What a building clears.** The improvement goes, Woods, Rainforest and Marsh go
+(except under Vietnam's districts, the Mbanza and a Wonder that asks for them), and so
+does a Bonus resource, on the turn the site is laid out:
+
+| Laid out over a Bonus resource | the resource is gone | still there |
+|---|---:|---:|
+| a district other than a Canal | 2,400 | 0 |
+| a Canal not beside a Panama Canal | 52 | 0 |
+| a Canal of the Panama Canal | 10 | 6 |
+| a Wonder | 557 | 1 |
+
+CIVVIS left it under the building, where a Batey beside it and the suzerain of
+Buenos Aires still counted it. What decides the 6 is not known; CIVVIS clears
+those too. Luxury and strategic resources stay for their owner.
+
 **The Golden Gate Bridge** needs land on two opposite sides, with water between
 them both ways round.
 
@@ -9420,15 +9491,36 @@ fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali
 entered a Golden Age: the engine has both rules, but one logged turn does not say
 that it happened.
 
-**Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
-nothing else may be zoned there. The engine keeps the tile open until the Wonder
-stands, which is most of the plots that are still ours alone. The game's table
-names no district for the Nuclear and Thermonuclear Device either; no logged
-menu holds one, so they keep the Industrial Zone here.
+**Open.** The game's table names no district for the Nuclear and Thermonuclear Device
+either; no logged menu holds one, so they keep the Industrial Zone here.
 
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
+
+## A wonder takes its tile the day it is begun (2026-12-25)
+
+A wonder of ours was under way on 13,771 turns of 330 logged games, 3,674 of them with
+the city busy on something else. CIVVIS left the ground open until the wonder stood: its
+Farm still fed the city, a district could take the tile, and the next city could begin
+the same wonder.
+
+| | The game | CIVVIS before |
+|---|---|---|
+| The improvement on the tile | gone on the day the wonder is begun, 1,805 of 1,805 | gone with the finished wonder |
+| Woods, Rainforest, Marsh, a Bonus resource | the same day ("What a building clears", above) | with the finished wonder |
+| A citizen works the tile meanwhile | 0 of 6,384 turns (half of the games) | could |
+| The tile while the city builds something else | still the wonder's | open to anything |
+| Another city of ours may build it too | 5 of 13,771 | could begin it |
+| A rival finishes it first | the tile comes back bare | it had never been taken |
+| Appeal for the tiles around it | from the finished wonder on | the same |
+
+So a wonder begun holds its tile (`Tile::wonder_foundation`) until it stands, somebody
+else finishes it, the city changes hands, a rival's border claim takes the tile, or the
+sea does. A district's foundation already worked that way. Half of the work of a lost
+wonder is still left over for the next build ("What a finished build leaves over").
+
+The code is in `src/game/city/wonder_ground.rs`, with its tests beside it.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 

@@ -2570,8 +2570,13 @@ impl Game {
     /// that reads spacing or owned territory is evaluated against an empty world —
     /// which made CIVVIS's settle ranking recommend plots two tiles from the real
     /// capital, illegal at Civilization VI's own `CITY_MIN_RANGE` of 3.
+    ///
+    /// The city already stands, so nothing that comes with founding one comes
+    /// again: a board rebuilt every turn gave Victoria's first city on each
+    /// continent a new soldier every turn, and the seat could count on a garrison
+    /// that was not there.
     pub fn place_city(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
-        self.found_city_for(pid, pos, name)
+        self.raise_city(pid, pos, name).0
     }
 
     /// The City Center replaces improvements and clears removable features
@@ -2586,6 +2591,16 @@ impl Game {
     }
 
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
+        let (cid, for_the_crown) = self.raise_city(pid, pos, name);
+        if for_the_crown {
+            self.grant_strongest(pid, pos, |class| class == "melee");
+        }
+        cid
+    }
+
+    /// A new city of `pid`'s at `pos`, and whether it is Victoria's first on
+    /// its continent ([`Game::settle_for_pax_britannica`]).
+    fn raise_city(&mut self, pid: usize, pos: Pos, name: Option<String>) -> (u32, bool) {
         let p_civ = self.players[pid].civ.clone();
         let is_minor = self.players[pid].is_minor;
         let name = name.unwrap_or_else(|| {
@@ -2719,9 +2734,8 @@ impl Game {
         self.note(pid, "Cities", format!("founded {founded}"), Some(pos));
         if !is_minor {
             self.note_city_founding_moments(pid, pos);
-            self.settle_for_pax_britannica(pid, pos);
         }
-        cid
+        (cid, !is_minor && self.settle_for_pax_britannica(pid, pos))
     }
 
     pub(super) fn note_city_founding_moments(&mut self, pid: usize, pos: Pos) {
@@ -2832,7 +2846,7 @@ impl Game {
             .and_then(|cid| self.cities.get(&cid))
             .is_none_or(|city| city.owner != pid)
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             // The host will not clear or harvest under an improvement. Across
@@ -4834,6 +4848,26 @@ impl Game {
             .is_some_and(|spec| spec.stays_under_districts)
     }
 
+    /// Clears `pos` for a district or a wonder: the improvement goes, a feature
+    /// that neither stays under buildings nor is `kept`, and a Bonus resource,
+    /// which `Resource_Harvests` has a row for. Any other resource stays.
+    pub(super) fn clear_for_building(&mut self, pos: Pos, kept: bool) {
+        let keeps_feature = kept || self.feature_stays_under_districts(pos);
+        let harvested = self.map.tiles[&pos]
+            .resource
+            .and_then(|resource| self.rules.resources.get_interned(resource))
+            .is_some_and(|resource| resource.harvest.is_some());
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.improvement = None;
+        tile.pillaged = false;
+        if !keeps_feature {
+            tile.feature = None;
+        }
+        if harvested {
+            tile.resource = None;
+        }
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -4856,15 +4890,10 @@ impl Game {
         // mirror the host may already be offering a different discount.
         let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
-        let preserve_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
-            || self.feature_stays_under_districts(pos);
+        let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !preserve_feature {
-            tile.feature = None;
-        }
         true
     }
 
@@ -4879,6 +4908,11 @@ impl Game {
         if let Item::District { district, pos } = item {
             if !self.place_district_foundation(pid, cid, district, *pos) {
                 return Err("district placement failed".into());
+            }
+        }
+        if let Item::Wonder { wonder, pos } = item {
+            if !self.begin_wonder(cid, *wonder, *pos) {
+                return Err("wonder placement failed".into());
             }
         }
         let old = self.cities[&cid].queue.first().cloned();
@@ -5784,16 +5818,8 @@ impl Game {
     /// The half of a building purchase gate that does not depend on the
     /// currency.
     ///
-    /// ⚠ One engine, two purchase paths. `building_faith_purchase_cost` and
-    /// `building_gold_purchase_cost` asked the same three questions in two
-    /// hand-copied preambles, and the last time those drifted the Faith path
-    /// sold a city defence the Gold path had always refused — 99 purchases the
-    /// live host rejected, recorded in the comment below. They now ask them
-    /// once.
-    ///
     /// `Err` is an answer the gate has already settled: the host's own price
-    /// (or its refusal), or a building the shipped ruleset sells for no
-    /// currency at all. `Ok` hands back the item and its district family for
+    /// (or its refusal). `Ok` hands back the item and its district family for
     /// the currency's own rules to price.
     pub(super) fn building_purchase_gate(
         &self,
@@ -5820,33 +5846,6 @@ impl Game {
             .district
             .map(|district| self.district_family(district))
             .unwrap_or(crate::name!("city_center"));
-        // ★★★ CIVILIZATION VI SELLS A CITY DEFENCE FOR NO CURRENCY AT ALL.
-        //
-        // Every purchasable building in the shipped ruleset declares a
-        // `PurchaseYield` -- Monument, Barracks, Granary, Library, Shrine, all
-        // of them. `BUILDING_WALLS`, `BUILDING_CASTLE`, `BUILDING_STAR_FORT`
-        // and Georgia's `BUILDING_TSIKHE` declare none, in any base or
-        // expansion file, so no currency can buy them. Valletta's suzerain
-        // bonus is `MODIFIER_PLAYER_CITIES_ENABLE_BUILDING_FAITH_PURCHASE` with
-        // `DistrictType = DISTRICT_CITY_CENTER`: it changes which currency a
-        // purchasable building takes, not whether an unpurchasable one becomes
-        // buyable. The three `..._PURCHASE_CHEAPER_WALLS/CASTLE/STAR_BONUS`
-        // cost modifiers beside it are vestigial -- they discount a purchase
-        // the game never offers.
-        //
-        // The Faith path granted the opposite until 2026-08-18, while the Gold
-        // path had always refused the same buildings for the same reason. The
-        // live seat paid for it: runs `civvis-20260818T113115Z` and `104654Z`,
-        // the two whose minors list carries Valletta with this seat as
-        // suzerain, issued 99 Faith purchases of `BUILDING_CASTLE` (53),
-        // `BUILDING_STAR_FORT` (32) and `BUILDING_WALLS` (14). The host refused
-        // every one, with no reason text and with all four of the mod's probed
-        // parameter shapes answering `can = false`. The other six runs, which
-        // have no Valletta, refused none. Two copies of a gate is how that
-        // happens; this is the copy that is left.
-        if spec.outer_defense > 0 {
-            return Err(None);
-        }
         Ok((item, district))
     }
 
@@ -5854,6 +5853,14 @@ impl Game {
     /// Education, Valletta, or Mali. A host purchase menu takes precedence.
     /// On an ordinary board, the latter three allow a different currency for
     /// a building this city can produce. Worship has its own prerequisites.
+    ///
+    /// Valletta sells every building of the City Center and the Encampment,
+    /// the Walls and the Flood Barrier included, which have no `PurchaseYield`
+    /// and are sold to nobody for Gold. In 240 logged games of December 17 to
+    /// 25, 2026, its Suzerain was offered Walls on 2,062 readings in 13 games
+    /// and bought 69. Two games of August 18 refused 99 such purchases, and
+    /// this function followed them until then. (The whole bonus can be off: it
+    /// was in one December game from turn 102.)
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
@@ -5902,17 +5909,26 @@ impl Game {
         if !valletta && !mali && !aksumite && !jesuit && !worship {
             return None;
         }
-        // The halved conversion existed only for the wall tiers above, which
-        // are now refused outright; every remaining Faith purchase pays the
-        // stock two-for-one.
+        // Walls take a further 50% off, on top of a government's percentage and
+        // not after it (`MINOR_CIV_VALLETTA_PURCHASE_CHEAPER_*_BONUS`): 40 Faith
+        // for Walls of 40 Production, and 25 under Theocracy.
+        let walls = matches!(building, "walls" | "medieval_walls" | "renaissance_walls");
         let conversion = 2.0;
         // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
         // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
         let government = self.gov_effects(pid).faith_purchase_discount_pct;
         let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
-            + government)
-            .clamp(0.0, 100.0);
-        let price = self.building_price_basis(pid, cid, &item) * conversion;
+            + government
+            + if walls { 50.0 } else { 0.0 })
+        .clamp(0.0, 100.0);
+        // A Flood Barrier grows dearer to build with every tile it guards, and
+        // is sold at the price of one.
+        let basis = if spec.effects.contains_key("cost_per_coastal_lowland") {
+            self.game_speed.scale(self.base_item_cost(&item))
+        } else {
+            self.building_price_basis(pid, cid, &item)
+        };
+        let price = basis * conversion;
         let left = if worship {
             self.worship_price_left(religion)
         } else {
@@ -5961,6 +5977,8 @@ impl Game {
             // The nine worship buildings are the only ones the game sells for
             // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
             || spec.worship_belief.is_some()
+            // Walls and the Flood Barrier have no `PurchaseYield` at all.
+            || spec.outer_defense > 0
             || district == "government_plaza"
             || spec
                 .effects

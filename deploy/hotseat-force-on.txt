@@ -44,6 +44,7 @@ fresh-war-holds-the-home
 # goes back to its own victory. The owner asked for an AI that attacks other players.
 # 360 paired Prince maps: 0.33 cities a seat against 0.07, 348 games won against 350,
 # our wins 1.9 turns later. Filmed seats that would act: 16 of 62, in 11 of 31 games.
+# A Science seat that has Rocketry stays with its space race.
 lane-takes-the-weak-neighbour
 # A friendship ask a seat refused was sent again every turn (105 offers in one self-play
 # duel); at a hotseat table nobody answers during another seat's turn (#6029).
@@ -131,3 +132,8 @@ second-city-closes-the-book
 # (armed by deploy/live-force-on.txt since #6922) settle-sooner
 # Each unimproved worked tile a Mine, Lumber Mill or Quarry fits asks a Builder charge.
 # (armed by deploy/live-force-on.txt since #6922) prod-tiles-call-the-builders
+
+# Three soldiers of one peaceful rival within six tiles of a city start its Walls at any
+# power ratio. Live Hot Seat games to 2026-12-25: 5 of 12 massed-on cities without Walls
+# fell inside 30 turns of the war, and 5 of 60 with their first Walls.
+frontier-walls-read-the-massing

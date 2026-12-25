@@ -18,6 +18,19 @@
 //! Walls only started after the war opened and Aksu fell before they stood.
 //! A local column like this can now prepare one native frontier even when
 //! it is not the seat's dominant science city.
+//!
+//! `frontier-walls-read-the-massing` drops the power ratio for a column in
+//! plain sight. In the filmed game `rhai5-ffa-20261224T213307Z` an army of
+//! Knights, Warriors, Archers, a Trebuchet and a Battering Ram stood four and
+//! five tiles from Sparda from turn 92 to 122. Its owner had 1.3 to 1.7 times
+//! our power until turn 120, so the warning above stayed silent; Sparda
+//! started its Walls on turn 121 and fell on 123, the turn war came. Over 92
+//! live Hot Seat seats, war from a rival with [`MASSING_SOLDIERS`] land
+//! soldiers within [`MASSING_TILES`] tiles of a city took 5 of 12 cities with
+//! no Walls inside 30 turns, and 5 of 60 with the first Walls. Three visible
+//! soldiers of one peaceful rival now arm that city's Walls at any ratio, for
+//! as long as a sighting lasts. Everything else about the claim is the same,
+//! and nothing happens without `frontier-walls-before-the-surprise`.
 
 use super::*;
 
@@ -25,6 +38,11 @@ const FRONTIER_WATCH_TILES: i32 = 8;
 const FRONTIER_WATCH_STANDARD: u32 = 15;
 const FRONTIER_WALLS_RATIO: f64 = 2.0;
 const FRONTIER_SETTLER_FINISH_TURNS: f64 = 2.0;
+
+/// Land soldiers of one rival, in view together, that make a column.
+const MASSING_SOLDIERS: u32 = 3;
+/// How near a city a column counts.
+const MASSING_TILES: i32 = 6;
 
 const SCIENCE_HUB_THREAT_TILES: i32 = 4;
 const SCIENCE_HUB_WARNING_TURNS: u32 = 2;
@@ -334,6 +352,9 @@ impl AdvancedAi {
         self.frontier_watch_sightings.retain(|(cid, _), seen| {
             Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
         });
+        self.frontier_massings.retain(|(cid, _), seen| {
+            Self::frontier_watch_city(g, pid, *cid) && *seen <= g.turn && g.turn - *seen <= window
+        });
         let watched: Vec<(u32, Pos)> = g
             .cities
             .values()
@@ -343,6 +364,7 @@ impl AdvancedAi {
         if watched.is_empty() {
             return;
         }
+        let mut columns: BTreeMap<(u32, usize), u32> = BTreeMap::new();
         for unit in g.units.values() {
             if !Self::frontier_watch_suspect(g, pid, unit.owner)
                 || !g.rules.units[unit.kind].is_land_soldier()
@@ -360,9 +382,20 @@ impl AdvancedAi {
                 continue;
             }
             for &(cid, at) in &watched {
-                if g.wdist(at, unit.pos) <= FRONTIER_WATCH_TILES {
+                let away = g.wdist(at, unit.pos);
+                if away <= FRONTIER_WATCH_TILES {
                     self.frontier_watch_sightings
                         .insert((cid, unit.owner), g.turn);
+                }
+                if away <= MASSING_TILES {
+                    *columns.entry((cid, unit.owner)).or_default() += 1;
+                }
+            }
+        }
+        if self.frontier_walls_read_the_massing {
+            for (key, soldiers) in columns {
+                if soldiers >= MASSING_SOLDIERS {
+                    self.frontier_massings.insert(key, g.turn);
                 }
             }
         }
@@ -386,7 +419,10 @@ impl AdvancedAi {
                     && !self.four_faces_spares(g, pid, *rival)
             })
             .map(|((_, rival), _)| (*rival, g.military_power(*rival) / ours))
-            .filter(|(_, ratio)| *ratio >= FRONTIER_WALLS_RATIO)
+            .filter(|(rival, ratio)| {
+                *ratio >= FRONTIER_WALLS_RATIO
+                    || self.frontier_massings.contains_key(&(cid, *rival))
+            })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
@@ -473,10 +509,14 @@ impl AdvancedAi {
                 });
             let why = threat.map_or_else(
                 || "the already invested wall finishes".to_string(),
-                |(rival, ratio)| format!(
-                    "{} fields {ratio:.1}x our power and a soldier was seen within {FRONTIER_WATCH_TILES} tiles",
-                    g.players[rival].civ
-                ),
+                |(rival, ratio)| {
+                    let civ = &g.players[rival].civ;
+                    if ratio >= FRONTIER_WALLS_RATIO {
+                        format!("{civ} fields {ratio:.1}x our power and a soldier was seen within {FRONTIER_WATCH_TILES} tiles")
+                    } else {
+                        format!("{civ} showed {MASSING_SOLDIERS} or more soldiers within {MASSING_TILES} tiles at {ratio:.1}x our power")
+                    }
+                },
             );
             think!(self.journal(), Military, Decision,
                 "{} prepares its frontier walls", g.cities[&cid].name;
