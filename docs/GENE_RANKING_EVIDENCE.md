@@ -152,6 +152,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `charge-spent-at-the-gate` | off (unmeasured) | `charge-spent-at-the-gate`: see `advanced/charge_spent_at_the_gate.rs`. | 1 \| 1 |
 | `lane-takes-the-weak-neighbour` | off (unmeasured) | Opt-in gene `lane-takes-the-weak-neighbour`; see `Self::lane_takes_the_weak_neighbour`. | 1 \| 1 |
+| `spare-charges-hold-the-majority` | off (unmeasured) | `spare-charges-hold-the-majority`: see `advanced/spare_charges_hold_the_majority.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

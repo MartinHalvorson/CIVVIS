@@ -5808,6 +5808,8 @@ pub struct AdvancedAi {
     /// city it still owes spends a charge there first. See
     /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
     charge_spent_at_the_gate: bool,
+    /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
+    corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -7892,8 +7894,6 @@ pub struct AdvancedAi {
     /// lead. Live across frames, so a seeker stays one. See
     /// `advanced/religion_seat_seeks_the_unseen_rival.rs`.
     rival_seekers: RefCell<BTreeMap<u32, (Pos, bool)>>,
-    /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
-    corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     /// `religion-seat-second-city-first`: a one-city Religion seat's capital
     /// builds its first Settler once it can, ahead of the Holy Site chain and
     /// routine work, unless one religion slot is left (never for Arabia). See
@@ -10566,11 +10566,11 @@ mod spaceport_above_sea;
 /// The Science lane's launch sites: how many Spaceports it wants, which cities
 /// carry them, and what those cities build. See `advanced/spaceports.rs`.
 mod spaceports;
-/// `spared-soldiers-come-to-the-capital`: see
-/// `advanced/spared_soldiers_come_to_the_capital.rs`.
 /// `spare-charges-hold-the-majority`: see
 /// `advanced/spare_charges_hold_the_majority.rs`.
 mod spare_charges_hold_the_majority;
+/// `spared-soldiers-come-to-the-capital`: see
+/// `advanced/spared_soldiers_come_to_the_capital.rs`.
 mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;
