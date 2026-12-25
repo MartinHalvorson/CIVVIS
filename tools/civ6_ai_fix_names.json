@@ -174,5 +174,6 @@
 "SetSizeX": "a",
 "SetText": "a",
 "SetToolTipString": "a",
+"SetTruncateWidth": "a",
 "WasEverAlive": "brg"
 }
