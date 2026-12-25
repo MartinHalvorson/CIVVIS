@@ -5155,6 +5155,11 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
         "observe",
         "asks the mod for a newer board and changes nothing on it",
     ),
+    // A computer player's seat tells the other engines whose friendship it would take.
+    (
+        "pact_welcome",
+        "an announcement to the other CIVVIS seats; nothing changes on the frame",
+    ),
 ];
 
 /// Unit verbs the next frame cannot answer, each with the reason. `SPY_*`

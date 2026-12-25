@@ -20,6 +20,8 @@ on:
 permissions:
   contents: read
   issues: write
+  # Which branches have a pull request, and how it ended.
+  pull-requests: read
 
 concurrency:
   group: stranded-work-report
