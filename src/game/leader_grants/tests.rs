@@ -530,3 +530,59 @@ fn kupe_learns_until_he_lands_and_lands_with_two_citizens_and_a_builder() {
     assert_eq!(landed("Maori"), (2.0, 2.0, 2, 1));
     assert_eq!(landed("Rome"), (0.0, 0.0, 1, 0));
 }
+
+/// `civvis-t12-20261221T033302Z`: Poundmaker saw 40 of Curtin's 132 known tiles
+/// on the turn before their Military Alliance, all of them on each of its twenty
+/// turns, and 13 of 178 once it was over. With it came 136 tiles Curtin had
+/// explored. It works both ways: as Poundmaker's ally we went from none of his 179
+/// tiles to all 180 (`civvis-20261223T050729Z-cont1`).
+#[test]
+fn poundmaker_and_his_allies_see_and_know_what_the_other_does() {
+    let sees = |ours: &str, theirs: &str, ends: u32| {
+        let (mut g, _) = board(ours, None);
+        g.players[1].civ = theirs.to_string();
+        for (one, other) in [(0, 1), (1, 0)] {
+            g.players[one].alliances.insert(
+                other,
+                AllianceState {
+                    kind: "research".to_string(),
+                    points: 0.0,
+                    level: 1,
+                    ends: g.turn + ends,
+                },
+            );
+        }
+        let (their_city, far) = ((30, 12), (45, 20));
+        g.players[0].explored.remove(&their_city);
+        g.players[1].explored.insert(far);
+        let in_sight = g.player_visibility(0).contains(&their_city);
+        let shown = crate::obs::visibility(&g, 0).1.contains(&far);
+        g.process_diplomacy(0);
+        let knows = g.players[0].explored.contains(&far);
+        assert_eq!(shown, knows, "the page and the player agree");
+        (in_sight, knows)
+    };
+    assert_eq!(sees("Cree", "Egypt", 30), (true, true));
+    assert_eq!(sees("Egypt", "Cree", 30), (true, true));
+    assert_eq!(sees("Cree", "Egypt", 0), (false, false), "it has ended");
+    assert_eq!(sees("Rome", "Egypt", 30), (false, false), "a first level");
+}
+
+/// All 22 logged games of this Qin had the Canal in a city's list before Steam
+/// Power, 13 of them on the very turn of Masonry; his other persona never did.
+#[test]
+fn qin_digs_canals_with_masonry() {
+    let digs = |civ: &str, leader: Option<&str>, tech: &str| {
+        let (mut g, _) = board(civ, leader);
+        g.players[0].techs.clear();
+        g.players[0].techs.insert(Name::new(tech));
+        let canal = crate::name!("canal");
+        assert!(!g.digs_early(0, crate::name!("aqueduct")));
+        g.digs_early(0, canal)
+    };
+    assert!(digs("China", None, "masonry"));
+    assert!(digs("China", Some("LEADER_QIN"), "masonry"));
+    assert!(!digs("China", None, "mining"));
+    assert!(!digs("China", Some("LEADER_QIN_ALT"), "masonry"));
+    assert!(!digs("Rome", None, "masonry"));
+}

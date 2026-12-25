@@ -19,6 +19,8 @@
     "unrest": {"from": -6, "growth": -100, "loyalty": -6, "yields": -30}
   },
   "loyalty_after_transferred_by_combat_owner_before_occupation": 50,
+  "meteor_showers_per_game": [3, 4, 6, 10, 15],
+  "reactor_accidents_per_game": [2, 1, 1, 1, 1],
   "religion_spread_trade_route_pressure_for_destination": 1.0,
   "religion_spread_trade_route_pressure_for_origin": 0.5,
   "religion_spread_unit_capture": 125,

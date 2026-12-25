@@ -3,8 +3,8 @@
 -- its neighbors (Natural Philosophy) at 100 to 200, so in ten recorded seats that
 -- card was in for 1% of turns 50 to 100 and Rationalism never.
 --
--- Keep the rival's choices unless it can improve yields, pay for its army
--- or supply a Spaceport in the final stretch of the science race.
+-- Keep the rival's choices unless it can improve yields, pay for its army,
+-- reinforce a besieged city or supply a Spaceport in the science race.
 -- Follow GovernmentScreen.lua:1385-1422 and 1540-1570. Ask for unlocked,
 -- legal cards only when changes are free. Ask at the start of the turn the
 -- rival completes a civic, just after its own choice. The game refuses
@@ -164,27 +164,48 @@ local function shortOfGold(player, held)
     return cost > income and gold <= 8 * (cost - income)
 end
 
--- Cut up to two Gold per unit with Levée en Masse, one with Conscription.
--- Fill a vacancy first. Never trade another military plan for the discount.
-local function cutUpkeep(player, culture, slots, total, held)
-    if held.POLICY_CONSCRIPTION or held.POLICY_LEVEE_EN_MASSE then return false end
-    local paid = read(read(player, "GetTreasury"), "GetUnitMaintenance")
-    if not (type(paid) == "number" and paid > 0) then return false end
-    local empty, wild, limes
+-- CitySupport.lua:620 reads the city center's siege flag. If a center
+-- cannot be read, keep a held Bastions but do not add one on that evidence.
+local function underSiege(player)
+    local districts, known = read(player, "GetDistricts"), true
+    for _, city in player:GetCities():Members() do
+        local id = read(city, "GetDistrictID")
+        local center = id and read(districts, "FindID", nil, id)
+        local siege = read(center, "IsUnderSiege")
+        if siege == true then return true end
+        if siege ~= false then known = false end
+    end
+    if known then return false end
+end
+
+-- Use a vacancy first. For upkeep we can also give up idle Limes.
+-- If the yield pass filled the last wildcard, take back its smallest
+-- gain. Never take an incumbent card or the other military choice for it.
+local function militarySlot(player, slots, total, upkeep)
+    local empty, wild, limes, gain
     for i = 0, total - 1 do
         local slot = slots[i]
         if slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD" then
             if not slot.row then
-                if slot.kind == "SLOT_MILITARY" then empty = i else wild = i end
-            elseif slot.row.PolicyType == "POLICY_LIMES" then limes = i end
+                if slot.kind == "SLOT_MILITARY" then empty = slot else wild = slot end
+            elseif upkeep and slot.row.PolicyType == "POLICY_LIMES" then limes = slot
+            elseif slot.newYield and (not gain or slot.worth < gain.worth) then gain = slot end
         end
     end
-    local target = empty or wild or (limes and wallsIdle(player) and limes)
+    return empty or wild or (limes and wallsIdle(player) and limes) or gain
+end
+
+-- Cut up to two Gold per unit with Levée en Masse, one with Conscription.
+local function cutUpkeep(player, culture, slots, total, held)
+    if held.POLICY_CONSCRIPTION or held.POLICY_LEVEE_EN_MASSE then return false end
+    local paid = read(read(player, "GetTreasury"), "GetUnitMaintenance")
+    if not (type(paid) == "number" and paid > 0) then return false end
+    local target = militarySlot(player, slots, total, true)
     if not target then return false end
     for _, name in ipairs({"POLICY_LEVEE_EN_MASSE", "POLICY_CONSCRIPTION"}) do
         local row = GameInfo.Policies[name]
         if canSlot(culture, row) and row.GovernmentSlotType == "SLOT_MILITARY" then
-            slots[target].row = row
+            target.row, target.newYield = row, nil
             return true
         end
     end
@@ -245,6 +266,11 @@ local function betterCards(player, culture, job)
         if row then held[row.PolicyType] = true end
     end
     local worth, short = cardWorth(player, held), shortOfGold(player, held)
+    local bastions = GameInfo.Policies.POLICY_BASTIONS
+    local defend = not held.POLICY_BASTIONS and canSlot(culture, bastions)
+        and bastions.GovernmentSlotType == "SLOT_MILITARY"
+    local siege
+    if held.POLICY_BASTIONS or defend then siege = underSiege(player) end
     local supply = laserSupply(player, job)
     -- Claim a wildcard before the yield cards take the same opening.
     local changed = supply and not held[supply.PolicyType] and canSlot(culture, supply)
@@ -260,6 +286,7 @@ local function betterCards(player, culture, job)
         -- When short of Gold, leave Limes to cutUpkeep. A yield card can
         -- otherwise take its wildcard only if no city needs the wall bonus.
         slot.reserved = supply and name == supply.PolicyType
+            or name == "POLICY_BASTIONS" and siege ~= false
             or short and (name == "POLICY_LIMES" or name == "POLICY_CONSCRIPTION"
                 or name == "POLICY_LEVEE_EN_MASSE")
         if not slot.reserved and name == "POLICY_LIMES" and slot.kind == "SLOT_WILDCARD" then
@@ -296,10 +323,15 @@ local function betterCards(player, culture, job)
             end
         end
         if best then
+            if not slots[best].row then slots[best].newYield = true end
             slots[best].row, slots[best].worth, changed = card.row, card.worth, true
         end
     end
     if short and cutUpkeep(player, culture, slots, total, held) then changed = true end
+    if defend and siege then
+        local target = militarySlot(player, slots, total, false)
+        if target then target.row, changed = bastions, true end
+    end
     -- Only spend the idle wildcard if all other cards would stay in place.
     if not changed and settlerSlot and not held.POLICY_COLONIZATION and beforeWalls(player) then
         local card = GameInfo.Policies.POLICY_COLONIZATION

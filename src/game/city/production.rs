@@ -34,9 +34,7 @@ const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
 const BX_BUILDABLE: u8 = 1 << 0;
 const BX_COMPLEX_REQS: u8 = 1 << 1;
 const BX_OUTER_DEFENSE: u8 = 1 << 2;
-const BX_WONDER: u8 = 1 << 3;
-const BX_COASTAL: u8 = 1 << 4;
-const BX_WORSHIP: u8 = 1 << 5;
+const BX_WORSHIP: u8 = 1 << 3;
 
 const U_BUILDABLE: u8 = 1 << 0;
 const U_RELIGIOUS: u8 = 1 << 1;
@@ -546,56 +544,48 @@ impl ProductionRuleTables {
             let tb = check_bit(tech_bit_of(rules, spec.tech));
             let cb = check_bit(civic_bit_of(rules, spec.civic));
             let unique_to = spec.unique_to.as_deref().map(Name::new);
-            if !spec.purchase_only {
-                let mut extra_flags = 0u8;
-                if spec.buildable {
-                    extra_flags |= BX_BUILDABLE;
-                }
-                let single_req = if spec.requires.len() == 1
-                    && spec.requires_any.is_empty()
-                    && spec.excludes.is_empty()
-                    && spec.government_tier == 0
-                {
-                    Some(spec.requires[0])
-                } else {
-                    if !spec.requires.is_empty()
-                        || !spec.requires_any.is_empty()
-                        || !spec.excludes.is_empty()
-                        || spec.government_tier > 0
-                    {
-                        extra_flags |= BX_COMPLEX_REQS;
-                    }
-                    None
-                };
-                if spec.outer_defense > 0 {
-                    extra_flags |= BX_OUTER_DEFENSE;
-                }
-                if spec.wonder {
-                    extra_flags |= BX_WONDER;
-                }
-                if spec.coastal {
-                    extra_flags |= BX_COASTAL;
-                }
-                if spec.worship_belief.is_some() {
-                    extra_flags |= BX_WORSHIP;
-                }
-                let meta = ProducibleBuildingMeta {
-                    name: bname,
-                    district_family: dfam,
-                    tech_bit: tb,
-                    civic_bit: cb,
-                    flags,
-                    extra_flags,
-                    unique_to,
-                    single_req,
-                };
-                if let Ok(slot) = u16::try_from(producible_building_meta.len()) {
-                    if slot < u16::MAX {
-                        building_slot_by_id[id] = slot;
-                    }
-                }
-                producible_building_meta.push(meta);
+            let mut extra_flags = 0u8;
+            if spec.buildable {
+                extra_flags |= BX_BUILDABLE;
             }
+            let single_req = if spec.requires.len() == 1
+                && spec.requires_any.is_empty()
+                && spec.excludes.is_empty()
+                && spec.government_tier == 0
+            {
+                Some(spec.requires[0])
+            } else {
+                if !spec.requires.is_empty()
+                    || !spec.requires_any.is_empty()
+                    || !spec.excludes.is_empty()
+                    || spec.government_tier > 0
+                {
+                    extra_flags |= BX_COMPLEX_REQS;
+                }
+                None
+            };
+            if spec.is_wall() {
+                extra_flags |= BX_OUTER_DEFENSE;
+            }
+            if spec.worship_belief.is_some() {
+                extra_flags |= BX_WORSHIP;
+            }
+            let meta = ProducibleBuildingMeta {
+                name: bname,
+                district_family: dfam,
+                tech_bit: tb,
+                civic_bit: cb,
+                flags,
+                extra_flags,
+                unique_to,
+                single_req,
+            };
+            if let Ok(slot) = u16::try_from(producible_building_meta.len()) {
+                if slot < u16::MAX {
+                    building_slot_by_id[id] = slot;
+                }
+            }
+            producible_building_meta.push(meta);
             if let Some(base) = spec.replaces {
                 let req_soc = Game::building_required_society(spec);
                 let bid = base.id() as usize;
@@ -930,7 +920,7 @@ impl ProductionRuleTables {
         let outer_defense_buildings: Box<[(Name, String)]> = rules
             .buildings
             .iter()
-            .filter(|(_, spec)| spec.outer_defense > 0)
+            .filter(|(_, spec)| spec.is_wall())
             .map(|(&bname, _)| {
                 (
                     bname,
@@ -1544,14 +1534,8 @@ impl Game {
     /// two live Online games (docs/FIDELITY.md, "What a finished build leaves
     /// over").
     pub(in crate::game) fn give_up_a_lost_wonder(&mut self, cid: u32) {
-        let lost = match self.cities[&cid].queue.first() {
-            Some(Item::Wonder { wonder, .. }) => self.wonder_built(wonder),
-            Some(Item::Building { building }) => {
-                self.rules.buildings[building].wonder && self.wonder_built(building)
-            }
-            _ => false,
-        };
-        if !lost {
+        let head = self.cities[&cid].queue.first();
+        if !matches!(head, Some(Item::Wonder { wonder, .. }) if self.wonder_built(wonder)) {
             return;
         }
         let city = self.cities.get_mut(&cid).unwrap();
@@ -2108,12 +2092,6 @@ impl Game {
         {
             return false;
         }
-        if (meta.extra_flags & BX_WONDER) != 0 && self.wonder_built_name(building) {
-            return false; // one per world
-        }
-        if (meta.extra_flags & BX_COASTAL) != 0 && !self.city_is_coastal(city) {
-            return false;
-        }
         if (meta.extra_flags & BX_WORSHIP) != 0 && !self.worship_house_is_open(cid, city, building)
         {
             return false;
@@ -2245,6 +2223,19 @@ impl Game {
     /// AI production choice and every client menu asks this.
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
+    }
+
+    /// The wall the city could build now: none while the one it has is damaged. Each tier
+    /// stands on the one below it, so there is never a choice of two.
+    pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {
+        let walls = self
+            .rules
+            .buildings
+            .iter()
+            .filter(|(_, spec)| spec.is_wall());
+        walls
+            .map(|(&building, _)| Item::Building { building })
+            .find(|wall| self.can_produce(pid, cid, wall))
     }
 
     /// [`Self::can_produce`] for something bought rather than built. An arena that grants
@@ -3571,7 +3562,7 @@ mod fast_menu_parity_tests {
         }
         for (name, spec) in &g.rules.districts {
             if !spec.buildable
-                || !g.unlocked(pid, &spec.tech, &spec.civic)
+                || !(g.unlocked(pid, &spec.tech, &spec.civic) || g.digs_early(pid, *name))
                 || spec
                     .unique_to
                     .as_deref()

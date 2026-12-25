@@ -4801,6 +4801,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The appointment turn of the air surge under way when this seat's conquest
+    /// was handed to another lane on the live clock. That surge may finish. See
+    /// `advanced/stalled_conquest_takes_science.rs`.
+    conquest_surge_appointed: Option<u32>,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -9592,7 +9596,6 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
-pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -14183,8 +14186,7 @@ impl AdvancedAi {
             .buildings
             .iter()
             .filter(|(_, spec)| {
-                !spec.wonder
-                    && spec.amenity > 0.0
+                spec.amenity > 0.0
                     && spec.requires.is_empty()
                     && spec.requires_any.is_empty()
                     && spec
@@ -14243,8 +14245,7 @@ impl AdvancedAi {
             .buildings
             .iter()
             .filter(|(_, spec)| {
-                !spec.wonder
-                    && spec.requires.is_empty()
+                spec.requires.is_empty()
                     && spec.requires_any.is_empty()
                     && spec
                         .district
@@ -14507,11 +14508,9 @@ impl AdvancedAi {
             .buildings
             .iter()
             .filter(|(_, spec)| {
-                !spec.wonder
-                    && spec
-                        .district
-                        .map(|district| g.district_family(district))
-                        .is_some_and(|family| family == campus)
+                spec.district
+                    .map(|district| g.district_family(district))
+                    .is_some_and(|family| family == campus)
             })
             .map(|(name, spec)| (spec.cost, name))
             .filter(|(_, name)| {
@@ -14598,9 +14597,7 @@ impl AdvancedAi {
             .rules
             .buildings
             .values()
-            .filter(|spec| {
-                !spec.wonder && spec.district.map(|d| g.district_family(d)) == Some(campus)
-            })
+            .filter(|spec| spec.district.map(|d| g.district_family(d)) == Some(campus))
             .map(|spec| spec.yields.science)
             .sum();
     }
@@ -17487,10 +17484,7 @@ impl AdvancedAi {
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
             ),
-            Item::Building { building } => matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls"
-            ),
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 let spec = &g.rules.units[unit];
                 spec.class == "military"
@@ -21082,72 +21076,49 @@ impl AdvancedAi {
                 {
                     return -10_000.0;
                 }
-                if spec.wonder {
-                    let wonder_civ = matches!(g.players[pid].civ.as_str(), "Egypt" | "China");
-                    if threatened
-                        || city.buildings.len() < 3
-                        || turns > remaining_turns * 0.65
-                        || (plan.strategy != GrandStrategy::Culture && !wonder_civ)
-                    {
-                        -10_000.0
+                let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
+                let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
+                let great_work_slots = spec.great_work_slots.values().sum::<i32>().max(0) as f64;
+                let cultural_gpp = ["writer", "artist", "musician"]
+                    .into_iter()
+                    .map(|kind| spec.great_person_points.get(kind).copied().unwrap_or(0.0))
+                    .sum::<f64>();
+                // Nobel Peace is the one host competition that pays for
+                // this building's Favor stream directly: every point the
+                // completed building generates before its deadline is one
+                // competition point.  Most sources live on the building
+                // itself, but Monarchy's Star Fort modifier is attached to
+                // the Renaissance Walls family, which includes Tsikhe.
+                // The helper is host-scoped, so native games and every
+                // other competition retain this exact building valuation.
+                let monarchy_wall_favor =
+                    if g.building_is_family(building, crate::name!("renaissance_walls")) {
+                        g.gov_effects(pid).walled_city_diplomatic_favor
                     } else {
-                        self.yield_value(spec.yields, plan.strategy) * 35.0
-                            + spec.housing * 30.0
-                            + spec.amenity * 45.0
-                            + if plan.strategy == GrandStrategy::Culture {
-                                150.0
-                            } else {
-                                0.0
-                            }
-                            + if wonder_civ { 120.0 } else { 0.0 }
-                    }
-                } else {
-                    let housing_need = (city.pop as f64 + 1.0 - g.city_housing(city)).max(0.0);
-                    let amenity_need = (-g.city_amenity_surplus(city)).max(0) as f64;
-                    let great_work_slots =
-                        spec.great_work_slots.values().sum::<i32>().max(0) as f64;
-                    let cultural_gpp = ["writer", "artist", "musician"]
-                        .into_iter()
-                        .map(|kind| spec.great_person_points.get(kind).copied().unwrap_or(0.0))
-                        .sum::<f64>();
-                    // Nobel Peace is the one host competition that pays for
-                    // this building's Favor stream directly: every point the
-                    // completed building generates before its deadline is one
-                    // competition point.  Most sources live on the building
-                    // itself, but Monarchy's Star Fort modifier is attached to
-                    // the Renaissance Walls family, which includes Tsikhe.
-                    // The helper is host-scoped, so native games and every
-                    // other competition retain this exact building valuation.
-                    let monarchy_wall_favor =
-                        if g.building_is_family(building, crate::name!("renaissance_walls")) {
-                            g.gov_effects(pid).walled_city_diplomatic_favor
-                        } else {
-                            0.0
-                        };
-                    let nobel_peace_favor = self.nobel_peace_favor_score_value(
-                        g,
-                        pid,
-                        spec.effects.get("diplomatic_favor").copied().unwrap_or(0.0)
-                            + monarchy_wall_favor,
-                        turns,
-                    );
-                    let wartime_infrastructure_debt = if self.victory_planning
-                        && matches!(
-                            plan.strategy,
-                            GrandStrategy::Conquest | GrandStrategy::Recovery
-                        ) {
-                        spec.district
-                            .map(|district| g.district_family(district))
-                            .and_then(|family| {
-                                let base = match family.as_str() {
-                                    "campus" | "theater_square" => (260.0, 70.0),
-                                    "commercial_hub" | "harbor" | "industrial_zone" => {
-                                        (130.0, 45.0)
-                                    }
-                                    _ => return None,
-                                };
-                                let districts = g
-                                    .cities
+                        0.0
+                    };
+                let nobel_peace_favor = self.nobel_peace_favor_score_value(
+                    g,
+                    pid,
+                    spec.effects.get("diplomatic_favor").copied().unwrap_or(0.0)
+                        + monarchy_wall_favor,
+                    turns,
+                );
+                let wartime_infrastructure_debt = if self.victory_planning
+                    && matches!(
+                        plan.strategy,
+                        GrandStrategy::Conquest | GrandStrategy::Recovery
+                    ) {
+                    spec.district
+                        .map(|district| g.district_family(district))
+                        .and_then(|family| {
+                            let base = match family.as_str() {
+                                "campus" | "theater_square" => (260.0, 70.0),
+                                "commercial_hub" | "harbor" | "industrial_zone" => (130.0, 45.0),
+                                _ => return None,
+                            };
+                            let districts =
+                                g.cities
                                     .values()
                                     .filter(|candidate| {
                                         candidate.owner == pid
@@ -21156,258 +21127,246 @@ impl AdvancedAi {
                                             })
                                     })
                                     .count();
-                                let copies =
-                                    g.cities
-                                        .values()
-                                        .filter(|candidate| {
-                                            candidate.owner == pid
-                                                && candidate.buildings.iter().any(|built| {
-                                                    g.building_is_family(*built, building)
-                                                })
-                                        })
-                                        .count();
-                                let debt = districts.saturating_sub(copies);
-                                (debt > 0).then_some(base.0 + base.1 * debt as f64)
-                            })
-                            .unwrap_or(0.0)
+                            let copies = g
+                                .cities
+                                .values()
+                                .filter(|candidate| {
+                                    candidate.owner == pid
+                                        && candidate
+                                            .buildings
+                                            .iter()
+                                            .any(|built| g.building_is_family(*built, building))
+                                })
+                                .count();
+                            let debt = districts.saturating_sub(copies);
+                            (debt > 0).then_some(base.0 + base.1 * debt as f64)
+                        })
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                // The debt `wartime_infrastructure_debt` pays for a Campus,
+                // owed in peacetime too. A Campus standing without its
+                // Library is the empire having bought the expensive half of
+                // a research city and declined the cheap half: the live
+                // Kongo run reached Composites holding two Campus buildings
+                // in the whole empire, and its second city had neither.
+                let building_family = spec.district.map(|district| g.district_family(district));
+                // See `trade_route_network`: the Market's or Lighthouse's
+                // Trade Route, priced on the production side for the first
+                // time; Market and Lighthouse are an either/or per city.
+                let trade_capacity_value = if self.trade_route_network
+                    && spec.trade_route_capacity > 0
+                    && !city
+                        .buildings
+                        .iter()
+                        .any(|built| g.rules.buildings[built].trade_route_capacity > 0)
+                {
+                    TRADE_ROUTE_CAPACITY_VALUE * spec.trade_route_capacity as f64
+                } else {
+                    0.0
+                };
+                // See `industrial_production_foundation`: the same sentence as
+                // `research_debt` for the production chain, plus the
+                // cities a Factory or plant reaches. An explicit victory
+                // target carries this production foundation too.
+                let industrial_debt = if self.industrial_production_foundation(g)
+                    && building_family
+                        .as_ref()
+                        .is_some_and(|family| family.as_str() == "industrial_zone")
+                    && Self::city_holds_district_family(g, city, "industrial_zone")
+                {
+                    let regional =
+                        self.regional_production_reach(g, pid, city, building, spec, plan.strategy);
+                    if self.active_victory_target(g).is_some() {
+                        (INDUSTRIAL_BUILDING_DEBT + regional)
+                            * self.industrial_investment_horizon(
+                                g,
+                                pid,
+                                cid,
+                                item,
+                                spec,
+                                regional,
+                                plan.strategy,
+                            )
                     } else {
-                        0.0
-                    };
-                    // The debt `wartime_infrastructure_debt` pays for a Campus,
-                    // owed in peacetime too. A Campus standing without its
-                    // Library is the empire having bought the expensive half of
-                    // a research city and declined the cheap half: the live
-                    // Kongo run reached Composites holding two Campus buildings
-                    // in the whole empire, and its second city had neither.
-                    let building_family = spec.district.map(|district| g.district_family(district));
-                    // See `trade_route_network`: the Market's or Lighthouse's
-                    // Trade Route, priced on the production side for the first
-                    // time; Market and Lighthouse are an either/or per city.
-                    let trade_capacity_value = if self.trade_route_network
-                        && spec.trade_route_capacity > 0
-                        && !city
-                            .buildings
-                            .iter()
-                            .any(|built| g.rules.buildings[built].trade_route_capacity > 0)
-                    {
-                        TRADE_ROUTE_CAPACITY_VALUE * spec.trade_route_capacity as f64
-                    } else {
-                        0.0
-                    };
-                    // See `industrial_production_foundation`: the same sentence as
-                    // `research_debt` for the production chain, plus the
-                    // cities a Factory or plant reaches. An explicit victory
-                    // target carries this production foundation too.
-                    let industrial_debt = if self.industrial_production_foundation(g)
-                        && building_family
-                            .as_ref()
-                            .is_some_and(|family| family.as_str() == "industrial_zone")
-                        && Self::city_holds_district_family(g, city, "industrial_zone")
-                    {
-                        let regional = self.regional_production_reach(
-                            g,
-                            pid,
-                            city,
-                            building,
-                            spec,
-                            plan.strategy,
-                        );
-                        if self.active_victory_target(g).is_some() {
-                            (INDUSTRIAL_BUILDING_DEBT + regional)
-                                * self.industrial_investment_horizon(
-                                    g,
-                                    pid,
-                                    cid,
-                                    item,
-                                    spec,
-                                    regional,
-                                    plan.strategy,
-                                )
-                        } else {
-                            INDUSTRIAL_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
-                                + regional
-                        }
-                    } else {
-                        0.0
-                    };
-                    let research_debt = if self.research_economy
-                        && spec
-                            .district
-                            .map(|district| g.district_family(district))
-                            .is_some_and(|family| family == "campus")
-                        && city
-                            .districts
-                            .keys()
-                            .any(|built| g.district_family(*built) == crate::name!("campus"))
-                    {
-                        // See `research_tier_premium`: the rungs of this
-                        // chain are 2, 4 and 3-plus-5, and the debt is flat.
-                        RESEARCH_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
-                    } else {
-                        0.0
-                    };
-                    // The same sentence for the other chain. See
-                    // `culture_building_debt`: a Theater Square standing
-                    // without its Amphitheater is the same declined half, and
-                    // it is the only tourism this seat makes.
-                    let culture_debt = if self.culture_building_debt
-                        && spec
-                            .district
-                            .map(|district| g.district_family(district))
-                            .is_some_and(|family| family == crate::name!("theater_square"))
-                        && city.districts.keys().any(|built| {
-                            g.district_family(*built) == crate::name!("theater_square")
-                        }) {
-                        CULTURE_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
-                    } else {
-                        0.0
-                    };
-                    // A regional amenity building (Zoo, Stadium) reaches every
-                    // own city within `regional_range`; priced as one city's
-                    // +1 it never outbid a Library. See `amenity_district_path`.
-                    let regional_amenity_reach = if self.amenity_district_path {
-                        Self::regional_amenity_reach(g, pid, city, building, spec)
-                    } else {
-                        0.0
-                    };
-                    // See `expansion_hall`: the Ancestral Hall's free Builder in
-                    // every new city and +50% Settlers, priced while the land
-                    // grab is still short of seats.
-                    // `expansion-scales-with-difficulty` is the second gate on
-                    // this term: the Hall's +50% Settlers and its free Builder
-                    // in every new city are exactly what a rung-scaled target
-                    // has to be funded with. The `scale` below already fades
-                    // the whole term to zero once the empire is no longer
-                    // short, so neither gate needs its own shortfall test.
-                    // `no-city-limit` is the third gate: the seats short are
-                    // the free seats that still pay, and the Hall is what
-                    // makes their Settlers cheap and their cities quick.
-                    let expansion_hall = if ((self.expansion_hall && self.land_grab)
-                        || self.expansion_scales_with_difficulty
-                        || self.no_city_limit)
-                        && !spec.wonder
-                    {
-                        let seats_short = self
-                            .settlement_target(plan)
-                            .saturating_sub(city_count + counts.settlers)
-                            as f64;
-                        let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL).clamp(0.0, 1.0);
-                        let free_builder = spec
-                            .effects
-                            .get("free_builder_new_city")
-                            .copied()
-                            .unwrap_or(0.0)
-                            .clamp(0.0, 1.0);
-                        let settler_pct = spec
-                            .effects
-                            .get("settler_production_pct")
-                            .copied()
-                            .unwrap_or(0.0)
-                            .clamp(0.0, 50.0)
-                            / 50.0;
-                        scale
-                            * (free_builder * EXPANSION_HALL_BUILDER_VALUE
-                                + settler_pct * EXPANSION_HALL_SETTLER_VALUE)
-                    } else {
-                        0.0
-                    };
-                    // See `science_multiplier_payoff`: the printed yield is
-                    // not what this building will earn. Valued at the same 42 a
-                    // point as `spec.yields` above, through the lane's own
-                    // price of a beaker.
-                    let power_unlock = if self.plant_reads_the_grid && !spec.wonder {
-                        self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy)
-                            * 42.0
-                    } else if self.power_the_laboratory_on() && !spec.wonder {
-                        self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy)
-                            * 42.0
-                    } else {
-                        0.0
-                    };
-                    // See `power_the_laboratory_2`: a building whose powered
-                    // half would be on the day it stands is worth that half.
-                    let powered_now = if self.power_the_laboratory_2 && !spec.wonder {
-                        self.yield_value(
-                            Self::powered_yields_if_powered(g, city, spec),
-                            plan.strategy,
-                        ) * 42.0
-                    } else {
-                        0.0
-                    };
-                    let multiplied_science = if self.science_multiplier_payoff && !spec.wonder {
-                        let extra = Self::campus_multiplier_science(g, city, spec);
-                        self.yield_value(
-                            Yields {
-                                science: extra,
-                                ..Yields::default()
-                            },
-                            plan.strategy,
-                        ) * 42.0
-                    } else {
-                        0.0
-                    };
-                    let adjacency_yields = if !spec.wonder {
-                        self.yield_value(
-                            Self::building_adjacency_yields(g, city, spec),
-                            plan.strategy,
-                        ) * 42.0
-                    } else {
-                        0.0
-                    };
-                    self.yield_value(spec.yields, plan.strategy) * 42.0
-                        + adjacency_yields
-                        + power_unlock
-                        + powered_now
-                        + multiplied_science
-                        + culture_debt
-                        + research_debt
-                        + trade_capacity_value
-                        + industrial_debt
-                        + expansion_hall
-                        + spec.housing * (22.0 + housing_need * 18.0)
-                        + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
-                        + great_work_slots
-                            * if plan.strategy == GrandStrategy::Culture {
-                                180.0
-                            } else {
-                                25.0
-                            }
-                        + cultural_gpp
-                            * if plan.strategy == GrandStrategy::Culture {
-                                140.0
-                            } else {
-                                10.0
-                            }
-                        + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
-                        + nobel_peace_favor
-                        + wartime_infrastructure_debt
-                        + self.culture_floor_building_bonus(g, pid, spec)
-                        + self.dig_museum_bonus(g, pid, *building)
-                        + self.base.wrong_museum_tiebreak(
-                            g,
-                            pid,
-                            cid,
-                            *building,
-                            self.dig_museum_bonus(g, pid, *building) > 0.0,
-                        )
-                        + if building == "monument" && g.turn < 120 {
-                            240.0
-                        } else {
-                            0.0
-                        }
-                        + if building == "granary" && city.pop as f64 + 1.0 >= g.city_housing(city)
-                        {
+                        INDUSTRIAL_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                            + regional
+                    }
+                } else {
+                    0.0
+                };
+                let research_debt = if self.research_economy
+                    && spec
+                        .district
+                        .map(|district| g.district_family(district))
+                        .is_some_and(|family| family == "campus")
+                    && city
+                        .districts
+                        .keys()
+                        .any(|built| g.district_family(*built) == crate::name!("campus"))
+                {
+                    // See `research_tier_premium`: the rungs of this
+                    // chain are 2, 4 and 3-plus-5, and the debt is flat.
+                    RESEARCH_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                } else {
+                    0.0
+                };
+                // The same sentence for the other chain. See
+                // `culture_building_debt`: a Theater Square standing
+                // without its Amphitheater is the same declined half, and
+                // it is the only tourism this seat makes.
+                let culture_debt = if self.culture_building_debt
+                    && spec
+                        .district
+                        .map(|district| g.district_family(district))
+                        .is_some_and(|family| family == crate::name!("theater_square"))
+                    && city
+                        .districts
+                        .keys()
+                        .any(|built| g.district_family(*built) == crate::name!("theater_square"))
+                {
+                    CULTURE_BUILDING_DEBT * self.chain_horizon(g, ChainRung::Building)
+                } else {
+                    0.0
+                };
+                // A regional amenity building (Zoo, Stadium) reaches every
+                // own city within `regional_range`; priced as one city's
+                // +1 it never outbid a Library. See `amenity_district_path`.
+                let regional_amenity_reach = if self.amenity_district_path {
+                    Self::regional_amenity_reach(g, pid, city, building, spec)
+                } else {
+                    0.0
+                };
+                // See `expansion_hall`: the Ancestral Hall's free Builder in
+                // every new city and +50% Settlers, priced while the land
+                // grab is still short of seats.
+                // `expansion-scales-with-difficulty` is the second gate on
+                // this term: the Hall's +50% Settlers and its free Builder
+                // in every new city are exactly what a rung-scaled target
+                // has to be funded with. The `scale` below already fades
+                // the whole term to zero once the empire is no longer
+                // short, so neither gate needs its own shortfall test.
+                // `no-city-limit` is the third gate: the seats short are
+                // the free seats that still pay, and the Hall is what
+                // makes their Settlers cheap and their cities quick.
+                let expansion_hall = if (self.expansion_hall && self.land_grab)
+                    || self.expansion_scales_with_difficulty
+                    || self.no_city_limit
+                {
+                    let seats_short = self
+                        .settlement_target(plan)
+                        .saturating_sub(city_count + counts.settlers)
+                        as f64;
+                    let scale = (seats_short / EXPANSION_HALL_FULL_SHORTFALL).clamp(0.0, 1.0);
+                    let free_builder = spec
+                        .effects
+                        .get("free_builder_new_city")
+                        .copied()
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 1.0);
+                    let settler_pct = spec
+                        .effects
+                        .get("settler_production_pct")
+                        .copied()
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 50.0)
+                        / 50.0;
+                    scale
+                        * (free_builder * EXPANSION_HALL_BUILDER_VALUE
+                            + settler_pct * EXPANSION_HALL_SETTLER_VALUE)
+                } else {
+                    0.0
+                };
+                // See `science_multiplier_payoff`: the printed yield is
+                // not what this building will earn. Valued at the same 42 a
+                // point as `spec.yields` above, through the lane's own
+                // price of a beaker.
+                let power_unlock = if self.plant_reads_the_grid {
+                    self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy) * 42.0
+                } else if self.power_the_laboratory_on() {
+                    self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy) * 42.0
+                } else {
+                    0.0
+                };
+                // See `power_the_laboratory_2`: a building whose powered
+                // half would be on the day it stands is worth that half.
+                let powered_now = if self.power_the_laboratory_2 {
+                    self.yield_value(
+                        Self::powered_yields_if_powered(g, city, spec),
+                        plan.strategy,
+                    ) * 42.0
+                } else {
+                    0.0
+                };
+                let multiplied_science = if self.science_multiplier_payoff {
+                    let extra = Self::campus_multiplier_science(g, city, spec);
+                    self.yield_value(
+                        Yields {
+                            science: extra,
+                            ..Yields::default()
+                        },
+                        plan.strategy,
+                    ) * 42.0
+                } else {
+                    0.0
+                };
+                let adjacency_yields = self.yield_value(
+                    Self::building_adjacency_yields(g, city, spec),
+                    plan.strategy,
+                ) * 42.0;
+                self.yield_value(spec.yields, plan.strategy) * 42.0
+                    + adjacency_yields
+                    + power_unlock
+                    + powered_now
+                    + multiplied_science
+                    + culture_debt
+                    + research_debt
+                    + trade_capacity_value
+                    + industrial_debt
+                    + expansion_hall
+                    + spec.housing * (22.0 + housing_need * 18.0)
+                    + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + great_work_slots
+                        * if plan.strategy == GrandStrategy::Culture {
                             180.0
                         } else {
-                            0.0
+                            25.0
                         }
-                        + if building.contains("walls") && threatened {
-                            320.0
+                    + cultural_gpp
+                        * if plan.strategy == GrandStrategy::Culture {
+                            140.0
                         } else {
-                            0.0
+                            10.0
                         }
-                        + self.science_drive_production_bonus(g, pid, cid, item)
-                }
+                    + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
+                    + nobel_peace_favor
+                    + wartime_infrastructure_debt
+                    + self.culture_floor_building_bonus(g, pid, spec)
+                    + self.dig_museum_bonus(g, pid, *building)
+                    + self.base.wrong_museum_tiebreak(
+                        g,
+                        pid,
+                        cid,
+                        *building,
+                        self.dig_museum_bonus(g, pid, *building) > 0.0,
+                    )
+                    + if building == "monument" && g.turn < 120 {
+                        240.0
+                    } else {
+                        0.0
+                    }
+                    + if building == "granary" && city.pop as f64 + 1.0 >= g.city_housing(city) {
+                        180.0
+                    } else {
+                        0.0
+                    }
+                    + if spec.is_wall() && threatened {
+                        320.0
+                    } else {
+                        0.0
+                    }
+                    + self.science_drive_production_bonus(g, pid, cid, item)
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)

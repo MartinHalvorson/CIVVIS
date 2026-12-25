@@ -1534,13 +1534,16 @@ impl AdvancedAi {
                     self.active_victory_target(g),
                     Some(VictoryTarget::Science | VictoryTarget::Culture)
                 )
+                && self.conquest_surge_appointed != Some(plan.appointed_turn)
             {
                 // `air_surge_open` starts none for such a seat at peace, so one
                 // left from a time it aimed elsewhere ends too. Game
                 // rhai5-ffa-20261225T120025Z, seat 2: `lane-takes-the-weak-
                 // neighbour` sent it at Inca at turn 130 and back to Science at
                 // 135; on turn 144 its new pad still put a Bomber for Inca
-                // ahead of the Moon Landing.
+                // ahead of the Moon Landing. The surge a whole game of conquest
+                // left behind is another matter: `hand_over_a_stalled_conquest`
+                // names it, and it may finish.
                 self.record_air_surge_abort(g, "the seat is back in its own race");
                 ended = true;
             } else if at_war && plan.declared_turn.is_none() && !plan.opened_at_war {

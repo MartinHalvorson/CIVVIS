@@ -178,8 +178,6 @@ local function closeSessions(open)
 	end
 	return closed;
 end
--- Sessions the game has closed so far.
-local closings = 0;
 -- An offer or an answer can also be left waiting with no session to close (the person
 -- put an offer's screen away, or Civ VI's own code asked something), and it holds the
 -- open seat's turn for good: closing or withdrawing it only files it again. Turned
@@ -414,13 +412,25 @@ end
 -- rest of its turn (solo-20261224T082256Z t55, t58), so each step waits for the game to
 -- say the one before is done, and goes on without that after `LATE` seconds.
 local deal = nil;
-local made = nil;
 pcall(function()
-	Events.DiplomacyDealEnacted.Add(function(from, to) made = tostring(from) .. ":" .. tostring(to); end);
-	Events.DiplomacySessionClosed.Add(function() closings = closings + 1; end);
+	-- Other pairs trade and close their own screens while our requests wait
+	-- in the core. Only the matching event can finish either wait.
+	Events.DiplomacyDealEnacted.Add(function(from, to)
+		if deal ~= nil and deal.step == 2 and
+			((from == deal.seat and to == deal.to) or (from == deal.to and to == deal.seat)) then
+			deal.made = tostring(from) .. ":" .. tostring(to);
+		end
+	end);
+	Events.DiplomacySessionClosed.Add(function(session)
+		if session == nil then return; end
+		if deal ~= nil and deal.closing == session then deal.closed = true; end
+		local open = X.CivvisSoloOpen;
+		if type(open) == "table" and open.heldSession == session then open.heldClosed = true; end
+	end);
 end);
 local function shut()
 	local session = DiplomacyManager.FindOpenSessionID(deal.seat, deal.to);
+	deal.closing = session;
 	if session ~= nil then DiplomacyManager.CloseSession(session); end
 	return session ~= nil;
 end
@@ -434,22 +444,22 @@ local function trade(open, dt)
 	end
 	deal.wait = deal.wait + dt;
 	if deal.step == 0 and deal.wait >= 0.15 then
-		deal.step, deal.wait, made = 1, 0, nil;
+		deal.step, deal.wait = 1, 0;
 		DiplomacyManager.RequestSession(deal.seat, deal.to, "MAKE_DEAL");
 	elseif deal.step == 1 and (deal.wait > 0.5 or DiplomacyManager.FindOpenSessionID(deal.seat, deal.to) ~= nil) then
 		local ok, laid = false, false;
 		if deal.wait <= 0.5 then ok, laid = pcall(lay, deal.seat, deal.to, deal.items); end
-		deal.sent = ok and laid and pcall(DealManager.SendWorkingDeal, DealProposalAction.ACCEPTED, deal.seat, deal.to);
+		-- The game may confirm the deal inside SendWorkingDeal itself.
 		deal.step, deal.wait = 2, 0;
-	elseif deal.step == 2 and deal.wait >= 0.05 and (made ~= nil or not deal.sent or deal.wait >= LATE) then
-		deal.closings = closings;
+		deal.sent = ok and laid and pcall(DealManager.SendWorkingDeal, DealProposalAction.ACCEPTED, deal.seat, deal.to);
+	elseif deal.step == 2 and deal.wait >= 0.05 and (deal.made ~= nil or not deal.sent or deal.wait >= LATE) then
 		deal.step, deal.wait = shut() and 3 or 4, 0;
-	elseif deal.step == 3 and (closings ~= deal.closings or deal.wait >= LATE) then
+	elseif deal.step == 3 and (deal.closed or deal.wait >= LATE) then
 		deal.step, deal.wait = 4, 0;
 	elseif deal.step == 4 and deal.wait >= 0.1 then
 		pcall(function()
 			Automation.Log("CIVVIS_SOLO deal seat=" .. deal.seat .. " to=" .. deal.to .. " turn=" .. deal.turn
-				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(made)
+				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(deal.made)
 				.. " waits=" .. tostring(DealManager.HasPendingDeal(deal.to, deal.seat)) .. "\n");
 		end);
 		deal = nil;
@@ -661,16 +671,15 @@ end
 -- Civ VI has something to say for it) ends that turn when it closes, and the seats
 -- after it were not ready (solo-20261224T081825Z t35). A marked seat's turn goes on.
 local function hold(open, dt)
-	local talks = open.marked == nil
-		and DiplomacyManager.FindOpenSessionID(open.seat, person()) ~= nil;
-	if talks then
-		open.held, open.closings, open.gone = 0, open.closings or closings, nil;
+	local session = open.marked == nil and DiplomacyManager.FindOpenSessionID(open.seat, person());
+	if session then
+		if open.heldSession ~= session or open.gone ~= nil then open.heldClosed = nil; end
+		open.held, open.heldSession, open.gone = 0, session, nil;
 	elseif open.held ~= nil then
 		open.held = open.held + dt;
-		if open.gone == nil and (closings ~= open.closings or open.held >= LATE) then open.gone = open.held; end
+		if open.gone == nil and (open.heldClosed or open.held >= LATE) then open.gone = open.held; end
 		if open.gone ~= nil and open.held - open.gone >= 0.2 then
-			open.closings = nil;
-			open.held = nil;
+			open.held, open.heldSession, open.heldClosed = nil, nil, nil;
 		end
 	end
 	return open.held ~= nil;

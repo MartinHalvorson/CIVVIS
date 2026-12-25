@@ -174,7 +174,10 @@ A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction.
+the discount when it sees no siege or wall construction. During a siege
+it keeps Bastions and can add it in a vacant military or wildcard slot.
+If a yield bonus would take the last vacancy, urgent upkeep comes first,
+then Bastions.
 
 After 60 turns at Standard speed, a rival with less than eight turns of
 gold left can favor gold in cities of four or more citizens. It keeps
@@ -295,9 +298,12 @@ The public option rejects new IDs and the desktop companion. Private staging
 without an item ID would prepare a **new** listing. Use the existing public
 item for releases. `build OUT` produces the content folder alone. Both default
 to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
-databases to exercise the SQL on in-memory copies. The check substitutes
-unique test IDs for Civ VI's hash function. This proves the database
-relations. Verify in-game execution separately.
+databases to exercise the SQL on in-memory copies. The check derives each
+full bonus and each increase from the game's difficulty scale. It checks
+189 fixed amounts in either expansion and 243 under Standard Rules. The
+report's `bonus_database` field says whether the game had already loaded
+the effects or the check ran the SQL in memory. The check substitutes
+unique test IDs for Civ VI's hash function. Verify in-game execution separately.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
 25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
@@ -314,23 +320,45 @@ an order, as Civ VI's does, and a district that was placed keeps its tile. The p
 invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
-published build's `content` folder to save each of those games with that build
-and continue it with OUT. Step 3 below names the revision that builds it: check that
-out in a worktree of its own and run `workshop.py build BUILD` there.
+published build's `content` folder to start saves on that build and continue
+them with OUT. Lineups missing from the older picker start and reload on OUT.
+`older_saves` counts games started on the older build. `restored_strategies`
+counts rivals that read their saved strategy when choosing again and kept their
+opening. Step 3 below names the revision to check out in a worktree of its own.
+Run `workshop.py build BUILD` there.
 
 `verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
 merge. It plays every one of those games with both builds and stops at the first order they
 do not share: which technology, civic, government, cards, war, city focus or production, and
 on which tile. It reads the scripts only. `not_compared` names the other files that differ.
 
-1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
-   Check the item ID, visibility and description while signed out.
+1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
+
+   ```sh
+   python3 tools/civ6_control/workshop_upload.py check ~/AI-fix-stage                  # asks Steam, changes nothing
+   python3 tools/civ6_control/workshop_upload.py upload ~/AI-fix-stage --build BUILD   # the build that was tested
+   python3 tools/civ6_control/workshop_upload.py fetch ~/AI-fix-stage --build BUILD    # compares Steam's copy, file by file
+   ```
+
+   It uses the running Steam client, so it needs no password and no `steamcmd`. It
+   refuses other files than BUILD, a version that is not newer, and an item that is
+   not public or belongs to another account. The change note must begin with
+   "Version N. " and the page must say what changed in that version.
+   `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
+   run `check` before anything else: a second upload is a second update for every player.
+   Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
+   does the same from the publishing account. Check the item ID, visibility and
+   description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 8 (build
+   from the revision that built the item. For version 9 (build
+   `621c5f6eea13`, on Steam since 2026-12-25), use
+   [`3408acf210`](https://civvis.ai/github/commit/3408acf210c7c8fc2bed8f5cfdcc67279e84e793)
+   from the branch of [the version 9 release](https://civvis.ai/github/pull/9447).
+   Its merge holds later changes under the same number. For version 8 (build
    `a9829bfa8524`), use
    [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
    the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
@@ -357,6 +385,8 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    Omit `--item ID` for automatic ID detection. Use `--logs DIR`
    for a custom log location. The separate `verify OUT --logs DIR` check
    can also inspect a local build but cannot establish Steam delivery.
+   Start the match by hand: a `civ6_play.py` or bench game loads the measuring
+   mod too, and the check refuses it.
 4. Confirm the setup options, chart and absence of unknown rivals. Save and
    reload, then check that playbooks still work. Test a fresh launch with
    religion and diplomacy off. Check `Database.log` and `Lua.log` when available.

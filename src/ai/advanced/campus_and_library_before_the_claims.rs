@@ -298,9 +298,6 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                if spec.wonder {
-                    return wonder_waits.then(|| format!("the {}", Self::plain_item(item)));
-                }
                 match spec.replaces.unwrap_or(*building).as_str() {
                     "granary" if economy => Some("the Granary".to_string()),
                     "market" => Some("the Market".to_string()),
