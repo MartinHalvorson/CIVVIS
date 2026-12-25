@@ -3742,6 +3742,24 @@ impl Game {
             .is_some_and(|&gp_owner| gp_owner != owner)
     }
 
+    /// Whether `u` takes an enemy civilian or support unit on `tile` by walking
+    /// in. An embarked unit takes nobody: 0 of 16 live CAPTURE orders from land
+    /// onto water landed (40 Deity games, 2026-12). Ships and the Giant Death
+    /// Robot never embark. The step and every route search ask here.
+    #[inline]
+    pub(super) fn takes_civilians_on(
+        &self,
+        tables: &MovementTables,
+        u: &Unit,
+        uflags: u8,
+        tile: &Tile,
+    ) -> bool {
+        (uflags & MOV_U_MILITARY) != 0
+            && ((uflags & MOV_U_SEA) != 0
+                || !tables.is_water(tile)
+                || !self.unit_is_embarked_at(u, tile.pos))
+    }
+
     #[cold]
     #[inline(never)]
     fn enemy_occ_blocks_slow(
@@ -3869,8 +3887,6 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
-        let unit_is_military = (uflags & MOV_U_MILITARY) != 0;
-        let unit_is_sea = (uflags & MOV_U_SEA) != 0;
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             let Some(class) = traversal else {
@@ -3963,15 +3979,7 @@ impl Game {
                 if mask != 0 {
                     let occ = self.occ.get_index(to_index);
                     if !occ.is_empty() {
-                        // A land military unit cannot enter a water tile held
-                        // by an enemy civilian or support unit (0 of 16 live
-                        // land-to-water CAPTURE orders landed across 40 Deity
-                        // games, 2026-12); naval units can capture on water,
-                        // and embarked land units can disembark onto land.
-                        let can_capture_here = unit_is_military
-                            && (unit_is_sea
-                                || !tables.is_water(to_tile)
-                                || to_tile.wonder == Some(tables.golden_gate_bridge));
+                        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                         for oid in occ {
                             let o = &self.units[oid];
                             if (mask & (1u64 << o.owner)) == 0 {
@@ -3992,10 +4000,7 @@ impl Game {
             } else {
                 let occ = self.occ.get_index(to_index);
                 if !occ.is_empty() {
-                    let can_capture_here = unit_is_military
-                        && (unit_is_sea
-                            || !tables.is_water(to_tile)
-                            || to_tile.wonder == Some(tables.golden_gate_bridge));
+                    let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                     if self.enemy_occ_blocks_slow(
                         tables,
                         u.owner,
@@ -4381,11 +4386,7 @@ impl Game {
         let pos = to_tile.pos;
         let uflags = tables.unit_flags(u.kind);
         let u_religious = (uflags & MOV_U_RELIGIOUS) != 0;
-        // As `resolve_entered_units` asks it: an embarked unit takes nobody.
-        let can_capture_here = (uflags & MOV_U_MILITARY) != 0
-            && ((uflags & MOV_U_SEA) != 0
-                || !tables.is_water(to_tile)
-                || !self.unit_is_embarked_at(u, pos));
+        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
         // One of our own on the layer we would finish on: the step is legal
         // and the arrival is not.
         let mut stacked = false;
@@ -4520,7 +4521,7 @@ impl Game {
     /// it may stand on. Home gets no preference. Of 1,008 live units with
     /// neutral ground nearer than their own, 965 landed on the neutral ground;
     /// with both equally near, 91 did and 82 landed at home.
-    fn border_displacement_destination(
+    pub(super) fn border_displacement_destination(
         &self,
         uid: u32,
         forbidden_owner: Option<usize>,

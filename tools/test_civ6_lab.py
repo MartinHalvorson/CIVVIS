@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import sys
 import tempfile
 import threading
@@ -45,8 +46,11 @@ class Scratch(unittest.TestCase):
         (self.options / "GraphicsOptions.txt").write_text("VSync 1\nUIOnlyRendering 0\n")
         (self.options / "UserOptions.txt").write_text(
             "CopyrightAccept 1.0.12.54 (951533)\nAutoSaveFrequency 1\nAI_MasterLogging 1\n")
+        self.lock = Path(folder.name) / "seat.lock"
         for patch in (mock.patch.object(lab, "LAB", self.lab), mock.patch.object(read, "LAB", self.lab),
-                      mock.patch.object(lab.env, "install_dir", lambda: self.install),
+                      mock.patch.object(lab.gamelock, "LOCK", self.lock),
+                      mock.patch.object(lab.gamelock, "OPERATOR_HALT", Path(folder.name) / "halt.json"),
+                      mock.patch.object(lab.env, "install_dir", lambda *_: self.install),
                       mock.patch.object(lab.env, "game_pids", lambda: []),
                       mock.patch.object(lab.Path, "home", lambda: self.user)):
             patch.start()
@@ -96,6 +100,38 @@ class Home(Scratch):
         with pids, ps:
             self.assertIn("99", lab.seat_taken())
 
+    def holder(self, pid: int, tag: str) -> None:
+        self.lock.mkdir(exist_ok=True)
+        (self.lock / "holder.json").write_text(json.dumps({"pid": pid, "tag": tag, "since": "2026-12-24T00:00:00Z"}))
+
+    def test_the_lab_holds_the_lock_that_all_harnesses_share(self) -> None:
+        self.assertIsNone(lab.seat_taken())
+        self.assertEqual(json.loads((self.lock / "holder.json").read_text())["pid"], lab.os.getpid())
+        self.assertIsNone(lab.seat_taken(), "it is the lab's already")
+        lab.leave_seat()
+        self.assertFalse(self.lock.exists())
+        # A second run of the lab plays beside the first and leaves the lock to it.
+        self.holder(lab.os.getppid(), lab.SEAT)
+        self.assertIsNone(lab.seat_taken())
+        lab.leave_seat()
+        self.assertTrue(self.lock.exists())
+        self.holder(lab.os.getppid(), "civvis-ladder")
+        self.assertIn("civvis-ladder", lab.seat_taken())
+        with mock.patch.object(lab.gamelock, "_alive", lambda pid: False):
+            self.assertIsNone(lab.seat_taken(), "the harness that had it is gone")
+        lab.gamelock.OPERATOR_HALT.write_text("{}")
+        lab.leave_seat()
+        self.assertIn("halt", lab.seat_taken())
+
+    def test_a_run_that_only_waits_gives_the_lock_back(self) -> None:
+        ours, users = f"/x/Civ6_Exe_Child CFFIXED_USER_HOME={self.lab}/homes/12", f"/x/Civ6_Exe_Child HOME={self.user}"
+        self.assertIsNone(lab.seat_taken())
+        for told, kept in ({"p41": ours, "p99": users}, True), ({"p99": users}, False):
+            pids, ps = self.games(**told)
+            with pids, ps:
+                self.assertIn("99", lab.seat_taken())
+            self.assertEqual(self.lock.exists(), kept)
+
     def test_a_home_belongs_to_one_run_and_only_its_own_leftover_is_ended(self) -> None:
         with mock.patch.object(lab, "open_games", lambda: {41: 1, 42: 2, 99: None}), mock.patch.object(lab.os, "kill") as kill:
             with lab.claim_home(1):
@@ -105,8 +141,8 @@ class Home(Scratch):
 
 class Jobs(Scratch):
     def test_a_line_asks_for_a_game(self) -> None:
-        game = lab.job(2, "p1_t4 walls 110 p1mix/walls 1,3,5 published")
-        self.assertEqual((game.save, game.arm, game.until, game.seats, game.rest), ("p1_t4", "walls", 110, "1,3,5", "published"))
+        game = lab.job(2, "p1_t4 walls 110 p1mix/walls 1,3,5")
+        self.assertEqual((game.save, game.start, game.arm, game.until, game.seats), ("p1_t4", "p1_t4", "walls", 110, "1,3,5"))
         self.assertEqual(game.out, self.lab / "out/p1mix/walls")
         self.assertEqual(game.setup["Difficulty"], "DIFFICULTY_PRINCE")
         plain = lab.job(2, "d1_t4 - 60 d1/original")
@@ -118,12 +154,19 @@ class Jobs(Scratch):
         self.assertEqual((start.until, start.keep, start.save), (4, "d9", None))
         game = lab.job(1, "+k1 main UNTIL=250 SEATS=3 GameSpeed=GAMESPEED_QUICK MapSeed=7 GAMEMODE_HEROES=true VICTORY_CULTURE=false")
         self.assertEqual((game.until, game.keep, game.seats), (250, None, "1,2,3"))
-        self.assertEqual(game.setup, {"Difficulty": "DIFFICULTY_DEITY", "GameSpeed": "GAMESPEED_QUICK", "MapSeed": 7,
+        self.assertEqual(game.setup, {"Difficulty": "DIFFICULTY_DEITY", "GameSpeed": "GAMESPEED_QUICK", "MapSeed": 7, "GameSeed": game.setup["GameSeed"],
                                       "GameValues": {"GAMEMODE_HEROES": True, "VICTORY_CULTURE": False},
                                       "GameModes": {"GAMEMODE_HEROES": True}})
 
+    def test_two_builds_play_the_same_map_with_their_seats_exchanged(self) -> None:
+        one, two = (lab.job(1, f"+e1 walls UNTIL=110 AT={seats} REST=main OUT={out}/walls") for seats, out in (("1,3,5", "e1a"), ("2,4", "e1b")))
+        self.assertEqual(one.setup, two.setup)
+        self.assertEqual((one.setup["MapSeed"], one.start, one.rest, two.seats), (one.setup["GameSeed"], "e1", "main", "2,4"))
+        self.assertEqual((one.out, one.keep), (self.lab / "out/e1a/walls", None))
+        self.assertNotEqual(lab.job(1, "+e2 walls").setup["MapSeed"], one.setup["MapSeed"])
+
     def test_a_line_that_is_no_job_is_refused(self) -> None:
-        for line in ("d1_t4 main", "d1_t4 main soon d1/main", "+d9", "+d9 main quick"):
+        for line in ("d1_t4 main", "d1_t4 main soon d1/main", "d1_t4 main 110 d1/main 1,3 walls", "+d9", "+d9 main quick", "+d9 main REST=walls"):
             with self.subTest(line), self.assertRaises(ValueError):
                 lab.job(1, line)
 
@@ -156,7 +199,7 @@ class Jobs(Scratch):
             return "the game ended by itself (-15)"
 
         def join(timeout=None) -> None:
-            if timeout is None:
+            if not lab.BROKEN_OFF.is_set():
                 started.wait(20)
                 raise KeyboardInterrupt
 
@@ -165,6 +208,20 @@ class Jobs(Scratch):
             lab.run(jobs, 1)
         stop.assert_called_once()
         self.assertEqual(jobs.read_text(), "d2_t4 main 5 d2/main\n")
+
+    def test_the_seat_is_free_after_the_run(self) -> None:
+        jobs, held = self.lab / "jobs.txt", []
+        jobs.parent.mkdir(parents=True)
+        jobs.write_text("d1_t4 main 5 d1/main\nd2_t4 main 5 d2/main\n")
+
+        def play(_) -> str:
+            held.append((lab.seat_taken(), self.lock.exists()))
+            return "turn 6"
+
+        with mock.patch.object(lab.Game, "play", play), mock.patch("builtins.print"):
+            self.assertEqual(lab.run(jobs, 1), 0)
+        self.assertEqual(held, [(None, True)] * 2)
+        self.assertFalse(self.lock.exists())
 
     def test_one_broken_game_does_not_end_the_others(self) -> None:
         jobs = self.lab / "jobs.txt"
@@ -179,12 +236,24 @@ class Jobs(Scratch):
 
 class Mods(Scratch):
     def test_the_harness_makes_the_settings(self) -> None:
-        config = lab.game_config(self.lab / "homes/4", "walls", "1,3", "", {"GameValues": {"GAMEMODE_HEROES": True}, "GameSpeed": "X"})
+        config = lab.game_config(self.lab / "homes/4", "walls", "1,3", {"GameValues": {"GAMEMODE_HEROES": True}, "GameSpeed": "X"})
         self.assertTrue(config["FiraxisSelfPlay"] and config["AiFixTrial"])
         self.assertEqual((config["AiFixSeats"], config["GameSpeed"]), ("1,3", "X"))
         self.assertEqual(config["GameValues"], {"CIVVIS_LINEUP": "mixed", "GAMEMODE_HEROES": True})
         self.assertFalse(config["Play"], "nobody plays the human's seat")
-        self.assertFalse(lab.game_config(self.lab / "homes/4", None, "1,3", "", {})["AiFixSeats"], "the original AI in every seat")
+        self.assertFalse(lab.game_config(self.lab / "homes/4", None, "1,3", {})["AiFixSeats"], "the original AI in every seat")
+
+    def test_a_second_build_shares_no_name_with_the_first(self) -> None:
+        first = lab.rivals.trial_files()
+        second = lab.second_build(first, [2, 4])
+        self.assertEqual(len(second), len(first))
+        self.assertFalse(second.keys() & first.keys())
+        for name, text in second.items():
+            self.assertIsNone(re.search("CIVTRY_|Trial|" + lab.rivals.TRIAL_ID, name + text))
+        scripts = [text for name, text in second.items() if name.endswith(".lua")]
+        self.assertEqual([text.count('local only = ",2,4,"') for text in scripts], [1, 1])
+        with self.assertRaisesRegex(RuntimeError, "ask for their seats"):
+            lab.second_build({"CivvisTrialRivals.lua": "return true"}, [2, 4])
 
     def test_the_lab_replaces_only_the_menu_actions_of_the_control_mod(self) -> None:
         text = (HERE / "civ6_control/mod/CivvisControl.modinfo").read_text()
@@ -234,10 +303,10 @@ class Mods(Scratch):
         self.assertEqual(lua.globals().shown, 4, "the shipped menu still shows")
 
 
-def write_game(folder: Path, seats: str, science: dict[int, float], *, cities: float = 5, lost=(), turns=(99, 100)) -> None:
+def write_game(folder: Path, seats: str, science: dict[int, float], *, cities: float = 5, lost=(), turns=(99, 100), **note) -> None:
     """A game's logs: six players, `science` for the seats named, 100 for the others."""
     folder.mkdir(parents=True)
-    (folder / "lab.json").write_text(json.dumps({"seats": seats}))
+    (folder / "lab.json").write_text(json.dumps({"seats": seats, **note}))
     names = ["CIVILIZATION_ROME", "CIVILIZATION_CANADA", "CIVILIZATION_KOREA", "CIVILIZATION_INCA", "CIVILIZATION_CREE", "CIVILIZATION_MALI"]
     with open(folder / "Player_Stats.csv", "w", newline="") as file:
         write = csv.writer(file)
@@ -289,7 +358,25 @@ class Reader(Scratch):
         # Toronto is on two lists. Taken by an attack, then free, then taken back: one city lost by seat 1, one by seat 2.
         write_game(self.lab / "out/d1mix/main", "1,2", {}, lost=[(50, "TORONTO", 2), (60, "TORONTO", 62), (70, "TORONTO", 1),
                                                                  (80, "OTTAWA", 62), (120, "BUSAN", 4)])
-        self.assertEqual(read.Played(self.lab / "out/d1mix/main").lost, [(50, "attack"), (60, "loyalty"), (80, "loyalty"), (120, "attack")])
+        played = read.Played(self.lab / "out/d1mix/main")
+        self.assertEqual(played.lost, [(50, "attack", 1), (60, "loyalty", 2), (80, "loyalty", 1), (120, "attack", 2)])
+        self.assertEqual((played.losses(100, "loyalty", {1, 2}), played.losses(100, "attack", {2})), (1, 0))
+
+    def test_two_builds_in_one_game_are_read_with_their_seats_exchanged(self) -> None:
+        # Seats 1, 3 and 5 have ten times the land. The arm makes twice the Science of the other build wherever it sits.
+        rich, poor = {1: 1000, 3: 1000, 5: 1000}, {2: 100, 4: 100}
+        odd, even = {**{s: 2 * v for s, v in rich.items()}, **poor}, {**rich, **{s: 2 * v for s, v in poor.items()}}
+        write_game(self.lab / "out/d1a/walls", "1,3,5", odd, rest="main", start="e1", lost=[(50, "TORONTO", 2)])
+        self.assertEqual(len(read.report(["main"], ["walls"], games="both", lab=self.lab)[2].split()), 2, "half a pair")
+        write_game(self.lab / "out/d1b/walls", "2,4", even, rest="main", start="e1")
+        write_game(self.lab / "out/d1b/rush", "2,4", even, rest="other", start="e1")
+        pair = read.exchanged([read.Played(self.lab / "out" / name / "walls") for name in ("d1a", "d1b")], 100)
+        self.assertAlmostEqual(pair["science"], math.log(2))
+        self.assertAlmostEqual(pair["arm attack"], 1 / 6)
+        self.assertEqual(pair["base attack"], 0)
+        lines = read.report(["main"], ["walls", "rush"], games="both", lab=self.lab)
+        self.assertEqual((lines[2].split()[:2], lines[3].split()), (["walls", "1"], ["rush", "0"]))
+        self.assertEqual(len(read.report(["main"], ["walls"], lab=self.lab)[2].split()), 2, "no game beside the original AI")
 
 
 if __name__ == "__main__":

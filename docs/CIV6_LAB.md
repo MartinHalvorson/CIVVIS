@@ -20,6 +20,25 @@ python3 tools/civ6_lab_read.py main walls
 The first job makes a new map and saves it on turn 4 as `d1_t4`. A name that starts
 with `p` makes a Prince game, any other a Deity game. The next two play that save
 twice, with the build in computer seats 1, 3 and 5 and the game's own AI in 2 and 4.
+
+**Two builds in one game** make every seat count:
+
+```sh
+cat > jobs.txt <<'EOF'
++e1 walls UNTIL=110 AT=1,3,5 REST=main OUT=e1a/walls
++e1 walls UNTIL=110 AT=2,4 REST=main OUT=e1b/walls
+EOF
+python3 tools/civ6_lab_read.py main walls --games both
+```
+
+`REST` is the arm for the other computer seats. The name of the map is its seed, so both
+games have the same map and opponents. They start on turn 1: a save opens only with the
+mods it was made with. The reader divides the one build by the other inside each game
+and takes the mean of the two games, in which they had each other's seats. A gain here
+can also be the other build's loss, land above all. What a build changes in the rules
+or in a behavior tree holds for every computer player of the game, so it cannot be
+measured this way.
+
 Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
 
 ## How it works
@@ -39,8 +58,10 @@ Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
 - The **copyright notice** is the user's to accept. A home starts with a copy of
   their options, so the version they accepted is on record there. Without that record
   for the installed version the lab does not start, and it never writes it.
-- The other harnesses see a running Civilization VI and wait, and the lab waits for
-  theirs: agree on who plays when. A game opened by hand always goes first.
+- A run holds the **lock all harnesses share** (`civ6_control/gamelock.py`) from its
+  first game to its last, so none of them starts in between, and it waits while one of
+  them has it. For a long list, agree on who plays when. A game opened by hand always
+  goes first: while a run only waits for it, the lock is free.
 - A game starts only while 24% of the processors are idle and two others at most are
   loading, so the Mac as a whole stays under 90%.
 - Ctrl-C ends the run and its games. A line `stop` in the list, or the operator's halt

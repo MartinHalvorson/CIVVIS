@@ -232,6 +232,19 @@ class GamesNotRows(unittest.TestCase):
             self.assertEqual(len(live_ledger.games(runs, difficulty="DIFFICULTY_KING")), 0)
             self.assertEqual(len(live_ledger.games(runs, lane="culture")), 0)
 
+    def test_a_marked_experiment_is_no_game(self):
+        with TemporaryDirectory() as tmp:
+            runs = self.make_ledger(Path(tmp))
+            before = [game["tag"] for game in live_ledger.games(runs)]
+            write_game_segment(runs, "civvis-bonus-a", finished="2026-09-01T20:00:00Z",
+                               last_turn=112, events=[], won=True)
+            path = runs / "civvis-bonus-a" / "summary.json"
+            body = json.loads(path.read_text())
+            self.assertIn("civvis-bonus-a", [game["tag"] for game in live_ledger.games(runs)])
+            path.write_text(json.dumps({**body, "diagnostic": {"kind": "ai_bonuses"}}))
+            self.assertEqual([game["tag"] for game in live_ledger.games(runs)], before)
+            self.assertIn("civvis-bonus-a", [row.get("tag") for row in live_ledger.summaries(runs)])
+
     def test_the_arm_is_the_dealt_one_then_the_batch_words_then_unassigned(self):
         with TemporaryDirectory() as tmp:
             runs = self.make_ledger(Path(tmp))

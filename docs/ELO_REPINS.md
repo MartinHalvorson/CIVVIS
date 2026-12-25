@@ -3588,3 +3588,30 @@ The engine before this change measures **16,538 decisions /
 `0x4e90_841a_d0bd_5517`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v119 (2026-12-25) — home tourists count the Culture put into civics
+
+A rules correction (`src/game/study.rs`). Home tourists count Culture as civics take
+it, free civics included, where they counted it as earned. A Eureka or Inspiration
+pays no more than its study still asks, and a windfall goes into the study at hand.
+
+The engine before this change measures **16,539 decisions /
+`0x4e90_841a_d0bd_5517`**. The corrected engine measures
+**16,712 decisions /
+`0x7e54_abea_1cb9_fd75`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v120 (2026-12-25) — whole disaster slices, and luxuries down one queue
+
+Two rules corrections (`src/game/disasters.rs`, `src/game/amenities.rs`). Every slice
+of the disaster wheel is a whole number, as the climate screen shows. Luxuries that
+serve six cities are shared out first, and level cities are served in the order the
+last luxury left them.
+
+The engine before this change measures **16,712 decisions /
+`0x7e54_abea_1cb9_fd75`**. The corrected engine measures
+**17,138 decisions /
+`0x139f_2cb6_6fff_58f8`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
