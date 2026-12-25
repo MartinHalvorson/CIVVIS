@@ -401,12 +401,11 @@ impl AdvancedAi {
                 f64::from(dist) * 1.5
             };
             let likely_same_turn = unit.moves_left - move_spent + 1e-9 >= pillage_cost;
-            if !likely_same_turn {
-                if score.value < HOLD_PRIZE_MIN_VALUE
-                    || Self::near_enemy_fortification(g, pid, tile, 2)
-                {
-                    continue;
-                }
+            if !likely_same_turn
+                && (score.value < HOLD_PRIZE_MIN_VALUE
+                    || Self::near_enemy_fortification(g, pid, tile, 2))
+            {
+                continue;
             }
             let net = score.value
                 + if likely_same_turn {
@@ -568,7 +567,7 @@ impl AdvancedAi {
             .map(|city| city.owner);
 
         if let Some(improvement) = tile.improvement {
-            if let Some(spec) = g.rules.improvements.get(&improvement) {
+            if let Some(spec) = g.rules.improvements.get(improvement) {
                 if let Some(kind) = spec.plunder_type.as_deref() {
                     add_yield(kind, spec.plunder_amount);
                 }
@@ -581,7 +580,7 @@ impl AdvancedAi {
             let strategic = tile.resource.is_some_and(|res| {
                 g.rules
                     .resources
-                    .get(&res)
+                    .get(res)
                     .is_some_and(|spec| spec.class == "strategic")
             });
             // Do not burn a heal-only tile (e.g. a Farm) at full HP unless it
@@ -610,11 +609,10 @@ impl AdvancedAi {
             value += BONUS_DISTRICT_DENIAL;
             if let Some(rival) = owner {
                 let family_str = family.as_str();
-                if matches!(family_str, "spaceport" | "campus")
-                    && self.science_clock_rival(g, rival)
+                if (matches!(family_str, "spaceport" | "campus")
+                    && self.science_clock_rival(g, rival))
+                    || (family_str == "theater_square" && self.culture_clock_rival(g, rival))
                 {
-                    value += BONUS_RACE_DISTRICT_DENIAL;
-                } else if family_str == "theater_square" && self.culture_clock_rival(g, rival) {
                     value += BONUS_RACE_DISTRICT_DENIAL;
                 }
             }
