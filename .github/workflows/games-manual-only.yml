@@ -95,6 +95,9 @@ jobs:
       - name: Play this runner's games
         env:
           PLAN: ${{ inputs.plan }}
+          # What the rows say played them. Without it gene_screen asks the
+          # checkout beside it, which here is `main`'s.
+          CIVVIS_COMMIT: ${{ inputs.commit }}
         run: |
           chmod +x /tmp/gene-screen/gene_screen
           python3 tools/hosted_games.py slice --index ${{ matrix.runner }} --of ${{ strategy.job-total }} \

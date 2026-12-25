@@ -233,7 +233,6 @@ fn an_ally_who_answers_curtins_attack_counts_as_an_attack_on_him() {
                 ends: 200,
             },
         );
-        g.players[one].defensive_pacts.insert(other, 200);
     }
     war(&mut g, 0, 1, "surprise_war");
     assert!(g.is_at_war(0, 2));
