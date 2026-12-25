@@ -1334,11 +1334,11 @@ const CIVIC_COST_PERCENT_AFTER_WORLD_ERA: f64 = 20.0;
 /// Shipped `DIPLOMACY_WAR_MIN_TURNS`: a war runs ten turns before either side
 /// may sue for peace. Declaring is a commitment, not a gesture.
 const WAR_MIN_TURNS: u32 = 10;
-/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`: no camp is seated within
-/// four tiles of a city, anybody's.
+/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`: no camp is founded nearer
+/// than four tiles to a full civilization's city.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
-/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
-/// tiles apart, so a region that already has one is done.
+/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: no camp is founded
+/// within seven tiles of another. The nearest two stand eight apart.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
@@ -12709,9 +12709,9 @@ pub struct Drought {
 }
 
 /// The five Gathering Storm disaster-intensity settings, as a multiplier on
-/// `per_game` for a class without the shipped rows. Zero is the lobby's "no disasters"; the rest
-/// climb the way the shipped intensity ladder does.
-const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
+/// `per_game` for a class without the shipped rows, climbing the way the shipped intensity
+/// ladder does. The lowest is Minimal and not "none": the game has no setting without disasters.
+const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.25, 0.5, 1.0, 1.75, 2.75];
 
 /// Which half of a tile's permanent disaster fertility a roll landed on.
 /// `RandomEvent_Yields` rates each yield separately, and the tile holds them
@@ -12726,8 +12726,8 @@ enum Fertility {
 }
 
 /// The share of the map's volcanoes awake at each intensity before one goes
-/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Light to Hyperreal.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.60, 0.70, 0.80, 0.95];
+/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to Hyperreal.
+const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.45, 0.60, 0.70, 0.80, 0.95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
