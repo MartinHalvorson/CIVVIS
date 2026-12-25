@@ -2961,6 +2961,14 @@ and all 20 pairs of ranges follow from these rules:
 | No Trader without a free Trade Route slot | kind Survivors out of 75 for two players whose one route was running |
 | A village swallowed by borders has no finder | kind Military out of 20, no Survivors |
 
+**No strategic resources before one is revealed** (2026-12-25). The two columns of
+`GoodyHutSubTypes_XP2` are `CityState`, set for the Envoy, and `StrategicResources`,
+set for the resources. We had the first and rolled the second for a player with
+nothing revealed, who then got nothing. 🟡 The logs lean this way and do not prove
+it: in 306 villages of 330 games the state one turn later shows nothing gained in 4
+of the 106 found before any was revealed, where about 8 would show nothing if the
+roll were wasted on them; and Horses came in 5 of the 200 found after.
+
 How far the halving goes is not known: no logged kind weighs less than 200.
 The Epic Quest's reward for a cleared camp is taken to count like a village.
 
