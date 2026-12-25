@@ -102,7 +102,7 @@ impl Game {
             for (tier, per_game) in self.reactor_accidents_per_game(city).iter().enumerate() {
                 if *per_game > 0.0 {
                     slices.push(DisasterSlice {
-                        class: crate::name!("nuclear_accident"),
+                        class: Name::new("nuclear_accident"),
                         severity: tier as u8 + 1,
                         place: None,
                         plant: Some(*id),
