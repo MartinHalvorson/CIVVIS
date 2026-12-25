@@ -5,10 +5,13 @@ from __future__ import annotations
 import gzip
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import civ6_solo as solo  # noqa: E402
+from civ6_control import rivals  # noqa: E402
 
 MOD = HERE / "civ6_control" / "mod"
 
@@ -41,6 +45,43 @@ class Command(unittest.TestCase):
         self.assertIn("--civvis-decides", command)
         self.assertEqual(armed[len(command):], ["--civvis-with", "a-rule", "--civvis-with", "b-rule"],
                          "it plays by the rivals' own rules")
+
+    def test_exact_levels_reach_just_the_requested_seats(self) -> None:
+        self.assertNotIn("--ai-fix-difficulty", self.command())
+        command = self.command("--seats", "2,4", "--ai-fix-difficulty", "1", "--", "--civvis-difficulty", "8")
+        args = solo.play.build_parser().parse_args(command[2:])
+        self.assertEqual((args.solo_seats, args.ai_fix_difficulty, args.civvis_difficulty), ("2,4", 1, 8))
+        self.assertIsNone(args.rival_mods)
+        for flags in (["--seats", "1,3", "--", "--players", "3"],
+                      ["--person", "--ai-fix-difficulty", "5"], ["--ai-fix-difficulty", "9"],
+                      ["--person", "--", "--ai-fix-difficulty=5"],
+                      ["--ai-fix-difficulty", "3", "--", "--ai-fix-difficulty", "8"],
+                      ["--seats", "1", "--", "--solo-seats", "3"],
+                      ["--seats", "1", "--", "--rival-mods", "civvis-ai-fix"]):
+            with self.subTest(flags=flags), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+                solo.main(flags)
+            self.assertEqual(error.exception.code, 2)
+
+    def test_level_alone_is_not_proof_the_engine_played_that_seat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "game"
+            for seat in range(1, 6):
+                name = f"game-p{seat}"
+                events = root / name / "events.jsonl"
+                events.parent.mkdir(parents=True)
+                events.write_text("partial line\n" + json.dumps(
+                    {"run": name, "kind": "state", "turn": 8, "bonus_difficulty": 1 if seat == 2 else 8}
+                ) + "\n" + json.dumps(
+                    {"run": "old" if seat == 3 else name, "kind": "orders", "turn": 8,
+                     "source": "other" if seat == 4 else "civvis", "applied": 0 if seat == 5 else 2}
+                ) + "\n")
+            check = solo.engine_readback(root, dict.fromkeys(range(1, 7), 0), 8)
+            self.assertEqual(check["unverified"], ["2", "3", "4", "5", "6"])
+            self.assertEqual(check["seats"]["1"], {"difficulty": 8, "first_order_turn": 8})
+            self.assertEqual(check["seats"]["2"], {"difficulty": 1})
+            self.assertEqual(check["seats"]["6"], {})
+            offset = (root / "game-p1" / "events.jsonl").stat().st_size
+            self.assertEqual(solo.engine_readback(root, {1: offset}, 8)["unverified"], ["1"])
 
     def test_a_persons_own_game_names_no_seats_of_ai_fix(self) -> None:
         # AI fix plays no seat such a list leaves out (rivals/Observe.lua), and an empty one
@@ -122,7 +163,7 @@ class InPlace(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
         for target, name, value in ((solo.env, "scanned_user_mods_dir", lambda: self.root / "Mods"),
-                                    (solo, "subscriptions", lambda: self.root / "steam")):
+                                    (solo, "subscriptions", lambda: [self.root / "steam", self.root / "other"])):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -140,15 +181,149 @@ class InPlace(unittest.TestCase):
             with self.subTest(folder=folder):
                 own, _changed = solo.mod_in_place(lambda _line: None)
                 item = self.root / folder
-                item.mkdir(parents=True)
-                (item / f"{solo.solo.BODY}.lua").write_text("-- the item's own")
+                rivals.build(item)
                 self.assertEqual(solo.mod_in_place(lambda _line: None), (item, True))
                 self.assertFalse(own.exists(), "two copies would open each turn twice")
                 self.assertEqual(solo.mod_in_place(lambda _line: None), (item, False))
                 shutil.rmtree(item)
 
+    def test_original_steam_item_gets_one_picker_in_the_helper_and_can_upgrade(self) -> None:
+        item = self.root / "other" / rivals.PUBLIC_ITEM
+        item.mkdir(parents=True)
+        old = rivals.own_ai()
+        old["CivvisSetup.sql"] = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
+        for name, text in old.items():
+            (item / name).write_text(text, encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "no CIVVIS bonuses picker"):
+            solo.mod_in_place(print)
+        with mock.patch.object(rivals, "build_id", return_value="a9829bfa8524"):
+            helper, changed = solo.mod_in_place(lambda _: None)
+            self.assertTrue(changed)
+            self.assertEqual(solo.mod_in_place(lambda _: None), (helper, False))
+        self.assertEqual({file.name: file.read_text(encoding="utf-8") for file in item.iterdir()}, old)
+        info = ET.parse(helper / solo.solo.MANIFEST)
+        self.assertEqual(info.find("References/Mod").get("id"), rivals.MOD_ID)
+        self.assertEqual({file.name for file in helper.iterdir()} - {solo.solo.MANIFEST},
+                         {f.text for f in info.findall("Files/File")})
+        self.assertEqual(info.findtext("FrontEndActions/UpdateDatabase/File"), solo.solo.OPTIONS)
+        for name, text in rivals.bonuses().items():
+            self.assertEqual((helper / name).read_text(encoding="utf-8"), text)
+        for key in rivals.BONUS_LEVELS:
+            self.assertTrue(any(c.findtext("Value") == key for c in info.iter("ConfigurationValueMatches")))
+        options = (helper / solo.solo.OPTIONS).read_text(encoding="utf-8")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE Parameters(ParameterId, Name, Description, Domain, DefaultValue,
+                    ConfigurationGroup, ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer,
+                    SupportsInternetMultiplayer, SupportsPlayByCloud);
+                CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex);
+                CREATE TABLE ParameterDependencies(ParameterId, ConfigurationGroup, ConfigurationId,
+                    Operator, ConfigurationValue);
+            """)
+            db.executescript(options)
+            self.assertEqual(db.total_changes, 0, "AI fix disabled")
+            db.executescript(old["CivvisSetup.sql"] + options)
+            self.assertEqual(db.execute("SELECT DefaultValue FROM Parameters WHERE ConfigurationId="
+                                        "'CIVVIS_BONUSES'").fetchall(), [("difficulty",)])
+            self.assertEqual(db.execute("SELECT Value FROM DomainValues WHERE Domain='CivvisBonusLevels' "
+                                        "ORDER BY SortIndex").fetchall(),
+                             [(key,) for key in ("difficulty", *rivals.BONUS_LEVELS)])
+            self.assertEqual(db.execute("SELECT count(*) FROM ParameterDependencies WHERE "
+                                        "ParameterId='CivvisBonuses'").fetchone(), (4,))
+            count = db.total_changes
+            db.executescript(options)
+            self.assertEqual(db.total_changes, count, "a newer item already supplied the picker")
+        rivals.build(item)
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+
+    def test_a_partial_or_duplicate_install_does_not_remove_a_working_helper(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        (item / f"{solo.solo.BODY}.lua").unlink()
+        with self.assertRaisesRegex(SystemExit, "Missing CivvisSoloBody"):
+            solo.mod_in_place(print)
+        rivals.build(self.root / "Mods" / "Copy")
+        with self.assertRaisesRegex(SystemExit, "Multiple CIVVIS"):
+            solo.mod_in_place(print)
+        self.assertTrue((helper / solo.solo.MANIFEST).is_file())
+
+    def test_never_delete_or_replace_unrelated_files(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        note = helper / "my-notes"
+        note.write_bytes(b"keep me")
+        with self.assertRaisesRegex(SystemExit, "my-notes"):
+            solo.mod_in_place(print)
+        with self.assertRaisesRegex(SystemExit, "my-notes"):
+            solo.solo.remove()
+        self.assertEqual(note.read_bytes(), b"keep me")
+        note.unlink()
+        (helper / solo.solo.MANIFEST).write_text('<Mod id="another-mod"/>')
+        with self.assertRaisesRegex(SystemExit, "a different mod"):
+            solo.solo.remove()
+
 
 class Said(unittest.TestCase):
+    def test_the_window_checks_each_rival_through_the_same_relay_as_a_game(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            status = solo.Status(root)
+            game = {"seats": [1, 3], "turn": 8, "lineup": "split", "requested_difficulty": 1}
+            status.load(game)
+            seats = {f"run-p{i}": i for i in range(1, 4)}
+            log = root / "Automation.log"
+            log.touch()
+            directories = {name: root / name for name in seats}
+            for path in directories.values():
+                path.mkdir()
+            relay = solo.watch.HotseatLogDemux(directories, log_path=log,
+                                               on_event=lambda run, event: status.hear(event, seats[run]))
+            self.addCleanup(relay.close)
+
+            def send(i: int, *, kind="seat_bonus", **fields) -> None:
+                data = dict(ctx="agent", run=f"run-p{i}", seat=i, kind=kind)
+                data.update(fields)
+                with log.open("a", encoding="utf-8") as output:
+                    output.write("CIVVISJSON " + json.dumps(data, separators=(",", ":")) + "\n")
+                relay.pump()
+
+            send(1, status="applied", level=-3)
+            send(1, kind="state", bonus_difficulty=1)
+            send(1, kind="turn", turn=9)
+            send(2, status="applied", level=4)
+            send(3, status="applied", level=0, seat=2)
+            send(3, status="applied", level=True)
+            self.assertEqual(status.now["levels"], {"1": 1})
+            self.assertEqual(status.now["turn"], 9)
+            send(3, status="carried", level=-3)
+            self.assertEqual(status.now["levels"], {"1": 1, "3": 1})
+            self.assertFalse(status.now["bonus_error"])
+            send(1, status="warriors", pending=1)
+            send(3, status="city_pending", city=2)
+            send(3, status="city_units", city=1)
+            self.assertEqual(status.now["pending_units"], ["1/0", "3/2"])
+            send(1, status="warriors", pending=0)
+            self.assertEqual(status.now["pending_units"], ["3/2"])
+            send(3, status="city_units", city=2)
+            self.assertEqual(status.now["pending_units"], [])
+            send(3, status="refused")
+            self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, requested_difficulty=10))
+            self.assertEqual(status.now["levels"], {})
+            self.assertFalse(status.now["bonus_error"])
+            send(1, status="applied", level=6)
+            self.assertEqual(status.now["levels"], {"1": 10})
+            self.assertFalse(status.now["bonus_error"])
+            send(3, status="carried", level=4)
+            self.assertTrue(status.now["bonus_error"])
+            status.load(game)
+            send(1, kind="turn", turn=8)
+            self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, requested_difficulty=None))
+            send(1, kind="turn", turn=8)
+            self.assertFalse(status.now["bonus_error"])
+            relay.close()
+
     def test_the_window_reads_the_game_and_its_turn(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             status = solo.Status(Path(folder))

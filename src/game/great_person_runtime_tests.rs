@@ -161,18 +161,19 @@ fn recruit_current_merchant(game: &mut Game) -> String {
 /// roster's length rather than about the person it names. Naming the person is
 /// the assertion each of these tests was always making.
 fn skip_to_great_person(game: &mut Game, id: &str) {
-    let kind = game.rules.great_people[id].kind.clone();
-    loop {
-        let current = game
-            .current_great_person(&kind)
-            .expect("the class still offers somebody")
-            .0
-            .to_string();
-        if current == id {
-            return;
-        }
-        game.retired_great_people.insert(current);
-    }
+    let target = &game.rules.great_people[id];
+    let kind = target.kind.clone();
+    let target_era = target.era;
+    let cost = game.great_person_market_cost(target);
+    let earlier: Vec<String> = game
+        .rules
+        .great_people
+        .iter()
+        .filter(|(_, spec)| spec.kind == kind && spec.era < target_era)
+        .map(|(other, _)| other.to_string())
+        .collect();
+    game.retired_great_people.extend(earlier);
+    game.name_great_person_offer(&kind, Some(id), cost);
 }
 
 fn recruit_current_military_person(game: &mut Game, kind: &str) -> String {
@@ -660,8 +661,12 @@ fn both_district_merchants_follow_lauder_and_stack_on_their_own_tiles() {
     skip_to_great_person(&mut game, "estee_lauder");
     assert_eq!(recruit_current_merchant(&mut game), "estee_lauder");
     let before = game.tourism_per_turn_model(0);
-    assert_eq!(recruit_current_merchant(&mut game), "jamsetji_tata");
-    assert_eq!(recruit_current_merchant(&mut game), "masaru_ibuka");
+    let mut remaining = [
+        recruit_current_merchant(&mut game),
+        recruit_current_merchant(&mut game),
+    ];
+    remaining.sort();
+    assert_eq!(remaining, ["jamsetji_tata", "masaru_ibuka"]);
     assert!(game.current_great_person("merchant").is_none());
     let map = game.tourism_by_tile(0);
     assert_close(map[&campus], 10.0);
@@ -733,9 +738,9 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         .values()
         .find(|unit| unit.owner == 0 && unit.kind == "trader")
         .unwrap();
-    assert_ne!(
+    assert_eq!(
         free_trader.pos, game.cities[&merchant_city].pos,
-        "the free Trader must obey civilian stacking around the activation city"
+        "a Trader shares the city with whoever stands there"
     );
     assert!((game.city_yields(foreign_city).gold - foreign_origin_gold - 2.0).abs() < 1e-9);
     assert!((game.city_yields(merchant_city).gold - merchant_destination_gold - 2.0).abs() < 1e-9);
@@ -1106,8 +1111,9 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
     assert_eq!(restored.gp_cost(0, "engineer"), locked_engineer_cost);
 
     // A newly exposed person is priced in the world era at reveal time. Retire
-    // the rest of the Classical bench so the next reveal crosses an era.
-    game.world_era = 3;
+    // the rest of the Classical bench so the next reveal crosses into Medieval.
+    game.world_era = 2;
+    skip_to_great_person(&mut game, "hypatia");
     let classical_bench: Vec<String> = game
         .rules
         .great_people
@@ -1121,11 +1127,10 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
         .gpp
         .insert("scientist".to_string(), hypatia_cost);
     game.claim_great_person(0, "scientist", None).unwrap();
-    // The first Medieval Scientist the shipped game offers; the market used to
-    // skip straight from Hypatia to Newton.
+    let (next_id, next_spec) = game.current_great_person("scientist").unwrap();
     assert_eq!(
-        game.current_great_person("scientist").unwrap().0,
-        "abu_al_qasim_al_zahrawi"
+        next_spec.era, 2,
+        "a Medieval world must draw a Medieval Scientist, got {next_id}"
     );
     assert_eq!(game.gp_cost(0, "scientist"), 120.0);
 
@@ -1522,21 +1527,30 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
 #[test]
 fn the_opening_offer_of_every_class_is_pinned() {
     let game = Game::new_full(1, 24, 16, 95_014, 300, 0, false);
-    for (kind, id) in [
-        ("admiral", "artemisia"),
-        ("artist", "andrey_rublev"),
-        ("engineer", "bi_sheng"),
-        ("general", "boudica"),
-        ("merchant", "colaeus"),
-        ("musician", "antonio_vivaldi"),
-        ("prophet", "confucius"),
-        ("scientist", "aryabhata"),
-        ("writer", "bhasa"),
+    let same = Game::new_full(1, 24, 16, 95_014, 300, 0, false);
+    for (kind, earliest_era) in [
+        ("admiral", 1),
+        ("artist", 3),
+        ("engineer", 2),
+        ("general", 1),
+        ("merchant", 1),
+        ("musician", 4),
+        ("prophet", 1),
+        ("scientist", 1),
+        ("writer", 1),
     ] {
+        let (id, spec) = game
+            .current_great_person(kind)
+            .expect("every class opens with somebody");
         assert_eq!(
-            game.current_great_person(kind).map(|(id, _)| id),
+            spec.era, earliest_era,
+            "the {kind} queue opened in era {} ({id}) rather than {earliest_era}",
+            spec.era
+        );
+        assert_eq!(
+            same.current_great_person(kind).map(|(other, _)| other),
             Some(id),
-            "the {kind} queue opens somewhere else"
+            "the {kind} draw must be deterministic for a fixed seed"
         );
     }
 }
@@ -1547,6 +1561,7 @@ fn the_opening_offer_of_every_class_is_pinned() {
 #[test]
 fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let (mut game, _, _) = scientist_game(7);
+    game.great_person_offer_costs.clear();
     let walk = |game: &Game, kind: &str| {
         game.rules
             .great_people
@@ -1583,6 +1598,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     // trimmed, added to, and with one person swapped for another (the
     // totals agree, a listed person is gone).
     game.retired_great_people.clear();
+    game.great_person_offer_costs.clear();
     let loaded = game.rules.clone();
     let first = |game: &Game, kind: &str| walk(game, kind).expect("the class has somebody");
     let scientist = first(&game, "scientist");
@@ -1629,4 +1645,80 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
         assert_eq!(walked, walk(&game, kind), "{kind}");
         assert!(walked.is_some(), "{kind}");
     }
+}
+
+#[test]
+fn great_person_draws_vary_across_seeds_persist_in_saves_and_leave_game_rng_alone() {
+    let mut opening_scientists = std::collections::BTreeSet::new();
+    for seed in 1..33 {
+        let game = Game::new_full(1, 24, 16, seed, 300, 0, false);
+        let (id, spec) = game.current_great_person("scientist").unwrap();
+        assert_eq!(spec.era, 1);
+        opening_scientists.insert(id.to_string());
+    }
+    assert!(
+        opening_scientists.len() >= 3,
+        "opening Classical Scientist should vary across seeds: {opening_scientists:?}"
+    );
+
+    let (mut game, _, _) = scientist_game(95_099);
+    let offered = game
+        .current_great_person("scientist")
+        .unwrap()
+        .0
+        .to_string();
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert_eq!(
+        restored.current_great_person("scientist").map(|(id, _)| id),
+        Some(offered.as_str()),
+        "the drawn offer survives save/load via great_person_offer_costs alone"
+    );
+
+    // Drawing a replacement uses its own stream and must not advance game.rng.
+    let rng_before = game.rng.clone();
+    game.retired_great_people.insert(offered);
+    game.refresh_great_person_offers();
+    assert_eq!(game.rng, rng_before);
+}
+
+#[test]
+fn passed_eras_and_future_era_never_draw_new_great_people() {
+    let (mut game, _, _) = scientist_game(95_101);
+    let opening = game
+        .current_great_person("scientist")
+        .unwrap()
+        .0
+        .to_string();
+    assert_eq!(game.rules.great_people[opening.as_str()].era, 1);
+
+    // Moving the world to the Renaissance (era 3) leaves whoever was already
+    // drawn on offer until recruited, then skips the entire Medieval era (era 2).
+    game.world_era = 3;
+    assert_eq!(
+        game.current_great_person("scientist").map(|(id, _)| id),
+        Some(opening.as_str())
+    );
+    let cost = game.gp_cost(0, "scientist");
+    game.players[0].gpp.insert("scientist".into(), cost);
+    game.claim_great_person(0, "scientist", None).unwrap();
+    let (renaissance_id, renaissance_spec) = game.current_great_person("scientist").unwrap();
+    assert_eq!(
+        renaissance_spec.era, 3,
+        "Medieval Scientists must be skipped in a Renaissance world, got {renaissance_id}"
+    );
+    assert_eq!(game.gp_cost(0, "scientist"), 240.0);
+
+    // Moving to the Future era (era 8) keeps the already-drawn Renaissance
+    // offer until claimed, after which nobody new enters the class.
+    let kept = renaissance_id.to_string();
+    game.world_era = 8;
+    assert_eq!(
+        game.current_great_person("scientist").map(|(id, _)| id),
+        Some(kept.as_str())
+    );
+    let kept_cost = game.gp_cost(0, "scientist");
+    game.players[0].gpp.insert("scientist".into(), kept_cost);
+    game.claim_great_person(0, "scientist", None).unwrap();
+    assert!(game.current_great_person("scientist").is_none());
+    assert!(!game.great_person_class_earnable(0, "scientist"));
 }

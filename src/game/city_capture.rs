@@ -102,20 +102,7 @@ impl Game {
             .get(&cid)
             .cloned()
             .unwrap_or_default();
-        let evacuation_positions: BTreeSet<Pos> = std::iter::once(self.cities[&cid].pos)
-            .chain(
-                self.cities[&cid]
-                    .districts
-                    .iter()
-                    .filter(|(district, _)| {
-                        matches!(
-                            self.district_family(**district).as_str(),
-                            "encampment" | "aerodrome"
-                        )
-                    })
-                    .map(|(_, position)| *position),
-            )
-            .collect();
+        let mut evacuation_positions = self.garrisoned_plots(cid);
         let defensive_buildings: BTreeSet<Name> = self
             .rules
             .buildings
@@ -285,6 +272,7 @@ impl Game {
                 .get_mut(&position)
                 .unwrap()
                 .district_foundation = None;
+            self.free_wonder_ground(position);
         }
         for (district, position, retained) in &converted_districts {
             let tile = self.map.tiles.get_mut(position).unwrap();
@@ -353,6 +341,13 @@ impl Game {
             tile.improvement = None;
             tile.pillaged = false;
         }
+        // A city that changes hands without a conquest lets its units go. What
+        // becomes of the rebels' own when a Free City joins a civilization is
+        // not measured.
+        if !conquest && !self.players[old].is_free_city {
+            self.turn_out_the_garrison(cid, &evacuation_positions);
+            evacuation_positions.clear();
+        }
         for position in evacuation_positions {
             for oid in self.units_at(position) {
                 // Removing a carrier also removes aircraft whose IDs can still
@@ -366,6 +361,9 @@ impl Game {
                     && unit.levied_from == Some(old)
                     && self.is_at_war(new_owner, unit.owner);
                 if unit.owner == old || levied {
+                    if conquest && self.retreats_from_captor(oid, position) {
+                        continue;
+                    }
                     if conquest {
                         self.tally_combat_death(new_owner, oid);
                     }
@@ -404,6 +402,60 @@ impl Game {
             self.players[new_owner].alive = true;
             self.check_last_city(old);
             self.check_domination();
+        }
+    }
+
+    /// The plots whose units share the fate of the city `cid`: its Center, and
+    /// its Encampment and Aerodrome.
+    fn garrisoned_plots(&self, cid: u32) -> BTreeSet<Pos> {
+        let city = &self.cities[&cid];
+        let bases = city.districts.iter().filter(|(district, _)| {
+            matches!(
+                self.district_family(**district).as_str(),
+                "encampment" | "aerodrome"
+            )
+        });
+        std::iter::once(city.pos)
+            .chain(bases.map(|(_, position)| *position))
+            .collect()
+    }
+
+    /// The soldiers, ships and support units in the city `cid` that are not its
+    /// new owner's now stand outside it, unhurt, and aircraft fly to another
+    /// base. Civilians and religious units stay where they are
+    /// (docs/FIDELITY.md, "Who stays in a city that changes hands").
+    ///
+    /// `positions` are its [`Self::garrisoned_plots`] before it changed hands: a
+    /// new owner without the technology loses the district, not the aircraft.
+    fn turn_out_the_garrison(&mut self, cid: u32, positions: &BTreeSet<Pos>) {
+        let owner = self.cities[&cid].owner;
+        for position in positions {
+            for uid in self.units_at(*position) {
+                let leaves = |uid: u32| {
+                    let spec = &self.rules.units[self.units[&uid].kind];
+                    matches!(spec.class.as_str(), "military" | "support")
+                        && spec.domain.as_deref() != Some("air")
+                };
+                // Gone with its Carrier.
+                let Some(unit) = self.units.get(&uid) else {
+                    continue;
+                };
+                if unit.owner == owner || !leaves(uid) || self.may_stay_put(uid) {
+                    continue;
+                }
+                if unit.linked_to.is_some_and(|peer| !leaves(peer)) {
+                    self.unlink(uid);
+                }
+                match self.turned_out_destination(uid) {
+                    Some(outside) => {
+                        for member in self.company_of(uid) {
+                            self.relocate(member, outside);
+                        }
+                    }
+                    None => self.remove_unit(uid),
+                }
+            }
+            self.scatter_aircraft_from(*position);
         }
     }
 
@@ -667,6 +719,7 @@ impl Game {
             if let Some(tile) = self.map.tiles.get_mut(position) {
                 tile.district_foundation = None;
             }
+            self.free_wonder_ground(*position);
         }
         // Wonder tiles remain as inert ruins. `wonder_built` includes them so
         // a unique World Wonder cannot be constructed for a second time.
@@ -798,6 +851,8 @@ impl Game {
             }
         }
         self.invalidate_routing_paths();
+        // The liberator's own soldiers go too.
+        self.turn_out_the_garrison(cid, &self.garrisoned_plots(cid));
         if !self.cities[&cid].wonders.is_empty() {
             self.trim_policies_to_slots(pid);
         }
@@ -849,6 +904,8 @@ impl Game {
     }
 }
 
+#[cfg(test)]
+mod handover_tests;
 #[cfg(test)]
 mod liberation_tests;
 #[cfg(test)]

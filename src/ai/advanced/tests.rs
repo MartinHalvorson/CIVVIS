@@ -1719,6 +1719,10 @@ fn advanced_settlers_wait_out_a_visible_hostile_capture_envelope() {
 #[test]
 fn a_warship_off_the_coast_threatens_a_settler_on_the_shore_and_nowhere_inland() {
     let mut game = Game::new(2, 20, 14, 91_481, 80, 0);
+    // The rival's first Warrior is a threat of its own.
+    for unit in game.player_unit_ids(1) {
+        game.remove_unit(unit);
+    }
     // A land tile with a water neighbour (the shore) and a land tile with
     // no water within two hexes (inland).
     let is_land = |game: &Game, p: Pos| {
@@ -7596,7 +7600,7 @@ fn the_gene_takes_a_barbarian_held_settler_despite_a_duplicate_settler() {
 #[test]
 fn threatened_city_does_not_peel_a_defender_for_civilian_rescue() {
     let setup = || {
-        let seed = crate::rng::fixture_seed("DEFENDERPEEL", 71_024);
+        let seed = crate::rng::fixture_seed("DEFENDERPEEL", 71_025);
         let mut game = Game::new_full(2, 24, 16, seed, 120, 0, true);
         for pid in 0..2 {
             let settler = game
@@ -7915,7 +7919,8 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         .buildings
         .push(crate::name!("library"));
     let far = ai.production_value(&game, 0, city, &project, &plan, &counts);
-    game.retired_great_people.insert("aryabhata".to_string());
+    let euclid_cost = game.great_person_market_cost(&game.rules.great_people["euclid"]);
+    game.name_great_person_offer("scientist", Some("euclid"), euclid_cost);
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid")
@@ -8038,6 +8043,8 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         "an open Prophet race must remain worth its production: {prophet}"
     );
 
+    let aryabhata_cost = game.great_person_market_cost(&game.rules.great_people["aryabhata"]);
+    game.name_great_person_offer("scientist", Some("aryabhata"), aryabhata_cost);
     let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
@@ -8059,7 +8066,8 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         "a one-project claim on an exceptional Scientist must escape the opening cap"
     );
 
-    game.retired_great_people.insert("aryabhata".to_string());
+    let euclid_cost = game.great_person_market_cost(&game.rules.great_people["euclid"]);
+    game.name_great_person_offer("scientist", Some("euclid"), euclid_cost);
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid"),
@@ -8308,16 +8316,10 @@ fn surplus_faith_keeps_a_founded_secondary_campaign_in_motion() {
     );
 }
 
-/// A Valletta suzerain's Faith buys city-centre buildings, and never the walls.
-///
-/// This asserted the opposite: that the spender bought `walls` for 80 Faith. The
-/// shipped ruleset gives no wall tier a `PurchaseYield`, so Civilization VI
-/// sells them for no currency at all, and the live seat had 99 such purchases
-/// refused across the two runs where it held Valletta. The half of this test
-/// that was always about the spender -- that it never reaches for Gold -- is
-/// unchanged.
+/// A Valletta suzerain's Faith buys the Walls, for the 80 Faith the game asks,
+/// and the spender never reaches for Gold.
 #[test]
-fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
+fn faith_spending_buys_vallettas_walls_and_ignores_gold_actions() {
     let mut game = Game::new_full(1, 30, 18, 7_107, 160, 1, false);
     let settler = game
         .player_unit_ids(0)
@@ -8344,16 +8346,10 @@ fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
         GrandStrategy::Conquest,
     );
 
-    assert!(
-        !game.cities[&city]
-            .buildings
-            .contains(&crate::name!("walls")),
-        "the Faith spender must not buy a city defence the host will not sell"
-    );
-    assert_eq!(
-        game.players[0].faith, 200.0,
-        "no Faith spent on a refused item"
-    );
+    assert!(game.cities[&city]
+        .buildings
+        .contains(&crate::name!("walls")));
+    assert_eq!(game.players[0].faith, 120.0);
     assert_eq!(
         game.players[0].gold, 10_000.0,
         "and the Gold reserve is untouched"

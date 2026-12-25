@@ -85,8 +85,15 @@ class WhatIsAPhone(unittest.TestCase):
 
     def test_pages_that_arrange_themselves_keep_their_arrangement(self):
         for other in ({"mode": "play"}, {"mode": "fronts"}, {"framed": True}, {"query": "display=dedicated"}):
-            self.assertEqual(self.head(390, 844, **other), ["phone"], other)
+            box = ["phone-box"] if other.get("mode") == "play" else []
+            self.assertEqual(self.head(390, 844, **other), [*box, "phone"], other)
         self.assertEqual(self.head(390, 844, mode="watch"), ["phone", "phone-stage"])
+
+    def test_the_debugger_s_box_is_one_only_on_a_phone_and_not_in_a_frame(self):
+        for mode in ("play", "strange", "worldsend"):
+            self.assertEqual(self.head(390, 844, mode=mode), ["phone-box", "phone"], mode)
+            self.assertEqual(self.head(1440, 900, coarse=False, mode=mode), [], mode)
+            self.assertEqual(self.head(390, 844, mode=mode, framed=True), ["phone"], mode)
 
 
 @unittest.skipUnless(NODE, "needs node to run the page's own rules")
@@ -174,15 +181,37 @@ END_JS = """(async () => {
   const box = part => { const at = part.getBoundingClientRect(); return [at.left, at.top, at.right, at.bottom].map(Math.round); };
   const card = document.getElementById('winner'), table = card.querySelector('.final-standings');
   const closest = shows(card.querySelector('thead .final-closest'), table);
+  // The longest a road's name and its turns come to, beside a score of four
+  // digits, a long civilization, and a typeface as wide as any phone's.
+  const face = document.documentElement.style;
+  face.setProperty('--font-ui', 'Verdana, "DejaVu Sans", sans-serif');
+  table.querySelector('tbody .final-jersey').textContent = 'Gran Colombia';
+  const written = [...table.querySelectorAll('tbody tr')].map((row, at) => {
+    const words = row.querySelector('td.final-closest'), score = row.lastElementChild, range = document.createRange();
+    words.textContent = ['Domination -113', 'Diplomatic -213'][at % 2];
+    score.querySelector('b').textContent = '1096';
+    range.selectNodeContents(words);
+    return [range, score];
+  });
+  // The room between the two, on this phone and, upright, on each narrower: a card
+  // leaves its table 274 pixels of 320, 312 of 360, 327 of 375 and 340 of 390.
+  const whole = Object.fromEntries([...(innerWidth > 760 ? [] : [274, 312, 327, 340]), table.clientWidth].filter(room => room <= table.clientWidth).map(room => {
+    table.style.width = `${room}px`;
+    return [room, Math.min(...written.map(([range, score]) =>
+      Math.round(score.getBoundingClientRect().left - range.getBoundingClientRect().right)))];
+  }));
+  table.style.removeProperty('width');
+  face.removeProperty('--font-ui');
   // A long game's figures run to five digits, and scroll the table at every size.
   for (const figure of table.querySelectorAll('.final-stat b')) figure.textContent = '12345';
   const rows = [...table.querySelectorAll('tbody tr')], heads = [...table.querySelectorAll('thead th')];
-  function shows(part, whole) { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2]; }
+  function shows(part, whole, past = 0) { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2] + past; }
   const out = {civs: majors.length, card: box(card), map: box(document.getElementById('maparea')), scrolls: card.scrollHeight > card.clientHeight,
-    down: table.scrollHeight - table.clientHeight, across: table.scrollWidth - table.clientWidth, closest};
+    down: table.scrollHeight - table.clientHeight, across: table.scrollWidth - table.clientWidth, closest, whole};
   // The same at either end of the table's own scroll.
+  // (The held score stands a pixel past the edge, so nothing shows beside it.)
   out.ends = [0, 9999].map(to => { table.scrollLeft = to;
-    return {score: heads.at(-1).textContent === 'Score' && rows.every(row => shows(row.lastElementChild, table)),
+    return {score: heads.at(-1).textContent === 'Score' && rows.every(row => shows(row.lastElementChild, table, 1)),
             civ: rows.every(row => shows(row.querySelector('.final-jersey'), table)),
             player: rows.every(row => [...row.querySelectorAll('.final-player, .final-name')].filter(name => name.offsetWidth).length === 1)}; });
   render(before);
@@ -243,6 +272,67 @@ class OnAPhone(first_frame.Drawn):
         small = [one for one in controls if min(one[1], one[2]) < FINGER]
         self.assertEqual(small, [], "controls a finger misses")
 
+    def test_it_says_what_the_page_is_until_a_finger_moves_the_map(self):
+        # The left panel says it, and a phone opens with that panel closed.
+        # Until 2026-12-25 nothing on the screen named the site or the game.
+        name = """(() => {
+          const one = document.getElementById('phone-name'), style = getComputedStyle(one);
+          if (!one.offsetWidth || style.visibility === 'hidden') return null;
+          const lines = [...one.children].filter(line => line.offsetWidth), words = document.createRange();
+          const at = lines.map(line => { words.selectNodeContents(line); return words.getBoundingClientRect(); });
+          return {box: [Math.min(...at.map(line => line.left)), at[0].top, Math.max(...at.map(line => line.right)), at.at(-1).bottom].map(Math.round),
+            says: lines.map(line => line.textContent)};
+        })()"""
+        dev = self.visits.dev
+        said = dev.evaluate(name)
+        panel = dev.evaluate("[document.querySelector('#side h1').textContent, ...[...document.querySelectorAll('#side .tagline > span')].map(line => line.textContent)]")
+        self.assertEqual(said["says"], panel[:len(said["says"])], "the left panel's own words")
+        self.assertEqual(len(said["says"]), 4 if self.tall > 700 else 3)
+        left, top, right, bottom = said["box"]
+        self.assertTrue(0 <= left < right <= self.wide, said)
+        self.assertGreaterEqual(top, self.before["strip"][3], "under the strip")
+        self.assertLess(bottom, 170, "on the sky, not down the map")
+        # The menu says it in its own place, and the name is back behind it.
+        self.tap("#paneltoggle")
+        self.assertIsNone(dev.evaluate(name))
+        self.tap("#paneltoggle")
+        self.assertEqual(dev.evaluate(name), said)
+        # A finger goes through it to the map, and it does not come back.
+        self.assertEqual(dev.evaluate(f"document.elementFromPoint({(left + right) // 2}, {(top + bottom) // 2}).id"), "map")
+        self.tap("#phone-name")
+        self.assertIsNone(dev.evaluate(name))
+
+    def test_the_menu_is_closed_before_the_page_s_scripts_arrive(self):
+        # Closing it is app.js's work, and on a slow line the menu lay over the
+        # whole screen until that had come. The page is read here without them.
+        seen = self.visits.dev.evaluate("""(async () => {
+          const page = await (await fetch('/')).text(), frame = document.createElement('iframe');
+          frame.style.cssText = `position:fixed;inset:0;width:${innerWidth}px;height:${innerHeight}px;border:0`;
+          frame.srcdoc = page.replace(/<script[^>]*(src|data-lazy-script)=[^]*?<[/]script>/g, '');
+          await new Promise(done => { frame.onload = done; document.body.append(frame); });
+          const inside = frame.contentDocument, deck = inside.getElementById('side'), style = frame.contentWindow.getComputedStyle(deck);
+          const out = {phone: frame.contentWindow.CIVVIS_PHONE, program: typeof frame.contentWindow.togglePanel, open: style.opacity !== '0'};
+          frame.remove();
+          return out;
+        })()""")
+        self.assertEqual(seen, {"phone": True, "program": "undefined", "open": False})
+
+    def test_under_the_debugger_s_box_the_map_ends_where_the_screen_does(self):
+        # The page does not scroll. Until 2026-12-25 the map area was a whole
+        # screen tall under the box, and the bar at its foot was off a phone.
+        style = cut(text("assets/app_debugger.js"), "const DEBUG_BAR_STYLE = `", "\n  #debugbar {")
+        rules = style.split("`", 1)[1].rsplit("\n", 1)[0]
+        ends = self.visits.dev.evaluate("""(() => {
+          const page = document.documentElement, box = document.createElement('style');
+          box.textContent = %s;
+          // A page of the debugger's is not the simulator's own on a phone.
+          document.head.append(box); page.classList.replace('phone-stage', 'dbg-docked'); page.style.setProperty('--dbg-top', '180px');
+          const at = document.getElementById('maparea').getBoundingClientRect();
+          box.remove(); page.classList.replace('dbg-docked', 'phone-stage'); page.style.removeProperty('--dbg-top');
+          return [at.top, at.bottom].map(Math.round);
+        })()""" % json.dumps(rules))
+        self.assertEqual(ends, [180, self.tall])
+
     def test_each_panel_rises_alone_and_is_put_away_by_its_own_button(self):
         for name in ("players", "victory", "minimap"):
             button = f'.phone-button[data-phone-sheet="{name}"]'
@@ -256,6 +346,40 @@ class OnAPhone(first_frame.Drawn):
             self.assertEqual((up["map"], up["bar"]), (self.before["map"], self.before["bar"]), "and moves nothing")
         # The last one goes by the button that brought it.
         self.assertEqual(self.tap(button), self.before)
+
+    def test_a_civ_s_window_takes_the_standings_place_and_can_be_closed(self):
+        # Until 2026-12-25 it opened behind the standings, and its own button
+        # did not take it away.
+        window = """(() => {
+          const one = document.querySelector('.dossier-window');
+          if (!one) return null;
+          const at = one.getBoundingClientRect(), close = one.querySelector('.overlay-close').getBoundingClientRect();
+          return {box: [at.left, at.top, at.right, at.bottom].map(Math.round), close: Math.min(close.width, close.height),
+            seen: one.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)),
+            says: one.querySelector('.dossier-ability')?.innerText.length || 0};
+        })()"""
+        dev = self.visits.dev
+        self.tap('.phone-button[data-phone-sheet="players"]')
+        up = self.tap('#playerhud [data-hud-action="dossier"][data-hud-col="win"]')
+        one = dev.evaluate(window)
+        self.assertEqual((up["players"], up["map"]), (None, self.before["map"]))
+        left, top, right, bottom = one["box"]
+        self.assertTrue(0 <= left < right <= self.wide and up["strip"][3] <= top < bottom, one)
+        self.assertTrue(bottom <= up["bar"][1] or left >= up["bar"][2], f"clear of the bar: {one} {up}")
+        self.assertTrue(one["seen"], one)
+        self.assertGreaterEqual(one["close"], FINGER)
+        self.assertGreater(one["says"], 20, "what the civilization can do")
+        # Its words are for a player; what the audit adds to them is left out.
+        audit = dev.evaluate("Object.keys(RULES.civs).filter(civ => /\\bmodelled\\b|[; ]is$|_/.test(fdAbility(civ).text))")
+        self.assertLessEqual(set(audit), {"Inca"}, "the Inca's whole line is the audit's, until it is written again")
+        self.assertEqual(self.tap(".dossier-window .overlay-close"), self.before)
+        self.assertIsNone(dev.evaluate(window), "its own button takes it away")
+        # And the bar's buttons do too.
+        self.tap('.phone-button[data-phone-sheet="players"]')
+        self.tap('#playerhud [data-hud-action="dossier"][data-hud-col="win"]')
+        self.assertEqual(self.tap('.phone-button[data-phone-sheet="minimap"]')["pressed"], ["minimap"])
+        self.assertIsNone(dev.evaluate(window))
+        self.assertEqual(self.tap('.phone-button[data-phone-sheet="minimap"]'), self.before)
 
     def test_the_standings_name_their_civs(self):
         button = '.phone-button[data-phone-sheet="players"]'
@@ -284,6 +408,9 @@ class OnAPhone(first_frame.Drawn):
         self.assertEqual(end["ends"], [{"score": True, "civ": True, "player": True}] * 2, end)
         if self.wide >= 390:
             self.assertTrue(end["closest"], f"the closest victory's heading is cut: {end}")
+        # Until 2026-12-25 the held score covered the end of "Diplomatic -13",
+        # which read "Diplomatic -1".
+        self.assertGreaterEqual(min(end["whole"].values()), 0, f"a closest victory is cut by the score: {end}")
         self.assertGreaterEqual(end["card"][1], end["map"][1], "the card starts on the screen")
         self.assertLessEqual(end["card"][3], end["map"][3], "and ends on it")
         self.assertLessEqual(end["down"], 1, "one thing to scroll down, not two")

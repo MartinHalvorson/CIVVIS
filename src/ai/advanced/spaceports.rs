@@ -306,7 +306,11 @@ impl AdvancedAi {
             .player_city_ids(pid)
             .into_iter()
             .filter(|cid| {
+                // Civilization VI repairs a district by producing it at its
+                // plot, and the mirror reads that head back as a Spaceport. A
+                // city has one at most: one that stands is under repair.
                 !retained.contains(cid)
+                    && !Self::city_has_spaceport(g, *cid)
                     && matches!(
                         g.cities[cid].queue.first(),
                         Some(Item::District { district, .. })
@@ -680,3 +684,7 @@ impl AdvancedAi {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "spaceports_tests.rs"]
+mod tests;

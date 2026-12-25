@@ -107,7 +107,7 @@ impl BasicAi {
                     continue;
                 };
                 if tile.district.is_some()
-                    || tile.district_foundation.is_some()
+                    || tile.is_a_building_site()
                     || tile.wonder.is_some()
                     || tile.improvement.is_some()
                 {

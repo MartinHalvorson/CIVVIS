@@ -141,16 +141,39 @@ class TestProfilesAndCliArgs(unittest.TestCase):
     def test_expected_profiles_exist_with_calibrated_flags(self) -> None:
         self.assertEqual(
             set(dgs.PROFILES.keys()),
-            {"rhai-5-live", "deity-no-diplo-religion", "deity-duel-domination"},
+            {
+                "rhai-5-live",
+                "rhai-5-live-whole",
+                "rhai-5-live-science",
+                "deity-no-diplo-religion",
+                "deity-duel-domination",
+            },
         )
         rhai = dgs.PROFILES["rhai-5-live"]
         self.assertIn("--rival-mod", rhai.gene_screen_args)
         self.assertIn("rhai-5-live", rhai.gene_screen_args)
         self.assertIn("--rival-host-tactics", rhai.gene_screen_args)
         args = rhai.gene_screen_args
-        self.assertEqual(args[args.index("--rival-war-pace") + 1], "525")
+        self.assertEqual(args[args.index("--rival-war-pace") + 1], "560")
         self.assertIn("120", rhai.gene_screen_args)
         self.assertIn("--trace", rhai.gene_screen_args)
+
+        whole = dgs.PROFILES["rhai-5-live-whole"]
+        fight = args[: args.index("--turns")]
+        self.assertEqual(whole.gene_screen_args[: len(fight)], fight)
+        self.assertEqual(whole.gene_screen_args[whole.gene_screen_args.index("--turns") + 1], "250")
+        self.assertNotIn("--victories", whole.gene_screen_args)
+        self.assertIn("--rival-live-yields", whole.gene_screen_args)
+        self.assertNotIn("--seat-cheat-level", whole.gene_screen_args)
+
+        even = dgs.PROFILES["rhai-5-live-science"].gene_screen_args
+        shared = dgs.RHAI_WHOLE_GAME_ARGS
+        self.assertEqual(whole.gene_screen_args[: len(shared)], shared)
+        self.assertEqual(even[: len(shared)], shared)
+        self.assertEqual(shared[shared.index("--rival-peace-rate") + 1], "65")
+        self.assertIn("--rival-statue", whole.gene_screen_args)
+        self.assertNotIn("diplomatic", even[even.index("--victories") + 1])
+        self.assertEqual(even[even.index("--seat-cheat-level") + 1], "2")
 
         nodip = dgs.PROFILES["deity-no-diplo-religion"]
         self.assertIn("domination,science,culture,score", nodip.gene_screen_args)
@@ -179,6 +202,15 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(overridden[overridden.index("--target-mix") + 1], "science,domination")
         self.assertIn("--seat-civ", overridden)
         self.assertIn("Rome", overridden)
+
+
+    def test_whole_games_on_the_short_rhai_field_are_warned_about(self) -> None:
+        short, whole = dgs.PROFILES["rhai-5-live"], dgs.PROFILES["rhai-5-live-whole"]
+        self.assertIsNone(dgs.short_field_warning(short, None))
+        self.assertIsNone(dgs.short_field_warning(short, 120))
+        self.assertIn("rhai-5-live-whole", dgs.short_field_warning(short, 250) or "")
+        self.assertIsNone(dgs.short_field_warning(whole, None))
+        self.assertIsNone(dgs.short_field_warning(whole, 250))
 
 
 class TestVersionFamiliesAndGenomes(unittest.TestCase):
@@ -359,6 +391,23 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
         self.assertEqual([c["mark"] for c in found.values() if c["off"]], [])
         self.assertAlmostEqual(found["wars_100"]["field"], 2.0)  # turns 110 and 115 are past the mark
         self.assertAlmostEqual(found["met_100"]["field"], 4.0)
+
+    def test_whole_games_whose_rivals_launch_early_are_called_off(self):
+        """A rival's Science win is read, any other end of the game is not."""
+        for end, off in ((174, False), (125, True)):
+            rows = []
+            for seed in range(60):
+                measured, rival = _make_game_rows(seed, alive=seed % 3 != 0, turn=end + seed % 5)
+                rival.update(win=seed % 2 == 0, victory="science" if seed % 4 == 0 else "culture")
+                rows += [measured, rival]
+            with tempfile.TemporaryDirectory() as tmp:
+                path = _write_jsonl(Path(tmp) / "w.jsonl", _make_header(["settle-sooner"], turns=250), rows)
+                records = dgs.extract_game_records(path)[1]
+            marks = {c["mark"]: c for c in dgs.field_check(dgs.PROFILES["rhai-5-live-whole"], records)}
+            self.assertEqual(marks["rival_science_turn"]["games"], 15)
+            self.assertEqual(marks["rival_science_turn"]["off"], off)
+            short = {c["mark"] for c in dgs.field_check(dgs.PROFILES["rhai-5-live"], records)}
+            self.assertNotIn("rival_science_turn", short)
 
     def test_a_game_without_a_war_counts_as_none(self):
         found = self.checked([[40, 70, 90], []], [20, 50, 70, 90])
@@ -617,6 +666,23 @@ class TestEndToEndAnalyzeAndModes(unittest.TestCase):
             self.assertEqual(pr_by_tag["settle-sooner"]["pairs"], 20)
             self.assertLess(pr_by_tag["settle-sooner"]["metrics"]["score_ratio"]["delta"], 0.0)
             self.assertGreater(pr_by_tag["raids-cut-tourism"]["metrics"]["score_ratio"]["delta"], 0.0)
+
+    def test_the_seat_plays_the_live_list_unless_told_otherwise(self) -> None:
+        defaults = dgs.load_baseline_genome()
+        forced = dgs.lane_force.parse((dgs.ROOT / "deploy/live-force-on.txt").read_text(encoding="utf-8"))
+        live, name = dgs.baseline_genome()
+        self.assertEqual(live[:len(defaults)], defaults)
+        self.assertEqual(set(live), set(defaults) | set(forced))
+        self.assertEqual(len(live), len(set(live)))
+        self.assertGreater(len(live), len(defaults))
+        self.assertIn(f"{len(live)} genes", name)
+        for lane in dgs.lane_force.lane_files():
+            self.assertLessEqual(set(live), set(dgs.baseline_genome(f"live-{lane}")[0]))
+        self.assertGreater(len(dgs.baseline_genome("live-science")[0]), len(live))
+        self.assertEqual(dgs.baseline_genome("defaults")[0], defaults)
+        self.assertIn("not what a live seat plays", dgs.baseline_genome("defaults")[1])
+        with self.assertRaises(SystemExit):
+            dgs.baseline_genome("live-chess")
 
     def test_dry_run_all_modes_with_stub_binary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

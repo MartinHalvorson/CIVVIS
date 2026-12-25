@@ -375,6 +375,7 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
         tile.improvement = Some(crate::name!("farm"));
         tile.pillaged = false;
     }
+    game.map.set_floodplains(vec![vec![dam, floodplain]]);
     game.cities
         .get_mut(&target)
         .unwrap()
@@ -1369,5 +1370,57 @@ fn only_a_spy_lost_in_peacetime_brings_grievances() {
             game.spies.remove(&spy);
         }
         assert!(kept > 0 && home_again > 0 && captured > 0 && killed > 0);
+    }
+}
+
+/// "Steal {1_GreatWorkName} from this city": the work is one the city houses,
+/// not the last of its kind its owner made.
+#[test]
+fn a_heist_takes_a_work_the_city_houses() {
+    let mut game = Game::new_full(2, 40, 24, 86_943, 200, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let land: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for pos in land {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.improvement = None;
+    }
+    game.place_city(0, (4, 12), None);
+    let cities = [(14, 12), (20, 12)].map(|pos| game.place_city(1, pos, None));
+    for city in game.cities.keys().copied().collect::<Vec<_>>() {
+        let (q, r) = game.cities[&city].pos;
+        let square = (q + 1, r);
+        game.map.tiles.get_mut(&square).unwrap().district = Some(crate::name!("theater_square"));
+        let city = game.cities.get_mut(&city).unwrap();
+        city.districts
+            .insert(crate::name!("theater_square"), square);
+        city.buildings.push(crate::name!("amphitheater"));
+    }
+    for (era, writer) in [
+        (1, "homer"),
+        (1, "ovid"),
+        (3, "shakespeare"),
+        (3, "cervantes"),
+    ] {
+        game.grant_great_work(1, "writing", era, writer);
+    }
+    let housed = game.housed_great_work_pieces(1);
+    for city in cities {
+        let first = housed[&city]
+            .iter()
+            .find(|piece| piece.kind == "writing")
+            .unwrap()
+            .clone();
+        let mut robbed = game.clone();
+        robbed.steal_great_work(0, 1, city);
+        assert_eq!(
+            robbed.players[0].great_work_pieces.last().unwrap().creator,
+            first.creator
+        );
+        assert_eq!(robbed.players[1].great_work_pieces.len(), 3);
+        assert_eq!(robbed.players[1].counters["great_work:writing"], 3);
     }
 }

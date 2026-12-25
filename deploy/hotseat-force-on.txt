@@ -40,6 +40,12 @@ purchases-and-founds-go-once-a-turn
 # A surprise war at even strength left the seat in its peacetime posture: a new Settler
 # sent toward the declarer with 77-85 Gold idle (holy, turn 16; #6035).
 fresh-war-holds-the-home
+# A Culture or Science seat with twice a neighbour's army takes cities from it, then
+# goes back to its own victory. The owner asked for an AI that attacks other players.
+# 360 paired Prince maps: 0.33 cities a seat against 0.07, 348 games won against 350,
+# our wins 1.9 turns later. Filmed seats that would act: 16 of 62, in 11 of 31 games.
+# A Science seat that has Rocketry stays with its space race.
+lane-takes-the-weak-neighbour
 # A friendship ask a seat refused was sent again every turn (105 offers in one self-play
 # duel); at a hotseat table nobody answers during another seat's turn (#6029).
 refused-friendship-waits
@@ -131,3 +137,8 @@ second-city-closes-the-book
 # Player games of 2026-12-24, though one of them stood five to eight tiles from the person's
 # only city, unwalled, with 25 to 29 soldiers: a person needed no army at all.
 idle-army-takes-the-open-city
+
+# Three soldiers of one peaceful rival within six tiles of a city start its Walls at any
+# power ratio. Live Hot Seat games to 2026-12-25: 5 of 12 massed-on cities without Walls
+# fell inside 30 turns of the war, and 5 of 60 with their first Walls.
+frontier-walls-read-the-massing

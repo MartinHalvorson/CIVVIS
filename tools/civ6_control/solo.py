@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from civ6_control import install, workshop
@@ -36,6 +37,8 @@ SETTINGS_ENV = "CIVVIS_SOLO_SETTINGS"
 BODY = "CivvisSoloBody"
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
+MANIFEST = f"{MOD_NAME}.modinfo"
+OPTIONS = "CivvisBonusOptions.sql"
 
 
 def settings_db() -> Path:
@@ -51,12 +54,36 @@ def own_folder() -> Path:
     return (env.scanned_user_mods_dir() or env.mods_dir()) / MOD_NAME
 
 
+def _managed(folder: Path) -> set[Path]:
+    """Refresh only our own mod. Never replace a link or a player's other files."""
+    if not folder.exists() and not folder.is_symlink():
+        return set()
+    try:
+        if folder.is_symlink() or (folder / MANIFEST).is_symlink():
+            raise ValueError("a link")
+        files = set(folder.iterdir())
+        if not files:
+            return files
+        info = ET.parse(folder / MANIFEST).getroot()
+        if info.get("id", "").lower() != MOD_ID:
+            raise ValueError("a different mod")
+        names = {node.text for node in info.findall("Files/File")} | {MANIFEST}
+        for path in files:
+            if path.is_symlink() or not path.is_file() or path.name not in names:
+                raise ValueError(f"unrecognized file {path.name}")
+        return files
+    except (OSError, ET.ParseError, ValueError) as error:
+        raise SystemExit(f"Cannot refresh {folder} ({error}). Move this folder out of Mods first.") from error
+
+
 def remove() -> bool:
     """Take that mod away again (Civ VI closed); whether there was one."""
     folder = own_folder()
-    if not (folder / f"{MOD_NAME}.modinfo").is_file():
+    if not (folder / MANIFEST).is_file():
         return False
-    install._remove(folder)
+    for path in _managed(folder):
+        path.unlink()
+    folder.rmdir()
     return True
 
 
@@ -111,39 +138,70 @@ def listed() -> str:
     return "".join(f"    <File>{name}</File>\n" for name in payload())
 
 
-def modinfo() -> str:
+def modinfo(*, supplement: bool = False) -> str:
+    extra = before = after = ""
+    description = ("While the CIVVIS program runs beside the game, its engine plays the computer "
+                   "players of your Single Player games.")
+    if supplement:
+        from civ6_control import rivals
+
+        description += (" With CIVVIS AI fix, choose CIVVIS bonuses in Advanced Setup before an "
+                        "Ancient Era start. Keep this mod enabled when you load that game.")
+        before = f"""  <References>
+    <Mod id="{rivals.MOD_ID}" title="CIVVIS AI fix"/>
+  </References>
+  <ActionCriteria>
+{rivals.bonus_criteria()}  </ActionCriteria>
+  <FrontEndActions>
+    <UpdateDatabase id="CivvisCompanionOptions">
+      <Properties><LoadOrder>200000</LoadOrder></Properties>
+      <File>{OPTIONS}</File>
+    </UpdateDatabase>
+  </FrontEndActions>
+"""
+        after = rivals.BONUS_ACTIONS
+        extra = "".join(f"    <File>{name}</File>\n" for name in (OPTIONS, *rivals.bonuses()))
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <Mod id="{MOD_ID}" version="1">
   <Properties>
     <Name>CIVVIS Single Player</Name>
     <Teaser>The CIVVIS engine plays your computer rivals.</Teaser>
-    <Description>While the CIVVIS program runs beside the game, its engine plays the computer players of your Single Player games, with the bonuses your difficulty gives them and no others. Without it this mod does nothing.</Description>
+    <Description>{description}</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>2.0</CompatibleVersions>
     <AffectsSavedGames>0</AffectsSavedGames>
   </Properties>
-  <InGameActions>
-{actions()}  </InGameActions>
+{before}  <InGameActions>
+{after}{actions()}  </InGameActions>
   <Files>
-{listed()}  </Files>
+{extra}{listed()}  </Files>
 </Mod>
 """
 
 
-def build(target: Path) -> Path:
+def build(target: Path, *, supplement: bool = False) -> Path:
     """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
     target = Path(target)
+    old = _managed(target)
+    wanted = payload()
+    if supplement:
+        from civ6_control import rivals
+
+        wanted[OPTIONS] = (rivals.SOURCE / OPTIONS).read_text(encoding="utf-8")
+        wanted.update(rivals.bonuses())
+    wanted[MANIFEST] = modinfo(supplement=supplement)
     target.mkdir(parents=True, exist_ok=True)
-    wanted = {**payload(), f"{MOD_NAME}.modinfo": modinfo()}
-    for old in target.iterdir():
-        if old.is_file() and old.name not in wanted:
-            old.unlink()
     for name, text in wanted.items():
+        if (target / name) in old and (target / name).read_bytes() == text.encode("utf-8"):
+            continue
         if name.endswith(".lua"):
             install._write_script(target / name, text)
         else:
             (target / name).write_text(text, encoding="utf-8")
+    for path in old:
+        if path.name not in wanted:
+            path.unlink()
     return target
 
 

@@ -3656,7 +3656,7 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         g.units[&veteran].level, 1,
         "earned promotions remain explicit choices"
     );
-    for expected_level in 2..=8 {
+    for expected_level in 2..=6 {
         let promotion = g.available_promotions(veteran)[0];
         g.apply(
             0,
@@ -3671,10 +3671,12 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
             g.available_promotions(veteran).is_empty(),
             "a promotion consumes the unit's turn"
         );
-        if expected_level < 8 {
-            g.begin_turn(0);
-        }
+        g.begin_turn(0);
     }
+    assert!(
+        g.available_promotions(veteran).is_empty() && !g.promotion_pending(veteran),
+        "level 6 is the last, whatever the experience"
+    );
 
     let (mut g, _, ring) = controlled_game(316);
     let unit = g.spawn_unit("warrior", 0, ring[0]);
@@ -4196,6 +4198,42 @@ fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
     let read = |cid: &u32| (g.cities[cid].pressure["A"], g.cities[cid].pressure["B"]);
     assert_eq!(read(&cities[0]), (750.0, 250.0), "six tiles away");
     assert_eq!(read(&cities[1]), (500.0, 500.0), "seven tiles away");
+}
+
+#[test]
+fn the_winner_of_a_religious_fight_moves_in_unless_a_soldier_holds_the_tile() {
+    for (other, enters) in [
+        (None, true),
+        (Some(("builder", 1)), true),
+        (Some(("warrior", 1)), false),
+        (Some(("warrior", 0)), false),
+    ] {
+        let (mut g, center, ring) = controlled_game(3174);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        let apostle = g.spawn_unit("apostle", 0, ring[0]);
+        let escort = g.spawn_unit("warrior", 0, ring[0]);
+        g.units.get_mut(&apostle).unwrap().linked_to = Some(escort);
+        g.units.get_mut(&escort).unwrap().linked_to = Some(apostle);
+        let rival = g.spawn_unit("missionary", 1, center);
+        g.units.get_mut(&rival).unwrap().hp = 1;
+        let other_unit = other.map(|(kind, owner)| g.spawn_unit(kind, owner, center));
+        let fight = Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        };
+        g.apply(0, &fight).unwrap();
+        assert!(!g.units.contains_key(&rival));
+        let stands = if enters { center } else { ring[0] };
+        assert_eq!(g.units[&apostle].pos, stands, "{other:?}");
+        assert_eq!(g.units[&apostle].moves_left, 0.0);
+        assert_eq!(g.units[&escort].pos, ring[0]);
+        assert_eq!(g.units[&escort].linked_to.is_none(), enters, "{other:?}");
+        if let (Some(id), Some((_, owner))) = (other_unit, other) {
+            assert_eq!((g.units[&id].owner, g.units[&id].pos), (owner, center));
+        }
+    }
 }
 
 #[test]

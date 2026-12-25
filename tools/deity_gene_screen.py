@@ -9,7 +9,10 @@ captured, t100 production, combat K/D, and win rate) with paired bootstrap
 `GENE_HEURISTIC_RANKING.md` to expose Prince-vs-Deity rank inversions.
 
 Profiles:
-  rhai-5-live               Deity 6P Continents vs RHAI v5.222 live-combat rivals
+  rhai-5-live               Deity 6P Continents vs RHAI v5.222 live-combat rivals, to turn 120
+  rhai-5-live-whole         The same rivals over whole games, finishing when live ones do
+  rhai-5-live-science       The same whole games with Diplomatic off, our seat on Emperor's
+                            bonuses: a Science seat that wins about half of them
   deity-no-diplo-religion   Deity 6P Continents (no Diplomatic/Religious) vs calibrated Firaxis rivals
   deity-duel-domination     Deity 2P Pangaea Duel (Domination/Score) vs handicapped RHAI v5 rival
 
@@ -55,6 +58,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import hosted_games  # noqa: E402
+import lane_force  # noqa: E402
 
 DEFAULT_LEDGER = ROOT / "docs" / "gene_ledger.json"
 DEFAULT_RANKING = ROOT / "GENE_HEURISTIC_RANKING.md"
@@ -225,6 +229,37 @@ RHAI_LIVE_MARKS = {
     "alive_100": LiveMark("alive at t100", 0.67, 0.48, 36),
 }
 
+#: Whole games also need rivals that finish on time: 29 live Deity games against
+#: RHAI v5 (2026-12-12..24, six players) that a rival won by Science.
+RHAI_WHOLE_GAME_MARKS = {
+    **RHAI_LIVE_MARKS,
+    "rival_science_turn": LiveMark("turn of a rival's Science win", 174.2, 14.7, 29),
+}
+
+RHAI_LIVE_ARGS = (
+    "--difficulty", "deity",
+    "--rivals", "firaxis-faithful",
+    "--handicap", "rivals",
+    "--rival-chairs", "5",
+    "--rival-host-tactics",
+    "--rival-mod", "rhai-5-live",
+    "--rival-war-pace", "560",
+)
+
+
+#: Whole games: the yields live RHAI makes from first turn to last, peace no
+#: sooner than it makes it, and space projects dear enough that its launch comes
+#: when a live one does.
+RHAI_WHOLE_GAME_ARGS = (
+    *RHAI_LIVE_ARGS,
+    "--rival-luxury-sales", "60",
+    "--rival-live-yields",
+    "--rival-peace-rate", "65",
+    "--rival-victory-pace", "480",
+    "--turns", "250",
+    "--trace",
+)
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -246,17 +281,7 @@ PROFILES: dict[str, Profile] = {
             "Deity 6P Continents vs five RHAI v5.222 live-combat chairs "
             "(survival to t80/t100, cities lost, score ratio, win rate)."
         ),
-        gene_screen_args=(
-            "--difficulty", "deity",
-            "--rivals", "firaxis-faithful",
-            "--handicap", "rivals",
-            "--rival-chairs", "5",
-            "--rival-host-tactics",
-            "--rival-mod", "rhai-5-live",
-            "--rival-war-pace", "525",
-            "--turns", "120",
-            "--trace",
-        ),
+        gene_screen_args=(*RHAI_LIVE_ARGS, "--turns", "120", "--trace"),
         primary_metrics=(
             "alive_t80_pp",
             "alive_t100_pp",
@@ -270,6 +295,54 @@ PROFILES: dict[str, Profile] = {
             "(docs/CHEAT_SCALE.md)."
         ),
         live_reference=RHAI_LIVE_MARKS,
+    ),
+    "rhai-5-live-whole": Profile(
+        name="rhai-5-live-whole",
+        description=(
+            "Whole Deity 6P Continents games vs five RHAI v5.222 live-combat chairs whose "
+            "space race ends when a live one does (win rate, survival, score ratio)."
+        ),
+        gene_screen_args=(
+            *RHAI_WHOLE_GAME_ARGS,
+            # With every victory on, a live rival finished the Statue in all ten Deity games.
+            "--rival-statue", "100:89-116",
+        ),
+        primary_metrics=(
+            "win_pp",
+            "alive_t100_pp",
+            "cities_lost_100",
+            "score_ratio",
+        ),
+        default_turns=250,
+        reference_note=(
+            "The rivals' finish fitted 2026-12-25 to 29 live Science wins of RHAI v5.222 "
+            "(docs/DEITY_GENE_SCREEN.md)."
+        ),
+        live_reference=RHAI_WHOLE_GAME_MARKS,
+    ),
+    "rhai-5-live-science": Profile(
+        name="rhai-5-live-science",
+        description=(
+            "Whole Deity games as rhai-5-live-whole with the Diplomatic victory off, our seat aiming "
+            "for Science on Emperor's bonuses (win rate, turn margin, score ratio)."
+        ),
+        gene_screen_args=(
+            *RHAI_WHOLE_GAME_ARGS,
+            "--victories", "science,culture,religious,domination,score",
+            "--target-mix", "science",
+            "--seat-cheat-level", "2",
+        ),
+        primary_metrics=(
+            "win_pp",
+            "turn_margin",
+            "score_ratio",
+            "alive_t100_pp",
+        ),
+        default_turns=250,
+        reference_note=(
+            "Our seat plays cheat level 2 of 6 because without bonuses it wins almost nothing in this shape, "
+            "so no rule could be told from another by wins (docs/DEITY_GENE_SCREEN.md)."
+        ),
     ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",
@@ -513,6 +586,29 @@ def load_baseline_genome(path: Path | None = None) -> list[str]:
     return tags
 
 
+def baseline_genome(spec: str | None = None) -> tuple[list[str], str]:
+    """The baseline `--baseline-genome` names, and how a report calls it.
+
+    `live` is the default because these profiles stand for live Deity games: a
+    seat there plays `deploy/live-force-on.txt` on top of the deployment genome.
+    Several results of 2026-12-24 called "the live genome" had played the
+    deployment genome alone, a fourth of the rules short.
+    """
+    spec = spec or "live"
+    if spec == "defaults":
+        tags, name = load_baseline_genome(), "the default genes alone, not what a live seat plays"
+    elif spec == "live" or spec.startswith("live-"):
+        lane = spec[len("live-"):]
+        if lane and lane not in lane_force.lane_files():
+            raise SystemExit(f"--baseline-genome {spec}: no such lane list; there are "
+                             f"{', '.join(lane_force.lane_files())}")
+        tags = lane_force.live_genome(load_baseline_genome(), lane)
+        name = f"the rules a live {lane} seat plays" if lane else "the rules every live seat plays"
+    else:
+        tags, name = load_baseline_genome(Path(spec)), f"read from {Path(spec).name}"
+    return tags, f"{len(tags)} genes, {name}"
+
+
 def load_screenable_tags() -> list[str]:
     """Read the repository's screenable gene tags via `tools/genes.py`."""
     if str(HERE) not in sys.path:
@@ -722,11 +818,14 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
-def _field_marks(row: dict[str, Any], recorded: set[str]) -> dict[str, float]:
+def _field_marks(row: dict[str, Any], recorded: set[str], rival_science_turn: int | None = None
+                 ) -> dict[str, float]:
     """What the field did to the measured seat, for `field_check`. A game with
     no war on us, or no rival met, leaves the list out of its row, so a list is
     missing only when no row of the file carries it (`recorded`)."""
     marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
+    if rival_science_turn is not None:
+        marks["rival_science_turn"] = float(rival_science_turn)
     if "war_starts" in recorded:
         wars = row.get("war_starts") or []
         marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))
@@ -852,7 +951,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                     rival_win_turn=rival_win_turn,
                     death_turn=death,
                     metrics=metric_values,
-                    field=_field_marks(m, recorded),
+                    field=_field_marks(m, recorded, rival_win_turn if rival_victory == "science" else None),
                 )
             )
     return header, records
@@ -1887,7 +1986,7 @@ def discover_gene_screen_binary(explicit: Path | None = None) -> Path:
     if not candidates:
         raise FileNotFoundError(
             "no built `gene_screen` binary found; build with "
-            "`nice -n 10 cargo build --release --features developer-tools --bin gene_screen --jobs 4` "
+            "`nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4` "
             "or pass --binary PATH"
         )
     candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
@@ -1981,6 +2080,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- **Profile:** {profile.description}",
         f"- **Calibration note:** {profile.reference_note}",
     ]
+    if meta.get("baseline_genome"):
+        lines.append(f"- **Baseline:** {meta['baseline_genome']}")
     if meta.get("build"):
         b = meta["build"]
         lines.append(
@@ -2012,7 +2113,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         summary_label = (
             "Cohort mean (all foldover arms)"
             if meta["mode"] == "paired-random"
-            else ("Cohort mean (random screen)" if meta["mode"] == "random" else "Baseline (`deployment_genome`)")
+            else ("Cohort mean (random screen)" if meta["mode"] == "random" else "Baseline")
         )
         if confirm_blocks > 1 and meta["mode"] in ("paired", "bundle"):
             summary_label = f"Pooled baseline ({confirm_blocks} independent blocks)"
@@ -2452,9 +2553,21 @@ def _analyze_confirm_runs(
     )
 
 
+def short_field_warning(profile: Profile, turns: int | None) -> str | None:
+    """What to say of whole games on the 120-turn RHAI field: its rivals keep
+    their Science past the turns they were fitted for and win by it some 40
+    turns early, so a seat rarely wins there whatever it plays."""
+    if profile.name != "rhai-5-live" or (turns or profile.default_turns) <= 130:
+        return None
+    return ("rhai-5-live is fitted to turn 120: in longer games its rivals win by Science near turn 130, "
+            "where live ones do near 174. Play whole games on --profile rhai-5-live-whole.")
+
+
 def run_screen(args: argparse.Namespace) -> dict[str, Any]:
     """Execute a Deity / rhai-5-live gene screen and produce a full report."""
     profile = PROFILES[args.profile]
+    if warning := short_field_warning(profile, args.turns):
+        print(f"warning: {warning}", file=sys.stderr)
     confirm_blocks = int(getattr(args, "confirm_blocks", DEFAULT_CONFIRM_BLOCKS))
     block_stride = int(getattr(args, "block_stride", DEFAULT_BLOCK_STRIDE))
     if confirm_blocks < 1:
@@ -2480,7 +2593,8 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
     if hosted:
         # Every run is planned below, and all of them are played as one batch.
         args = argparse.Namespace(**{**vars(args), "dry_run": True})
-    baseline = load_baseline_genome(Path(args.baseline_genome) if args.baseline_genome else None)
+    baseline, baseline_name = baseline_genome(args.baseline_genome)
+    print(f"[deity_gene_screen] baseline: {baseline_name}", file=sys.stderr, flush=True)
     all_tags = load_screenable_tags()
     families = build_families(all_tags)
     prince_map = parse_prince_ranking(Path(args.ranking))
@@ -2505,6 +2619,7 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
         manifest: dict[str, Any] = {
             "kind": "deity_gene_screen_manifest",
             "profile": profile.name,
+            "baseline_genome": baseline_name,
             "mode": args.mode,
             "games": args.games,
             "start_seed": args.start_seed,
@@ -2931,6 +3046,7 @@ def analyze_manifest(
             "block_stride": manifest.get("block_stride"),
             "block_seeds": block_seeds or ([manifest["start_seed"]] if manifest.get("start_seed") is not None else []),
             "profile_args": manifest.get("profile_args"),
+            "baseline_genome": manifest.get("baseline_genome"),
             "build": build_info,
         },
         "baseline_summary": baseline_summary,
@@ -3024,7 +3140,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     elif args.baseline and args.arm:
         if not args.profile:
             raise SystemExit("--baseline/--arm requires --profile")
-        baseline_tags = set(load_baseline_genome(Path(args.baseline_genome) if args.baseline_genome else None))
+        baseline_tags = set(baseline_genome(args.baseline_genome)[0])
         arm_entries = []
         for spec in args.arm:
             if "=" not in spec:
@@ -3114,7 +3230,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--target-mix", help="Override profile target mix.")
     p_run.add_argument("--extra-arg", action="append", help="Extra pass-through arg for gene_screen.")
     p_run.add_argument("--binary", help="Explicit path to gene_screen binary.")
-    p_run.add_argument("--baseline-genome", help="Baseline genome file (default: docs/gene_ledger.json).")
+    p_run.add_argument("--baseline-genome", help="What the seat plays: live (default: the default genes and "
+                       "deploy/live-force-on.txt), live-<lane> (its lane's list too), defaults, or a file of tags.")
     p_run.add_argument("--work-dir", help="Directory to store arm JSONL files and manifest.json.")
     p_run.add_argument(
         "--hosted",
@@ -3136,7 +3253,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--profile", choices=sorted(PROFILES), help="Profile name (required without --manifest).")
     p_an.add_argument("--baseline", help="Baseline arm JSONL (for ad-hoc paired analysis).")
     p_an.add_argument("--arm", action="append", help="Candidate arm as TAG=PATH (repeatable).")
-    p_an.add_argument("--baseline-genome", help="Baseline genome file to orient ON minus OFF.")
+    p_an.add_argument("--baseline-genome", help="What the --baseline games played, as in `run`, to orient ON "
+                      "minus OFF (default: live; say defaults for games from before 2026-12-25).")
     p_an.add_argument("--random", nargs="+", help="Randomized multi-gene screen JSONL file(s).")
     p_an.add_argument("--genes", help="Optional subset of tags to analyze in --random mode.")
     p_an.add_argument("--ranking", default=str(DEFAULT_RANKING), help="Path to GENE_HEURISTIC_RANKING.md.")

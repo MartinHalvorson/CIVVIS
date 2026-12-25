@@ -90,11 +90,11 @@ plays the binary's defaults: `--difficulty` falls back to
 `civvis::game::default_difficulty()`, which is `prince`, and `--handicap all`
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
-and bonus start units of `data/difficulties.json`. Prince's row
-carries one of them, a step of yields for Civilization VI's own AI, and a table
-of our seats alone pays it to nobody (`Game::rung_yield_pct`): the live seat
-gets nothing at Prince either. In the ledger's games the difficulty therefore changes
-nothing for any major. What is left is the city-states' two starting
+and bonus start units of `data/difficulties.json`. Prince gives Civilization VI's
+own AI one step of yields and 10% extra combat experience. Our default
+self-play table skips both (`Game::base_prince_table`). Each measured
+seat therefore plays with the same bonuses as an ordinary human slot
+at Prince. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
 rung: two act at Immortal and Deity only and so never fire in a ledger game
 (`capital-walls-at-any-ratio`, `immortal-skips-the-prophet-race`). The
@@ -1157,8 +1157,9 @@ probe:
   asked for, instead of keeping it between the plan's passes. It prices the
   keeping: about 5% of a game's instructions on the Deity recipe.
 - `--audit-kept-yields` keeps them, derives every reused yield, citizen plan
-  and luxury split again on the spot, and panics with the city and the turn
-  when the two differ. Run a few games of it after adding a gene that writes
+  and luxury split again on the spot, and every yield still kept once an action
+  is over. It panics with the city, the turn and that action when the two
+  differ. Run a few games of it after adding a gene that writes
   the planning board without an action: such a write must call
   `Game::board_written`, and this is what shows that it does.
 
@@ -3560,10 +3561,9 @@ live `events.jsonl` state rows read for a rival. Rows are byte for byte
 unchanged without it.
 
 **`--journal SEED[,SEED]`** (2026-11-02) writes the measured seat's reasoning
-for those seeds — the `think!` lines on the Strategy, Military, Diplomacy,
-Research and Cities topics at Decision depth or above (Cities since
-2026-12-15: which city claims what, and why), as `t<turn> p<player> <topic> <headline> |
-<detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
+for those seeds — every `think!` line at Decision depth or above (all topics
+since 2026-12-25, policy cards, purchases, settling and faith among them), as
+`t<turn> p<player> <topic> <headline> | <detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
 so the ring never drops one, and recording changes no decision: seeds
 30700000–04 of a seat-paced King Domination batch replayed byte for byte. To
 replay one game of an earlier batch, repeat its `--start-seed`, `--games` and
@@ -3747,6 +3747,9 @@ made on this field do not merge with older ones (`--analyze` refuses).
 a citizen: the median of 38 live six-player Deity games of 12-20 to 12-24.
 From turn 40 a RHAI citizen makes less Science and Culture than the unmodded AI's,
 and from turn 50 more Production (a third more at turn 100).
+Prince has its own reading since 2026-12-24, the median of 39 filmed games
+([the check](CHEAT_SCALE.md#--rival-mod-rhai-5-live-rivals-that-fight-as-hard-as-the-live-ones)).
+Between them the unmodded AI's yields are moved by what RHAI changes at Deity.
 Without the option the simulated RHAI rivals are far too rich, and they win
 about 30 turns early. Measured on `rhai-5-live` at war rate 525, 48 maps, 200 turns,
 the same maps in both rows (seeds 956000000+). Mean rival at turn 40 / 60 / 80 /

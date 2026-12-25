@@ -1531,6 +1531,15 @@ pub struct StateRival {
     /// [`Game::observed_fellow_seats`] by [`apply_fellow_seats`].
     #[serde(default)]
     pub fellow_seat: Option<bool>,
+    /// The level of the AI's bonuses the control mod gave this rival past its
+    /// difficulty (`--rival-cheat-level`, `--firaxis-cheat-level`): see
+    /// [`StateSnapshot::cheat_level`]. `None` for a rival it gave none.
+    #[serde(default)]
+    pub cheat_level: Option<usize>,
+    /// The AI fix's explicit difficulty in Civ VI numbering (1 to 8).
+    /// Separates the three unpaid starts from Prince's first yield step.
+    #[serde(default)]
+    pub bonus_difficulty: Option<usize>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's
@@ -1972,6 +1981,16 @@ pub struct StateSnapshot {
     /// with the units' movement and attacks as they now stand.
     #[serde(default)]
     pub frame: u32,
+    /// The level of the AI's bonuses this seat plays with (docs/CHEAT_SCALE.md),
+    /// read back from the game: 1 to 6, or 0 for what Civ VI's AI gets at
+    /// Prince. `None` for a seat given none, which is every ranked game.
+    /// Mirrored into [`Game::seat_cheat_levels`] by [`apply_cheat_levels`].
+    #[serde(default)]
+    pub cheat_level: Option<usize>,
+    /// The AI fix's explicit difficulty in Civ VI numbering (1 to 8).
+    /// Separates the three unpaid starts from Prince's first yield step.
+    #[serde(default)]
+    pub bonus_difficulty: Option<usize>,
     /// Civ 6 type names of COMPLETED research, e.g. `TECH_BRONZE_WORKING`.
     #[serde(default)]
     pub techs: Vec<String>,
@@ -2502,6 +2521,11 @@ pub struct StateSnapshot {
     /// ruleset.
     #[serde(default, deserialize_with = "map_or_empty_sequence")]
     pub great_person_offers: Option<BTreeMap<String, StateGreatPersonOffer>>,
+    /// What every other living major has banked in each Great Person class and
+    /// earns a turn, as the shipped Great People screen prints them. `None` on
+    /// an export from before the mod sent it.
+    #[serde(default)]
+    pub great_person_rival_points: Option<BTreeMap<String, Vec<[f64; 2]>>>,
     /// Total Governor Titles obtained and spent according to Firaxis. These are
     /// separate from the roster because a title can be held unspent.
     #[serde(default)]

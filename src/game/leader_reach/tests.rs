@@ -228,6 +228,71 @@ fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
 }
 
 #[test]
+fn mvemba_builds_no_holy_site_and_attracts_no_prophet() {
+    let seat = |civ: &str, leader: Option<&str>| {
+        let (mut g, [city, ..]) = board(civ, leader);
+        g.players[0].techs.insert(crate::name!("astrology"));
+        g.players[0].techs.insert(crate::name!("writing"));
+        (g, city)
+    };
+    let sites = |civ: &str, leader: Option<&str>, district: &str| {
+        let (g, city) = seat(civ, leader);
+        g.district_sites(city, Name::new(district)).len()
+    };
+    assert_eq!(sites("Kongo", None, "holy_site"), 0);
+    assert_eq!(sites("Kongo", Some("LEADER_MVEMBA"), "holy_site"), 0);
+    assert!(sites("Kongo", None, "campus") > 0);
+    assert!(sites("Kongo", Some("LEADER_NZINGA_MBANDE"), "holy_site") > 0);
+    assert!(sites("Rome", None, "holy_site") > 0);
+
+    // The build menu asks by a road of its own.
+    let offered = |civ: &str, leader: Option<&str>| {
+        let (g, city) = seat(civ, leader);
+        let menu = g.producible_items(0, city);
+        assert!(menu.iter().all(|item| g.can_produce(0, city, item)));
+        menu.iter()
+            .any(|item| matches!(item, Item::District { district, .. } if *district == "holy_site"))
+    };
+    assert!(!offered("Kongo", None));
+    assert!(offered("Kongo", Some("LEADER_NZINGA_MBANDE")));
+    assert!(offered("Rome", None));
+
+    let earns = |civ: &str, leader: Option<&str>, kind: &str| {
+        let (g, _) = seat(civ, leader);
+        g.great_person_class_earnable(0, kind)
+    };
+    assert!(!earns("Kongo", None, "prophet"));
+    assert!(earns("Kongo", None, "writer"));
+    assert!(earns("Kongo", Some("LEADER_NZINGA_MBANDE"), "prophet"));
+    assert!(!earns("Maori", None, "writer"));
+    assert!(earns("Maori", None, "prophet"));
+    assert!(earns("Maori", None, "artist"));
+    assert!(earns("Rome", None, "writer"));
+}
+
+/// The recorded Maori's Theater Squares brought 3 to 11 Writer points a turn,
+/// and "excess Great Person points" paid exactly those beside their Prophet's.
+#[test]
+fn the_maoris_writer_points_come_back_as_faith() {
+    let faith = |civ: &str| {
+        let (mut g, [city, ..]) = board(civ, None);
+        let plaza = g.cities[&city].owned_tiles[1];
+        g.map.tiles.get_mut(&plaza).unwrap().district = Some(crate::name!("theater_square"));
+        let home = g.cities.get_mut(&city).unwrap();
+        home.districts.insert(crate::name!("theater_square"), plaza);
+        home.buildings.push(crate::name!("amphitheater"));
+        let points = g.great_person_points_per_turn(0)["writer"];
+        assert!(points > 0.0);
+        g.players[0].gpp.insert("writer".to_string(), 100_000.0);
+        g.process_great_people(0);
+        let hired = g.players[0].gp_claimed.contains_key("writer");
+        (g.unused_great_person_faith(0) / points, hired)
+    };
+    assert_eq!(faith("Maori"), (1.0, false));
+    assert_eq!(faith("Rome"), (0.0, true));
+}
+
+#[test]
 fn cyrus_holds_an_occupied_city_with_five_loyalty_more() {
     let held = |civ: &str, leader: Option<&str>| {
         let (mut g, [_, egypt, _]) = board(civ, leader);
@@ -277,4 +342,17 @@ fn a_persons_garrison_is_worth_what_the_difficulty_says() {
             assert_eq!(ceded, g.city_loyalty_per_turn(&g.cities[&taken]));
         }
     }
+}
+
+#[test]
+fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
+    let (mut g, [paris, egypt, _]) = board("France", Some("LEADER_ELEANOR_FRANCE"));
+    open_a_library(&mut g, paris);
+    let rate = |g: &Game| {
+        let view = g.player_decision_view(1);
+        view.city_loyalty_per_turn(&view.cities[&egypt])
+    };
+    let before = rate(&g);
+    hang_three_works(&mut g);
+    assert_eq!(rate(&g), before - 3.0);
 }

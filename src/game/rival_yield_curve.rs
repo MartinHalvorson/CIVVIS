@@ -110,6 +110,22 @@ const RHAI: Marks = [
     (175.0, [6.66, 2.18, 2.18]),
     (225.0, [6.66, 2.18, 2.18]),
 ];
+/// RHAI v5.222 at Prince: the median of 39 filmed six-player Online Hot Seat
+/// games of 2026-12-17 to 12-24 with three CIVVIS seats each, read as
+/// [`DEITY`] was over the rivals those seats had met. 14 to 25 games a mark; 9
+/// at turn 200.
+const RHAI_PRINCE: Marks = [
+    (30.0, [2.71, 0.86, 0.79]),
+    (40.0, [2.32, 1.21, 0.77]),
+    (50.0, [2.14, 1.23, 0.71]),
+    (60.0, [2.24, 1.16, 0.65]),
+    (80.0, [2.15, 1.25, 0.70]),
+    (100.0, [2.28, 1.24, 0.73]),
+    (125.0, [2.45, 1.20, 0.90]),
+    (150.0, [2.76, 1.25, 0.97]),
+    (175.0, [3.48, 1.27, 1.10]),
+    (200.0, [3.67, 1.52, 1.28]),
+];
 const KING: Marks = [
     (30.0, [2.12, 1.02, 1.38]),
     (40.0, [2.65, 1.35, 1.40]),
@@ -184,9 +200,12 @@ fn live_tourism(order: usize, turn: f64) -> Option<f64> {
 }
 
 /// The live yields a citizen at `order` on the ladder (Prince 3, Deity 7), of
-/// RHAI if `rhai`. RHAI was read at Deity alone: below it, the unmodded AI's
-/// yields there are moved by what RHAI changes at Deity.
+/// RHAI if `rhai`. RHAI was read at Prince and at Deity: between them, the
+/// unmodded AI's yields there are moved by what RHAI changes at Deity.
 fn live_yields(order: usize, turn: f64, rhai: bool) -> Option<[f64; 3]> {
+    if rhai && order <= 3 {
+        return at(&RHAI_PRINCE, turn);
+    }
     let (low, high, share) = match order {
         ..=3 => (&PRINCE, &PRINCE, 0.0),
         4 => (&KING, &KING, 0.0),

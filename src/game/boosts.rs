@@ -8,6 +8,7 @@
 //!
 
 use super::*;
+use crate::small_list::SmallList;
 
 #[derive(Clone)]
 enum ParsedBoostTrigger {
@@ -385,9 +386,7 @@ impl BoostTurnCache {
         let art_museum = crate::name!("art_museum");
         let arch_museum = crate::name!("archaeological_museum");
         let by_table = super::BuildingYieldTable::get(&g.rules);
-        let mut spec_seen = [crate::name!(""); 16];
-        let mut spec_len = 0usize;
-        let mut spec_overflow: Vec<Name> = Vec::new();
+        let mut specialty = SmallList::<Name, 16>::new(crate::name!(""));
         g.cities.with_ids_for_owner(pid, |cids| {
             self.city_count = cids.len() as i64;
             for &cid in cids {
@@ -401,19 +400,13 @@ impl BoostTurnCache {
                 for &d in c.districts.keys() {
                     let fam = by_table.district_family_of(d);
                     bump_name_count(&mut self.district_family_counts, fam);
-                    if !spec_seen[..spec_len].contains(&fam)
-                        && !spec_overflow.contains(&fam)
+                    if !specialty.contains(&fam)
                         && g.rules
                             .districts
                             .get_interned(fam)
                             .is_some_and(|spec| spec.specialty)
                     {
-                        if spec_len < spec_seen.len() {
-                            spec_seen[spec_len] = fam;
-                            spec_len += 1;
-                        } else {
-                            spec_overflow.push(fam);
-                        }
+                        specialty.push(fam);
                     }
                 }
                 for &b in &c.buildings {
@@ -433,7 +426,7 @@ impl BoostTurnCache {
                 }
             }
         });
-        self.specialty_districts = (spec_len + spec_overflow.len()) as i64;
+        self.specialty_districts = specialty.len() as i64;
     }
 
     fn ensure_units(&mut self, g: &Game, pid: usize, unit_flags: &[u8]) {
@@ -524,11 +517,13 @@ impl Game {
         if self.eurekas_pay_in_full(pid) {
             return self.learn_from_eureka(pid, tech);
         }
+        // A Eureka pays no more than the technology still asks.
+        let left = self.science_left(pid, tech);
         let player = &mut self.players[pid];
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
         }
-        let credit = self.node_boost_credit(pid, tech, true);
+        let credit = self.node_boost_credit(pid, tech, true).min(left);
         if self.players[pid].research.as_deref() == Some(tech.as_str()) {
             self.players[pid].research_progress += credit;
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
@@ -728,23 +723,20 @@ impl Game {
         }
     }
 
-    /// An Inspiration adds to the civilization's lifetime Culture when it is
-    /// awarded, even before that civic is selected. Store the same credit
-    /// for selection so a change of era cannot reprice past Culture.
+    /// An Inspiration counts as Culture put into its civic when it is awarded,
+    /// even before that civic is selected. Store the same credit for selection
+    /// so a change of era cannot reprice past Culture. It pays no more than the
+    /// civic still asks.
     pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name) {
+        let left = self.culture_left(pid, node);
         if self.players[pid].civics.contains(&node)
             || !self.players[pid].boosted_civics.insert(node)
         {
             return;
         }
-        let credit = self.node_boost_credit(pid, node, false);
-        // Battlefield uses a fixed tactical economy with no lifetime Culture.
-        // Incidental boost bookkeeping must not create a Culture economy there.
-        let earns_lifetime_culture = !self.is_arena();
+        let credit = self.node_boost_credit(pid, node, false).min(left);
+        self.count_culture_spent(pid, credit);
         let player = &mut self.players[pid];
-        if earns_lifetime_culture {
-            player.culture_lifetime += credit;
-        }
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
         } else {
@@ -817,7 +809,11 @@ impl Game {
         if !technology && first && node == "diplomatic_service" {
             self.recall_delegations(pid);
         }
+        if !technology && first && node == "natural_history" && self.players[pid].is_major() {
+            self.lay_antiquities();
+        }
         if first {
+            self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
                 let total = self.tree_effect(pid, "urban_defenses");
@@ -1203,13 +1199,11 @@ impl Game {
 
     fn boost_specialty_district_count(&self, pid: usize) -> i64 {
         self.cities.with_ids_for_owner(pid, |cids| {
-            let mut seen_stack = [crate::name!(""); 16];
-            let mut seen_len = 0usize;
-            let mut seen_overflow: Vec<Name> = Vec::new();
+            let mut seen = SmallList::<Name, 16>::new(crate::name!(""));
             for &cid in cids {
                 for &d in self.cities[&cid].districts.keys() {
                     let family = self.district_family(d);
-                    if seen_stack[..seen_len].contains(&family) || seen_overflow.contains(&family) {
+                    if seen.contains(&family) {
                         continue;
                     }
                     if self
@@ -1218,16 +1212,11 @@ impl Game {
                         .get_interned(family)
                         .is_some_and(|spec| spec.specialty)
                     {
-                        if seen_len < seen_stack.len() {
-                            seen_stack[seen_len] = family;
-                            seen_len += 1;
-                        } else {
-                            seen_overflow.push(family);
-                        }
+                        seen.push(family);
                     }
                 }
             }
-            (seen_len + seen_overflow.len()) as i64
+            seen.len() as i64
         })
     }
 
@@ -1810,6 +1799,9 @@ impl Game {
             if technologies {
                 self.grant_free_technology(pid, node);
             } else {
+                // A free civic counts as Culture spent, all that it still asked.
+                let left = self.culture_left(pid, node);
+                self.count_culture_spent(pid, left);
                 let first = self.players[pid].civics.insert(node);
                 self.players[pid].boosted_civics.remove(&node);
                 if self.players[pid].civic.as_deref() == Some(node.as_str()) {

@@ -1535,3 +1535,243 @@ fn a_modernized_ground_army_finishes_the_appointed_air_surge() {
         "once the tank line is modernized, another land upgrade cannot indefinitely postpone the wing"
     );
 }
+
+fn wartime_lifeline_board(enemy_pos: (i32, i32)) -> (Game, StrategicPlan) {
+    let mut g = Game::new_full(2, 44, 24, 97_990, 250, 0, false);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+    }
+    let home_pos = (6, 10);
+    let enemy_city = g.found_city_for(1, enemy_pos, None);
+    g.cities.get_mut(&enemy_city).unwrap().pop = 10;
+    // Give the empire realistic mid-game city-derived Science (~120+/turn)
+    // without placing any city near the distant enemy position.
+    for pos in [home_pos, (2, 10), (6, 14), (2, 14)] {
+        let cid = g.found_city_for(0, pos, None);
+        g.cities.get_mut(&cid).unwrap().pop = 100;
+    }
+    g.players[0].explored.insert(enemy_pos);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.turn = 95;
+    g.world_era = 4;
+    // Give rival a clearly stronger military force.
+    for dx in 0..4 {
+        g.spawn_test_unit("musketman", 1, (enemy_pos.0 + dx, enemy_pos.1));
+    }
+    g.spawn_test_unit("archer", 0, home_pos);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    (g, plan)
+}
+
+#[test]
+fn wartime_defense_lifeline_climbs_machinery_ballistics_and_steel() {
+    let (mut g, plan) = wartime_lifeline_board((16, 10));
+    let ai = AdvancedAi::new();
+    let legacy = AdvancedAi::legacy();
+
+    // Pre-Machinery with >= 8 techs -> requests Machinery (Crossbowman 40 CS).
+    for tech in [
+        "pottery",
+        "animal_husbandry",
+        "mining",
+        "writing",
+        "archery",
+        "bronze_working",
+        "masonry",
+        "wheel",
+        "iron_working",
+        "engineering",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(
+        ai.wartime_defense_lifeline_goal(&g, 0, &plan),
+        Some("machinery")
+    );
+    assert_eq!(
+        legacy.wartime_defense_lifeline_goal(&g, 0, &plan),
+        None,
+        "legacy controller must stay untouched"
+    );
+
+    // Post-Machinery with Renaissance/Industrial prereqs -> requests Ballistics.
+    for tech in [
+        "machinery",
+        "horseback_riding",
+        "stirrups",
+        "apprenticeship",
+        "construction",
+        "military_engineering",
+        "gunpowder",
+        "metal_casting",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(
+        ai.wartime_defense_lifeline_goal(&g, 0, &plan),
+        Some("ballistics")
+    );
+
+    // Post-Ballistics in Industrial+ with unwalled/non-Renaissance cities -> requests Steel.
+    g.world_era = 5;
+    for tech in [
+        "ballistics",
+        "castles",
+        "siege_tactics",
+        "military_science",
+        "rifling",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(
+        ai.wartime_defense_lifeline_goal(&g, 0, &plan),
+        Some("steel"),
+        "Steel grants automatic 400-HP Urban Defenses empire-wide"
+    );
+
+    // Once Steel is known, lifeline stands down.
+    g.players[0].techs.insert(crate::name!("steel"));
+    assert_eq!(ai.wartime_defense_lifeline_goal(&g, 0, &plan), None);
+}
+
+#[test]
+fn wartime_defense_lifeline_ignores_distant_phony_wars() {
+    // Enemy city is 22 tiles away (> 14), no visible enemy units near home,
+    // no threatened city and no recent attack -> phony war must not trigger.
+    let (mut g, plan) = wartime_lifeline_board((28, 10));
+    for tech in [
+        "pottery",
+        "animal_husbandry",
+        "mining",
+        "writing",
+        "archery",
+        "bronze_working",
+        "masonry",
+        "wheel",
+        "iron_working",
+        "engineering",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    let ai = AdvancedAi::new();
+    assert_eq!(
+        ai.wartime_defense_lifeline_goal(&g, 0, &plan),
+        None,
+        "distant zero-contact war must not divert economy/victory tech"
+    );
+}
+
+#[test]
+fn wartime_defense_lifeline_preempts_industrialization_but_not_education() {
+    let (mut g, plan) = wartime_lifeline_board((16, 10));
+    for tech in [
+        "pottery",
+        "animal_husbandry",
+        "mining",
+        "writing",
+        "archery",
+        "bronze_working",
+        "masonry",
+        "wheel",
+        "iron_working",
+        "engineering",
+        "machinery",
+        "horseback_riding",
+        "stirrups",
+        "apprenticeship",
+        "construction",
+        "military_engineering",
+        "gunpowder",
+        "metal_casting",
+        "sailing",
+        "celestial_navigation",
+        "currency",
+        "mathematics",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    g.turn = 70;
+    let mut ai = AdvancedAi::new();
+    ai.enable_production_first();
+
+    // While Education is still owed by `production_first`, Education keeps the slot.
+    g.players[0].research = None;
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("education"),
+        "core Education must not be preempted by wartime_defense_lifeline"
+    );
+
+    // Once Education is known and only the long Industrialization chain remains,
+    // Ballistics preempts Shipbuilding..Industrialization during a neighboring home war.
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].research = None;
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("ballistics"),
+        "Ballistics must preempt the long Industrialization detour under an outmatched neighboring home war"
+    );
+}
+
+#[test]
+fn wartime_defense_lifeline_crosses_ancient_era_backlog() {
+    let (mut g, plan) = wartime_lifeline_board((16, 10));
+    // Intentionally leave Ancient `astrology` and `irrigation` unresearched so
+    // `era_window_techs` stops early; `Ballistics` must still be admitted.
+    for tech in [
+        "pottery",
+        "animal_husbandry",
+        "mining",
+        "writing",
+        "archery",
+        "bronze_working",
+        "masonry",
+        "wheel",
+        "iron_working",
+        "engineering",
+        "machinery",
+        "currency",
+        "horseback_riding",
+        "stirrups",
+        "apprenticeship",
+        "construction",
+        "military_engineering",
+        "gunpowder",
+        "metal_casting",
+        "education",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert!(!g.players[0].techs.contains(&crate::name!("astrology")));
+    assert!(!g.players[0].techs.contains(&crate::name!("irrigation")));
+    assert!(!g.players[0].techs.contains(&crate::name!("sailing")));
+    assert!(
+        !BasicAi::era_window_techs(&g, 0).contains(&crate::name!("ballistics")),
+        "fixture: Ancient era backlog keeps Industrial Ballistics outside the rolling era window"
+    );
+    let ai = AdvancedAi::new();
+    g.players[0].research = None;
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("ballistics"),
+        "unresearched Ancient backlog must not block wartime Ballistics"
+    );
+}

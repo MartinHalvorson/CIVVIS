@@ -201,9 +201,54 @@ fn infrastructure_stops_the_damage_and_halves_the_silt() {
         .unwrap()
         .wonders
         .insert(crate::name!("great_bath"), bank[0]);
+    bath.map.tiles.get_mut(&bank[0]).unwrap().wonder = Some(crate::name!("great_bath"));
     let (pillaged, share) = after_floods(&mut bath, &bank, 40);
     assert_eq!(pillaged, 0, "the Great Bath holds");
     assert!((0.3..0.7).contains(&share), "half the silt, not {share}");
+}
+
+/// 9,189 built tiles on floodplains that flooded in 330 logged games: 10% were
+/// pillaged with no Dam or Great Bath on the river, 1% with one, and 2% where
+/// it was another player's. One on another river of the same city left 6%.
+#[test]
+fn a_dam_holds_back_the_whole_river_and_no_other() {
+    let mut game = game();
+    certain_silt(&mut game);
+    let (city, bank) = river_city(&mut game);
+    let abroad = riverbank(&mut game, "grassland_floodplains")[59];
+    let neighbor = game.place_city(1, abroad, None);
+    let (dam, farms) = bank.split_last().unwrap();
+    let tile = game.map.tiles.get_mut(dam).unwrap();
+    tile.district = Some(crate::name!("dam"));
+    tile.improvement = None;
+    tile.owner_city = Some(neighbor);
+    // Another river of the city that holds the Farms floods as ever.
+    let (pillaged, share) = after_floods(&mut game, farms, 40);
+    assert!(pillaged > 0 && share == 1.0, "a Dam on another river");
+    let farm = |game: &mut Game| {
+        for position in farms {
+            let tile = game.map.tiles.get_mut(position).unwrap();
+            tile.improvement = Some(crate::name!("farm"));
+            tile.pillaged = false;
+        }
+    };
+    farm(&mut game);
+    assert_eq!(game.map.tiles[&farms[0]].owner_city, Some(city));
+    for seed in 0..40 {
+        game.resolve_flood(&bank, 3, &mut Rng::new(seed));
+    }
+    let built = |game: &Game| {
+        farms.iter().all(|position| {
+            let tile = &game.map.tiles[position];
+            tile.improvement.is_some() && !tile.pillaged
+        })
+    };
+    assert!(built(&game), "another player's Dam holds the river back");
+    game.map.tiles.get_mut(dam).unwrap().pillaged = true;
+    for seed in 0..40 {
+        game.resolve_flood(&bank, 3, &mut Rng::new(seed));
+    }
+    assert!(!built(&game), "a pillaged Dam holds nothing back");
 }
 
 /// "Does not receive damage from Floods": Iteru holds no water back, so Egypt
@@ -218,4 +263,27 @@ fn iteru_stops_the_damage_and_keeps_the_silt() {
     let (pillaged, share) = after_floods(&mut game, &bank, 10);
     assert_eq!(pillaged, 0, "Egypt's Farms stand");
     assert_eq!(share, 1.0, "and take all of the silt");
+}
+
+/// 43 logged games had the Moment, each once, in the first of 1,871 turns
+/// with a Dam or the Great Bath; the 3,131 such turns after it had no second.
+#[test]
+fn a_flood_held_back_is_one_moment_a_player() {
+    let mut game = game();
+    let bank = riverbank(&mut game, "floodplains");
+    let city = game.place_city(0, bank[0], None);
+    let city_ref = game.cities.get_mut(&city).unwrap();
+    city_ref.wonders.insert(crate::name!("great_bath"), bank[1]);
+    let tile = game.map.tiles.get_mut(&bank[1]).unwrap();
+    tile.owner_city = Some(city);
+    tile.wonder = Some(crate::name!("great_bath"));
+    let moments = |game: &Game| {
+        let key = "historic_moment_awards:MOMENT_MITIGATED_RIVER_FLOOD";
+        game.players[0].counters.get(key).copied()
+    };
+    assert_eq!(moments(&game), None);
+    for seed in 1..=3 {
+        game.resolve_flood(&bank[1..2], 2, &mut Rng::new(seed));
+        assert_eq!(moments(&game), Some(1), "flood {seed}");
+    }
 }

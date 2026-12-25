@@ -86,6 +86,51 @@ pub(crate) fn apply_person_rivals(
     }
 }
 
+/// Mirror the AI bonuses the control mod handed out itself
+/// ([`StateSnapshot::cheat_level`], [`StateRival::cheat_level`]) into
+/// [`Game::seat_cheat_levels`], ours and the met rivals'. Without it a seat paid
+/// Deity's bonuses plans as if it made half of what it makes.
+///
+/// A Prince AI receives a step of yields, like an older export with a
+/// reported level of zero. The lower three AI difficulties receive nothing.
+/// Record zero steps for all four so none inherits a higher table's bonuses.
+pub(crate) fn apply_cheat_levels(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let top = game.rules.top_cheat_level();
+    let ours = (0, state.cheat_level, state.bonus_difficulty);
+    let theirs = state.rivals.iter().filter_map(|rival| {
+        let seat = *seat_of_host.get(&rival.player)?;
+        (seat != 0).then_some((seat, rival.cheat_level, rival.bonus_difficulty))
+    });
+    let mut levels = BTreeMap::new();
+    for (seat, level, difficulty) in std::iter::once(ours).chain(theirs) {
+        let Some(player) = game.players.get(seat) else {
+            continue;
+        };
+        let difficulty = difficulty
+            .filter(|n| (1..=8).contains(n))
+            .or_else(|| (level == Some(0)).then_some(4));
+        if player.observed_bonus_difficulty != difficulty {
+            game.players[seat].observed_bonus_difficulty = difficulty;
+        }
+        if let Some(steps) = difficulty.map(|n| n.saturating_sub(4)).or(level) {
+            levels.insert(seat, steps.min(top));
+        }
+    }
+    if game.seat_cheat_levels != levels {
+        game.seat_cheat_levels = levels;
+    }
+    if state.cheat_level == Some(0) {
+        game.human_seats.remove(&0);
+    }
+    if (state.seat.computer || state.cheat_level == Some(0)) && game.difficulty == "prince" {
+        game.ai_yield_rung = Some("prince".to_string());
+    }
+}
+
 /// Mirror the met rivals another CIVVIS seat of this hotseat table plays
 /// into [`Game::observed_fellow_seats`].
 ///

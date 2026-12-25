@@ -761,6 +761,9 @@ pub fn seat_level(game: &Game, pid: usize) -> Option<usize> {
     let level = |rung: &str| game.rules.difficulties.get(rung).map(|spec| spec.order + 1);
     let fair = level(PRINCE)?;
     if let Some(steps) = game.seat_cheat_level(pid) {
+        if let Some(actual) = game.players[pid].observed_bonus_difficulty {
+            return Some(actual);
+        }
         return Some(fair + steps);
     }
     if game.is_handicap_exempt(pid) {
@@ -800,25 +803,48 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
     })
 }
 
+/// The roster agent the live decider is on `lane`: the deployment agent
+/// contracted to that victory, or `jack` with no contract. Hot Seat
+/// (`tools/hotseat_options.py` `AGENT_LANES`) and the ELO tables
+/// (`beta/elo_page.py` `TWINS`) pair them the same way. `None` for Score, which
+/// no roster agent plays for.
+fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
+    let target = match lane {
+        LiveLane::Adaptive => None,
+        LiveLane::Target(target) => Some(target),
+    };
+    ROSTER.iter().find(|row| {
+        row.chassis == Chassis::Deployment
+            && row.target == target
+            && row.genes.is_empty()
+            && !row.industry_first
+    })
+}
+
 /// What our own seat in a mirrored game says: the strategy the live decider
 /// is actually playing (same instruction: "where we control the player ai
-/// strategy, then we should list out the actual strategy being used"). The
-/// live genome is no roster row, so it borrows no handle and no rating.
+/// strategy, then we should list out the actual strategy being used"), under
+/// the agent's own name. Until 2026-12-24 it was named by its victory, and the
+/// operator could not tell who that was: "what "CIVVIS SCIENCE" is. is this
+/// moonshotmaven? or different? not clear".
+/// The live game adds rules to the agent's genes (`deploy/live-force-on.txt`),
+/// so the seat borrows no rating.
 /// `None` is a follower that has not said which lane the decider is on.
 /// It plays from the person's seat, so its level is that seat's (`seat_level`).
 pub fn live_seat_json(lane: Option<LiveLane>, level: Option<usize>, built: Option<&str>) -> Value {
-    let (who, tilt) = match lane {
-        None => ("Advanced AI".to_string(), "Live agent".to_string()),
-        Some(LiveLane::Adaptive) => (
-            "Adaptive".to_string(),
-            "Live agent · whichever victory is open".to_string(),
-        ),
-        Some(LiveLane::Target(target)) => {
-            let id = target.as_str();
-            let lane = format!("{}{}", id[..1].to_ascii_uppercase(), &id[1..]);
-            let tilt = format!("Live agent · {lane} victory");
-            (lane, tilt)
-        }
+    let victory = |target: VictoryTarget| {
+        let id = target.as_str();
+        format!("{}{}", id[..1].to_ascii_uppercase(), &id[1..])
+    };
+    let tilt = match lane {
+        None => "Live agent".to_string(),
+        Some(LiveLane::Adaptive) => "Live agent · whichever victory is open".to_string(),
+        Some(LiveLane::Target(target)) => format!("Live agent · {} victory", victory(target)),
+    };
+    let who = match (lane, lane.and_then(live_agent)) {
+        (_, Some(agent)) => agent.handle.to_string(),
+        (Some(LiveLane::Target(target)), None) => victory(target),
+        _ => "Advanced AI".to_string(),
     };
     json!({
         "ai_username": civvis_name(&who, None),
@@ -1417,16 +1443,17 @@ mod tests {
     }
 
     #[test]
-    fn our_mirrored_seat_names_the_lane_it_plays() {
-        // Every id the live decider accepts names a lane.
+    fn our_mirrored_seat_names_the_agent_it_plays() {
+        // Every id the live decider accepts names the roster agent it plays;
+        // no agent plays for Score.
         for (id, handle) in [
-            ("science", "CIVVIS Science"),
-            ("culture", "CIVVIS Culture"),
-            ("religious", "CIVVIS Religious"),
-            ("diplomatic", "CIVVIS Diplomatic"),
-            ("domination", "CIVVIS Domination"),
+            ("science", "CIVVIS MoonshotMaven"),
+            ("culture", "CIVVIS TouristTrap"),
+            ("religious", "CIVVIS HolyRoller"),
+            ("diplomatic", "CIVVIS SwingVote"),
+            ("domination", "CIVVIS SiegeTheDay"),
             ("score", "CIVVIS Score"),
-            ("civvis", "CIVVIS Adaptive"),
+            ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));
             let seat = live_seat_json(Some(lane), Some(4), Some("2027-01-05T09:00:00Z"));

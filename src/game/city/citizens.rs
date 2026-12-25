@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use crate::small_list::SmallList;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -561,26 +562,10 @@ impl Game {
     /// One city's contribution, including authoritative host assignments.
     pub(crate) fn city_unimproved_worked_tiles(&self, pid: usize, cid: u32) -> usize {
         let _memo = self.query_memo();
-        let mut tiles_stack = [(0i32, 0i32); 32];
-        let mut tiles_len = 0usize;
-        let mut tiles_overflow: Vec<Pos> = Vec::new();
-        let had_kept = self
-            .with_kept_citizen_plan_shallow(cid, |plan| {
-                if plan.worked_tiles.len() <= tiles_stack.len() {
-                    tiles_len = plan.worked_tiles.len();
-                    tiles_stack[..tiles_len].copy_from_slice(&plan.worked_tiles);
-                } else {
-                    tiles_overflow = plan.worked_tiles.clone();
-                }
-            })
-            .is_some();
-        let worked: &[Pos] = if had_kept {
-            if tiles_overflow.is_empty() {
-                &tiles_stack[..tiles_len]
-            } else {
-                &tiles_overflow
-            }
-        } else {
+        let kept = self.with_kept_citizen_plan_shallow(cid, |plan| {
+            SmallList::<Pos, 32>::of((0, 0), &plan.worked_tiles)
+        });
+        let Some(worked) = kept else {
             let plan = self.city_citizen_plan(cid);
             return plan
                 .worked_tiles
@@ -1605,30 +1590,14 @@ impl Game {
         };
 
         if weights.is_none() {
-            let mut tiles_stack = [(0i32, 0i32); 32];
-            let mut tiles_len = 0usize;
-            let mut tiles_overflow: Vec<Pos> = Vec::new();
-            let mut kept_specialists: Vec<String> = Vec::new();
-            let had_kept = self
-                .with_kept_citizen_plan_shallow(cid, |plan| {
-                    if plan.worked_tiles.len() <= tiles_stack.len() {
-                        tiles_len = plan.worked_tiles.len();
-                        tiles_stack[..tiles_len].copy_from_slice(&plan.worked_tiles);
-                    } else {
-                        tiles_overflow = plan.worked_tiles.clone();
-                    }
-                    if !plan.specialists.is_empty() {
-                        kept_specialists = plan.specialists.clone();
-                    }
-                })
-                .is_some();
-            if had_kept {
-                let worked: &[Pos] = if tiles_overflow.is_empty() {
-                    &tiles_stack[..tiles_len]
-                } else {
-                    &tiles_overflow
-                };
-                return apply_existing_plan(worked, &kept_specialists, city_ctx, ys);
+            let kept = self.with_kept_citizen_plan_shallow(cid, |plan| {
+                (
+                    SmallList::<Pos, 32>::of((0, 0), &plan.worked_tiles),
+                    plan.specialists.clone(),
+                )
+            });
+            if let Some((worked, specialists)) = kept {
+                return apply_existing_plan(&worked, &specialists, city_ctx, ys);
             }
             if !self.observed_city_worked_tiles.is_empty() {
                 if let Some(worked_tiles) = self.observed_city_worked_tiles.get(&cid) {
@@ -1888,10 +1857,7 @@ impl Game {
                         None => (None, &self.map.tiles[&pos]),
                     }
                 };
-                if tile.district.is_some()
-                    || tile.district_foundation.is_some()
-                    || tile.wonder.is_some()
-                {
+                if tile.district.is_some() || tile.is_a_building_site() || tile.wonder.is_some() {
                     continue;
                 }
                 if tile

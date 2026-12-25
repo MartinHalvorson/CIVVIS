@@ -963,6 +963,13 @@ fn grove_and_sanctuary_yields_follow_appeal_and_unimproved_rules() {
     game.cities.get_mut(&city).unwrap().buildings = buildings;
     assert_eq!(improved, improved_without_preserve_buildings);
 
+    game.map.tiles.get_mut(&target).unwrap().improvement = Some(crate::name!("national_park"));
+    assert_eq!(
+        game.player_tile_yields(0, target, &game.map.tiles[&target]),
+        breathtaking,
+        "a National Park is no improvement"
+    );
+
     game.map.tiles.get_mut(&target).unwrap().improvement = None;
     game.map.tiles.get_mut(&preserve).unwrap().pillaged = true;
     assert_eq!(
@@ -1491,13 +1498,19 @@ fn special_placement_rules_cover_land_water_features_and_city_distance() {
     let far_neighbors = game.nbrs(far);
     assert!(game.map.set_river_edge(far, far_neighbors[0], true));
     assert!(game.map.set_river_edge(far, far_neighbors[1], true));
+    game.map
+        .set_floodplains(vec![vec![far, far_neighbors[0]], vec![far_neighbors[1]]]);
     assert!(is_site(&game, "dam", far));
 
-    game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = Some(crate::name!("dam"));
+    let dam = Some(crate::name!("dam"));
+    game.map.tiles.get_mut(&far_neighbors[1]).unwrap().district = dam;
     assert!(
-        !is_site(&game, "dam", far),
-        "a placed Dam reserves its connected river"
+        is_site(&game, "dam", far),
+        "a Dam on a river that joins this one leaves it open"
     );
+    game.map.tiles.get_mut(&far_neighbors[1]).unwrap().district = None;
+    game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = dam;
+    assert!(!is_site(&game, "dam", far), "one Dam to a river");
     game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = None;
     game.map.clear_rivers();
     assert!(game.map.set_river_edge(far, far_neighbors[0], true));
@@ -1757,6 +1770,10 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
         .unwrap();
     let city_position = game.units[&settler].pos;
     game.found_city_for(0, city_position, None);
+    // A Scout reports the nearest thing it sees, and that is to be the city.
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
     let scout_position = game
         .nbrs(city_position)
         .into_iter()

@@ -110,6 +110,9 @@
     // is the simulator's own page on it, which opens on the map with its
     // panels put away ("a phone opens on the map", app_standings.js): not a
     // debugger's page, and not a frame of one, which arrange themselves.
+    // `html.phone-box` is a page with the debugger's box over its map
+    // (`phoneBox`, app_standings.js): its panels are put away too, and the
+    // bar under the map opens them.
     {
       let phone = false;
       try {
@@ -118,6 +121,8 @@
       } catch (_) {}
       const mode = window.CIVVIS_PAGE_MODE;
       window.CIVVIS_PHONE = phone;
+      window.CIVVIS_PHONE_BOX = phone && window.parent === window && ["play", "strange", "worldsend"].includes(mode);
+      document.documentElement.classList.toggle("phone-box", window.CIVVIS_PHONE_BOX);
       window.CIVVIS_PHONE_STAGE = phone && window.parent === window &&
         (!mode || mode === "watch") && query.get("display") !== "dedicated";
       document.documentElement.classList.toggle("phone", phone);
@@ -369,35 +374,42 @@
      Now an element that reads one asks for it: the children of the elements
      named below, which are all that do (beta/press_shows_first_test.py). A
      browser without @property inherits them as before, and asking then changes
-     nothing (docs/VIEWER_SMOOTHNESS.md, "A panel's edge restyled the page"). */
-  @property --map-area-left { syntax: "*"; inherits: false; }
-  @property --map-area-top { syntax: "*"; inherits: false; }
-  @property --map-area-right { syntax: "*"; inherits: false; }
-  @property --map-area-bottom { syntax: "*"; inherits: false; }
-  @property --map-area-width { syntax: "*"; inherits: false; }
-  @property --map-area-height { syntax: "*"; inherits: false; }
-  @property --player-hud-left { syntax: "*"; inherits: false; }
-  @property --player-hud-top { syntax: "*"; inherits: false; }
-  @property --player-hud-height { syntax: "*"; inherits: false; }
-  @property --player-hud-max-height { syntax: "*"; inherits: false; }
-  @property --victory-hud-width { syntax: "*"; inherits: false; }
-  @property --compact-victory-hud-height { syntax: "*"; inherits: false; }
-  @property --minimap-height { syntax: "*"; inherits: false; }
-  @property --world-minimap-width { syntax: "*"; inherits: false; }
-  @property --compact-minimap-width { syntax: "*"; inherits: false; }
-  @property --compact-minimap-height { syntax: "*"; inherits: false; }
-  @property --panel-controls-clearance { syntax: "*"; inherits: false; }
-  @property --buildmark-clearance { syntax: "*"; inherits: false; }
-  @property --modal-padding { syntax: "*"; inherits: false; }
-  @property --workspace-inline-inset { syntax: "*"; inherits: false; }
-  @property --workspace-block-inset { syntax: "*"; inherits: false; }
-  @property --workspace-wide-inline-inset { syntax: "*"; inherits: false; }
-  @property --workspace-wide-block-inset { syntax: "*"; inherits: false; }
-  @property --turn-plate-width { syntax: "*"; inherits: false; }
-  @property --hud-ident-num-min { syntax: "*"; inherits: false; }
-  @property --sim-stats-height { syntax: "*"; inherits: false; }
-  @property --hud-tracks { syntax: "*"; inherits: false; }
-  @property --hud-table-min { syntax: "*"; inherits: false; }
+     nothing (docs/VIEWER_SMOOTHNESS.md, "A panel's edge restyled the page").
+
+     Safari inherits them too, on purpose: it alone knows the font below. An
+     element that asks is handed the new measurement there, but keeps the layout
+     it made of the old one. From 2026-12-23 to 25 the standings' headings stood
+     over other columns than their own in Safari. */
+  @supports not (font: -apple-system-body) {
+    @property --map-area-left { syntax: "*"; inherits: false; }
+    @property --map-area-top { syntax: "*"; inherits: false; }
+    @property --map-area-right { syntax: "*"; inherits: false; }
+    @property --map-area-bottom { syntax: "*"; inherits: false; }
+    @property --map-area-width { syntax: "*"; inherits: false; }
+    @property --map-area-height { syntax: "*"; inherits: false; }
+    @property --player-hud-left { syntax: "*"; inherits: false; }
+    @property --player-hud-top { syntax: "*"; inherits: false; }
+    @property --player-hud-height { syntax: "*"; inherits: false; }
+    @property --player-hud-max-height { syntax: "*"; inherits: false; }
+    @property --victory-hud-width { syntax: "*"; inherits: false; }
+    @property --compact-victory-hud-height { syntax: "*"; inherits: false; }
+    @property --minimap-height { syntax: "*"; inherits: false; }
+    @property --world-minimap-width { syntax: "*"; inherits: false; }
+    @property --compact-minimap-width { syntax: "*"; inherits: false; }
+    @property --compact-minimap-height { syntax: "*"; inherits: false; }
+    @property --panel-controls-clearance { syntax: "*"; inherits: false; }
+    @property --buildmark-clearance { syntax: "*"; inherits: false; }
+    @property --modal-padding { syntax: "*"; inherits: false; }
+    @property --workspace-inline-inset { syntax: "*"; inherits: false; }
+    @property --workspace-block-inset { syntax: "*"; inherits: false; }
+    @property --workspace-wide-inline-inset { syntax: "*"; inherits: false; }
+    @property --workspace-wide-block-inset { syntax: "*"; inherits: false; }
+    @property --turn-plate-width { syntax: "*"; inherits: false; }
+    @property --hud-ident-num-min { syntax: "*"; inherits: false; }
+    @property --sim-stats-height { syntax: "*"; inherits: false; }
+    @property --hud-tracks { syntax: "*"; inherits: false; }
+    @property --hud-table-min { syntax: "*"; inherits: false; }
+  }
   :where(#maparea, #map-area-editor, #cityscreen, #map-controls-dock, #zoomctl) > *,
   #maparea::before, #maparea::after {
     --map-area-left: inherit; --map-area-top: inherit; --map-area-right: inherit;
@@ -1079,7 +1091,13 @@
   .section-title { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   /* On the narrowest deck a long title gives way before the chevron does. */
   .section-title { min-width: 0; }
-  .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .05em; }
+  /* "Keyboard shortcuts" is the longest, and on a 1280px window it was cut
+     off for the sake of a hairline. */
+  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: .02em; }
+  #side[data-type-size="compact"] .section-label .rule { display: none; }
+  #side[data-type-size="compact"] .section-label { gap: 5px; }
+  #side[data-type-size="compact"] .section-title { gap: 6px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -1087,7 +1105,7 @@
     font-size: var(--type-control); line-height: 1; letter-spacing: 0;
   }
   .section-meta { min-width: 22px; flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-  .section-label .rule { height: 1px; min-width: 12px; flex: 1; background: linear-gradient(90deg, var(--line), transparent); }
+  .section-label .rule { height: 1px; min-width: 0; flex: 1; background: linear-gradient(90deg, var(--line), transparent); }
   .section-chevron {
     width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center;
     border-radius: 7px; color: var(--gold); background: #08120f66; border: 1px solid #30473f;
@@ -1424,10 +1442,13 @@
   }
   .turn-count .turn-label { font-size: 1em; }
   .turn-count.turn-count-playing-on { flex-wrap: wrap; }
+  /* A row and not a grid: Safari kept a grid's column as wide as the number
+     before, and a number with one digit more ran 18 px into the "/ 250". */
   .turn-progress {
-    flex: 0 0 auto; display: grid; grid-template-columns: auto auto; align-items: baseline;
+    flex: 0 0 auto; display: flex; align-items: baseline;
     column-gap: .3em; white-space: nowrap;
   }
+  .turn-progress > * { flex: none; }
   /* Late-game four-digit turns keep the same one-line reading by spending a
      little less space on its supporting labels, not by wrapping the number. */
   .turn-count.turn-count-long { column-gap: .2em; }
@@ -1565,7 +1586,9 @@
      plus the strip that restores them. The corner ✕ collapses the standings,
      so it goes with them. */
   #playerhud.standings-collapsed {
-    right: auto; width: auto;
+    /* In every arrangement: those of a narrow window place both its edges,
+       and left an empty panel beside the turn box until 2026-12-25. */
+    right: auto !important; width: auto;
     grid-template-columns: var(--turn-plate-width, 164px) min-content !important;
   }
   #playerhud.standings-collapsed > .player-standings,
@@ -1979,6 +2002,8 @@
     background: #0d1a16; color: #d8e2dd; font-size: var(--type-secondary); font-weight: 800; cursor: pointer;
   }
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
+  .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
+  .dossier-ability b { color: var(--gold-bright); }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -3285,7 +3310,9 @@
   @container final-standings (max-width: 936px) {
     .final-standings tr > :is(:first-child, :last-child) { position: sticky; z-index: 1; background: #0d1011; }
     .final-standings tr > :first-child { left: 0; }
-    .final-standings tr > :last-child { right: 0; border-left: 1px solid #d7b66a55; }
+    /* A pixel past the edge: at a part of a pixel the held column is painted
+       short of it, and what passes under showed there as slivers of figures. */
+    .final-standings tr > :last-child { right: -1px; border-left: 1px solid #d7b66a55; }
     .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
     /* Square, or the cells passing under show at the box's round corners. */
     .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
@@ -3304,6 +3331,21 @@
     }
     .final-standings thead th { vertical-align: bottom; }
     .final-standings thead .final-closest { white-space: normal; }
+    /* The turns may go under the road's name, in a row three lines tall as it
+       is. On one line the held Score covered the end of it: "Diplomatic -13"
+       read "Diplomatic -1", another figure. */
+    .final-standings td.final-closest { white-space: normal; }
+  }
+  /* An upright phone has no room for the name's end either: the version, which
+     is every row's. The narrowest have none for the Elo. This leaves the
+     closest victory whole beside "Gran Colombia" and in a wide typeface (a
+     phone's own, not the one a page is tried in). */
+  @container final-standings (max-width: 420px) {
+    .final-name { max-width: min(17em, 34cqi); }
+    .final-standings th, .final-standings td { padding-inline: 1.5px; }
+  }
+  @container final-standings (max-width: 300px) {
+    .final-standings :is(th, td).elo { display: none; }
   }
   .reign {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
@@ -3965,14 +4007,13 @@
   }
   .spec-controls #restart-sim .sub {
     display: block; margin-top: 3px; color: var(--muted); font-size: var(--type-label);
-    font-weight: 700; letter-spacing: .07em; white-space: nowrap;
+    font-weight: 700; letter-spacing: 0; white-space: nowrap;
   }
-  .spec-controls #restart-sim .sub::before { content: "with "; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim .sub { margin-inline: -3px; }
   .spec-controls #restart-sim.primary {
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
     border-color: #efd184; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
-  .spec-controls #restart-sim.primary .sub::before { content: ""; }
   .spec-controls #restart-sim.primary .sub { color: #51401f; }
   .speed-row, .view-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; margin-top: 9px; }
   .speed-row span, .view-row span { color: var(--muted); font-size: var(--type-small); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
@@ -4800,8 +4841,8 @@
     touch-action: none;
   }
   .hud-head-identity {
-    padding-inline: 3px; border-left: 1px solid #ffffff10;
-    font-size: var(--type-micro); letter-spacing: .025em;
+    padding-inline: 1px; border-left: 1px solid #ffffff10;
+    font-size: var(--type-micro); letter-spacing: 0;
   }
   .player-standings-drag + .hud-head-cell,
   .ribbon-stat-heading > .hud-head-cell:first-child { border-left-color: transparent; }
@@ -4832,8 +4873,8 @@
   }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
-     compact label's exact footprint; the active direction sits in the corner
-     instead of spending a character of a narrow heading such as SCORE. */
+     compact label's exact footprint; the active direction is a line under the
+     word (over it when ascending), where a corner arrow hid the E of SCORE. */
   .hud-sort-cell { position: relative; }
   #playerhud .hud-sort-head {
     position: absolute; inset: 0; z-index: 1; display: block; min-width: 0; min-height: 0;
@@ -4846,16 +4887,12 @@
     outline: 1px solid var(--gold-bright); outline-offset: -1px;
   }
   #playerhud .hud-sort-cell[data-hud-sort-active="true"] { color: #ecd37e; }
+  #playerhud .hud-sort-cell[data-hud-sort-active="true"] { padding-block: 3px; }
   #playerhud .hud-sort-head[data-hud-sort-active="true"]::after {
-    content: ""; position: absolute; right: 1px; width: 0; height: 0;
-    border-inline: 3px solid transparent;
+    content: ""; position: absolute; inset-inline: 3px; border-top: 1.5px solid currentColor;
   }
-  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="asc"]::after {
-    top: 2px; border-bottom: 5px solid currentColor;
-  }
-  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="desc"]::after {
-    top: 5px; border-top: 5px solid currentColor;
-  }
+  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="asc"]::after { top: 0; }
+  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="desc"]::after { bottom: 0; }
   .diplomacy-odds-head > span {
     min-width: 0; overflow: hidden; text-overflow: clip; text-align: right;
   }
@@ -7055,7 +7092,7 @@
      reliably. So the world has the whole screen. One strip over it says the
      turn and who leads, and holds Pause; one bar under it opens the deck, or
      one of the three panels, which rises over the map and does not resize it. */
-  #phonebar, .phone-button { display: none; }
+  #phonebar, .phone-button, #phone-name { display: none; }
   /* A finger pinches to zoom, and the tag covered half of the bar. */
   html.phone #zin, html.phone #zout, html.phone #buildmark { display: none; }
   html.phone #zoomctl button, html.phone #skynav button { min-width: 44px; height: 44px; }
@@ -7089,6 +7126,31 @@
   @media (max-width: 359px) { #phone-odds-word { display: none; } }
   #phone-pause { flex: 0 0 56px; padding: 0; border-left: 1px solid #ffffff14; font-size: 18px; }
   #phone-pause[hidden] { display: none; }
+  /* What the page is, in the left panel's own three lines (`.tagline`): that
+     panel is closed when a phone opens, and nothing on the screen named the
+     site or the game until 2026-12-25. It stands on the sky over the globe,
+     under every panel, and a finger on the map takes it away for good
+     (`phone-touched`), so it is never over a world somebody moved. */
+  html.phone-stage body.sidebar-hidden:not(.playing-solo) #phone-name {
+    position: absolute; z-index: 3; top: calc(var(--phone-top) + var(--phone-strip) + 18px); left: 14px; right: 14px;
+    display: block; margin: 0; color: #f0f2ee; font: 600 15px/1.36 var(--font-ui); text-align: center;
+    text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none; transition: opacity .4s ease, visibility .4s;
+  }
+  html.phone-touched #phone-name { opacity: 0; visibility: hidden; }
+  #phone-name > span { display: block; white-space: nowrap; }
+  #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
+  #phone-name b small { font-size: .58em; letter-spacing: .025em; }
+  #phone-name .tagline-note { margin-top: 3px; font-size: 11px; }
+  /* A short screen has a thin sky: the name alone and smaller, and on its
+     side beside the globe. */
+  @media (max-height: 700px) {
+    html.phone-stage body.sidebar-hidden:not(.playing-solo) #phone-name { top: calc(var(--phone-top) + var(--phone-strip) + 9px); font-size: 13px; line-height: 1.25; }
+    #phone-name b { margin-bottom: 4px; font-size: 22px; }
+    #phone-name .tagline-note { display: none; }
+  }
+  @media (orientation: landscape) {
+    html.phone-stage body.sidebar-hidden:not(.playing-solo) #phone-name { left: calc(var(--phone-left) + 12px); right: auto; text-align: left; }
+  }
 
   html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock {
     left: var(--phone-left); right: var(--phone-right); bottom: var(--phone-bottom);
@@ -7117,7 +7179,16 @@
   html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
   html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
   html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  /* Under the debugger's box the bar opens the same three panels, one at a
+     time and over the map, so the tracker stands at the top without the
+     standings above it. The research card gives way to the open deck, which
+     lies where it does. */
+  html.phone-box body.debugger-view.overlay-players-hidden #maparea #victoryhud { top: var(--panel-edge); }
+  html.phone-box body.debugger-view #zoomctl-main > .phone-button { display: block; }
+  html.phone-box body.debugger-view #zoomctl #mapareaset { display: none; }
+  html.phone-box body.debugger-view:not(.sidebar-hidden) #livetracker { visibility: hidden; }
   /* The button whose panel is up is the one that puts it away again. */
+  html.phone-box #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
 
@@ -7153,9 +7224,21 @@
     grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
   }
   html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  /* A civ's window, opened from its row, takes the standings' place. */
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
+    inset: auto var(--phone-right) calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left) !important;
+    width: auto !important; min-width: 0; height: auto !important;
+    max-height: min(60%, calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px)) !important;
+    animation: phone-sheet .18s ease-out;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .widget-resize-handle { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-head { min-height: 48px; padding-right: 50px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .overlay-close { top: 2px; right: 2px; width: 44px; height: 44px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-btn { min-height: 40px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-tag:not(.civ, .war) { display: none; } /* its rows say them */
   @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame, .dossier-window) { animation: none; }
   }
 
   /* The deck lies over the map between the strip and the bar, either way up. */
@@ -7228,6 +7311,11 @@
 </script>
 </head>
 <body aria-busy="false">
+<script>
+  // A phone's deck is closed before the first paint: app.js closes it
+  // (`togglePanel`), and until that has arrived it lay over the whole screen.
+  if (window.CIVVIS_PHONE) document.body.classList.add("sidebar-hidden");
+</script>
 <div id="moments" aria-live="polite"></div>
 <div id="frontdoor" role="dialog" aria-modal="true" aria-label="CIVVIS main menu" hidden>
   <section class="fd-menu" id="fd-menu">
@@ -7330,6 +7418,7 @@
     </button>
     <button id="phone-pause" type="button" aria-label="Pause simulation">⏸</button>
   </div>
+  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -8053,6 +8142,16 @@
         <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="50">Thermal distribution<select id="mappoles" style="margin-top:4px">
           <option value="poles" selected>Hot equator, cold poles</option>
           <option value="randomized">Randomized</option>
+        </select></label>
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="51">World age<select id="worldage" style="margin-top:4px">
+          <option value="new" title="As in a tournament lobby: many more Hills, and more Volcanoes.">New</option>
+          <option value="standard" title="As in a single-player game." selected>Standard</option>
+          <option value="old" title="Flatter ground, with fewer Hills and Volcanoes.">Old</option>
+        </select></label>
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="52">Start position<select id="startposition" style="margin-top:4px">
+          <option value="balanced" title="As in a tournament lobby: Horses and Iron near every civilization, and no Mountain beside one.">Balanced</option>
+          <option value="standard" title="As in a single-player game." selected>Standard</option>
+          <option value="legendary" title="Horses and Iron near every civilization, more luxuries and bonus resources, and Natural Wonders as near as they fall.">Legendary</option>
         </select></label>
         <div class="overlay-options game-advanced-setting civ6-hidden tactics-hidden" id="flat-map-wrap-settings"
              data-advanced-order="55" role="group" aria-labelledby="flat-map-wrap-title">

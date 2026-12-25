@@ -81,7 +81,7 @@ impl BasicAi {
                             !clears_bonus || g.rules.resources[resource].class != "bonus"
                         })
                         || tile.coastal_lowland != 0
-                        || tile.district_foundation.is_some()
+                        || tile.is_a_building_site()
                 })
             {
                 continue;

@@ -2,7 +2,7 @@
 //! order they are read in and the names the script and the stylesheet share.
 
 use super::*;
-use crate::setup::MAP_POLES;
+use crate::setup::{StartPosition, WorldAge, MAP_POLES};
 
 #[test]
 fn text_is_readable() {
@@ -481,6 +481,8 @@ fn the_lobby_asks_in_the_order_its_questions_depend_on() {
         "class=\"small game-advanced-setting civ6-hidden\" data-advanced-order=\"40\">Leader selection",
         "class=\"custom-leader-selection game-advanced-setting civ6-hidden\" data-advanced-order=\"45\"",
         "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"50\">Thermal distribution",
+        "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"51\">World age",
+        "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"52\">Start position",
         "class=\"overlay-options game-advanced-setting civ6-hidden tactics-hidden\" id=\"flat-map-wrap-settings\"",
         "class=\"small game-advanced-setting civ6-hidden\" data-advanced-order=\"60\">Map seed",
     ] {
@@ -1005,6 +1007,38 @@ fn teams_and_climate_are_settings_of_the_world() {
             spec.id,
             spec.name
         );
+    }
+}
+
+/// Civ VI's Start Position and World Age by its own names, each on its
+/// single-player default.
+#[test]
+fn the_lobby_offers_every_start_position_and_world_age() {
+    let offered = |select: &str| {
+        let menu = EMBEDDED_INDEX.split_once(&format!("<select id=\"{select}\""));
+        let options = menu.unwrap().1.split_once("</select>").unwrap().0;
+        let options = options.split("<option value=\"").skip(1);
+        let (mut ids, mut chosen) = (Vec::new(), Vec::new());
+        for option in options {
+            let id = option.split('"').next().unwrap();
+            ids.push(id);
+            if option.contains(" selected>") {
+                chosen.push(id);
+            }
+        }
+        assert_eq!(chosen, ["standard"], "{select}");
+        ids
+    };
+    let positions = StartPosition::ALL.map(StartPosition::id);
+    assert_eq!(offered("startposition"), positions);
+    assert_eq!(offered("worldage"), WorldAge::ALL.map(WorldAge::id));
+    for wired in [
+        "start_position: startPosition,",
+        "value = settings.start_position;",
+        "world_age: worldAge,",
+        "value = settings.world_age;",
+    ] {
+        assert!(EMBEDDED_APP_SETUP_JS.contains(wired), "{wired}");
     }
 }
 
@@ -2338,6 +2372,8 @@ fn one_civilization_opens_into_its_dossier() {
     assert!(EMBEDDED_INDEX.contains("function toggleCivDossier(id)"));
     assert!(EMBEDDED_INDEX.contains("p.ai_plan"));
     assert!(EMBEDDED_INDEX.contains(".civ-dossier {"));
+    // It opens on what the civilization and its leader can do (#5303).
+    assert!(EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ) +"));
     assert!(EMBEDDED_INDEX.contains("changed its grand strategy from"));
     // The gene program track: the strategy panel names the heuristic genes
     // steering the seats, fetched once from `/gene-program` beside the rules.
@@ -2615,6 +2651,22 @@ fn watching_a_civilization_frames_its_empire() {
     assert!(EMBEDDED_INDEX.contains("Number(unit.level) >= 3"));
     assert!(EMBEDDED_INDEX.contains("player log"));
     assert!(EMBEDDED_INDEX.contains("Spectator · combined summary"));
+    // Titles that end in "…" are fitted to the fraction of a pixel.
+    for title in [
+        "#side .section-title > span:last-child",
+        ".minimap-frame .minimap-label > span",
+    ] {
+        let rule = EMBEDDED_INDEX
+            .split_once(&format!("{{selector:\"{title}\""))
+            .unwrap()
+            .1;
+        assert!(
+            rule.split_once('}').unwrap().0.contains("exact:true"),
+            "{title}"
+        );
+    }
+    // The heading itself has no room for that, and showed "S…" at every width.
+    assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
 }
 
 #[test]

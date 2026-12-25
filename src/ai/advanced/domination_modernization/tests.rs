@@ -493,3 +493,178 @@ fn the_train_bound_for_the_objective_gets_the_one_upgrade_under_the_gene() {
         assert_eq!(upgraded(units[0]), !gene, "gene {gene}: the other Archer");
     }
 }
+
+#[test]
+fn non_domination_slots_professional_army_only_in_military_slot_not_wildcard() {
+    let (mut g, _, _, units) = fixture();
+    prepare_civics(&mut g);
+    g.players[0].civics.extend(
+        ["mercenaries", "military_training"]
+            .into_iter()
+            .map(Name::new),
+    );
+    // Monarchy has 3 military, 1 economic, 1 diplomatic, 1 wildcard slot.
+    // Fill all slots: routine feudal_contract in military can yield, while
+    // conscription, retainers, and economic/wildcard multipliers stay intact.
+    g.players[0].policies = [
+        "conscription",
+        "retainers",
+        "feudal_contract",
+        "natural_philosophy",
+        "charismatic_leader",
+        "urban_planning",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    let undiscounted = g.unit_gold_upgrade_offer(0, units[0]).unwrap().1;
+    g.players[0].gold = undiscounted + 50.0;
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        sci.all_lane_upgrade_policy(&g, 0),
+        Some("professional_army")
+    );
+    assert_eq!(AdvancedAi::legacy().all_lane_upgrade_policy(&g, 0), None);
+
+    sci.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("professional_army")));
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("conscription")));
+    assert!(g.players[0].policies.contains(&crate::name!("retainers")));
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("natural_philosophy")));
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("urban_planning")));
+}
+
+#[test]
+fn non_domination_pre_upgrade_seats_discount_card_on_open_deck() {
+    let (mut g, _, _, units) = fixture();
+    prepare_civics(&mut g);
+    g.players[0].civics.extend(
+        ["mercenaries", "military_training"]
+            .into_iter()
+            .map(Name::new),
+    );
+    g.players[0].policies = [
+        "conscription",
+        "retainers",
+        "feudal_contract",
+        "urban_planning",
+        "charismatic_leader",
+        "inspiration",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    let undiscounted = g.unit_gold_upgrade_offer(0, units[0]).unwrap().1;
+    // Enough to upgrade both Archers at 50% off (plus floor), but only one at full price.
+    g.players[0].gold = undiscounted + 40.0;
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let taken = sci.modernize_army_preserving_air_wing(&mut g, 0, 30.0, 0.5);
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("professional_army")));
+    assert_eq!(
+        taken, 2,
+        "both Archers should upgrade at the 50% discounted Gold price"
+    );
+}
+
+#[test]
+fn force_modernization_recognizes_halved_resource_bill_on_culture_lane() {
+    let (mut g, _, _, units) = fixture();
+    prepare_civics(&mut g);
+    g.players[0].civics.insert(crate::name!("urbanization"));
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    for uid in &units {
+        g.units.get_mut(uid).unwrap().kind = crate::name!("swordsman");
+    }
+    let full_res = g
+        .unit_upgrade_resource_price(0, units[0], crate::name!("man_at_arms"))
+        .unwrap();
+    let half_res = (full_res * 0.5).floor();
+    // Hold only enough Iron for the Force Modernization discounted bill, not the full bill.
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), half_res);
+    g.players[0].gold = 500.0;
+
+    let cul = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(
+        cul.all_lane_upgrade_policy(&g, 0),
+        Some("force_modernization")
+    );
+}
+
+#[test]
+fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
+    let (mut g, _, _, _) = fixture();
+    g.players[0].techs.clear();
+    g.players[0].techs.extend(
+        [
+            "pottery",
+            "animal_husbandry",
+            "mining",
+            "masonry",
+            "archery",
+            "writing",
+            "bronze_working",
+            "iron_working",
+            "wheel",
+            "engineering",
+            "currency",
+            "apprenticeship",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    // Three normal Campus+Library cities avoid pop-30 amenity penalties while
+    // producing Medieval-era science well inside the 20-turn Machinery window.
+    g.found_city_for(0, (8, 4), None);
+    g.found_city_for(0, (4, 8), None);
+    for cid in g.player_city_ids(0) {
+        let pos = g.cities[&cid].pos;
+        let campus_pos = (pos.0 + 1, pos.1);
+        g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 6;
+        city.districts.insert(crate::name!("campus"), campus_pos);
+        city.buildings.push(crate::name!("library"));
+        city.buildings.push(crate::name!("university"));
+    }
+    // Add a third Archer so the standing force reaches the Machinery Eureka bar.
+    g.spawn_test_unit("archer", 0, (4, 6));
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.clear();
+    // Give the rival stronger forces so it registers as an unfriendly threat.
+    for dy in 0..4 {
+        g.spawn_test_unit("knight", 1, (14, 4 + dy));
+    }
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        sci.standing_archers_machinery_goal(&g, 0),
+        Some("machinery"),
+        "Science seat with 3 Archers, Apprenticeship, and a stronger unfriendly rival should unlock Machinery"
+    );
+    assert_eq!(
+        AdvancedAi::legacy().standing_archers_machinery_goal(&g, 0),
+        None
+    );
+
+    // Declared friendship removes the threat so a peaceful victory beeline is untouched.
+    g.players[0].friends_until.insert(1, g.turn + 20);
+    assert_eq!(
+        sci.standing_archers_machinery_goal(&g, 0),
+        None,
+        "peaceful seat whose neighbors are Friendly should not divert off its victory tech"
+    );
+}

@@ -11,6 +11,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::small_list::SmallList;
 
 mod errands;
 mod gifts;
@@ -510,6 +511,7 @@ fn gp_kind_index(rules: &Arc<crate::rules::Rules>) -> Option<&GpKindIndex> {
 #[derive(Clone, Copy)]
 enum GpActivationBlocker<'a> {
     Live(&'a str),
+    LeaderNeverAttracts,
     NeedsCampus(&'static str),
     NeedsIndustrialZone(&'static str),
     NeedsSpaceport,
@@ -533,6 +535,9 @@ impl GpActivationBlocker<'_> {
     fn into_message(self) -> String {
         match self {
             Self::Live(blocker) => blocker.to_string(),
+            Self::LeaderNeverAttracts => {
+                "this leader never attracts a Great Person of this class".into()
+            }
             Self::NeedsCampus(role) => format!("this Great {role} requires an active Campus"),
             Self::NeedsIndustrialZone(role) => {
                 format!("this Great {role} requires an active Industrial Zone")
@@ -667,8 +672,6 @@ struct GpMarketCacheEntry {
     /// Per GP kind slot (`0..9`): `None` = not computed yet, `Some(None)` = class exhausted,
     /// `Some(Some(cost))` = exact point cost (from `great_person_offer_costs` or market formula).
     offer_cost: [Option<Option<f64>>; 9],
-    /// Per GP kind slot (`0..9`): cached `great_person_class_earnable` roster availability.
-    has_unretired: [Option<bool>; 9],
 }
 
 thread_local! {
@@ -710,25 +713,79 @@ impl Game {
                 rules_weak: std::sync::Arc::downgrade(&self.rules),
                 current: [None; 9],
                 offer_cost: [None; 9],
-                has_unretired: [None; 9],
             });
             f(slots[0].as_mut().unwrap())
         })
+    }
+
+    /// The person of a class on offer: whoever of `people`, listed by era and
+    /// then id, has entered the market and is not recruited yet. Where nobody
+    /// was drawn, as in a save from before 2026-12-25, the first who still could
+    /// be stands in.
+    fn person_on_offer(&self, people: &[Name]) -> Option<Name> {
+        let costs = &self.great_person_offer_costs;
+        let drawn = people.iter().find(|id| {
+            costs.contains_key(id.as_str()) && !self.retired_great_people.contains(id.as_str())
+        });
+        drawn
+            .copied()
+            .or_else(|| self.next_in_class(people).first().copied())
+    }
+
+    /// Who may enter the market next: those left of the earliest era that has
+    /// somebody and that the world has not passed. What is left of an era when
+    /// the world moves on is never offered, and nobody new comes in the Future
+    /// era. All 551 people drawn in six logged games, and 3,239 in the live
+    /// ones, came this way (docs/FIDELITY.md, "Who the next Great Person is").
+    fn next_in_class(&self, people: &[Name]) -> Vec<Name> {
+        let mut left: Vec<Name> = Vec::new();
+        for &id in people {
+            let Some(spec) = self.rules.great_people.get_interned(id) else {
+                continue;
+            };
+            if spec.era < self.world_era || self.retired_great_people.contains(id.as_str()) {
+                continue;
+            }
+            match left.first() {
+                Some(first) if self.rules.great_people[*first].era != spec.era => break,
+                _ => left.push(id),
+            }
+        }
+        left
+    }
+
+    /// Everybody of a class, by era and then id. The list made at load serves
+    /// unless the ruleset was edited since (tests trim it with `retain` or add
+    /// to it with `insert`).
+    fn great_people_of(&self, kind: &str) -> std::borrow::Cow<'_, [Name]> {
+        let rules = &self.rules;
+        let lists = &rules.great_people_by_kind;
+        let listed = lists.values().map(Vec::len).sum::<usize>();
+        let people = lists.get(kind).map_or(&[][..], Vec::as_slice);
+        if listed == rules.great_people.len()
+            && people
+                .iter()
+                .all(|id| rules.great_people.get_interned(*id).is_some())
+        {
+            return people.into();
+        }
+        let mut people: Vec<Name> = rules
+            .great_people
+            .iter()
+            .filter(|(_, spec)| spec.kind == kind)
+            .map(|(id, _)| *id)
+            .collect();
+        people.sort_by_key_shared(|id| (rules.great_people[*id].era, *id));
+        people.into()
     }
 
     fn current_great_person_with_id(
         &self,
         kind: &str,
     ) -> Option<(Option<Name>, &str, &crate::rules::GreatPersonSpec)> {
-        // The class's people are listed at load in the order this takes them
-        // (`Rules::great_people_by_kind`): the first not yet retired is the
-        // earliest-era, lowest-id one the walk over the whole ruleset would
-        // choose. A ruleset edited after load (tests trim it with `retain` or
-        // add to it with `insert`) no longer matches its lists — the totals
-        // differ, or a listed person is gone — and is walked as before.
         let rules = &self.rules;
-        if let Some(slot) = gp_kind_slot(kind) {
-            let cached = self.with_gp_market_cache_mut(|entry| {
+        let cached = gp_kind_slot(kind).and_then(|slot| {
+            self.with_gp_market_cache_mut(|entry| {
                 if let Some(found) = entry.current[slot] {
                     return Some(found);
                 }
@@ -736,62 +793,20 @@ impl Game {
                 if idx.listed_total != rules.great_people.len() {
                     return None;
                 }
-                let people: &[Name] = &idx.by_slot[slot];
-                let has_retired = !self.retired_great_people.is_empty();
-                let mut found = None;
-                for &id in people {
-                    if has_retired && self.retired_great_people.contains(id.as_str()) {
-                        continue;
-                    }
-                    found = Some(id);
-                    break;
-                }
+                let found = self.person_on_offer(&idx.by_slot[slot]);
                 entry.current[slot] = Some(found);
-                entry.has_unretired[slot] = Some(found.is_some());
                 Some(found)
-            });
-            if let Some(found) = cached {
-                let id = found?;
-                if let Some(spec) = rules.great_people.get_interned(id) {
-                    return Some((Some(id), id.as_str(), spec));
-                }
-            }
-        }
-        let listed = rules
-            .great_people_by_kind
-            .values()
-            .map(Vec::len)
-            .sum::<usize>();
-        if listed == rules.great_people.len() {
-            let people = rules
-                .great_people_by_kind
-                .get(kind)
-                .map_or(&[][..], Vec::as_slice);
-            let mut current = None;
-            let mut stale = false;
-            let has_retired = !self.retired_great_people.is_empty();
-            for &id in people {
-                if has_retired && self.retired_great_people.contains(id.as_str()) {
-                    continue;
-                }
-                match rules.great_people.get_interned(id) {
-                    Some(spec) => current = Some((Some(id), id.as_str(), spec)),
-                    None => stale = true,
-                }
-                break;
-            }
-            if !stale {
-                return current;
-            }
-        }
-        rules
-            .great_people
-            .iter()
-            .filter(|(id, spec)| {
-                spec.kind == kind && !self.retired_great_people.contains(id.as_str())
             })
-            .min_by_key(|(id, spec)| (spec.era, *id))
-            .map(|(id, spec)| (Some(*id), id.as_str(), spec))
+        });
+        let listed = |id: Name| {
+            let spec = rules.great_people.get_interned(id)?;
+            Some((Some(id), id.as_str(), spec))
+        };
+        match cached {
+            Some(None) => None,
+            Some(Some(id)) if rules.great_people.get_interned(id).is_some() => listed(id),
+            _ => listed(self.person_on_offer(&self.great_people_of(kind))?),
+        }
     }
 
     pub fn current_great_person(
@@ -846,7 +861,7 @@ impl Game {
     /// ahead of the era"): all 906 offers made ahead of a later world era stood
     /// at this price, 107 Writers, Artists and Musicians among them, and all 31
     /// made in the Ancient era at the bare one.
-    fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
+    pub(crate) fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
         let ahead = person.era.saturating_sub(self.world_era);
         if ahead == 0 || self.world_era == 0 || person.kind == "prophet" {
             return self.game_speed.scale(person.cost);
@@ -858,42 +873,63 @@ impl Game {
         (self.game_speed.scale(surcharged) / 5.0 + 1e-9).floor() * 5.0
     }
 
-    /// Record the price of every currently exposed class offer. Existing
-    /// entries are intentionally retained when the World Era advances.
+    /// Draw somebody for every class with nobody on offer, and record the price
+    /// they enter at. That price stays when the World Era advances. The draw has
+    /// a stream of its own, so whom a civilization recruits does not move the
+    /// game's other dice.
     pub(super) fn refresh_great_person_offers(&mut self) {
-        let fast_kinds = gp_kind_index(&self.rules)
-            .is_some_and(|idx| idx.listed_total == self.rules.great_people.len());
-        let offers: Vec<(String, f64)> = if fast_kinds {
-            self.rules
-                .great_people_by_kind
-                .keys()
-                .filter_map(|kind| {
-                    let (id, person) = self.current_great_person(kind)?;
-                    if self.great_person_offer_costs.contains_key(id) {
-                        return None;
-                    }
-                    Some((id.to_string(), self.great_person_market_cost(person)))
-                })
-                .collect()
-        } else {
-            self.rules
-                .great_people
-                .values()
-                .map(|person| person.kind.clone())
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .filter_map(|kind| {
-                    let (id, person) = self.current_great_person(&kind)?;
-                    if self.great_person_offer_costs.contains_key(id) {
-                        return None;
-                    }
-                    Some((id.to_string(), self.great_person_market_cost(person)))
-                })
-                .collect()
-        };
-        for (id, cost) in offers {
-            self.great_person_offer_costs.entry(id).or_insert(cost);
+        let kinds: BTreeSet<String> = self
+            .rules
+            .great_people
+            .values()
+            .map(|person| person.kind.clone())
+            .collect();
+        for kind in kinds {
+            let people = self.great_people_of(&kind);
+            let waiting = people.iter().any(|id| {
+                self.great_person_offer_costs.contains_key(id.as_str())
+                    && !self.retired_great_people.contains(id.as_str())
+            });
+            let next = self.next_in_class(&people);
+            if waiting || next.is_empty() {
+                continue;
+            }
+            let gone = self.retired_great_people.len() as u64;
+            let drawn = next[self.disaster_rng(&kind, gone).below(next.len())];
+            let cost = self.great_person_market_cost(&self.rules.great_people[drawn]);
+            self.great_person_offer_costs
+                .insert(drawn.to_string(), cost);
         }
+    }
+
+    /// Put `person` on offer for their class at `cost`, in place of whoever is.
+    /// The live game names its own. `None`, and somebody the roster does not
+    /// have, price whoever is on offer here.
+    pub(crate) fn name_great_person_offer(&mut self, kind: &str, person: Option<&str>, cost: f64) {
+        let known = person.filter(|id| {
+            let spec = self.rules.great_people.get(*id);
+            spec.is_some_and(|spec| spec.kind == kind)
+        });
+        let id = match known {
+            Some(id) => {
+                for other in self.great_people_of(kind).into_owned() {
+                    if !self.retired_great_people.contains(other.as_str())
+                        && self.great_person_offer_costs.contains_key(other.as_str())
+                    {
+                        self.great_person_offer_costs.remove(other.as_str());
+                    }
+                }
+                if self.retired_great_people.contains(id) {
+                    self.retired_great_people.remove(id);
+                }
+                id.to_string()
+            }
+            None => match self.current_great_person(kind) {
+                Some((id, _)) => id.to_string(),
+                None => return,
+            },
+        };
+        self.great_person_offer_costs.insert(id, cost);
     }
 
     /// Point cost of the named person currently offered in this global
@@ -1033,9 +1069,13 @@ impl Game {
     /// founded), and any other class once the last named individual anywhere
     /// has been claimed. On a mirrored seat the host's own timeline is the
     /// authority for the latter (`live_great_person_exhausted`); headless
-    /// games ask CIVVIS's roster. What such a class earns is not lost — see
+    /// games ask CIVVIS's roster. Two leaders never attract a class at all
+    /// ([`Self::leader_never_attracts`]). What such a class earns is not lost — see
     /// [`Self::unused_great_person_faith`].
     pub fn great_person_class_earnable(&self, pid: usize, kind: &str) -> bool {
+        if self.leader_never_attracts(pid, kind) {
+            return false;
+        }
         if kind == "prophet" {
             let player = &self.players[pid];
             if player.religion.is_some() || player.prophet_pending {
@@ -1051,37 +1091,6 @@ impl Game {
         }
         if let Some(exhausted) = self.players[pid].live_great_person_exhausted.as_ref() {
             return !exhausted.contains(kind);
-        }
-        if let Some(slot) = gp_kind_slot(kind) {
-            let cached = self.with_gp_market_cache_mut(|entry| {
-                if let Some(earnable) = entry.has_unretired[slot] {
-                    return Some(earnable);
-                }
-                let idx = gp_kind_index(&self.rules)?;
-                if idx.listed_total != self.rules.great_people.len() {
-                    return None;
-                }
-                let people: &[Name] = &idx.by_slot[slot];
-                let earnable = if people.is_empty() {
-                    false
-                } else if self.retired_great_people.len() < people.len() {
-                    // Every entry in `people` is distinct; if fewer people in total
-                    // have been retired across all classes, at least one remains.
-                    true
-                } else {
-                    // Check late-era candidates first: until the class is fully
-                    // exhausted, the last entry is almost always still available.
-                    people
-                        .iter()
-                        .rev()
-                        .any(|id| !self.retired_great_people.contains(id.as_str()))
-                };
-                entry.has_unretired[slot] = Some(earnable);
-                Some(earnable)
-            });
-            if let Some(earnable) = cached {
-                return earnable;
-            }
         }
         self.current_great_person(kind).is_some()
     }
@@ -1299,9 +1308,7 @@ impl Game {
                 // Track active district families once during the district walk so the
                 // building pass below checks `building_district_is_active` in O(1) without
                 // re-walking `c.districts` / `c.defending_districts` / `self.map.tiles`.
-                let mut active_fams = [holy_site_name; 16];
-                let mut active_fams_len = 0usize;
-                let mut active_fams_overflow: Vec<Name> = Vec::new();
+                let mut active_fams = SmallList::<Name, 16>::new(holy_site_name);
                 let record_active_fams = gp_idx.is_some() && !c.buildings.is_empty();
                 for (d, position) in &c.districts {
                     if !self.district_is_active(c, d, *position) {
@@ -1311,17 +1318,7 @@ impl Game {
                     if record_active_fams {
                         let dfam =
                             dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
-                        if !active_fams[..active_fams_len].contains(&dfam)
-                            && (active_fams_overflow.is_empty()
-                                || !active_fams_overflow.contains(&dfam))
-                        {
-                            if active_fams_len < active_fams.len() {
-                                active_fams[active_fams_len] = dfam;
-                                active_fams_len += 1;
-                            } else {
-                                active_fams_overflow.push(dfam);
-                            }
-                        }
+                        active_fams.push_new(dfam);
                     }
                     if let (Some(idx), Some(dinfo)) = (gp_idx, dinfo_opt) {
                         if dinfo.gpp_len > 0 {
@@ -1483,10 +1480,7 @@ impl Game {
                                 continue;
                             }
                             if let Some(req_fam) = binfo.district_family {
-                                if !active_fams[..active_fams_len].contains(&req_fam)
-                                    && (active_fams_overflow.is_empty()
-                                        || !active_fams_overflow.contains(&req_fam))
-                                {
+                                if !active_fams.contains(&req_fam) {
                                     continue;
                                 }
                             }
@@ -1865,6 +1859,9 @@ impl Game {
     ) -> Result<(), GpActivationBlocker<'a>> {
         if let Some(blocker) = self.live_great_person_offer_blocker(pid, kind) {
             return Err(GpActivationBlocker::Live(blocker));
+        }
+        if self.leader_never_attracts(pid, kind) {
+            return Err(GpActivationBlocker::LeaderNeverAttracts);
         }
         // The live named offer is authoritative. Its exported blocker above
         // carries the host's actual district requirement; applying CIVVIS's

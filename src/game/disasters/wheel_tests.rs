@@ -47,6 +47,17 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
 
+/// A row's slices together: each is a whole number of marks, ten to an
+/// occurrence.
+fn marks(row: &[f64], wider: f64) -> f64 {
+    let slice = |occurrences: &f64| (10.0 * occurrences * wider + 1e-9).floor() / 10.0;
+    row.iter().map(slice).sum()
+}
+
+/// Moderate's rows for a river's floods and a volcano's eruptions.
+const FLOODS: [f64; 3] = [2.0, 1.5, 1.0];
+const ERUPTIONS: [f64; 3] = [4.0, 2.5, 1.5];
+
 /// ★ `OccurrencesPerGame` for floods is a river's, not the world's: Moderate's
 /// 2, 1.5 and 1 for each river a civilization has seen, three tenths more until
 /// the first of each. Read as the world's, the engine had one flood for every
@@ -70,13 +81,19 @@ fn each_river_floods_on_its_own_count() {
         "a river nobody has seen has no name and no floods"
     );
     game.players[0].explored.insert(banks[0]);
-    assert!(close(game.disaster_rate("river_flood"), 4.5 * 1.3));
+    assert!(close(
+        game.disaster_rate("river_flood"),
+        marks(&FLOODS, 1.3)
+    ));
     game.players[1].explored.insert(banks[1]);
-    assert!(close(game.disaster_rate("river_flood"), 2.0 * 4.5 * 1.3));
+    assert!(close(
+        game.disaster_rate("river_flood"),
+        2.0 * marks(&FLOODS, 1.3)
+    ));
     game.disaster_sites.strike(banks[0], 1);
     assert!(close(
         game.disaster_rate("river_flood"),
-        2.0 * 4.5 * 1.3 - 0.3 * 2.0
+        2.0 * marks(&FLOODS, 1.3) - 0.3 * 2.0
     ));
 }
 
@@ -94,7 +111,10 @@ fn rivers_that_touch_flood_apart() {
     assert_eq!(game.map.floodplains().len(), 1);
     game.map.set_floodplains(vec![vec![middle], vec![other]]);
     assert_eq!(game.map.floodplains().len(), 2);
-    assert!(close(game.disaster_rate("river_flood"), 2.0 * 4.5 * 1.3));
+    assert!(close(
+        game.disaster_rate("river_flood"),
+        2.0 * marks(&FLOODS, 1.3)
+    ));
 }
 
 /// Every Floodplains tile of a generated world belongs to a river of its map,
@@ -128,7 +148,10 @@ fn eruptions_count_by_active_volcano() {
     assert!(!game.volcano_active(ground[0]));
     assert_eq!(game.disaster_rate("volcanic_eruption"), 0.0);
     game.disaster_sites.awake.insert(ground[0]);
-    assert!(close(game.disaster_rate("volcanic_eruption"), 8.0 * 1.3));
+    assert!(close(
+        game.disaster_rate("volcanic_eruption"),
+        marks(&ERUPTIONS, 1.3)
+    ));
     game.disaster_sites.awake.clear();
 
     become_feature(&mut game, ground[1], "vesuvius");
@@ -146,7 +169,8 @@ fn eruptions_count_by_active_volcano() {
     let twin = game.map.neighbors(ground[1])[0];
     become_feature(&mut game, twin, "eyjafjallajokull");
     let rate = game.disaster_rate("volcanic_eruption");
-    assert!(close(rate, 6.5 * 1.3), "two tiles, one volcano: {rate}");
+    let row = marks(&[4.0, 2.5], 1.3);
+    assert!(close(rate, row), "two tiles, one volcano: {rate}");
 }
 
 /// The classes with no place of their own go by the size of the map: Moderate's
@@ -155,17 +179,18 @@ fn eruptions_count_by_active_volcano() {
 fn storms_droughts_and_fires_go_by_the_size_of_the_map() {
     let game = dry_world();
     let small = 74.0 * 46.0 / 4536.0;
-    for (class, moderate) in [
-        ("drought", 28.0),
-        ("hurricane", 18.0),
-        ("tornado", 18.0),
-        ("blizzard", 10.0),
-        ("dust_storm", 10.0),
-        ("forest_fire", 6.0),
-        ("jungle_fire", 6.0),
-    ] {
+    let rows: [(&str, &[f64]); 7] = [
+        ("drought", &[23.0, 5.0]),
+        ("hurricane", &[15.0, 3.0]),
+        ("tornado", &[15.0, 3.0]),
+        ("blizzard", &[8.0, 2.0]),
+        ("dust_storm", &[8.0, 2.0]),
+        ("forest_fire", &[6.0]),
+        ("jungle_fire", &[6.0]),
+    ];
+    for (class, moderate) in rows {
         let rate = game.disaster_rate(class);
-        assert!(close(rate, moderate * small), "{class}: {rate}");
+        assert!(close(rate, marks(moderate, small)), "{class}: {rate}");
     }
 }
 
@@ -205,8 +230,47 @@ fn a_degree_of_warming_widens_only_the_slices_that_ask_for_it() {
     for ((class, severity, wider), cold) in slices.iter().zip(cold) {
         let warm = width(&game, class, *severity);
         assert!(
-            close(warm, cold * wider),
+            close(warm, marks(&[cold], *wider)),
             "{class} {severity}: {cold} to {warm}"
+        );
+    }
+}
+
+/// The climate screen's chances, whole percents of an Online game's 2,500
+/// marks. On Small maps live storms read 16% cold, 17% from about a quarter of a
+/// degree and 18% from about 0.9; three known rivers read 6% and never 7%, six 13% and never 14%.
+#[test]
+fn the_chances_are_the_ones_the_climate_screen_shows() {
+    let mut game = dry_world();
+    let percent = |game: &Game, classes: &[&str]| {
+        let marks: f64 = classes.iter().map(|class| game.disaster_rate(class)).sum();
+        (10.0 * marks / 2_500.0 * 100.0 + 1e-6).floor()
+    };
+    let storms = ["hurricane", "tornado", "blizzard", "dust_storm"];
+    for (degrees, storm, drought) in [(0.0, 16.0, 8.0), (0.3, 17.0, 8.0), (1.0, 18.0, 9.0)] {
+        game.players[0].co2_emissions = 2.0 * degrees * game.co2_per_climate_point();
+        assert_eq!(percent(&game, &storms), storm, "storms at {degrees}");
+        assert_eq!(
+            percent(&game, &["drought"]),
+            drought,
+            "drought at {degrees}"
+        );
+    }
+    game.players[0].co2_emissions = 0.0;
+    let banks = open_ground(&game, 6);
+    for bank in &banks {
+        become_feature(&mut game, *bank, "grassland_floodplains");
+        game.players[0].explored.remove(bank);
+    }
+    game.map
+        .set_floodplains(banks.iter().map(|bank| vec![*bank]).collect());
+    for (known, flood) in [2.0, 4.0, 6.0, 9.0, 11.0, 13.0].into_iter().enumerate() {
+        game.players[0].explored.insert(banks[known]);
+        assert_eq!(
+            percent(&game, &["river_flood"]),
+            flood,
+            "{} rivers",
+            known + 1
         );
     }
 }

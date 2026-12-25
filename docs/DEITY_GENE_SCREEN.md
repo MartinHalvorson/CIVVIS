@@ -17,6 +17,12 @@ existing CLI (`--deployment-genome`, `--live-genome`, `--genes`, `--trace`,
 the gene ledger (`docs/gene_ledger.json`) or `GENE_HEURISTIC_RANKING.md`, and
 never launches Civilization VI.
 
+**The measured seat plays what a live seat plays:** the default genes and
+`deploy/live-force-on.txt`, about 630 in all. `--baseline-genome live-science`
+(or another lane) adds that lane's list, and `defaults` leaves the live list out.
+Until 2026-12-25 the default was `defaults`, 469 genes, so a snapshot below that
+does not name its genome played those. A report now says which it was.
+
 ## Named Evaluation Profiles
 
 Run `python3 tools/deity_gene_screen.py profiles` to print the current profile
@@ -24,7 +30,9 @@ definitions and flags.
 
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
-| `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 525 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
+| `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --rival-victory-pace 480 --rival-statue 100:89-116 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
+| `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -51,8 +59,95 @@ See [`docs/GENE_SCREEN.md`](GENE_SCREEN.md), "Rivals on the real economy".
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80
 and turn-100 survival and cities lost) at roughly half the compute cost of full
-250-turn games. Pass `--turns 250` whenever measuring late-game win rates or
-avoiding proportional phase-clock shifts (`docs/GENE_SCREEN.md`).
+250-turn games. ⚠ Do not add `--turns 250` to it to read wins: nothing in it
+slows the rivals after turn 120. They win by Science at a median turn 130 (53 of
+60 games), where live ones do at 173, and a seat on the live rules wins 12% there
+against 38% on `rhai-5-live-whole`. The tool warns.
+
+Note on `rhai-5-live-whole` (refitted 2026-12-25, #9791): this is the profile for
+win rates. Its rivals are those of #9754 on the yields live ones have
+(`--rival-live-yields`: Production 255 at turn 80 and 424 at turn 100, live 275
+and 478). The first fit left that switch out and had them make about twice as
+much, 583 and 814. Dearer space projects (`--rival-victory-pace`) then hold their
+finish to that of 29 live Deity games RHAI v5 won by Science (2026-12-12 to 12-24:
+mean turn 174, spread 15). Seats on the live rules, every victory open:
+
+| Settings | Games | Our wins | Our Diplomatic wins, median | Rivals' Science wins, mean | Rivals win by |
+|---|---:|---:|---|---:|---|
+| pace 300 | 100 | 68% | | turn 166 | Science 23, Diplomacy 8, Culture 1 |
+| pace 600 | 100 | 74% | | turn 180 | Science 18, Diplomacy 5, Culture 3 |
+| pace 1000 | 100 | 74% | | turn 186 | Science 11, Diplomacy 11, Culture 4 |
+| pace 480, new maps | 150 | 72% | turn 146 | turn 174 | Science 35, Diplomacy 4, Culture 2, Religion 1 |
+| pace 480, `--rival-statue 100:89-116`, same maps | 150 | 63% | turn 153 | turn 173 | Science 37, Diplomacy 16, Culture 2, Religion 1 |
+| the same after #9804, same maps | 150 | 45% | turn 156 | turn 174 | Science 71, Diplomacy 8, Religion 3 |
+| the same, new maps | 150 | 51% | turn 157 | turn 174 | Science 61, Diplomacy 6, Culture 4, Religion 3 |
+| **with `--rival-peace-rate 65` (the profile since #9826), those new maps** | **150** | **38%** | **turn 161** | **turn 177** | **Science 79, Diplomacy 10, Culture 2, Religion 2** |
+| the profile on main of 2026-12-25 04:00, the same maps | 150 | 26% | turn 160 | turn 173 | Science 92, Diplomacy 16, Religion 2, Culture 1 |
+| **with the live Congress rules (#9854), the same maps** | **150** | **31%** | **turn 155** | **turn 173** | **Science 83, Diplomacy 17, Religion 2, Culture 1** |
+| live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
+
+The pass marks were written before each simulated row from "pace 480, new maps" on was played:
+Science wins at turn 169 to 179 and rivals' Diplomatic wins in at most 15% of
+games. Without `--rival-statue` our seat finished the Statue of Liberty in 50 of
+150 games; live it never has at Deity, and a rival did in all ten with every
+victory on.
+
+What it does not get right:
+
+- **How often our seat survives** agrees with live as far as eleven games can show.
+  Live Deity games against RHAI of 2026-12-24 had it alive at turn 100 in 9 of 11
+  (82%, 95% range 52 to 95) and at turn 150 in 8 of 10; with `--rival-peace-rate 65`
+  it is alive here in 89% and 60%. The 67% this guide gave before was of games of
+  12-20 to 12-23, on older rules. Eleven games cannot tell 80% from 60%, so a rule
+  that only helps us survive still needs live games.
+- **Congress** is close since #9854. Our simulated seat had not learned four things
+  the live one does: the Diplomatic Victory vote comes first, with the whole bank; a
+  bought vote the result does not need comes back; a claim out of reach becomes a vote
+  against the rival it would feed; and a result we would miss is bought when it is
+  cheap. So it paid 25, 50 and 70 Favor in the sessions about turns 72, 92 and 112,
+  where the live seat pays 10, 8 and 11, and most of its first claims cost more than
+  it had. On the same 150 maps, before, after, and in 26 live sessions or 6 live games:
+
+  | | Before | After | Live |
+  |---|---:|---:|---:|
+  | Our Favor at the vote about turn 112 / 132 / 152 (median) | 113 / 192 / 254 | 169 / 272 / 337 | 237 / 307 / 379 |
+  | Diplomatic Victory votes that end with A on us | 45% of 249 | 73% of 239 | 13 of 14 |
+  | Votes such a claim needs (median) | 8 | 8 | 7.5 |
+
+  It won 47 of those maps in place of 39 (13 only with the rules, 5 only without).
+  What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
+  city-states and a Diplomatic Quarter in half the games where all six live ones
+  had it. Do not pool Diplomatic wins from before and after.
+- **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
+  2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
+  only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive
+  at turn 125 in 78% and 75% and 5.1 and 4.9 cities at turn 100: no sign of a loss.
+  So the rows above that share those first maps differ partly by luck. Check a
+  difference seen after the fact on maps neither arm has played before looking for
+  its cause.
+- **Peace** is about right since #9826. Before it a chair took nearly any offer: 303
+  of 593 wars that ended in peace did so before their tenth turn, live none of 41.
+  With `--rival-peace-rate 65` ([how it was fitted](gene_screens/rival_war_pace.md))
+  18 of 404 do. On the same maps 33 games were won only without it and 14 only with
+  it, and our seat is alive at turn 150 in 60% of games in place of 77%.
+- **Aid Requests** are about right since #9804: 1.1 had passed by turn 130, live 0.95
+  in 66 games. Before it 3.1 had, and 28 of our 94 Diplomatic wins came before turn
+  150; now 4 of 68 do, live none of five. Six other changes of that night lie between
+  the two rows, so the 18 points of wins between them are not all this one's. Do not
+  pool Diplomatic wins from before and after.
+
+Read a win effect here as a comparison of two seats on the same maps, never as a
+forecast of the live rate.
+
+Note on `rhai-5-live-science` (2026-12-25, #9791): for rules that matter when we
+race for Science. With the Diplomatic victory off our seat won 0 of 150 such games
+without bonuses, so no rule can win or lose one. On cheat level 2 of 6 it wins 60%
+(level 1: 25%, level 3: 79%, 100 maps each at pace 600), at a median turn 164, and
+rivals win by Science at turn 175 on average. Its seat played the Science lane's
+list, so pass `--baseline-genome live-science`. Give both arms the same level. A seat
+with a level reads another victory clock than one without, so do not compare this
+profile's seat with a seat without bonuses, and check a rule that wins here once
+more without them, on technologies and turn margin.
 
 ## Screening Modes
 
@@ -135,6 +230,25 @@ the mean). `tools/deity_gene_screen.py` guards against this in two ways:
      metric.
 
 ## Usage
+
+**Build the program with `--profile ci`, not `--release`, for a test of under about 2,000 games:**
+
+```sh
+nice -n 10 cargo build --profile ci --features developer-tools --bin gene_screen --jobs 4
+```
+
+It plays the same games. On 2026-12-25 every row of 45 whole `rhai-5-live-whole` games was
+identical, apart from the times. Both builds were made at `c414e0298b` with 8 jobs on an
+18-core Mac under load:
+
+| | `--release` | `--profile ci` |
+| --- | ---: | ---: |
+| First build | 10 min 35 s | 2 min 54 s |
+| Build after an edit to one file | not timed; it starts over each time | 2 min 0 s |
+| Processor time for a game | 10.3 s | 11.7 s |
+
+`--profile ci` also keeps the debug assertions on, so a rule that breaks one stops the test
+instead of playing on. Hosted games have a quick build of their own.
 
 ```sh
 # List profiles and exact gene_screen flags

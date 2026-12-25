@@ -81,6 +81,11 @@ class ThePlan(Folder):
         self.assertEqual(plan["runs"][2], ["--trace", "--live-genome", {"file": 1},
                                            "--games", "6", "--start-seed", "700"])
 
+    def test_a_list_too_long_for_a_file_name_is_sent_as_it_is(self):
+        genes = ",".join(f"some-rule-of-the-seat-{index}" for index in range(82))
+        plan = hosted.plan_of([[*self.arm("a", 6), "--genes", genes]])
+        self.assertEqual(plan["runs"][0][-2:], ["--genes", genes])
+
     def test_what_is_not_a_batch_of_games_is_refused(self):
         for flag in hosted.NOT_A_BATCH:
             with self.subTest(flag=flag), self.assertRaisesRegex(hosted.Refused, flag):
@@ -105,8 +110,18 @@ class ThePlan(Folder):
         with self.assertRaisesRegex(hosted.Refused, "too many"):
             hosted.runners_for(1_000_000)
 
+    def test_a_long_game_counts_as_one(self):
+        def least(games, *turns):
+            args = ["--games", str(games), *turns]
+            return hosted.runners_for(games, hosted.seconds_of(args, "gene_screen"))[1]
+
+        self.assertEqual(least(3000), least(3000, "--turns", "100"))
+        # The batch that lost two of its five runners to the hour.
+        self.assertGreater(least(3000, "--turns", "150"), 5)
+        self.assertGreater(least(2000, "--turns", "250"), least(2000, "--turns", "150"))
+
     def test_a_batch_gets_what_the_gate_leaves(self):
-        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 3), (40, 2), (90, 2)):
+        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 3), (29, 1), (40, 1), (90, 1)):
             with self.subTest(busy=busy):
                 self.assertEqual(hosted.share(10, 1, busy), got)
         self.assertEqual(hosted.share(10, 8, 90), 8, "never fewer than finish in time")
@@ -131,6 +146,18 @@ class ThePlan(Folder):
             with contextlib.redirect_stdout(said), mock.patch.object(hosted, "say"):
                 hosted.main(["share", "--asked", "[0, 1, 2]", "--least", "1"])
             self.assertEqual(json.loads(said.getvalue()), [0, 1, 2])
+
+    def test_a_count_that_fails_is_taken_for_a_busy_hour(self):
+        def api(path):
+            raise hosted.Refused("gh api: HTTP 403: API rate limit exceeded")
+
+        for least in (1, 2):
+            with self.subTest(least=least), mock.patch.object(hosted, "api", api), \
+                    mock.patch.object(hosted, "say") as told, \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                hosted.main(["share", "--asked", "[0, 1, 2, 3, 4]", "--least", str(least)])
+                self.assertEqual(json.loads(said.getvalue()), list(range(least)))
+                self.assertIn("rate limit", told.call_args_list[0].args[0])
 
 
 class TheRows(Folder):

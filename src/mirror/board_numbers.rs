@@ -24,12 +24,20 @@ pub struct BoardNumber {
 
 /// The board without the game's own answers. What a rule reads as its input
 /// stays: the plots worked, Appeal, fresh water, Power, the routes' yields.
-fn without_answers(game: &Game) -> Game {
+pub(super) fn without_answers(game: &Game) -> Game {
     let mut game = game.clone();
     let host: &mut crate::game::HostMirror = &mut game;
     host.host_buildable = Default::default();
     host.host_purchasable = Default::default();
+    host.host_plot_purchases = Default::default();
     host.host_district_capacity = Default::default();
+    host.host_district_plots = Default::default();
+    host.host_district_sites = Default::default();
+    host.host_wonder_sites = Default::default();
+    host.blocked_wonders = Default::default();
+    host.blocked_districts = Default::default();
+    host.host_unit_resource_prices = Default::default();
+    host.host_laser_power_shortfalls = Default::default();
     host.host_maintenance = Default::default();
     host.observed_trade_capacity = Default::default();
     host.observed_spy_capacity = None;
@@ -142,6 +150,21 @@ pub const BOARD_NUMBERS: &[(&str, &str, &str)] = &[
         "Faith price of each unit and building on the purchase menu",
     ),
     ("board_upgrade_gold", "gold", "Gold a unit's upgrade costs"),
+    (
+        "board_empire_science",
+        "science/turn",
+        "the seat's Science, from the game's own figure for each city",
+    ),
+    (
+        "board_empire_culture",
+        "culture/turn",
+        "the seat's Culture, from the game's own figure for each city",
+    ),
+    (
+        "board_empire_faith",
+        "faith/turn",
+        "the seat's Faith, from the game's own figure for each city",
+    ),
     ("board_trade_capacity", "routes", "Trade Route capacity"),
     ("board_spy_capacity", "spies", "Spy capacity"),
     (
@@ -336,6 +359,24 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
     }
 
     let seat = || "seat".to_string();
+    // The cities have rows of their own. With the game's figure for each of
+    // them taken as given, what is left is the income paid to the player and
+    // the percentages on the whole empire.
+    let cities: Option<Vec<_>> = state.cities.iter().map(|held| held.yields).collect();
+    if let Some(cities) = cities.filter(|cities| !cities.is_empty()) {
+        let mut sum = crate::rules::Yields::default();
+        for city in cities {
+            sum.add(city);
+        }
+        let ours = game.empire_yields(0, sum);
+        for (name, live, ours) in [
+            ("board_empire_science", state.science, ours.science),
+            ("board_empire_culture", state.culture, ours.culture),
+            ("board_empire_faith", state.faith_per_turn, ours.faith),
+        ] {
+            put(name, seat(), live.filter(|rate| *rate >= 0.0), ours);
+        }
+    }
     put(
         "board_trade_capacity",
         seat(),

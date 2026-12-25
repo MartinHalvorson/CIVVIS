@@ -262,9 +262,10 @@ class DisplayRefreshOwnerTest(unittest.TestCase):
 
     def test_the_visual_climb_still_replaces_the_mirror_before_its_first_attempt(self) -> None:
         climb = (SUPERVISOR.parent.parent / "civ6_civvis_climb.py").read_text(encoding="utf-8")
+        prepare = climb[climb.index("    def prepare(self, resources: ExitStack) -> None:"):]
+        self.assertIn("        ensure_mirror()\n", prepare[:prepare.index("\n    def ")])
         main = climb[climb.index("def main() -> int:"):]
-        ensure = main.index("    ensure_mirror()\n")
-        self.assertLess(ensure, main.index("    while played < args.attempts:\n"))
+        self.assertLess(main.index("batch.prepare(resources)"), main.index("batch.play()"))
         body = climb[climb.index("def ensure_mirror() -> None:"):
                      climb.index("def commits_behind_main()")]
         self.assertIn("retire_mirror()", body)

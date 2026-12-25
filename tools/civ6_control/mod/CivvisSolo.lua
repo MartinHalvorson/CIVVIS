@@ -12,9 +12,9 @@
 -- turn still open, Civ VI's own AI plays the seat a second time (CivvisSoloMark.lua,
 -- `finish`).
 --
--- Closing it: the end-turn action belongs to the local player, so the seat is
--- the local player for the length of one call, with the person's seat put back
--- before the interface has drawn anything.
+-- End Turn belongs to the local player. The interface learns about a change
+-- later than the game core. Keep the seat until the next turn starts, or the
+-- interface asks to end the person's turn and the game plays the rival again.
 local cfg = CivvisControlConfig or {};
 local listed = {};
 for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
@@ -55,7 +55,6 @@ end
 GameEvents.CivvisSoloPlays.Add(function(pid)
 	return ours(pid) and (type(X.CivvisSoloSeats) ~= "table" or X.CivvisAiFixRest ~= nil);
 end);
--- The person whose Single Player game this is, for the moment after a close.
 local person = nil;
 X.CivvisSoloAfter = following;
 
@@ -76,9 +75,10 @@ local function yields(pid, when)
 end
 
 -- The seat's turn is over, and only now does its mark come off.
-X.CivvisSoloRelease = function()
+X.CivvisSoloRelease = function(expected)
 	local open = X.CivvisSoloOpen;
-	if type(open) ~= "table" then return; end
+	if type(open) ~= "table" or (expected ~= nil and expected ~= open) then return; end
+	if open.borrowed then PlayerManager.SetLocalPlayerAndObserver(open.person); end
 	X.CivvisSoloOpen = nil;
 	X.CivvisSoloMark(open.seat, false);
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
@@ -94,7 +94,7 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	if ours(pid) and Players[pid]:IsHuman() then
-		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn() };
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0 };
 	end
 end);
 GameEvents.PlayerTurnStartComplete.Add(function(pid)
@@ -169,36 +169,39 @@ X.CivvisSoloClose = function(pid, why)
 	open.close = open.close or why;
 	return true;
 end
--- Press End Turn for the seat: as the local player for the length of one call. Asked for
--- by CivvisSoloMark.lua, `press`.
-X.CivvisSoloPress = function()
+-- Do the game changes here, in the order they were asked for. When the
+-- interface sees this seat as local it can issue the actual End Turn.
+GameEvents.CivvisSoloPressed.Add(function(pid)
 	local open = X.CivvisSoloOpen;
-	if type(open) ~= "table" then return; end
-	open.asked = nil;
-	if not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(); return; end
-	-- One that only wakes the core counts for nothing.
-	local waking = open.waking;
-	open.waking = nil;
-	if not waking then open.presses = (open.presses or 0) + 1; end
+	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
+	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
+	-- A session waiting to be shown to the person only needs the core
+	-- to process a message. Keep the person local while they answer.
+	if open.waking then open.waking, open.asked = nil, nil; return; end
+	open.presses = (open.presses or 0) + 1;
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
 	local ok, err = pcall(function()
-		PlayerManager.SetLocalPlayerAndObserver(open.seat);
+		if not open.borrowed then
+			PlayerManager.SetLocalPlayerAndObserver(open.seat);
+			open.borrowed = true;
+			-- Keep the map in the person's fog (Debug/Map.ltp:54).
+			PlayerManager.SetLocalObserverTo(open.person);
+		end
 		-- What it has to say to another rival (CivvisSoloSeat.lua, `act`).
 		local words = open.words or {};
 		open.words = nil;
 		for _, send in ipairs(words) do pcall(send); end
-		X.CivvisSoloEndTurn();
 	end);
-	PlayerManager.SetLocalPlayerAndObserver(person or 0);
+	if not ok and open.borrowed then
+		PlayerManager.SetLocalPlayerAndObserver(open.person);
+		open.borrowed = nil;
+	end
+	open.prepared, open.asked = ok and 0 or nil, nil;
 	if not ok or (open.presses or 1) % 20 == 0 then
 		say("held", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " presses=" .. tostring(open.presses)
 			.. (ok and "" or " error=" .. tostring(err)));
 	end
-end
-GameEvents.CivvisSoloPressed.Add(function(pid)
-	local open = X.CivvisSoloOpen;
-	if type(open) == "table" and open.seat == pid then X.CivvisSoloPress(); end
 end);

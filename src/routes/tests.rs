@@ -2,14 +2,16 @@ use super::*;
 use crate::game::{LeaderPool, VictoryConditions};
 use crate::server::Params;
 use crate::setup::{
-    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapTopology, TacticsRules,
-    TurnStructure,
+    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapTopology, StartPosition,
+    TacticsRules, TurnStructure, WorldAge,
 };
 
 fn params() -> Params {
     Params {
         map_topology: MapTopology::Flat,
         map_poles: MapPoles::Poles,
+        start_position: StartPosition::Standard,
+        world_age: WorldAge::Standard,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),
@@ -118,7 +120,7 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     assert_eq!(seats.len(), 4);
     for seat in &seats {
         if seat["id"] == json!(0) {
-            assert_eq!(seat["ai_player"], json!("Lv 4 (Prince) CIVVIS Diplomatic"));
+            assert_eq!(seat["ai_player"], json!("Lv 4 (Prince) CIVVIS SwingVote"));
         } else {
             assert_eq!(seat["ai_player"], json!("Lv 8 (Deity) Firaxis"));
             assert_eq!(seat["ai_strat_label"], json!("Civilization VI's own AI"));
@@ -141,7 +143,7 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     let seats = majors(&session.state());
     assert_eq!(
         seats[0]["ai_player"],
-        json!("Lv 4 (Prince) CIVVIS Adaptive")
+        json!("Lv 4 (Prince) CIVVIS JackOfAllTrades")
     );
     assert_eq!(seats[1]["ai_player"], json!("Lv 7 (Immortal) Firaxis"));
 

@@ -370,11 +370,6 @@ const NAVAL_RECON_MIN_WATERWAY_TILES: usize = 4;
 /// the generic navy policy may still ask for more combat ships.
 const NAVAL_RECON_WARTIME_ARM_MAX: usize = 2;
 
-/// Once a scout reaches the nearest fog, inspect this many additional rings
-/// before choosing where to go.  A short horizon is enough to distinguish a
-/// dead-end nibble of fog from the edge of a broad unexplored region, without
-/// making every scout sweep the whole world every turn.
-const EXPLORATION_FRONTIER_LOOKAHEAD: i32 = 4;
 /// Once the capital's connected land has at most this many independently
 /// settleable sites left, the island-exploration gene starts looking offshore.
 const ISLAND_EXPLORATION_HOME_SITE_LIMIT: usize = 2;
@@ -505,8 +500,8 @@ pub use advanced::{
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
     ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
-    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, UnwantedPerson, Verdict,
+    VictoryTarget, GENES, LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
     LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
@@ -4765,6 +4760,7 @@ impl BasicAi {
         self.settler_targets.clear();
         self.unit_memories.get_mut().clear();
         self.unit_motion.clear();
+        self.settler_idle.clear();
         self.move_refusal_watch.get_mut().clear();
         self.band_trips.get_mut().clear();
         self.band_stall_strikes.get_mut().clear();
@@ -4818,6 +4814,12 @@ impl BasicAi {
         *self.unit_memories.get_mut() = unit_memories
             .into_iter()
             .filter_map(|(uid, memory)| map.get(&uid).map(|new| (*new, memory)))
+            .collect();
+        // How long a Settler has stood still: `parked_settlers` and
+        // `stranded_settlers` count turns, so a lost entry restarts at zero.
+        self.settler_idle = std::mem::take(&mut self.settler_idle)
+            .into_iter()
+            .filter_map(|(uid, idle)| map.get(&uid).map(|new| (*new, idle)))
             .collect();
         self.unit_motion = self
             .unit_motion
@@ -5625,7 +5627,9 @@ impl BasicAi {
         // queued but before it finishes. Revalidate the queue every turn and
         // bank its progress behind a useful replacement instead of completing
         // a civilian that can never found a city.
-        let practical_settle_site = self.has_practical_settle_site(g, pid);
+        // Nobody without a Settler reads the answer, and a city-state never
+        // has one.
+        let practical_settle_site = settlers > 0 && self.has_practical_settle_site(g, pid);
         if settlers > active_settlers || (settlers > 0 && !practical_settle_site) {
             // A queued Settler is kept while the pipeline `pick_item` would
             // open for it still has room. Keeping only the first one when no
@@ -6491,13 +6495,12 @@ impl BasicAi {
         }
         let mut count = 0;
         for origin in g.cities.values().filter(|c| c.owner == pid) {
-            for &dest in g.cities.keys() {
-                if g.can_establish_trade_route(pid, origin.id, dest) {
-                    count += 1;
-                    if count == limit {
-                        return count;
-                    }
-                }
+            count += g
+                .trade_route_destinations(pid, origin.id)
+                .take(limit - count)
+                .count();
+            if count == limit {
+                return count;
             }
         }
         count
@@ -6539,18 +6542,14 @@ impl BasicAi {
         g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && !Self::barbarian_local_alarm(g, pid, cid)
             && Self::barbarian_threat_pressure(g, pid, cid) == 0
-            && g.cities
-                .keys()
-                .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
+            && g.trade_route_destinations(pid, cid).next().is_some()
     }
 
     pub(crate) fn safe_trade_origin_for_controller(&self, g: &Game, pid: usize, cid: u32) -> bool {
         g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && !self.barbarian_local_alarm_for_controller(g, pid, cid)
             && self.barbarian_threat_pressure_for_controller(g, pid, cid) == 0
-            && g.cities
-                .keys()
-                .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
+            && g.trade_route_destinations(pid, cid).next().is_some()
     }
 
     fn has_safe_trade_origin(&self, g: &Game, pid: usize) -> bool {
@@ -7599,10 +7598,8 @@ impl BasicAi {
         if let Some(origin) = g.city_at(upos).filter(|c| g.cities[c].owner == pid) {
             // best destination: most districts in range (domestic or foreign)
             let mut best: Option<(usize, usize, u32)> = None;
-            for (cid, c) in &g.cities {
-                if !g.can_establish_trade_route(pid, origin, *cid) {
-                    continue;
-                }
+            for cid in g.trade_route_destinations(pid, origin) {
+                let c = &g.cities[&cid];
                 let alliance_connection = g.alliance_with(pid, c.owner).is_some_and(|_| {
                     !g.routes.iter().any(|route| {
                         route.owner == pid
@@ -7612,7 +7609,7 @@ impl BasicAi {
                                 .is_some_and(|destination| destination.owner == c.owner)
                     })
                 }) as usize;
-                let key = (alliance_connection, c.districts.len() + 1, *cid);
+                let key = (alliance_connection, c.districts.len() + 1, cid);
                 if best.map(|old| key > old).unwrap_or(true) {
                     best = Some(key);
                 }
@@ -7636,11 +7633,7 @@ impl BasicAi {
             .cities
             .values()
             .filter(|c| c.owner == pid)
-            .filter(|origin| {
-                g.cities
-                    .values()
-                    .any(|destination| g.can_establish_trade_route(pid, origin.id, destination.id))
-            })
+            .filter(|origin| g.trade_route_destinations(pid, origin.id).next().is_some())
             .min_by_key(|c| (g.wdist(upos, c.pos), c.id))
             .map(|c| c.pos);
         match target {
