@@ -11767,8 +11767,9 @@ pub struct HostMirror {
     /// host reads their selections off `GetReview`; a native game resolves
     /// the session itself, so the self-play harness names the seats our
     /// strategies play and [`Game::join_the_cast`] does the same move at
-    /// resolution. Empty everywhere else: nothing changes. Not carried in a
-    /// save.
+    /// resolution. The control mod calls no Special Session and votes on no
+    /// hostile Emergency, so these seats do neither. Empty everywhere else:
+    /// nothing changes. Not carried in a save.
     pub congress_host_joiners: BTreeSet<usize>,
     /// Seats that sign no friendship and no alliance with each other, as the
     /// CIVVIS seats of a filmed Hot Seat table never do (`gene_screen

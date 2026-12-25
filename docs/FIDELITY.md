@@ -8040,6 +8040,14 @@ In 149 live games our own seat, which calls nothing, had a request for aid waiti
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
 
+**Our live seat votes on no hostile Emergency.** The control mod joins Aid Requests and
+the peaceful competitions only. In 435 games there were 714 hostile Emergencies
+(Military 279, City-State 188, Religious 161, Nuclear 64, Betrayal 22) and it voted on
+none, 44 of them aimed at us. The simulated seat voted for them, and a member is at war
+with the target: on 24 Deity maps as Canada, on whom nobody may declare a Surprise War,
+12 of its 14 wars began with its own vote. A seat in `Game::congress_host_joiners` now
+calls no Special Session and votes on aid alone.
+
 **A disaster gives a request for aid only from four losses** (2026-12-25).
 `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
 seat logs the turn its menu first offers the request (`wc_available`), so 44 games of
