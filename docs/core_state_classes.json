@@ -173,6 +173,7 @@
 "map.tiles[*].submerged": "presumed core",
 "map.tiles[*].terrain": "map geometry",
 "map.tiles[*].wonder": "core",
+"map.tiles[*].wonder_foundation": "core",
 "map_poles": "setup",
 "map_script": "setup",
 "max_turns": "setup",
@@ -446,6 +447,7 @@
 "visibility_memory_version": "setup",
 "wars": "core",
 "winner": "presumed core",
+"world_age": "setup",
 "world_era": "core",
 "world_era_countdown_end": "core",
 "world_era_since": "core"
@@ -623,6 +625,7 @@
 "map.tiles[*].submerged": "untested",
 "map.tiles[*].terrain": "core",
 "map.tiles[*].wonder": "core",
+"map.tiles[*].wonder_foundation": "untested",
 "map_poles": "core",
 "map_script": "core",
 "max_turns": "core",
@@ -887,6 +890,7 @@
 "visibility_memory_version": "feeds-record",
 "wars": "core",
 "winner": "untested",
+"world_age": "untested",
 "world_era": "core",
 "world_era_countdown_end": "core",
 "world_era_since": "core"

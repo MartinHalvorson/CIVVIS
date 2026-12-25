@@ -369,9 +369,8 @@ pub struct FeatureSpec {
     #[serde(default)]
     pub volcano: bool,
     /// Civilization VI refuses a district and a Wonder on this feature, and a
-    /// Builder cannot remove it: the Oasis, the Geothermal Fissure, and Woods
-    /// and Rainforest that burn or have burnt. (A Reef bars Wonders too; its
-    /// tile is left to the rules of the water districts.) The rule was half-modelled —
+    /// Builder cannot remove it: the Oasis, the Reef, the Geothermal Fissure,
+    /// and Woods and Rainforest that burn or have burnt. The rule was half-modelled —
     /// city founding knew it, district siting did not — so run
     /// civvis-20260811T230324Z asked the host for a Campus on one oasis tile
     /// 40 times and was refused every time.

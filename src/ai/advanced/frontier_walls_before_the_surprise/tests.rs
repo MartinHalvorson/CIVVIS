@@ -629,3 +629,76 @@ fn early_frontier_walls_replace_only_a_builder_without_invested_production() {
         );
     }
 }
+
+/// A peaceful rival at 1.2 times our power parks `soldiers` Warriors within
+/// six tiles of the frontier city.
+fn massed_frontier(soldiers: usize) -> (Game, u32) {
+    let (mut game, frontier) = watched_frontier();
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 120.0);
+    game.players[0].techs.insert(crate::name!("masonry"));
+    for unit in game.player_unit_ids(1) {
+        game.remove_unit(unit);
+    }
+    for at in [(29, 10), (29, 11), (30, 10)].into_iter().take(soldiers) {
+        assert!(game.wdist(at, game.cities[&frontier].pos) <= MASSING_TILES);
+        game.spawn_test_unit("warrior", 1, at);
+    }
+    (game, frontier)
+}
+
+fn walls_after_a_turn_of_watching(mut ai: AdvancedAi, game: &mut Game, frontier: u32) -> bool {
+    ai.observe_turn_start_hostiles(game, 0);
+    ai.claim_frontier_walls_before_the_surprise(game, 0);
+    game.cities[&frontier].queue.first() == Some(&walls())
+}
+
+fn reading_the_massing() -> AdvancedAi {
+    let mut ai = armed();
+    ai.enable_frontier_walls_read_the_massing();
+    ai
+}
+
+#[test]
+fn a_column_in_sight_starts_the_walls_at_any_power_ratio() {
+    let (mut game, frontier) = massed_frontier(3);
+    assert!(
+        !walls_after_a_turn_of_watching(armed(), &mut game, frontier),
+        "at 1.2 times our power the ratio alone stays silent"
+    );
+    assert!(walls_after_a_turn_of_watching(
+        reading_the_massing(),
+        &mut game,
+        frontier
+    ));
+}
+
+#[test]
+fn two_soldiers_or_a_friends_column_are_not_a_massing() {
+    let (mut game, frontier) = massed_frontier(2);
+    assert!(!walls_after_a_turn_of_watching(
+        reading_the_massing(),
+        &mut game,
+        frontier
+    ));
+    let (mut game, frontier) = massed_frontier(3);
+    game.players[0].friends_until.insert(1, game.turn + 20);
+    assert!(!walls_after_a_turn_of_watching(
+        reading_the_massing(),
+        &mut game,
+        frontier
+    ));
+}
+
+#[test]
+fn a_column_that_left_stops_arming_after_the_watch_window() {
+    let (mut game, _) = massed_frontier(3);
+    let mut ai = reading_the_massing();
+    ai.observe_turn_start_hostiles(&game, 0);
+    assert_eq!(ai.frontier_massings.len(), 1);
+    for unit in game.player_unit_ids(1) {
+        game.remove_unit(unit);
+    }
+    game.turn += game.standard_duration(FRONTIER_WATCH_STANDARD) + 1;
+    ai.observe_turn_start_hostiles(&game, 0);
+    assert!(ai.frontier_massings.is_empty());
+}

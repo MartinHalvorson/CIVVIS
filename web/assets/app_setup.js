@@ -320,6 +320,7 @@ function selectedSimulationSettings() {
   const mapTopology = battlefield ? (battlefield.topology || "flat") : readSetting("mapshape");
   const mapPoles = readSetting("mappoles");
   const startPosition = readSetting("startposition");
+  const worldAge = readSetting("worldage");
   const gameSpeed = readSetting("gamespeed");
   const leaderPool = readSetting("leaderpool");
   const baseRuleset = readSetting("baseruleset");
@@ -350,7 +351,8 @@ function selectedSimulationSettings() {
     ? (civ6Maps().find(map => map.id === civ6Map) || {}).civvis || "continents"
     : mapScript;
   return {num_players: np, map_script: ourMap, map_topology: mapTopology,
-          map_poles: mapPoles, start_position: startPosition, game_speed: gameSpeed,
+          map_poles: mapPoles, start_position: startPosition, world_age: worldAge,
+          game_speed: gameSpeed,
           leader_pool: leaderPool,
           leader_selection: leaderSelection,
           base_ruleset: baseRuleset, start_era: startEra,
@@ -497,6 +499,7 @@ function applyQueuedSimulationSettings(settings) {
   }
   if (settings.poles) document.getElementById("mappoles").value = settings.poles;
   if (settings.start_position) document.getElementById("startposition").value = settings.start_position;
+  if (settings.world_age) document.getElementById("worldage").value = settings.world_age;
   syncEarthShape();
   document.getElementById("gamespeed").value = settings.speed;
   // The queue's seed is not read back. It always holds one — the live world's

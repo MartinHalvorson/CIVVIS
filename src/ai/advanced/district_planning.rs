@@ -370,7 +370,7 @@ impl AdvancedAi {
                     || tile.improvement.is_some()
                     || tile.resource.is_some()
                     || tile.district.is_some()
-                    || tile.district_foundation.is_some()
+                    || tile.is_a_building_site()
                     || tile.wonder.is_some()
                     || tile.coastal_lowland != 0
                     || tile.flooded
@@ -892,7 +892,7 @@ impl AdvancedAi {
                     && !citizens.worked_tiles.contains(pos)
                     && g.map.get(*pos).is_some_and(|tile| {
                         tile.district.is_none()
-                            && tile.district_foundation.is_none()
+                            && !tile.is_a_building_site()
                             && tile.wonder.is_none()
                             && g.rules.is_passable(tile)
                     })

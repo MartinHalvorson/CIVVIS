@@ -374,35 +374,42 @@
      Now an element that reads one asks for it: the children of the elements
      named below, which are all that do (beta/press_shows_first_test.py). A
      browser without @property inherits them as before, and asking then changes
-     nothing (docs/VIEWER_SMOOTHNESS.md, "A panel's edge restyled the page"). */
-  @property --map-area-left { syntax: "*"; inherits: false; }
-  @property --map-area-top { syntax: "*"; inherits: false; }
-  @property --map-area-right { syntax: "*"; inherits: false; }
-  @property --map-area-bottom { syntax: "*"; inherits: false; }
-  @property --map-area-width { syntax: "*"; inherits: false; }
-  @property --map-area-height { syntax: "*"; inherits: false; }
-  @property --player-hud-left { syntax: "*"; inherits: false; }
-  @property --player-hud-top { syntax: "*"; inherits: false; }
-  @property --player-hud-height { syntax: "*"; inherits: false; }
-  @property --player-hud-max-height { syntax: "*"; inherits: false; }
-  @property --victory-hud-width { syntax: "*"; inherits: false; }
-  @property --compact-victory-hud-height { syntax: "*"; inherits: false; }
-  @property --minimap-height { syntax: "*"; inherits: false; }
-  @property --world-minimap-width { syntax: "*"; inherits: false; }
-  @property --compact-minimap-width { syntax: "*"; inherits: false; }
-  @property --compact-minimap-height { syntax: "*"; inherits: false; }
-  @property --panel-controls-clearance { syntax: "*"; inherits: false; }
-  @property --buildmark-clearance { syntax: "*"; inherits: false; }
-  @property --modal-padding { syntax: "*"; inherits: false; }
-  @property --workspace-inline-inset { syntax: "*"; inherits: false; }
-  @property --workspace-block-inset { syntax: "*"; inherits: false; }
-  @property --workspace-wide-inline-inset { syntax: "*"; inherits: false; }
-  @property --workspace-wide-block-inset { syntax: "*"; inherits: false; }
-  @property --turn-plate-width { syntax: "*"; inherits: false; }
-  @property --hud-ident-num-min { syntax: "*"; inherits: false; }
-  @property --sim-stats-height { syntax: "*"; inherits: false; }
-  @property --hud-tracks { syntax: "*"; inherits: false; }
-  @property --hud-table-min { syntax: "*"; inherits: false; }
+     nothing (docs/VIEWER_SMOOTHNESS.md, "A panel's edge restyled the page").
+
+     Safari inherits them too, on purpose: it alone knows the font below. An
+     element that asks is handed the new measurement there, but keeps the layout
+     it made of the old one. From 2026-12-23 to 25 the standings' headings stood
+     over other columns than their own in Safari. */
+  @supports not (font: -apple-system-body) {
+    @property --map-area-left { syntax: "*"; inherits: false; }
+    @property --map-area-top { syntax: "*"; inherits: false; }
+    @property --map-area-right { syntax: "*"; inherits: false; }
+    @property --map-area-bottom { syntax: "*"; inherits: false; }
+    @property --map-area-width { syntax: "*"; inherits: false; }
+    @property --map-area-height { syntax: "*"; inherits: false; }
+    @property --player-hud-left { syntax: "*"; inherits: false; }
+    @property --player-hud-top { syntax: "*"; inherits: false; }
+    @property --player-hud-height { syntax: "*"; inherits: false; }
+    @property --player-hud-max-height { syntax: "*"; inherits: false; }
+    @property --victory-hud-width { syntax: "*"; inherits: false; }
+    @property --compact-victory-hud-height { syntax: "*"; inherits: false; }
+    @property --minimap-height { syntax: "*"; inherits: false; }
+    @property --world-minimap-width { syntax: "*"; inherits: false; }
+    @property --compact-minimap-width { syntax: "*"; inherits: false; }
+    @property --compact-minimap-height { syntax: "*"; inherits: false; }
+    @property --panel-controls-clearance { syntax: "*"; inherits: false; }
+    @property --buildmark-clearance { syntax: "*"; inherits: false; }
+    @property --modal-padding { syntax: "*"; inherits: false; }
+    @property --workspace-inline-inset { syntax: "*"; inherits: false; }
+    @property --workspace-block-inset { syntax: "*"; inherits: false; }
+    @property --workspace-wide-inline-inset { syntax: "*"; inherits: false; }
+    @property --workspace-wide-block-inset { syntax: "*"; inherits: false; }
+    @property --turn-plate-width { syntax: "*"; inherits: false; }
+    @property --hud-ident-num-min { syntax: "*"; inherits: false; }
+    @property --sim-stats-height { syntax: "*"; inherits: false; }
+    @property --hud-tracks { syntax: "*"; inherits: false; }
+    @property --hud-table-min { syntax: "*"; inherits: false; }
+  }
   :where(#maparea, #map-area-editor, #cityscreen, #map-controls-dock, #zoomctl) > *,
   #maparea::before, #maparea::after {
     --map-area-left: inherit; --map-area-top: inherit; --map-area-right: inherit;
@@ -1435,10 +1442,13 @@
   }
   .turn-count .turn-label { font-size: 1em; }
   .turn-count.turn-count-playing-on { flex-wrap: wrap; }
+  /* A row and not a grid: Safari kept a grid's column as wide as the number
+     before, and a number with one digit more ran 18 px into the "/ 250". */
   .turn-progress {
-    flex: 0 0 auto; display: grid; grid-template-columns: auto auto; align-items: baseline;
+    flex: 0 0 auto; display: flex; align-items: baseline;
     column-gap: .3em; white-space: nowrap;
   }
+  .turn-progress > * { flex: none; }
   /* Late-game four-digit turns keep the same one-line reading by spending a
      little less space on its supporting labels, not by wrapping the number. */
   .turn-count.turn-count-long { column-gap: .2em; }
@@ -8132,6 +8142,11 @@
         <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="50">Thermal distribution<select id="mappoles" style="margin-top:4px">
           <option value="poles" selected>Hot equator, cold poles</option>
           <option value="randomized">Randomized</option>
+        </select></label>
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="51">World age<select id="worldage" style="margin-top:4px">
+          <option value="new" title="As in a tournament lobby: many more Hills, and more Volcanoes.">New</option>
+          <option value="standard" title="As in a single-player game." selected>Standard</option>
+          <option value="old" title="Flatter ground, with fewer Hills and Volcanoes.">Old</option>
         </select></label>
         <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="52">Start position<select id="startposition" style="margin-top:4px">
           <option value="balanced" title="As in a tournament lobby: Horses and Iron near every civilization, and no Mountain beside one.">Balanced</option>

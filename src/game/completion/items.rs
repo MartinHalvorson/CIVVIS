@@ -227,16 +227,11 @@ impl Game {
         }
         let spec = self.rules.districts[district].clone();
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
-        let keeps_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
-            || self.feature_stays_under_districts(pos);
+        let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district = Some(district);
         tile.district_foundation = None;
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !keeps_feature {
-            tile.feature = None;
-        }
         let city = self.cities.get_mut(&cid).unwrap();
         city.districts.insert(district, pos);
         if self.district_is_family(district, crate::name!("dam")) {
@@ -318,20 +313,16 @@ impl Game {
             self.give_up_a_lost_wonder(cid);
             return false;
         }
-        if !self.wonder_sites(cid, &wonder).contains(&pos) {
+        if !self.begin_wonder(cid, wonder, pos) || !self.wonder_sites(cid, &wonder).contains(&pos) {
             return false;
         }
         let spec = self.rules.wonders[wonder].clone();
         let news = format!("completed {}", pretty(&wonder));
         self.note(pid, "Cities", news, Some(pos));
-        let keeps_feature = self.feature_stays_under_districts(pos);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.wonder_foundation = None;
         tile.wonder = Some(wonder);
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !keeps_feature {
-            tile.feature = None;
-        }
+        self.free_ground_of_the_beaten(wonder);
         let city = self.cities.get_mut(&cid).unwrap();
         city.wonders.insert(wonder, pos);
         self.add_historic_moment(pid, self.wonder_historic_moment(&wonder));

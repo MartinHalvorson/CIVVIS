@@ -8681,8 +8681,8 @@ def build_parser() -> argparse.ArgumentParser:
     #
     # Civilization VI derives majors and city-states from the size — Duel 2, Tiny 4,
     # Small 6, Standard 8 — and the competitive lobby CIVVIS aims at pins "Firaxis
-    # default map size and city-states for the player count" (docs/COMPETITIVE.md,
-    # from cpl.gg/rules/in-game-rules). So a size IS a player count, and Duel was
+    # default map size and city-states for the player count" (docs/COMPETITIVE.md).
+    # So a size IS a player count, and Duel was
     # measuring a two-player game against rules written for six.
     #
     # Small is the six-player default. The `seat` event reads the size and the
