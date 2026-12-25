@@ -7823,6 +7823,42 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## A blast and the sea pillage roads (2026-12-25)
+
+`Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
+`flood_lowland_band`. Nothing here could harm a road. A nuclear strike left every road and
+Railroad under it whole (`WMDs.AffectRoutes` is 1 for both devices), and so did the rising
+sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:
+
+| What happened | Roads | |
+|---|---|---|
+| the sea flooded the tile | 381 | every road it flooded |
+| anything else | 1,124 | in 230 places, 229 of them no wider than a blast; 204 in City Centers, 57 Railroads |
+
+The logs do not name the blasts, so the second row rests on its shape and on the shipped
+column. Storms, river floods and raiders are not in it. Where something other than the sea
+pillaged an improvement on a road and no other road within two tiles was hit, 657 of 659
+roads stayed whole. No road was pillaged before turn 111.
+
+A tile that goes under for good loses its road. All 316 roads that vanished went that way,
+292 of them pillaged before.
+
+**A pillaged road is no road.** None of 93 steps of our own units onto or off one paid the
+price of a road. 67 paid exactly that of the ground; the other 26 are unexplained. Here
+`road` is 0 and `pillaged_road` keeps the level, so all that reads a road finds none.
+
+**Only a better road mends it.** 1,199 were still pillaged when the log ended, 437 of them
+after 20 turns or more. Not one came back as the road it had been. The 15 that did come back
+were a better kind, 11 Modern Roads and 4 Railroads. Traders walked over a pillaged Modern
+Road 8 times and left it so. Here a Trader, too, mends one only with a better road, and a
+Military Engineer with a Railroad.
+
+**A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
+
+**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
+pillage a road and another repair it. The rows name neither the units nor a price, and no
+log shows either for certain.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

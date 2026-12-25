@@ -278,6 +278,24 @@ fn a_new_era_betters_the_roads_on_our_own_land_at_once() {
     g.grant_free_technology(0, crate::name!("industrialization"));
     assert_eq!(roads(&g), [0, 3, 3, 1, 1]);
 
+    // A pillaged one is bettered too and stays pillaged. A Trader mends it only
+    // with a better road than it was.
+    g.map.tiles.get_mut(&joining).unwrap().pillage_road();
+    let pillaged = |g: &Game| {
+        let tile = &g.map.tiles[&joining];
+        (tile.road, tile.pillaged_road)
+    };
+    let mut later = g.clone();
+    later.grant_free_technology(0, crate::name!("flight"));
+    assert_eq!(roads(&later), [0, 4, 0, 1, 1]);
+    assert_eq!(pillaged(&later), (0, 4));
+    let mut walked = g.clone();
+    walked.lay_road(joining, 3);
+    assert_eq!(pillaged(&walked), (0, 3));
+    walked.lay_road(joining, 4);
+    assert_eq!(pillaged(&walked), (4, 0));
+    g.map.tiles.get_mut(&joining).unwrap().build_road(3);
+
     // The host betters its own.
     g.map.tiles.get_mut(&ours).unwrap().road = 1;
     Arc::make_mut(&mut g.host_observed).insert(ours);
