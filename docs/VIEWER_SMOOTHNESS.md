@@ -2475,6 +2475,34 @@ most. Of 167 such characters in the
 page and its scripts, 40 changed font. A computer without Segoe UI Symbol (a
 Mac, a phone) finds nothing under that name and goes on as before.
 
+## The first plain canvas waited for the globe's surface (2026-12-24)
+
+**Clearing an empty canvas took 82 to 118 ms, in 13 visits of 14.** The first
+use of an ordinary canvas in a page has the browser open a channel to the
+graphics process and wait for its answer (`GpuChannel::CreateCommandBuffer`,
+from the page's own thread). The game page's first such canvas was the one the
+globe's faces are painted on, right after the globe's own surface was made, and
+the graphics process was at that for 110 to 123 ms. The page stood still for
+nearly all of it, in the middle of its longest task.
+
+The page's first script uses one pixel of a plain canvas now, before it asks
+for the early surface (`PLANET_GPU_EARLY`): the graphics process is idle then
+and the channel is open in 2 or 3 ms.
+
+| medians of 9 warm visits in turns, each from another site, the engine held back, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| the page's thread waits for the graphics process | 111 ms | 19 ms |
+| the first world is seen | 1,517 ms | 1,442 ms |
+| page read | 1,328 ms | 1,261 ms |
+
+A first visit in a new browser had that wait in one of three before; in the
+others something had opened the channel already, and nothing is won.
+
+Tried on the same page and left, because the first world came no sooner: the
+second whole fit of the standings, the map drawn again when a sheet of pictures
+arrives, the build marker placed before the world. A CPU profile is no measure
+of such a wait: it put it on another function.
+
 ## The minimap projected each corner three times (2026-12-08)
 
 In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the
