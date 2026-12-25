@@ -58,10 +58,6 @@ jobs:
             du -sh target/harness-share | sed 's/^/ARM    /'; cd "$GITHUB_WORKSPACE"
           }
           export CARGO_PROFILE_CI_LTO=off
-          arm now
-          export CARGO_PROFILE_CI_OPT_LEVEL=1
-          arm level-1
-          printf '%s\n' '#!/bin/sh' "exec \"\$@\" -Cno-prepopulate-passes '-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>))),globaldce'" > "$T/list"
-          sed 's/^exec "\$@"/exec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features=/' "$T/list" > "$T/list-threads"; chmod +x "$T/list" "$T/list-threads"; cat "$T/list-threads"
-          export RUSTC_WORKSPACE_WRAPPER="$T/list"; arm list
-          export RUSTC_WORKSPACE_WRAPPER="$T/list-threads"; arm list-threads
+          list='--cap-lints allow -Cno-prepopulate-passes -Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>))),globaldce'
+          light() { export CARGO_PROFILE_CI_OPT_LEVEL=1 RUSTFLAGS="$list"; arm "$1"; unset CARGO_PROFILE_CI_OPT_LEVEL RUSTFLAGS; }
+          light list; arm now; light list-again; arm now-again
