@@ -146,6 +146,8 @@ pub(in crate::game) struct CitySiteScan {
     pub(in crate::game) city_adj_districts: Vec<Name>,
     pub(in crate::game) foundations: Vec<(Pos, Name, Name)>,
     pub(in crate::game) foundation_specialty_count: usize,
+    /// The wonders the city's player has begun, with the city and the tile.
+    pub(in crate::game) begun_wonders: Vec<(Name, u32, Pos)>,
     pub(in crate::game) any_water: bool,
     pub(in crate::game) any_land: bool,
     pub(in crate::game) any_hills: bool,
@@ -686,6 +688,7 @@ impl Game {
             city_adj_districts: bufs.city_adj_districts,
             foundations: bufs.foundations,
             foundation_specialty_count: 0,
+            begun_wonders: self.wonders_begun_by(city.owner),
             any_water: false,
             any_land: false,
             any_hills: false,
@@ -789,6 +792,7 @@ impl Game {
                 if tile.flooded
                     || tile.fallout_until > self.turn
                     || tile.district.is_some()
+                    || tile.is_a_building_site()
                     || tile.wonder.is_some()
                     || tile.improvement == Some(names.national_park)
                 {
@@ -1096,6 +1100,10 @@ impl Game {
             return;
         }
 
+        if let Some(site) = self.site_of_a_begun_wonder(city.id, wname, &scan.begun_wonders) {
+            items.extend(site.map(|pos| Item::Wonder { wonder: wname, pos }));
+            return;
+        }
         let tiles_slice = self.map.tiles.values().as_slice();
         let mut found = 0usize;
         for st in &scan.tiles {
@@ -1628,7 +1636,7 @@ impl Game {
         let bits = self.player_tech_civic_bits(pid);
         !tile.flooded
             && tile.fallout_until <= self.turn
-            && tile.district_foundation.is_none()
+            && !tile.is_a_building_site()
             && tile.wonder.is_none()
             && tile.improvement != Some(DistrictSiteNames::get().national_park)
             && self.rules.is_passable(tile)
@@ -1739,6 +1747,7 @@ impl Game {
                 || t.fallout_until > self.turn
                 || t.district.is_some()
                 || t.wonder.is_some()
+                || t.wonder_foundation.is_some()
                 || t.improvement == Some(national_park)
                 || !self.rules.is_passable(t)
             {
@@ -1949,6 +1958,10 @@ impl Game {
         {
             return Vec::new();
         }
+        let begun = self.wonders_begun_by(city.owner);
+        if let Some(site) = self.site_of_a_begun_wonder(cid, wname, &begun) {
+            return site.into_iter().collect();
+        }
         let national_park = names.national_park;
         let coast = names.coast;
         let mountain = names.mountain;
@@ -1979,7 +1992,7 @@ impl Game {
             if tile.flooded
                 || tile.fallout_until > self.turn
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some()
                 || tile.improvement == Some(national_park)
                 || spec.hills.is_some_and(|hills| tile.hills != hills)

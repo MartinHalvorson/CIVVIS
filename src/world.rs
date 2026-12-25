@@ -65,6 +65,10 @@ pub struct Tile {
     pub district_foundation: Option<DistrictFoundation>,
     #[serde(default)]
     pub wonder: Option<Name>,
+    /// A wonder under way here, or a Canal the Panama Canal will bring. It
+    /// holds the tile, and gives nothing until it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wonder_foundation: Option<Name>,
     pub owner_city: Option<u32>,
     #[serde(default)]
     /// River segments on this hex's six edges, in `hex::DIRS` order.
@@ -134,6 +138,12 @@ fn no_route(level: &u8) -> bool {
 }
 
 impl Tile {
+    /// A district or a wonder is laid out here and not finished.
+    #[inline]
+    pub(crate) fn is_a_building_site(&self) -> bool {
+        self.district_foundation.is_some() || self.wonder_foundation.is_some()
+    }
+
     /// Its road is pillaged, if it has one.
     pub(crate) fn pillage_road(&mut self) {
         if self.road > 0 {
@@ -166,6 +176,7 @@ impl Tile {
             district,
             district_foundation,
             wonder,
+            wonder_foundation,
             owner_city,
             river_edges,
             riverside,
@@ -204,6 +215,7 @@ impl Tile {
             | (opt_name(*improvement) ^ opt_name(other.improvement))
             | (opt_name(*district) ^ opt_name(other.district))
             | (opt_name(*wonder) ^ opt_name(other.wonder))
+            | (opt_name(*wonder_foundation) ^ opt_name(other.wonder_foundation))
             | (opt_name(*storm) ^ opt_name(other.storm))
             | u64::from(*fallout_until ^ other.fallout_until)
             | u64::from(*road ^ other.road)
@@ -1104,6 +1116,7 @@ impl Tile {
             district: None,
             district_foundation: None,
             wonder: None,
+            wonder_foundation: None,
             owner_city: None,
             river_edges: [false; 6],
             riverside: false,

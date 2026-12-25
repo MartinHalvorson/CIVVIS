@@ -9353,8 +9353,9 @@ three. CIVVIS used to cut Canals on up to two neighbours that could take one *wi
 the wonder, wherever they lay. These Canals leave the Woods or
 Rainforest they cross (12 of 12), which an ordinary Canal clears (0 of 44 kept).
 
-🟡 The game lays them out, unfinished, on the turn the wonder is begun, and takes them
-back if a rival finishes it first. CIVVIS adds them with the finished wonder.
+The game lays them out, unfinished, on the turn the wonder is begun, on the land of
+whichever city of the empire holds the tile. No city can work on them: they stand when
+the wonder does, and go when a rival finishes it first.
 
 **What a building clears.** The improvement goes, Woods, Rainforest and Marsh go
 (except under Vietnam's districts, the Mbanza and a Wonder that asks for them), and so
@@ -9413,15 +9414,36 @@ fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali
 entered a Golden Age: the engine has both rules, but one logged turn does not say
 that it happened.
 
-**Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
-nothing else may be zoned there. The engine keeps the tile open until the Wonder
-stands, which is most of the plots that are still ours alone. The game's table
-names no district for the Nuclear and Thermonuclear Device either; no logged
-menu holds one, so they keep the Industrial Zone here.
+**Open.** The game's table names no district for the Nuclear and Thermonuclear Device
+either; no logged menu holds one, so they keep the Industrial Zone here.
 
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
+
+## A wonder takes its tile the day it is begun (2026-12-25)
+
+A wonder of ours was under way on 13,771 turns of 330 logged games, 3,674 of them with
+the city busy on something else. CIVVIS left the ground open until the wonder stood: its
+Farm still fed the city, a district could take the tile, and the next city could begin
+the same wonder.
+
+| | The game | CIVVIS before |
+|---|---|---|
+| The improvement on the tile | gone on the day the wonder is begun, 1,805 of 1,805 | gone with the finished wonder |
+| Woods, Rainforest, Marsh, a Bonus resource | the same day ("What a building clears", above) | with the finished wonder |
+| A citizen works the tile meanwhile | 0 of 6,384 turns (half of the games) | could |
+| The tile while the city builds something else | still the wonder's | open to anything |
+| Another city of ours may build it too | 5 of 13,771 | could begin it |
+| A rival finishes it first | the tile comes back bare | it had never been taken |
+| Appeal for the tiles around it | from the finished wonder on | the same |
+
+So a wonder begun holds its tile (`Tile::wonder_foundation`) until it stands, somebody
+else finishes it, the city changes hands, a rival's border claim takes the tile, or the
+sea does. A district's foundation already worked that way. Half of the work of a lost
+wonder is still left over for the next build ("What a finished build leaves over").
+
+The code is in `src/game/city/wonder_ground.rs`, with its tests beside it.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 

@@ -1656,11 +1656,17 @@ impl Game {
         // Once the land is gone, a parked foundation is not paid work that can
         // resume. A retained one would make district_sites offer the old land
         // district on Coast and reserve a slot.
-        if let Some(district) = foundation {
-            let parked = Item::District {
-                district,
+        let district = foundation.map(|district| Item::District {
+            district,
+            pos: position,
+        });
+        let wonder = self.map.tiles[&position]
+            .wonder_foundation
+            .map(|wonder| Item::Wonder {
+                wonder,
                 pos: position,
-            };
+            });
+        for parked in district.into_iter().chain(wonder) {
             if !drowned.contains(&parked) {
                 drowned.push(parked);
             }
@@ -1747,6 +1753,7 @@ impl Game {
                 }
                 self.drop_drowned_work(city_id, position, foundation);
             }
+            self.free_wonder_ground(position);
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.terrain = crate::name!("coast");
             tile.feature = None;

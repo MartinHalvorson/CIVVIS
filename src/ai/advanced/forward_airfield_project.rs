@@ -227,7 +227,7 @@ impl AdvancedAi {
             && tile.resource.is_none()
             && tile.improvement.is_none()
             && tile.district.is_none()
-            && tile.district_foundation.is_none()
+            && !tile.is_a_building_site()
             && tile.wonder.is_none()
             && !tile.hills
             && !tile.flooded
