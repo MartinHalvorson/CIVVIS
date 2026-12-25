@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): which step of the software globe holds a frame for 130 ms?
+# runner"): when has the browser compiled the vector fill a second time, and does one small fill at load bring it forward?
 
 on:
   pull_request:
@@ -26,13 +26,12 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          CORES: '0'
-          ARMS: 'new:?mode=fronts'
-          OLD: '183b4edf070dd665576dee17845fb2b731676901'
-          NEW: 'e922392e8fc86e892c132707a0ad7f1e348168cb'
+          CORES: '0,2'
+          OLD: 'd342f5cbc8947279833a3ebb1f597eb56c5151dd'
+          NEW: 'd342f5cbc8947279833a3ebb1f597eb56c5151dd'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """First visits to a published page with app.js and app_setup.js of a commit: every call over LEAST ms of the functions that make the software globe, with when it began and what it held."""
+          """First visits to a published page with app.js and app_setup.js of a commit, as it is (base) and with one small fill of the software globe when the script loads (warm): how long each fill takes, and when the browser has compiled it a second time."""
           import base64, collections, hashlib, re, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
@@ -57,25 +56,22 @@ jobs:
           site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
           PAGE = """(() => { if (top !== window || !location.pathname.startsWith('/test')) return; const m = window.__m = {arm: ARM, turns: {}}; const now = () => Math.round(performance.now());
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.picture = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
-            addEventListener('DOMContentLoaded', () => { m.read = now(); const calls = window.__calls = []; let deep = 0;
-              for (const name of NAMES) { const was = window[name]; if (typeof was !== 'function') { calls.push([0, 0, name + ' missing', 0]); continue; }
-                window[name] = function (...a) { const t = performance.now(), row = [Math.round(t), 0, name, deep]; calls.push(row); deep++; try { return was.apply(this, a); } finally { deep--; row[1] = +(performance.now() - t).toFixed(1); } }; } });
+            addEventListener('DOMContentLoaded', () => { m.read = now(); m.warm = window.__warm; const was = window.planetSoftFillFast; m.fills = [];
+              if (was) window.planetSoftFillFast = function (...a) { const t = performance.now(); try { return was.apply(this, a); } finally { m.fills.push([Math.round(t), +(performance.now() - t).toFixed(1)]); } }; });
             new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); m.baked = +!!window.__civvisBeta?.opening?.baked; })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
             try { new PerformanceObserver(l => l.getEntries().forEach(e => { m.largest = Math.round(e.startTime); })).observe({type: 'largest-contentful-paint', buffered: true}); } catch {}
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (!m.turns[2]) m.busy = (m.busy || 0) + Math.round(e.duration); })).observe({type: 'longtask', buffered: true});
             let last = 0; const step = t => { if (m.world && last && t - last > 50) { m.late = (m.late || 0) + Math.round(t - last); m.worst = Math.max(m.worst || 0, Math.round(t - last)); } last = t; if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
               try { const turn = state?.turn; for (const n of [2, 3, 5, 10]) if (turn >= n && !m.turns[n]) m.turns[n] = now(); } catch {} requestAnimationFrame(step); }; requestAnimationFrame(step); })();"""
-          KEYS = ["picture", "largest", "read", "world", "engine", "turn 2", "turn 5", "turn 10", "busy", "late", "worst", "baked"]
-          NAMES = "draw render drawMini drawPlanetMap drawPlanetGpuMap planetGpuMapGeometry planetGpuMapBakeLines planetGpuMapBakeAhead planetGpuMapPaintSquare planetGpuMapPaintPatches planetGpuMapPaintChanges planetGpuMapDirtyCells planetGpuMapMarks planetGpuMapInstances planetSoftDraw planetSoftFaceIds planetSoftStage planetSoftOcean planetSoftCells planetSoftFillFast drawPlanetGround drawPlanetStrategicTerrain frontsRead frontsDraw".split()
-          PAGE = PAGE.replace("NAMES", json.dumps(NAMES))
+          KEYS = ["fill 1", "slow till", "slow fills", "slow ms", "picture", "largest", "read", "world", "engine", "turn 2", "turn 5", "turn 10", "busy", "late", "worst", "baked"]
           def visit(dev, seconds, page):
               dev.call("Page.navigate", {"url": base.replace("127.0.0.1", "localhost") + "/about"}); time.sleep(1.5); dev.call("Page.navigate", {"url": base + "/test/" + page}); time.sleep(seconds)
-              calls = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify((window.__calls || []).slice(0, 60000))", "returnByValue": True})["result"]["value"]); least = float(os.environ.get("LEAST", "12")); shown = 0; tops = [c for c in calls if c[3] == 0]
-              for i, c in enumerate(calls):
-                  if c[1] >= least and shown < 90 and c[2] != "missing":
-                      shown += 1; print(f"  {c[0]:6} {'  ' * c[3]}{c[2]} {c[1]}")
               m = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify(window.__m || {})", "returnByValue": True})["result"]["value"]); t = m.get("turns", {})
-              return {**{k: m.get(k) for k in ("picture", "largest", "read", "world", "engine", "late", "worst", "baked", "busy")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
+              fills = m.get("fills") or []; slow = 0
+              for i, (t, ms) in enumerate(fills):
+                  if ms > 5: slow = i + 1
+              print("   fills:", " ".join(f"{t}:{ms}" for t, ms in fills[:14]), "...", " ".join(f"{t}:{ms}" for t, ms in fills[max(14, slow - 2):slow + 3]), "warm", m.get("warm"))
+              return {"fill 1": fills[0][0] if fills else None, "slow till": fills[slow - 1][0] if slow else 0, "slow fills": slow, "slow ms": round(sum(ms for _, ms in fills[:slow])), **{k: m.get(k) for k in ("picture", "largest", "read", "world", "engine", "late", "worst", "baked", "busy")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
           def browser(arm, cores):
               prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
               command = [EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-features=BackForwardCache", "--window-size=1366,720", "about:blank"]
@@ -86,7 +82,7 @@ jobs:
                       try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.5)
                   dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); time.sleep(2); NOW[0], where = arm.split(":")
-                  dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))}); return visit(dev, 4, where)
+                  dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))}); return visit(dev, 8, where)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
           def get(path): return urllib.request.urlopen(base + path, timeout=90).read().decode()
@@ -102,18 +98,26 @@ jobs:
               def give(body, setup):
                   first = body[:body.index(b"\n") + 1] if body.startswith(b"//#") else b""; return first + (BUILT / arm / ("app_setup.js" if setup else "app.js")).read_bytes()
               return give
-          SETUPS.update(old=of("old"), new=of("new"))
-          ARMS = os.environ.get("ARMS", "new:?mode=fronts").split(",")
+          WARM = b"""
+          ;(() => { if (PLANET_GPU_EARLY) return; const began = performance.now();
+            const module = new WebAssembly.Module(Uint8Array.from(atob(PLANET_SOFT_FILL), code => code.charCodeAt(0))), {fill, memory, __heap_base:start} = new WebAssembly.Instance(module, {}).exports;
+            const wide = 512, rows = 128, words = start.value + 15 & ~15, to = words + 256, zeros = to + 4 * rows + 16; memory.grow(zeros + 4 * wide * rows + 65600 - memory.buffer.byteLength + 65535 >> 16);
+            new Int32Array(memory.buffer, to, rows).fill(wide); const frame = new Int32Array(memory.buffer, words, 64); frame.set([zeros, zeros, 0, zeros, zeros, to]); frame[42] = zeros;
+            frame.set([wide, 0, rows, 0, wide >> 2, 512, 0, 0], 43); new Float32Array(memory.buffer, words, 64).set([4096, 256, 256, 64, 0, 0, 1, 1, 0, 0, 0, 1, 0], 51); const at = performance.now(); fill(words);
+            window.__warm = [Math.round(began), +(at - began).toFixed(1), +(performance.now() - at).toFixed(1)]; window.__warmModule = module; })();"""
+          def warm(body, setup): made = of("new")(body, setup); return made + WARM if setup else made
+          SETUPS.update(base=of("new"), warm=warm)
+          ARMS = os.environ.get("ARMS", "base:,warm:,base:?mode=fronts,warm:?mode=fronts").split(",")
           for where in ("", "?mode=fronts"): print("warm", browser("published:" + where, 0), flush=True)  # the files fetched, and not counted
           for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
               rows = collections.defaultdict(list)
               for r in range(ROUNDS):
                   for arm in ARMS[r % len(ARMS):] + ARMS[:r % len(ARMS)]:
                       got = browser(arm, cores); rows[arm].append(got); print(f"cores {cores or 'all'} round {r} {arm:18} " + ", ".join(f"{k} {v}" for k, v in got.items() if v is not None), flush=True)
-              print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>9}" for k in KEYS))
-              for arm in ARMS: got = rows[arm]; print(f"{arm:18}{len(got):>3} " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>9}" for k in KEYS), flush=True)
+              print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>11}" for k in KEYS))
+              for arm in ARMS: got = rows[arm]; print(f"{arm:18}{len(got):>3} " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>11}" for k in KEYS), flush=True)
           EOF_PY
-          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 3
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 6
       - uses: actions/upload-artifact@v4
         if: always()
         with:
