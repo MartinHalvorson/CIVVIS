@@ -1042,6 +1042,56 @@ fn the_lobby_offers_every_start_position_and_world_age() {
     }
 }
 
+/// The league's button asks for the lobby `docs/COMPETITIVE.md` lists, in words
+/// the menus have, on maps that are the game's own.
+#[test]
+fn the_league_button_asks_for_the_leagues_own_lobby() {
+    assert!(EMBEDDED_INDEX.contains("<span class=\"lbl\">8P League 4v4</span>"));
+    let after = |text: &'static str, start: &str, end: &str| {
+        let rest = text
+            .split_once(start)
+            .unwrap_or_else(|| panic!("no {start}"))
+            .1;
+        rest.split_once(end).unwrap().0
+    };
+    let lobby = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_LOBBY = {", "};");
+    for (select, value) in [
+        ("np", "8"),
+        ("gamespeed", "online"),
+        ("startera", "ancient"),
+        ("teams", "2"),
+        ("startposition", "balanced"),
+        ("worldage", "new"),
+        ("disasters", "0"),
+        ("barbarians", "off"),
+    ] {
+        assert!(
+            lobby.contains(&format!("{select}: \"{value}\"")),
+            "{select}"
+        );
+        let menu = after(
+            &EMBEDDED_INDEX,
+            &format!("<select id=\"{select}\""),
+            "</select>",
+        );
+        assert!(
+            menu.contains(&format!("<option value=\"{value}\"")),
+            "{select}"
+        );
+    }
+    let maps = after(EMBEDDED_APP_SETUP_JS, "const LEAGUE_MAPS = [", "];");
+    for map in maps.split(", ").map(|map| map.trim_matches('"')) {
+        let shipped = crate::civ6::MAPS
+            .iter()
+            .any(|spec| spec.civvis == Some(map));
+        assert!(shipped && MapScript::from_id(map).is_some(), "{map}");
+        assert!(
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            "{map}"
+        );
+    }
+}
+
 #[test]
 fn the_side_column_keeps_its_order() {
     let title = EMBEDDED_INDEX

@@ -2,7 +2,8 @@
 -- lv5 to lv8 game still has the game's own starts and the old raises.
 -- ai1 to ai8 games hand out one complete package per computer player.
 local CivvisControlConfig = (function()
-    local picked = tostring(GameConfiguration.GetValue("CIVVIS_BONUSES"))
+    -- In brackets: Civ VI has no value at all, not nil, for a setting a save lacks.
+    local picked = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")))
     local exact = tonumber(string.match(picked, "^ai([1-8])$"))
     local level = exact or tonumber(string.match(picked, "^lv(%d+)$"))
     if level == nil or (not exact and not civvisGame) then return {} end

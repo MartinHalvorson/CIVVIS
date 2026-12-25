@@ -8175,6 +8175,30 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
+
+Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
+Spy's were neighbours in the alphabet). The offers of 450 live games show a deck for
+each empire and kind of unit: a promotion it has taken is not offered again until fewer
+than three are left that it has not, and then those come with others at random.
+
+| Not taken yet | Offers of three | Taken ones among them |
+|---|---|---|
+| 3 or more | 1,841 | none in 1,814 (98.5%) |
+| 2 | 1,536 | one in every offer |
+| 1 | 100 | two in every offer |
+
+In 18 of the 27 others, the promotion was taken by another unit after this one had
+appeared: an offer is dealt when the unit appears and then stands (458 of 458 readings
+of a waiting unit). CIVVIS deals when it is asked, so there an offer can still change
+while two units wait. Seven more are in two games, and games continued from a save show
+the same, as if the deck starts over there; that is not settled.
+
+`Player::promotions_taken` holds what an empire took, `Game::deal_promotions` deals.
+What the game does once all are taken was not seen: CIVVIS then draws evenly. Yerevan,
+Hallyu and Non-State Actors still open the whole list, and a live board still uses the
+offer the game reports.
+
 ## The luxuries a live board holds, and Buenos Aires (2026-12-25)
 
 A live board counted the Luxuries on our own plots, in the city-states we lead and
@@ -9691,6 +9715,35 @@ either; no logged menu holds one, so they keep the Industrial Zone here.
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
+
+## One Archaeologist for each Archaeological Museum (2026-12-25)
+
+`Unit_BuildingPrereqs` lets an Archaeological Museum support one Archaeologist
+(`NumSupported` 1, on this row alone). The engine asked only for the building, so a
+city could train one after another. What the game listed for a city with the museum
+and Natural History, over the logged games that built one:
+
+| The city | Archaeologist listed |
+|---|---|
+| museum empty and working, no Archaeologist alive | 23,186 of 23,592 |
+| the Archaeologist it trained still lives | 0 of 1,252 |
+| three Artifacts in the museum | 0 of 2,982 |
+| the museum pillaged | 0 of 1,152 |
+
+The other 406 of the first row were all read in cities at 0 health, whose Center is
+in ruins and trains nobody.
+
+Another city's Archaeologist is no hindrance (699 listed). What one digs up goes to
+the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
+a captured museum. The engine still houses works anywhere in the empire. The rule is
+`Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+**A tied score.** The expansion's three lines of the score have places in the order
+that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
+cities of the player's religion and 1010 for Era Score, against 100 for civics down
+to 30 for wonders. The engine counted buildings with districts and the cities with
+beliefs, and put Era Score last. 🟡 That the highest number comes first is a reading
+of the column's name; no logged game ended in a tie.
 
 ## What Secret access shows (2026-12-25)
 
