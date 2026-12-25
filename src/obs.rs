@@ -2294,9 +2294,11 @@ struct TileDoc<'a> {
 
 #[derive(Serialize)]
 struct DisasterDoc {
+    culture: u8,
     faith: f64,
     food: f64,
     production: f64,
+    science: u8,
 }
 
 #[derive(Serialize)]
@@ -2447,9 +2449,11 @@ fn tile_doc<'a>(
         coastal_lowland: tile.coastal_lowland,
         continent: tile.continent,
         disaster_yields: DisasterDoc {
+            culture: tile.disaster_culture,
             faith: tile.disaster_faith,
             food: tile.disaster_food,
             production: tile.disaster_production,
+            science: tile.disaster_science,
         },
         district: tile.district,
         district_yields,

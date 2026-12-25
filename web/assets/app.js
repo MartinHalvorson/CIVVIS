@@ -35067,14 +35067,15 @@ function catalogTileYields(t) {
   return tileYieldsSuppressed(t) ? emptyTileYields() : y;
 }
 // What a storm's silt left behind. Gathering Storm's disasters are a trade, not
-// a pure loss, and `Game::player_tile_yields` adds these three straight onto the
+// a pure loss, and `Game::player_tile_yields` adds these straight onto the
 // tile — which is why a twice-flooded Floodplain outyields the catalogue row it
 // is still filed under.
 function tileDisasterYields(t) {
   const d = t && t.disaster_yields;
   if (!d) return null;
   return { food: Number(d.food) || 0, production: Number(d.production) || 0,
-           gold: 0, science: 0, culture: 0, faith: Number(d.faith) || 0 };
+           gold: 0, science: Number(d.science) || 0, culture: Number(d.culture) || 0,
+           faith: Number(d.faith) || 0 };
 }
 // Ground that pays nothing at all, matching the first line of
 // `Game::player_tile_yields`: a flooded lowland waiting on a Flood Barrier and a

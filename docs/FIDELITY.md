@@ -4832,10 +4832,10 @@ Two honest boundaries around it:
   `HaltsStormFertility`). Not modelled: from the fifth, storms and
   droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
   and 45); the rows do not say how much of it.
-- **Not modelled: Science and Culture from a volcano.** A Catastrophic
+- **Science and Culture from a volcano** (2026-12-25). A Catastrophic
   eruption also leaves Science on 10% of its plots and a Megacolossal one
-  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. A tile here
-  holds only Food, Production and Faith.
+  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. See "Every
+  volcano by its own rows".
 
 **Tenth wave (the fires):** forest and jungle fires break out, spread and
 regrow (`src/game/fires.rs`). Like the meteor shower they are **not** a game
@@ -7740,6 +7740,42 @@ ends; before, their routes ran on through the war.
 A levied unit stays on its tile, even when its city-state has a Builder there
 (`civvis-t12-20261224T205307Z`, turn 153), so `audit` no longer reports the two.
 
+
+## Every volcano by its own rows (2026-12-25)
+
+Vesuvius, Kilimanjaro and Eyjafjallajokull have rows of their own in
+`RandomEvent_Damages` and `RandomEvent_Yields`. The engine read their frequencies
+and then let them erupt like any other volcano, and no eruption left Science or
+Culture.
+
+| worst eruption of | citizens and civilians killed | units, garrison and walls lose | Food | Production | Science | Culture |
+|---|---|---|---|---|---|---|
+| an ordinary volcano | 35% | 60 to 80 | 75% | 35% | 15% | 0 |
+| Eyjafjallajokull | 40% | 60 to 80 | 75% | 35% | 15% | 0 |
+| Kilimanjaro | 20% | 40 to 60 | 50% | 35% | 15% | 0 |
+| Vesuvius | 100% | 70 to 90 | 25% | 25% | 25% | 50% |
+
+What the ground beside each gained in 330 logged games, on unimproved plots of
+which nothing else changed that turn:
+
+| beside | enriched | Production for each Food | Science for each Food | Culture |
+|---|---|---|---|---|
+| an ordinary volcano | 1,765 | 0.51 (rows, at Moderate: 0.46) | 0.14 (0.13) | 9 |
+| Eyjafjallajokull | 101 | 0.35 (0.48) | 0.29 (0.20) | none |
+| Kilimanjaro | 66 | 0.51 (0.58) | 0.20 (0.12) | none |
+| Vesuvius | 103 | 1.33 (1.00) | 1.90 (1.00) | 74 |
+
+Vesuvius' Food is lower than its row on so few plots; the others agree.
+
+**The second ring.** On Heavy and Hyperreal (`RealismSettings.ExtraRange`) the
+engine let every eruption do its full damage two tiles out and leave soil there.
+Only the worst eruption of each volcano has `ExtraRangePercentage`: 30% for an
+ordinary volcano, 40% for Eyjafjallajokull and 50% for the other two, in place of
+each kind of damage's own chance. 🟡 Nothing says whether that ring gains soil: the
+texts speak of "adjacent" tiles, so here it does not. No log has such a game.
+
+**A later start.** `StartEras_XP2` opens a game with 4, 6, 10 or 14 Diplomatic
+Victory points from the Industrial era on. Nobody had them here.
 
 ## What a strike ruins, and the way back (2026-12-24)
 
