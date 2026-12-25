@@ -2790,3 +2790,45 @@ fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
     assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
     assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
 }
+
+/// The Black Marketeer cuts a Swordsman from 20 Iron to 4. A city that can pay that much
+/// has stopped training Warriors, so it has stopped selling them too.
+#[test]
+fn a_city_stops_selling_a_unit_when_it_stops_training_it() {
+    for (iron, sells_warriors) in [(3.0, true), (4.0, false), (20.0, false)] {
+        let mut game = Game::new_with(GameOptions {
+            civs: vec!["Brazil".to_string()],
+            ..GameOptions::new(1, 26, 16, 91_782, 200, 0)
+        });
+        let city = found_capital(&mut game, 0);
+        appoint_established(
+            &mut game,
+            0,
+            "magnus",
+            city,
+            &["provision", "black_marketeer"],
+        );
+        let center = game.cities[&city].pos;
+        for unit in game.unit_ids_at(center).to_vec() {
+            game.remove_unit(unit);
+        }
+        let player = &mut game.players[0];
+        player.gold = 10_000.0;
+        player.techs.insert(crate::name!("iron_working"));
+        player
+            .strategic_resources
+            .insert(crate::name!("iron"), iron);
+        game.board_written();
+
+        let warrior = crate::name!("warrior");
+        let trains = game.can_produce(0, city, &Item::Unit { unit: warrior });
+        let sells = game.legal_purchase_actions_for_city(0, city).0.iter().any(
+            |action| matches!(action, Action::Buy { unit, formation: 0, .. } if *unit == warrior),
+        );
+        assert_eq!(
+            (trains, sells),
+            (sells_warriors, sells_warriors),
+            "{iron} Iron"
+        );
+    }
+}

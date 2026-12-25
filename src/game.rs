@@ -12178,11 +12178,6 @@ pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
     },
 ];
 
-/// Whether `unit` is one [`LEADER_UNITS`] can hand back to the ordinary unit.
-pub(crate) fn is_leader_unit(unit: Name) -> bool {
-    LEADER_UNITS.iter().any(|row| unit.as_str() == row.unit)
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "GameSer", into = "GameSer")]
 pub struct Game {

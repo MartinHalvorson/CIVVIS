@@ -265,7 +265,6 @@ pub(crate) struct ProductionRuleTables {
     /// Precomputed `spec.replaces` indexed by building `Name::id()`.
     building_replaces: Vec<Option<Name>>,
     /// Precomputed district family (or `city_center`) indexed by building `Name::id()`.
-    building_district_family: Vec<Name>,
     /// For each base district `id`, pre-resolved `unique_to_civ` of replacers.
     district_replaced_by_civ: Vec<Box<[Name]>>,
     /// Precomputed district family indexed by district `Name::id()`.
@@ -476,13 +475,11 @@ impl ProductionRuleTables {
         let mut building_replaced_meta_lists: Vec<Vec<(Option<Name>, Option<&'static str>)>> =
             Vec::new();
         let mut building_replaces: Vec<Option<Name>> = Vec::new();
-        let mut building_district_family: Vec<Name> = Vec::new();
 
         for (&bname, spec) in &rules.buildings {
             let id = bname.id() as usize;
             if id >= building_replaces.len() {
                 building_replaces.resize(id + 1, None);
-                building_district_family.resize(id + 1, names.city_center);
                 building_slot_by_id.resize(id + 1, u16::MAX);
             }
             building_replaces[id] = spec.replaces;
@@ -533,7 +530,6 @@ impl ProductionRuleTables {
                 .district
                 .map(district_family_of)
                 .unwrap_or(names.city_center);
-            building_district_family[id] = dfam;
             let tb = check_bit(tech_bit_of(rules, spec.tech));
             let cb = check_bit(civic_bit_of(rules, spec.civic));
             let unique_to = spec.unique_to.as_deref().map(Name::new);
@@ -967,7 +963,6 @@ impl ProductionRuleTables {
                 .map(Vec::into_boxed_slice)
                 .collect(),
             building_replaces,
-            building_district_family,
             district_replaced_by_civ: district_replaced_civ_lists
                 .into_iter()
                 .map(Vec::into_boxed_slice)
@@ -1026,13 +1021,6 @@ impl ProductionRuleTables {
             .get(building.id() as usize)
             .copied()
             .flatten()
-    }
-
-    #[inline]
-    pub(in crate::game) fn building_district_family_of(&self, building: Name) -> Option<Name> {
-        self.building_district_family
-            .get(building.id() as usize)
-            .copied()
     }
 
     #[inline]
@@ -1139,7 +1127,7 @@ impl ProductionNames {
 }
 
 mod menu;
-use menu::Menu;
+pub(in crate::game) use menu::Menu;
 mod standing_wonders;
 
 #[cfg(test)]

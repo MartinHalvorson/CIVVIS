@@ -118,7 +118,7 @@ struct WorkingDistricts {
 
 /// One city being asked what it may build. What several items ask of the city is
 /// worked out when the first of them asks.
-pub(super) struct Menu<'a> {
+pub(in crate::game) struct Menu<'a> {
     game: &'a Game,
     pid: usize,
     cid: u32,
@@ -184,7 +184,7 @@ impl Game {
 }
 
 impl<'a> Menu<'a> {
-    pub(super) fn of(game: &'a Game, pid: usize, cid: u32) -> Self {
+    pub(in crate::game) fn of(game: &'a Game, pid: usize, cid: u32) -> Self {
         let tables = ProductionRuleTables::get(&game.rules);
         let names = ProductionNames::get();
         let (city, player) = (&game.cities[&cid], &game.players[pid]);
@@ -231,7 +231,7 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city may build `item` now, in the place it names.
-    pub(super) fn offers(&self, item: &Item) -> bool {
+    pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, tables) = (self.game, self.tables);
         if !self.allows(item)
             || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
