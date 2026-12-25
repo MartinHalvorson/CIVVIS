@@ -650,3 +650,39 @@ impl BasicAi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_span_holds_the_columns_that_lie_on_the_map() {
+        for (width, wraps) in [(5, true), (5, false), (128, true), (128, false)] {
+            let rows = SeenRows {
+                bits: &[],
+                width,
+                height: 1,
+                wraps,
+            };
+            for from in -width..2 * width {
+                for len in 1..=width {
+                    let columns = (from..from + len).filter_map(|column| {
+                        let on_map = (0..width).contains(&column);
+                        (wraps || on_map).then(|| column.rem_euclid(width))
+                    });
+                    let expected = columns.fold(0, |bits: u128, column| bits | 1 << column);
+                    assert_eq!(rows.span(from, len), expected, "{width} {from} {len}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_frontier_reaches_past_its_nearest_tile_only_as_far_as_asked() {
+        let found = vec![(7, (7, 0)), (3, (3, 0)), (5, (5, 0))];
+        let near = Frontier::within(found.clone(), 2);
+        assert_eq!((near.nearest, near.tiles), (Some(3), vec![(3, 0), (5, 0)]));
+        assert_eq!(Frontier::within(found, 0).tiles, vec![(3, 0)]);
+        assert_eq!(Frontier::within(Vec::new(), 8).nearest, None);
+    }
+}
