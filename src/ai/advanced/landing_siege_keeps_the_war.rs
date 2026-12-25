@@ -16,10 +16,12 @@
 //! smaller than theirs, a city of ours is falling, or the forecast has said the
 //! same for [`LANDING_PATIENCE`] turns and the city still stands.
 //!
-//! **Evidence.** 360 paired Prince games, three of our seats against three RHAI
-//! v5 stand-ins: 353 won against 350, 0.087 cities taken a seat against 0.073
-//! (not significant), and our wins came no later (+0.2 turns, ± 0.8). This
-//! version on 120 of those maps and a newer main: 117 won against 116.
+//! **Evidence.** 120 Prince maps, three of our seats against three RHAI v5
+//! stand-ins at `--rival-war-pace 560`, played with and without this in four
+//! settings: with `lane-takes-the-weak-neighbour` off and on, against the
+//! field as it stands and against chairs that also fight the wars they declare
+//! and hold armies as uneven as on film. 467 of 480 games won against 468;
+//! 0.31 cities taken a seat against 0.21, and 0.16 lost against 0.13.
 
 use super::{AdvancedAi, Pos};
 use crate::game::Game;
