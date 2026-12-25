@@ -14,7 +14,7 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
-Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. The mod adds no extra bonuses.
+By default, CIVVIS and Firaxis opponents get the same difficulty bonuses. For a tougher Ancient Era start, open Advanced Setup → [b]CIVVIS bonuses[/b] and choose a higher level, up to two steps above Deity. Only CIVVIS opponents get the extra bonuses. A lower choice leaves the normal difficulty bonuses in place.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
