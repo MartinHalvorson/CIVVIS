@@ -511,6 +511,13 @@ impl Game {
                 return;
             }
             self.relocate(scout, step);
+            // It takes a Builder or Settler it walks onto, and stops there.
+            let owner = self.units[&scout].owner;
+            let here = self.unit_ids_at(step).iter();
+            if here.into_iter().any(|id| self.units[id].owner != owner) {
+                self.resolve_entered_units(scout, step);
+                return;
+            }
             left -= cost;
             first = false;
         }

@@ -236,6 +236,10 @@ gene_screen --rivals firaxis-mix --handicap rivals --rival-chairs 5 \
 python3 tools/sim_live_calibration.py --engine rows.jsonl --rival-kind legacy --max-miss 10
 ```
 
+To play the games on GitHub's runners, put `python3 tools/hosted_games.py play
+--` before the flags instead of `gene_screen` (docs/VERSION_CONTROL.md, "A
+strategy test's games on idle runners").
+
 Read the gene on the `legacy` games only (the third of the batch whose rival
 rows say `rival_mix: "legacy"`). `--max-miss PP` makes the second command
 exit 1 when any level's engine games miss live by more than PP points. That
@@ -253,6 +257,11 @@ gene_screen --rivals oldguard --handicap rivals --rival-chairs 5 --difficulty de
   --victory-mask cycle:none,diplomatic,diplomatic+religious,diplomatic+religious,diplomatic+religious \
   --games 120 --start-seed 71600000 --trace --out rows.jsonl
 ```
+
+⚠ `--live-genome` is the seat's whole genome. `deploy/live-force-on.txt` is an
+addition to the ledger's defaults, so on its own it switches off every default it
+does not repeat, 195 rules on 2026-12-24. A live seat plays both together, and
+`gene_screen` warns when a list leaves more than 40 defaults out.
 
 120 games a level, against the live record of the last seven UTC days
 (`live_status.py`, read 2026-12-16):

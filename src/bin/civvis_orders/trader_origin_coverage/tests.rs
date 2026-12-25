@@ -220,7 +220,7 @@ fn hostile_or_damaged_origin_does_not_receive_a_trader() {
 
 #[test]
 fn transfer_verification_needs_the_trader_at_an_owned_city() {
-    use super::super::{verify_unit_order, IssuedOrder, LaterFrames, Verdict};
+    use super::super::{verify_order_later, IssuedOrder, Later, Verdict};
     use civvis::mirror::{Snapshot, StateCity, StateSnapshot, StateUnit};
     let before = StateSnapshot {
         turn: 175,
@@ -246,14 +246,14 @@ fn transfer_verification_needs_the_trader_at_an_owned_city() {
         pos: Some((10, 10)),
     };
     let check = |after: &StateSnapshot| {
-        verify_unit_order(
+        verify_order_later(
             &order,
             175,
             &before,
             after,
             &Snapshot::default(),
             &[],
-            LaterFrames::default(),
+            Later::default(),
         )
     };
     assert!(matches!(check(&before), Verdict::Failed(_)));

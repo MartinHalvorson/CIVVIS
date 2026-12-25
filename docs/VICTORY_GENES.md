@@ -1096,11 +1096,23 @@ players, every victory open:
 | Immortal | 15 of 359 | **39 of 340** |
 | Deity | 29 of 317 | **49 of 338** |
 
-A first, smaller set at Emperor, Immortal and Deity read the same way (40 of 265
-against 65 of 293). In its games with Diplomacy closed the seat left for Science
-and won no more, so there it stays. Five and eight players were not played above
-Prince. Seats in duels, in teams and on a live Civilization VI board still play
+Both were played before computer players were paid one step more (#9562). At
+Deity as it is now it makes no difference: 47 of 236 against 49 of 260. A first,
+smaller set at Emperor, Immortal and Deity, also from before, read like the table
+(40 of 265 against 65 of 293). In its games with Diplomacy closed the seat left
+for Science and won no more, so there it stays. Five and eight players were not
+played above Prince. Seats in teams and on a live Civilization VI board still play
 the race out.
+
+**A duel at Prince or below is left for Diplomacy**, when that is open (later the
+same day). Duels on Pangaea with every victory open, wins of assigned seats:
+
+| Difficulty | Stays | May leave for Culture | May leave for Diplomacy |
+|---|---:|---:|---:|
+| Prince | 34 of 119 | 51 of 132 | **100 of 151** |
+| Immortal | 65 of 127 | 55 of 132 | 69 of 134 |
+
+Above Prince and with Diplomacy closed such a seat still plays the race out.
 
 ### The order again, once votes stay where they are cast (2026-12-24)
 
@@ -1441,7 +1453,36 @@ at turn 75 for Culture won 19 of 157 at Emperor, 16 of 216 at Immortal and 10 of
 165 at Deity, where Science won 17 of 155, 25 of 209 and 19 of 163. King
 follows the same rule and was not played.
 
-In duels, in teams and on a live Civilization VI board nothing changes.
+These games were played before every difficulty from Prince up began to pay
+computer players one step more (#9562). At Deity as it is now, 18 of 245
+six-player seats won with the rule and none of 239 with the one it replaced.
+
+In teams and on a live Civilization VI board nothing changes.
+
+**In a duel such a seat leaves at turn 75 as well** (later the same day): for
+Culture when Religion is closed, at any difficulty, and for Diplomacy at Prince
+and below when it is open. Duels at Prince, Pangaea, wins of assigned seats:
+
+| Goes to | Every victory open | Religion closed |
+|---|---:|---:|
+| Science, at turn 125 (the old rule) | 33 of 94 | 12 of 105 |
+| Science, from turn 75 | 36 of 115 | 13 of 110 |
+| Culture, from turn 75 | 53 of 98 | **91 of 122** |
+| Diplomacy, from turn 75 | **73 of 97** | 63 of 115 |
+
+At Immortal nothing beat the old rule with every victory open, so there it stays:
+
+| Goes to | Every victory open | Religion closed |
+|---|---:|---:|
+| Science, at turn 125 (the old rule) | 34 of 77 | 20 of 78 |
+| Science, from turn 75 | 31 of 77 | 20 of 69 |
+| Culture, from turn 75 | 36 of 81 | **63 of 73** |
+| Diplomacy, from turn 75 | 35 of 74 | 37 of 72 |
+
+With Diplomacy closed at Prince, Culture won 33 of 60 and the old rule 27 of 51, so
+that does not change either. With Religion closed as well Culture won 48 of 64
+against 16 of 49. At King, with only Religion closed, it won 22 of 24 against 3
+of 19, and at Deity 15 of 16 against 4 of 22.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 
@@ -1520,3 +1561,22 @@ leaving a contested race.
 
 A live Civilization VI seat still opens a duel on Religion: its rival is the
 host's player.
+
+### And without Religion on Culture, at any level (2026-12-25)
+
+Above Prince the default seat opened such a duel on Diplomacy, and on nothing
+with Diplomacy closed as well. The rows that rule came from were a seat without
+the difficulty bonus against a rival with it, where neither plan won. Two
+computer players share the bonus. Seats dealt at random (44x26, three
+city-states; wins of duels):
+
+| Lobby, Religion closed | Default seat | Assigned Culture | Assigned Diplomacy | Assigned Science |
+|---|---:|---:|---:|---:|
+| Pangaea, King | 46 of 106 | **91 of 109** | 48 of 116 | 27 of 93 |
+| Pangaea, Immortal | 55 of 139 | **128 of 148** | 59 of 148 | 58 of 165 |
+| Pangaea, Deity | 52 of 162 | **137 of 159** | 50 of 150 | 61 of 129 |
+| Continents, Immortal | 24 of 65 | **52 of 60** | 19 of 53 | 25 of 62 |
+| Pangaea, Immortal, Diplomacy closed too | 13 of 71 | **54 of 71** | | 40 of 72 |
+
+Against the default seat itself Culture won 143 of 145. A live seat keeps its
+order: it plays without the bonus its rivals have.

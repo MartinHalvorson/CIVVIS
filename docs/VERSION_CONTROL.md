@@ -1015,6 +1015,32 @@ merged:
   branch. The comment is the record: link it from the pull request that acts
   on it.
 
+### A strategy test's games on idle runners
+
+A test of a gene plays hundreds of games, and a game is the same game on every
+machine. Play them on the runners when this machine has other work:
+
+```
+python3 tools/deity_gene_screen.py run --hosted --work-dir ~/my_test \
+    --profile rhai-5-live --genes <tag> --games 200
+python3 tools/hosted_games.py play -- <gene_screen's arguments> --out rows.jsonl
+```
+
+Both build `gene_screen` at this checkout's commit, which has to be pushed (no
+pull request is needed), and leave the files a run here would have left. When
+the wait is cut off, `tools/hosted_games.py fetch` with the
+`hosted-run-*.json` beside the rows brings them later, for three days.
+
+- The runners are the forty that pull requests are checked on. The tool asks
+  for as few as the games need, ten at most, and lets three batches go at a
+  time. When its build is done a batch gets what is free beyond ten runners
+  for the gate, and a third of what it asked for in any case. Do not start the
+  workflow (`games-manual-only.yml`) around it.
+- Only the games are the same: the times on the rows are the runner's, and
+  runners differ by a third. A question about speed goes to one machine.
+- Play a test there, not self-play for the ledger, which has its own hosts
+  and publisher.
+
 ### Quality and queue hygiene
 
 The rust-quality workflow runs beside cargo-test on pull requests, and not
