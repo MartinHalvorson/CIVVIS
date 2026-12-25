@@ -300,6 +300,27 @@ class ShippedListsTest(unittest.TestCase):
             self.assertEqual(refused, [], f"{path.name}: `civvis_orders --with` refuses these "
                                           "(a production gene has no live arm)")
 
+    #: Rules only the game's own agent plays, with the lanes that must arm each.
+    #: A Science seat's is left off: 25 of 48 Deity games won racing against 8
+    #: of 18 not racing (2026-12-04 to 12-23, alive at turn 112).
+    LIVE_ONLY = {"culture-and-religion-race-the-congress": ("culture", "religious"),
+                 "science-seat-races-the-congress": ()}
+
+    def test_a_rule_the_simulator_never_reads_is_not_left_to_its_batches(self):
+        """A batch of simulated games ranks every gene, also one whose field no
+        Rust code reads. `culture-and-religion-race-the-congress` left the
+        deployment genome that way on 2026-12-22, on chance alone."""
+        source = (REPO / "src" / "ai" / "advanced.rs").read_text(encoding="utf-8")
+        unread = set(re.findall(r"#\[allow\(dead_code\)\]\s+(\w+): bool", source))
+        registry = (REPO / "src" / "ai" / "advanced" / "genes.rs").read_text(encoding="utf-8")
+        tags = {tag for tag, field in re.findall(r'tag: "([^"]+)", field: "([^"]+)"', registry)
+                if field in unread}
+        self.assertEqual(tags, set(self.LIVE_ONLY),
+                         "say here which lanes arm a rule the simulator cannot judge")
+        for tag, lanes in self.LIVE_ONLY.items():
+            for lane in lanes:
+                self.assertIn(tag, lane_force.read(lane), f"{lane}.txt must arm {tag}")
+
     def test_one_version_per_lane_and_only_explicit_pairs_against_the_live_list(self):
         tags = [row.tag for row in self.rows]
         live = lane_force.parse((REPO / "deploy" / "live-force-on.txt").read_text(encoding="utf-8"))
