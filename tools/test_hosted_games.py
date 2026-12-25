@@ -249,6 +249,10 @@ class TheWorkflow(unittest.TestCase):
         self.assertEqual(text.count("${{ inputs.plan }}"), 1)
         self.assertIn("          PLAN: ${{ inputs.plan }}\n", text)
 
+    def test_the_rows_name_the_commit_that_played_and_not_mains(self):
+        play = WORKFLOW.read_text(encoding="utf-8").split("\n  play:\n", 1)[1]
+        self.assertIn("          CIVVIS_COMMIT: ${{ inputs.commit }}\n", play)
+
 
 if __name__ == "__main__":
     unittest.main()
