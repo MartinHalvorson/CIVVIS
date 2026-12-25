@@ -32292,6 +32292,8 @@ function drawUbar() {
       h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
       h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${a.improvement.replaceAll("_"," ")}</button>`;
+    if (a.type === "improve_beside")
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${a.improvement.replaceAll("_"," ")} @ ${a.pos.join(",")}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;

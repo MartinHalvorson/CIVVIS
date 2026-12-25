@@ -484,16 +484,27 @@ impl BasicAi {
                                 .and_then(|city| g.cities.get(&city))
                                 .is_some_and(|city| city.owner == pid)
                     });
-                    if repairable || g.has_valid_builder_improvement(pid, pos) {
+                    if repairable
+                        || (g.has_valid_builder_improvement(pid, pos) && g.has_ground_to_work(pos))
+                    {
                         best = Some(candidate);
                     }
                 }
             }
         }
-        match best {
-            Some((_, _, pos)) => self.step_toward(g, pid, uid, pos),
-            None => false,
+        let Some((_, _, site)) = best else {
+            return false;
+        };
+        // A peak is improved from the tile beside it.
+        if g.stands_to_work(uid, site) {
+            let options = g.valid_builder_improvements(pid, site);
+            return Self::best_improvement(g, site, &options).is_some_and(|improvement| {
+                let order = g.improve_order(uid, improvement, site);
+                g.apply(pid, &order).is_ok()
+            });
         }
+        g.ground_to_work(uid, site)
+            .is_some_and(|ground| self.step_toward(g, pid, uid, ground))
     }
 
     /// Whether this tile holds a strategic deposit that is not yet connected

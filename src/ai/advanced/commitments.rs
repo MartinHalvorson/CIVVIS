@@ -1417,7 +1417,7 @@ impl AdvancedAi {
                 "it stands inside a hostile's reach, where the civilian-safety flee owns its turn",
             );
         }
-        if current == site {
+        if current == site || (kind == Kind::Improve && g.stands_to_work(uid, site)) {
             return match kind {
                 Kind::Settle => self.commitment_owner_founds(g, pid, uid, site),
                 Kind::Improve => self.commitment_owner_improves(g, pid, uid, site),
@@ -1438,7 +1438,8 @@ impl AdvancedAi {
             .and_then(|facts| facts.max_moves)
             .is_some_and(|full| g.units[&uid].moves_left < full);
         let route_step = g
-            .route_step(uid, site, 0)
+            .ground_to_work(uid, site)
+            .and_then(|ground| g.route_step(uid, ground, 0))
             .filter(|next| g.can_move(uid, *next));
         let Some(next) = route_step else {
             if walked {
@@ -1542,15 +1543,8 @@ impl AdvancedAi {
             return OwnerAct::Released("it stands on the tile and no improvement fits it");
         };
         self.builder_targets.remove(&uid);
-        if g.apply(
-            pid,
-            &Action::Improve {
-                unit: uid,
-                improvement,
-            },
-        )
-        .is_ok()
-        {
+        let order = g.improve_order(uid, improvement, site);
+        if g.apply(pid, &order).is_ok() {
             OwnerAct::Completed
         } else {
             self.release_commitment(g, pid, Kind::Improve, uid, site);
