@@ -62,7 +62,7 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
         |civ: &str, districts: &[&str], conquest: bool, free: bool, unlocked: bool| {
             let (mut g, [_, egypt, _]) = board(civ, None);
             give_districts(&mut g, egypt, districts);
-            // A district its new owner has not unlocked is lost with the city.
+            // It learns from a district it could not build itself, too.
             for district in districts.iter().filter(|_| unlocked) {
                 let spec = g.rules.districts[*district].clone();
                 g.players[0].techs.extend(spec.tech);
@@ -92,7 +92,7 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
     assert_eq!(taught("Macedon", &all, false, false), (0, 0));
     assert_eq!(taught("Macedon", &all, true, true), (0, 0));
     assert_eq!(taught("Rome", &all, true, false), (0, 0));
-    assert_eq!(taught_with("Macedon", &all, true, false, false), (0, 0));
+    assert_eq!(taught_with("Macedon", &all, true, false, false), (2, 2));
 }
 
 #[test]

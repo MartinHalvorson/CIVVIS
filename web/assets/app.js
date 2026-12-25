@@ -9524,8 +9524,10 @@ function paintTurnPanels(st) {
 
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
-  const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
+  const answers = state && !SPEC ? state.legal_actions.filter(action =>
+    ["keep_city", "raze_city", "liberate_city", "restore_city", "refuse_city"].includes(action.type)) : [];
+  // Loyalty can bring two cities in one turn: one question at a time.
+  const actions = answers.filter(action => action.city === answers[0].city);
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9541,16 +9543,20 @@ function drawCaptureChoice() {
   const holder = state.players[city.held_before];
   const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
     .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
+  const asks = actions.some(action => action.type === "refuse_city");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
+      action.type === "refuse_city" ? "✋ Refuse city" :
       action.type === "raze_city" ? "🔥 Raze city" :
       `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
-  panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
+  const copy = asks ? `Population ${city.pop}. Your Loyalty is the strongest there, so it asks to join you. Refuse it and it stays a Free City: your cities and Governors no longer press on its Loyalty, and it never asks you again.` :
+    `Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
+  panel.innerHTML = `<div class="capture-kicker">${asks ? "A city asks to join" : "City conquered"} · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
+    <div class="capture-copy">${copy}</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -38213,7 +38219,7 @@ function turnBlockers() {
   if (legal("keep_city").length || legal("raze_city").length || legal("liberate_city").length)
     out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
       button: "Keep city?",
-      detail: "A captured city is waiting on you.", act: () => {}});
+      detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
   const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   if (replies.length)
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
