@@ -622,9 +622,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
     // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
     // form on deep Ocean alone, droughts on Grassland and Plains.
+    // 2026-12-25: the Golden Gate Bridge and the Panama Canal are portals on a
+    // Trade Route's way, worth 15, and do not double its Gold outright.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:31e69c4365a9c029"
+        "fnv1a64:e04639300dc92553"
     );
 }
 
