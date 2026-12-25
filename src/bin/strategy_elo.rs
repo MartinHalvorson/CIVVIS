@@ -494,7 +494,10 @@ fn seats_plan_through_fog(game: &Game, fleet: &[Box<dyn Ai + Send>]) -> bool {
 }
 
 /// The game one table is: the size's own map, Online speed, the plan's rung
-/// for the majors and `TABLE_BARBARIANS` for the Barbarians.
+/// for the majors and `TABLE_BARBARIANS` for the Barbarians. Its civilizations
+/// are drawn from the seed, as a lobby draws them. Until 2026-12-25 every table
+/// seated the roster's first ones in their order, and the first of them won a
+/// third of the six-player tables.
 fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
     let size = MapSize::for_players(options.players);
     let mut setup = GameOptions::new(
@@ -506,6 +509,7 @@ fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
         size.default_city_states,
     );
     setup.speed = SPEED.to_string();
+    setup.randomize_civs = true;
     setup.difficulty = plan.rung.clone();
     setup.barbarian_difficulty = TABLE_BARBARIANS.to_string();
     setup.victory_conditions.diplomatic = options.diplomatic;
@@ -599,6 +603,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
         "barbarians": game.barbarian_difficulty,
         "fog_honest": fog_honest,
         "seats": plan.seats,
+        "civs": civilizations(&game, options.players),
         "challengers": plan.challengers,
         "winner": winner,
         "victory": victory,
@@ -607,17 +612,26 @@ fn play(options: &Options, plan: &Plan) -> Value {
     })
 }
 
+/// The civilization in each major seat.
+fn civilizations(game: &Game, majors: usize) -> Vec<String> {
+    let seats = game.players.iter().take(majors);
+    seats.map(|player| player.civ.clone()).collect()
+}
+
 /// Log lines this run's settings can be rated with. A table played at another
 /// size or length is a different instrument, and so is one played with the
 /// Diplomatic victory switched the other way (a line from before the switch
 /// was logged is a stock game, every victory on), a rung table whose rival
 /// was another reference agent, or one of the retired shape. A pool table
 /// never seats the reference as such, so it survives a change of reference.
+/// A log with tables whose civilizations were drawn (they name them) rates
+/// those alone: the ones before seated the same few at every table.
 fn read_log(options: &Options) -> Vec<Value> {
     let Ok(body) = std::fs::read_to_string(&options.log) else {
         return Vec::new();
     };
-    body.lines()
+    let mut lines: Vec<Value> = body
+        .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|line| {
             line["players"].as_u64() == Some(options.players as u64)
@@ -628,7 +642,11 @@ fn read_log(options: &Options) -> Vec<Value> {
                 && (line["kind"] == "pool"
                     || line["reference"].as_str() == Some(options.reference.as_str()))
         })
-        .collect()
+        .collect();
+    if lines.iter().any(|line| line["civs"].is_array()) {
+        lines.retain(|line| line["civs"].is_array());
+    }
+    lines
 }
 
 fn known(key: &str) -> bool {
@@ -1160,6 +1178,69 @@ mod tests {
                 assert_eq!(table.human_seats.iter().copied().collect::<Vec<_>>(), [1]);
             }
         }
+    }
+
+    /// A seat meets many civilizations over a run, never one twice at a table,
+    /// and two agents' tables of one seed seat the same ones.
+    #[test]
+    fn a_tables_civilizations_are_drawn_from_its_seed() {
+        let options = options(None);
+        let civs = |seed: u64| -> Vec<String> {
+            let plan = Plan {
+                kind: "pool",
+                rung: PRINCE.to_string(),
+                index: 0,
+                seed,
+                seats: Vec::new(),
+                challengers: Vec::new(),
+            };
+            let game = Game::new_with(table_setup(&options, &plan));
+            civilizations(&game, options.players)
+        };
+        let tables: Vec<Vec<String>> = (0..12).map(civs).collect();
+        for seat in 0..options.players {
+            let met: std::collections::BTreeSet<&String> =
+                tables.iter().map(|table| &table[seat]).collect();
+            assert!(met.len() > 6, "seat {seat} met {met:?}");
+        }
+        for table in &tables {
+            let apart: std::collections::BTreeSet<&String> = table.iter().collect();
+            assert_eq!(apart.len(), options.players, "{table:?}");
+        }
+        assert_eq!(civs(3), tables[3]);
+    }
+
+    /// A log's tables with drawn civilizations are not fitted with the ones
+    /// from before, which seated the same few every time.
+    #[test]
+    fn a_fit_reads_the_drawn_tables_alone_once_a_log_has_them() {
+        let mut options = options(None);
+        let dir = std::env::temp_dir().join(format!("civvis-elo-civs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        options.log = dir
+            .join("games.jsonl")
+            .to_string_lossy()
+            .into_owned()
+            .into();
+        let line = |index: usize, civs: Option<[&str; 4]>| {
+            let mut line = json!({
+                "kind": "pool", "rung": PRINCE, "index": index, "players": options.players,
+                "turns": options.turns, "diplomatic": options.diplomatic, "setup": null,
+            });
+            if let Some(civs) = civs {
+                line["civs"] = json!(civs);
+            }
+            line.to_string()
+        };
+        let old = [line(0, None), line(1, None)].join("\n");
+        std::fs::write(&options.log, &old).unwrap();
+        assert_eq!(read_log(&options).len(), 2);
+        let drawn = line(2, Some(["Rome", "Nubia", "Cree", "Inca"]));
+        std::fs::write(&options.log, format!("{old}\n{drawn}\n")).unwrap();
+        let read = read_log(&options);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0]["index"], 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Every agent a table can seat plans on what its civilization can see:
