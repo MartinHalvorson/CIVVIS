@@ -455,10 +455,7 @@ fn explicit_native_rung_reaches_player_and_barbarian_rules_and_provenance() {
         assert_eq!(game.players[0].civ, "Gran Colombia");
         assert_eq!(game.handicap_yield_pct(0).science, 0.0);
         for pid in 1..4 {
-            assert_eq!(
-                game.handicap_yield_pct(pid).science > 0.0,
-                difficulty != "prince"
-            );
+            assert!(game.handicap_yield_pct(pid).science > 0.0, "{difficulty}");
         }
     }
 }
