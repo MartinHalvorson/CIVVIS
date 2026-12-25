@@ -51,9 +51,10 @@ jobs:
           os.chmod(path, 0o755)
           PY
           clean='sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>'
-          arm now 16
-          arm inline-and-clean 16 -Cno-prepopulate-passes "-Cpasses=cgscc(devirt<1>(inline,function($clean))),globaldce"
-          arm inline-and-sroa 16 -Cno-prepopulate-passes "-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg))),globaldce"
-          arm clean-only 16 -Cno-prepopulate-passes "-Cpasses=always-inline,function($clean),globaldce"
-          arm units-64 64
-          arm now-again 16
+          list=(-Cno-prepopulate-passes "-Cpasses=cgscc(devirt<1>(inline,function($clean))),globaldce")
+          arm list 16 "${list[@]}"
+          arm threshold-50 16 "${list[@]}" -Cllvm-args=-inline-threshold=50
+          arm threshold-10 16 "${list[@]}" -Cllvm-args=-inline-threshold=10
+          arm fast-isel 16 "${list[@]}" -Cllvm-args=-fast-isel=true
+          arm fast-isel-regalloc 16 "${list[@]}" -Cllvm-args=-fast-isel=true -Cllvm-args=-regalloc=fast -Cllvm-args=-optimize-regalloc=false
+          arm list-again 16 "${list[@]}"
