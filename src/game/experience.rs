@@ -183,11 +183,15 @@ impl Game {
     /// Give a unit experience as it stands. It pauses while a promotion waits
     /// to be chosen, and stops where the next promotion is earned: all 5,159
     /// live awards that reached that point stopped exactly on it.
+    ///
+    /// A Rock Band learns nothing this way: its levels come from its concerts,
+    /// and a village would have it choose a promotion without one.
     pub(super) fn gain_xp(&mut self, uid: u32, gained: i64) {
         let Some(unit) = self.units.get(&uid) else {
             return;
         };
-        if !self.rules.units[unit.kind].earns_xp || self.promotion_pending(uid) {
+        let spec = &self.rules.units[unit.kind];
+        if !spec.earns_xp || spec.promotion_class == "rock_band" || self.promotion_pending(uid) {
             return;
         }
         let full = Self::promotion_threshold(unit.level).max(unit.xp);

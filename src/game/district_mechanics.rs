@@ -3756,10 +3756,9 @@ fn research_alliance_shares_eurekas_and_level_three_science() {
         .contains(&crate::name!("writing")));
 
     // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is MODIFIER_ALLIANCE_PLAYERS_
-    // SCIENCE_FROM_ALLY at 10 with NO requirement set -- the exact shape of
-    // the Cultural tier's CULTURE_FROM_ALLY 10 and TOURISM_FROM_ALLY 20. It
-    // is a tenth of what the ALLY makes, unconditionally, not a tenth added
-    // to your own cities and not gated on researching the same technology.
+    // SCIENCE_FROM_ALLY at 10, a tenth of what the ALLY makes and not a tenth
+    // added to your own cities. Unlike the Cultural tier's two, its effect has
+    // a condition of its own, which only the text names (tested below).
     let copied = game
         .player_city_ids(1)
         .into_iter()
@@ -3774,6 +3773,16 @@ fn research_alliance_shares_eurekas_and_level_three_science() {
         alliance.level = 3;
         alliance.points = 240.0;
     }
+    // "When you or your ally are researching a tech that the other has
+    // completed, or are researching the same tech."
+    let mut apart = game.clone();
+    game.players[0].research = Some("writing".to_string());
+    assert!(game.allies_share_a_study(0, 1) && game.allies_share_a_study(1, 0));
+    apart.players[0].research = Some("mining".to_string());
+    apart.players[1].research = Some("pottery".to_string());
+    assert!(!apart.allies_share_a_study(0, 1));
+    apart.players[1].research = Some("mining".to_string());
+    assert!(apart.allies_share_a_study(0, 1), "the same tech");
     let mut baseline = game.clone();
     baseline.players[0].alliances.clear();
     baseline.players[1].alliances.clear();
@@ -4108,8 +4117,6 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     // the war.
     game.players[4].envoys.push((1, 1));
     install_alliance(&mut game, 0, 4, "military", 1, 0.0);
-    game.players[0].defensive_pacts.insert(4, game.turn + 30);
-    game.players[4].defensive_pacts.insert(0, game.turn + 30);
     game.players[2].diplomatic_favor = 10.0;
     let objective = game.player_city_ids(1)[0];
     let first_sight = *game.map.tiles.keys().next().unwrap();
@@ -4208,8 +4215,8 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
         "an Emergency does not trigger the target's Defensive Pact"
     );
     assert!(
-        game.has_defensive_pact(0, 4),
-        "the uninvolved pact remains in force"
+        game.are_allied(0, 4),
+        "the uninvolved alliance remains in force"
     );
     for member in [2, 3] {
         assert!(!game.players[member].diplomatic_missions.contains_key(&0));
@@ -4404,7 +4411,6 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         friendship: false,
         peace: true,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
@@ -4459,7 +4465,6 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         friendship: false,
         peace: true,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
@@ -5006,7 +5011,7 @@ fn a_city_strike_counts_the_defending_unit_but_not_city_defense() {
 }
 
 #[test]
-fn a_defensive_pact_is_one_conflict_with_an_early_exit() {
+fn an_ally_that_answers_is_in_one_conflict_with_an_early_exit() {
     let mut game = emergency_game_with_capitals(3, 5_506, 300);
     game.turn = 40;
     game.record_contact(0, 1);
@@ -5018,8 +5023,6 @@ fn a_defensive_pact_is_one_conflict_with_an_early_exit() {
     };
     game.players[1].alliances.insert(2, alliance.clone());
     game.players[2].alliances.insert(1, alliance);
-    game.players[1].defensive_pacts.insert(2, 100);
-    game.players[2].defensive_pacts.insert(1, 100);
     game.do_declare_war(0, 1).unwrap();
 
     assert_eq!(game.wars.len(), 2, "the engine retains two combat fronts");
@@ -5085,8 +5088,6 @@ fn a_conflicts_fronts_keep_each_pairs_own_losses() {
     };
     game.players[1].alliances.insert(2, alliance.clone());
     game.players[2].alliances.insert(1, alliance);
-    game.players[1].defensive_pacts.insert(2, 100);
-    game.players[2].defensive_pacts.insert(1, 100);
     game.do_declare_war(0, 1).unwrap();
     let capital = |player: usize| {
         game.cities
@@ -5217,7 +5218,7 @@ fn a_peace_treaty_binds_for_the_shipped_ten_turns() {
 }
 
 #[test]
-fn defensive_pacts_do_not_reopen_a_front_inside_its_peace_treaty() {
+fn an_ally_does_not_break_its_own_peace_treaty_to_answer() {
     let mut game = emergency_game_with_capitals(3, 5_506, 300);
     game.turn = 20;
     game.record_contact(0, 1);
@@ -5234,8 +5235,6 @@ fn defensive_pacts_do_not_reopen_a_front_inside_its_peace_treaty() {
     };
     game.players[1].alliances.insert(2, alliance.clone());
     game.players[2].alliances.insert(1, alliance);
-    game.players[1].defensive_pacts.insert(2, 80);
-    game.players[2].defensive_pacts.insert(1, 80);
 
     game.turn = 31;
     game.do_declare_war(0, 2).unwrap();

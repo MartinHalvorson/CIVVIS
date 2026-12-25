@@ -46,17 +46,16 @@ fn checks(
     after: &StateSnapshot,
     states: &[StateSnapshot],
 ) -> Vec<OrderCheck> {
-    verify_orders_with_later_fortifications(
+    judge_alone(
         pending,
         after,
         &Snapshot::from_chunks(&[]),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states,
-            fortified: &BTreeSet::new(),
-            moved: &BTreeSet::from([131073]),
-            policy_deck: false,
+        states,
+        LaterFrames {
+            moved: BTreeSet::from([131073]),
+            ..Default::default()
         },
     )
 }
