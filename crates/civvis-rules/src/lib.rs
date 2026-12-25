@@ -5,6 +5,9 @@
 
 pub(crate) use civvis_foundation::{effect_map, name, rng, shared_sort, specmap, sphere};
 
+/// The directory this crate was compiled in. See `civvis::engine_compiled_in`.
+pub const COMPILED_IN: &str = env!("CARGO_MANIFEST_DIR");
+
 pub mod city_states;
 pub mod civ6;
 pub mod historical_scenarios;

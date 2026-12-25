@@ -411,7 +411,7 @@ pub(super) fn drop_human_seat_asks(
     before - orders.len()
 }
 
-fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
+pub(super) fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
     subject
         .and_then(|player| usize::try_from(player).ok())
         .and_then(|player| board.counterparts.get(&player))
@@ -431,7 +431,8 @@ fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
 /// A computer player's seat (`Seat::computer`) keeps its friendships and alliances with
 /// another CIVVIS rival: there the script makes them (`CivvisSolo.pact`), once the other
 /// engine has said it would accept ([`pact_welcome`]). Until this, no two rivals had
-/// become friends in any of four long Single Player games.
+/// become friends in any of four long Single Player games. It may ask the person for a
+/// friendship as well: they answer on the leader's screen (`CivvisSolo.befriend`).
 pub(super) fn hold_human_sessions(
     state: &civvis::mirror::StateSnapshot,
     orders: &mut Vec<super::Order>,
@@ -445,7 +446,7 @@ pub(super) fn hold_human_sessions(
             && human_counterpart(&board, order.subject))
             || (state.seat.computer
                 && order.kind != "delegation"
-                && fellow_rival(&board, order.subject))
+                && (order.kind == "friendship" || fellow_rival(&board, order.subject)))
     });
     before - orders.len()
 }
@@ -607,14 +608,18 @@ mod tests {
             ask("friendship", 0),
             ask("alliance", 0),
         ];
-        assert_eq!(hold_human_sessions(&state, &mut orders), 3);
+        assert_eq!(hold_human_sessions(&state, &mut orders), 2);
         assert_eq!(
             orders
                 .iter()
                 .map(|o| (o.kind, o.subject))
                 .collect::<Vec<_>>(),
-            [("friendship", Some(3)), ("alliance", Some(3))],
-            "the person is asked for nothing"
+            [
+                ("friendship", Some(3)),
+                ("alliance", Some(3)),
+                ("friendship", Some(0))
+            ],
+            "the person is asked for a friendship, on the leader's screen, and nothing else"
         );
         let said = |state: &civvis::mirror::StateSnapshot, yes: bool| {
             pact_welcome(state, |player| yes && player == 3).and_then(|order| order.verb)

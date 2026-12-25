@@ -2403,6 +2403,70 @@ only one that may change the climate of the ground or shrink a wonder.
 Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
 and nothing in the logs shows the ground before the wonder was laid.
 
+## Closed: one disaster roll a turn, by river and by volcano
+
+Civ VI logs its disasters (`Game_RandomEvents.csv`) and every random roll
+(`RandCalls.csv`). Six games of 2026-12-24, all on Small maps at Moderate, give
+the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
+
+- **One "Random Event Roll" a turn**, so at most one new disaster a turn. It is
+  drawn from ten times the game's turns: 2,500 at Online, 5,000 at Standard.
+- Each disaster has a slice, ten to an occurrence of its
+  `RandomEvent_Frequencies` row, and the slices lie in the table's order.
+- **A flood's row counts for every known river and an eruption's for every
+  active volcano**, not for the map. Both are 30% wider at a place until that
+  severity first strikes there (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`).
+- Storms, droughts, meteors and fires go by the map's tiles: 0.75 of the row on
+  these 3,404, which is their share of a Standard map's 4,536.
+- `ChanceIncreasePerDegree` widens a slice by that percentage for each degree,
+  and a degree is two climate points of CO2. When the slices outgrow the wheel,
+  the wheel grows with them.
+- On a turn that gains a climate point the roll is out of 1 and nothing strikes.
+- The mild tornado has a slice and never happens: none in eleven games.
+
+With no number fitted, the roll alone names 242 of the 265 disasters before the
+first climate point, and the other 23 all fell in the slice next to the right
+one. It gives none, or one the game can fail to place, on 206 of the 207 turns
+without a disaster. The 74 turns with only a forest fire are left out: the log
+does not tell a new fire from one that spread.
+
+CIVVIS read the rows as budgets for the whole map and rolled each class apart.
+Real games had 183 floods in 522 logged disasters, 24 simulated ones 60 in
+2,250.
+
+**Volcanoes** all start asleep. A roll of 0 in `turns / 2 / volcanoes` wakes one
+that a civilization has seen, or puts one to sleep when more than
+`PercentVolcanoesActive` of them are awake. The game sometimes halves that
+range, for a reason these logs do not show; CIVVIS never does. The three
+volcanic Natural Wonders have rows of their own and are always awake.
+
+**Storms** last three turns. On the second and third each spends its `Movement`
+of 8, one at sea and two on land, with its `Hexes` of ground under it at each
+step. It strikes a tile once, however often it passes, over the two turns it
+moves; the ground it formed on it can strike again. The game rolls every damage
+row of the event once a tile struck, and in 102 of the 104 logged turns whose
+only disaster was one storm the rolls come to exactly that. Of 74 hurricane turns
+41 covered eight tiles; a storm on land mostly covers four. The way is
+the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
+between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
+pole (to the equator past the sixtieth), and the third. All 930 logged steps away
+from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
+turn on a heading drawn at random.
+
+A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
+Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
+1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. (A
+Category 5 has 129 and 145 plots fewer there, for a reason not found.) A
+drought's rows are Grassland and Plains; ours could start on any open land.
+
+**A flood covers its river's whole floodplain**, so the map now keeps which
+floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
+rivers made eight patches of touching floodplain.
+
+Not modelled: `Spacing` 15, which open Grassland and Plains a drought may start on
+(1 to 18 plots on a whole map, so half of the droughts rolled never come), and meteors, which still have a
+roll of their own.
+
 ## Closed: one floodplain to a river
 
 `FeatureGenerator.lua:96` calls `TerrainBuilder.GenerateFloodplains` with a
@@ -2524,6 +2588,24 @@ land before resources and starts existed, and refused rivers.
 | Rivers | no rule | 34 on a river |
 | Other villages | `GoodyRange` 3, walking `dx` and `dy` from -3 to 2, so some plots at 3 are not checked | nearest neighbour never under 3, 14 at exactly 3 against 60 at 4 |
 | Starts | `dx` and `dy` from -3 to 3 with a range of 4, every start plot | not censused |
+
+### What a village gives (2026-12-24)
+
+The game logs two rolls for each village, "Choosing a Goody Hut Type" and
+"Choosing a Sub Type", with the range of each. CIVVIS drew the seven kinds of
+reward evenly every time. In two logged games 20 villages have a known finder,
+and all 20 pairs of ranges follow from these rules:
+
+| Rule | In the log |
+|---|---|
+| A kind weighs 800, and half as much each time that player has had it | first villages 4,000 to 5,600, then 400 less for each kind had; no player of eight got one kind twice |
+| A kind with nothing to give today is left out | 800 less while no city-state is met, before the Governor and Favor rewards open |
+| No healing for a healthy finder | kind Military out of 75, not 100 |
+| No Trader without a free Trade Route slot | kind Survivors out of 75 for two players whose one route was running |
+| A village swallowed by borders has no finder | kind Military out of 20, no Survivors |
+
+How far the halving goes is not known: no logged kind weighs less than 200.
+The Epic Quest's reward for a cleared camp is taken to count like a village.
 
 ## Closed: major start spacing
 
@@ -3040,6 +3122,25 @@ turn on which the player entered a new one. A district or unit now counts when
 there are more of them than when the city-state asked, so one that is captured
 counts too; the logs do not say whether it should. The next quest is drawn evenly
 from the kinds that can be done, as the live ones are.
+
+### What is on each list (2026-12-24)
+
+`RandCalls.csv` logs each draw with its range, which is the length of the list it
+draws from. In two games with five recorded players each, 22 draws can be tied to
+the one quest that appeared. The lists below have the logged length in all 22, and
+the quest asked for stands at the drawn place in 20. In the other two a District
+is one place off. That count leaves out what a leader may never have: Mvemba's
+Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+
+| List | Civilization VI | CIVVIS before |
+|---|---|---|
+| Units | of the player's era, and needing a technology or civic: 4 in all 13 draws of the first 30 turns | also Warriors, Slingers and Scouts: 7 |
+| Districts | a Government Plaza or Diplomatic Quarter only while the player has none | always both |
+| Great People | a class whose first person is at most one era ahead: no Engineer in the Ancient era, no Artist before the Medieval, no Musician before the Renaissance | all nine from the start |
+| A Trade Route | also before the first route is open: 7 of 7 asked in the first ten turns | only with a route open |
+
+A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
+quest in the Ancient era cannot be done for a hundred turns.
 
 ## What a city's religion exerts each turn (2026-12-24)
 
@@ -4299,18 +4400,9 @@ droughts hold their tiles for a span set by severity and game speed.
 
 Two honest boundaries around it:
 
-- **The rates are calibrated, not shipped — except the fertility table,
-  which is now read.** Occurrences per game, severity weights and
-  per-severity damage are not published outside an installation, and the
-  only figures that are public are the band a volcano's activity sits in
-  (45%–95% across the five intensities) and the fact that intensities 3
-  and 4 widen an eruption to two rings. Both of those are exact here. The
-  rest lives in `data/disasters.json` precisely so it is visible, tunable
-  and moddable rather than buried in Rust: the per-class `per_game`
-  budgets, the intensity ladder, and the climate scaling are CIVVIS
-  numbers chosen to land in the documented range, and a pinned tournament
-  ruleset can replace the file wholesale. `validate` checks the file's
-  shape, and a test asserts a full game lands near the rates it asks for.
+- **The rates are the shipped ones since 2026-12-24.** See "Closed: one
+  disaster roll a turn". `per_game` and the intensity ladder remain for a
+  ruleset without the shipped rows.
 - **Fertilisation is the shipped `RandomEvent_Yields` table.** This bullet
   used to read "flood fertilisation stays off … until the shipped table
   can be read", and the table was on disk the whole time
@@ -5489,7 +5581,7 @@ verb. The `combat_damage` scoreboard row will move on the next
 Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
 priced as a melee blow, which it does not have, and two religious units as two
 equal strengths of 0. The first is a shot now, and the second
-`theological_exchange_with_host_edge`, or no row where a faith is not known.
+`theological_exchange_preview`, or no row where a faith is not known.
 
 ### Shipped: the air verbs cross (2026-09-02)
 
@@ -5548,10 +5640,11 @@ own city, Liberate when the founder is neither us nor the loser.
 the host city id, `pos` = the city plot. Civilization VI has one command for
 all three, `CityCommandTypes.DESTROY`, told apart by a `CityDestroyDirectives`
 value in `UnitOperationTypes.PARAM_FLAGS` — `RazeCity.lua:39` (`KEEP`), `:48`
-(`RAZE`), `:17` (`LIBERATE_FOUNDER`; the engine's `do_liberate_city` returns
-the city to `original_owner`, so the owner-before-occupation button at `:28`
-has no board action) — requested after `CanStartCommand` with the same table
-(`:18-20`). A directive the host will not take is the named refusal
+(`RAZE`), `:17` (`LIBERATE_FOUNDER`), and `:28` (`LIBERATE_PREVIOUS_OWNER`) for
+`RESTORE`, and for a `LIBERATE` whose founder also held the city before the
+occupation, where the shipped screen shows that button alone — requested after
+`CanStartCommand` with the same table (`:18-20`). A directive the host will not
+take is the named refusal
 `cannot_<verb>`; a `city_disposition` ledger event records each request.
 Liberation is reachable from the InGame UI context: `RazeCity.lua` is itself
 an InGame popup context using the same `CityManager.RequestCommand`.
@@ -6816,9 +6909,9 @@ taken out, against 1 in 12,608 turns that did not.
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
 Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, theological
-combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
-cards Twilight Valor and Letters of Marque.
+here), who chooses the Holy City, an Artifact's era and origin, the World
+Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
+Valor and Letters of Marque.
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7055,38 +7148,6 @@ CIVVIS follows the row.
 
 
 
-## Promises and refusals (2026-12-24)
-
-`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
-the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
-it is done after one. The live log keeps which stand with each rival and the
-balance of Grievances: 736 of them in 361 games.
-
-| | The game | The engine had |
-|---|---|---|
-| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
-| Asking | 30 Favor, returned on a refusal | free |
-| Refusing | 25, each time | 25, 50, 75 |
-| Doing it again after refusing | 25 each time, for 30 turns | nothing |
-| Not answering | the same as refusing | nothing |
-| Breaking a promise | 100, each time | 100, 125, 150 |
-| How long either stands | 30 turns at every speed | 20 on Online |
-| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
-| Spying | a Spy caught or killed | any mission, from its first turn |
-| At war with the one who asked | nothing counts | counted |
-| A refused demand for Gold | no Grievances | 25, 50, 75 |
-
-A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
-caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
-got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
-one (131 of 386), and 1 of 80 at 9 hexes.
-
-**The live seat.** The export calls these `promises_received`, and the mirror took
-them for promises the rival had made to us. They are what it asked of us, and our
-controller answers every request with a refusal. `src/mirror/rivals.rs` now books
-them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
-them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
-
 ## Friends and allies share the Grievances of a war only (2026-12-24)
 
 `SHARE_WAR_GRIEVANCES_ALLY` 50 and `SHARE_WAR_GRIEVANCES_DECLARED_FRIENDS` 25 are the
@@ -7277,6 +7338,9 @@ whose Science the tenth is taken from is read off the modifier's name
 The controllers do not yet count the allies who would answer when they choose a war.
 
 
+
+
+
 ## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7314,6 +7378,125 @@ city fought far above what the game allows.
 
 The mission tooltips named the Online prices at every speed. They read the game's
 own now (`mission_gold`).
+
+
+
+
+
+## Giving a captured city back (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Whom it can go back to | the founder, and the owner before the occupation when that is somebody else (`RazeCity_Expansion2.lua:45` and `:54`) | the founder only |
+| Favor for bringing a civilization back | `FAVOR_FOR_REVIVE_PLAYER` 200, once for each civilization (`GetHasRevivedPlayer`, `:41`) | every time |
+| Loyalty afterwards | "This city will be immune to Loyalty pressure from your cities and governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`) | the liberator pressed on it like anybody else |
+| Grievances against the liberator | `WARMONGER_LIBERATE_POINTS` 32 | up to 50 by population, 50 for a city-state |
+
+**Live**, 330 games. No text says what the 32 points do, so this is read off the
+ledgers around each city that went back to its founder:
+
+- A city-state came back nine times, and the Envoys there name who freed it. In
+  every case where we held 96 Grievances or more against that one we lost exactly
+  96: 710 to 614, 704 to 608, 563 to 467, 138 to 42. Three smaller sums went to 0,
+  and twice there was nothing to lose. The city of the 138 came out of the Free
+  Cities.
+- A major's city freed from another major took off 32, in the one case logged:
+  150 to 118.
+- We gave one major's city back ourselves, out of the Free Cities. It paid 100
+  Favor, and the 95 Grievances one rival held against us stayed 95.
+
+The last two rest on one case each. No log shows a major brought back, a major's
+original Capital freed, or how long the Loyalty rule lasts: here a major's city
+always counts 32, and the rule holds until the city changes hands again. Eleanor's
+Great Works still count.
+
+The AI does not use the second choice. The control mod can order it
+(`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
+log does not say who held a city before.
+
+
+
+
+
+## Joining a war that is already running (2026-12-24)
+
+`DiplomaticActions` has two agreements to fight a third civilization together:
+`DIPLOACTION_JOINT_WAR` and `DIPLOACTION_THIRD_PARTY_WAR`, "Join another player's war
+against a target civilization". Both have Foreign Trade, 30 turns and the same
+Grievances (100, 100 and 300 percent). CIVVIS had the first only, so whoever was
+attacked could not ask for help and nobody could offer it.
+
+`DiplomaticStateActions` lists both for every state but Denounced and War. A
+civilization could propose a Joint War to one it had denounced. The coalition
+planner leaves such partners out too, so it is not refused.
+
+The one already fighting declares nothing new and owes no more Grievances. It
+signs for the same 30 turns, so it cannot make peace before they are up either;
+that follows from the row's `Duration` and no log shows it. The scripted
+controllers answer such an offer as they answer any Joint War, and do not make
+one.
+
+
+
+## A religious fight, term by term (2026-12-24)
+
+The host previews a fight between two religious units with every term it counts.
+In 2,366 of them, from 64 logged games, the terms add up to its totals, to the
+rounding of one point. So the list below is all there is.
+
+| Term | Host | CIVVIS before |
+|---|---|---|
+| Holy Ground | the defender only: 15 on the land of its Holy City (242), or else 5 on that of a city of its faith (487), never both | both sides, all added: 5, 5 beside a Holy Site, and 15 |
+| Flanking | +2 for each other religious unit of the attacker's beside the target (943) | none; +2 for each unit of its faith, anybody's, beside the attacker |
+| Support | +2 for each other religious unit of the defender's beside it (440) | the same, anybody's of its faith |
+| Visibility | +3 a level, on either side (489 and 857) | none |
+| Difficulty | as in any fight (0 to +4) | none |
+| Military Alliance | +5 (2) | none |
+| Philip II's +5, Ba Trieu's +10 and +5 | on every religious unit (6 and 27) | none |
+| Wars of Religion's +4, Defender of the Faith's +5 | on Inquisitors only (40 and 4) | none |
+| A Varu beside it | -5 (2) | none |
+
+`COMBAT_RELIGIOUS_FOLLOWING_CITY_TILE` is 5 and `COMBAT_RELIGIOUS_HOLY_CITY_TILE`
+15. The Civilopedia also says "in or adjacent to a Holy Site following their
+Religion"; no row has a number for that and no fight had a third amount. One
+reading of 13 stands alone.
+
+- **An attacker has no Holy Ground.** 561 attackers struck from right beside a city
+  of their own faith and none had it. An Apostle on its Holy City's land used to
+  attack 25 too strong here, about 2.7 times the damage.
+- **Plots are the defender's.** An Inquisitor's +35 at home came in 12 of 12 strikes
+  into its own land and in 0 of 4 out of it. A Grand Inquisitor's +10 reached 8
+  Apostles who stood outside his player's land and struck into it.
+- **Flanking does not wait for Military Tradition**: 137 fights had it before the
+  civic. Where none of the attacker's units nearby had a move left since the last
+  reading, the count is right in 146 of 147. For Support it is right in 2,313 of
+  2,366. Soldiers never count, nor another player's units of the same faith.
+- **Inquisitors are not `CLASS_RELIGIOUS`**, the class both army beliefs and Wars of
+  Religion leave out, so those reach them and no other religious unit.
+
+Not modelled: +6 for a religious unit that has rested and fortified (12 defenders).
+`theology-fights-count-the-host-edge` gave the AI's own reading some of this, and
+has nothing left to add.
+
+
+
+## A starved city grows back at once (2026-12-24)
+
+When a city's Food ran out CIVVIS took a citizen and left the bank empty, so the
+citizen cost a whole growth to win back. In 330 logged games our own cities ran out
+and lost one citizen 862 times. In 830 of them the bank then held the growth cost of
+the smaller size less that turn's deficit: 16 - 1 = 15 at three citizens, 89 - 11 = 78
+at fifteen. In 22 more it was a whole number of Food short of that cost, so the
+deficit had changed since the last reading. What was left in the bank is lost. All 41
+cities that came to exactly 0 Food kept their citizens, but for one whose deficit
+changed too.
+
+So a city that can feed five and not six is five and six by turns. Live city-states
+do that: their capitals shrink about 10 times in 1,000 turns, and about half are back
+within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
+
+No log shows a lone citizen starving; here it stays. Only Online was measured, and
+the other speeds use their own growth costs.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -8254,3 +8437,21 @@ in the Free Cities' hands, 23 unknown. `IDENTITY_PER_TURN_FROM_CITY_STATES` 20
 cancels the most the neighbours can press (-20), but not hunger or unrest on top
 of it, and the rows do not say what does. So its Loyalty is held at 100
 (`Game::loyalty_change_for_city_with_ctx`).
+
+## One alliance of each kind (2026-12-24)
+
+A player has one Alliance of a kind at a time, whoever it is with: the game
+refuses a second with "You already have an Alliance of this type with another
+civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
+engine asked that when an alliance was offered and not when it was signed, so two
+offers of one kind that crossed were both signed. It asks both times now
+(`Game::alliance_still_open`).
+
+## A Winged Hussar pushes a pair back as one (2026-12-25)
+
+"Pushes defending enemy units back from their hex in any battle where they score
+more damage" (Winged Hussar, `HUSSAR_FORCE_RETREAT`). The engine moved the
+defender alone, so a support unit linked to it stood a tile away and still
+linked. The two now go together to a tile that takes both. Where none does, the
+defender goes and the link ends; the game's text does not say what happens then,
+and no live game has shown it (`Game::force_retreat`).

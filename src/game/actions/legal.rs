@@ -2568,13 +2568,14 @@ impl Game {
         };
         let p = &self.players[pid];
         let want_core = families.has(ActionFamilies::CORE);
+        let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
             self.legal_unit_upgrade_actions(pid)
         } else {
             Vec::new()
         };
-        let needs_visibility = want_core || want_units;
+        let needs_visibility = want_strikes || want_units;
         let current_visibility = if needs_visibility {
             self.player_vision_frame(pid)
         } else {
@@ -2688,7 +2689,10 @@ impl Game {
         };
         self.push_city_purchase_actions(pid, purchase_city_ids, &mut acts);
         if want_core {
-            self.push_core_actions(pid, p, &current_visibility, &visibility_viewers, &mut acts);
+            self.push_core_actions(pid, p, &mut acts);
+        }
+        if want_strikes {
+            self.push_strike_actions(pid, &current_visibility, &visibility_viewers, &mut acts);
         }
         if families.has(ActionFamilies::EMPIRE) && !p.is_minor {
             self.push_empire_actions(pid, p, &mut acts);
@@ -3046,14 +3050,7 @@ impl Game {
 
     /// The rest of `CORE`: city-state actions, the research and civic choices,
     /// and what `pid`'s units and cities can do besides move.
-    fn push_core_actions(
-        &self,
-        pid: usize,
-        p: &Player,
-        current_visibility: &Arc<TileBits>,
-        visibility_viewers: &BTreeSet<usize>,
-        acts: &mut Vec<Action>,
-    ) {
+    fn push_core_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
         for city_state in self.players.iter().filter(|player| {
             player.is_city_state() && player.alive && self.suzerain_of(player.id) == Some(pid)
         }) {
@@ -3094,6 +3091,16 @@ impl Game {
                 acts.push(Action::Fortify { unit: uid });
             }
         }
+    }
+
+    /// The shots `pid`'s walled city centers and defending districts have.
+    fn push_strike_actions(
+        &self,
+        pid: usize,
+        current_visibility: &Arc<TileBits>,
+        visibility_viewers: &BTreeSet<usize>,
+        acts: &mut Vec<Action>,
+    ) {
         for cid in self.player_city_ids(pid) {
             if self.city_can_strike(&self.cities[&cid]) {
                 let cpos = self.cities[&cid].pos;
@@ -3525,7 +3532,7 @@ impl Game {
             let settleable = !deal.peace
                 || (self.is_at_war(deal.from, deal.to)
                     && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable {
+            if settleable && self.alliance_still_open(deal) {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });

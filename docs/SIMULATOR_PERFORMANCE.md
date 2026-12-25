@@ -38,6 +38,37 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: strikes are asked for alone
+
+A commander looking for a shot from a walled city or an Encampment asked for
+every core action: upgrades, spy missions, and all the technologies and civics
+on offer, most turns without a wall standing. `ActionFamilies::STRIKES` lists
+the shots alone, in the order `CORE` has them.
+
+`civvis site-bench` does **0.32%** less over 100 turns (seven globes, -0.04 to
+-0.57%), and **0.62%** less on four flat maps, every game and document the same.
+
+## 2026-12-24: known technologies are counted once, and a path is read from a table
+
+- **How far a civilization has come** sets the price of every plot and
+  district: its share of all technologies or civics. Pricing the plots a city
+  could buy counted both again for each plot. The share is kept now with what
+  else is read off a seat's technologies (`PlayerFastEntry`), which is worked
+  out again when one of them changes.
+- **What a technology still costs** adds up everything on the way to it, and
+  the standings ask that several times for every civilization on every frame.
+  Each step was looked up by its text. `Rules::tech_paths` holds the places of
+  every technology's path, taken when the tree is.
+
+`civvis site-bench` does **1.04%** less over 100 turns (seven globes, -0.93 to
+-1.16%), about half from each, every game and document the same. Flat maps read
+-0.04%.
+
+Counted and left out, both on rivals' city yields, which are worked out again
+when an alliance or a trade deal changes although nine in ten come out the
+same: leaving an ally's government out of what they are kept by (-0.11%), and
+going by the net goods traded, not by each deal (-0.06%).
+
 ## 2026-12-24: land areas are kept while a view only reveals more ground
 
 Which tiles share a landmass decides how close two cities may stand. Every

@@ -615,6 +615,7 @@ mod deforestation;
 /// Disasters and climate: natural disasters and their damage, climate
 /// change and sea level, reactor accidents. See `game/disasters.rs`.
 mod disasters;
+pub use disasters::DisasterSites;
 /// Forest and jungle fires: ignite, spread, burn out and regrow. See
 /// `game/fires.rs`.
 mod fires;
@@ -1093,6 +1094,10 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
+/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major holds against
+/// the liberator: once for a major's city, three times for a city-state.
+const LIBERATION_RELIEF: f64 = 32.0;
+const CITY_STATE_LIBERATION_RELIEF: f64 = 3.0 * LIBERATION_RELIEF;
 /// Turns from one Special Session to the next, at every speed.
 /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
 /// `GameSpeed_Durations`. It runs from the results, the turn after the session,
@@ -1769,6 +1774,8 @@ struct PlayerFastEntry {
     pantheon_idx: Option<usize>,
     gov_idx: Option<usize>,
     era: usize,
+    /// [`Game::game_progress_ratio`].
+    progress: f64,
     tech_bits: u128,
     civic_bits: u128,
     techs_snapshot: Vec<Name>,
@@ -7752,6 +7759,13 @@ pub struct City {
     /// A city won over by Loyalty, traded or freed is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub won_in_war: bool,
+    /// Who held this city before the occupation it was just taken out of
+    /// (`GetOwnerBeforeOccupation`), kept while `captured_from` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_before: Option<usize>,
+    /// The civilization that gave this city back to its present owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freed_by: Option<usize>,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -10521,6 +10535,11 @@ pub enum Action {
     LiberateCity {
         city: u32,
     },
+    /// Give a captured city back to whoever held it before the war, when that is
+    /// not its founder: the capture screen's second Liberate button.
+    RestoreCity {
+        city: u32,
+    },
     EndTurn,
 }
 
@@ -11142,6 +11161,9 @@ impl ActionFamilies {
     /// Wars, peace treaties, denunciations, missions, demands, promises and
     /// proposed diplomatic agreements against every known rival.
     pub const DIPLOMACY: ActionFamilies = ActionFamilies(256);
+    /// Shots by walled city centers, Encampments and other defending
+    /// districts: the part of `CORE` a commander asks for on its own.
+    pub const STRIKES: ActionFamilies = ActionFamilies(512);
     /// The historical "cheap" query: preserve its old core-plus-diplomacy
     /// result while omitting unit orders, purchases and empire management.
     pub const CHEAP: ActionFamilies = ActionFamilies(497);
@@ -12458,11 +12480,9 @@ pub struct Game {
     /// The lobby's disaster-intensity setting, 0 (none) to 4 (hyperreal).
     #[serde(default = "default_disaster_intensity")]
     pub disaster_intensity: u8,
-    /// Chaos Monkey's dial: how many times as often every class of random
-    /// disaster strikes as the intensity setting alone would have it. One is
-    /// the game as Gathering Storm ships it; the lobby's top setting,
-    /// hyperreal, is 2.75 times standard, and this goes on from there
-    /// (`Game::disaster_rate`). It is read on every turn's roll, so it may be
+    /// Chaos Monkey's dial: how many times a turn the disaster wheel spins
+    /// (`Game::process_disasters`). One is the game as Gathering Storm ships
+    /// it, whatever the intensity setting. It is read every turn, so it may be
     /// turned mid-game, and a save carries it only when it is not one.
     #[serde(default = "default_disaster_frequency")]
     pub disaster_frequency: f64,
@@ -12470,6 +12490,9 @@ pub struct Game {
     /// Gathering Storm ruleset, which is what a tournament lobby plays.
     #[serde(default)]
     pub game_modes: CowSet<String>,
+    /// Which volcanoes are awake, and what each river and volcano has done.
+    #[serde(default)]
+    pub disaster_sites: DisasterSites,
     /// Storm systems currently crossing the map.
     #[serde(default)]
     pub storms: Vec<Storm>,
@@ -12555,17 +12578,23 @@ pub struct TradeRoute {
 
 /// One of Gathering Storm's four terrain-bound storm systems. Unlike every
 /// other disaster a storm is not over when it lands: it drifts across the map
-/// for three turns, so it is state rather than an event.
+/// for three turns, blown by the wind (`Game::winds`), so it is state rather
+/// than an event.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Storm {
     /// The disaster class, and so the key into `rules.disasters`.
     pub kind: String,
     pub pos: Pos,
-    /// Index into [`hex::DIRS`]; a storm holds its course.
+    /// The way it last moved, an index into [`hex::DIRS`].
     pub heading: usize,
     pub severity: u8,
     /// The turn the system dissipates.
     pub ends: u32,
+    /// The tiles it has struck since it began to move, each of them once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub struck: Vec<Pos>,
+    #[serde(skip)]
+    pub forecast: disasters::StormForecast,
 }
 
 /// The turn a host answered on, and its levy price: `None` is a refusal.
@@ -12621,7 +12650,7 @@ pub struct Drought {
 }
 
 /// The five Gathering Storm disaster-intensity settings, as a multiplier on
-/// every class's per-game rate. Zero is the lobby's "no disasters"; the rest
+/// `per_game` for a class without the shipped rows. Zero is the lobby's "no disasters"; the rest
 /// climb the way the shipped intensity ladder does.
 const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
 
@@ -12634,14 +12663,9 @@ enum Fertility {
     Production,
 }
 
-/// The share of the map's volcanoes that are active at each intensity — the
-/// shipped 45%-to-95% band.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.45, 0.62, 0.79, 0.95];
-
-/// How much each irreversible climate phase raises disaster frequency, and how
-/// much it pushes severity toward the top tier.
-const CLIMATE_DISASTER_SCALE: f64 = 0.125;
-const CLIMATE_SEVERITY_BIAS: f64 = 0.15;
+/// The share of the map's volcanoes awake at each intensity before one goes
+/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Light to Hyperreal.
+const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.60, 0.70, 0.80, 0.95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
@@ -12660,9 +12684,9 @@ fn default_disaster_intensity() -> u8 {
 /// as shipped. See [`Game::disaster_frequency`].
 pub const DEFAULT_DISASTER_FREQUENCY: f64 = 1.0;
 
-/// The most Chaos Monkey's dial may ask for. At a thousand times the
-/// standard game a 250-turn world takes over two hundred disasters a turn,
-/// which is past anything worth watching and still a bounded turn.
+/// The most Chaos Monkey's dial may ask for. At a thousand spins of the wheel
+/// a turn a world takes hundreds of disasters a turn, which is past anything
+/// worth watching and still a bounded turn.
 pub const MAX_DISASTER_FREQUENCY: f64 = 1000.0;
 
 fn default_disaster_frequency() -> f64 {
@@ -12928,6 +12952,8 @@ struct GameSer {
     disaster_frequency: f64,
     #[serde(default)]
     game_modes: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "disasters::no_disaster_yet")]
+    disaster_sites: DisasterSites,
     #[serde(default)]
     storms: Vec<Storm>,
     #[serde(default)]
@@ -13114,6 +13140,7 @@ impl From<GameSer> for Game {
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
             game_modes: s.game_modes.into(),
+            disaster_sites: s.disaster_sites,
             storms: s.storms,
             droughts: s.droughts,
             fires: s.fires,
@@ -13503,6 +13530,7 @@ impl From<Game> for GameSer {
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
             game_modes: g.game_modes.into_inner(),
+            disaster_sites: g.disaster_sites,
             storms: g.storms,
             droughts: g.droughts,
             fires: g.fires,
@@ -13996,6 +14024,7 @@ impl Game {
             disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
             game_modes: game_modes.into(),
+            disaster_sites: DisasterSites::default(),
             storms: Vec::new(),
             droughts: Vec::new(),
             fires: Vec::new(),
@@ -16206,6 +16235,7 @@ impl Game {
             pantheon_idx,
             gov_idx,
             era,
+            progress: self.count_progress(player),
             tech_bits,
             civic_bits,
             techs_snapshot: player.techs.iter().copied().collect(),
@@ -16256,6 +16286,7 @@ impl Game {
         {
             let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
             entry.era = era;
+            entry.progress = self.count_progress(player);
             entry.tech_bits = tech_bits;
             entry.civic_bits = civic_bits;
             entry.techs_snapshot.clear();
@@ -16504,6 +16535,11 @@ impl Game {
     #[inline]
     pub(in crate::game) fn player_fast_era(&self, pid: usize) -> Option<usize> {
         self.with_player_fast(pid, |entry| entry.era)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_fast_progress(&self, pid: usize) -> Option<f64> {
+        self.with_player_fast(pid, |entry| entry.progress)
     }
 
     #[inline]
@@ -20035,8 +20071,9 @@ impl Game {
             self.turn += 1;
             self.follow_live_yields();
             self.process_deforestation();
+            let phase = self.climate_phase;
             self.process_climate();
-            self.process_disasters();
+            self.process_disasters(self.climate_phase != phase);
             self.process_meteors();
             self.process_black_swans();
             self.barbarian_phase();

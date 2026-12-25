@@ -48,6 +48,10 @@ fn board(mines: usize, rival_warriors: usize) -> Game {
         })
         .expect("fixture has a legal second-city tile");
     game.found_city_for(0, second_city, None);
+    // A village on the new land may pay Gold, and a treasury counts as army.
+    for player in game.players.iter_mut() {
+        player.gold = 0.0;
+    }
     for position in game.map.tiles.keys().copied().collect::<Vec<_>>() {
         // Every tile that is not water becomes open plains, mountains too.
         let water = game.rules.is_water(&game.map.tiles[&position]);

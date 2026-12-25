@@ -5,14 +5,15 @@
 //! `damage_disaster_tile` and `damage_tile_area`.
 //!
 //! Disasters as events: their intensity, rate and seeded rolls
-//! (`disaster_rate`, `disaster_rng`, `roll_severity`), which tiles and
-//! cities are immune or protected, eruptions, river floods, droughts and
-//! storms (`trigger_*`, `resolve_*`, `advance_storms`), the population a
-//! disaster takes, and the turn's `process_disasters`. Forest and jungle
+//! (`disaster_wheel`, `disaster_rng`), which volcanoes are awake
+//! (`stir_volcanoes`), which tiles and cities are immune or protected,
+//! eruptions, river floods, droughts and storms (`trigger_*`, `resolve_*`,
+//! `advance_storms`, `winds`), the population a disaster takes, and the
+//! turn's `process_disasters`. Forest and jungle
 //! fires roll here too and burn in `game/fires.rs`.
 //!
-//! Chaos Monkey: `disaster_frequency` multiplies every class's rate past the
-//! lobby's five settings (`set_disaster_frequency`, `disaster_rate`), and
+//! Chaos Monkey: `disaster_frequency` spins the wheel more than once a turn,
+//! past the lobby's five settings (`set_disaster_frequency`), and
 //! `chronicle.disasters` counts what struck and what each civilization lost
 //! (`tally_disaster`, `tally_disaster_loss`).
 //!
@@ -29,6 +30,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use std::sync::OnceLock;
 
 /// The climate phase from which floods and storms leave no more fertility: the
 /// fourth sea-level rise is the first whose `RandomEvents` row carries
@@ -44,6 +46,82 @@ enum FloodShelter {
     Dam,
     /// Egypt's Iteru or Liang's Reinforced Materials: the damage alone.
     Unharmed,
+}
+
+/// The tiles of the map the game's storm, drought and fire counts are for,
+/// 84 by 54. A Small map's 74 by 46 has three quarters of them, and its
+/// slices of the wheel are three quarters as wide.
+const STANDARD_MAP_TILES: f64 = 4536.0;
+
+/// `RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`, 30%: how much likelier a flood
+/// or eruption is where that severity has never struck.
+const FIRST_STRIKE_BOOST: f64 = 1.3;
+
+/// One place a flood or eruption can strike: a river's floodplain, a volcano,
+/// or a volcanic Natural Wonder with all its tiles.
+#[derive(Clone)]
+struct DisasterPlace {
+    /// The first of its tiles, which is what `DisasterSites` knows it by.
+    site: Pos,
+    tiles: Vec<Pos>,
+    wonder: Option<Name>,
+}
+
+/// One slice of `Game::disaster_wheel`.
+struct DisasterSlice {
+    class: Name,
+    severity: u8,
+    /// `None` for a class that strikes anywhere on the map.
+    place: Option<DisasterPlace>,
+    /// Its width: occurrences a game.
+    per_game: f64,
+}
+
+/// Where a storm may strike on its next move. It is worked out the first time
+/// a turn asks and kept until the storm moves; the storm itself decides it, so
+/// it is no part of a save and two storms are the same without it.
+#[derive(Clone, Debug, Default)]
+pub struct StormForecast(OnceLock<Arc<StormTracks>>);
+
+impl PartialEq for StormForecast {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug)]
+struct StormTracks {
+    /// Where the storm stood, and its severity.
+    from: (Pos, u8),
+    chances: BTreeMap<Pos, f64>,
+}
+
+/// What the world remembers of its rivers and volcanoes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisasterSites {
+    /// The cones awake now. A volcanic Natural Wonder is never listed.
+    pub awake: BTreeSet<Pos>,
+    /// The places that have been struck, with the severity.
+    pub struck: BTreeSet<(Pos, u8)>,
+}
+
+impl DisasterSites {
+    fn has_struck(&self, site: Pos, severity: u8) -> bool {
+        self.struck.contains(&(site, severity))
+    }
+
+    fn strike(&mut self, site: Pos, severity: u8) {
+        self.struck.insert((site, severity));
+    }
+
+    fn is_untouched(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// For saves: a world whose volcanoes sleep and whose rivers never rose.
+pub(super) fn no_disaster_yet(sites: &DisasterSites) -> bool {
+    sites.is_untouched()
 }
 
 impl Game {
@@ -365,13 +443,14 @@ impl Game {
         self.climate_phase < FERTILITY_ENDS_AT_PHASE
     }
 
-    /// Damage everything under a storm's footprint and leave the marker the
-    /// clients draw.
+    /// Damage everything under a storm's footprint that it has not struck yet.
     pub(super) fn strike_storm(&mut self, storm: &Storm, spec: &DisasterSpec) {
         let mut rng =
             self.disaster_rng(&storm.kind, storm.pos.0 as u64 ^ (storm.pos.1 as u64) << 8);
-        for position in self.wdisk(storm.pos, spec.radius(storm.severity)) {
-            self.map.tiles.get_mut(&position).unwrap().storm = Some(Name::new(&storm.kind));
+        for position in self.storm_footprint(storm.pos, spec.hexes(storm.severity)) {
+            if storm.struck.contains(&position) {
+                continue;
+            }
             if self.water_and_wind_leave_fertility() {
                 self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
             } else if !self.disaster_immune(position, None) {
@@ -604,32 +683,165 @@ impl Game {
             .is_some_and(|scenario| scenario.disasters.contains(&class))
     }
 
-    /// Expected occurrences of one disaster class over a whole game, after the
-    /// intensity setting and the warming already banked. Gathering Storm makes
-    /// a hotter world a stormier one, so every phase adds to the rate.
-    pub(super) fn disaster_rate(&self, class: &str) -> f64 {
-        if !Self::script_disaster_allowed(self.map_script, class) {
-            return 0.0;
-        }
-        let Some(spec) = self.rules.disasters.get(class) else {
-            return 0.0;
-        };
+    /// The occurrences a game of each severity, mildest first, that the
+    /// intensity setting asks of a class before places and warming count.
+    fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
         let setting = self.disaster_intensity() as usize;
-        let climate = 1.0 + CLIMATE_DISASTER_SCALE * f64::from(self.climate_phase);
-        // Chaos Monkey's dial comes last and multiplies whatever the setting
-        // and the warming came to. At one, the shipped game, the product is
-        // the same number bit for bit.
-        let frequency = self.disaster_frequency();
-        if let Some(tiers) = spec.per_intensity_tiers.get(setting) {
-            return tiers.iter().sum::<f64>() * climate * frequency;
+        let tiers = spec.severities.max(1);
+        if let Some(row) = spec
+            .per_intensity_tiers
+            .get(setting)
+            .filter(|row| row.len() == tiers as usize)
+        {
+            return row.clone();
         }
         // A class with the shipped per-setting rows reads them as written: the
         // fires' 4, 6, 10 and 15 are not the generic ladder's 3, 6, 10.5 and
-        // 16.5.
-        if let Some(per_game) = spec.per_intensity.get(setting) {
-            return per_game * climate * frequency;
+        // 16.5. A ruleset without either weighs its severities 3:2:1 or 2:1.
+        let total = spec
+            .per_intensity
+            .get(setting)
+            .copied()
+            .unwrap_or_else(|| spec.per_game * DISASTER_INTENSITY_SCALE[setting]);
+        let weights = f64::from(tiers) * f64::from(tiers + 1) / 2.0;
+        (0..tiers)
+            .map(|tier| total * f64::from(tiers - tier) / weights)
+            .collect()
+    }
+
+    /// Degrees the world has warmed. The game counts two to a climate point:
+    /// the wheel of two recorded games widens by just that much.
+    fn degrees_of_warming(&self) -> f64 {
+        0.5 * self.global_co2_emissions() / self.co2_per_climate_point()
+    }
+
+    /// Where floods and eruptions can strike: every floodplain a civilization
+    /// has laid eyes on, every volcano awake, and each volcano that is a
+    /// Natural Wonder. The game names a river when it is first seen and counts
+    /// it from then on.
+    fn disaster_places(&self, class: &str) -> Vec<DisasterPlace> {
+        let place = |tiles: Vec<Pos>, wonder| {
+            tiles.iter().min().copied().map(|site| DisasterPlace {
+                site,
+                tiles,
+                wonder,
+            })
+        };
+        if class == "river_flood" {
+            return self
+                .map
+                .floodplains()
+                .iter()
+                .filter(|river| river.iter().any(|position| self.seen_by_a_major(*position)))
+                .filter_map(|river| {
+                    let tiles = river
+                        .iter()
+                        .copied()
+                        .filter(|position| self.map.tiles[position].is_floodplain())
+                        .collect();
+                    place(tiles, None)
+                })
+                .collect();
         }
-        spec.per_game * DISASTER_INTENSITY_SCALE[setting] * climate * frequency
+        let mut wonders: BTreeMap<Name, Vec<Pos>> = BTreeMap::new();
+        let mut places = Vec::new();
+        for (position, tile) in self.map.tiles.iter() {
+            let Some(feature) = tile.feature.filter(|_| self.volcano_active(*position)) else {
+                continue;
+            };
+            if self.rules.features[&feature].natural_wonder {
+                wonders.entry(feature).or_default().push(*position);
+            } else {
+                places.extend(place(vec![*position], None));
+            }
+        }
+        places.extend(
+            wonders
+                .into_iter()
+                .filter_map(|(feature, tiles)| place(tiles, Some(feature))),
+        );
+        places
+    }
+
+    fn seen_by_a_major(&self, position: Pos) -> bool {
+        self.players
+            .iter()
+            .any(|player| player.is_major() && player.explored.contains(&position))
+    }
+
+    /// The disaster wheel: every disaster that could strike this turn, with
+    /// the occurrences a game the world would see of it.
+    ///
+    /// Gathering Storm rolls ONCE a turn. Its log gives the roll, and each
+    /// slice is `OccurrencesPerGame` of the chosen intensity:
+    ///
+    /// * **for every known river and every active volcano**, not for the map,
+    ///   and three tenths wider there until that severity first strikes
+    ///   (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`);
+    /// * for the whole map otherwise, in proportion to its tiles;
+    /// * wider with each degree of warming, by [`DisasterSpec::warming`].
+    ///
+    /// With no number fitted, those slices name 114 of the 120 disasters in
+    /// three recorded games from the roll alone, and none on 145 turns that
+    /// had none (2026-12-24; the runs are all on Small maps).
+    fn disaster_wheel(&self) -> Vec<DisasterSlice> {
+        let mut wheel = Vec::new();
+        if self.disaster_intensity() == 0 {
+            return wheel;
+        }
+        let setting = self.disaster_intensity() as usize;
+        let degrees = self.degrees_of_warming();
+        let map_size = self.map.tiles.len() as f64 / STANDARD_MAP_TILES;
+        for (class, spec) in self.rules.disasters.iter() {
+            if !Self::script_disaster_allowed(self.map_script, class) {
+                continue;
+            }
+            let shipped = self.shipped_occurrences(spec);
+            let mut slice = |place: Option<&DisasterPlace>, row: &[f64]| {
+                for (tier, occurrences) in row.iter().enumerate() {
+                    let severity = tier as u8 + 1;
+                    let count = place.map_or(map_size, |place| {
+                        if self.disaster_sites.has_struck(place.site, severity) {
+                            1.0
+                        } else {
+                            FIRST_STRIKE_BOOST
+                        }
+                    });
+                    let per_game = occurrences * count * (1.0 + spec.warming(severity) * degrees);
+                    if per_game > 0.0 {
+                        wheel.push(DisasterSlice {
+                            class: *class,
+                            severity,
+                            place: place.cloned(),
+                            per_game,
+                        });
+                    }
+                }
+            };
+            if !matches!(class.as_str(), "river_flood" | "volcanic_eruption") {
+                slice(None, &shipped);
+                continue;
+            }
+            for place in self.disaster_places(class) {
+                let row = place
+                    .wonder
+                    .and_then(|feature| spec.natural_wonders.get(&feature)?.get(setting));
+                slice(Some(&place), row.unwrap_or(&shipped));
+            }
+        }
+        wheel
+    }
+
+    /// Expected occurrences of one disaster class over a whole game played in
+    /// the world as it stands, at the dial's frequency.
+    #[cfg(test)]
+    pub(super) fn disaster_rate(&self, class: &str) -> f64 {
+        self.disaster_wheel()
+            .iter()
+            .filter(|slice| slice.class == class)
+            .map(|slice| slice.per_game)
+            .sum::<f64>()
+            * self.disaster_frequency()
     }
 
     /// Disasters draw from a turn-keyed stream of their own so that adding or
@@ -643,55 +855,64 @@ impl Game {
         Rng::new(self.seed ^ key ^ ((self.turn as u64) << 17) ^ salt)
     }
 
-    /// Severity is weighted toward the mild end, and each climate phase moves
-    /// weight toward the severe one.
-    pub(super) fn roll_severity(&self, spec: &DisasterSpec, rng: &mut Rng) -> u8 {
-        let tiers = spec.severities.max(1);
-        if tiers == 1 {
-            return 1;
-        }
-        let bias = CLIMATE_SEVERITY_BIAS * f64::from(self.climate_phase);
-        // The shipped rows' shares where the class has them, else weighted
-        // toward the mild end (3:2:1, 2:1).
-        let shipped = spec
-            .per_intensity_tiers
-            .get(self.disaster_intensity() as usize)
-            .filter(|row| row.len() == tiers as usize && row.iter().sum::<f64>() > 0.0);
-        let weights: Vec<f64> = (0..tiers)
-            .map(|tier| {
-                let base = shipped.map_or(f64::from(tiers - tier), |row| row[tier as usize]);
-                base * (1.0 + bias * f64::from(tier))
+    /// Whether this volcano can erupt. Every cone starts the game asleep and
+    /// wakes in its turn ([`Self::stir_volcanoes`]); a volcano that is a
+    /// Natural Wonder is never asleep.
+    ///
+    /// The test is the shipped `Features_XP2.Volcano` flag.
+    pub fn volcano_active(&self, position: Pos) -> bool {
+        self.disaster_intensity() > 0
+            && self.map.get(position).is_some_and(|tile| {
+                self.rules.is_volcano(tile)
+                    && (self.disaster_sites.awake.contains(&position)
+                        || tile
+                            .feature
+                            .is_some_and(|feature| self.rules.features[&feature].natural_wonder))
             })
-            .collect();
-        let total: f64 = weights.iter().sum();
-        let mut roll = rng.f64() * total;
-        for (tier, weight) in weights.iter().enumerate() {
-            roll -= weight;
-            if roll <= 0.0 {
-                return tier as u8 + 1;
-            }
-        }
-        tiers
     }
 
-    /// Whether this volcano is one of the map's active cones. Gathering Storm
-    /// activates between 45% and 95% of them depending on disaster intensity;
-    /// the answer is derived from the seed and the tile so it survives a save
-    /// without being stored.
-    ///
-    /// The test is the shipped `Features_XP2.Volcano` flag, so the three
-    /// volcanic Natural Wonders stand in the lottery beside the generic cone.
-    pub fn volcano_active(&self, position: Pos) -> bool {
-        if !self
+    /// One cone wakes, or one falls asleep. The game rolls once a turn, and
+    /// each volcano of the map stirs about twice a game: while fewer than
+    /// `RealismSettings.PercentVolcanoesActive` of them are awake the next one
+    /// a civilization has seen wakes, and above that share one goes back to
+    /// sleep. Read off six games' own rolls (2026-12-24). They now and then
+    /// double the odds of a waking, for a reason those games do not show.
+    fn stir_volcanoes(&mut self) {
+        let volcanoes: Vec<Pos> = self
             .map
-            .get(position)
-            .is_some_and(|tile| self.rules.is_volcano(tile))
-        {
-            return false;
+            .tiles
+            .iter()
+            .filter(|(_, tile)| self.rules.is_volcano(tile))
+            .map(|(position, _)| *position)
+            .collect();
+        if volcanoes.is_empty() {
+            return;
         }
+        let awake = &self.disaster_sites.awake;
         let share = ACTIVE_VOLCANO_SHARE[self.disaster_intensity() as usize];
-        let key = (u64::from(position.0 as u32) << 32) | u64::from(position.1 as u32);
-        Rng::new(self.seed ^ 0x564F_4C43_414E_4F00 ^ key).f64() < share
+        let falls_asleep = awake.len() as f64 > share * volcanoes.len() as f64;
+        let candidates: Vec<Pos> = if falls_asleep {
+            awake.iter().copied().collect()
+        } else {
+            volcanoes
+                .iter()
+                .copied()
+                .filter(|position| {
+                    !self.volcano_active(*position) && self.seen_by_a_major(*position)
+                })
+                .collect()
+        };
+        let odds = (self.max_turns as usize / 2 / volcanoes.len()).max(1);
+        let mut rng = self.disaster_rng("volcanoes", 0);
+        if candidates.is_empty() || rng.below(odds) != 0 {
+            return;
+        }
+        let chosen = candidates[rng.below(candidates.len())];
+        if falls_asleep {
+            self.disaster_sites.awake.remove(&chosen);
+        } else {
+            self.disaster_sites.awake.insert(chosen);
+        }
     }
 
     /// Whether a tile's city, if it has one, shrugs a disaster off. Governors'
@@ -752,6 +973,14 @@ impl Game {
     /// features there are burned away, and the surviving land is fertilised
     /// into Volcanic Soil — which is why people keep farming next to volcanoes.
     pub fn resolve_eruption(&mut self, volcano: Pos, severity: u8) {
+        self.erupt(volcano, severity);
+        self.tally_disaster("volcanic_eruption");
+        self.note_disaster(volcano, "a volcano erupted".to_string());
+    }
+
+    /// One tile of a volcano erupts. A two-tile wonder does it on both, and it
+    /// is still one eruption.
+    fn erupt(&mut self, volcano: Pos, severity: u8) {
         let Some(spec) = self.rules.disasters.get("volcanic_eruption").cloned() else {
             return;
         };
@@ -763,7 +992,10 @@ impl Game {
         } else {
             spec.radius(severity)
         };
-        let mut rng = self.disaster_rng("volcanic_eruption", 0x0045_5255_5054);
+        let mut rng = self.disaster_rng(
+            "volcanic_eruption",
+            volcano.0 as u64 ^ ((volcano.1 as u64) << 8),
+        );
         for position in self.wdisk(volcano, radius) {
             if position == volcano {
                 continue;
@@ -824,62 +1056,16 @@ impl Game {
                 }
             }
         }
-        self.tally_disaster("volcanic_eruption");
-        self.note_disaster(volcano, "a volcano erupted".to_string());
     }
 
-    /// Pick an active volcano and erupt it.
-    pub(super) fn trigger_eruption(&mut self, severity: u8, rng: &mut Rng) {
-        let volcanoes: Vec<Pos> = self
-            .map
-            .tiles
-            .iter()
-            .filter(|(_, tile)| self.rules.is_volcano(tile))
-            .map(|(position, _)| *position)
-            .filter(|position| self.volcano_active(*position))
-            .collect();
-        if volcanoes.is_empty() {
-            return;
-        }
-        let volcano = volcanoes[rng.below(volcanoes.len())];
-        self.resolve_eruption(volcano, severity);
-    }
-
-    /// A river bursts its banks. Gathering Storm floods the Floodplains along
-    /// one stretch of river; Dams, the Great Bath and Egypt's Iteru hold.
-    fn trigger_river_flood(&mut self, severity: u8, rng: &mut Rng) {
-        let Some(spec) = self.rules.disasters.get("river_flood").cloned() else {
-            return;
-        };
-        let sources: Vec<Pos> = self
-            .map
-            .tiles
-            .iter()
-            .filter(|(_, tile)| {
-                matches!(
-                    tile.feature.as_deref(),
-                    Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-                )
-            })
-            .map(|(position, _)| *position)
-            .collect();
-        if sources.is_empty() {
-            return;
-        }
-        let source = sources[rng.below(sources.len())];
-        let reach: Vec<Pos> = self
-            .wdisk(source, spec.radius(severity))
-            .into_iter()
-            .filter(|position| {
-                matches!(
-                    self.map.tiles[position].feature.as_deref(),
-                    Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-                )
-            })
-            .collect();
-        self.resolve_flood(&reach, severity, rng);
+    /// A river bursts its banks, over the whole of its floodplain. Dams, the
+    /// Great Bath and Egypt's Iteru hold.
+    fn flood_river(&mut self, floodplain: &[Pos], severity: u8, rng: &mut Rng) {
+        self.resolve_flood(floodplain, severity, rng);
         self.tally_disaster("river_flood");
-        self.note_disaster(source, "a river flooded".to_string());
+        if let Some(source) = floodplain.first() {
+            self.note_disaster(*source, "a river flooded".to_string());
+        }
     }
 
     /// A drought settles over featureless land and stays for several turns.
@@ -887,13 +1073,13 @@ impl Game {
         let Some(spec) = self.rules.disasters.get("drought").cloned() else {
             return;
         };
-        // The shipped drought targets open ground: terrain without a feature.
+        // The shipped drought targets open Grassland and Plains: no feature.
         let sources: Vec<Pos> = self
             .map
             .tiles
             .iter()
             .filter(|(_, tile)| {
-                !self.rules.is_water(tile) && tile.feature.is_none() && !tile.drought
+                spec.terrains.contains(&tile.terrain) && tile.feature.is_none() && !tile.drought
             })
             .map(|(position, _)| *position)
             .collect();
@@ -947,6 +1133,11 @@ impl Game {
 
     /// Spawn one of the four terrain-bound storm systems.
     fn trigger_storm(&mut self, class: &str, severity: u8, rng: &mut Rng) {
+        // The game rolls its mild tornado and then makes none: not one in
+        // eleven recorded games, where its row asks for forty.
+        if class == "tornado" && severity == 1 {
+            return;
+        }
         let Some(spec) = self.rules.disasters.get(class).cloned() else {
             return;
         };
@@ -963,35 +1154,231 @@ impl Game {
         let storm = Storm {
             kind: class.to_string(),
             pos: sources[rng.below(sources.len())],
-            heading: rng.below(6),
+            heading: 0,
             severity,
             ends: self.turn + spec.duration(severity).max(1),
+            struck: Vec::new(),
+            forecast: StormForecast::default(),
         };
         self.tally_disaster(class);
         self.note_disaster(storm.pos, format!("{} formed", pretty(class)));
         self.strike_storm(&storm, &spec);
+        self.mark_storm(&storm, &spec);
         self.storms.push(storm);
     }
 
-    /// Move every live storm one tile along its heading and dissipate the ones
-    /// whose three turns are up.
+    /// The tiles a storm covers where it stands. The three of the small ones
+    /// are its own and the two on its north side, as the logged plots lie.
+    fn storm_footprint(&self, center: Pos, hexes: u32) -> Vec<Pos> {
+        match hexes {
+            3 => std::iter::once(center)
+                .chain(
+                    [1, 2]
+                        .into_iter()
+                        .filter_map(|heading| self.map.compass_step(center, heading)),
+                )
+                .collect(),
+            hexes => {
+                let radius = (0..).find(|ring| 1 + 3 * ring * (ring + 1) >= hexes);
+                self.wdisk(center, radius.unwrap_or(0) as i32)
+            }
+        }
+    }
+
+    /// Show the storm on the tiles it covers.
+    fn mark_storm(&mut self, storm: &Storm, spec: &DisasterSpec) {
+        for position in self.storm_footprint(storm.pos, spec.hexes(storm.severity)) {
+            self.map.tiles.get_mut(&position).unwrap().storm = Some(Name::new(&storm.kind));
+        }
+    }
+
+    /// The ways the wind can blow a storm on from here, each as likely as the
+    /// next: two in five for each of the belt's own two winds and one in five
+    /// for the third.
+    ///
+    /// Storms follow the Earth's wind belts, thirty degrees each: westward in
+    /// the tropics and past the sixtieth parallels, eastward between. The wind
+    /// leans towards the pole, and towards the equator beyond the sixtieth.
+    /// On the logged Small maps all 930 steps away from the rows where two
+    /// belts meet go the belt's way, 2:2:1 (2026-12-24).
+    fn winds(&self, position: Pos) -> Vec<Pos> {
+        // `hex::DIRS`: east, then on round by north, west and south.
+        const EAST: usize = 0;
+        const WEST: usize = 3;
+        let (_, latitude) = self.map.lon_lat(position);
+        let belt = latitude.abs();
+        let (straight, northern, southern) = if (30.0..60.0).contains(&belt) {
+            (EAST, 1, 5)
+        } else {
+            (WEST, 2, 4)
+        };
+        let (leaning, other) = if (latitude >= 0.0) == (belt < 60.0) {
+            (northern, southern)
+        } else {
+            (southern, northern)
+        };
+        // A storm at the edge of the map takes one of the ways still open.
+        [straight, straight, leaning, leaning, other]
+            .into_iter()
+            .filter_map(|heading| self.map.compass_step(position, heading))
+            .collect()
+    }
+
+    /// What a step onto this tile takes from a storm's Movement.
+    fn storm_step_cost(&self, position: Pos) -> i64 {
+        if self.rules.is_water(&self.map.tiles[&position]) {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// The chance that a storm now on the map strikes this tile next turn, over
+    /// every way the wind may take it.
+    pub(crate) fn storm_strike_chance(&self, storm: &Storm, position: Pos) -> f64 {
+        if storm.ends <= self.turn.saturating_add(1) || storm.struck.contains(&position) {
+            return 0.0;
+        }
+        let chance = |forecast: &StormTracks| forecast.chances.get(&position).copied();
+        let forecast = storm
+            .forecast
+            .0
+            .get_or_init(|| Arc::new(self.storm_tracks(storm)));
+        if forecast.from == (storm.pos, storm.severity) {
+            chance(forecast)
+        } else {
+            chance(&self.storm_tracks(storm))
+        }
+        .unwrap_or(0.0)
+    }
+
+    /// The tiles a storm may strike on its next move, each with its chance.
+    ///
+    /// Every tile one unit thinks of asks for its chance, so the ways the storm
+    /// may go are laid out once, and each tile follows them until it is struck.
+    fn storm_tracks(&self, storm: &Storm) -> StormTracks {
+        /// One step of the wind: from a point of the way to the next one, if
+        /// the storm has Movement left there, over one more place.
+        struct Leg {
+            from: usize,
+            to: Option<usize>,
+            place: usize,
+            share: f64,
+        }
+        let from = (storm.pos, storm.severity);
+        let Some(spec) = self.rules.disasters.get(&storm.kind) else {
+            return StormTracks {
+                from,
+                chances: BTreeMap::new(),
+            };
+        };
+        let movement = i64::from(spec.movement.max(1));
+        let hexes = spec.hexes(storm.severity);
+        let mut places: BTreeMap<Pos, usize> = BTreeMap::new();
+        let mut points = 1;
+        // By Movement spent, which every step adds to: a point is left only
+        // when every leg into it is known.
+        let mut ahead = BTreeMap::from([((0, storm.pos), 0)]);
+        let mut legs: Vec<Leg> = Vec::new();
+        while let Some(((spent, at), from)) = ahead.pop_first() {
+            let mut winds = self.winds(at);
+            let share = 1.0 / winds.len() as f64;
+            winds.sort_unstable();
+            for ways in winds.chunk_by(|a, b| a == b) {
+                let next = ways[0];
+                let fresh = places.len();
+                let place = *places.entry(next).or_insert(fresh);
+                let spent = spent + self.storm_step_cost(next);
+                let to = (spent < movement).then(|| {
+                    *ahead.entry((spent, next)).or_insert_with(|| {
+                        points += 1;
+                        points - 1
+                    })
+                });
+                legs.push(Leg {
+                    from,
+                    to,
+                    place,
+                    share: share * ways.len() as f64,
+                });
+            }
+        }
+        let mut under: BTreeMap<Pos, Vec<usize>> = BTreeMap::new();
+        for (place, index) in &places {
+            for position in self.storm_footprint(*place, hexes) {
+                under.entry(position).or_default().push(*index);
+            }
+        }
+        let mut covered = vec![false; places.len()];
+        let mut arrives = vec![0.0; points];
+        let chances = under
+            .into_iter()
+            .map(|(position, over)| {
+                over.iter().for_each(|place| covered[*place] = true);
+                arrives.fill(0.0);
+                arrives[0] = 1.0;
+                let mut struck = 0.0;
+                for leg in &legs {
+                    let chance = arrives[leg.from] * leg.share;
+                    if covered[leg.place] {
+                        struck += chance;
+                    } else if let Some(to) = leg.to {
+                        arrives[to] += chance;
+                    }
+                }
+                over.iter().for_each(|place| covered[*place] = false);
+                (position, struck)
+            })
+            .collect();
+        StormTracks { from, chances }
+    }
+
+    /// Carry a storm through one turn: it spends its Movement, one at sea and
+    /// two on land, and strikes everything it passes over.
+    ///
+    /// It strikes a tile once, however often it passes, over the two turns it
+    /// moves; the ground it formed on it can strike again. The game rolls each
+    /// of the event's damage rows once a tile struck: in 102 of the 104 logged
+    /// turns whose only disaster was one storm, the rolls come to exactly that
+    /// (2026-12-24).
+    fn drive_storm(&mut self, storm: &mut Storm, spec: &DisasterSpec) {
+        let mut rng = self.disaster_rng(
+            &storm.kind,
+            0x57_494E_4400 ^ storm.pos.0 as u64 ^ ((storm.pos.1 as u64) << 8),
+        );
+        storm.forecast = StormForecast::default();
+        let mut movement = i64::from(spec.movement.max(1));
+        while movement > 0 {
+            let winds = self.winds(storm.pos);
+            if winds.is_empty() {
+                return;
+            }
+            let next = winds[rng.below(winds.len())];
+            storm.heading = self
+                .map
+                .direction_to(storm.pos, next)
+                .unwrap_or(storm.heading);
+            storm.pos = next;
+            movement -= self.storm_step_cost(next);
+            self.strike_storm(storm, spec);
+            for position in self.storm_footprint(next, spec.hexes(storm.severity)) {
+                if !storm.struck.contains(&position) {
+                    storm.struck.push(position);
+                }
+            }
+        }
+    }
+
+    /// Drive every live storm on and dissipate the ones whose three turns are
+    /// up.
     fn advance_storms(&mut self) {
         // Only last turn's footprints need clearing; sweeping the whole map to
         // erase a handful of markers is work proportional to the wrong thing.
-        let footprints: Vec<(Pos, i32)> = self
-            .storms
-            .iter()
-            .map(|storm| {
-                let radius = self
-                    .rules
-                    .disasters
-                    .get(&storm.kind)
-                    .map_or(1, |spec| spec.radius(storm.severity));
-                (storm.pos, radius)
-            })
-            .collect();
-        for (center, radius) in footprints {
-            for position in self.wdisk(center, radius) {
+        for storm in &self.storms.clone() {
+            let Some(spec) = self.rules.disasters.get(&storm.kind).cloned() else {
+                continue;
+            };
+            for position in self.storm_footprint(storm.pos, spec.hexes(storm.severity)) {
                 self.map.tiles.get_mut(&position).unwrap().storm = None;
             }
         }
@@ -1001,61 +1388,74 @@ impl Game {
             let Some(spec) = self.rules.disasters.get(&storm.kind).cloned() else {
                 continue;
             };
-            if let Some(next) = self.map.step(storm.pos, storm.heading) {
-                storm.pos = next;
-            }
-            let moved = storm.clone();
-            self.strike_storm(&moved, &spec);
+            self.drive_storm(storm, &spec);
+            self.mark_storm(storm, &spec);
         }
         self.storms = storms;
     }
 
-    /// One turn of Gathering Storm's random disasters: drift the storms
+    /// One turn of Gathering Storm's random disasters: drive the storms
     /// already on the map, lift the droughts whose time is up, carry every
-    /// fire one turn along (`game/fires.rs`), then roll each class for a new
-    /// event.
-    pub(super) fn process_disasters(&mut self) {
+    /// fire one turn along (`game/fires.rs`), then spin the wheel
+    /// ([`Self::disaster_wheel`]) for a new one. The turn the climate changes
+    /// is the exception: the game rolls on a wheel of one that turn, and
+    /// nothing new strikes.
+    pub(super) fn process_disasters(&mut self, climate_changed: bool) {
         self.advance_storms();
         self.lift_expired_droughts();
         self.advance_fires();
-        if self.disaster_intensity() == 0 || self.max_turns == 0 {
+        if self.disaster_intensity() == 0 || self.max_turns == 0 || climate_changed {
             return;
         }
-        let classes: Vec<Name> = self.rules.disasters.iter().map(|(name, _)| *name).collect();
-        for class in classes {
-            // What a class expects this turn. The shipped game rolls for it
-            // once: twelve floods a game is one turn in twenty, and even a
-            // game so short that its budget comes to more than one a turn
-            // gets the one roll and no more. Chaos Monkey's dial, turned
-            // past one, can ask for several: the whole part then strikes for
-            // certain and the remainder is the roll, each strike on a stream
-            // of its own. With the dial where it ships, this is the single
-            // roll it always was, on the stream it always drew from.
-            let expected = self.disaster_rate(&class) / f64::from(self.max_turns);
-            let turned = self.disaster_frequency() > DEFAULT_DISASTER_FREQUENCY;
-            let certain = if turned {
-                expected.floor().max(0.0)
+        self.stir_volcanoes();
+        let wheel = self.disaster_wheel();
+        // One turn of the wheel is a game's worth of turns. What the slices
+        // leave over is a turn without a disaster; a wheel they fill, late in
+        // a warm world, is as wide as they are.
+        let rim = wheel
+            .iter()
+            .map(|slice| slice.per_game)
+            .sum::<f64>()
+            .max(f64::from(self.max_turns));
+        // Chaos Monkey's dial spins it more often, or not every turn. At one,
+        // the shipped game, it is one spin.
+        let frequency = self.disaster_frequency();
+        let spins = frequency.floor() as u64
+            + u64::from(
+                frequency.fract() > 0.0 && self.disaster_rng("dial", 0).chance(frequency.fract()),
+            );
+        for spin in 0..spins {
+            let mut rng = self.disaster_rng("wheel", spin);
+            let mut at = rng.f64() * rim;
+            let struck = wheel.iter().find(|slice| {
+                at -= slice.per_game;
+                at < 0.0
+            });
+            if let Some(slice) = struck {
+                self.strike(slice, &mut rng);
+            }
+        }
+    }
+
+    /// The disaster the wheel stopped on happens.
+    fn strike(&mut self, slice: &DisasterSlice, rng: &mut Rng) {
+        let severity = slice.severity;
+        if let Some(place) = &slice.place {
+            self.disaster_sites.strike(place.site, severity);
+            if slice.class == "river_flood" {
+                self.flood_river(&place.tiles, severity, rng);
             } else {
-                0.0
-            };
-            let strikes = certain as u64;
-            for strike in 0..=strikes {
-                let mut rng = self.disaster_rng(&class, strike);
-                if strike == strikes && !rng.chance(expected - certain) {
-                    continue;
-                }
-                let Some(spec) = self.rules.disasters.get(&class).cloned() else {
-                    continue;
-                };
-                let severity = self.roll_severity(&spec, &mut rng);
-                match class.as_str() {
-                    "volcanic_eruption" => self.trigger_eruption(severity, &mut rng),
-                    "river_flood" => self.trigger_river_flood(severity, &mut rng),
-                    "drought" => self.trigger_drought(severity, &mut rng),
-                    "forest_fire" | "jungle_fire" => self.trigger_fire(&class, &mut rng),
-                    _ => self.trigger_storm(&class, severity, &mut rng),
+                self.resolve_eruption(place.tiles[0], severity);
+                for other in &place.tiles[1..] {
+                    self.erupt(*other, severity);
                 }
             }
+            return;
+        }
+        match slice.class.as_str() {
+            "drought" => self.trigger_drought(severity, rng),
+            "forest_fire" | "jungle_fire" => self.trigger_fire(&slice.class, rng),
+            class => self.trigger_storm(class, severity, rng),
         }
     }
 
@@ -1385,3 +1785,6 @@ mod drowned_work_tests;
 
 #[cfg(test)]
 mod flood_fertility_tests;
+
+#[cfg(test)]
+mod wheel_tests;

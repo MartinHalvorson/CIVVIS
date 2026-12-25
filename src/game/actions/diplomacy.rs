@@ -611,6 +611,30 @@ impl Game {
         Ok(())
     }
 
+    /// Carry out an accepted Joint War on `target`. One who is fighting it
+    /// already declares nothing new, but signs for the same 30 turns (`Duration`
+    /// of both rows).
+    fn agree_to_fight(&mut self, from: usize, to: usize, target: usize) -> Result<(), String> {
+        let (declarer, partner, fighting) =
+            match (self.is_at_war(from, target), self.is_at_war(to, target)) {
+                (true, _) => (to, None, Some(from)),
+                (_, true) => (from, None, Some(to)),
+                _ => (from, Some(to), None),
+            };
+        let profile = casus_belli_profile("joint_war").unwrap();
+        self.start_war(declarer, target, profile, partner)?;
+        for signatory in [Some(declarer), partner].into_iter().flatten() {
+            self.add_historic_moment(signatory, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        }
+        if let Some(fighting) = fighting {
+            let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+            if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
+                war.joint_war_until = Some(until);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn host_blocks_war(&self, pid: usize, other: usize) -> bool {
         self.host_war_blocks.contains(&(pid, other, self.turn))
     }
@@ -850,6 +874,16 @@ impl Game {
         Ok(())
     }
 
+    /// Whether the alliance `deal` offers, if any, can still be signed: a player
+    /// has one of each kind at a time.
+    pub(in crate::game) fn alliance_still_open(&self, deal: &DiplomaticDeal) -> bool {
+        deal.alliance.as_deref().is_none_or(|kind| {
+            [deal.from, deal.to]
+                .into_iter()
+                .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
+        })
+    }
+
     pub(in crate::game) fn do_accept_deal(
         &mut self,
         pid: usize,
@@ -916,6 +950,12 @@ impl Game {
             if let Some(until) = self.peace_available_at(deal.from, deal.to) {
                 return Err(format!("this war cannot be settled before turn {until}"));
             }
+        }
+        // Two offers of one kind can be waiting at once. The first one signed
+        // closes the other: "You already have an Alliance of this type with
+        // another civilization."
+        if !self.alliance_still_open(&deal) {
+            return Err("an alliance of this kind is already in force".into());
         }
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
@@ -1027,14 +1067,7 @@ impl Game {
             self.players[deal.to].alliances.insert(deal.from, state);
         }
         if let Some(target) = deal.joint_war_target {
-            self.start_war(
-                deal.from,
-                target,
-                casus_belli_profile("joint_war").unwrap(),
-                Some(deal.to),
-            )?;
-            self.add_historic_moment(deal.from, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
-            self.add_historic_moment(deal.to, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+            self.agree_to_fight(deal.from, deal.to, target)?;
         }
         if let Some(promise) = deal.promise {
             let until = self.turn + PROMISE_TURNS;
