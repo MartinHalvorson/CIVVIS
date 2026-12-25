@@ -630,9 +630,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
     // mountain.
     // 2026-12-25: the Giant Death Robot is of its own class, not a melee unit.
+    // 2026-12-25: Geothermal Fissures and burnt or burning Woods and Rainforest
+    // take no district; Civil Engineering retires the Battering Ram and the
+    // Siege Tower; the two great bomb projects ask for no Industrial Zone.
+    // 2026-12-25: a Reef and a Volcano take no district and no Wonder either,
+    // as their rows say (`civ6_fidelity.py` now compares the column).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:41f9dc1faa0a9500"
+        "fnv1a64:507fcb9981bf6877"
     );
 }
 

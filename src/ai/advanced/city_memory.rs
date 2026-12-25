@@ -23,10 +23,26 @@
 //! Liverpool at (13, 35) went from board id 74 on turn 127 to 75 on 131.
 //! The cities already searched and those known to offer Disrupt Rocketry
 //! belong to the whole seat, even when the Spy who visited them is gone.
+//!
+//! A review of every map keyed by a city or a unit (2026-12-25) found more that
+//! outlived the turn and followed nothing: the turn a city last bought a
+//! defender, tried its banked work or gave its queue to a claim, the soldiers
+//! seen at a frontier city, the pads that offered no operation, the campaign's
+//! proven damage and the garrison claims. Each read another city's entry, or
+//! none, once the ids moved.
 
 use super::AdvancedAi;
 use crate::game::Game;
 use std::collections::BTreeMap;
+
+/// Move each entry of `memory` to its key on the new board, and drop the
+/// entries whose city or unit is not on it.
+fn follow<K: Ord, V>(memory: &mut BTreeMap<K, V>, to: impl Fn(K) -> Option<K>) {
+    *memory = std::mem::take(memory)
+        .into_iter()
+        .filter_map(|(key, value)| to(key).map(|key| (key, value)))
+        .collect();
+}
 
 impl AdvancedAi {
     /// Follow the city-keyed memory to `next`'s ids by position, and the
@@ -76,6 +92,31 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|(cid, until)| city(cid).map(|cid| (cid, until)))
             .collect();
+        follow(&mut self.threatened_defender_bought, city);
+        follow(&mut self.exalted_goddess_guard_bought, city);
+        follow(&mut self.science_denial_refused_pads, city);
+        follow(&mut self.campaign_city_health_v3, city);
+        follow(&mut *self.idle_production_streak, city);
+        follow(&mut self.queue_claim_turns, |(cid, claim)| {
+            Some((city(cid)?, claim))
+        });
+        follow(&mut *self.banked_work_tried, |(cid, item)| {
+            Some((city(cid)?, item))
+        });
+        follow(&mut self.frontier_watch_sightings, |(cid, rival)| {
+            Some((city(cid)?, rival))
+        });
+        for cities in [
+            &mut self.campaign_cities_reached,
+            &mut self.campaign_cities_pressured_v3,
+        ] {
+            *cities = cities.iter().filter_map(|cid| city(*cid)).collect();
+        }
+        self.base.retainers_garrison_claims =
+            std::mem::take(&mut self.base.retainers_garrison_claims)
+                .into_iter()
+                .filter_map(|(cid, uid)| Some((city(cid)?, *units.get(&uid)?)))
+                .collect();
         // A sighting carries its own position, so even a city the previous
         // board no longer held is found again.
         self.belief.cities = std::mem::take(&mut self.belief.cities)
@@ -233,5 +274,56 @@ mod tests {
                 .all(|s| next.city_at(s.pos).is_some()),
             "no sighting keeps an id another city now holds"
         );
+    }
+
+    #[test]
+    fn a_purchase_a_claim_and_a_sighting_follow_their_city() {
+        let (previous, next) = boards();
+        let old = previous.city_at((17, 15)).unwrap();
+        let new = next.city_at((17, 15)).unwrap();
+        let home = previous.city_at((6, 12)).unwrap();
+        let mut ai = AdvancedAi::new();
+        ai.threatened_defender_bought.insert(old, 58);
+        ai.exalted_goddess_guard_bought.insert(old, 57);
+        ai.science_denial_refused_pads.insert(old, 56);
+        ai.idle_production_streak.insert(old, (60, 2));
+        ai.queue_claim_turns.insert((old, "claim"), 55);
+        ai.banked_work_tried
+            .insert((old, "builder".into()), (54, 30.0));
+        ai.frontier_watch_sightings.insert((old, 2), 53);
+        ai.campaign_city_health_v3.insert(old, (120, 40));
+        ai.campaign_cities_reached.insert(old);
+        ai.campaign_cities_pressured_v3.insert(old);
+        // Soldier 9 holds one city; the soldier at the other is gone.
+        ai.base.retainers_garrison_claims = [(old, 9), (home, 8)].into();
+        ai.remap_city_memory(&previous, &next, &[(9, 21)].into());
+        assert_eq!(ai.threatened_defender_bought, [(new, 58)].into());
+        assert_eq!(ai.exalted_goddess_guard_bought, [(new, 57)].into());
+        assert_eq!(ai.science_denial_refused_pads, [(new, 56)].into());
+        assert_eq!(*ai.idle_production_streak, [(new, (60, 2))].into());
+        assert_eq!(ai.queue_claim_turns, [((new, "claim"), 55)].into());
+        assert_eq!(
+            *ai.banked_work_tried,
+            [((new, "builder".to_string()), (54, 30.0))].into()
+        );
+        assert_eq!(ai.frontier_watch_sightings, [((new, 2), 53)].into());
+        assert_eq!(ai.campaign_city_health_v3, [(new, (120, 40))].into());
+        assert_eq!(ai.campaign_cities_reached, [new].into());
+        assert_eq!(ai.campaign_cities_pressured_v3, [new].into());
+        assert_eq!(ai.base.retainers_garrison_claims, [(new, 21)].into());
+    }
+
+    #[test]
+    fn a_wait_and_a_spys_order_follow_their_unit() {
+        // Units 3 and 4 exchange numbers, and unit 5 is gone.
+        let units: BTreeMap<u32, u32> = [(3, 4), (4, 3)].into();
+        let mut ai = AdvancedAi::new();
+        ai.founding_raider_holds = [(3, ((6, 12), 50)), (5, ((9, 9), 51))].into();
+        ai.spy_orders_until = [(4, 70), (5, 71)].into();
+        ai.spy_order_turns = [(4, 60), (5, 61)].into();
+        ai.remap_unit_memory(&units);
+        assert_eq!(ai.founding_raider_holds, [(4, ((6, 12), 50))].into());
+        assert_eq!(ai.spy_orders_until, [(3, 70)].into());
+        assert_eq!(ai.spy_order_turns, [(3, 60)].into());
     }
 }

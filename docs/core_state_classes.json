@@ -385,6 +385,7 @@
 "spies[*].sources_city": "core",
 "spies[*].sources_until": "core",
 "start_era": "setup",
+"start_position": "setup",
 "storms[*].ends": "core",
 "storms[*].heading": "core",
 "storms[*].kind": "core",
@@ -445,6 +446,7 @@
 "visibility_memory_version": "setup",
 "wars": "core",
 "winner": "presumed core",
+"world_age": "setup",
 "world_era": "core",
 "world_era_countdown_end": "core",
 "world_era_since": "core"
@@ -822,6 +824,7 @@
 "spies[*].sources_city": "core",
 "spies[*].sources_until": "core",
 "start_era": "untested",
+"start_position": "untested",
 "storms": "core",
 "storms[*].ends": "core",
 "storms[*].heading": "core",
@@ -885,6 +888,7 @@
 "visibility_memory_version": "feeds-record",
 "wars": "core",
 "winner": "untested",
+"world_age": "untested",
 "world_era": "core",
 "world_era_countdown_end": "core",
 "world_era_since": "core"

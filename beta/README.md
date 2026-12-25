@@ -659,7 +659,7 @@ page loads — `?players=12&map=pangaea&victories=domination` opens on that
 world instead of the stock exhibition, and every world after it stays on
 those settings. `shim.js` reads the parameters and posts the one `/new`
 request the setup screen would have; the vocabulary is the lobby's own ids:
-`players`, `map`, `shape`, `poles`, `speed`, `era`, `turns`,
+`players`, `map`, `shape`, `poles`, `start_position`, `world_age`, `speed`, `era`, `turns`,
 `victories` (a comma-separated list of tracks), `arena` (a battlefield's
 dimensions, `20x20`), and `mode` (`play` seats the visitor in the first
 chair for a single-player game; `watch` leaves the world to its AIs, which

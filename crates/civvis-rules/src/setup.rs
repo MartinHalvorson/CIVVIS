@@ -1123,6 +1123,80 @@ pub const MAP_POLES: [MapPolesSpec; 2] = [
     },
 ];
 
+/// Civ VI's own Start Position setting: what a start site must offer, and
+/// what the ground around it is given once every start is chosen.
+///
+/// The names and numbers are the shipped `StartPosition` rows, which reach
+/// `AssignStartingPlots.lua` as `START_CONFIG` 1, 2 and 3. A single-player game
+/// opens on Standard and so does every world here. A multiplayer lobby opens
+/// on Balanced, and league games are played on it (`docs/COMPETITIVE.md`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPosition {
+    /// Stricter ground around the site, and Horses and Iron near every start.
+    Balanced,
+    #[default]
+    Standard,
+    /// The same strategic resources, more luxuries and bonus resources, and
+    /// Natural Wonders as near as they fall.
+    Legendary,
+}
+
+impl StartPosition {
+    pub const ALL: [Self; 3] = [Self::Balanced, Self::Standard, Self::Legendary];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Balanced => "balanced",
+            Self::Standard => "standard",
+            Self::Legendary => "legendary",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|position| position.id() == id)
+    }
+
+    pub fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
+/// Civ VI's own World Age setting: how much of the land is raised. A new world
+/// has more Hills and Volcanoes and an old one fewer. Its Mountains stand in
+/// more ranges and fewer lone peaks, which comes to about as many.
+///
+/// The game's fourth choice, Random, is a draw between these and is not one of
+/// its own. League games are played on New (`docs/COMPETITIVE.md`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldAge {
+    New,
+    #[default]
+    Standard,
+    Old,
+}
+
+impl WorldAge {
+    pub const ALL: [Self; 3] = [Self::New, Self::Standard, Self::Old];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Standard => "standard",
+            Self::Old => "old",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|age| age.id() == id)
+    }
+
+    pub fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
 /// The parts of the lobby's Map menu, in the order it lists them.
 ///
 /// The menu had grown to one long list of every world type there is. It is

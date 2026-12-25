@@ -6,7 +6,8 @@
 //! City Center, a Harbor or a Canal, and it lands with 15 tiles at the most. A
 //! Trading Post of the route owner's on the way, in any city but an enemy's,
 //! fills it up again: `TRADE_ROUTE_LAND_RANGE_REFUEL` 15,
-//! `TRADE_ROUTE_WATER_RANGE_REFUEL` 30.
+//! `TRADE_ROUTE_WATER_RANGE_REFUEL` 30. A trip through a mountain range by its
+//! tunnels is one tile, however long.
 //!
 //! Of the ways within that range it takes the one that costs a walker least,
 //! which is seldom the shortest where there are hills, woods or roads.
@@ -14,6 +15,7 @@
 //! goes", has the live counts, and "What a route's way adds to its Gold" those
 //! of the bonus.
 
+use super::super::movement::Tunnels;
 use super::super::*;
 
 /// `TRADE_ROUTE_BASE_RANGE` and `TRADE_ROUTE_LAND_RANGE_REFUEL`.
@@ -44,7 +46,7 @@ const OPEN: u8 = 8;
 /// A Railroad, `Tile::road` 5.
 const RAILROAD: u8 = 16;
 const RAILROAD_LEVEL: u8 = 5;
-/// The Golden Gate Bridge or the Panama Canal, open by land and by water.
+/// A Canal, the Panama Canal or the Golden Gate Bridge.
 const PORTAL: u8 = 32;
 /// The two bits above hold what stepping onto the tile costs, less one, or
 /// `PAVED` for a road, which costs 1.
@@ -56,7 +58,8 @@ const DEAREST: usize = 3;
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` and
 /// `_SCORE_BEST_ROUTE_TILE`.
 const FAST_TILE: u32 = 2;
-/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_PORTAL_USE`.
+/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_PORTAL_USE`, for those two and
+/// for each trip through a mountain range.
 const PORTAL_USE: u32 = 15;
 /// The bonus is kept in 256ths, as the host cuts it, and
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO` 1 is the most it can be.
@@ -86,6 +89,9 @@ pub(in crate::game) struct Way {
 /// The cities a Trader reaches, each with the way there.
 type TradeWays = Arc<BTreeMap<Pos, Way>>;
 
+/// By tile index, the tiles that tunnels lead to from there.
+type Trips = BTreeMap<usize, Vec<usize>>;
+
 /// The cities each origin reaches and the ways there, kept until the ground a
 /// route crosses is another. Tiles are written on nearly every order, and
 /// hardly ever so.
@@ -95,6 +101,9 @@ pub(in crate::game) struct TradeReaches {
     state: u64,
     /// By tile index, the bits above.
     ground: Vec<u8>,
+    /// The tunnels of that state, and where they lead.
+    tunnels: Option<Arc<Tunnels>>,
+    trips: Trips,
     /// By tile index, the fewest steps to a city; empty until asked for.
     to_a_city: Vec<u8>,
     /// By player and origin: the range it was worked out for, and the cities.
@@ -116,9 +125,12 @@ impl Game {
         dest: Pos,
     ) -> Option<Way> {
         let range = self.trader_range(pid);
-        // No path is shorter than the line between the two.
+        // Without a tunnel no path is shorter than the line between the two.
         let longest = range.water.unwrap_or(0).max(LAND_RANGE);
-        if range.posts.is_empty() && self.wdist(origin, dest) > i32::from(longest) {
+        if range.posts.is_empty()
+            && self.wdist(origin, dest) > i32::from(longest)
+            && self.tunnels().is_none()
+        {
             return None;
         }
         self.trade_ways(pid, origin, range).get(&dest).cloned()
@@ -130,6 +142,7 @@ impl Game {
         self.read_trade_ground(&mut reaches);
         let TradeReaches {
             ground,
+            trips,
             to_a_city,
             kept,
             ..
@@ -140,9 +153,9 @@ impl Game {
             }
         }
         if to_a_city.is_empty() {
-            *to_a_city = self.steps_to_a_city(ground);
+            *to_a_city = self.steps_to_a_city(ground, trips);
         }
-        let cities = self.cities_a_trader_reaches(ground, to_a_city, origin, &range);
+        let cities = self.cities_a_trader_reaches(ground, trips, to_a_city, origin, &range);
         let cities = Arc::new(cities);
         kept.insert((pid, origin), (range, Arc::clone(&cities)));
         cities
@@ -253,8 +266,16 @@ impl Game {
             .enumerate()
             .filter(|(_, way)| abroad(way))
             .map(|(index, way)| {
-                let score = worth(self.cities[&way.origin].pos)
-                    + way.tiles.iter().map(|&pos| worth(pos)).sum::<u32>();
+                let mut stood = self.cities[&way.origin].pos;
+                let mut score = worth(stood);
+                for &pos in &way.tiles {
+                    // Only a trip through the mountains goes further than a tile.
+                    if self.wdist_capped(stood, pos, 1) != 1 {
+                        score += PORTAL_USE;
+                    }
+                    score += worth(pos);
+                    stood = pos;
+                }
                 (index, share_of(score, way.tiles.len() as u32))
             })
             .collect();
@@ -275,9 +296,15 @@ impl Game {
         let TradeReaches {
             state,
             ground,
+            tunnels,
+            trips,
             to_a_city,
             kept,
         } = reaches;
+        let written = tiles.single_writes_since_state(*state);
+        if ground.len() == tiles.len() && written.is_some_and(|written| written.is_empty()) {
+            return;
+        }
         let mut read = |index: usize, ground: &mut Vec<u8>| {
             let found = self.trade_ground(index);
             if ground[index] != found {
@@ -288,7 +315,7 @@ impl Game {
                 kept.clear();
             }
         };
-        match tiles.single_writes_since_state(*state) {
+        match written {
             Some(written) if ground.len() == tiles.len() => {
                 for index in written.iter().filter_map(|&(_, _, at)| tiles.index_of(at?)) {
                     read(index, ground);
@@ -303,16 +330,29 @@ impl Game {
             }
         }
         *state = tiles.state_id();
+        let now = self.tunnels();
+        if now.as_ref().map(Arc::as_ptr) != tunnels.as_ref().map(Arc::as_ptr) {
+            let lead = now.as_ref().map(|now| self.trader_trips(now));
+            let lead = lead.unwrap_or_default();
+            if *trips != lead {
+                *trips = lead;
+                to_a_city.clear();
+                kept.clear();
+            }
+            *tunnels = now;
+        }
     }
 
     fn trade_ground(&self, index: usize) -> u8 {
         let tile = &self.map.tiles.values().as_slice()[index];
         let is_city = self.city_by_pos.get_index(index).is_some();
         let bit = |holds: bool, bit: u8| if holds { bit } else { 0 };
-        let changes_here = tile.district.is_some_and(|district| {
-            self.district_is_family(district, crate::name!("harbor"))
-                || self.district_is_family(district, crate::name!("canal"))
-        });
+        let holds = |family| {
+            tile.district
+                .is_some_and(|district| self.district_is_family(district, family))
+        };
+        let is_canal = holds(crate::name!("canal"));
+        let changes_here = is_canal || holds(crate::name!("harbor"));
         let is_water = self.rules.terrains[tile.terrain].water;
         let costs = crate::game::movement::movement_tables(&self.rules);
         let cost = if is_city || is_water {
@@ -322,12 +362,13 @@ impl Game {
         } else {
             (costs.move_cost(&self.rules, tile) as u8).clamp(1, DEAREST as u8) - 1
         };
-        let is_portal = tile.wonder.is_some_and(|wonder| {
-            let spec = &self.rules.wonders[wonder];
-            spec.effects
-                .get_name(crate::name!("trade_route_portal"))
-                .is_some()
-        });
+        let is_portal = is_canal
+            || tile.wonder.is_some_and(|wonder| {
+                let spec = &self.rules.wonders[wonder];
+                spec.effects
+                    .get_name(crate::name!("trade_route_portal"))
+                    .is_some()
+            });
         bit(is_city, CITY)
             | bit(is_water, WATER)
             | bit(is_city || changes_here, MEETS)
@@ -369,7 +410,7 @@ impl Game {
     }
 
     /// The fewest steps from each tile to a city, whatever lies between.
-    fn steps_to_a_city(&self, ground: &[u8]) -> Vec<u8> {
+    fn steps_to_a_city(&self, ground: &[u8], trips: &Trips) -> Vec<u8> {
         let mut steps = vec![u8::MAX; ground.len()];
         let is_city = |at: &usize| ground[*at] & CITY != 0;
         let mut queue: Vec<usize> = (0..ground.len()).filter(is_city).collect();
@@ -378,8 +419,9 @@ impl Game {
         while let Some(&at) = queue.get(asked) {
             asked += 1;
             let away = steps[at].saturating_add(1);
-            for &near in self.map.neighbor_indices(at).as_slice() {
-                let near = near as usize;
+            let beside = self.map.neighbor_indices(at);
+            let beside = beside.as_slice().iter().map(|&near| near as usize);
+            for near in beside.chain(trips_from(trips, at).iter().copied()) {
                 if steps[near] > away {
                     steps[near] = away;
                     queue.push(near);
@@ -392,7 +434,8 @@ impl Game {
     /// Every city within the range of a route from `origin`, with the way a
     /// Trader takes there, which is the one that costs least to walk. A tile
     /// costs what its ground does, or 1 under a road, on water and in a city;
-    /// a river and going aboard cost nothing. Of two ways as cheap it takes the
+    /// a river, going aboard and the way through a mountain range cost nothing.
+    /// Of two ways as cheap it takes the
     /// one with less land that has neither road nor city, then the one through
     /// more cities, then the shorter.
     ///
@@ -401,6 +444,7 @@ impl Game {
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
+        trips: &Trips,
         to_a_city: &[u8],
         origin: Pos,
         range: &TraderRange,
@@ -450,8 +494,14 @@ impl Game {
                 if trader.left == 0 {
                     continue;
                 }
-                for &at in self.map.neighbor_indices(trader.at).as_slice() {
-                    let at = at as usize;
+                let beside = self.map.neighbor_indices(trader.at);
+                let beside = beside.as_slice().iter().map(|&at| (at as usize, 0));
+                let through = match trader.by {
+                    BY_LAND => trips_from(trips, trader.at),
+                    _ => &[],
+                };
+                let through = through.iter().map(|&at| (at, PORTAL_USE));
+                for (at, trip) in beside.chain(through) {
                     let found = ground[at];
                     let meets = found & MEETS != 0;
                     let is_water = found & WATER != 0;
@@ -466,6 +516,7 @@ impl Game {
                         left: trader.left - 1,
                         from: stood,
                         steps: trader.steps + 1,
+                        score: trader.score + trip,
                         ..*trader
                     };
                     // The better way comes first, as a step costs the same from
@@ -512,6 +563,11 @@ impl Game {
         }
         cities
     }
+}
+
+/// The tiles that tunnels lead to from `at`.
+fn trips_from(trips: &Trips, at: usize) -> &[usize] {
+    trips.get(&at).map_or(&[], Vec::as_slice)
 }
 
 /// What it costs to step onto a tile.
