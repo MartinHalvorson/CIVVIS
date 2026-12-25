@@ -532,8 +532,11 @@ impl AdvancedAi {
         // `no-city-limit`: Recovery is a war like any other. The soldier for
         // every city, the threatened city's neighbourhood and the enemy
         // soldiers near a city or a seat answer it below.
+        let warset = crate::scratch::warset()
+            .filter(|_| g.at_war_with_a_major(pid) && g.handicap_exempt.contains(&pid));
         if (plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some())
             && wide.is_none()
+            && warset.is_none()
         {
             if want_journal {
                 self.journal_holdable_land_decline(
@@ -549,7 +552,7 @@ impl AdvancedAi {
         // the army is short of a soldier for every city.
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
         let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
-        if fighting && (wide.is_none() || self.counts(g, pid).military < n_cities) {
+        if fighting && warset.is_none() && (wide.is_none() || self.counts(g, pid).military < n_cities) {
             if want_journal {
                 self.journal_holdable_land_decline(
                     g,
@@ -570,7 +573,7 @@ impl AdvancedAi {
         };
         // `no-city-limit`: at war every visible enemy soldier makes a seat
         // unholdable and keeps the cities near it from training.
-        let war_soldiers = if wide.is_some() && at_major_war {
+        let war_soldiers = if (wide.is_some() || warset.is_some()) && at_major_war {
             Self::no_city_limit_war_soldiers(g, pid)
         } else {
             Vec::new()
@@ -598,7 +601,10 @@ impl AdvancedAi {
             let city = &g.cities[&cid];
             let skip = if wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid) {
                 Some("at the threatened city")
-            } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
+            } else if match warset {
+                Some(tiles) => war_soldiers.iter().any(|&foe| g.wdist(foe, city.pos) <= tiles),
+                None => Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos),
+            } {
                 Some("the war is at its gates")
             } else if wide.is_some()
                 && matches!(

@@ -20536,7 +20536,13 @@ impl AdvancedAi {
             strategic_land_force_gap,
         };
         let raw = match item {
-            Item::Unit { unit } if unit == "settler" && threatened_recovery_holds_settlers => {
+            Item::Unit { unit }
+                if unit == "settler"
+                    && threatened_recovery_holds_settlers
+                    && (threatened
+                        || crate::scratch::warset().is_none()
+                        || !g.handicap_exempt.contains(&pid)) =>
+            {
                 -10_000.0
             }
             Item::Unit { unit } if unit == "settler" => {
@@ -23793,6 +23799,27 @@ impl AdvancedAi {
         });
         if !g.handicap_exempt.contains(&pid) || g.turn < 12 {
             return;
+        }
+        if g.turn <= 90 {
+            // What the empire builds, at peace and at war.
+            let foes = Self::no_city_limit_war_soldiers(g, pid);
+            let (walkers, queued) = Self::early_settler_census(g, pid);
+            let mut line = format!(
+                "WARQ t{} war{} {} threat{} walk{walkers} queue{queued} mil{} want{}",
+                g.turn,
+                u8::from(g.at_war_with_a_major(pid)),
+                plan.strategy.as_str(),
+                plan.threatened_city.map_or(0, |c| c),
+                self.counts(g, pid).military,
+                plan.desired_cities
+            );
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                let foe = foes.iter().map(|&f| g.wdist(f, city.pos)).min().unwrap_or(99);
+                let head = city.queue.first().map_or("-".to_string(), |item| Self::plain_item(item).replace(' ', "_"));
+                line += &format!(" {cid}:{}:{foe}:{:.0}:{head}", city.pop, g.city_yields(cid).production);
+            }
+            crate::scratch::note(0, line);
         }
         if crate::scratch::wave('f') && !g.players[pid].civics.contains(&crate::name!("feudalism")) {
             // Refused until Defensive Tactics is known.

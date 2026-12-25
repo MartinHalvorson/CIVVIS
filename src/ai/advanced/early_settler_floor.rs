@@ -283,16 +283,17 @@ impl AdvancedAi {
         // A home city under threat answers first; so does an army short of a
         // body per city in a war with a major. `no-city-limit` passes over
         // only the cities at the threatened one.
-        if plan.threatened_city.is_some() && wide.is_none() {
+        let at_major_war = g.at_war_with_a_major(pid);
+        let warset = crate::scratch::warset().filter(|_| at_major_war && g.handicap_exempt.contains(&pid));
+        if plan.threatened_city.is_some() && wide.is_none() && warset.is_none() {
             return;
         }
-        let at_major_war = g.at_war_with_a_major(pid);
-        if at_major_war && self.counts(g, pid).military < n_cities {
+        if at_major_war && self.counts(g, pid).military < n_cities && warset.is_none() {
             return;
         }
         // `no-city-limit`: at war the cities near a visible enemy soldier
         // train no Settler; it would only shelter there.
-        let war_soldiers = if wide.is_some() && at_major_war {
+        let war_soldiers = if (wide.is_some() || warset.is_some()) && at_major_war {
             Self::no_city_limit_war_soldiers(g, pid)
         } else {
             Vec::new()
@@ -313,7 +314,10 @@ impl AdvancedAi {
         for &cid in &city_ids {
             let city = &g.cities[&cid];
             if (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
-                || Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos)
+                || match warset {
+                    Some(tiles) => war_soldiers.iter().any(|&foe| g.wdist(foe, city.pos) <= tiles),
+                    None => Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos),
+                }
                 || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
                 || (city.last_attacked > 0
                     && g.turn.saturating_sub(city.last_attacked) <= EARLY_SETTLER_ATTACK_MEMORY)

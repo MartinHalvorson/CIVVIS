@@ -120,6 +120,13 @@ pub fn hide() -> u32 {
     *ON.get_or_init(|| std::env::var("CIVVIS_HIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }
 
+/// `CIVVIS_WARSET=tiles`: a war stops only the Settlers of the cities with an
+/// enemy soldier in sight that near, not the empire's.
+pub fn warset() -> Option<i32> {
+    static ON: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_WARSET").ok().and_then(|v| v.parse().ok()).filter(|&v| v > 0))
+}
+
 /// `CIVVIS_PAY=1`: the city pays for its improvements what a Builder's charge costs.
 pub fn pays() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
