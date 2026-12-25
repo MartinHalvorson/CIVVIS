@@ -165,7 +165,7 @@ fn faith_buys_no_worship_house_the_city_could_not_build() {
 
     let mut pillaged = game.clone();
     let holy_site = crate::name!("holy_site");
-    let site = *pillaged.cities[&cid].districts.get(&holy_site).unwrap();
+    let site = *pillaged.cities[&cid].districts.get(holy_site).unwrap();
     pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
     assert!(produced(&pillaged, cid).is_empty());
     assert!(on_sale(&pillaged, cid).is_empty());
