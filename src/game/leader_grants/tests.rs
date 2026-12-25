@@ -366,10 +366,42 @@ fn castles_bring_catherine_a_spy_with_a_promotion_to_choose() {
 #[test]
 fn a_suguba_makes_districts_cheaper_too() {
     let (mut g, capital) = board("Mali", None);
-    let price = |g: &Game, currency: &str| g.district_purchase_cost(0, capital, "campus", currency);
-    let (gold, faith) = (price(&g, "gold"), price(&g, "faith"));
+    g.turn = 10;
+    g.players[0].techs.insert(crate::name!("writing"));
+    // Room for a second district beside the Suguba.
+    g.cities.get_mut(&capital).unwrap().pop = 10;
+    for (governor, promotion) in [("reyna", "contractor"), ("moksha", "divine_architect")] {
+        let state = GovernorState {
+            city: Some(capital),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: [promotion.to_string()].into(),
+        };
+        g.players[0]
+            .governor_roster
+            .insert(governor.to_string(), state);
+    }
+    g.sync_governor_cities(0);
+    let campus_prices = |g: &Game| {
+        let items = g.producible_items(0, capital);
+        let campus = |item: &Item| match item {
+            Item::District { district, pos } if *district == "campus" => Some(*pos),
+            _ => None,
+        };
+        let pos = items.iter().find_map(campus).expect("a Campus site");
+        ["gold", "faith"].map(|currency| {
+            let buy = Action::BuyDistrict {
+                city: capital,
+                district: crate::name!("campus"),
+                pos,
+                currency: currency.to_string(),
+            };
+            g.purchase_quote(0, &buy).expect("a Governor sells it")
+        })
+    };
+    let before = campus_prices(&g);
     give_district(&mut g, capital, "suguba", 0);
-    for (before, after) in [(gold, price(&g, "gold")), (faith, price(&g, "faith"))] {
+    for (before, after) in before.into_iter().zip(campus_prices(&g)) {
         // Every price ends on a multiple of 5.
         assert!((after - before * 0.8).abs() < 5.0, "{before} {after}");
         assert!(after < before);
@@ -497,4 +529,60 @@ fn kupe_learns_until_he_lands_and_lands_with_two_citizens_and_a_builder() {
     };
     assert_eq!(landed("Maori"), (2.0, 2.0, 2, 1));
     assert_eq!(landed("Rome"), (0.0, 0.0, 1, 0));
+}
+
+/// `civvis-t12-20261221T033302Z`: Poundmaker saw 40 of Curtin's 132 known tiles
+/// on the turn before their Military Alliance, all of them on each of its twenty
+/// turns, and 13 of 178 once it was over. With it came 136 tiles Curtin had
+/// explored. It works both ways: as Poundmaker's ally we went from none of his 179
+/// tiles to all 180 (`civvis-20261223T050729Z-cont1`).
+#[test]
+fn poundmaker_and_his_allies_see_and_know_what_the_other_does() {
+    let sees = |ours: &str, theirs: &str, ends: u32| {
+        let (mut g, _) = board(ours, None);
+        g.players[1].civ = theirs.to_string();
+        for (one, other) in [(0, 1), (1, 0)] {
+            g.players[one].alliances.insert(
+                other,
+                AllianceState {
+                    kind: "research".to_string(),
+                    points: 0.0,
+                    level: 1,
+                    ends: g.turn + ends,
+                },
+            );
+        }
+        let (their_city, far) = ((30, 12), (45, 20));
+        g.players[0].explored.remove(&their_city);
+        g.players[1].explored.insert(far);
+        let in_sight = g.player_visibility(0).contains(&their_city);
+        let shown = crate::obs::visibility(&g, 0).1.contains(&far);
+        g.process_diplomacy(0);
+        let knows = g.players[0].explored.contains(&far);
+        assert_eq!(shown, knows, "the page and the player agree");
+        (in_sight, knows)
+    };
+    assert_eq!(sees("Cree", "Egypt", 30), (true, true));
+    assert_eq!(sees("Egypt", "Cree", 30), (true, true));
+    assert_eq!(sees("Cree", "Egypt", 0), (false, false), "it has ended");
+    assert_eq!(sees("Rome", "Egypt", 30), (false, false), "a first level");
+}
+
+/// All 22 logged games of this Qin had the Canal in a city's list before Steam
+/// Power, 13 of them on the very turn of Masonry; his other persona never did.
+#[test]
+fn qin_digs_canals_with_masonry() {
+    let digs = |civ: &str, leader: Option<&str>, tech: &str| {
+        let (mut g, _) = board(civ, leader);
+        g.players[0].techs.clear();
+        g.players[0].techs.insert(Name::new(tech));
+        let canal = crate::name!("canal");
+        assert!(!g.digs_early(0, crate::name!("aqueduct")));
+        g.digs_early(0, canal)
+    };
+    assert!(digs("China", None, "masonry"));
+    assert!(digs("China", Some("LEADER_QIN"), "masonry"));
+    assert!(!digs("China", None, "mining"));
+    assert!(!digs("China", Some("LEADER_QIN_ALT"), "masonry"));
+    assert!(!digs("Rome", None, "masonry"));
 }

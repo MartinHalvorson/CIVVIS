@@ -4,6 +4,7 @@
 //! POST /action, POST /travel, POST /step, POST /autoplay, POST /view,
 //! POST /spectator-status, POST /next-game-settings, POST /new,
 //! POST /supervisor-new.
+use crate::name_set::NameSet;
 use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -851,7 +852,7 @@ impl ChronicleSnapshot {
                 (unit.id, unit.owner)
             })
             .collect();
-        let tree_era = |nodes: &BTreeSet<Name>, technology: bool| {
+        let tree_era = |nodes: &NameSet, technology: bool| {
             nodes
                 .iter()
                 .filter_map(|node| {
@@ -2350,6 +2351,7 @@ impl Session {
         });
         game.victory_conditions = params.victory_conditions;
         game.mercy_rule = params.mercy_rule;
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         game.required_victory_types = params.required_victory_types;
         game.set_disaster_frequency(params.disaster_frequency);
         // The hierarchical agent is the stock major-civilization default.
@@ -2420,7 +2422,8 @@ impl Session {
         Self::restore(params, game, Some(table))
     }
 
-    fn restore(mut params: Params, game: Game, mirror: Option<MirrorTable>) -> Session {
+    fn restore(mut params: Params, mut game: Game, mirror: Option<MirrorTable>) -> Session {
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         // Launch flags may already carry setup selected for the next world.
         // Preserve that intent while the checkpoint below restores the active
         // world's authoritative parameters.
@@ -3080,6 +3083,7 @@ impl Session {
             o["spectator_paused"] = json!(self.spectator_paused);
             o["view_player"] = json!(self.view_player);
             o["leader_pool"] = json!(self.game.leader_pool.id());
+            o["base_ruleset"] = json!(self.game.base_ruleset.id());
             o["turn_structure"] = json!(self.game.turn_structure.id());
             if self.game.turn_structure == TurnStructure::Simultaneous {
                 // The regime's health instrument, for the same panel that
@@ -3146,6 +3150,7 @@ impl Session {
         o["supervised"] = json!(self.params.supervised);
         o["view_player"] = json!(0);
         o["leader_pool"] = json!(self.game.leader_pool.id());
+        o["base_ruleset"] = json!(self.game.base_ruleset.id());
         o["turn_structure"] = json!(self.game.turn_structure.id());
         o["teams"] = json!(major_teams(&self.game));
         o["barbarians"] = json!(self.game.barb_pid.is_some());

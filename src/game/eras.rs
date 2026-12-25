@@ -731,8 +731,13 @@ impl Game {
 
     pub(super) fn note_building_completed_moments(&mut self, pid: usize, building: &str) {
         let spec = self.rules.buildings[building].clone();
-        if self.grants_city_state_unique_bonus(pid, "Ayutthaya") && !spec.wonder {
-            self.players[pid].civic_overflow += self.game_speed.scale(spec.cost * 0.10);
+        if self.grants_city_state_unique_bonus(pid, "Ayutthaya") {
+            let share = self
+                .rules
+                .abilities
+                .minor_civ_ayutthaya_culture_complete_building
+                / 100.0;
+            self.players[pid].civic_overflow += self.game_speed.scale(spec.cost * share);
         }
         if spec
             .unique_to

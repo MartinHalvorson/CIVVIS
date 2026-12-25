@@ -626,20 +626,18 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
     return seat_config
 
 
-#: Hotseat only: the leader screen's closer above a UI mod that replaces the same
-#: context. The Workshop mod Quick Deals (2460661464) replaces DiplomacyActionView
-#: at `<LoadOrder>99999</LoadOrder>` (QuickDeals.modinfo `qd_diplomacyactionview`),
-#: and this mod's replacement, with none, lost to it in every hotseat game on this
-#: Mac: a CIVVIS seat's leader screen was closed by nobody. CivvisControlAutoClose.lua
-#: loads Quick Deals' file first where it is installed, so it keeps working.
-#: A single-player install's modinfo is the shipped one.
+#: Hot Seat and unattended Single Player trials with engine rivals both
+#: need a reply to a leader. Quick Deals (2460661464) replaces DiplomacyActionView
+#: at `<LoadOrder>99999</LoadOrder>` (QuickDeals.modinfo `qd_diplomacyactionview`).
+#: Load the closer after it. CivvisControlAutoClose.lua includes Quick Deals'
+#: file when installed, so its own trade screen still works.
 HOTSEAT_LOAD_ORDER = 100000
 HOTSEAT_VIEW_ACTIONS = hotseat_view_actions()
 _LEADER_SCREEN = re.compile(r'(<ReplaceUIScript id="CivvisControlAutoCloseDiplomacyActionView">\s*'
                             r'<Properties>\n)(\t*)')
 
 
-def hotseat_load_order(text: str) -> str:
+def leader_screen_load_order(text: str) -> str:
     found = _LEADER_SCREEN.search(text)
     if found is None:
         raise SystemExit("CivvisControl.modinfo has no leader-screen closer to order")
@@ -723,7 +721,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                           for ext in ("lua", "sql"))
         text = text.replace("Changes no rules.", "Includes this table's CIVVIS AI bonuses.", 1)
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
-    text = hotseat_load_order(text)
+    text = leader_screen_load_order(text)
     view_actions = hotseat_view_actions(city_banner_high_order=city_banner_high_order)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
                + HOTSEAT_NOTIFICATIONS_ACTION
@@ -1244,6 +1242,9 @@ def _solo_private(text: str) -> str:
 
 def solo_modinfo(text: str, seats: list[int]) -> str:
     """The modinfo with one agent context per rival seat and the turn scripts."""
+    # Seat 0 is unattended too. With Quick Deals loaded last, a Firaxis
+    # rival's first meeting on turn 21 waited for a player who was absent.
+    text = leader_screen_load_order(text)
     names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
     listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + (
         f"\t\t<File>{SOLO_TURNS}.sql</File>\n") + "".join(

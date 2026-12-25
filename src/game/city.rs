@@ -47,7 +47,6 @@ mod passages;
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
-pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -142,7 +141,7 @@ fn cs_bonus_bit_for_civ(civ: &str) -> u16 {
 #[inline]
 fn policy_city_yield_effects_sum(
     tables: &WorkedYieldTables,
-    policies: &BTreeSet<Name>,
+    policies: &NameSet,
 ) -> PolicyCityYieldEffects {
     let mut sum = PolicyCityYieldEffects::default();
     for &card in policies {
@@ -2337,7 +2336,7 @@ impl Game {
         }
         let built = self.city_built_wall_hp(city);
         if self.tree_effect(city.owner, crate::name!("urban_defenses")) > 0.0 {
-            built.max(400)
+            built.max(self.rules.abilities.steel_unlock_urban_defenses as i32)
         } else {
             built
         }
@@ -2442,7 +2441,7 @@ impl Game {
                 * city
                     .buildings
                     .iter()
-                    .filter(|building| self.rules.buildings[building].outer_defense > 0)
+                    .filter(|building| self.rules.is_wall(**building))
                     .count() as f64;
         }
         s += 2.0 * self.city_defense_district_count(city) as f64;
@@ -7715,18 +7714,15 @@ impl Game {
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
-            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots of its
-            // own, wherever the station stands. Snow Hills count.
+            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots about
+            // it, wherever the station stands. Snow Hills count.
             let required = self.rules.wonders[names.amundsen_scott_research_station]
                 .effects
                 .get_name(names.snow_condition_double)
                 .unwrap_or(0.0) as usize;
-            let snow = |position: &&Pos| {
-                self.map
-                    .get(**position)
-                    .is_some_and(|tile| tile.terrain == names.snow)
-            };
-            if required > 0 && city.owned_tiles.iter().filter(snow).count() >= required {
+            if required > 0
+                && self.held_plots_about(city, |tile| tile.terrain == names.snow) >= required
+            {
                 science_pct *= 2.0;
                 production_pct *= 2.0;
             }

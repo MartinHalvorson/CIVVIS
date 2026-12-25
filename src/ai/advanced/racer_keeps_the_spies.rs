@@ -254,7 +254,7 @@ impl AdvancedAi {
     /// The deduplicated missing base costs of the fixed Rocketry road. A
     /// known tech proves its entire prerequisite subtree is paid. Count no
     /// Eureka, unseen research progress, or predicted next-turn yields.
-    fn racer_spy_rocketry_cost(g: &Game, known: &BTreeSet<Name>) -> Option<f64> {
+    fn racer_spy_rocketry_cost(g: &Game, known: &NameSet) -> Option<f64> {
         let mut owed = Vec::from([crate::name!("rocketry")]);
         let mut counted = BTreeSet::new();
         let mut cost = 0.0;

@@ -284,15 +284,12 @@ impl BasicAi {
             .buildings
             .iter()
             .filter_map(|(&building, spec)| {
-                if spec.wonder {
-                    return None;
-                }
                 if spec.tech.is_some_and(|t| !player.techs.contains(&t))
                     || spec.civic.is_some_and(|c| !player.civics.contains(&c))
                 {
                     return None;
                 }
-                let available = if spec.outer_defense > 0 {
+                let available = if spec.is_wall() {
                     budget
                 } else {
                     discretionary_budget
@@ -337,8 +334,6 @@ impl BasicAi {
                     + work_slots * 30.0
                     + spec.citizen_slots.max(0) as f64 * 8.0
                     + spec.trade_route_capacity.max(0) as f64 * 90.0
-                    + spec.growth_pct.max(0.0) * 2.0
-                    + spec.builder_charges.max(0) as f64 * 24.0
                     - spec.maintenance.max(0.0) * 10.0;
                 if building == monument {
                     value += 90.0;
@@ -346,7 +341,7 @@ impl BasicAi {
                 if is_granary && housing_need > 0.0 {
                     value += 120.0;
                 }
-                if spec.outer_defense > 0 {
+                if spec.is_wall() {
                     if at_major_war {
                         value += spec.outer_defense as f64;
                     } else {

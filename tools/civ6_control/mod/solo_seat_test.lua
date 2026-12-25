@@ -8,6 +8,14 @@ local function read(path)
 	local f = assert(io.open(path)); local text = f:read("*a"); f:close(); return text
 end
 local function run(name, env, before)
+	-- The Workshop build puts its loader first. Use the same heartbeat
+	-- helper here, with no settings files and the game's own test settings.
+	if name == "CivvisSoloLive.lua" or before == "CivvisSoloLive.lua" then
+		local original = env.CivvisControlConfig
+		local loader = assert(loadstring(read(here .. "/../workshop_loader.lua"), "workshop_loader.lua"))
+		setfenv(loader, env); loader()
+		env.CivvisControlConfig = original
+	end
 	local chunk = assert(loadstring((before and read(here .. "/" .. before) or "") .. read(here .. "/" .. name), name))
 	setfenv(chunk, env); chunk()
 end
@@ -79,7 +87,11 @@ local function game(refuse, set, X0)
 		CivvisControlConfig = set and { RequireHarness = true, RunTag = "single-t", HarnessRun = "single-t", OrdersDb = "/o.sqlite" }
 			or { SoloSeats = { 1, 3 }, SoloTurnSeconds = 45 },
 		DB = { Query = function(sql)
-			if sql:find("^ATTACH") then return {} end
+			if sql == "PRAGMA database_list" then
+				return { { name = "main" }, g.ping and { name = "civvisping", file = "/o.sqlite" } }
+			end
+			if sql:find("^ATTACH") then g.ping = true; return {} end
+			if sql:find("^DETACH") then g.ping = nil; return {} end
 			return { set and { age = set.age } or nil }
 		end },
 		Locale = { Lookup = function(text) return text end },
@@ -154,7 +166,9 @@ local function game(refuse, set, X0)
 		GetWorkingDeal = function(_, a, b)
 			local items = g.table(a, b)
 			return { Items = function() local n = 0; return function() n = n + 1; return items[n] end end,
-				GetItemCount = function() return #items end, Validate = function() end, IsValid = function() return true end,
+				GetItemCount = function() return #items end, Validate = function()
+					if g.validate then g.validate(items) end
+				end, IsValid = function() return true end,
 				AddItemOfType = function(_, kind, from)
 					local item = { from = from, kind = kind, amount = 0, duration = 0 }
 					function item:GetFromPlayerID() return self.from end
@@ -595,8 +609,11 @@ frames(g, 6); assert(g.over == true)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3); assert(g.slot[1] == 3)
 g.sessions["1>0"] = 3; g.frame(0.01); assert(g.slot[1] == 3)
 g.agent.UI.RequestAction("end"); frames(g, 100); assert(#g.sent == 0 and #g.closed == 0 and g.slot[1] == 3)
-g.busy = 1; g.agent.CivvisSolo.shipped.DiplomacyManager.CloseSession(3); frames(g, 9)
+g.busy = 1; g.agent.CivvisSolo.shipped.DiplomacyManager.CloseSession(3)
+fire(g.hooks.shut, 13) -- another pair finishes while the person's screen is still closing
+frames(g, 9)
 assert(g.slot[1] == 3 and not g.over, "until the game is done with it")
+assert(#g.sent == 0 and g.slot[2] == 1, "a different screen must not release the seat")
 frames(g, 12); assert(g.over == true and #g.sent > 0 and g.slot[1] == 3)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2); g.close(1); g.open(2)
@@ -604,6 +621,10 @@ assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
 
 -- An agent puts something to another player inside a session, and hears at once that it
 -- went out; the agent's own table is used for the next price straight after.
+local function resource(side, owner)
+	local item = side:AddItemOfType("resource", owner)
+	item:SetAmount(1); item:SetValueType(27); item:SetSubType(1); item:SetDuration(30)
+end
 local function put(g, a, from, to, action, amount, goods)
 	local heard = {}
 	a.CivvisTrade = { sessions = { [to] = {} },
@@ -616,7 +637,7 @@ local function put(g, a, from, to, action, amount, goods)
 	if amount then
 		a.DealManager.ClearWorkingDeal("out", from, to)
 		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", from):SetAmount(amount)
-		if goods and to ~= 0 then a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("resource", to):SetAmount(1) end
+		if goods and to ~= 0 then resource(a.DealManager.GetWorkingDeal("out", from, to), to) end
 	end
 	local talks, closed = #g.talks, #g.closed
 	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL")
@@ -627,6 +648,9 @@ local function put(g, a, from, to, action, amount, goods)
 	end
 end
 local function offers(g, to) put(g, g.agent, 1, to, "proposed", 50, true) end
+local function price(turn)
+	return { turn = turn or 7, items = { { from = 1, kind = "gold", amount = 50, duration = 0 } } }
+end
 local function reads(a, from, to)
 	if not a.DealManager.HasPendingDeal(from, to) then return nil end
 	local deal = a.DealManager.GetWorkingDeal("out", from, to)
@@ -647,22 +671,90 @@ offers(g, 2); second(g)
 assert(#g.deals == 0 and #g.talks == 0)
 assert(g.agent.DealManager.HasPendingDeal(1, 2) and not g.agent.DealManager.HasPendingDeal(2, 1))
 assert(reads(two, 1, 2) == "1x50/2nil", "seat 2 reads the terms as they were put")
--- It takes them: then, and only then, the deal is made, at those terms.
+-- Accepting just the Gold would take it for nothing. The offer included a resource.
+two.DealManager.GetWorkingDeal("out", 2, 1):AddItemOfType("gold", 1):SetAmount(50)
+put(g, two, 2, 1, "accepted")
+frames(g, 12)
+assert(#g.deals == 0 and #g.talks == 0, "never settle one side of a two-sided bargain")
+-- Both sides agreed. The order of items on the two tables need not match.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+offers(g, 2); second(g)
+resource(two.DealManager.GetWorkingDeal("out", 2, 1), 2)
 two.DealManager.GetWorkingDeal("out", 2, 1):AddItemOfType("gold", 1):SetAmount(50)
 put(g, two, 2, 1, "accepted")
 two.DealManager.ClearWorkingDeal("out", 2, 1)
 assert(#g.deals == 0 and not two.DealManager.HasPendingDeal(1, 2))
 two.UI.RequestAction("end"); frames(g, 4); assert(#g.sent == 0, "End Turn waits for the deal")
 frames(g, 10)
-assert(g.talks[1] == "2>1 MAKE_DEAL" and table.concat(g.deals, ",") == "2>1 accepted 1x50 marked", table.concat(g.deals, ","))
+assert(g.talks[1] == "2>1 MAKE_DEAL" and table.concat(g.deals, ",") == "2>1 accepted 2x1+1x50 marked", table.concat(g.deals, ","))
 assert(#g.closed == 1 and g.slot[2] == 3 and #g.sent >= 1 and table.concat(g.log):find("sent=true made=2:1", 1, true))
+-- Both promises in a peace agreement have an amount of zero.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+for _, seat in ipairs({ 1, 2 }) do
+	local agent = seat == 1 and g.agent or two
+	local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+	for _, from in ipairs({ seat, 3 - seat }) do
+		local peace = side:AddItemOfType("agreement", from)
+		peace:SetSubType(4); peace:SetDuration(10)
+	end
+	put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+	if seat == 1 then second(g) end
+end
+frames(g, 12)
+assert(g.deals[1] == "2>1 accepted 2x0+1x0 marked" and #g.closed == 1)
+-- Same length, different terms, including a second copy of just one item.
+-- Check both when the engine replies and after Civ VI validates the table.
+for _, change in ipairs({
+	function(items) items[1].amount = 51 end,
+	function(items) items[1].from = 2 end,
+	function(items) items[1].kind = "favor" end,
+	function(items) items[1].duration = 30 end,
+	function(items) items[2].value = 23 end,
+	function(items) items[2].sub = 7 end,
+	function(items) items[2] = items[1] end,
+	function(items) table.remove(items, 2) end,
+	function(items) items[3] = items[1] end,
+	function(items) items[2].GetValueType = function() error("no longer readable") end end,
+}) do
+	for _, late in ipairs({ false, true }) do
+		g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+		offers(g, 2); second(g)
+		local side = two.DealManager.GetWorkingDeal("out", 2, 1)
+		side:AddItemOfType("gold", 1):SetAmount(50)
+		resource(side, 2)
+		if late then g.validate = change else change(g.table(2, 1)) end
+		put(g, two, 2, 1, "accepted")
+		two.UI.RequestAction("end"); frames(g, 24)
+		assert(#g.deals == 0 and g.over == true, "no transfer, and the turn continues")
+		assert(#g.talks == (late and 1 or 0) and #g.talks == #g.closed, "close any session we opened")
+	end
+end
+-- A failed native validation still leaves us responsible for closing the session.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = price()
+g.validate = function() error("the deal is no longer available") end
+put(g, g.agent, 1, 2, "accepted", 50); g.agent.UI.RequestAction("end"); frames(g, 24)
+assert(#g.deals == 0 and #g.closed == 1 and g.over == true)
+-- The app also installed the seat scripts for the Firaxis half of a split game.
+g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 2); assert(not g.agent.DealManager.HasPendingDeal(1, 2))
+g.X.CivvisSoloMail["2:1"] = price()
+put(g, g.agent, 1, 2, "accepted", 50); frames(g, 12)
+assert(#g.talks == 0 and #g.deals == 0, "no direct settlement with a Firaxis player")
+-- Bypass the initial pending check. Acceptance must still check the offer's age.
+for _, turn in ipairs({ 3, 8 }) do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.X.CivvisSoloMail["2:1"] = price(turn)
+	put(g, g.agent, 1, 2, "accepted", 50); frames(g, 12)
+	assert(#g.deals == 0 and #g.talks == 0)
+end
 -- The game is still moving its army: the seat stays marked until the deal is made and
 -- its session closed, or the rest of its turn is lost (solo-20261224T082256Z t55, t58).
 -- The same when it answers after its own End Turn.
 for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	g = game(i > 3 and 1000 or 0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 	if i > 3 then g.agent.UI.RequestAction("end"); g.frame(0.01) end
-	g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
+	g.X.CivvisSoloMail["2:1"] = price()
 	put(g, g.agent, 1, 2, "accepted", 50); g.busy = busy
 	local shut = false; g.hooks.shut[#g.hooks.shut + 1] = function() shut = true end
 	for _ = 1, 800 do
@@ -674,13 +766,34 @@ for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	assert(busy > 2 or table.concat(g.log):find("made=1:2", 1, true))
 	assert(i < 4 or #g.sent > 0, "and does not wait for ever")
 end
--- Or it gets busy between the two.
+-- A second pair may also finish trading while our deal waits in the queue.
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01)
-g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; put(g, g.agent, 1, 2, "accepted", 50)
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
+g.busy = 2; frames(g, 4, 0.05); assert(#g.talks == 1 and #g.deals == 0)
+fire(g.hooks.enacted, 1, 2) -- an earlier trade, before this one has been sent
+frames(g, 6, 0.05); assert(#g.deals == 1)
+fire(g.hooks.enacted, 1, 3); fire(g.hooks.enacted, 3, 2)
+frames(g, 10, 0.05); assert(#g.closed == 0, "only the trading pair can confirm a deal")
+frames(g, 30, 0.05); assert(#g.closed == 1 and table.concat(g.log):find("made=1:2", 1, true))
+-- DealEnacted can report the pair in either order.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
+g.busy = 30; frames(g, 10, 0.05)
+fire(g.hooks.enacted, 2, 1); frames(g, 2, 0.05); assert(#g.closed == 1)
+fire(g.hooks.shut, g.closed[1]); frames(g, 5, 0.05)
+assert(table.concat(g.log):find("made=2:1", 1, true))
+-- A matching deal still has to wait for its own session to close.
+g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
 g.hooks.enacted[#g.hooks.enacted + 1] = function() g.busy = 2 end
 g.hooks.shut[#g.hooks.shut + 1] = function() assert(#g.sent == 0, "End Turn waits for it") end
-frames(g, 60, 0.05); assert(#g.closed == 1 and g.slot[1] == 3 and not g.over)
+frames(g, 12, 0.05); assert(#g.closed == 1 and g.busy)
+fire(g.hooks.shut, 13)
+frames(g, 12, 0.05)
+assert(#g.sent == 0 and not table.concat(g.log):find("CIVVIS_SOLO deal", 1, true), "another session closed while ours was pending")
+frames(g, 36, 0.05); assert(#g.closed == 1 and g.slot[1] == 3 and not g.over)
 -- It refuses, or answers with terms of its own.
 for _, answer in ipairs({ "rejected", "never", "adjusted" }) do
 	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
@@ -700,7 +813,7 @@ offers(g, 5); frames(g, 10); assert(not g.agent.DealManager.HasPendingDeal(1, 5)
 -- Gold for nothing is not offered: it warms a leader Civ VI plays, not another engine.
 put(g, g.agent, 1, 2, "proposed", 50); assert(not g.agent.DealManager.HasPendingDeal(1, 2))
 -- Agreed, but the Gold is spent since: no deal at other terms.
-g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; g.purse = 1000
+g.X.CivvisSoloMail["2:1"] = price(); g.purse = 1000
 put(g, g.agent, 1, 2, "accepted", 50); g.purse = 20; frames(g, 12)
 assert(#g.deals == 0 and #g.closed == 1 and g.slot[1] == 3)
 -- Its engine cannot even lay them: the offer is off the table, not tried again.
@@ -712,7 +825,7 @@ g.agent.DiplomacyManager.RequestSession(1, 2, "MAKE_DEAL")
 assert(not g.agent.DealManager.HasPendingDeal(2, 1) and g.agent.DealManager.HasPendingDeal(4, 1))
 -- The turn ended under it: nothing is left behind.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
+g.X.CivvisSoloMail["2:1"] = price()
 put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] == 92)
 g.close(1); g.open(2); g.frame(0.01)
 assert(g.sessions["1>2"] == nil)
@@ -772,6 +885,9 @@ g.close(0); g.turn = 14; from(1, 13); g.open(0); assert(#g.deals == 2)
 -- Nor one that can no longer be paid.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.purse = 20; theirs(g); assert(#g.deals == 0)
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 0); g.validate = function(items) items[1].duration = 30 end
+theirs(g); assert(#g.deals == 0, "a lump sum must not reach the person as Gold per turn")
 -- A denouncement always goes out, and before an offer.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
@@ -1092,15 +1208,24 @@ lineup = nil
 assert(asked.CivvisSoloSeated(1), "the default without a picker")
 -- The Workshop can find an old app database while the current control
 -- seat is playing. Even the first probe must leave its orders alias free.
-local function heartbeat(age, missing)
+local function heartbeat(age, missing, windows)
 	local seen, open, now = {}, {}, 1
+	local path = windows and "C:/Temp/CIVVIS Play/last.sqlite" or "/last.sqlite"
 	local env = setmetatable({
-		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = path, HarnessRun = "last" },
 		Automation = { GetTime = function() return now end },
 		DB = { Query = function(sql)
 			seen[#seen + 1] = sql
+			if sql == "PRAGMA database_list" then
+				local file = windows and [[c:\Temp\CIVVIS Play\last.sqlite]] or path
+				return { { name = "main" }, open.civvisping and { name = "civvisping", file = file } }
+			end
 			local alias = sql:match("^ATTACH DATABASE .+ AS (%w+)")
-			if alias then open[alias] = true; return {} end
+			if alias then
+				assert(sql == "ATTACH DATABASE '" .. path .. "' AS civvisping")
+				open[alias] = true
+				return {}
+			end
 			alias = sql:match("^DETACH DATABASE (%w+)")
 			if alias then open[alias] = nil; return {} end
 			if missing then error("no heartbeat table") end
@@ -1110,14 +1235,50 @@ local function heartbeat(age, missing)
 	run("CivvisSoloLive.lua", env)
 	local active = env.CivvisSoloLive()
 	assert(next(open) == nil, "the ping left an orders database attached")
-	assert(#seen == 3 and not seen[1]:match(" AS civvis$"), "the ping used the agents' alias")
-	assert(env.CivvisSoloLive() == active and #seen == 3, "no second query in the same tick")
+	local count = #seen
+	assert(env.CivvisSoloLive() == active and #seen == count, "no second query in the same tick")
 	now, age = 5, 25
-	assert(not env.CivvisSoloLive() and #seen == 6 and next(open) == nil, "check again when the app exits")
+	assert(not env.CivvisSoloLive() and #seen > count and next(open) == nil, "check again when the app exits")
+	-- A host without a clock cannot cache a fresh beat indefinitely.
+	now, age = nil, 1
+	if not missing then
+		assert(env.CivvisSoloLive())
+		age = 25
+		assert(not env.CivvisSoloLive(), "the app exited with no UI clock")
+		age = 1
+		for _, absent in ipairs({false, {}, { attach = true }}) do
+			env.CivvisStatic = absent
+			count = #seen
+			assert(not env.CivvisSoloLive() and #seen == count, "no usable loader")
+		end
+	end
 	return active
 end
 assert(heartbeat(1))
+assert(heartbeat(1, false, true))
 assert(not heartbeat(25))
 assert(not heartbeat(nil))
 assert(not heartbeat(1, true))
+-- A successful pcall does not establish that ATTACH worked. Don't probe the
+-- heartbeat table or detach a name we cannot prove we acquired.
+for _, result in ipairs({ "failed", "occupied", "wrong file", "no list", "throws" }) do
+	local asked, other = 0, 0
+	local env = setmetatable({
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		DB = { Query = function(sql)
+			if sql == "PRAGMA database_list" then
+				if result == "no list" then return {} end
+				if result == "throws" then error("no database list") end
+				local busy = result == "occupied" or (asked > 0 and result == "wrong file")
+				return { { name = "main" }, busy and { name = "CIVVISPING", file = "/Last.sqlite" } or nil }
+			end
+			if sql:find("^ATTACH") then asked = asked + 1; return {} end
+			other = other + 1
+			return { { age = 1 } }
+		end },
+	}, { __index = _G })
+	run("CivvisSoloLive.lua", env)
+	assert(not env.CivvisSoloLive() and other == 0, result)
+	assert(asked == ((result == "failed" or result == "wrong file") and 1 or 0), result)
+end
 print("solo_seat_test: ok")

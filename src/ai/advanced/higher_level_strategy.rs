@@ -37,9 +37,6 @@ impl Debt {
             (Self::Builder, Item::Unit { unit }) => unit == "builder",
             (_, Item::Building { building }) => {
                 let spec = &g.rules.buildings[building];
-                if spec.wonder {
-                    return false;
-                }
                 match self {
                     Self::Trade => {
                         g.building_is_family(*building, crate::name!("market"))

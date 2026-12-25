@@ -528,7 +528,7 @@ impl Game {
         // Gathering Storm's CLASS_TARGETTING_ASSIST includes only these two
         // units (Expansion1_Units.xml:37-38), not every Bombard-stat attacker.
         bs + if matches!(u.kind.as_str(), "artillery" | "rocket_artillery") {
-            self.adjacent_support_effect(u, "adjacent_siege_bombard")
+            self.adjacent_spotter_effect(u, crate::name!("adjacent_siege_bombard"))
         } else {
             0.0
         }
@@ -767,7 +767,7 @@ impl Game {
             m.base_range
                 + ct.promo_range_bonus(unit)
                 + if (m.flags & CU_SIEGE_PROMO) != 0 {
-                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
                 } else {
                     0
                 }
@@ -789,7 +789,7 @@ impl Game {
             // marks Bombers for city-targeting, but they receive no Balloon
             // or Drone range bonus (Base Units.xml:611-623).
             + if spec.promotion_class == "siege" {
-                self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
             } else {
                 0
             }
@@ -1450,7 +1450,7 @@ impl Game {
             let range = m.base_range
                 + range_bonus
                 + if (m.flags & CU_SIEGE_PROMO) != 0 {
-                    self.adjacent_support_effect(unit, "adjacent_siege_range") as i32
+                    self.adjacent_spotter_effect(unit, crate::name!("adjacent_siege_range")) as i32
                 } else {
                     0
                 };
@@ -1838,15 +1838,15 @@ impl Game {
             })
             .map(|(name, _)| *name)
             .collect();
-        // Native bands and Apostles draw their own three choices. A current offer
-        // is stronger evidence than simulated randomness or earlier rejected choices.
-        if matches!(class, "rock_band" | "religious_apostle") {
-            if let Some(menu) = self.host_band_promotions.get(&uid) {
-                if menu.held == unit.promotions {
-                    available.retain(|name| menu.offered.contains(name));
-                    return available;
-                }
-            }
+        // A fresh legal menu supersedes earlier refusals, including temporary
+        // denials at the XP cap. An empty menu means no command this frame.
+        if let Some(menu) = self
+            .host_band_promotions
+            .get(&uid)
+            .filter(|menu| menu.held == unit.promotions)
+        {
+            available.retain(|name| menu.offered.contains(name));
+            return available;
         }
         // ★★★★★ DROP PROMOTIONS THE HOST HAS ALREADY REFUSED FOR THIS UNIT.
         //

@@ -1349,6 +1349,7 @@ impl Game {
             decided: self.decided.clone(),
             victory_conditions: self.victory_conditions,
             mercy_rule: self.mercy_rule,
+            mercy_evaluator: self.mercy_evaluator,
             mercy_lanes: self.mercy_lanes.clone(),
             required_victory_types: self.required_victory_types,
             tactics: self.tactics,
@@ -1399,6 +1400,12 @@ impl Game {
                 .copied()
                 .filter(|pos| visible.sees_tile(*pos))
                 .collect(),
+            barb_foot_camps: self
+                .barb_foot_camps
+                .iter()
+                .copied()
+                .filter(|pos| visible.sees_tile(*pos))
+                .collect(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
@@ -1406,6 +1413,8 @@ impl Game {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
@@ -1754,8 +1763,9 @@ impl Game {
                     }
                 }
             }
+            let ruler = self.map.ruler(pos);
             for c in self.cities.values() {
-                if tile.owner_city == Some(c.id) || self.wdist_capped(c.pos, pos, 5) <= 5 {
+                if tile.owner_city == Some(c.id) || ruler.reaches(c.pos, 5) {
                     let ep = cache.city_tile_epoch.entry(c.id).or_insert(0);
                     *ep = ep.wrapping_add(1);
                     bump_owner(
@@ -3186,6 +3196,12 @@ impl Game {
                     p.grievances.get(&pid).copied().unwrap_or(0.0)
                 };
                 h.u64(griev.to_bits());
+                if p.is_major() {
+                    h.u64(
+                        self.who_presses(pid, p.id)
+                            .map_or(u64::MAX, |(_, weight)| weight.to_bits()),
+                    );
+                }
                 if !p.governor_roster.is_empty() {
                     let amani_city = self.established_governor_city(p.id, amani);
                     h.u64(amani_city.map_or(u64::MAX, u64::from));
@@ -3203,31 +3219,10 @@ impl Game {
                 }
             }
         }
-        let mut own_positions_buf = [(0i32, 0i32); 32];
-        let mut own_positions_vec: Vec<Pos> = Vec::new();
-        let mut own_min_r = i32::MAX;
-        let mut own_max_r = i32::MIN;
-        let own_positions: &[Pos] = if own_cities.len() <= own_positions_buf.len() {
-            for (i, &cid) in own_cities.iter().enumerate() {
-                let p = self.cities[&cid].pos;
-                own_positions_buf[i] = p;
-                own_min_r = own_min_r.min(p.1);
-                own_max_r = own_max_r.max(p.1);
-            }
-            &own_positions_buf[..own_cities.len()]
-        } else {
-            own_positions_vec.reserve(own_cities.len());
-            for &cid in own_cities {
-                let p = self.cities[&cid].pos;
-                own_positions_vec.push(p);
-                own_min_r = own_min_r.min(p.1);
-                own_max_r = own_max_r.max(p.1);
-            }
-            &own_positions_vec
-        };
-        let flat_row_filter = self.map.sphere().is_none() && !own_positions.is_empty();
-        let row_lo = own_min_r.saturating_sub(9);
-        let row_hi = own_max_r.saturating_add(9);
+        let own_rulers: Vec<_> = own_cities
+            .iter()
+            .map(|cid| self.map.ruler(self.cities[cid].pos))
+            .collect();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         h.bool(has_any_wonder);
         let no_gov_tbl = &tf_table.building_has_no_gov_loyalty;
@@ -3281,13 +3276,7 @@ impl Game {
                     continue;
                 }
             }
-            if flat_row_filter && (source.pos.1 < row_lo || source.pos.1 > row_hi) {
-                continue;
-            }
-            if !own_positions
-                .iter()
-                .any(|&opos| self.wdist_capped(source.pos, opos, 9) <= 9)
-            {
+            if !own_rulers.iter().any(|own| own.reaches(source.pos, 9)) {
                 continue;
             }
             h.u64(u64::from(source.id));
@@ -3309,7 +3298,6 @@ impl Game {
         // Per-city local loyalty signatures: changing one city's garrison,
         // amenities, starvation, monument, religion, or tiles only recomputes
         // that city while siblings reuse their cached loyalty values.
-        let unit_is_military = &tf_table.unit_is_military;
         let bldg_loyalty = &tf_table.building_loyalty_per_turn;
         let dist_loyalty = &tf_table.district_loyalty;
         let has_founded_religion = player.religion.is_some();
@@ -3351,23 +3339,7 @@ impl Game {
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);
-            let tile_units = self.unit_ids_at(city.pos);
-            let garrison_formation = if tile_units.is_empty() {
-                None
-            } else {
-                tile_units
-                    .iter()
-                    .filter(|uid| {
-                        let u = &self.units[uid];
-                        u.owner == pid
-                            && unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    })
-                    .map(|uid| self.units[uid].formation)
-                    .max()
-            };
+            let garrison_formation = self.garrison_formation(city);
             ch.u64(garrison_formation.map_or(u64::MAX, u64::from));
             if has_founded_religion {
                 if let Some(rel) = self.city_religion(city) {

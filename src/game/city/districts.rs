@@ -400,7 +400,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline(always)]
-    fn policy_adj_sum(&self, policies: &BTreeSet<Name>, slot: usize) -> f64 {
+    fn policy_adj_sum(&self, policies: &NameSet, slot: usize) -> f64 {
         let mask = self.policy_adj_mask[slot];
         if mask == 0 || policies.is_empty() {
             return 0.0;
@@ -524,7 +524,7 @@ impl Game {
                 * city
                     .buildings
                     .iter()
-                    .filter(|building| self.rules.buildings[building].outer_defense > 0)
+                    .filter(|building| self.rules.is_wall(**building))
                     .count() as f64;
         }
         strength += 2.0 * self.city_defense_district_count(city) as f64;

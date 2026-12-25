@@ -2203,7 +2203,7 @@ impl AdvancedAi {
         }
         let score_visible =
             self.settlement_scan_scorer_with_shared(g, pid, visible, shared_border_counts);
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(from);
         let mut stop_at_first_scored = 0u32;
         let mut score_site = |pos| {
             // The local and global radius passes in `best_settler_target` can
@@ -2234,7 +2234,7 @@ impl AdvancedAi {
                 }
                 value
             };
-            let distance = flat_dist.dist(g, from, pos);
+            let distance = ruler.to(pos);
             let overreach = if self.settlement_safety {
                 distance.saturating_sub(8) as f64 * SETTLE_DISTANCE_PENALTY
             } else {
@@ -2343,7 +2343,7 @@ impl AdvancedAi {
     /// `campus_adjacency_threshold_2`: credit each of the best
     /// `CAMPUS_THRESHOLD_SETTLE_CANDIDATES` sites `CAMPUS_THRESHOLD_SETTLE_SHARE` of
     /// its own value when a plot in its first three rings could host a Campus
-    /// at raw Science adjacency of `CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD` —
+    /// at raw Science adjacency of `requires_campus_has_high_adjacency` —
     /// the plot the district pricing later finds or does not find. Never
     /// lowers a site.
     fn campus_threshold_boost_sorted(g: &Game, sites: &mut [(Pos, f64)]) -> bool {
@@ -2410,7 +2410,7 @@ impl AdvancedAi {
                 }
                 sum
             };
-            raw >= CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+            raw >= g.rules.abilities.requires_campus_has_high_adjacency
         })
     }
 
@@ -3029,7 +3029,7 @@ impl AdvancedAi {
                 let tiles = g.map.tiles.values().as_slice();
                 let n = tiles.len();
                 let tables = g.movement_tables();
-                let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+                let ruler = g.map.ruler(start);
                 let adj = g.map.cached_neighbor_indices();
                 enum WalkFloodLookup {
                     Hit(Arc<[u16]>),
@@ -3206,7 +3206,7 @@ impl AdvancedAi {
                                             }
                                             None => tiles[next_idx_u].pos,
                                         };
-                                        if flat_dist.dist(g, start, next_pos) > radius {
+                                        if ruler.to(next_pos) > radius {
                                             scratch.rejected[next_idx_u] = gen;
                                             continue;
                                         }
@@ -3277,7 +3277,7 @@ impl AdvancedAi {
             }
             let tiles = g.map.tiles.values().as_slice();
             let tables = g.movement_tables();
-            let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+            let ruler = g.map.ruler(start);
             let WalkCostData::Float {
                 by_slot, reached, ..
             } = &mut best.data
@@ -3321,7 +3321,7 @@ impl AdvancedAi {
                             if scratch.rejected[next_idx_u] == gen {
                                 continue;
                             }
-                            if (!unbounded_radius && flat_dist.dist(g, start, next) > radius)
+                            if (!unbounded_radius && ruler.to(next) > radius)
                                 || !g.class_can_enter_index(tables, class, next_idx_u, next_tile)
                             {
                                 scratch.rejected[next_idx_u] = gen;

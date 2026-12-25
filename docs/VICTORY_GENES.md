@@ -1541,6 +1541,60 @@ counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now),
 industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
 points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
 
+**In a duel at Prince or below it leaves on the same reading** (later the same day),
+for the victory a stalled conquest takes there: Diplomacy with every victory open,
+Culture with Religion closed. Duels on Pangaea (44x26, three city-states, random
+civilizations), wins of the seats assigned Science, all from turn 75:
+
+| Closed | Stays | Culture unless it leads | Diplomacy unless it leads | Always |
+|---|---:|---:|---:|---:|
+| nothing | 37 of 137 | 38 of 137 | **67 of 139** | 68 of 133 |
+| Religion | 13 of 95 | **43 of 98** | 18 of 88 | 71 of 93 |
+| Religion and Diplomacy | 0 of 61 | **25 of 51** | | 44 of 55 |
+| Diplomacy | **32 of 55** | 20 of 57 | | 22 of 47 |
+
+"Always" went for Diplomacy in the first row and for Culture in the others. Bold is
+the rule. With only Diplomacy closed the seat stays: Science and conquest won it
+half of those duels. With Religion closed a lead in science at turn 75 won little,
+and leaving whatever the standing won most. It was not taken, for the reason above:
+it leaves no strategy that plays Science there. With three civilizations nothing
+changes.
+
+**Above Prince it leaves a duel for Culture when Religion is closed** (the same day).
+The same duels, Religion closed:
+
+| Difficulty | Stays | Culture unless it leads | Diplomacy unless it leads | Always Culture |
+|---|---:|---:|---:|---:|
+| King | 2 of 55 | **23 of 41** | 4 of 45 | 32 of 47 |
+| Emperor | 3 of 47 | **22 of 50** | 10 of 57 | 29 of 45 |
+| Immortal | 7 of 67 | **26 of 57** | 13 of 69 | 37 of 70 |
+| Deity | 7 of 54 | **23 of 43** | 6 of 57 | 25 of 46 |
+
+In half of the games at King, Emperor and Deity Diplomacy was closed as well, and it
+made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
+staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
+
+### A Diplomacy seat leaves a duel without Religion for Culture (2026-12-25)
+
+SwingVote won more than half of its duels at Prince with every victory open, and 37
+of 139 with Religion closed. There the rival plays Culture and wins around turn 146
+of an Online game, some 16 turns before the World Congress is won. Three ways of
+leaving for Culture were dealt at random among the seats assigned Diplomacy. Duels
+on Pangaea (44x26, three city-states, random civilizations), Religion closed:
+
+| Difficulty | Stays | From turn 75 unless it leads | At turn 75, always | At turn 50, always |
+|---|---:|---:|---:|---:|
+| Prince | 7 of 82 | **30 of 70** | 41 of 83 | 48 of 80 |
+| Immortal | 7 of 82 | **39 of 85** | 34 of 91 | 49 of 81 |
+
+"Leads" is more Diplomatic points than the rival. Bold is the rule now, at every
+difficulty: from turn 75 to turn 125 the seat leaves on the first turn it does not
+lead. 24 of its 69 wins were still by Diplomacy. Leaving at turn 50 won most and was
+not taken, because it leaves no strategy that plays Diplomacy there.
+
+With Religion open, at larger tables, in teams and on a live Civilization VI board
+nothing changes.
+
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a
@@ -1594,6 +1648,44 @@ World Congress. Of the default seats the one on Diplomacy gains, from 24% to 33%
 of its games, and the one that opens on Religion loses, from 24% to 18%: the
 others now defend against it as well. A team is left alone, since its founder
 already holds its faith for all of them. So are tables of five or more.
+
+### And against more bonuses it answers at once (2026-12-25)
+
+That defence waits until a faith is one civilization from winning. Against a
+computer that plays a higher level's bonuses it was too late. One such seat on
+Religion against default seats without bonuses, 250 turns, the same maps with
+the old rule and the new one (main 285a64752; games the default seats won):
+
+| Players | Its bonuses | Games | Old rule | New rule | Lost to Religion, old | New |
+|---|---|---:|---:|---:|---:|---:|
+| 4 | King | 80 | 33 | **73** | 47 | 6 |
+| 4 | Immortal | 80 | 2 | **17** | 70 | 28 |
+| 4 | Deity | 60 | 1 | **7** | 55 | 24 |
+| 3 | King | 80 | 24 | **60** | 52 | 16 |
+
+Its Missionaries arrive around turn 25. By turn 40 to 60 our seats had signed a
+friendship with it, and a friend cannot be declared war on, so no soldier could
+condemn them. Now a founder with more bonuses than ours gets no friendship or
+alliance, the defensive war opens at the first of our cities that leans to its
+faith or once a third civilization follows it, and while its spreaders are near
+there is a soldier at home for each city.
+
+Three limits, each played:
+
+- **Not on level terms.** With the same answer to every founder, the seats that
+  gave it won 40 of 198 games at Prince and the seats beside them 59 of 198, with
+  0.6 fewer cities: they fought each other over faith. A Religion seat with no
+  bonus over ours wins 3 of 67 as it is.
+- **Not in duels.** At King our seat won 18 of 100 with it and 20 of 100 without.
+- **Not at five or more players**, which was not played.
+
+Against a King rival on another plan it changes little: our seats won 60 of 80
+before and 56 after when it played for Diplomacy, 25 and 32 when it played for
+Science. They held about one city fewer in the first case, since they also fight
+a founder that is not playing for Religion.
+
+A Deity rival that is kept from winning by Religion mostly wins by Culture
+instead, around turn 114. That is the next thing to answer.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 

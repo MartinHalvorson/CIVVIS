@@ -3,13 +3,16 @@ use crate::shared_sort::SharedSort;
 use serde::{Deserialize, Serialize};
 
 use crate::name::Name;
+use crate::name_set::NameSet;
 use crate::rng::Rng;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+mod abilities;
 mod future_technology;
 mod parameters;
+pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
 
 fn default_true() -> bool {
@@ -957,14 +960,6 @@ pub struct BuildingSpec {
     #[serde(default)]
     pub amenity: f64,
     #[serde(default)]
-    pub wonder: bool,
-    #[serde(default)]
-    pub coastal: bool,
-    #[serde(default)]
-    pub growth_pct: f64,
-    #[serde(default)]
-    pub builder_charges: i32,
-    #[serde(default)]
     pub unique_to: Option<String>,
     #[serde(default)]
     pub replaces: Option<Name>,
@@ -1013,13 +1008,15 @@ pub struct BuildingSpec {
     /// were the Civilization V rule.
     #[serde(default)]
     pub worship_belief: Option<Name>,
-    /// The game's `MustPurchase`: bought, never produced. No building this
-    /// ruleset ships sets it.
-    #[serde(default)]
-    pub purchase_only: bool,
 }
 
 impl BuildingSpec {
+    /// Whether the building adds to its city's outer defences: the three tiers of
+    /// walls, and Georgia's Tsikhe in place of the last.
+    pub fn is_wall(&self) -> bool {
+        self.outer_defense > 0
+    }
+
     /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
     /// capture of its city pillages this building.
     pub fn not_pillaged(&self) -> bool {
@@ -1943,7 +1940,7 @@ impl ModifierRequirement {
         fn same_bool(expected: Option<bool>, actual: Option<bool>) -> bool {
             expected.is_none_or(|expected| actual == Some(expected))
         }
-        fn contains(expected: Option<&String>, actual: Option<&BTreeSet<Name>>) -> bool {
+        fn contains(expected: Option<&String>, actual: Option<&NameSet>) -> bool {
             expected.is_none_or(|expected| {
                 actual.is_some_and(|actual| actual.contains(&Name::new(expected)))
             })
@@ -2011,9 +2008,9 @@ pub struct ModifierContext<'a> {
     pub pantheon: Option<&'a str>,
     pub secret_society: Option<&'a str>,
     pub age: Option<&'a str>,
-    pub policies: Option<&'a BTreeSet<Name>>,
-    pub technologies: Option<&'a BTreeSet<Name>>,
-    pub civics: Option<&'a BTreeSet<Name>>,
+    pub policies: Option<&'a NameSet>,
+    pub technologies: Option<&'a NameSet>,
+    pub civics: Option<&'a NameSet>,
     pub unit_embarked: Option<bool>,
     pub unit_wounded: Option<bool>,
     pub unit_kind: Option<&'a str>,
@@ -2546,6 +2543,7 @@ pub struct Rules {
     pub speeds: SpecMap<SpeedSpec>,
     /// Constants of the game that a rules mod may change.
     pub parameters: Parameters,
+    pub abilities: Abilities,
     /// Tribal village reward tables, the shipped seven categories.
     pub goody_huts: SpecMap<BTreeMap<String, GoodyRewardSpec>>,
     /// Per-era constants from the shipped Eras table, keyed by ERA_NAMES.
@@ -2622,7 +2620,6 @@ pub struct Rules {
     pub policy_catalog: DerivedAnyCache,
     pub belief_effect_table: DerivedAnyCache,
     pub tourism_rule_tables: DerivedAnyCache,
-    pub purchase_rule_tables: DerivedAnyCache,
     pub building_district_lookup: DerivedAnyCache,
     pub production_rule_tables: DerivedAnyCache,
     pub imp_fortification_table: DerivedAnyCache,
@@ -3379,7 +3376,7 @@ pub struct EruptionRows {
 pub struct DisasterSpec {
     pub per_game: f64,
     /// Expected occurrences per game at each `--disasters` setting, indexed by
-    /// that setting (0 none, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
+    /// that setting (0 Minimal, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
     /// the class has the shipped `RandomEvent_Frequencies` rows. A class with
     /// this list uses it in place of `per_game` times the generic intensity
     /// ladder; an absent list keeps that ladder.
@@ -3678,7 +3675,7 @@ pub struct CityStateRoster {
 /// `wasm32` build embeds whitespace-minified copies from `build.rs` whose
 /// parsed values and `source_fingerprint()` are identical.
 #[cfg(not(target_arch = "wasm32"))]
-pub const DATA_FILES: [(&str, &str); 32] = [
+pub const DATA_FILES: [(&str, &str); 33] = [
     ("terrains", include_str!("../../../data/terrains.json")),
     ("features", include_str!("../../../data/features.json")),
     ("resources", include_str!("../../../data/resources.json")),
@@ -3738,10 +3735,11 @@ pub const DATA_FILES: [(&str, &str); 32] = [
         include_str!("../../../data/city_states.json"),
     ),
     ("parameters", include_str!("../../../data/parameters.json")),
+    ("abilities", include_str!("../../../data/abilities.json")),
 ];
 
 #[cfg(target_arch = "wasm32")]
-pub const DATA_FILES: [(&str, &str); 32] = [
+pub const DATA_FILES: [(&str, &str); 33] = [
     (
         "terrains",
         include_str!(concat!(env!("OUT_DIR"), "/data/terrains.json")),
@@ -3869,6 +3867,10 @@ pub const DATA_FILES: [(&str, &str); 32] = [
     (
         "parameters",
         include_str!(concat!(env!("OUT_DIR"), "/data/parameters.json")),
+    ),
+    (
+        "abilities",
+        include_str!(concat!(env!("OUT_DIR"), "/data/abilities.json")),
     ),
 ];
 
@@ -4021,9 +4023,10 @@ static SHARED: OnceLock<Arc<Rules>> = OnceLock::new();
 /// checkout: there the shipped values are the active ones.
 static ACTIVE_VALUES: OnceLock<BTreeMap<String, serde_json::Value>> = OnceLock::new();
 
-/// The active ruleset with the Modified Future Era merged on, built at most
-/// once per process and shared exactly like the stock one.
-static MODIFIED_FUTURE_ERA: OnceLock<Arc<Rules>> = OnceLock::new();
+/// The active ruleset with each pick of overlays a lobby can ask for merged
+/// on, built at most once per process and shared exactly like the stock one.
+/// See [`Rules::variant`].
+static VARIANTS: [OnceLock<Arc<Rules>>; 4] = [const { OnceLock::new() }; 4];
 
 /// The Modified Future Era, as the same kind of JSON overlay any mod is.
 ///
@@ -4041,6 +4044,125 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
         include_str!("../../../mods/modified-future-era/resources.json"),
     ),
 ];
+
+/// The numbers of Better Balanced Game, embedded from
+/// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
+/// writes that folder.
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
+    (
+        "abilities",
+        include_str!("../../../mods/better-balanced-game/abilities.json"),
+    ),
+    (
+        "beliefs",
+        include_str!("../../../mods/better-balanced-game/beliefs.json"),
+    ),
+    (
+        "buildings",
+        include_str!("../../../mods/better-balanced-game/buildings.json"),
+    ),
+    (
+        "civics",
+        include_str!("../../../mods/better-balanced-game/civics.json"),
+    ),
+    (
+        "civs",
+        include_str!("../../../mods/better-balanced-game/civs.json"),
+    ),
+    (
+        "disasters",
+        include_str!("../../../mods/better-balanced-game/disasters.json"),
+    ),
+    (
+        "districts",
+        include_str!("../../../mods/better-balanced-game/districts.json"),
+    ),
+    (
+        "features",
+        include_str!("../../../mods/better-balanced-game/features.json"),
+    ),
+    (
+        "goody_huts",
+        include_str!("../../../mods/better-balanced-game/goody_huts.json"),
+    ),
+    (
+        "governments",
+        include_str!("../../../mods/better-balanced-game/governments.json"),
+    ),
+    (
+        "governors",
+        include_str!("../../../mods/better-balanced-game/governors.json"),
+    ),
+    (
+        "great_people",
+        include_str!("../../../mods/better-balanced-game/great_people.json"),
+    ),
+    (
+        "improvements",
+        include_str!("../../../mods/better-balanced-game/improvements.json"),
+    ),
+    (
+        "modifiers",
+        include_str!("../../../mods/better-balanced-game/modifiers.json"),
+    ),
+    (
+        "parameters",
+        include_str!("../../../mods/better-balanced-game/parameters.json"),
+    ),
+    (
+        "policies",
+        include_str!("../../../mods/better-balanced-game/policies.json"),
+    ),
+    (
+        "projects",
+        include_str!("../../../mods/better-balanced-game/projects.json"),
+    ),
+    (
+        "promotions",
+        include_str!("../../../mods/better-balanced-game/promotions.json"),
+    ),
+    (
+        "resources",
+        include_str!("../../../mods/better-balanced-game/resources.json"),
+    ),
+    (
+        "techs",
+        include_str!("../../../mods/better-balanced-game/techs.json"),
+    ),
+    (
+        "terrains",
+        include_str!("../../../mods/better-balanced-game/terrains.json"),
+    ),
+    (
+        "tree_effects",
+        include_str!("../../../mods/better-balanced-game/tree_effects.json"),
+    ),
+    (
+        "units",
+        include_str!("../../../mods/better-balanced-game/units.json"),
+    ),
+    (
+        "wonders",
+        include_str!("../../../mods/better-balanced-game/wonders.json"),
+    ),
+];
+
+/// Merge one embedded overlay into a ruleset's JSON.
+fn merge_embedded(
+    values: &mut BTreeMap<String, serde_json::Value>,
+    what: &str,
+    files: &[(&str, &str)],
+) {
+    for (file, text) in files {
+        let overlay: serde_json::Value = serde_json::from_str(text)
+            .unwrap_or_else(|error| panic!("{what}'s {file}.json is malformed: {error}"));
+        let base = values
+            .get_mut(*file)
+            .unwrap_or_else(|| panic!("{what} overlays unknown file {file}.json"));
+        crate::mods::merge(base, overlay)
+            .unwrap_or_else(|error| panic!("cannot merge {what}'s {file}.json: {error}"));
+    }
+}
 
 impl Rules {
     /// The unhandicapped rung's `order`: the zero of the scale of cheating.
@@ -4112,32 +4234,59 @@ impl Rules {
             .unwrap_or_else(Rules::shipped_values)
     }
 
-    /// The active ruleset plus the Modified Future Era.
+    /// The active ruleset with the overlays these two lobby settings name.
     ///
-    /// The overlay merges onto [`Rules::active_values`] rather than onto the
-    /// shipped files, so a game played with both a mod and this Future Era
-    /// gets both rather than silently losing the mod.
-    pub fn modified_future_era() -> Arc<Rules> {
-        MODIFIED_FUTURE_ERA
+    /// They merge onto [`Rules::active_values`] rather than onto the shipped
+    /// files, so a game played with a mod and one of them gets both rather
+    /// than silently losing the mod.
+    fn variant(
+        base_ruleset: crate::setup::BaseRuleset,
+        future_era: crate::setup::FutureEra,
+    ) -> Arc<Rules> {
+        let balanced = base_ruleset == crate::setup::BaseRuleset::Bbg;
+        let modified = future_era == crate::setup::FutureEra::Modified;
+        if !balanced && !modified {
+            return Self::shared();
+        }
+        VARIANTS[usize::from(balanced) * 2 + usize::from(modified)]
             .get_or_init(|| {
                 let mut values = Rules::active_values();
-                for (file, text) in FUTURE_ERA_MODIFIED_FILES {
-                    let overlay: serde_json::Value =
-                        serde_json::from_str(text).unwrap_or_else(|error| {
-                            panic!("the Modified Future Era's {file}.json is malformed: {error}")
-                        });
-                    let base = values.get_mut(file).unwrap_or_else(|| {
-                        panic!("the Modified Future Era overlays unknown file {file}.json")
-                    });
-                    crate::mods::merge(base, overlay).unwrap_or_else(|error| {
-                        panic!("cannot merge the Modified Future Era's {file}.json: {error}")
-                    });
+                if balanced {
+                    merge_embedded(
+                        &mut values,
+                        "Better Balanced Game",
+                        &BETTER_BALANCED_GAME_FILES,
+                    );
                 }
-                Arc::new(Rules::from_values(values).unwrap_or_else(|error| {
-                    panic!("the Modified Future Era does not load: {error}")
-                }))
+                if modified {
+                    merge_embedded(
+                        &mut values,
+                        "the Modified Future Era",
+                        &FUTURE_ERA_MODIFIED_FILES,
+                    );
+                }
+                Arc::new(
+                    Rules::from_values(values)
+                        .unwrap_or_else(|error| panic!("a lobby's ruleset does not load: {error}")),
+                )
             })
             .clone()
+    }
+
+    /// The active ruleset plus the Modified Future Era.
+    pub fn modified_future_era() -> Arc<Rules> {
+        Self::variant(
+            crate::setup::BaseRuleset::Civ6,
+            crate::setup::FutureEra::Modified,
+        )
+    }
+
+    /// The active ruleset with Better Balanced Game's numbers.
+    pub fn better_balanced_game() -> Arc<Rules> {
+        Self::variant(
+            crate::setup::BaseRuleset::Bbg,
+            crate::setup::FutureEra::Classic,
+        )
     }
 
     /// Build the immutable rules snapshot for one match. Gathering Storm's
@@ -4145,19 +4294,17 @@ impl Rules {
     /// once here keeps that variation out of every hot-path query, while
     /// tactical/search clones continue to share the resulting [`Arc`].
     ///
-    /// `future_era` is the one lobby setting that changes the rules rather
-    /// than the world, so it is resolved here too: the classic era is the
-    /// active ruleset unchanged, and the modified one is that ruleset with the
-    /// Moon's ore and the mass driver merged onto it.
+    /// `base_ruleset` and `future_era` are the lobby settings that change the
+    /// rules rather than the world, so they are resolved here too: the stock
+    /// pair is the active ruleset unchanged, and the others merge Better
+    /// Balanced Game's numbers, or the Moon's ore and the mass driver, onto it.
     pub fn for_game(
         seed: u64,
         saved: Option<&FutureTreeLayout>,
+        base_ruleset: crate::setup::BaseRuleset,
         future_era: crate::setup::FutureEra,
     ) -> Arc<Rules> {
-        let shared = match future_era {
-            crate::setup::FutureEra::Classic => Self::shared(),
-            crate::setup::FutureEra::Modified => Self::modified_future_era(),
-        };
+        let shared = Self::variant(base_ruleset, future_era);
         let layout = match saved {
             Some(layout) => layout.clone(),
             None => FutureTreeLayout::generate(&shared, seed)
@@ -4340,6 +4487,7 @@ impl Rules {
             },
             speeds: take(&mut files, "speeds")?,
             parameters: take(&mut files, "parameters")?,
+            abilities: take(&mut files, "abilities")?,
             goody_huts: take(&mut files, "goody_huts")?,
             eras: take(&mut files, "eras")?,
             wmds: take(&mut files, "wmds")?,
@@ -4373,7 +4521,6 @@ impl Rules {
             policy_catalog: DerivedAnyCache::default(),
             belief_effect_table: DerivedAnyCache::default(),
             tourism_rule_tables: DerivedAnyCache::default(),
-            purchase_rule_tables: DerivedAnyCache::default(),
             building_district_lookup: DerivedAnyCache::default(),
             production_rule_tables: DerivedAnyCache::default(),
             imp_fortification_table: DerivedAnyCache::default(),
@@ -4563,6 +4710,12 @@ impl Rules {
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
     #[inline]
+    /// Whether `building` is a wall ([`BuildingSpec::is_wall`]).
+    pub fn is_wall(&self, building: Name) -> bool {
+        let spec = self.buildings.get_interned(building);
+        spec.is_some_and(BuildingSpec::is_wall)
+    }
+
     pub fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {

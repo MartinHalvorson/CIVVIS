@@ -17,6 +17,14 @@ fn game_with_capitals(players: usize, seed: u64, max_turns: u32) -> Game {
     g
 }
 
+/// Only a civilization that has met a city's owner presses on it.
+fn introduce_everyone(g: &mut Game) {
+    let seats = g.players.len();
+    for (one, player) in g.players.iter_mut().enumerate() {
+        player.met.extend((0..seats).filter(|other| *other != one));
+    }
+}
+
 fn play_to_the_end(game: &mut Game) {
     while game.winner.is_none() && game.turn <= game.max_turns {
         let pid = game.current;
@@ -82,6 +90,7 @@ fn require_n_turn_limit_crowns_the_most_banked_types() {
 fn mercy_rule_ends_the_game_the_moment_the_bar_is_met() {
     let mut game = game_with_capitals(2, 91_503, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
     assert_eq!(game.victory_type.as_deref(), Some("mercy"));
     assert!(game.winner.is_some());
@@ -209,6 +218,7 @@ fn the_leading_lanes_are_the_open_races_tied_at_the_front() {
 fn a_mercy_ending_is_denoted_by_the_lane_it_ended_on() {
     let mut game = game_with_capitals(2, 91_507, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
 
     // The recorded type is unchanged — the engine still answers "mercy",
@@ -279,6 +289,7 @@ fn played_out_mercy_endings_are_all_well_formed_notations() {
     for seed in 0..12u64 {
         let mut game = game_with_capitals(3, 91_600 + seed, 120);
         game.mercy_rule = Some(0.3);
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         play_to_the_end(&mut game);
         if game.victory_type.as_deref() != Some(MERCY_VICTORY) {
             continue;
@@ -1953,7 +1964,7 @@ fn the_hosts_route_posts_replace_the_straight_line_walk() {
 
 #[test]
 fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
-    let mut game = game_with_capitals(2, 9_311, 300);
+    let mut game = game_with_capitals(2, 9_312, 300);
     let rival_capital = game.player_city_ids(1)[0];
     let source = game.cities[&rival_capital].pos;
     assert!(game.cities[&rival_capital].is_capital);
@@ -2245,6 +2256,7 @@ fn a_last_city_is_charged_with_every_major_by_its_own_worth() {
 #[test]
 fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
     let mut g = game_with_capitals(2, 4_243, 300);
+    introduce_everyone(&mut g);
     let capital = g.player_city_ids(0)[0];
     let foreign = g.player_city_ids(1)[0];
     let neighbor = g.nbrs(g.cities[&capital].pos)[0];
@@ -2290,6 +2302,7 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
 #[test]
 fn a_city_state_never_revolts() {
     let mut g = game_with_capitals(2, 4_245, 300);
+    introduce_everyone(&mut g);
     g.players[1].is_minor = true;
     let state = g.player_city_ids(1)[0];
     let major = g.player_city_ids(0)[0];
@@ -2334,6 +2347,7 @@ fn a_minor_city_projects_no_pressure_onto_its_neighbours() {
 #[test]
 fn free_cities_join_the_civilization_with_most_accumulated_pressure() {
     let mut g = game_with_capitals(3, 4_244, 300);
+    introduce_everyone(&mut g);
     let target = g.player_city_ids(0)[0];
     let first_rival = g.player_city_ids(1)[0];
     let second_rival = g.player_city_ids(2)[0];
@@ -2670,6 +2684,8 @@ fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
 
     g.players[0].tourism_lifetime = 4_000.0;
     g.players[0].religious_tourism_lifetime = 4_000.0;
+    // A rival can send abroad only the tourists its Culture has made.
+    g.players[1].culture_lifetime = 1_000.0;
     g.players[1]
         .civics
         .insert(crate::name!("the_enlightenment"));
@@ -3335,7 +3351,7 @@ fn a_card_goes_with_the_place_a_world_ideology_lent() {
 
 #[test]
 fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
-    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_135), 300);
+    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
     let city = g.player_city_ids(0)[0];
     let effect = |resolution: &str, outcome: &str, target: &str| CongressEffect {
         resolution: resolution.to_string(),

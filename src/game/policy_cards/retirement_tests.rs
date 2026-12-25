@@ -106,7 +106,7 @@ fn ideology_retires_both_adjacency_cards_before_five_year_plan_is_slotted() {
         }
     }
     unlock(&mut g, "ideology");
-    assert_eq!(g.players[0].policies, BTreeSet::from([colonization]));
+    assert_eq!(g.players[0].policies, NameSet::from([colonization]));
     assert_eq!(g.players[1].policies.len(), 3);
     assert_eq!(g.policy_effect(0, "campus_adjacency_pct"), 0.0);
     let choices = g.available_policies(0);

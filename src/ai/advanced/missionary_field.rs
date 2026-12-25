@@ -460,7 +460,7 @@ impl AdvancedAi {
         let explored = &g.players[pid].explored;
         let tiles_slice = g.map.tiles.values().as_slice();
         let tile_count = tiles_slice.len();
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(origin);
         let tables = g.movement_tables();
         let max_radius = MISSIONARY_EXPEDITION_RADIUS as usize;
         // Collect candidates into exact distance buckets while walking
@@ -479,9 +479,10 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let dist = flat_dist.dist_capped(g, origin, tile.pos, MISSIONARY_EXPEDITION_RADIUS);
-            if dist > MISSIONARY_EXPEDITION_RADIUS
-                || !g.class_can_enter_index(tables, class, idx, tile)
+            let Some(dist) = ruler.within(tile.pos, MISSIONARY_EXPEDITION_RADIUS) else {
+                continue;
+            };
+            if !g.class_can_enter_index(tables, class, idx, tile)
                 || (has_threats && Self::religious_tile_in_reach(g, pid, tile.pos, threats))
             {
                 continue;

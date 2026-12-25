@@ -76,7 +76,7 @@ class ShimTablesTests(unittest.TestCase):
     BANK = {
         "settings": {"ms": 0, "between_game_countdown_ms": 5000, "share": 0.5, "lean": -0.25},
         "engine_pace": 0,
-        "seeds": {"3319925984": "26f87e1ed9debe4c"},
+        "seeds": {"3319925984": "26f87e1ed9debe4c", "638006000": "0f1e2d3c4b5a6978"},
         "turns": {"3319925984": "61ba62850926f0de"},
         "modes": {"play": {
             "preset": '{"spectate":false,"map_topology":"flat","force":true}',
@@ -136,6 +136,14 @@ class ShimTablesTests(unittest.TestCase):
         self.assertIs(type(verify.read_js_literal("5e3", 0)[0]), int)
         self.assertIs(type(verify.read_js_literal("1.5e3", 0)[0]), int)
         self.assertIs(type(verify.read_js_literal(".5", 0)[0]), float)
+
+    def test_a_seed_that_ends_in_zeros_keeps_its_name(self) -> None:
+        # On 2026-12-25 a page's world had the seed 638006000. The publish
+        # printed it `638006e3`, the gate looked for a file of that name, and
+        # the promotion failed. A browser reads the same name in both.
+        printed = 'const OPENING_BANK={seeds:{638006e3:"26f87e1ed9debe4c",1e3:"a",976600211:"b",0:"c"}};'
+        self.assertEqual(verify.shim_constants(printed, "OPENING_BANK"), [
+            {"seeds": {"638006000": "26f87e1ed9debe4c", "1000": "a", "976600211": "b", "0": "c"}}])
 
     def test_what_is_not_a_table_written_out_is_refused(self) -> None:
         for printed in (

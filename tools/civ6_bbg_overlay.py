@@ -12,8 +12,12 @@ from the game stays as it is. Afterwards every projection is read again with the
 overlay merged in: a number that still differs must be on ``NOT_CARRIED`` with
 its reason, or the run fails.
 
-What an ability, a policy card or a belief does is a row of ``Modifiers`` and
-is not read here. The report counts what the mod changes there.
+What an ability, a policy card or a belief does is a row of ``Modifiers``. The
+amounts paired with a number of ours in ``civ6_ability_values.py`` are written
+like any other. An ability the mod also gives other conditions or another owner
+has to be on ``STILL_DIFFERENT`` with what CIVVIS does instead, and the note
+that states the old number has to be on ``NOTES`` with the new one. The report
+counts the modifiers that are not carried.
 
 Usage::
 
@@ -41,6 +45,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_ability_values as ability_values  # noqa: E402
 import civ6_fidelity as fidelity  # noqa: E402
 
 OUT = fidelity.REPO / "mods" / "better-balanced-game"
@@ -71,6 +76,92 @@ NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
                      "predictive_systems", "seasteads", "smart_materials")
     },
     ("Improvements", "seaside_resort", "tourism_from"): "Tourism from Gold is not modelled",
+}
+
+# Abilities carried by their amount alone: the mod changed something else about
+# them too, and this is what is left out.
+STILL_DIFFERENT = {
+    "abilities/great_turkish_bombard_strength": "the mod gives it against everything",
+    "abilities/minor_civ_ngazargamu_armory_purchase_bonus":
+        "the mod counts the two unique Barracks and Stables by name; here they are ones",
+    "abilities/trait_civic_boost_wonder_era": "the mod gives it to Qin, who has China's seat here",
+    "abilities/trait_technology_boost_wonder_era":
+        "the mod gives it to Qin, who has China's seat here",
+    "abilities/spear_of_fionn_adjust_combat_strength": "the mod gives it only to an attacker",
+    "beliefs/enhancer/defender_of_the_faith/effects/friendly_city_combat_strength":
+        "the mod gives it only to a defender",
+    "beliefs/enhancer/holy_order/effects/religious_unit_faith_discount_pct":
+        "the mod gives Philip II the Missionaries' half as well",
+    "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
+    "policies/professional_army/effects/upgrade_gold_discount_pct":
+        "Force Modernization has a modifier of its own in the mod, for the same 50%",
+    "promotions/battlecry/effects/attack_vs_melee_ranged":
+        "the mod adds Recon units, Warrior Monks and Nihangs",
+    "wonders/etemenanki/effects/empire_marsh_science":
+        "the mod adds the Pantanal and Ubsunur Hollow",
+}
+
+# What the site says an entry does, where that states a number the mod changed.
+HALVES = (
+    "Paid in two halves: +{0}% {1} from {2} buildings in a city of 13 Population, and "
+    "+{0}% where the {2} earns {3} {1} from its own adjacency. The effect value is the "
+    "sum; city_yields splits it (src/game/city/yield_sources.rs)."
+)
+NOTES = {
+    "beliefs/pantheon/city_patron_goddess":
+        "+40% Production toward districts in cities with no specialty district",
+    "beliefs/pantheon/god_of_the_forge":
+        "+30% production toward ancient/classical military units",
+    "beliefs/pantheon/monument_to_the_gods": "+20% Production toward wonders",
+    "beliefs/founder/lay_ministry":
+        "+2 Faith for each Holy Site and +2 Culture for each Theater Square in cities "
+        "following this religion",
+    "beliefs/founder/stewardship":
+        "+2 Science per Campus and +2 Gold per Commercial Hub in cities following this religion",
+    "beliefs/follower/divine_inspiration": "Wonders provide +6 Faith",
+    "beliefs/follower/feed_the_world":
+        "Shrines provide +2 Food and Temples +4, and each +1 Housing",
+    "beliefs/enhancer/defender_of_the_faith":
+        "+3 Combat Strength near friendly cities following this religion",
+    "beliefs/enhancer/holy_order": "Missionary and Apostle purchases cost 25% less",
+    "beliefs/enhancer/just_war":
+        "+5 Combat Strength near foreign cities following this religion",
+    "policies/bastions": "+6 City Defense.",
+    "policies/defense_of_motherland": "+50% late support-unit Production.",
+    "policies/free_market": HALVES.format(100, "Gold", "Commercial Hub", 4),
+    "policies/gov_communism":
+        "Communist Legacy gives +1 Production per citizen in cities with a Governor, after "
+        "leaving Communism.",
+    "policies/grand_opera": HALVES.format(100, "Culture", "Theater Square", 3),
+    "policies/limes": "+50% Production toward defensive buildings.",
+    "policies/martial_law": "50% more war weariness and +10 garrison Loyalty.",
+    "policies/professional_army": "40% Gold discount on unit upgrades.",
+    "policies/rationalism": HALVES.format(50, "Science", "Campus", 3),
+    "policies/simultaneum": HALVES.format(100, "Faith", "Holy Site", 3),
+    "promotions/cobra_strike": "+7 Combat Strength.",
+    "promotions/exploding_palms": "+5 Combat Strength.",
+    "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
+    "civs/Australia": (
+        "twice the Production for 10 turns after another civilization declares war on him or "
+        "he liberates a city",
+        "half as much Production again for 10 turns after he liberates a city",
+    ),
+    "civs/Byzantium": ("+3 combat and religious", "+2 combat and religious"),
+    "civs/China": ("give 50% (vs 40%)", "give 45% (vs 40%)"),
+    "civs/Cree": (
+        "Pottery brings a Trader and one more Trade Route", "Pottery brings one more Trade Route"
+    ),
+    "civs/England": (
+        "+20% production toward Industrial Zone buildings, powered buildings pay 4 more",
+        "powered buildings pay 3 more",
+    ),
+    "civs/Hungary": (
+        "+2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 "
+        "Envoys",
+        "+1 movement and cost 75% less to upgrade, and a levy brings an Envoy",
+    ),
+    "civs/Khmer": ("+1 Amenity and a Faith a citizen", "+1 Amenity"),
+    "civs/Ottomans": ("+5 combat strength against districts", "+3 combat strength against districts"),
 }
 
 
@@ -147,8 +238,8 @@ def whole(value):
     return value
 
 
-def seated_leader(connection: sqlite3.Connection, civ: str, name: str) -> str:
-    """The game's id for the leader CIVVIS seats for a civilization."""
+def leaders_called(connection: sqlite3.Connection, civ: str, name: str) -> list[str]:
+    """The ids of a civilization's leaders that a name of ours can mean."""
     words = set(re.sub(r"[^a-z ]", "", name.lower().replace("-", " ")).split())
     leaders = {
         leader: set(leader.removeprefix("LEADER_").lower().split("_"))
@@ -160,7 +251,12 @@ def seated_leader(connection: sqlite3.Connection, civ: str, name: str) -> str:
     # Either spelling can be the longer one: Mvemba a Nzinga is LEADER_MVEMBA,
     # and Peter is LEADER_PETER_GREAT.
     found = [leader for leader, spelled in leaders.items() if spelled <= words]
-    found = found or [leader for leader, spelled in leaders.items() if words <= spelled]
+    return found or [leader for leader, spelled in leaders.items() if words <= spelled]
+
+
+def seated_leader(connection: sqlite3.Connection, civ: str, name: str) -> str:
+    """The game's id for the leader CIVVIS seats for a civilization."""
+    found = leaders_called(connection, civ, name)
     if len(found) != 1:
         raise SystemExit(f"{civ}: which leader is {name}? {found}")
     return found[0]
@@ -203,6 +299,46 @@ def drop_rules_for_others(database: fidelity.Database, path: Path, ours: Ours) -
                 del rows[key]
     finally:
         connection.close()
+
+
+def drop_abilities_moved_to_others(
+    database: fidelity.Database, stock: fidelity.Database, path: Path, ours: Ours
+) -> None:
+    """Take out what the mod gives to a leader CIVVIS does not seat.
+
+    It makes some abilities of a civilization those of one leader: only the
+    Victoria of the Age of Steam builds Industrial Zones faster in it. A
+    civilization whose leader is not found by name keeps all of them.
+    """
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        elsewhere: set[str] = set()
+        for civ, entry in ours.file("civs").items():
+            seated = leaders_called(connection, civ, entry["leader"])
+            if len(seated) == 1:
+                elsewhere |= {
+                    leader
+                    for (leader,) in connection.execute(
+                        "select b.LeaderType from CivilizationLeaders a join CivilizationLeaders b "
+                        "using (CivilizationType) where a.LeaderType = ?",
+                        seated,
+                    )
+                } - set(seated)
+        holders: dict[str, set[str]] = {}
+        for trait, leader in connection.execute("select TraitType, LeaderType from LeaderTraits"):
+            holders.setdefault(trait, set()).add(leader)
+        civ_traits = {
+            trait for (trait,) in connection.execute("select TraitType from CivilizationTraits")
+        }
+    finally:
+        connection.close()
+    rows = database.tables["TraitModifiers"]
+    for key, row in list(rows.items()):
+        trait = row["TraitType"]
+        if key in stock.tables["TraitModifiers"] or trait in civ_traits:
+            continue
+        if holders.get(trait) and holders[trait] <= elsewhere:
+            del rows[key]
 
 
 def drop_level_above_ecstatic(database: fidelity.Database) -> None:
@@ -327,6 +463,18 @@ class Ours:
         parameters[name.lower()] = value
         return True
 
+    def _abilities(self, path: str, _field: str, value) -> bool:
+        name, *keys, last = path.split("/")
+        entry = self.file(name)
+        for key in keys:
+            entry = entry[key]
+        # An effect that is worth nothing is one the entry does not have.
+        if value == 0 and name != "abilities":
+            entry.pop(last, None)
+        else:
+            entry[last] = value
+        return True
+
     def _happinesses(self, band: str, field: str, value) -> bool:
         put(self.file("parameters")["happiness"][band], field, value)
         return True
@@ -428,13 +576,22 @@ class Ours:
     def _randomevents(self, name: str, field: str, value) -> bool:
         kind, _, severity = name.partition(":")
         kind, _, wonder = kind.partition("@")
-        event, at = self.file("disasters")[kind], int(severity) - 1
+        at = int(severity) - 1
         if field.startswith("per_game_"):
-            tiers = event["natural_wonders"][wonder] if wonder else event["per_intensity_tiers"]
             setting = fidelity.RANDOM_EVENT_SETTINGS.index(field.removeprefix("per_game_").upper())
             # The mod deletes the row of an event that no longer happens.
-            tiers[setting + 1][at] = float(value or 0)
+            rate = float(value or 0)
+            if kind in fidelity.RANDOM_EVENT_PARAMETERS:
+                # One list for every severity: the check fails if they part.
+                self.file("parameters")[fidelity.RANDOM_EVENT_PARAMETERS[kind]][setting] = int(rate)
+                return True
+            event = self.file("disasters")[kind]
+            tiers = event["natural_wonders"][wonder] if wonder else event["per_intensity_tiers"]
+            tiers[setting][at] = rate
             return True
+        if kind in fidelity.RANDOM_EVENTS_BY_RATE:
+            return False
+        event = self.file("disasters")[kind]
         rows = event["wonder_rows"][wonder] if wonder else event
         if field in fidelity.RANDOM_EVENT_DAMAGES.values() and at < len(rows.get("damage", ())):
             put(rows["damage"][at], field, float(value) if value else None)
@@ -503,6 +660,31 @@ def overlay_of(shipped, changed):
     return out
 
 
+def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
+    """Put ``NOTES`` in, and name the notes that still state a number of the
+    game's beside one of the abilities in ``changed``."""
+    for path, words in NOTES.items():
+        name, *keys = path.split("/")
+        entry = ours.file(name)
+        for key in keys:
+            entry = entry[key]
+        if isinstance(words, tuple):
+            old, new = words
+            if entry["note"].count(old) != 1:
+                raise SystemExit(f"{path}: its note does not say {old!r} once")
+            words = entry["note"].replace(old, new)
+        entry["note"] = words
+    stale = set()
+    for path in changed:
+        name, *keys = path.split("/")
+        entry, at = ours.file(name), name
+        for key in keys[:-1]:
+            entry, at = entry.get(key, {}), f"{at}/{key}"
+            if at not in NOTES and re.search(r"\d", str(entry.get("note", ""))):
+                stale.add(at)
+    return sorted(stale)
+
+
 def reason(table: str, entry: str, field: str) -> str | None:
     if table == "Adjacency" and field.rpartition("_")[0] in UNCOUNTED_NEIGHBOURS:
         return NO_NEIGHBOUR
@@ -523,12 +705,14 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     ours, problems = Ours(), []
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
+    drop_abilities_moved_to_others(modded, stock, modded_path, ours)
     modded.tables["ObsoletePolicies"] = without_unknown_cards(
         modded.tables["ObsoletePolicies"],
         {f"POLICY_{name.upper()}" for name in ours.file("policies")},
     )
     drop_level_above_ecstatic(modded)
     written: dict[str, int] = {}
+    revalued: set[str] = set()
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
     for (table, _, before), (_, _, after) in zip(fidelity.audits(stock), fidelity.audits(modded)):
@@ -538,6 +722,8 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
                 why = "CIVVIS does not have it"
             if why is None and ours.write(table, entry, field, value):
                 written[table] = written.get(table, 0) + 1
+                if table == "Abilities":
+                    revalued.add(entry)
             elif why is None:
                 problems.append(f"{table} {entry} {field}: nowhere to write {value!r}")
             else:
@@ -549,6 +735,18 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         for entry in sorted(set(before) - set(after)):
             if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
+
+    problems += [
+        f"{path}: its note is the game's" for path in rewrite_notes(ours, revalued)
+    ]
+    unlike = ability_values.told_apart(stock.tables, modded.tables, fidelity.load_ours)
+    problems += [
+        f"{path} differs in more than its amount ({'; '.join(unlike[path])})"
+        for path in sorted(unlike.keys() - STILL_DIFFERENT.keys())
+    ]
+    problems += [
+        f"{path} differs in its amount alone" for path in STILL_DIFFERENT.keys() - unlike.keys()
+    ]
 
     # Read the result again the way the audit reads the shipped files.
     shipped_reader = fidelity.load_ours
@@ -573,25 +771,26 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     report += [f"  {table}: {count}" for table, count in written.items()]
     report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
     report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
-    report.append(modifier_report(stock_path, modded_path))
+    report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
+    report.append(modifier_report(stock.tables, modded.tables))
     return files, report, problems
 
 
-def modifier_report(stock: Path, modded: Path) -> str:
-    """What the mod changes in the rows that say what things do."""
-    connection = sqlite3.connect(f"file:{modded}?mode=ro", uri=True)
-    try:
-        connection.execute("attach database ? as stock", (f"file:{stock}?mode=ro",))
-        count = lambda sql: connection.execute(f"select count(*) from ({sql})").fetchone()[0]
-        added = count("select ModifierId from Modifiers except select ModifierId from stock.Modifiers")
-        gone = count("select ModifierId from stock.Modifiers except select ModifierId from Modifiers")
-        changed = count(
-            "select distinct a.ModifierId from ModifierArguments a join stock.ModifierArguments b "
-            "on a.ModifierId = b.ModifierId and a.Name = b.Name where a.Value is not b.Value"
-        )
-    finally:
-        connection.close()
-    return f"modifiers, not read here: {added} new, {gone} removed, {changed} with another value"
+def modifier_report(stock: dict, modded: dict) -> str:
+    """How much of what things do is left out, counted in the modifiers that
+    somebody has."""
+    pairs = ability_values.abilities(fidelity.load_ours).values()
+    carried = {name for pair in pairs for name in pair.modifiers}
+    had, held = ability_values.attachments(stock), ability_values.attachments(modded)
+    changed = {
+        key[0]
+        for key, row in modded["ModifierArguments"].items()
+        if row["Value"] != stock["ModifierArguments"].get(key, row)["Value"]
+    } & had.keys() & held.keys()
+    added, gone = held.keys() - had.keys(), had.keys() - held.keys()
+    return "modifiers not carried: {} new, {} removed, {} with another value".format(
+        *(len(names - carried) for names in (added, gone, changed))
+    )
 
 
 def text(value) -> str:

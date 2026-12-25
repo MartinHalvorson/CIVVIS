@@ -680,21 +680,27 @@ impl<'a> Menu<'a> {
         working
     }
 
-    fn add_buildings(&self, items: &mut Vec<Item>) {
+    /// Every building the city could build, in the ruleset's order. [`Self::offers`] also
+    /// asks whether fallout stops the work.
+    pub(in crate::game) fn buildings(&self) -> impl Iterator<Item = Name> + '_ {
         let tables = self.tables;
         let rows = self.our_rows(
             &tables.generic_building_indices,
             &tables.civ_building_indices,
         );
-        for &row in rows {
-            let building = &tables.producible_building_meta[usize::from(row)];
-            let item = Item::Building {
-                building: building.name,
-            };
-            if self.may_build(building) && self.allows(&item) {
-                items.push(item);
-            }
-        }
+        rows.iter()
+            .map(|&row| &tables.producible_building_meta[usize::from(row)])
+            .filter(|building| {
+                let building_item = Item::Building {
+                    building: building.name,
+                };
+                self.may_build(building) && self.allows(&building_item)
+            })
+            .map(|building| building.name)
+    }
+
+    fn add_buildings(&self, items: &mut Vec<Item>) {
+        items.extend(self.buildings().map(|building| Item::Building { building }));
     }
 
     fn may_build(&self, building: &ProducibleBuildingMeta) -> bool {
@@ -1051,10 +1057,11 @@ impl<'a> Menu<'a> {
 
     /// Whether the player builds this district anywhere.
     fn may_have(&self, district: &BuildableDistrictMeta) -> bool {
-        self.unlocked(district.tech_bit, district.civic_bit, || {
+        (self.unlocked(district.tech_bit, district.civic_bit, || {
             let spec = &self.game.rules.districts[district.name];
             (spec.tech, spec.civic)
-        }) && !self.district_is_replaced(district.name)
+        }) || self.game.digs_early(self.pid, district.name))
+            && !self.district_is_replaced(district.name)
             && self.is_ours(district.unique_to)
     }
 

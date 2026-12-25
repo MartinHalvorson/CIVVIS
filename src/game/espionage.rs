@@ -733,34 +733,14 @@ impl Game {
     }
 
     fn spy_target_culturally_dominated(&self, spy: &Spy) -> bool {
-        let Some(city) = spy.city.and_then(|id| self.cities.get(&id)) else {
-            return false;
-        };
-        let other = &self.players[city.owner];
-        if city.owner == spy.owner || other.is_minor || other.is_barbarian || other.is_free_city {
-            return false;
-        }
-        // On a live board require both standings. A missing domestic count
-        // must never turn into an apparent zero and halve the forecast.
-        let stats = &self.observed_public_empire_stats;
-        if !stats.is_empty() {
-            return stats
-                .get(&spy.owner)
-                .and_then(|ours| ours.foreign_tourists)
-                .zip(
-                    stats
-                        .get(&city.owner)
-                        .and_then(|theirs| theirs.domestic_tourists),
-                )
-                .is_some_and(|(visitors, domestic)| visitors > domestic);
-        }
-        let visitors = self.foreign_tourists(spy.owner);
-        visitors > 0 && visitors > self.domestic_tourists(city.owner)
+        spy.city
+            .and_then(|id| self.cities.get(&id))
+            .is_some_and(|city| self.culturally_dominates(spy.owner, city.owner))
     }
 
     /// Read only an offer from this Spy's current operation menu. A future
     /// turn of a rollout can retain facts from an older board.
-    fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
+    pub(crate) fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
         let facts = self.host_unit_facts.get(&id)?;
         if !facts.spy_missions.as_ref()?.contains(kind) {
             return None;

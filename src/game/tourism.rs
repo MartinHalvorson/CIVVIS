@@ -658,6 +658,14 @@ thread_local! {
         const { RefCell::new([const { HousedGwBoardSet::empty() }; 32]) };
 }
 
+/// What a building draws at 10 citizens and, on top of that, at 20: the
+/// Stadium's rows and the Prasat's are two modifiers each, and both apply in a
+/// city of 20.
+fn at_population(citizens: i32, ten: f64, twenty: f64) -> f64 {
+    let ten = if citizens >= 10 { ten } else { 0.0 };
+    ten + if citizens >= 20 { twenty } else { 0.0 }
+}
+
 impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
@@ -691,7 +699,35 @@ impl Game {
         if divisor <= 0.0 {
             return 0;
         }
-        (self.tourism_pressure_against(source, target) / divisor).floor() as i64
+        let drawn =
+            |by: usize| (self.tourism_pressure_against(by, target) / divisor).floor() as i64;
+        let ours = drawn(source);
+        // A mirrored board has the host's totals and no lifetime Culture.
+        if ours <= 0 || !self.observed_public_empire_stats.is_empty() {
+            return ours;
+        }
+        // Nobody can send abroad more tourists than it has: past that, each
+        // civilization's share is cut to fit (`docs/FIDELITY.md`, "A
+        // civilization hands out only the tourists it has").
+        let made = self.tourists_made(target);
+        let all = self
+            .players
+            .iter()
+            .filter(|by| {
+                by.id != target && by.alive && by.is_major() && !self.same_team(by.id, target)
+            })
+            .map(|by| drawn(by.id).max(0))
+            .sum::<i64>();
+        if all <= made {
+            ours
+        } else {
+            ours * made / all
+        }
+    }
+
+    /// Every tourist `pid`'s Culture has made, at home or abroad.
+    fn tourists_made(&self, pid: usize) -> i64 {
+        (self.players[pid].culture_lifetime / 100.0).floor() as i64
     }
 
     pub fn domestic_tourists(&self, pid: usize) -> i64 {
@@ -709,7 +745,7 @@ impl Game {
         {
             return observed as i64;
         }
-        let generated = (self.players[pid].culture_lifetime / 100.0).floor() as i64;
+        let generated = self.tourists_made(pid);
         let divisor = self.tourism_per_visitor();
         let visiting_elsewhere = self
             .players
@@ -722,6 +758,26 @@ impl Game {
         // of 174 live readings, 2026-10-31), and a negative native pool let
         // any rival clear the Culture Victory bar against it.
         generated.saturating_sub(visiting_elsewhere).max(0)
+    }
+
+    /// Whether `by` is culturally dominant over `over`: more tourists visit it
+    /// from everywhere than `over` keeps at home.
+    pub(super) fn culturally_dominates(&self, by: usize, over: usize) -> bool {
+        if by == over || !self.players[by].is_major() || !self.players[over].is_major() {
+            return false;
+        }
+        // On a live board require both standings. A missing domestic count
+        // must never turn into an apparent zero.
+        let stats = &self.observed_public_empire_stats;
+        if !stats.is_empty() {
+            return stats
+                .get(&by)
+                .and_then(|theirs| theirs.foreign_tourists)
+                .zip(stats.get(&over).and_then(|home| home.domestic_tourists))
+                .is_some_and(|(visitors, domestic)| visitors > domestic);
+        }
+        let visitors = self.foreign_tourists(by);
+        visitors > 0 && visitors > self.domestic_tourists(over)
     }
 
     fn government_tourism_intolerance(&self, pid: usize) -> f64 {
@@ -754,14 +810,22 @@ impl Game {
                 })
     }
 
+    /// Whether a Trade Route runs between the two, whoever sends it: the
+    /// Tourism of both gains by it.
     pub(crate) fn has_tourism_trade_route(&self, source: usize, target: usize) -> bool {
         self.routes.iter().any(|route| {
-            route.owner == source
-                && route.ends > self.turn
+            let other = if route.owner == source {
+                target
+            } else if route.owner == target {
+                source
+            } else {
+                return false;
+            };
+            route.ends > self.turn
                 && self
                     .cities
                     .get(&route.dest)
-                    .is_some_and(|city| city.owner == target)
+                    .is_some_and(|city| city.owner == other)
         })
     }
 
@@ -2327,21 +2391,13 @@ impl Game {
                                         }
                                     }
                                 }
-                                building_tourism += if city.pop >= 20 {
-                                    brow.pop20_after_flight
-                                } else if city.pop >= 10 {
-                                    brow.pop10_after_flight
-                                } else {
-                                    0.0
-                                };
+                                building_tourism += at_population(
+                                    city.pop,
+                                    brow.pop10_after_flight,
+                                    brow.pop20_after_flight,
+                                );
                             }
-                            building_tourism += if city.pop >= 20 {
-                                brow.pop20
-                            } else if city.pop >= 10 {
-                                brow.pop10
-                            } else {
-                                0.0
-                            };
+                            building_tourism += at_population(city.pop, brow.pop10, brow.pop20);
                             let coastal_wonder_tourism = brow.coastal_wonder;
                             if coastal_wonder_tourism != 0.0 && !city.wonders.is_empty() {
                                 building_tourism += coastal_wonder_tourism
@@ -2361,21 +2417,13 @@ impl Game {
                                         .count() as f64;
                             }
                             let geothermal = brow.geothermal;
-                            if geothermal != 0.0 {
-                                for &position in &city.owned_tiles {
-                                    let tile = match self.map.tiles.index_of(position) {
-                                        Some(idx) => &tiles_slice[idx],
-                                        None => &self.map.tiles[&position],
-                                    };
-                                    if tile.feature == Some(names.geothermal_fissure) {
-                                        Self::add_tourism_source(
-                                            &mut tourism,
-                                            &mut by_tile,
-                                            position,
-                                            geothermal,
-                                        );
-                                    }
-                                }
+                            // Once, however many fissures there are.
+                            if geothermal != 0.0
+                                && self.held_plots_about(city, |tile| {
+                                    tile.feature == Some(names.geothermal_fissure)
+                                }) > 0
+                            {
+                                building_tourism += geothermal;
                             }
                             if is_golden_or_heroic && brow.golden_age_faith_pct != 0.0 {
                                 building_tourism *= 1.0 + brow.golden_age_faith_pct / 100.0;
@@ -2832,6 +2880,9 @@ mod leaders;
 
 #[cfg(test)]
 mod housed_works_tests;
+
+#[cfg(test)]
+mod only_what_it_has_tests;
 
 #[cfg(test)]
 mod sundiata_market_slots_tests;
