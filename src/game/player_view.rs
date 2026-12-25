@@ -17,11 +17,6 @@ thread_local! {
         const { RefCell::new((Vec::new(), Vec::new())) };
 }
 
-enum RememberedTileSource<'a> {
-    Own(&'a TileMemory),
-    Merged(&'a BTreeMap<Pos, (u32, &'a RememberedTile)>),
-}
-
 pub(super) const VIEW_T_UNKNOWN: u8 = 1;
 pub(super) const VIEW_T_WATER: u8 = 2;
 pub(super) const VIEW_T_PASSABLE: u8 = 4;
@@ -576,7 +571,10 @@ impl Players {
 struct CachedViewTiles {
     rules_ptr: usize,
     src_write_chain: u64,
-    mem_epoch: u64,
+    /// `SharedMemory::epochs` of the memories the fogged tiles are from.
+    memories: Vec<(usize, u64)>,
+    /// The fogged tiles two of those remember differently, by tile index.
+    disputed: BTreeSet<usize>,
     visible_bits: TileBits,
     locked_resources: Vec<Name>,
     view_cities_owners_stamp: u64,
@@ -675,6 +673,7 @@ struct FreshRedactedViewTiles {
     tile_wonder_indices: Vec<usize>,
     unknown_indices: Vec<usize>,
     known_indices: Vec<usize>,
+    disputed: BTreeSet<usize>,
 }
 
 type CachedAmenitySnapshot = (Vec<(u32, i64)>, BTreeMap<u32, i64>);
@@ -1522,31 +1521,7 @@ impl Game {
         visible_bits: Option<&TileBits>,
     ) -> (Self, Vec<(u32, Pos)>) {
         let viewers = self.visibility_viewers(pid);
-        // What each hex was last seen as across every viewer's memory: the
-        // newest sighting, a later viewer winning a tie. With one viewer —
-        // every seat with no team-mate or sharing ally — that is the seat's
-        // own memory, read in place; with several, references into theirs.
-        // It used to be a fresh map of copies of every remembered tile, built
-        // for each of the 2,000-odd views a gene-screen game builds, though
-        // the view copies only the tiles it does not see.
-        let merged: Option<BTreeMap<Pos, (u32, &RememberedTile)>> =
-            (viewers.len() > 1).then(|| {
-                let mut tiles = BTreeMap::new();
-                for &viewer in &viewers {
-                    let memory = &self.players[viewer].remembered_tiles;
-                    for (pos, tile) in memory.iter() {
-                        let stamp = memory.seen_turn(pos);
-                        if tiles.get(pos).is_none_or(|(old, _)| stamp >= *old) {
-                            tiles.insert(*pos, (stamp, tile));
-                        }
-                    }
-                }
-                tiles
-            });
-        let remembered_source = match merged.as_ref() {
-            Some(map) => RememberedTileSource::Merged(map),
-            None => RememberedTileSource::Own(&self.players[pid].remembered_tiles),
-        };
+        let memory = SharedMemory::of(self, &viewers);
         let tf_table = TerrainFlagsTable::get(&self.rules);
         let view_names = ViewNames::get();
         let mut locked_stack = [view_names.unknown; 16];
@@ -1848,7 +1823,6 @@ impl Game {
         } = self.populate_redacted_view_tiles(
             &mut view,
             pid,
-            &viewers,
             visible,
             visible_bits,
             any_hidden_res,
@@ -1857,7 +1831,7 @@ impl Game {
             &resource_hidden,
             &own_cities,
             &remembered,
-            &remembered_source,
+            &memory,
         );
         let view_tiles_sid = view.map.tiles.state_id();
         if view_tiles_sid != 0 {
@@ -2489,7 +2463,6 @@ impl Game {
                     let locked_total_len = locked_slice.len() + locked_overflow.len();
                     let src_write_chain = self.map.tiles.write_chain();
                     let strat_cache_key = (visible_bits.is_some()
-                        && viewers.len() == 1
                         && view_tiles_sid != 0
                         && !self.query_memo.policy_reads_on.get())
                     .then(|| {
@@ -5040,11 +5013,10 @@ impl Game {
 
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn populate_redacted_view_tiles<'a>(
+    fn populate_redacted_view_tiles(
         &self,
         view: &mut Game,
         pid: usize,
-        viewers: &BTreeSet<usize>,
         visible: &impl SightSet,
         visible_bits: Option<&TileBits>,
         any_hidden_res: bool,
@@ -5053,18 +5025,13 @@ impl Game {
         resource_hidden: &impl Fn(Name) -> bool,
         own_cities: &[u32],
         remembered: &BTreeMap<u32, RememberedCity>,
-        remembered_source: &RememberedTileSource<'a>,
+        memory: &SharedMemory,
     ) -> RedactedViewTilesResult {
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let unknown_terrain = crate::name!("unknown");
-        let can_cache = viewers.len() == 1 && viewers.contains(&pid) && visible_bits.is_some();
         let src_write_chain = self.map.tiles.write_chain();
-        let mem_epoch = if can_cache {
-            self.players[pid].remembered_tiles.content_epoch()
-        } else {
-            0
-        };
-        let (view_cities_owners_stamp, diplomacy_borders_stamp) = if can_cache {
+        let memories = memory.epochs();
+        let (view_cities_owners_stamp, diplomacy_borders_stamp) = if visible_bits.is_some() {
             let mut ch = StampMix::new(0x7663_6974_7931);
             ch.usize(own_cities.len());
             for &cid in own_cities {
@@ -5092,7 +5059,7 @@ impl Game {
             (0, 0)
         };
 
-        if let Some(cur_bits) = visible_bits.filter(|_| can_cache) {
+        if let Some(cur_bits) = visible_bits {
             let src_tiles = self.map.tiles.values().as_slice();
             let locked_total_len = locked_slice.len() + locked_overflow.len();
             let cached_hit = {
@@ -5124,7 +5091,8 @@ impl Game {
                     }
                     if base_matches
                         && cached.src_write_chain == src_write_chain
-                        && cached.mem_epoch == mem_epoch
+                        && cached.memories == memories
+                        && cached.disputed.is_empty()
                         && cached.visible_bits.words() == cur_bits.words()
                     {
                         view.map.tiles = cached.view_tiles.clone();
@@ -5144,7 +5112,7 @@ impl Game {
                             pid,
                             cur_bits,
                             src_write_chain,
-                            mem_epoch,
+                            memory,
                             any_hidden_res,
                             resource_hidden,
                             unknown_terrain,
@@ -5168,7 +5136,7 @@ impl Game {
                             visible,
                             any_hidden_res,
                             resource_hidden,
-                            remembered_source,
+                            memory,
                         );
                     let got = view.map.tiles.values().as_slice();
                     let exp = check_tiles.tiles.values().as_slice();
@@ -5205,6 +5173,7 @@ impl Game {
             tile_wonder_indices,
             unknown_indices,
             known_indices,
+            disputed,
         } = self.build_redacted_view_tiles_fresh(
             &mut view.map,
             &view.rules,
@@ -5213,9 +5182,9 @@ impl Game {
             visible,
             any_hidden_res,
             resource_hidden,
-            remembered_source,
+            memory,
         );
-        if let Some(cur_bits) = visible_bits.filter(|_| can_cache) {
+        if let Some(cur_bits) = visible_bits {
             let mut locked_resources =
                 Vec::with_capacity(locked_slice.len() + locked_overflow.len());
             locked_resources.extend_from_slice(locked_slice);
@@ -5267,7 +5236,8 @@ impl Game {
             cache.view_tiles[pid] = Some(CachedViewTiles {
                 rules_ptr,
                 src_write_chain,
-                mem_epoch,
+                memories,
+                disputed,
                 visible_bits: cur_bits.clone(),
                 locked_resources,
                 view_cities_owners_stamp,
@@ -5381,7 +5351,7 @@ impl Game {
         pid: usize,
         cur_bits: &TileBits,
         src_write_chain: u64,
-        mem_epoch: u64,
+        memory: &SharedMemory,
         any_hidden_res: bool,
         resource_hidden: &impl Fn(Name) -> bool,
         unknown_terrain: Name,
@@ -5393,8 +5363,7 @@ impl Game {
         if src_written.len() > 1024 {
             return None;
         }
-        let mem = &self.players[pid].remembered_tiles;
-        let mem_written = mem.writes_since(cached.mem_epoch)?;
+        let mem_written = memory.writes_since(&cached.memories)?;
         if mem_written.len() > 256 {
             return None;
         }
@@ -5481,6 +5450,7 @@ impl Game {
                 };
                 dirty_indices.push(idx);
             }
+            dirty_indices.extend(&cached.disputed);
             dirty_indices.sort_unstable();
             dirty_indices.dedup();
             if dirty_indices.len() > 512 {
@@ -5498,17 +5468,24 @@ impl Game {
                     let prev = &prev_tiles[idx];
                     let prev_unknown = prev.terrain == unknown_terrain;
                     let (mut new_tile, is_seen, remembered_owner) = if cur_bits.contains(idx) {
+                        cached.disputed.remove(&idx);
                         let mut tile = *src;
                         if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                             tile.resource = None;
                         }
                         (tile, true, None)
-                    } else if let Some(known_tile) = mem.get(&pos) {
-                        let mut tile = known_tile.tile;
+                    } else if let Some(Sighting { tile, disputed }) = memory.get(pos) {
+                        if disputed {
+                            cached.disputed.insert(idx);
+                        } else {
+                            cached.disputed.remove(&idx);
+                        }
+                        let remembered_owner = tile.owner;
+                        let mut tile = tile.tile;
                         if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
                             tile.resource = None;
                         }
-                        (tile, false, known_tile.owner)
+                        (tile, false, remembered_owner)
                     } else {
                         if !prev_unknown {
                             return false;
@@ -5900,7 +5877,7 @@ impl Game {
             }
         }
         cached.src_write_chain = src_write_chain;
-        cached.mem_epoch = mem_epoch;
+        cached.memories = memory.epochs();
         cached.visible_bits = cur_bits.clone();
         cached.max_fallout_until = patch_max_fallout;
         Some(RedactedViewTilesResult {
@@ -5920,7 +5897,7 @@ impl Game {
 
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn build_redacted_view_tiles_fresh<'a>(
+    fn build_redacted_view_tiles_fresh(
         &self,
         target_map: &mut WorldMap,
         view_rules: &Arc<Rules>,
@@ -5929,7 +5906,7 @@ impl Game {
         visible: &impl SightSet,
         any_hidden_res: bool,
         resource_hidden: &impl Fn(Name) -> bool,
-        remembered_source: &RememberedTileSource<'a>,
+        memory: &SharedMemory,
     ) -> FreshRedactedViewTiles {
         // Redacting into a fresh tile buffer preserves tile order without
         // first memmoving the entire shared `Arc<Vec<Tile>>` via `make_mut`
@@ -5957,29 +5934,9 @@ impl Game {
         let mut border_masks: Option<(u64, u64)> = None;
         let src_tiles = self.map.tiles.values().as_slice();
         let tile_count = src_tiles.len();
-        // Both `src_tiles` and `remembered_source` (`TileMemory::iter()` /
-        // `BTreeMap::iter()`) are strictly ordered by ascending `Pos`. A single
-        // two-pointer sorted merge resolves unseen remembered tiles in O(1)
-        // sequential comparisons with zero scratch allocation, zero coordinate
-        // hashing/folding, and zero scatter/gather writes.
-        enum MemCursor<'a> {
-            Own(crate::world::TileMemoryIter<'a>),
-            Merged(std::collections::btree_map::Iter<'a, Pos, (u32, &'a RememberedTile)>),
-        }
-        impl<'a> MemCursor<'a> {
-            #[inline]
-            fn next_entry(&mut self) -> Option<(Pos, &'a RememberedTile)> {
-                match self {
-                    Self::Own(it) => it.next().map(|(&pos, entry)| (pos, entry)),
-                    Self::Merged(it) => it.next().map(|(&pos, &(_, entry))| (pos, entry)),
-                }
-            }
-        }
-        let mut mem_cursor = match remembered_source {
-            RememberedTileSource::Own(memory) => MemCursor::Own(memory.iter()),
-            RememberedTileSource::Merged(map) => MemCursor::Merged(map.iter()),
-        };
-        let mut mem_next = mem_cursor.next_entry();
+        // Both the map's tiles and every memory are in ascending order of `Pos`.
+        let mut remembered = memory.in_order();
+        let mut disputed = BTreeSet::new();
         let mut new_tiles = Vec::with_capacity(tile_count);
         let mut max_fallout_until = 0u32;
         for (index, src) in src_tiles.iter().enumerate() {
@@ -6001,43 +5958,27 @@ impl Game {
                     known_indices.push(index);
                 }
                 (tile, true, None)
-            } else {
-                while let Some((mpos, _)) = mem_next {
-                    if mpos < pos {
-                        mem_next = mem_cursor.next_entry();
-                    } else {
-                        break;
-                    }
+            } else if let Some(sighting) = remembered.at(pos) {
+                if sighting.disputed {
+                    disputed.insert(index);
                 }
-                if let Some((mpos, known_entry)) = mem_next {
-                    if mpos == pos {
-                        mem_next = mem_cursor.next_entry();
-                        let mut tile = known_entry.tile;
-                        if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
-                            tile.resource = None;
-                        }
-                        if tile.terrain == unknown_terrain {
-                            unknown_indices.push(index);
-                        } else {
-                            known_indices.push(index);
-                        }
-                        (tile, false, known_entry.owner)
-                    } else {
-                        let mut tile = unknown_template;
-                        tile.pos = pos;
-                        unknown_indices.push(index);
-                        new_tiles.push(tile);
-                        // A probe is an assumption, never knowledge of hidden terrain.
-                        continue;
-                    }
-                } else {
-                    let mut tile = unknown_template;
-                    tile.pos = pos;
+                let mut tile = sighting.tile.tile;
+                if any_hidden_res && tile.resource.is_some_and(resource_hidden) {
+                    tile.resource = None;
+                }
+                if tile.terrain == unknown_terrain {
                     unknown_indices.push(index);
-                    new_tiles.push(tile);
-                    // A probe is an assumption, never knowledge of hidden terrain.
-                    continue;
+                } else {
+                    known_indices.push(index);
                 }
+                (tile, false, sighting.tile.owner)
+            } else {
+                let mut tile = unknown_template;
+                tile.pos = pos;
+                unknown_indices.push(index);
+                new_tiles.push(tile);
+                // A probe is an assumption, never knowledge of hidden terrain.
+                continue;
             };
             if let Some(cid) = tile.owner_city {
                 if let Some(city_owner) = view_cities.owner_of(cid) {
@@ -6139,6 +6080,7 @@ impl Game {
             tile_wonder_indices,
             unknown_indices,
             known_indices,
+            disputed,
         }
     }
 
@@ -8185,6 +8127,8 @@ mod deal_quotes;
 mod treaty_terms;
 pub(in crate::game) use treaty_terms::TreatyTerms;
 mod route_quotes;
+mod shared_memory;
+use shared_memory::{SharedMemory, Sighting};
 
 #[cfg(test)]
 mod tests;
