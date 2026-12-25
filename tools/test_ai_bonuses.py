@@ -520,7 +520,9 @@ class RecordTest(unittest.TestCase):
             self.assertFalse(ai_bonuses.readback([*start, {**third, **bad}], config)["took"])
 
     def test_a_pending_grant_clears_only_when_its_own_seat_and_city_finish(self):
-        config = play.build_config(game("--civvis-difficulty", "8", "--rival-cheat-level", "5,0,0,0,0"))
+        # Start at Prince so both seats owe a Settler and Builder for city one.
+        config = play.build_config(game("--difficulty", "DIFFICULTY_PRINCE", "--civvis-difficulty", "8",
+                                        "--rival-cheat-level", "5,0,0,0,0"))
         pending = {"seat": 0, "city": 1, "status": "city_pending", "settlers": 0, "builders": 1}
         pair = {**pending, "status": "city_units", "settlers": 1}
         save = [{"seat": 0, "status": "carried", "level": 4},
@@ -608,6 +610,41 @@ class RecordTest(unittest.TestCase):
             self.assertFalse(ai_bonuses.readback([*both, extra], config)["took"])
         self.assertTrue(ai_bonuses.readback([dict(seat=1, level=4, status="carried"), second],
                                             config)["took"])
+
+    def test_reload_checks_the_units_it_sees_without_requiring_the_opening_again(self):
+        # At turn four the human and restored Deity seats had already
+        # founded their capitals. Only their second grants came after reload.
+        config = play.build_config(game("--players", "3", "--rival-mods", "civvis-ai-fix",
+                                        "--ai-fix-lineup", "split", "--ai-fix-difficulty", "5",
+                                        "--cheat-level", "match"))
+        saved = [dict(seat=seat, level=level, status="carried")
+                 for seat, level in enumerate((4, 1, 4))]
+        second = dict(status="city_units", city=2, settlers=1, builders=1)
+        self.assertTrue(ai_bonuses.readback(saved, config, founded=2)["took"])
+        for seat in (0, 2):
+            grant = dict(second, seat=seat)
+            # A city founded before the save may since have fallen.
+            self.assertTrue(ai_bonuses.readback([*saved, grant], config, founded=1)["took"])
+            for wrong in (dict(grant, settlers=3), dict(grant, builders=0),
+                          dict(grant, city=3), dict(grant, city=3, settlers=0, builders=0)):
+                with self.subTest(wrong=wrong):
+                    self.assertFalse(ai_bonuses.readback([*saved, wrong], config)["took"])
+        warriors = dict(status="warriors", seat=1, added=1, pending=0)
+        self.assertTrue(ai_bonuses.readback([*saved, warriors], config)["took"])
+        self.assertFalse(ai_bonuses.readback([*saved, warriors, warriors], config)["took"])
+        offset = dict(warriors, added=-1)
+        self.assertFalse(ai_bonuses.readback([*saved, warriors, offset, warriors], config)["took"])
+
+    def test_reload_of_an_increase_checks_only_the_extra_units(self):
+        config = play.build_config(game("--players", "2", "--rival-mods", "civvis-ai-fix",
+                                        "--ai-fix-bonuses", "6"))
+        saved = dict(status="carried", seat=1, level=6)
+        last = dict(status="city_units", seat=1, city=3, settlers=1, builders=1)
+        retry = dict(status="warriors", seat=1, added=1, pending=0)
+        self.assertTrue(ai_bonuses.readback([saved, last, retry], config)["took"])
+        # Deity already provided the first two cities and four Warriors.
+        for extra in (dict(last, city=2), dict(retry, added=3)):
+            self.assertFalse(ai_bonuses.readback([saved, extra], config)["took"])
 
     def test_the_summary_says_what_the_game_took(self):
         config = play.build_config(game("--cheat-level", "4", "--rival-cheat-level", "5,0,0,0,0"))

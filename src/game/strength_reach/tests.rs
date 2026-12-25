@@ -97,12 +97,12 @@ fn a_government_reaches_neither_robots_nor_monks_nor_carriers() {
 }
 
 #[test]
-fn finest_hour_is_for_a_fight_at_home_or_an_attack_on_somebody_beside_it() {
+fn finest_hour_reaches_all_but_the_robot_at_home_and_from_beside_it() {
     for (tiles, bonus) in [
         (vec![OURS, THEIRS], [5.0, 5.0]),
-        // The attacker's own tile does not count, nor a target beside the land.
+        // A blow struck out of the land has nothing, one from beside it has.
         (vec![OURS], [0.0, 5.0]),
-        (vec![BEHIND_OURS], [0.0, 5.0]),
+        (vec![BEHIND_OURS], [5.0, 5.0]),
         (vec![PAST_THEIRS], [0.0, 0.0]),
         (vec![], [0.0, 0.0]),
     ] {

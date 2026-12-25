@@ -657,11 +657,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
     // where it had none; the meteor showers' and the nuclear accidents' rows
     // move out of the engine's code.
-    // 2026-12-25: Global Coalition's Strength is for a fight in friendly land, not
-    // beside it, so it has an effect of its own.
+    // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
+    // to the row for 10 Citizens.
+    // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
+    // counts from beside the border too, the second on friendly land only.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7ec11e5eab15804b"
+        "fnv1a64:3bf98d4cf367674d"
     );
 }
 

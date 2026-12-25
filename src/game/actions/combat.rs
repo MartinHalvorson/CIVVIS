@@ -1468,7 +1468,7 @@ impl Game {
 
     /// What an aircraft brings to a fight in the air over `target`.
     pub(in crate::game) fn air_fight_strength(&self, aircraft: &Unit, target: Pos) -> f64 {
-        self.unit_unembarked_strength(aircraft) + self.territory_card_strength(aircraft, target)
+        self.unit_unembarked_strength(aircraft) + self.home_ground_cards(aircraft, target)
     }
 
     /// Resolve the strongest non-air interceptor and the strongest patrolling

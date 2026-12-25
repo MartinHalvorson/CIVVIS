@@ -1243,7 +1243,7 @@ real traits are in `src/game/leader_combat.rs`:
 | Gorgo | +1 for each Military policy slotted | yes |
 | Philip II | +5 against players of another religion | yes |
 | Lautaro | +10 against civilizations in a Golden Age, and Free Cities | yes |
-| Hojo Tokimune | +5 over land beside the Coast, and for ships over Coast | no, database only |
+| Hojo Tokimune | +5 over land beside the Coast and over shallow water, for land units and ships | yes (2026-12-25): 1 of 1 strike at coastal land, and none of 7 inland |
 | Theodore Roosevelt (Rough Rider) | +5 over the Capital's continent | no, database only |
 | Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
 | Nader Shah | +5 attacking a unit at full health | no, database only |
@@ -1932,9 +1932,9 @@ an `effects` key in `data/units.json`.
 | Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
 | Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
 | Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
-| Digger | +10 on coastal land, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
-| Cossack | +5 in its own territory, and beside it when it is the one attacked; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
-| Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
+| Digger | +10 on coastal land and against a ship in shallow water, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
+| Cossack | +5 against a unit in its own territory, or from beside that territory; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
+| Malón Raider | +5 within 4 tiles of friendly territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
 | Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
@@ -1945,12 +1945,12 @@ an `effects` key in `data/units.json`.
 | Hypaspist | +5 attacking a city or an Encampment, +50% Support | `HYPASPIST_SIEGE_BONUS`, `HYPASPIST_SUPPORT_BONUS` |
 | De Zeven Provinciën | +7 attacking a city or an Encampment | `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS` |
 | Carolean | +3 for each point of Movement it has not used | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
-| Conquistador | +10 with its owner's religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
+| Conquistador | +10 with a friendly religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
 | Huszár | +3 for each Alliance in force | `HUSZAR_ALLIES_COMBAT_BONUS` |
 | Black Army | +3 for each levied unit beside it | `BLACK_ARMY_ADJACENT_LEVY` |
 | Llanero | +2 for each Llanero beside it | `LLANERO_ADJACENCY_STRENGTH` |
 | Jong | +5 in a formation | `JONG_BONUS_IN_FORMATION` |
-| Hetairoi | +5 with a Great General on its tile or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
+| Hetairoi | +5 with a friendly Great General on the tile under attack or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
 | Toa | an enemy beside it has 5 less, as beside a Varu | `TOA_NEGATIVE_COMBAT_MODIFIER` |
 | Samurai | its wounds take nothing from its strength | `SAMURAI_NO_REDUCTION_DAMAGE` |
 | Impi | twice the Flanking bonus, +25% experience | `IMPI_INCREASED_FLANKING_BONUS`, `IMPI_FASTER_COMBAT_XP` |
@@ -1961,12 +1961,10 @@ an `effects` key in `data/units.json`.
 
 How each is read:
 
-- **The ground is the tile under attack, for the attacker too.** That is what
-  the host's previews say of every plot requirement ("What the host's combat
-  previews say"). It is applied here to Hills, Woods, coast, Ocean, continent,
-  territory and parks. No log has a preview of one of these units.
-- **Neighbors are counted from the unit's own tile**, as a Hoplite's are. No
-  log says otherwise.
+- **The ground is the tile under attack, for the attacker too**: Hills, Woods,
+  coast, Ocean, continent and territory. Parks, the border a Cossack stands
+  beside and most neighbors are the unit's own tile's. "Whose tile a combat row
+  asks about" has the list and how each was read.
 - **An embarked unit defends with none of it**, as it does without Oligarchy's.
 - **A Carolean fights by the Movement it has before the blow**, so the strengths
   of a melee attack are read before the attack is paid for. Fortifying takes a
@@ -1987,6 +1985,69 @@ the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
 Conquistador's conversion of a captured city, the Impi's cheaper Corps and
 Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
 unit upgraded into one of the four.
+
+## Whose tile a combat row asks about (2026-12-25)
+
+A modifier's requirements are tested on its owner, the unit that has it, or on
+its subject, and in a fight the subject is the tile under attack. Which of the
+two a requirement asks is in the installed library, one test a requirement. We
+had asked the tile under attack of nearly all of them.
+
+| asks the tile under attack | asks the unit's own tile |
+|---|---|
+| `UNIT_IN_OWNER_TERRITORY` | `UNIT_ADJACENT_TO_OWNER_TERRITORY`, which its owner's own land fails |
+| `UNIT_ON_HOME_CONTINENT` | `NEAR_RELIGIOUS_CITY` |
+| `UNIT_ON_COAST` | `UNIT_PLOT_HAS_NATIONAL_PARK` |
+| terrain, feature and Hills | `UNIT_IN_ENEMY_TERRITORY` |
+| `PLOT_ADJACENT_FRIENDLY_TERRITORY` | `UNIT_IN_FORMATION` |
+| `PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES` | `PLOT_ADJACENT_FRIENDLY_UNIT_TAG_MATCHES` |
+
+*Friendly* territory and units are the player's, its allies' and those of the
+city-states it is Suzerain of. *Owner* is the player alone.
+
+What the logged previews of our own strikes say, by the tile the unit stood on
+when it was ordered to strike and the tile it struck:
+
+| strikes | stood on | struck | bonus |
+|---|---|---|---|
+| Cossack, 3 | own land | own land | +5 |
+| Cossack, 4 | own land | off it | none |
+| Cossack, 1 | beside own land | off it | +5 |
+| Cossack, 21 | farther out | off it | none |
+| Finest Hour, 2 | own land | own land | +5 |
+| Finest Hour, 1 | own land | off it | none |
+| Digger, 19 | own land or not | off it | +5 |
+| Digger, 2 | own land or beside it | own land | none |
+
+A Digger had its +10 in 49 of 49 previews of a fight on coastal land, 41 of them
+struck, and in none of 39 farther inland or beside a lake. The 7 struck while
+embarked had no bonus of any kind. Defender of the Faith was in 163 strikes from
+its owner's land, 62 of them at targets off it.
+
+What changed:
+
+- **A Cossack that strikes out of its own land has nothing**, and one standing
+  just outside the border has its 5 against anything. We gave both by the tile
+  struck and its neighbors.
+- **Finest Hour is the Cossack's rule** (`border_combat`), and now counts for
+  Ranged and Bombard Strength too, where it was in melee strength only.
+- **Global Coalition is another rule** (`friendly_ground_combat`): its row allows
+  a distance of 0, so the tile struck must itself be friendly land. We paid it a
+  tile beyond the border and left out allies and city-states.
+- **A Malón Raider** counts an ally's and a client city-state's land, **a
+  Conquistador** their religious units, and **a siege gun** their Observation
+  Balloons and Drones.
+- **A Mountie's park** is within 2 of the Mountie. **A Hetairoi's Great General**
+  is within 1 of the tile struck.
+- **Coast is one test for every unit**: a Digger or a land unit of Hojo's has its
+  bonus against a ship in shallow water, and his ships against a unit ashore.
+- **Crusade and Defender of the Faith** ask whether the city is the unit's
+  owner's. An ally's, a declared friend's or a client's city is foreign: Crusade
+  counts there, as in the 4 logged fights on a city-state's land, and Defender of
+  the Faith does not. We had both the other way round.
+
+Not seen in a log, and from the library alone: a Mountie beside a park, a
+Hetairoi with a general near, an ally's land or Balloon, and Global Coalition.
 
 ## Mother Russia (2026-12-23)
 
@@ -2445,9 +2506,9 @@ and warm water as a flat map's do.
 order of its own, so a seed is not plot for plot the game's world. 🟡 A river's
 direction is counted in turns here, not named by compass point, and each step
 is valued by the plot at the far end of the edge it lays; the script values a
-plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
-`FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
-unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
+plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
+`FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
+[its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
 🟡 The division of the land into one region for each start is compiled, and so
 is the score that puts a region's plots in order. Both remain CIVVIS's own. What
@@ -2471,10 +2532,36 @@ against 64 recorded Continents games. Live figures cover revealed plots only.
 On 84x54 Continents worlds the new generator gives 204 land plots per volcano,
 9.8% Mountains and 24.3% Hills. The live games show 198, 8.2% and 26.3%.
 
-🟡 `Map.FindSecondContinent` is compiled. CIVVIS reads it as two continents within
-range of the plot. Earth maps place these features by hand, so they keep their
+`Map.FindSecondContinent` is compiled, and is read in
+[the next section](#how-land-becomes-continents-2026-12-25). Earth maps place these features by hand, so they keep their
 own density and no seam pass. `CAPABILITY_MEGADISASTERS` doubles the volcano
 budget under Apocalypse, and map generation does not yet see game modes here.
+
+## How land becomes continents (2026-12-25)
+
+`TerrainBuilder.StampContinents` and `Map.FindSecondContinent` are compiled. Both
+were read in the game's own library. The code is `src/mapgen/continents.rs`.
+
+An *area* is land joined without crossing water or a mountain. The number of
+continents is `Maps.Continents`, as before.
+
+| Rule | The engine before |
+|---|---|
+| An area gets a continent of its own when it has more tiles than the land divided by the number of continents and by three | half an even share, and mountains did not part areas |
+| If none has as many, the measure is the size of the *n*th largest area | the largest areas until there were enough |
+| The rest are dealt one at a time to the area with the most tiles for each continent it has | largest remainders |
+| An area is parted by growing all its continents at one pace. The first starts from the tile farthest from the edge of the area, each other from the tile farthest from the edge and from all before it | the first from a tile drawn at random, each other from the tile farthest from those before it, out on the coast |
+| Any other area goes whole to the continent nearest to the mean of its tiles' coordinates | the nearest starting tile of a continent to its closest shore |
+| Mountains and lakes go to the nearest continent, tile by tile | mountains with their area; lakes to none |
+
+A seam is land with land of another continent within three tiles. Water is on no
+seam. CIVVIS counted straits too, and since `AddTerrainFromContinents` divides the
+number of seam plots by the volcanoes it wants there, it rolled too few of them
+along the seams.
+
+🟡 On a globe an island goes tile by tile, because its tiles' coordinates have no
+mean. 🟡 Which tile is taken among equally far ones depends on the order the game
+walks the map in, and is ours.
 
 ## Nuclear accidents, and an audit that had never run (2026-12-24)
 
@@ -2592,7 +2679,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2601,6 +2688,51 @@ rows were read from the installed files on 2026-12-24.
 
 🟡 No recorded game has sold a district for Faith, so that price rests on the
 rule units and buildings follow, which recorded games do show.
+
+## A soldier in the Encampment garrisons the city (2026-12-25)
+
+"Cities with a garrisoned unit" is `REQUIREMENT_CITY_HAS_GARRISON_UNIT` for
+Retainers, Limitanei, Martial Law and the Zulu's Isibongo. Its test is compiled. Read
+in the game's own library, it walks every defended district of the city that is not
+pillaged, and stops at the first with a unit of any strength on it. The Loyalty a
+garrison brings an occupied city (`IDENTITY_PER_TURN_FROM_MARTIAL_LAW`) walks the same
+list. So a soldier in the Encampment, or in Gaul's Oppidum, counts. CIVVIS looked at the
+City Center alone.
+
+The live logs agree. With Retainers in place, the Amenities a city has from policies
+moved like this from one turn to the next, over 26 games:
+
+| the only soldier in the city | one more | the same | one or more fewer |
+|---|---|---|---|
+| steps into the Encampment | 39 | 6 | 0 |
+| steps out of it | 0 | 2 | 9 |
+
+`Game::garrison_plots` and `Game::garrison_formation` hold the rule. A step onto a
+defending district or off it now drops the kept city yields, as one at a City Center does.
+
+## What a city has about it (2026-12-25)
+
+`REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` and `REQUIREMENT_CITY_HAS_X_FEATURE_TYPE` count
+the plots within three tiles of the City Center that the city's owner holds. The
+Research Station's text says as much: "within 3 tiles of a city and owned by this
+player". A plot that belongs to a neighbour city of the same player counts. One the city
+holds four or five tiles out does not. Two rules ask, and CIVVIS counted the city's own
+plots at any distance for both:
+
+- the Amundsen-Scott Research Station, which doubles its yields in a city with five
+  Snow or Snow Hills plots;
+- Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
+  Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
+  every fissure.
+
+## A Stadium in a city of 20 (2026-12-25)
+
+`STADIUM_10_POPULATION_TOURISM` gives 2 Tourism and `STADIUM_20_POPULATION_TOURISM` 5.
+They are two modifiers, and a city of 20 meets both, so its Stadium draws 7. CIVVIS paid
+the larger alone. In the live logs (67 games with a Stadium) Tourism rose by at least 5
+each of the 13 times a city with one grew from 19 Citizens to 20, and by at least 7 each
+of the 7 times one was finished in a city of 20 or more. The Prasat's rows are 10 and 10
+for a text of 10 and 20, and that total was right.
 
 ## Closed: where the Natural Wonders stand (2026-12-24)
 
@@ -10897,16 +11029,10 @@ melee sum only. 322 Archers and 174 Crossbowmen of Byzantium's were previewed wi
 and Germany plays him unless a board shows Ludwig. Six logged blows of his named it, all by
 units that shoot. It is a row of `leader_combat.rs` now.
 
-**Where the two cards count.** Like every bonus with a place in it, they ask for the tile
-under attack, for the attacker too.
-
-- Global Coalition is for friendly land: all 175 fights that named it were on the
-  player's own land (138) or that of a city-state it was Suzerain of (37), and six
-  attackers who stood at home and struck out of it had nothing. The simulator also paid
-  it beside the land, and never on a city-state's.
-- Finest Hour and the Cossack are for the land or beside it. "Beside" is for the
-  unit under attack: attackers had the bonus in 8 of 8 blows at a target inside the
-  land and in 0 of 4 at one beside it.
+**Where Global Coalition counts** is as "Whose tile a combat row asks about" has it from
+the library: all 175 logged fights that named it were on the player's own land (138) or that
+of a city-state it was Suzerain of (37), and six attackers who stood at home and struck out
+of it had nothing.
 
 **An air strike is a fight like any other.** The strike of an aircraft on a unit had its
 base strengths, promotions and governments, and nothing else. In 2,468 logged ones, 968 of
@@ -10961,5 +11087,4 @@ matchups, leaders, cards and Visibility never count. The simulator added all of 
 not the fuel. A city's own shot at one follows the same rule here, which no preview shows.
 
 **Not measured:** fights between aircraft, which still have none of these but the two
-cards; one Cossack that attacked a city from beside its land had its +5, where the
-simulator gives none.
+cards.

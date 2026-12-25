@@ -127,9 +127,19 @@ fn hojo_fights_better_beside_the_coast() {
     assert_eq!(edge(&game), [5.0, 5.0, 0.0, 0.0]);
     let galley = game.spawn_test_unit("galley", 0, OURS);
     let galley = game.units[&galley].clone();
+    // Both rows ask the one question of the tile under attack, so a ship has
+    // its 5 against the shore and a land unit against a ship.
     assert_eq!(game.ground_strength(&galley, (6, 4)), 5.0);
-    assert_eq!(game.ground_strength(&galley, THEIRS), 0.0);
+    assert_eq!(game.ground_strength(&galley, THEIRS), 5.0);
+    assert_eq!(game.ground_strength(&galley, OURS), 0.0);
     game.remove_unit(galley.id);
+    let warrior = game.spawn_test_unit("warrior", 0, OURS);
+    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 5.0);
+    // Embarked it defends without.
+    game.relocate(warrior, (6, 4));
+    assert!(game.is_embarked(&game.units[&warrior]));
+    assert_eq!(game.ground_strength(&game.units[&warrior], (6, 4)), 0.0);
+    game.remove_unit(warrior);
     // Tokugawa's Japan has none of it.
     observe(&mut game, "LEADER_TOKUGAWA");
     assert_eq!(edge(&game), [0.0; 4]);

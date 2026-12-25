@@ -22,8 +22,7 @@ use crate::shared_sort::SharedSort;
 mod bias;
 mod gifts;
 mod sites;
-#[cfg(test)]
-pub(crate) use bias::start_answers_bias;
+pub use bias::start_answers_bias;
 pub use bias::{assign_city_states_by_bias, assign_starts_by_bias};
 use sites::{SiteTests, MAJOR_TESTS, MINOR_TESTS};
 #[cfg(test)]
@@ -241,27 +240,27 @@ pub(super) fn layout_balance_percentages(
 
 /// Shipped `START_DISTANCE_MAJOR_CIVILIZATION`: major civilizations are aimed
 /// this far apart, not as far apart as the landmass allows.
-pub(crate) const START_DISTANCE_MAJOR: i32 = 12;
+pub const START_DISTANCE_MAJOR: i32 = 12;
 
 /// Shipped `START_DISTANCE_RANGE_MAJOR`: how far either side of the target a
 /// start may sit before the placement counts as a compromise.
-pub(crate) const START_RANGE_MAJOR: i32 = 2;
+pub const START_RANGE_MAJOR: i32 = 2;
 
 /// Shipped `START_DISTANCE_MINOR_MAJOR_CIVILIZATION`: a city-state is aimed
 /// this far from the nearest major civilization.
-pub(crate) const START_DISTANCE_MINOR_MAJOR: i32 = 6;
+pub const START_DISTANCE_MINOR_MAJOR: i32 = 6;
 
 /// Shipped `START_DISTANCE_MINOR_CIVILIZATION_START`: and this far from
 /// another city-state.
-pub(crate) const START_DISTANCE_MINOR_MINOR: i32 = 5;
+pub const START_DISTANCE_MINOR_MINOR: i32 = 5;
 
 /// Shipped `START_DISTANCE_MINOR_NATURAL_WONDER`. `__NaturalWonderBuffer`
 /// rejects a site with a Natural Wonder inside this range, the distance itself
 /// included, so the nearest legal site stands one tile farther out.
-pub(crate) const START_DISTANCE_MINOR_NATURAL_WONDER: i32 = 3;
+pub const START_DISTANCE_MINOR_NATURAL_WONDER: i32 = 3;
 
 /// Shipped `START_DISTANCE_MAJOR_NATURAL_WONDER`.
-pub(crate) const START_DISTANCE_MAJOR_NATURAL_WONDER: i32 = 2;
+pub const START_DISTANCE_MAJOR_NATURAL_WONDER: i32 = 2;
 
 /// The one start distance that is a rule rather than an aim.
 ///
@@ -277,7 +276,7 @@ pub(crate) const START_DISTANCE_MAJOR_NATURAL_WONDER: i32 = 2;
 /// world where the nearest legal tile can be on another island: aiming for
 /// "five from the last city-state" then scores a neighbouring rock two tiles
 /// away above an empty island ten tiles away, and takes it.
-pub(crate) const MIN_START_SEPARATION: i32 = 4;
+pub const MIN_START_SEPARATION: i32 = 4;
 
 /// Every *other* start distance is a floor too, not a target.
 ///
@@ -289,15 +288,15 @@ pub(crate) const MIN_START_SEPARATION: i32 = 4;
 /// with room to spare unused and, worse, let the pull overrule the floor above:
 /// measured over 72 generated worlds, starts landed as close as 2 hexes apart
 /// on Continents, Small Continents and Planet.
-pub(crate) const MAJOR_START_BUFFER: i32 = START_DISTANCE_MAJOR - START_RANGE_MAJOR;
+pub const MAJOR_START_BUFFER: i32 = START_DISTANCE_MAJOR - START_RANGE_MAJOR;
 
 /// `__MinorMajorCivBuffer`: a city-state may not sit within
 /// `START_DISTANCE_MINOR_MAJOR_CIVILIZATION` of a major civilization.
-pub(crate) const MINOR_MAJOR_BUFFER: i32 = START_DISTANCE_MINOR_MAJOR;
+pub const MINOR_MAJOR_BUFFER: i32 = START_DISTANCE_MINOR_MAJOR;
 
 /// `__MinorMinorCivBuffer`: nor within `START_DISTANCE_MINOR_CIVILIZATION_START`
 /// of another city-state.
-pub(crate) const MINOR_MINOR_BUFFER: i32 = START_DISTANCE_MINOR_MINOR;
+pub const MINOR_MINOR_BUFFER: i32 = START_DISTANCE_MINOR_MINOR;
 
 /// How much one tile is worth to whoever ends up working it. Civilization VI
 /// scores every plot's fertility before it considers a single start and then

@@ -170,7 +170,7 @@ fn a_slow_city_leaves_the_lent_army_margin_to_fast_cities() {
 /// without a declaration, and keeps its beeline while it does.
 #[test]
 fn a_surge_appointed_into_a_running_war_arms_without_declaring() {
-    let (mut game, _, objective) = air_surge_fixture(941_112);
+    let (mut game, _, objective) = air_surge_fixture(941_113);
     game.at_war.insert((0, 1));
     game.at_war.insert((1, 0));
     let mut ai = air_surge_ai();

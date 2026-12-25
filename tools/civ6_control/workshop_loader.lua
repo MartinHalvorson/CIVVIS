@@ -23,20 +23,79 @@ function CivvisStatic.scalar(kind, text)
 	if kind == "s" then return text; end
 	return nil;
 end
+-- LoadSaveMenu_Shared.lua:242. Use the shape of the local save path only
+-- to avoid asking SQLite for the other system's file. On an unknown host
+-- keep trying both paths, as before.
+function CivvisStatic.native(path)
+	local ok, save = pcall(function()
+		return UI.GetSaveLocationPath(SaveLocations.LOCAL_STORAGE, SaveTypes.SINGLE_PLAYER,
+			SaveLocationOptions.NO_OPTIONS, true);
+	end);
+	if ok and type(save) == "string" then
+		if save:match("^%a:[/\\]") then return not path:match("^/[^/]"); end
+		if save:match("^/[^/]") then return not path:match("^%a:/"); end
+	end
+	return true;
+end
+-- UI contexts share a connection. DB.Query can return the same empty
+-- table for a failed ATTACH as for a successful one. Only a list with
+-- main and no alias proves the name is free.
+function CivvisStatic.channel(alias)
+	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	if not ok or type(rows) ~= "table" then return nil; end
+	local channel = nil;
+	for _, row in ipairs(rows) do
+		if string.lower(tostring(row.name)) == alias then return (string.gsub(tostring(row.file or ""), "\\", "/")); end
+		if row.name == "main" then channel = false; end
+	end
+	return channel;
+end
+-- Temporary connections for settings and the Single Player heartbeat.
+-- Only the caller that proved it acquired the name may use or detach it.
+-- false is an observed miss; nil means busy, mismatched or unknown.
+function CivvisStatic.attach(path, alias)
+	if CivvisStatic.channel(alias) ~= false then return nil; end
+	pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS " .. alias); end);
+	local file = CivvisStatic.channel(alias);
+	if not file then return file; end
+	if file == path or (path:match("^%a:/") and file:lower() == path:lower()) then return true; end
+	return nil;
+end
+-- Share only a failed open, never settings or an empty seat. The companion
+-- writes before the game loads. Forget misses at the end of this load and
+-- time them out too, in case the load was cancelled.
+function CivvisStatic.misses()
+	local ok, now = pcall(function() return tonumber(Automation.GetTime()); end);
+	if not ok or not now or not ExposedMembers then return nil; end
+	local missing = ExposedMembers.CivvisMissingSettings;
+	if not missing then
+		missing = {};
+		ExposedMembers.CivvisMissingSettings = missing;
+		pcall(function()
+			Events.LoadScreenClose.Add(function() ExposedMembers.CivvisMissingSettings = nil; end);
+		end);
+	end
+	return missing, now;
+end
 -- This script's rows from one candidate file, or nil when it holds none.
 function CivvisStatic.read(path, seat)
 	local safe = string.gsub(tostring(path or ""), "['\\]", "");
-	if safe == "" then return nil; end
-	if not pcall(function() DB.Query("ATTACH DATABASE '" .. safe .. "' AS civvisboot"); end) then
-		return nil;
-	end
+	if safe == "" or not CivvisStatic.native(safe) then return nil; end
+	local missing, now = CivvisStatic.misses();
+	local last = missing and missing[safe];
+	if last and now >= last and now - last < 5 then return nil; end
+	local attached = CivvisStatic.attach(safe, "civvisboot");
+	if attached == false and missing then missing[safe] = now; end
+	if not attached then return nil; end
 	local rows = nil;
 	pcall(function()
+		local tables = DB.Query("SELECT name FROM civvisboot.sqlite_master WHERE type='table' AND name='config'");
+		if type(tables) ~= "table" or not tables[1] then return; end
 		rows = DB.Query("SELECT key, sub, subkind, kind, value FROM civvisboot.config"
 			.. " WHERE seat = " .. tostring(seat) .. " ORDER BY key, ord");
 	end);
 	pcall(function() DB.Query("DETACH DATABASE civvisboot"); end);
-	return rows;
+	if type(rows) == "table" then return rows; end
 end
 function CivvisStatic.load()
 	local cfg = {};

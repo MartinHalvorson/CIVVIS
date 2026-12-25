@@ -59,6 +59,8 @@ pub(crate) struct EmbarkUnitTables {
     promo_combat_all_mask: u64,
     promo_no_wounded_penalty: Box<[(Name, f64)]>,
     promo_no_wounded_mask: u64,
+    border_combat_cards: Box<[(Name, f64)]>,
+    friendly_ground_cards: Box<[(Name, f64)]>,
     wounded_reduction_cards: Box<[(Name, f64)]>,
     belief_combat_cards: Box<[(Name, f64, f64)]>,
     /// `(building, req_district_non_cc, req_has_replacement, levied_unit_combat_strength)`.
@@ -202,15 +204,28 @@ impl EmbarkUnitTables {
             }
         }
 
+        let mut border_combat_cards = Vec::new();
+        let mut friendly_ground_cards = Vec::new();
         let mut wounded_reduction_cards = Vec::new();
         for (&name, spec) in &rules.policies {
             if spec.effects.is_empty() {
                 continue;
             }
+            let border = spec.effects.get_name(names.border_combat).unwrap_or(0.0);
+            let friendly = spec
+                .effects
+                .get_name(names.friendly_ground_combat)
+                .unwrap_or(0.0);
             let wr = spec
                 .effects
                 .get_name(names.wounded_penalty_reduction_pct)
                 .unwrap_or(0.0);
+            if border != 0.0 {
+                border_combat_cards.push((name, border));
+            }
+            if friendly != 0.0 {
+                friendly_ground_cards.push((name, friendly));
+            }
             if wr != 0.0 {
                 wounded_reduction_cards.push((name, wr));
             }
@@ -372,6 +387,8 @@ impl EmbarkUnitTables {
             promo_combat_all_mask,
             promo_no_wounded_penalty: promo_no_wounded_penalty.into_boxed_slice(),
             promo_no_wounded_mask,
+            border_combat_cards: border_combat_cards.into_boxed_slice(),
+            friendly_ground_cards: friendly_ground_cards.into_boxed_slice(),
             wounded_reduction_cards: wounded_reduction_cards.into_boxed_slice(),
             belief_combat_cards: belief_combat_cards.into_boxed_slice(),
             building_levied_cs: building_levied_cs.into_boxed_slice(),
@@ -528,6 +545,8 @@ pub(super) fn embark_unit_tables(rules: &Rules) -> &EmbarkUnitTables {
 
 struct EmbarkationNames {
     combat_all: Name,
+    border_combat: Name,
+    friendly_ground_combat: Name,
     adjacent_combat_strength: Name,
     combat_strength: Name,
     nihang: Name,
@@ -548,6 +567,8 @@ impl EmbarkationNames {
         static NAMES: OnceLock<EmbarkationNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
             combat_all: Name::new("combat_all"),
+            border_combat: Name::new("border_combat"),
+            friendly_ground_combat: Name::new("friendly_ground_combat"),
             adjacent_combat_strength: Name::new("adjacent_combat_strength"),
             combat_strength: Name::new("combat_strength"),
             nihang: Name::new("nihang"),
@@ -903,24 +924,31 @@ impl Game {
         }
     }
 
-    /// The best `adjacent_combat_strength` of a friend on `u`'s tile or beside
-    /// it.
+    /// The best `adjacent_combat_strength` of its owner's other units on the
+    /// unit's tile and beside it.
     #[inline(never)]
     fn scan_unit_adj_combat(&self, u: &Unit, tables: &EmbarkUnitTables) -> f64 {
-        let best_of = |occupants: &[u32]| {
-            occupants
-                .iter()
-                .filter(|&&other| other != u.id)
-                .map(|other| &self.units[other])
-                .filter(|other| other.owner == u.owner)
-                .map(|other| tables.adj_combat_val(other.kind))
-                .fold(0.0, f64::max)
+        let mut best = 0.0_f64;
+        let mut count = |occupants: &[u32]| {
+            for &other in occupants {
+                if other == u.id {
+                    continue;
+                }
+                let other_u = &self.units[&other];
+                if other_u.owner != u.owner {
+                    continue;
+                }
+                let val = tables.adj_combat_val(other_u.kind);
+                if val > best {
+                    best = val;
+                }
+            }
         };
         let Some(center) = self.map.tiles.index_of(u.pos) else {
-            return std::iter::once(u.pos)
-                .chain(self.nbrs(u.pos))
-                .map(|pos| best_of(self.unit_ids_at(pos)))
-                .fold(0.0, f64::max);
+            for position in std::iter::once(u.pos).chain(self.nbrs(u.pos).iter().copied()) {
+                count(self.unit_ids_at(position));
+            }
+            return best;
         };
         let fallback_nbrs;
         let nbr_slice = match self.map.cached_neighbor_indices() {
@@ -930,10 +958,54 @@ impl Game {
                 fallback_nbrs.as_slice()
             }
         };
-        std::iter::once(center)
-            .chain(nbr_slice.iter().map(|&n| n as usize))
-            .map(|index| best_of(self.occ.get_index(index)))
-            .fold(0.0, f64::max)
+        for index in std::iter::once(center).chain(nbr_slice.iter().map(|&n| n as usize)) {
+            count(self.occ.get_index(index));
+        }
+        best
+    }
+
+    /// Finest Hour and Global Coalition, by where the blow is struck.
+    ///
+    /// Finest Hour has the Cossack's requirement
+    /// ([`Game::on_own_land_or_from_beside_it`]); Global Coalition's is
+    /// friendly territory under the tile attacked and no farther. An embarked
+    /// unit defends without either.
+    pub(super) fn home_ground_cards(&self, u: &Unit, ground: Pos) -> f64 {
+        let owner = &self.players[u.owner];
+        let tracing = self.query_memo.policy_reads_on.get();
+        if owner.policies.is_empty() && !tracing {
+            return 0.0;
+        }
+        let tables = embark_unit_tables(&self.rules);
+        let names = EmbarkationNames::get();
+        let held = |name: Name, cards: &[(Name, f64)]| {
+            if tracing || !owner.attached_modifiers.is_empty() {
+                self.policy_effect(u.owner, name)
+            } else if owner.anarchy_turns == 0 && !cards.is_empty() {
+                EmbarkUnitTables::policy_sum(cards, &owner.policies)
+            } else {
+                0.0
+            }
+        };
+        let border = held(names.border_combat, &tables.border_combat_cards);
+        let friendly = held(names.friendly_ground_combat, &tables.friendly_ground_cards);
+        if (border == 0.0 && friendly == 0.0) || (ground == u.pos && self.is_embarked(u)) {
+            return 0.0;
+        }
+        let mut strength = 0.0;
+        if border != 0.0
+            && self.reaches(Reach::Card, u)
+            && self.on_own_land_or_from_beside_it(u, ground)
+        {
+            strength += border;
+        }
+        if friendly != 0.0
+            && self.reaches(Reach::SurfaceCard, u)
+            && self.is_friendly_ground(u.owner, ground)
+        {
+            strength += friendly;
+        }
+        strength
     }
 
     #[cold]
@@ -1209,8 +1281,10 @@ impl Game {
         }
         s += self.leader_unit_strength(u) + self.commander_strength(u) + self.ability_strength(u);
         s += self.wonder_strength(u);
-        if !owner.strategic_resource_shortages.is_empty() && maintenance_resource.is_some() {
-            s += self.unpaid_fuel_strength(u);
+        if !owner.strategic_resource_shortages.is_empty() {
+            if let Some(resource) = maintenance_resource {
+                s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
+            }
         }
         if u.hp < 100 || tracing_policies {
             s += self.wounded_combat_recovery_bonus(

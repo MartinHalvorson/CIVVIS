@@ -96,7 +96,7 @@
   "five_year_plan": {"slot":"economic","civic":"ideology","replaces":["craftsmen","natural_philosophy"],"note":"+100% Campus and Industrial Zone adjacency bonuses.","effects":{"campus_adjacency_pct":100,"industrial_zone_adjacency_pct":100}},
   "gunboat_diplomacy": {"slot":"diplomatic","civic":"ideology","replaces":"charismatic_leader","note":"Open city-state borders and +4 Influence per turn.","effects":{"influence_per_turn":4,"open_city_state_borders":1}},
   "lightning_warfare": {"slot":"military","civic":"ideology","replaces":["chivalry","limes","maneuver"],"note":"+50% Production toward all cavalry units.","effects":{"cavalry_production_pct":50},"unit_eras":[0, 1, 2, 3, 4, 5, 6, 7]},
-  "finest_hour": {"slot":"wildcard","civic":"suffrage","only_under":"democracy","note":"+5 Combat Strength in or adjacent to home territory.","effects":{"friendly_combat":5}},
+  "finest_hour": {"slot":"wildcard","civic":"suffrage","only_under":"democracy","note":"+5 Combat Strength in or adjacent to home territory.","effects":{"border_combat":5}},
   "new_deal": {"slot":"economic","civic":"suffrage","only_under":"democracy","replaces":"medina_quarter","note":"+4 Housing and +2 Amenities in cities with 3 specialty districts.","effects":{"housing_at_3_districts":4,"amenity_at_3_districts":2}},
   "martial_law": {"slot":"wildcard","civic":"totalitarianism","only_under":"fascism","note":"25% less war weariness and +4 garrison Loyalty.","effects":{"war_weariness_reduction_pct":25,"garrison_loyalty":4}},
   "third_alternative": {"slot":"military","civic":"totalitarianism","only_under":"fascism","note":"Late military, science, and power buildings provide Culture and Gold.","effects":{"late_building_culture":2,"late_building_gold":4}},
@@ -126,7 +126,7 @@
   "future_victory_science": {"slot":"wildcard","civic":"exodus_imperative","note":"Aerospace Contractors: Spaceports provide Aluminum and Power.","effects":{"spaceport_aluminum":3,"spaceport_power":3}},
   "future_counter_science": {"slot":"wildcard","civic":"cultural_hegemony","note":"Non-State Actors: Spies may choose any promotion.","effects":{"spy_any_promotion":1}},
   "future_victory_culture": {"slot":"wildcard","civic":"cultural_hegemony","note":"Hallyu: Rock Bands may choose any promotion.","effects":{"rock_band_any_promotion":1}},
-  "future_counter_domination": {"slot":"wildcard","civic":"smart_power_doctrine","note":"Global Coalition: +7 Combat Strength in friendly territory.","effects":{"friendly_land_combat":7}},
+  "future_counter_domination": {"slot":"wildcard","civic":"smart_power_doctrine","note":"Global Coalition: +7 Combat Strength in friendly territory.","effects":{"friendly_ground_combat":7}},
   "future_victory_diplomatic": {"slot":"wildcard","civic":"smart_power_doctrine","note":"Diplomatic Capital: +4 Diplomatic Favor per turn.","effects":{"diplomatic_favor_per_turn":4}},
 
   "isolationism": {"slot":"wildcard","dark_age":true,"eras":[1, 4],"note":"Dark Age (Policies_XP1 Classical-Industrial; PolicyModifiers ISOLATIONISM_*): domestic routes that stay on one continent provide +2 Food and +2 Production (Intercontinental=0), but Settlers cannot be trained or bought and no new cities may be settled. No route capacity and no Gold — those were CIVVIS guesses.","effects":{"domestic_same_continent_trade_food":2,"domestic_same_continent_trade_production":2,"no_settling":1}},
