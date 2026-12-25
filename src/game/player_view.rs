@@ -39,8 +39,6 @@ pub(crate) struct TerrainFlagsTable {
     pub(super) building_is_regional_candidate: Vec<bool>,
     pub(super) building_is_regional_power: Vec<bool>,
     pub(super) district_is_shared: Vec<bool>,
-    pub(super) wonder_is_route_gold: Vec<bool>,
-    pub(super) route_gold_wonders: Vec<Name>,
     pub(super) tech_affects_yields: Vec<bool>,
     pub(super) civic_affects_yields: Vec<bool>,
     pub(super) pantheon_names: Vec<Name>,
@@ -301,19 +299,6 @@ impl TerrainFlagsTable {
                 district_is_shared[id] = true;
             }
         }
-        let route_mult_key = crate::name!("route_district_gold_multiplier");
-        let mut route_gold_wonders: Vec<Name> = Vec::new();
-        let mut wonder_is_route_gold: Vec<bool> = Vec::new();
-        for (&wname, spec) in &rules.wonders {
-            if !spec.effects.is_empty() && spec.effects.get_name(route_mult_key).is_some() {
-                route_gold_wonders.push(wname);
-                let id = wname.id() as usize;
-                if id >= wonder_is_route_gold.len() {
-                    wonder_is_route_gold.resize(id + 1, false);
-                }
-                wonder_is_route_gold[id] = true;
-            }
-        }
         // ★ A Great Work's Tourism decides which works each city houses
         // (`housed_great_works_with_counts` fills the best slots first), and
         // a housed work pays its city Culture. So Printing's
@@ -450,8 +435,6 @@ impl TerrainFlagsTable {
             building_is_regional_candidate,
             building_is_regional_power,
             district_is_shared,
-            wonder_is_route_gold,
-            route_gold_wonders,
             tech_affects_yields,
             civic_affects_yields,
             pantheon_names,
@@ -1094,6 +1077,7 @@ impl ViewRatesContext {
                 bh.u64(u64::from(r.dest));
                 bh.usize(r.owner);
                 bh.u64(u64::from(r.ends));
+                bh.u64(game.route_share(r.origin, r.dest).into());
                 let base_h = bh.finish();
                 let owner_gov_h = if (t1.is_some() || t2.is_some()) && r.owner < n {
                     *self.gov_policy_hash[r.owner].get_or_insert_with(|| {
@@ -1475,6 +1459,12 @@ impl Game {
                 .filter(|route| route.owner == pid)
                 .cloned()
                 .collect(),
+            route_bonuses: self
+                .route_bonuses
+                .iter()
+                .filter(|bonus| self.cities.owner_of(bonus.origin) == Some(pid))
+                .copied()
+                .collect(),
             world_era: self.world_era,
             world_era_since: self.world_era_since,
             world_era_countdown_end: self.world_era_countdown_end,
@@ -1843,14 +1833,6 @@ impl Game {
                 .yields_max_fallout
                 .set((view_tiles_sid, view_max_fallout_until));
         }
-        let view_has_route_gold_wonder = !tile_wonders.is_empty()
-            && tile_wonders
-                .iter()
-                .any(|w| tf_table.route_gold_wonders.contains(w));
-        view.query_memo.route_gold_wonders.set(Some((
-            view.map.tiles.write_chain(),
-            view_has_route_gold_wonder,
-        )));
         for (cid, kind, pos) in foreign_defending_districts {
             if let Some(city_mut) = view.cities.get_mut(&cid) {
                 city_mut.districts.insert(kind, pos);
@@ -2639,7 +2621,6 @@ impl Game {
             rates_ctx.as_ref(),
             own_resolved_stamps,
             &own_city_sigs,
-            view_has_route_gold_wonder,
             view_tiles_delta.as_ref(),
         );
         let (observed_others, rival_religions) = {
@@ -3047,15 +3028,7 @@ impl Game {
                     .unwrap_or(false)
             });
             let is_national_park = tile.improvement == Some(national_park);
-            let is_route_gold_wonder = tile.wonder.is_some_and(|w| {
-                tf_table
-                    .wonder_is_route_gold
-                    .get(w.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
-            let global_impact = is_route_gold_wonder
-                || tile.submerged
+            let global_impact = tile.submerged
                 || tile.improvement == Some(feitoria)
                 || (is_national_park && owner_city_obj.is_none())
                 || (monopolies_mode && non_bonus_resource);
@@ -5315,18 +5288,7 @@ impl Game {
         has_routes: bool,
     ) -> bool {
         let feitoria = crate::name!("feitoria");
-        let is_route_wonder = |w: Option<Name>| {
-            w.is_some_and(|name| {
-                tf_table
-                    .wonder_is_route_gold
-                    .get(name.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            })
-        };
         if old_t.submerged != new_t.submerged
-            || is_route_wonder(old_t.wonder)
-            || is_route_wonder(new_t.wonder)
             || (old_t.improvement == Some(feitoria)) != (new_t.improvement == Some(feitoria))
         {
             return true;
@@ -6184,18 +6146,10 @@ impl Game {
             let any_resource =
                 tile.resource.is_some() || (old_flags & VIEW_DELTA_OLD_ANY_RESOURCE) != 0;
             let is_national_park = tile.improvement == Some(national_park);
-            let is_route_gold_wonder = tile.wonder.is_some_and(|w| {
-                tf_table
-                    .wonder_is_route_gold
-                    .get(w.id() as usize)
-                    .copied()
-                    .unwrap_or(false)
-            });
             // Distant impassable terrain/features only have non-local impact via
             // `route_walk`, which is invoked only when `need_route_walk` is true.
             let global_impact = tile.submerged
                 || tile.improvement == Some(feitoria)
-                || is_route_gold_wonder
                 || (is_national_park && owner_city_obj.is_none())
                 || (monopolies_mode && any_non_bonus)
                 || (need_route_walk
@@ -6679,7 +6633,6 @@ impl Game {
         rates_ctx: Option<&ViewRatesContext>,
         own_resolved_stamps: Option<OwnerRatesStamp>,
         own_city_sigs: &[(u32, u64)],
-        view_has_route_gold_wonder: bool,
         view_tiles_delta: Option<&ViewTilesDelta>,
     ) -> ViewModeledSweep {
         let Some(ctx) = rates_ctx else {
@@ -6705,10 +6658,8 @@ impl Game {
 
         let rules_ptr = Arc::as_ptr(&self.rules) as usize;
         let need_route_walk = !view.routes.is_empty() && {
-            view_has_route_gold_wonder || {
-                let tp = view.trading_post_route_ctx(pid);
-                tp.free_own_posts || tp.has_foreign_posts
-            }
+            let tp = view.trading_post_route_ctx(pid);
+            tp.free_own_posts || tp.has_foreign_posts
         };
         let (own_shared_tile_epoch, own_tile_epoch) =
             self.sync_view_modeled_tiles(view, pid, rules_ptr, need_route_walk, view_tiles_delta);

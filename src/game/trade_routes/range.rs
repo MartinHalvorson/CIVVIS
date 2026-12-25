@@ -1,12 +1,14 @@
-//! How far a Trade Route reaches.
+//! How far a Trade Route reaches, and what its way there adds to its Gold.
 //!
 //! A Trader has a number of tiles to walk and not a distance to span:
 //! `TRADE_ROUTE_BASE_RANGE` 15 from a city's land and twice that from its
 //! shore, once Traders can embark. It changes between land and water only at a
-//! City Center or a Harbor, and it lands with 15 tiles at the most. A Trading
-//! Post in one of the route owner's own cities on the way fills it up again:
-//! `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `TRADE_ROUTE_WATER_RANGE_REFUEL` 30.
-//! `docs/FIDELITY.md`, "How far a Trade Route reaches", has the live counts.
+//! City Center, a Harbor or a Canal, and it lands with 15 tiles at the most. A
+//! Trading Post of the route owner's on the way, in any city but an enemy's,
+//! fills it up again: `TRADE_ROUTE_LAND_RANGE_REFUEL` 15,
+//! `TRADE_ROUTE_WATER_RANGE_REFUEL` 30. `docs/FIDELITY.md`, "How far a Trade
+//! Route reaches", has the live counts, and "What a route's way adds to its
+//! Gold" those of the bonus.
 
 use super::super::*;
 
@@ -22,7 +24,7 @@ const PORTUGUESE_WATER_RANGE: u8 = 15;
 struct TraderRange {
     /// Tiles on water from a shore or a post; none before Traders embark.
     water: Option<u8>,
-    /// The player's own cities that hold a Trading Post of the player's.
+    /// The cities that hold a Trading Post of the player's, an enemy's left out.
     posts: Vec<u32>,
 }
 
@@ -31,13 +33,37 @@ struct TraderRange {
 const CITY: u8 = 1;
 /// The way across is by water.
 const WATER: u8 = 2;
-/// Land and water meet: a City Center, a Harbor or a shore of ours.
+/// Land and water meet: a City Center, a Harbor or a Canal.
 const MEETS: u8 = 4;
 /// Neither a mountain nor ice.
 const OPEN: u8 = 8;
+/// A Railroad, `Tile::road` 5.
+const RAILROAD: u8 = 16;
+const RAILROAD_LEVEL: u8 = 5;
+/// The Golden Gate Bridge or the Panama Canal, open by land and by water.
+const PORTAL: u8 = 32;
 
-/// The cities each origin reaches, kept until the ground a route crosses is
-/// another. Tiles are written on nearly every order, and hardly ever so.
+/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` and
+/// `_SCORE_BEST_ROUTE_TILE`.
+const FAST_TILE: u32 = 2;
+/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_PORTAL_USE`.
+const PORTAL_USE: u32 = 15;
+/// The bonus is kept in 256ths, as the host cuts it, and
+/// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO` 1 is the most it can be.
+const WHOLE: u32 = 256;
+
+/// What a route's way adds to the Gold of its destination's districts, fixed
+/// when its Trader leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteBonus {
+    pub origin: u32,
+    pub dest: u32,
+    /// In 256ths of that Gold.
+    pub share: u16,
+}
+
+/// The cities each origin reaches with the bonus of the way there, kept until
+/// the ground a route crosses is another. Tiles are written on nearly every order, and hardly ever so.
 #[derive(Default)]
 pub(in crate::game) struct TradeReaches {
     /// `TileGrid::state_id` when `ground` was last brought up to date.
@@ -45,30 +71,91 @@ pub(in crate::game) struct TradeReaches {
     /// By tile index, the bits above.
     ground: Vec<u8>,
     /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, BTreeSet<Pos>)>,
+    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, BTreeMap<Pos, u16>)>,
 }
 
 impl Game {
     /// Whether a Trade Route of `pid`'s from `origin` gets as far as `dest`.
     pub(super) fn trade_route_reaches(&self, pid: usize, origin: Pos, dest: Pos) -> bool {
+        self.trade_route_way(pid, origin, dest).is_some()
+    }
+
+    /// What the way from `origin` to `dest` adds to a route of `pid`'s, in
+    /// 256ths of the destination's district Gold; `None` out of range.
+    pub(super) fn trade_route_way(&self, pid: usize, origin: Pos, dest: Pos) -> Option<u16> {
         let range = self.trader_range(pid);
         // No path is shorter than the line between the two.
         let longest = range.water.unwrap_or(0).max(LAND_RANGE);
         if range.posts.is_empty() && self.wdist(origin, dest) > i32::from(longest) {
-            return false;
+            return None;
         }
         let mut reaches = self.query_memo.trade_reaches.borrow_mut();
         self.read_trade_ground(&mut reaches);
         let TradeReaches { ground, kept, .. } = &mut *reaches;
         if let Some((of, cities)) = kept.get(&(pid, origin)) {
             if *of == range {
-                return cities.contains(&dest);
+                return cities.get(&dest).copied();
             }
         }
         let cities = self.cities_a_trader_reaches(ground, origin, &range);
-        let reached = cities.contains(&dest);
+        let way = cities.get(&dest).copied();
         kept.insert((pid, origin), (range, cities));
-        reached
+        way
+    }
+
+    /// The Gold the way itself would add to a route of `pid`'s that left now:
+    /// a part of what the districts of a city abroad pay.
+    pub(super) fn offered_way_gold(&self, pid: usize, origin: &City, dest: &City) -> f64 {
+        if dest.owner == pid {
+            return 0.0;
+        }
+        let share = self.trade_route_way(pid, origin.pos, dest.pos).unwrap_or(0);
+        self.way_gold(dest, share)
+    }
+
+    /// The same for a route on the road, as it was when its Trader left.
+    pub(in crate::game) fn route_way_gold(&self, origin: u32, dest: &City) -> f64 {
+        self.way_gold(dest, self.route_share(origin, dest.id))
+    }
+
+    /// The share that route left with.
+    pub(in crate::game) fn route_share(&self, origin: u32, dest: u32) -> u16 {
+        self.route_bonuses
+            .iter()
+            .find(|bonus| (bonus.origin, bonus.dest) == (origin, dest))
+            .map_or(0, |bonus| bonus.share)
+    }
+
+    fn way_gold(&self, dest: &City, share: u16) -> f64 {
+        if share == 0 {
+            return 0.0;
+        }
+        self.route_yields_for_city(dest, false).gold * f64::from(share) / f64::from(WHOLE)
+    }
+
+    /// Fix the bonus of the route `pid`'s Trader takes from `origin` to `dest`,
+    /// and forget those of routes that ended.
+    pub(super) fn note_route_bonus(&mut self, pid: usize, origin: u32, dest: u32) {
+        let (from, to) = (&self.cities[&origin], &self.cities[&dest]);
+        let share = if to.owner == pid {
+            0
+        } else {
+            self.trade_route_way(pid, from.pos, to.pos).unwrap_or(0)
+        };
+        let routes = &self.routes;
+        self.route_bonuses.retain(|bonus| {
+            (bonus.origin, bonus.dest) != (origin, dest)
+                && routes
+                    .iter()
+                    .any(|route| (route.origin, route.dest) == (bonus.origin, bonus.dest))
+        });
+        if share > 0 {
+            self.route_bonuses.push(RouteBonus {
+                origin,
+                dest,
+                share,
+            });
+        }
     }
 
     /// Read again the tiles written since the last look, and forget every
@@ -108,10 +195,22 @@ impl Game {
         let tile = &self.map.tiles.values().as_slice()[index];
         let is_city = self.city_by_pos.get_index(index).is_some();
         let bit = |holds: bool, bit: u8| if holds { bit } else { 0 };
+        let changes_here = tile.district.is_some_and(|district| {
+            self.district_is_family(district, crate::name!("harbor"))
+                || self.district_is_family(district, crate::name!("canal"))
+        });
+        let is_portal = tile.wonder.is_some_and(|wonder| {
+            let spec = &self.rules.wonders[wonder];
+            spec.effects
+                .get_name(crate::name!("trade_route_portal"))
+                .is_some()
+        });
         bit(is_city, CITY)
             | bit(self.rules.terrains[tile.terrain].water, WATER)
-            | bit(is_city || self.embarkation_facility_at(tile.pos), MEETS)
+            | bit(is_city || changes_here, MEETS)
             | bit(self.rules.is_passable(tile), OPEN)
+            | bit(tile.road == RAILROAD_LEVEL, RAILROAD)
+            | bit(is_portal, PORTAL)
     }
 
     fn trader_range(&self, pid: usize) -> TraderRange {
@@ -132,7 +231,8 @@ impl Game {
                 "trading_post_city;",
                 |key, _| {
                     let id = key["trading_post_city:".len()..].parse().unwrap_or(0);
-                    if self.cities.get(&id).is_some_and(|city| city.owner == pid) {
+                    let open = |city: &City| !self.is_at_war(pid, city.owner);
+                    if self.cities.get(&id).is_some_and(open) {
                         posts.push(id);
                     }
                 },
@@ -144,13 +244,15 @@ impl Game {
         }
     }
 
-    /// Every city within the range of a route from `origin`.
+    /// Every city within the range of a route from `origin`, with the bonus of
+    /// the way a Trader takes there: the fewest tiles, of two such ways the one
+    /// past more posts, and then the one with more water and Railroads.
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
         origin: Pos,
         range: &TraderRange,
-    ) -> BTreeSet<Pos> {
+    ) -> BTreeMap<Pos, u16> {
         let tiles = &self.map.tiles;
         let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
         let posts: Vec<usize> = range
@@ -159,33 +261,77 @@ impl Game {
             .map(|id| index_of(self.cities[id].pos))
             .collect();
         let origin = index_of(origin);
-        let mut walk = Walk::new(range, tiles.len());
-        let mut cities = BTreeSet::new();
-        walk.set_out(origin);
-        while let Some((left, at, by)) = walk.furthest() {
-            for &next in self.map.neighbor_indices(at).as_slice() {
-                let next = next as usize;
-                let found = ground[next];
-                // Both ways meet at a City Center or a Harbor.
-                let meets = found & MEETS != 0;
-                let is_water = found & WATER != 0;
-                if !meets && (is_water != (by == BY_WATER) || found & OPEN == 0) {
+        let mut cities = BTreeMap::new();
+        // The most tiles a Trader had left on each tile, by land and by water,
+        // one more than that: 0 is a tile not reached.
+        let mut most = vec![[0u8; 2]; tiles.len()];
+        let mut here = Vec::new();
+        Trader::sets_out(origin, range).for_each(|mut trader| {
+            trader.crosses(ground[origin]);
+            here.push(trader);
+        });
+        let mut steps = 0u32;
+        while !here.is_empty() {
+            here.sort_by_key_shared(|trader| std::cmp::Reverse((trader.posts, trader.score)));
+            let mut next = Vec::new();
+            for trader in &here {
+                let left = &mut most[trader.at][trader.by];
+                if trader.left < *left {
                     continue;
                 }
-                if found & CITY != 0 && next != origin {
-                    cities.insert(tiles.values().as_slice()[next].pos);
+                *left = trader.left + 1;
+                if ground[trader.at] & CITY != 0 && trader.at != origin {
+                    let share = trader.score * WHOLE / (steps + 1);
+                    cities
+                        .entry(tiles.values().as_slice()[trader.at].pos)
+                        .or_insert(share.min(WHOLE) as u16);
                 }
-                if posts.contains(&next) {
-                    walk.set_out(next);
+                if trader.left == 0 {
                     continue;
                 }
-                let left = left - 1;
-                walk.reach(left, next, by);
-                if meets && range.water.is_some() {
-                    let ashore = if by == BY_WATER { LAND_RANGE } else { u8::MAX };
-                    walk.reach(left.min(ashore), next, 1 - by);
+                for &at in self.map.neighbor_indices(trader.at).as_slice() {
+                    let at = at as usize;
+                    let found = ground[at];
+                    let meets = found & MEETS != 0;
+                    let is_water = found & WATER != 0;
+                    if !meets
+                        && found & PORTAL == 0
+                        && (is_water != (trader.by == BY_WATER) || found & OPEN == 0)
+                    {
+                        continue;
+                    }
+                    let mut there = Trader {
+                        at,
+                        left: trader.left - 1,
+                        ..*trader
+                    };
+                    there.crosses(found);
+                    if posts.contains(&at) {
+                        there.posts += 1;
+                        next.extend(Trader::sets_out(at, range).map(|full| Trader {
+                            by: full.by,
+                            left: full.left,
+                            ..there
+                        }));
+                        continue;
+                    }
+                    next.push(there);
+                    if meets && range.water.is_some() {
+                        let ashore = if trader.by == BY_WATER {
+                            LAND_RANGE
+                        } else {
+                            u8::MAX
+                        };
+                        next.push(Trader {
+                            by: 1 - trader.by,
+                            left: there.left.min(ashore),
+                            ..there
+                        });
+                    }
                 }
             }
+            here = next;
+            steps += 1;
         }
         cities
     }
@@ -194,54 +340,39 @@ impl Game {
 const BY_LAND: usize = 0;
 const BY_WATER: usize = 1;
 
-/// A search by the most tiles a Trader can still have left on reaching each
-/// tile by land and by water.
-struct Walk {
-    water: Option<u8>,
-    most: Vec<[u8; 2]>,
-    /// Where to go on from, by the tiles left there.
-    open: Vec<Vec<(usize, usize)>>,
-    /// No tile in `open` has more left than this.
-    top: usize,
+/// A Trader as far as the search has followed it.
+#[derive(Clone, Copy)]
+struct Trader {
+    at: usize,
+    by: usize,
+    /// The tiles it may still walk.
+    left: u8,
+    /// The Trading Posts it passed.
+    posts: u16,
+    /// What its tiles are worth, the first and the last included.
+    score: u32,
 }
 
-impl Walk {
-    fn new(range: &TraderRange, tiles: usize) -> Self {
-        let longest = usize::from(range.water.unwrap_or(0).max(LAND_RANGE));
-        Self {
-            water: range.water,
-            most: vec![[0; 2]; tiles],
-            open: vec![Vec::new(); longest + 1],
-            top: 0,
-        }
+impl Trader {
+    /// Leaving a city with a full range, by land and, if it can, by water.
+    fn sets_out(at: usize, range: &TraderRange) -> impl Iterator<Item = Trader> {
+        let by_water = range.water.map(|left| (BY_WATER, left));
+        std::iter::once((BY_LAND, LAND_RANGE))
+            .chain(by_water)
+            .map(move |(by, left)| Trader {
+                at,
+                by,
+                left,
+                posts: 0,
+                score: 0,
+            })
     }
 
-    /// Leave a city with a full range.
-    fn set_out(&mut self, at: usize) {
-        self.reach(LAND_RANGE, at, BY_LAND);
-        if let Some(water) = self.water {
-            self.reach(water, at, BY_WATER);
+    fn crosses(&mut self, ground: u8) {
+        if ground & PORTAL != 0 {
+            self.score += PORTAL_USE;
+        } else if ground & (WATER | RAILROAD) != 0 {
+            self.score += FAST_TILE;
         }
-    }
-
-    fn reach(&mut self, left: u8, at: usize, by: usize) {
-        if left > self.most[at][by] {
-            self.most[at][by] = left;
-            self.open[usize::from(left)].push((at, by));
-            self.top = self.top.max(usize::from(left));
-        }
-    }
-
-    /// The place with the most tiles left that was not gone on from yet.
-    fn furthest(&mut self) -> Option<(u8, usize, usize)> {
-        while self.top > 0 {
-            match self.open[self.top].pop() {
-                // Passed since with more left.
-                Some((at, by)) if usize::from(self.most[at][by]) > self.top => {}
-                Some((at, by)) => return Some((self.top as u8, at, by)),
-                None => self.top -= 1,
-            }
-        }
-        None
     }
 }

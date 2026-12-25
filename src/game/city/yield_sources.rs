@@ -450,8 +450,6 @@ struct YieldSourceNames {
     commercial_hub: Name,
     theater_square: Name,
     holy_site: Name,
-    harbor: Name,
-    government_plaza: Name,
     encampment: Name,
     city_center: Name,
     library: Name,
@@ -524,8 +522,6 @@ fn yield_source_names() -> &'static YieldSourceNames {
         commercial_hub: Name::new("commercial_hub"),
         theater_square: Name::new("theater_square"),
         holy_site: Name::new("holy_site"),
-        harbor: Name::new("harbor"),
-        government_plaza: Name::new("government_plaza"),
         encampment: Name::new("encampment"),
         city_center: Name::new("city_center"),
         library: Name::new("library"),
@@ -1337,7 +1333,6 @@ impl Game {
         let mut torre_per_luxury: Option<f64> = None;
         let mut gov_cache = None;
         let mut trading_post_ctx = None;
-        let mut route_gold_wonder: Option<bool> = None;
         for r in self.routes[first_idx..].iter().filter(|r| r.origin == cid) {
             if let Some(dc) = self.cities.get(&r.dest) {
                 // Trade Overview's CalculateOriginYields… already includes
@@ -1388,32 +1383,8 @@ impl Game {
                         rys.gold += specialty_districts;
                     }
                 }
-                let route_multiplier =
-                    if *route_gold_wonder.get_or_insert_with(|| self.route_gold_wonder_stands()) {
-                        self.route_district_gold_multiplier(city.pos, dc.pos)
-                    } else {
-                        1.0
-                    };
-                if route_multiplier > 1.0 {
-                    let by_table = BuildingYieldTable::get(&self.rules);
-                    let district_gold = dc
-                        .districts
-                        .iter()
-                        .filter(|(district, position)| {
-                            self.district_is_active(dc, district, **position)
-                        })
-                        .map(|(district, _)| {
-                            let fam = by_table.district_family_of(*district);
-                            if fam == names.commercial_hub || fam == names.harbor {
-                                3.0
-                            } else if fam == names.government_plaza {
-                                2.0
-                            } else {
-                                0.0
-                            }
-                        })
-                        .sum::<f64>();
-                    rys.gold += district_gold * (route_multiplier - 1.0);
+                if !domestic {
+                    rys.gold += self.route_way_gold(cid, dc);
                 }
                 let (trade_gold, trade_food, trade_prod, trade_faith) = *common_pol
                     .get_or_insert_with(|| {

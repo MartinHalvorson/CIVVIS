@@ -1901,7 +1901,8 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
     assert_eq!(game.map.tiles[&position].disaster_faith, 1.0);
     game.resolve_flood(&[position], 3, &mut rng);
     assert_eq!(game.map.tiles[&position].disaster_faith, 2.0);
-    assert_eq!(game.players[0].era_score, score_before + 2);
+    // The Moment for a flood held back comes once, whatever comes after it.
+    assert_eq!(game.players[0].era_score, score_before + 1);
 
     game.cities
         .get_mut(&city)

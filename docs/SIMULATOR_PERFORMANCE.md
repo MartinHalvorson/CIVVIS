@@ -5938,3 +5938,56 @@ from the saves of turns 76 and 126, and wrote the same games at the end.
 played game: as played, with everything researched, with formations, a religion,
 a golden theocracy, governors who open districts, refused items, a host's own
 menu and all of it together, each poor, comfortable and rich.
+
+## 2026-12-24 — cheap questions first in three planning steps
+
+Three steps of a major's turn worked out something dear and then threw it away
+because a cheap check said no.
+
+- `air_surge_open` asked whether a city of ours is threatened, which weighs
+  every enemy in sight against every city, before it asked whether Advanced
+  Flight is anywhere near. It asks that last now.
+- `silent_counters` worked out which rival the denial layer had chosen, and our
+  own best clock, before it looked whether any rival was urgent. It ranks the
+  rivals first and stops there when none is.
+- `queue_card_signature` listed every policy card on offer and then compared
+  each card's effects by name with the eighteen that only help production. The
+  policy catalog marks those cards once for a rule set, and
+  `available_queue_cards` leaves the others out before their dearer checks.
+
+Every check is a pure reading of the board, so the order does not change an
+answer. One thing can differ, in a late game: the note why no launcher war names
+a racer with two space projects landed is written once less a pass, because
+`silent_counters` no longer always asks. The denial step after it still writes it.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `69d4149472`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.52% | -0.46% to -0.70% | yes |
+| flat, 6 players, 100 turns, 6 seeds | -0.11% | -0.04% to -0.31% | yes |
+
+## 2026-12-24 — two whole tables read for a handful of rows
+
+- `emergency_defender_price` priced and sorted every land unit in the rules,
+  later eras included, and then asked every city about each from the dearest
+  down. It drops what the empire has not unlocked or has outgrown first: no
+  city can build those.
+- `advanced_great_people` copied the class name of every Great Person into a
+  sorted set, on every pass, to learn the nine classes. The rules hold that list
+  already (`great_people_by_kind`, in the same order), and the legal-action list
+  reads it. The score sprint reads it now as well.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `d5ef9ed8bc`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.73% | -0.68% to -0.93% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -1.18% | -1.00% to -1.48% | yes |
+
+`the_defender_price_is_the_one_a_search_of_every_unit_finds` keeps the old
+search and compares the two after each technology and civic in the rules.

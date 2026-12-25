@@ -2241,7 +2241,7 @@ fn append_luxury_buy_order(
     let mut sellers: Vec<&civvis::mirror::StateRival> = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war)
+        .filter(|rival| !rival.at_war && hotseat_deals::answers_asks(state, rival.player))
         .filter(|rival| {
             rival
                 .tradeable_luxuries

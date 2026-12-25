@@ -100,6 +100,9 @@ fn a_cree_route_claims_the_open_land_it_crosses_near_a_city() {
             .iter()
             .partition(|&&pos| near(&g, pos, home) || near(&g, pos, second));
         assert!(!claimed.is_empty() && !left.is_empty());
+        for pos in [claimed[0], left[0]] {
+            g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("goody_hut"));
+        }
         g.do_trade_route(0, trader, second).unwrap();
         for pos in claimed {
             let owner = if near(&g, pos, home) { home } else { second };
@@ -109,7 +112,10 @@ fn a_cree_route_claims_the_open_land_it_crosses_near_a_city() {
                 "{civ} {pos:?}"
             );
             assert_eq!(g.cities[&owner].owned_tiles.contains(&pos), claims);
+            let village = g.map.tiles[&pos].improvement.is_some();
+            assert!(!(claims && village), "{civ} {pos:?} keeps its village");
         }
+        assert!(g.map.tiles[&left[0]].improvement.is_some());
         for pos in left {
             assert_eq!(g.map.tiles[&pos].owner_city, None, "{civ} {pos:?}");
         }

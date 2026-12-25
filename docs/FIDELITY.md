@@ -1682,20 +1682,79 @@ tiles the Trader walks, and lets it start the count again on the way.
 | Shipbuilding embarks Traders too | `Technologies.EmbarkAll` | the games without Celestial Navigation were wrong until it counted |
 | A finished route leaves a Trading Post at both ends | Civilopedia TRADE_4: "to or from that city" | a later route to the city it left from found one 142 of 150 times, to our own city it went to 1,181 of 1,188 |
 | A post in a city-state counts, and pays 1 Gold | `TRADING_POST_GOLD_IN_FOREIGN_CITY` 1 | seen in Bologna, Lisbon, Armagh and Preslav |
-| A post in one of our own cities starts the count again | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30 | by land, all 933 offers and 23 of 31 refusals |
+| A post on the way starts the count again, in anybody's city but an enemy's | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30; Civilopedia TRADE_4 | 41,502 of 42,195 offers in 178 games, below |
 | Portugal: 15 tiles more by water, Traders embark at once, routes abroad only between coastal cities or Harbors | `TRAIT_WATER_TRADE_ROUTE_RANGE`, `TRAIT_TRADER_EARLY_EMBARK`, `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES` | none logged |
 
 An origin counts here only where the export held all its offers: it sends the 12
 richest from each city.
 
-**Where the logs and the text differ.** Civilopedia TRADE_4 lets a route refuel in
-any city with your post, another player's included. The host does not: counting
-those posts explains 66 more offers and allows 735 pairs it refused. CIVVIS
-follows the host.
+**A post abroad counts too.** Until 2026-12-25 CIVVIS let a route refuel only in
+one of its owner's cities, against Civilopedia TRADE_4: a first count had found
+735 pairs the host refused past a post abroad. It left out war. Of 871 such
+refusals in a wider count, 569 lay past the posts of enemies only. Every sixth
+turn of the 178 games with a post abroad, 43,227 pairs:
 
-**Not settled.** With Traders afloat and posts on the way, 23,644 of 24,762 pairs
-agree. A refill of 15 on water, and not the shipped 30, would agree with 86 more.
-Mountain Tunnels carry no route yet.
+| A post refuels in | Offered and out of range | Refused and within it |
+|---|---|---|
+| our own cities | 4,456 | 386 |
+| and the cities of players we are at peace with | 693 | 536 |
+| and an enemy's | 649 | 590 |
+| the second row, with 15 tiles afloat and not 30 | 3,501 | 441 |
+
+The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
+posts in our own cities allow, and none further than posts anywhere do.
+
+**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
+yet.
+
+
+## What a route's way adds to its Gold (2026-12-25)
+
+`src/game/trade_routes/range.rs`. CIVVIS doubled a route's Gold from a Commercial
+Hub, a Harbor and a Government Plaza when it passed the Golden Gate Bridge or the
+Panama Canal, and paid nothing for any other way. The game pays a part of a
+route's Gold again for every water and Railroad tile it crosses, and the two
+Wonders count as such tiles, only worth more.
+
+A route abroad gets, on top of the Gold its destination's City Center and
+districts pay, that Gold x score / tiles, at the most as much again and cut to a
+256th:
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
+| 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
+| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
+| Both ends count as tiles | no row | the counts above |
+| Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
+
+**The way** is the one of the fewest tiles within the Trader's range; of two as
+short the one past more Trading Posts, then the one with more water and Railroads.
+Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
+post passed abroad:
+
+| | Offers exact | Mean miss |
+|---|---|---|
+| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
+| this rule | 5,527 of 6,455 | 0.19 Gold |
+
+Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
+way.
+
+**A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
+its owner holds: of 1,452 changes between land and water in logged walks, 1,415
+were at one.
+
+**Not settled.** About one logged walk abroad in five has a stretch one to three
+tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
+hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
+85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
+way, as Railroads are laid under it. Here it is what it was when the Trader left,
+as only the ends of a route are kept and not its way. For the same reason the
+turns a route takes, the tile it is plundered on and the posts it is paid for
+still follow a straight walk.
+
 
 ## Leaders' own trade routes (2026-12-23)
 
@@ -3129,8 +3188,9 @@ from the kinds that can be done, as the live ones are.
 draws from. In two games with five recorded players each, 22 draws can be tied to
 the one quest that appeared. The lists below have the logged length in all 22, and
 the quest asked for stands at the drawn place in 20. In the other two a District
-is one place off. That count leaves out what a leader may never have: Mvemba's
-Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+is one place off. One of the ten players was Mvemba and one was the Maori, and
+their lists leave out what they may never have ("What Mvemba and the Maori never
+have").
 
 | List | Civilization VI | CIVVIS before |
 |---|---|---|
@@ -7524,6 +7584,52 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+## Historic Moments that come once (2026-12-25)
+
+`src/game/actions.rs`, `src/game/visibility.rs`, `src/game/disasters.rs`. The
+exports of 330 logged games list the player's Historic Moments with their count
+and their Era Score. All 137 kinds that turned up pay what
+`data/historic_moments.json` says, 1 more for those of 2 or more with the Taj
+Mahal. Seven came too often or too seldom in CIVVIS. Five of them:
+
+| Moment | CIVVIS | Live games |
+|---|---|---|
+| `CITY_BUILT_NEAR_FLOODABLE_RIVER` | every such city | the first: 228 of 231. After it: 1 of 494 |
+| `CITY_BUILT_NEAR_VOLCANO` | every such city | the first: 102 of 111. After it: 2 of 49 |
+| `CITY_BUILT_NEAR_NATURAL_WONDER` | every such city | the first by each Wonder: 147 of 148. By one that has paid: 0 of 54 |
+| `MITIGATED_RIVER_FLOOD` | every flood | 43 games in 1,871 turns with a Dam or the Great Bath, and no second one in the 3,131 turns after it |
+| `FIND_NEW_CONTINENT_FIRST_IN_WORLD` | rivals' homelands paid, and nothing counted before the first city | below |
+
+**A new continent** pays 4 Era Score to the first who sees it. CIVVIS never noted
+the continent a player starts on, so the first rival to sight it was its finder.
+After the first turn the logged players sighted 259 continents that were some
+rival's homeland and none paid; of 79 with no known capital 3 did, as rivals had
+mostly seen them before. Of 15 games with a second continent in sight on the
+first turn, 12 paid for it on that turn; the other three have no export of the
+Moments before turns 2, 7 and 10. CIVVIS now does the same: the continent under a
+player's Settler is theirs, any other is a find, and players look in their
+seating order.
+
+**A hostile Suzerain toppled** pays 2, and so does ending its levy. CIVVIS asked
+that the player become Suzerain in its place. As many Envoys as the Suzerain are
+enough, though the city-state then follows nobody. In 586 logged turns the player
+sent Envoys to one city-state whose Suzerain they were at war with: reaching its
+count paid 282 times of 285, 8 of them on a tie, and stopping short never did (0
+of 301). A levy ended on 74 of the 998 turns that passed another Suzerain, and on
+4 of the 82 that tied one.
+
+A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
+129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
+here.
+
+The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
+city within 5 tiles of another civilization's each time (180 of 186), the first
+city on each new continent (43 of 43).
+
+**Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
+had it. That is too few to prove, and it follows the river's rule here. No game
+founded a city beside two Natural Wonders at once; here both pay.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -7586,9 +7692,14 @@ Mapuche with these rules; Kublai and Eleanor only play where a game names them.
   tile from La Rochelle, in our Golden Age. The city went from 100 to 82: 40
   off for the kill, 22 back that turn.
 
+- **Mvemba** (`single-20261224T214233Z`, a computer player). Six Theater Squares
+  were finished. The three in a city with a religion each brought an Apostle of
+  it on that turn (t92, t99 and t130), and the three in a city without one
+  brought nothing.
+
 **From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
-(she had none in that game), Mvemba's Apostles, and Cyrus's 5 Loyalty for a
-garrison in an occupied city.
+(she had none in that game) and Cyrus's 5 Loyalty for a garrison in an occupied
+city.
 
 **Our readings where the text is short:** Eleanor takes a city if her Citizens
 press on it harder than any other civilization's, her Great Works not counted.
@@ -7597,6 +7708,24 @@ Encampment's strike does not shake the city it fell in.
 
 **Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
 experience a Mapuche Governor gives new units.
+
+## What Mvemba and the Maori never have (2026-12-24)
+
+`ExcludedDistricts` has one row and `ExcludedGreatPersonClasses` two, and CIVVIS
+read neither table: Mvemba a Nzinga could build Holy Sites and found a religion,
+and the Maori recruited Great Writers.
+
+| Never | Seen in a recorded game of 131 turns |
+|---|---|
+| Mvemba: a Holy Site | none in ten cities; a city-state's first District quest was drawn from 4, not 5 |
+| Mvemba: a Great Prophet | his 4 Prophet points a turn were paid as "+4 from excess Great Person points" at t40 and t60, with religions still free at t40 |
+| The Maori: a Great Writer | 771 Writer points and nobody recruited; the excess points paid 7, 12, 20, 27 and 27 Faith at t40, 60, 80, 100 and 120, which is their Prophet and Writer points together each time |
+
+So such a class behaves like one with nobody left: its points still come in and
+each is a Faith.
+
+A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
+Mvemba's.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 

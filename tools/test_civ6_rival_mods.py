@@ -10,6 +10,7 @@ been: each half is asserted here, from the registry down to the in-game answer
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import sys
@@ -471,7 +472,6 @@ class PlayTest(unittest.TestCase):
         self.assertEqual(modded["RivalMods"], ["real-strategy"])
 
     def test_an_unknown_name_is_refused_at_the_command_line(self) -> None:
-        import contextlib
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             civ6_play.main(["--rival-mods", "smarter-ai", "--status"])
 
@@ -479,21 +479,16 @@ class PlayTest(unittest.TestCase):
 class RecordTest(unittest.TestCase):
     """The opponent reaches the run's summary and its ledger row."""
 
-    def test_every_summary_carries_the_request_and_the_games_answer(self) -> None:
-        """Both summary builders (`_play`'s and `attached_summary`): the first live T12
-        game, civvis-t12-20261206T030650Z, wrote `rival_mods_active: None` because only
-        the attach summary read the seat's answer."""
-        import ast
-        tree = ast.parse((HERE / "civ6_play.py").read_text())
-        summaries = [
-            {k.value for k in node.keys if isinstance(k, ast.Constant)}
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Dict)
-            and "victories_off" in {k.value for k in node.keys if isinstance(k, ast.Constant)}]
-        self.assertGreaterEqual(len(summaries), 2, "the summary builders moved; find them again")
-        for keys in summaries:
-            self.assertLessEqual({"rival_mods", "rival_mods_active"}, keys)
-
+    def test_a_summary_carries_the_request_and_the_games_answer(self) -> None:
+        """The first live T12 game, civvis-t12-20261206T030650Z, wrote `rival_mods_active:
+        None` because only the attached run's summary read the seat's answer."""
+        args = civ6_play.build_parser().parse_args(["--tag", "civvis-t12-x"])
+        args.rival_mods = ["real-strategy"]  # as `main` leaves it
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            summary = civ6_play.run_summary(args, civ6_play.build_config(args),
+                                            {"rival_mods": ["real-strategy"]}, Path(directory), "stopped")
+        self.assertEqual((summary["rival_mods"], summary["rival_mods_active"]),
+                         (["real-strategy"], ["real-strategy"]))
     def test_a_modded_row_names_its_opponent_and_a_stock_row_is_unchanged(self) -> None:
         import civ6_ladder
         stock = {"tag": "civvis-t11-x", "last_turn": 250}
