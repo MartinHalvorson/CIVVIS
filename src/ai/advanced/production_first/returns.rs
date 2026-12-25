@@ -214,9 +214,6 @@ pub(super) fn item_return(
 fn building_gain(g: &Game, pid: usize, cid: u32, building: Name, works: &Works) -> Option<f64> {
     let city = &g.cities[&cid];
     let spec = &g.rules.buildings[&building];
-    if spec.wonder {
-        return None;
-    }
     let mut yields = spec.yields;
     let mut gain = 0.0;
     if is(spec, building, "factory") {

@@ -433,7 +433,7 @@ impl BasicAi {
             .rules
             .buildings
             .iter()
-            .filter(|(_, spec)| !spec.wonder && spec.yields.gold > spec.maintenance)
+            .filter(|(_, spec)| spec.yields.gold > spec.maintenance)
             .filter(|(building, _)| {
                 g.can_produce(
                     pid,
@@ -506,7 +506,7 @@ impl BasicAi {
             .rules
             .buildings
             .iter()
-            .filter(|(_, spec)| !spec.wonder && spec.maintenance <= f64::EPSILON)
+            .filter(|(_, spec)| spec.maintenance <= f64::EPSILON)
             .filter_map(|(name, spec)| {
                 let item = Item::Building { building: *name };
                 if !g.can_produce(pid, cid, &item) {
@@ -768,8 +768,7 @@ impl BasicAi {
             .buildings
             .iter()
             .filter(|(b, s)| {
-                !s.wonder
-                    && !self.fossil_power_excluded(&Item::Building { building: **b })
+                !self.fossil_power_excluded(&Item::Building { building: **b })
                     && g.can_produce(pid, cid, &Item::Building { building: **b })
                     && !Self::flood_barrier_saves_nothing(g, cid, s)
             })

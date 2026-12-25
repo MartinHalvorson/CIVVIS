@@ -622,7 +622,7 @@ a run it slowed during is a run of the real line.
 
 **A slow computer gets a lean page.** The viewer leaves out what a slow
 graphics processor pays for on every frame and a reader barely sees: the
-blur behind each panel and the grain over the window (`html.lean-fx` in
+blur behind each panel (`html.lean-fx` in
 `web/index.html`), and on such a page the minimap follows a turning world
 once a second instead of four times and a unit's flag is stamped from a
 picture of it instead of drawn in four parts. The page's head script decides before
