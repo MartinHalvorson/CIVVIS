@@ -33,11 +33,12 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 8 gives rivals new ways to handle a shortage of gold or
-production. They can also protect their religion and contest a
-diplomatic victory. Existing games keep their opening strategies.
-Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
-without strategies even when **Choose AI** was set to the default.
+With version 9 the [full CIVVIS engine](#the-full-engine-in-single-player)
+can play these opponents, once the free CIVVIS app is open beside the
+game; on a Mac the app can also start by itself with the game. Without the app the mod's own AI plays them: it chooses policy
+cards more often again, puts a Campus and its Library first, and
+prepares a launch city before Rocketry. Existing games keep their
+opening strategies.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -643,7 +644,8 @@ establish installation and activation. They do not measure win rates.
 With the CIVVIS app open beside the game (**Single Player** in its window, or
 `python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
 own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players and use the same **CIVVIS bonuses** setting as the standalone mod. The engine
+players and use the same **CIVVIS bonuses** setting as the standalone mod
+([In the Steam mod](CIV6_HOTSEAT_HANDICAP.md#in-the-steam-mod)). The engine
 sees what that rival can see, and saves are ordinary Single Player saves.
 
 1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
@@ -685,7 +687,9 @@ genome with the live lists):
 | One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
 
 The first row is the real game's too: engine rivals won there on Science at turns 138 and
-140.
+140. With goals of their own they won real games on Science at turns 129 and 137 and on Culture
+at turn 117, and, played on from one save of turn 64, on Religion at turn 102 and on Culture at
+turn 111 (Deity, Online, five engine rivals, the person's seat played by a test script).
 
 Only one seat plays for Culture, although the simulator likes several. That victory needs
 more visitors than any rival keeps tourists at home, and in the real game a second Culture

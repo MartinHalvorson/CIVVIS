@@ -118,7 +118,7 @@ impl Game {
     }
 
     /// `Experience` -1: exactly enough for the next promotion.
-    pub(super) fn earn_next_promotion(&mut self, unit: u32) {
+    pub(in crate::game) fn earn_next_promotion(&mut self, unit: u32) {
         let unit = self.units.get_mut(&unit).unwrap();
         unit.xp = Self::promotion_threshold(unit.level).max(unit.xp);
     }

@@ -11,7 +11,7 @@ foreign-headed scripts, fonts (there are none: every page uses system fonts),
 images, data sets, `mods/`, `web/`, `beta/` and `tools/`, and the crates in
 `Cargo.lock`. `tools/test_third_party_notices.py` fails when a crate in
 `Cargo.lock` or a file in `beta/chess/vendor/` is missing from this list.
-Everything not listed here, including `mods/` and every script under `web/`,
+Everything not listed here, including the rest of `mods/` and every script under `web/`,
 `beta/` and `tools/` outside `beta/chess/vendor/`, is CIVVIS's own.
 
 Earlier revisions keep the terms they were published under: from #899
@@ -65,6 +65,16 @@ lane publishes it (`beta/publish.sh`). If it goes back on the site, publish
 | Version | npm `three@0.160.1`, `build/three.module.min.js`, byte-identical (checked 2026-11-27); upstream commit `02d4c5aa091ea8b6137db5bf1ad38819308246e3` |
 | Licence | MIT, Copyright © 2010-2023 three.js authors. Text beside it: [`beta/chess/vendor/three.LICENSE`](beta/chess/vendor/three.LICENSE) |
 | Upstream | https://github.com/mrdoob/three.js, https://threejs.org/ |
+
+### Better Balanced Game 7.5.1 (the league's rules, as numbers)
+
+| | |
+|---|---|
+| Files | `mods/better-balanced-game/*.json`, written by `tools/civ6_bbg_overlay.py`. No file of the mod is copied |
+| Version | tag `7.5.1`, commit `75788da7a1a35443a8ece91ec0e58c27fa620f30` |
+| Licence | MIT. The full text is beside the files: [`mods/better-balanced-game/LICENSE`](mods/better-balanced-game/LICENSE) |
+| Copyright | (c) 2022 CivilizationVI - BetterBalancedGame |
+| Upstream | https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame |
 
 ## Code compiled into the shipped programs
 
