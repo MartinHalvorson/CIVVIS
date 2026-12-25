@@ -22,9 +22,9 @@ jobs:
           timed() { local t=$SECONDS; "$@" > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }; echo "RESULT $label: $((SECONDS-t)) s"; }
           # The fast build: no link-time pass, sixteen units.
           label="build, lto off, 16 units"
-          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_TARGET_DIR=/tmp/fast timed cargo build --release --bin gene_screen --locked
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_TARGET_DIR=/tmp/fast timed cargo build --release --features developer-tools --bin gene_screen --locked
           label="build, as released"
-          CARGO_TARGET_DIR=/tmp/full timed cargo build --release --bin gene_screen --locked
+          CARGO_TARGET_DIR=/tmp/full timed cargo build --release --features developer-tools --bin gene_screen --locked
           ls -la /tmp/fast/release/gene_screen /tmp/full/release/gene_screen
           python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired --genes settle-sooner --games 3 --work-dir /tmp/w --dry-run --binary /tmp/full/release/gene_screen > /tmp/plan
           args=$(grep arm_baseline /tmp/plan | sed -E 's/^ *[^ ]+ //; s/--games.*//')
