@@ -29,7 +29,8 @@ class StartupCleanupTest(unittest.TestCase):
         return child
 
     def restart(self, child, ready=False, error=None):
-        with patch.object(launcher, "stop", return_value=True), \
+        with patch.object(launcher, "launch_blocker", return_value=None), \
+             patch.object(launcher, "stop", return_value=True), \
              patch.object(launcher, "clear_run_logs"), \
              patch.object(launcher, "launch", return_value=child), \
              patch.object(launcher, "wait_for_main_menu", return_value=ready,

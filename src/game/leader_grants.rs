@@ -15,6 +15,11 @@
 //!   Holy Site.
 //! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, and a melee unit
 //!   with the Industrial Zone and with each building in it.
+//! - **Catherine de Medici**, `FLYING_SQUADRON_TRAIT`: one level of visibility
+//!   more with everybody she has met, a Spy and a place for it with Castles,
+//!   and a promotion for every new Spy.
+//! - **Canada**, `TRAIT_EMERGENCY_FAVOR_MODIFIER`: twice the Favor of an
+//!   Emergency or a scored competition.
 //!
 //! `docs/FIDELITY.md`, "What five more civilizations are given".
 
@@ -44,18 +49,55 @@ pub(super) enum PrizePoints {
 
 impl Game {
     /// A live board: the host hands out what is due by itself.
-    fn host_gives_to(&self, pid: usize) -> bool {
+    pub(super) fn host_gives_to(&self, pid: usize) -> bool {
         pid == MIRRORED_SEAT && !self.host_observed.is_empty()
     }
 
     /// `leader` plays `pid`, or nobody was seen to and the civilization's first
     /// leader, as `data/civs.json` has it, is this one.
-    fn led_by_default(&self, pid: usize, civ: &str, leader: &str) -> bool {
+    pub(super) fn led_by_default(&self, pid: usize, civ: &str, leader: &str) -> bool {
         self.owns_civ_unique(pid, civ)
             && self
                 .observed_leader_types
                 .get(&pid)
                 .is_none_or(|observed| observed == leader)
+    }
+
+    /// Catherine de Medici leads `pid`: neither Eleanor's France nor the
+    /// Magnificence persona has the trait.
+    pub(super) fn has_flying_squadron(&self, pid: usize) -> bool {
+        self.led_by_default(pid, "France", "LEADER_CATHERINE_DE_MEDICI")
+    }
+
+    /// The Spies a civilization's own modifiers make room for. France's row is
+    /// Catherine's (`UNIQUE_LEADER_ADD_SPY_CAPACITY`), not Eleanor's.
+    pub(super) fn leader_spy_capacity(&self, pid: usize) -> f64 {
+        if self.owns_civ_unique(pid, "France") && !self.has_flying_squadron(pid) {
+            return 0.0;
+        }
+        self.civ_contextual_modifier_effect(pid, "spy_capacity")
+    }
+
+    /// `UNIQUE_LEADER_ADD_SPY_UNIT`: "Receives a free Spy (and extra spy
+    /// capacity) with the Castles technology", in her Capital.
+    pub(super) fn castles_bring_a_spy(&mut self, pid: usize) {
+        if !self.has_flying_squadron(pid) || self.host_gives_to(pid) {
+            return;
+        }
+        if let Some(capital) = self.home_capital(pid).map(|city| city.id) {
+            self.grant_spy(pid, capital);
+        }
+    }
+
+    /// What an Emergency or a scored competition pays `pid` for `favor`.
+    /// Canada: "Receive +100% Diplomatic Favor from successfully completing an
+    /// Emergency or Scored Competition."
+    pub(super) fn emergency_favor(&self, pid: usize, favor: f64) -> f64 {
+        if self.owns_civ_unique(pid, "Canada") {
+            favor * 2.0
+        } else {
+            favor
+        }
     }
 
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {

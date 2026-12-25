@@ -1484,8 +1484,9 @@ def blocked_reason() -> str | None:
     halt = gamelock.operator_halt_description()
     if halt is not None:
         return halt
-    if not launcher.steam_running():
-        return "the Steam client is not running"
+    blocker = launcher.launch_blocker()
+    if blocker:
+        return blocker
     binary = launcher.game_binary()
     if not binary.is_file():
         return f"game binary not found: {binary}"
