@@ -80,6 +80,9 @@
  ],
  "engine_delta_test.py": [],
  "engine_download_test.py": [],
+ "fill_cache_test.py": [
+  "tools/"
+ ],
  "first_frame_test.py": [],
  "forks_test.py": [],
  "frame_budget_test.py": [],
@@ -131,6 +134,7 @@
   "tools/"
  ],
  "lean_page_test.py": [],
+ "link_preview_test.py": [],
  "live_check_test.py": [],
  "lost_script_test.py": [],
  "minimap_look_test.py": [],

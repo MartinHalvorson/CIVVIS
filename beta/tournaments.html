@@ -55,13 +55,19 @@
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The light at the top of a page has a box of its own. On `body` it was
+     painted over the whole page, 8,000 px of it on Tournaments, for the 340
+     it shows in, and all of it again whenever the page's height changed. */
+  body::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; pointer-events: none;
     background:
       radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
       radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
       linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
-    font: 15px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
   ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
@@ -2117,10 +2123,11 @@
     const columns = tournamentTable.tHead.rows[0].cells.length;
     const lasted = (hours) => (hours == null ? "" : hours < 48 ? hours.toFixed(hours < 10 ? 1 : 0) + " h" : (hours / 24).toFixed(1) + " d");
     let opened = 0;
-    const change = (cell, genome, tr) => {
+    const changed = (genome) => Boolean(genome && Array.isArray(genome.turned_on) && moved(genome));
+    const change = (cell, genome) => {
       // The first standard screen has none before it to be compared with.
       if (!genome || !Array.isArray(genome.turned_on)) return;
-      if (!moved(genome)) { cell.textContent = "none"; cell.classList.add("is-same"); return; }
+      if (!changed(genome)) { cell.textContent = "none"; cell.classList.add("is-same"); return; }
       const on = list(genome.turned_on), off = list(genome.turned_off), swapped = list(genome.upgraded);
       const words = [on.length ? "+" + on.length + " on" : "", off.length ? "−" + off.length + " off" : "", swapped.length ? swapped.length + " new version" + (swapped.length === 1 ? "" : "s") : ""].filter(Boolean).join(" · ");
       const button = el("button", "sp-move", words);
@@ -2154,7 +2161,6 @@
         button.setAttribute("aria-expanded", String(!more.hidden));
       });
       cell.append(button);
-      tr.after(more);
       return { more, button };
     };
     const searchHay = (t) => {
@@ -2192,36 +2198,41 @@
       const moves = el("td", "sp-moves");
       tr.append(el("td", "sp-day", t.started || t.date || ""), name, el("td", "is-num sp-games", num(t.games)), el("td", "is-num sp-pool", num(t.genes)),
         el("td", "is-num sp-on", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "sp-setup", table), el("td", "is-num sp-wall", lasted(t.hours)));
-      body.append(tr);
-      const extra = change(moves, t.genome, tr);
-      return { tr, extra, scope: t.scope, hay: searchHay(t), isNow: false };
+      return { tr, extra: change(moves, t.genome) };
     };
     const searchInput = box.querySelector("[data-sp-search]");
     const countNode = box.querySelector("[data-sp-count]");
     let activeScope = null;
-    // Build all table rows once; attach only the active scope's rows when
-    // Screens/All toggles, and toggle `.hidden` in place on search keystrokes.
-    const builtRows = [];
-    if (now) {
+    // Each row is built once, when it is first listed; only the active scope's
+    // rows are in the table, and a search toggles `.hidden` in place.
+    // The list's box shows some twenty rows and all of them were half of the
+    // page's elements, so the page opens on the first `FIRST_ROWS` and the
+    // others are built while it is idle, and put in together: in lots, the
+    // whole table was laid out again for each. Whoever asks sooner (another
+    // list, a search, the box scrolled) has them there and then.
+    const FIRST_ROWS = 40;
+    const tableRows = [];
+    const build = (item) => { if (!item.tr) Object.assign(item, item.make()); };
+    if (now) tableRows.push({ isNow: true, scope: "screen", changed: changed(now), of: { title: "The genome that ships now", genome: now }, make: () => {
       const tr = el("tr", "is-now");
       const name = el("th", "", "The genome that ships now");
       name.scope = "row";
       const moves = el("td", "sp-moves");
       tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num sp-on", num(now.on)), moves, el("td"), el("td"), el("td"));
-      body.append(tr);
-      const extra = change(moves, now, tr);
-      builtRows.push({ tr, extra, scope: "screen", hay: searchHay({ title: "The genome that ships now", genome: now }), isNow: true });
-    }
+      return { tr, extra: change(moves, now) };
+    } });
     const dated = all.filter((t) => t.date).reverse().concat(all.filter((t) => !t.date));
-    for (const t of dated) builtRows.push(row(t, t.scope === "probe" ? "is-probe" : ""));
-    const fill = (which) => {
+    for (const t of dated) tableRows.push({ isNow: false, scope: t.scope, changed: changed(t.genome), of: t, make: () => row(t, t.scope === "probe" ? "is-probe" : "") });
+    let listedAll = false;
+    const fill = (which, most = Infinity) => {
       const scopeChanged = activeScope !== which;
       activeScope = which;
+      listedAll = most === Infinity;
       const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
       let shownRows = 0, totalRows = 0;
-      const frag = scopeChanged ? document.createDocumentFragment() : null;
-      for (const item of builtRows) {
-        const inScope = item.isNow || which === "all" || (which === "moved" ? !!item.extra : item.scope === "screen");
+      const frag = document.createDocumentFragment();
+      for (const item of tableRows) {
+        const inScope = item.isNow || which === "all" || (which === "moved" ? item.changed : item.scope === "screen");
         if (!inScope) {
           if (item.extra) {
             item.extra.more.hidden = true;
@@ -2230,25 +2241,28 @@
           continue;
         }
         if (!item.isNow) totalRows += 1;
-        const showRow = !q || item.hay.includes(q);
+        if (totalRows > most) break;
+        build(item);
+        const showRow = !q || (item.hay ??= searchHay(item.of)).includes(q);
         item.tr.hidden = !showRow;
         if (item.extra && !showRow) {
           item.extra.more.hidden = true;
           item.extra.button.setAttribute("aria-expanded", "false");
         }
-        if (frag) {
+        if (scopeChanged || !item.tr.isConnected) {
           frag.append(item.tr);
           if (item.extra) frag.append(item.extra.more);
         }
         if (!item.isNow && showRow) shownRows += 1;
       }
-      if (frag) body.replaceChildren(frag);
+      if (scopeChanged) body.replaceChildren(frag);
+      else body.append(frag);
       if (countNode) countNode.textContent = q ? num(shownRows) + " of " + num(totalRows) : "";
     };
     const buttons = box.querySelectorAll("[data-show]");
     for (const button of buttons) {
-      const count = builtRows.filter((item) => !item.isNow && (button.dataset.show === "all"
-        || (button.dataset.show === "moved" ? item.extra : item.scope === "screen"))).length;
+      const count = tableRows.filter((item) => !item.isNow && (button.dataset.show === "all"
+        || (button.dataset.show === "moved" ? item.changed : item.scope === "screen"))).length;
       button.textContent += " " + num(count);
       button.addEventListener("click", () => {
         for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
@@ -2256,7 +2270,17 @@
       });
     }
     if (searchInput) searchInput.addEventListener("input", () => fill(activeScope));
-    fill("screen");
+    fill("screen", FIRST_ROWS);
+    const whenIdle = (then) => (window.requestIdleCallback ? requestIdleCallback(then, { timeout: 1000 }) : setTimeout(then, 200));
+    const listRest = () => {
+      if (listedAll) return;
+      const waiting = tableRows.filter((item) => !item.tr && item.scope === "screen");
+      waiting.slice(0, 40).forEach(build);
+      if (waiting.length > 40) whenIdle(listRest);
+      else fill(activeScope);
+    };
+    addEventListener("load", () => whenIdle(listRest), { once: true });
+    tournamentTable.parentNode.addEventListener("scroll", () => { if (!listedAll) fill(activeScope); }, { once: true, passive: true });
 
     // Who wins, by the lane a seat was dealt: the newest report that records
     // it (`endings.by_target`), a column for each set of victories its games

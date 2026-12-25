@@ -127,7 +127,8 @@ intermediate KPIs:
     python3 tools/live_ledger.py kpis --last 30 --gene live-move-refusal-break
 
 These read the ledger as GAMES, not rows: `<tag>-contN` segments are
-joined back to their stem. The outcome, last turn and played genome are the
+joined back to their stem, and an experiment (`diagnostic` in its summary, such
+as a game with the AI's bonuses for our seat) is left out. The outcome, last turn and played genome are the
 final segment's; the opening reading (`cities_at_60`) and every turn reading
 come from the first segment that holds them; combat is summed; boosts
 accumulate across segments and are read against the final tree. A game whose
@@ -200,7 +201,7 @@ difference.
   it printed membership in `deployment_genome`; `genes.py arm` prints the
   seat's default. The off arm of a host-only gene has always been reachable
   (`--civvis-without`); the off arm of an opt-in the ledger turns on is
-  reachable from 2026-09-01 (`civvis_orders.rs::withholdable`).
+  reachable from 2026-09-01 (`civvis_orders/agent.rs::withholdable`).
 - A `forced` history row (59 of them) is not a control corpus: those bundles
   rotated with the code revision. The first screen starts from zero paired
   data.

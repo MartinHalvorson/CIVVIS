@@ -684,8 +684,6 @@ pub fn extract_city_site_features_with_visibility(
     let mut best_campus_adj = 0.0_f64;
     let mut best_iz_adj = 0.0_f64;
 
-    let lake_name = crate::name!("lake");
-    let oasis_name = crate::name!("oasis");
     let coast_name = crate::name!("coast");
     let ocean_name = crate::name!("ocean");
     let mountain_name = crate::name!("mountain");
@@ -711,7 +709,7 @@ pub fn extract_city_site_features_with_visibility(
             ring1_total += 1;
             if g.observed_fresh_water.is_empty()
                 && !has_fresh
-                && (tile.terrain == lake_name || tile.feature == Some(oasis_name))
+                && g.rules.is_fresh_water_source(tile)
             {
                 has_fresh = true;
             }
@@ -1922,21 +1920,49 @@ mod tests {
         assert!((prob - 0.3775406687981454).abs() < 1e-12, "prob={prob}");
     }
 
+    fn turn1_seed_with_ranker_decision(
+        abstaining: &std::sync::Arc<CitySiteRanker>,
+        force_settle_sooner: bool,
+    ) -> u64 {
+        use crate::ai::{AdvancedAi, Ai};
+
+        // Opening walk budgets (`settle-sooner`) can prune turn-1 candidates on
+        // a single seed down to just the starting tile (`pool_len < 2`), so
+        // pick the first seed in a small fixed window where the ranker runs.
+        for seed in 77..127 {
+            let mut game = Game::new(2, 32, 20, seed, 30, 2);
+            let mut ai = AdvancedAi::new();
+            ai.enable_live_bridge();
+            if force_settle_sooner {
+                ai.enable_settle_sooner();
+            }
+            ai.set_city_site_ranker(Some(std::sync::Arc::clone(abstaining)));
+            ai.take_turn(&mut game, 0);
+            if ai.city_site_ranker_stats().0 > 0 {
+                return seed;
+            }
+        }
+        panic!(
+            "ranker evaluated zero turn-1 settler sites across seeds 77..127 (force_settle_sooner={force_settle_sooner})"
+        );
+    }
+
     #[test]
     fn attached_ranker_abstains_bit_identically_when_threshold_is_strict() {
         use crate::ai::{AdvancedAi, Ai};
         use std::sync::Arc;
 
-        let mut base_game = Game::new(2, 32, 20, 77, 30, 2);
+        // Zero weights produce margin 0 -> probability 0.5 < 0.99, so the
+        // ranker must evaluate candidates yet abstain on every single turn.
+        let abstaining = Arc::new(sample_ranker(0.0, 0.0, 0.99));
+        let seed = turn1_seed_with_ranker_decision(&abstaining, false);
+        let mut base_game = Game::new(2, 32, 20, seed, 30, 2);
         let mut ranked_game = base_game.clone();
 
         let mut base_ai = AdvancedAi::new();
         base_ai.enable_live_bridge();
         let mut ranked_ai = base_ai.clone();
 
-        // Zero weights produce margin 0 -> probability 0.5 < 0.99, so the
-        // ranker must evaluate candidates yet abstain on every single turn.
-        let abstaining = Arc::new(sample_ranker(0.0, 0.0, 0.99));
         ranked_ai.set_city_site_ranker(Some(abstaining));
 
         base_ai.take_turn(&mut base_game, 0);
@@ -1946,6 +1972,43 @@ mod tests {
         assert!(
             decisions > 0,
             "ranker should have evaluated turn-1 settler sites"
+        );
+        assert_eq!(overrides, 0, "zero-weight ranker must never override");
+        assert_eq!(
+            base_game.player_city_ids(0),
+            ranked_game.player_city_ids(0),
+            "abstaining ranker must match stock cities"
+        );
+        assert_eq!(
+            base_game.player_unit_ids(0),
+            ranked_game.player_unit_ids(0),
+            "abstaining ranker must match stock units"
+        );
+    }
+
+    #[test]
+    fn attached_ranker_abstains_bit_identically_with_settle_sooner_enabled() {
+        use crate::ai::{AdvancedAi, Ai};
+        use std::sync::Arc;
+
+        let abstaining = Arc::new(sample_ranker(0.0, 0.0, 0.99));
+        let seed = turn1_seed_with_ranker_decision(&abstaining, true);
+        let mut base_game = Game::new(2, 32, 20, seed, 30, 2);
+        let mut ranked_game = base_game.clone();
+
+        let mut base_ai = AdvancedAi::new();
+        base_ai.enable_live_bridge();
+        base_ai.enable_settle_sooner();
+        let mut ranked_ai = base_ai.clone();
+        ranked_ai.set_city_site_ranker(Some(abstaining));
+
+        base_ai.take_turn(&mut base_game, 0);
+        ranked_ai.take_turn(&mut ranked_game, 0);
+
+        let (decisions, overrides) = ranked_ai.city_site_ranker_stats();
+        assert!(
+            decisions > 0,
+            "ranker should have evaluated turn-1 settler sites with settle-sooner"
         );
         assert_eq!(overrides, 0, "zero-weight ranker must never override");
         assert_eq!(

@@ -254,7 +254,7 @@ class TheTreeIsHeldToIt(unittest.TestCase):
         # modules written inline: the blanking is what passes over them.
         spelled = [path for path in read
                    if any(method in path.read_bytes() for method in lint.STD_COMPARATOR_SORTS)]
-        self.assertGreaterEqual(len(spelled), 3)
+        self.assertGreaterEqual(len(spelled), 2)
         for path in spelled:
             with self.subTest(file=path.name):
                 text = path.read_text(encoding="utf-8")

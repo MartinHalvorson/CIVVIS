@@ -3201,6 +3201,44 @@ class PublicationOvertaken(unittest.TestCase):
             self.assertEqual(len(out("log", "-1", "--format=%P")), 2, "a merge commit")
             self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "theirs, then mine\n")
 
+    def test_tables_main_no_longer_agrees_with_are_written_again(self):
+        for stale in (False, True):
+            with self.subTest(stale=stale), tempfile.TemporaryDirectory() as temporary:
+                root = self.conflicted(Path(temporary))
+
+                def git(*args: str) -> str:
+                    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                                          text=True).stdout.strip()
+
+                # Published on main's tables; since then main took a file that
+                # merges cleanly.
+                git("merge", "--abort")
+                git("remote", "add", "origin", str(root))
+                git("checkout", "-q", "-b", "task", "main")
+                (root / self.LEDGER).write_text("this batch\n", encoding="utf-8")
+                git("commit", "-q", "-am", "publish")
+                git("checkout", "-q", "main")
+                (root / "live_only_genes.json").write_text("[]\n", encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-q", "-m", "a live-only gene")
+                git("checkout", "-q", "task")
+                real = subprocess.run
+
+                def run(command, **kwargs):
+                    if command == [sys.executable, "tools/test_genes.py"]:
+                        self.assertTrue((root / "live_only_genes.json").exists(), "main is merged first")
+                        return SimpleNamespace(returncode=int(stale))
+                    return real(command, **kwargs)
+
+                with mock.patch.object(scheduler.subprocess, "run", side_effect=run):
+                    done, read = self.regenerate(root)
+                self.assertEqual(done, stale)
+                self.assertEqual(read, ["theirs\n"] if stale else [])
+                self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"),
+                                 "theirs, then mine\n" if stale else "this batch\n")
+                self.assertEqual(git("status", "--porcelain"), "")
+                self.assertEqual(git("rev-list", "--count", "HEAD..main"), "0")
+
     def test_a_conflict_in_a_written_file_is_left_for_a_person(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = self.conflicted(Path(temporary), also="src/ai.rs")

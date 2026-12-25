@@ -1036,6 +1036,33 @@ local function checkStrongest()
 end
 checkStrongest()
 
+-- With the app playing every rival the mod has no opening on file. If
+-- seat one falls before the first handoff, seat two keeps its own plan.
+local function checkStrongHandoff(last)
+    local row = world("strong")
+    local p, manager, shared = row.players, row.env.PlayerManager, row.env.ExposedMembers
+    shared.CivvisAiFixRest = ","
+    row:start(2)
+    assert(next(p[2].properties) == nil)
+    p[1].IsAlive, p[1].WasEverAlive = constant(false), constant(true)
+    if last then
+        -- Fall back to the player flag. One surviving rival does
+        -- not turn a six-player game into a duel.
+        for id=3,5 do p[id].IsAlive, p[id].WasEverAlive = constant(false), constant(true) end
+        manager.GetAliveMajors = constant({p[2],p[0]})
+    else
+        manager.GetWasEverAliveMajors = constant({p[4],p[1],p[0],p[3],p[5],p[2]})
+        manager.GetAliveMajors = constant({p[3],p[2],p[0],p[4],p[5]})
+    end
+    shared.CivvisAiFixRest = nil
+    row.turn = 30
+    for id=0,6 do row:start(id) end
+    assert(p[2].properties.CivvisRivalsMemory1:match("^moonshot|"), "the defeated Culture seat moved")
+    for _, id in ipairs({0,1,6}) do assert(next(p[id].properties) == nil) end
+end
+checkStrongHandoff(false)
+checkStrongHandoff(true)
+
 local function checkPhases()
     local war=world("siege")
     war.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}
@@ -1443,6 +1470,15 @@ local function screen()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
     assert(controls.Page.text=="1  /  6" and controls.Title.text=="Victory pace","no spoilers by default")
     assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
+    -- Bonuses past the difficulty's own are said on every page, and only where there are any.
+    assert(controls.Bonuses.text=="", "an ordinary game says nothing of bonuses")
+    local given=row.players[1].GetProperty
+    row.players[1].GetProperty=function(self,key) if key=="CivvisHandicapLevel" then return 5 end return given(self,key) end
+    buttons.Next()
+    assert(controls.Bonuses.text=="Bonuses: Lv 9 (Deity+1)", controls.Bonuses.text)
+    row.players[1].GetProperty=given
+    buttons.Previous()
+    assert(controls.Bonuses.text=="" and controls.Title.text=="Victory pace")
     assert(not row:active(0,"STAGE") and not row:active(1,"CAMPUS"))
     buttons.Close()
     assert(ctx.hidden and controls.Report.hidden)
@@ -1540,6 +1576,57 @@ local function splitReport()
     assert(controls.Connection.text=="No CIVVIS opponents")
 end
 splitReport()
+
+-- The app keeps its roster after it stops. Only the live assignment takes
+-- these seats away from AI fix. It can change while the report is closed.
+local function appReport(mode, prefix)
+    local row = world(mode)
+    local shared = row.env.ExposedMembers
+    local seats = {[1]=true, [3]=true, [5]=true}
+    if mode == "mixed" then seats[2], seats[4] = true, true end
+    shared.CivvisSoloSeats = seats
+    shared.CivvisAiFixRest = mode == "split" and ",2,4," or ","
+    row.open, row.players[0].met[1] = true, true
+    row.players[1].IsHuman = constant(true) -- first query during the app's turn
+    local buttons, controls = reportUI(row)
+    local function expect(label)
+        buttons.RivalsButton()
+        assert(controls.Connection.text == label, controls.Connection.text)
+        buttons.Close()
+    end
+    for _, marked in ipairs({true, false}) do
+        row.players[1].IsHuman = constant(marked)
+        expect(prefix .. " / CIVVIS app")
+        assert(controls.Connection.tip:find("close") and controls.Connection.tip:find("AI fix"))
+        assert(controls.Page.text == "1  /  6", "no old decisions for a rival the app plays")
+    end
+    shared.CivvisAiFixOnly = ",,"
+    expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
+    shared.CivvisAiFixOnly = nil
+    shared.CivvisAiFixRest = ",5,"
+    expect(prefix .. "   /   Waiting") -- a computer is still using the mod
+    shared.CivvisAiFixRest = nil
+    expect(prefix .. "   /   Waiting")
+    row:start(1)
+    for key in pairs(ids) do row:active(1,key) end
+    expect(prefix .. "   /   Connected")
+    shared.CivvisAiFixRest = mode == "split" and ",2,4," or ","
+    expect(prefix .. " / CIVVIS app")
+    for id in pairs(seats) do row.players[id].IsAlive = constant(false) end
+    expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
+end
+appReport("mixed", "Mixed AI Strategies")
+appReport("split", "CIVVIS + Firaxis")
+
+-- A stale Single Player roster is never evidence that an app plays Hot Seat.
+do
+    local row = world("mixed", true, true)
+    row.env.ExposedMembers.CivvisSoloSeats = {[1]=true}
+    row.env.ExposedMembers.CivvisAiFixRest = ","
+    local buttons, controls = reportUI(row)
+    buttons.RivalsButton()
+    assert(not controls.Connection.text:find("CIVVIS app"))
+end
 
 -- Two humans have met different opponents. Neither the screen nor a read of
 -- the previous player's history should survive a pass between their seats.

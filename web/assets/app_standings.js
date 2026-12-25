@@ -528,6 +528,13 @@ const PHONE_STANDINGS_SHARE = .66;
 function phoneStage() {
   return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("playing-solo");
 }
+// The AI Debugger on a phone, and the pages with its box over their map: the
+// box takes a third of the screen, and the standings and the tracker took half
+// of the rest. The same bar opens them. A game taken over there is played in
+// Civ VI's frame, which has its own.
+function phoneBox() {
+  return window.CIVVIS_PHONE_BOX === true && !document.body.classList.contains("civ6-frame");
+}
 function phonePanelsAway() {
   return phoneStage() && !OVERLAY_VISIBILITY.players && !OVERLAY_VISIBILITY.victory &&
     !hudOpenDossiers.length;
@@ -535,6 +542,10 @@ function phonePanelsAway() {
 // `name`'s panel up and the others away, or all of them away.
 function showPhonePanel(name) {
   const shown = PHONE_PANELS.find(panel => OVERLAY_VISIBILITY[panel]) || null;
+  if (hudOpenDossiers.length) { // a civ's window takes the same ground
+    hudOpenDossiers = [];
+    if (state) drawPlayerHud();
+  }
   if (shown && shown !== name) setOverlayVisibility(shown, false);
   if (!name || shown === name) return;
   if (!document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);
@@ -549,7 +560,7 @@ function syncPhoneButtons() {
 // The page went from a watched world to a played one, or back. A played one
 // reads these flags for its own panels, whose places are not a phone's.
 function settlePhoneStage() {
-  const watching = phoneStage();
+  const watching = phoneStage() || phoneBox();
   for (const name of PHONE_PANELS) OVERLAY_VISIBILITY[name] = !watching;
   playerHudMapShare = watching ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
   applyOverlayVisibility();
@@ -577,7 +588,7 @@ function drawPhoneBar() {
   if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
   if (pause.hidden === SPEC) pause.hidden = !SPEC;
 }
-if (window.CIVVIS_PHONE_STAGE) {
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) {
   liveStandingsShown = true; // a live game opens none of them on a phone either
   for (const button of document.querySelectorAll("[data-phone-sheet]"))
     button.addEventListener("click", () => {
@@ -616,7 +627,7 @@ function setTextIfChanged(el, text, title) {
 // victory tracker (`responsiveTypeMutationObserver` in app.js). Record each
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
-const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
+const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .turn-live, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
 const tabularHudLastValue = new WeakMap();
 function hudTextSameTabularShape(prev, next) {
   if (typeof prev !== "string" || typeof next !== "string") return false;
@@ -656,8 +667,18 @@ const hudFitsKnown = new WeakMap();
 function hudFitsOf(root) {
   const epoch = responsiveTypeRootEpoch.get(root) || 0;
   let known = hudFitsKnown.get(root);
-  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map()});
+  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map(), worn:new Map(), full:new Map()});
   return known;
+}
+// Every column is a share of the table's width. A turn whose sizes are all known
+// reads no box, so a table that is given another width says so here: a wider
+// turn plate beside it, or a scroll bar at its edge.
+let standingsWidthFitted = 0;
+function noteStandingsWidth(entries) {
+  const table = entries.find(entry => entry.target.classList.contains("diplomacy-ribbon"));
+  if (!table || Math.abs(table.contentRect.width - standingsWidthFitted) < .5) return;
+  standingsWidthFitted = table.contentRect.width;
+  scheduleResponsiveType(document.getElementById("playerhud"));
 }
 function hudFitPlace(element, root) {
   // All the cell says, for the marks beside a name take their room from it.
@@ -681,20 +702,64 @@ function hudColumnCells(rule, root, targets) {
   }
   return cells;
 }
+// The sizes one rule's cells have held; a `together` column's for each set of
+// cells it has held, for a mark that comes and goes brings the old set back. It
+// is known again if that set had the size the column wears now (`worn`): with
+// another, every cell of it is owed one, and it is measured as a new set is.
+const HUD_COLUMNS_KEPT = 24;
+function hudFitsHeld(known, rule, root, targets, make = false) {
+  let held = known.fits;
+  let name = rule;
+  if (rule.together) {
+    held = known.columns.get(rule);
+    if (!held) { if (!make) return undefined; known.columns.set(rule, held = new Map()); }
+    name = hudColumnCells(rule, root, targets);
+    if (make && !held.has(name) && held.size >= HUD_COLUMNS_KEPT) held.delete(held.keys().next().value);
+  }
+  let fits = held.get(name);
+  if (!fits && make) held.set(name, fits = new Map());
+  return fits;
+}
+// A figure alone in its cell stands within a longer one that fitted there at
+// full size: the figures are as wide as each other, so "00" fits where "000" did.
+function hudFigureShape(element, rule, place) {
+  if (rule.together || !element.matches(TABULAR_HUD_SELECTOR)) return null;
+  const words = element.textContent;
+  if (!/\d/.test(words) || element.closest("[data-hud-col]").textContent !== words) return null;
+  const shape = words.replace(/\d/g, "0");
+  // The wash behind the figure that leads its column takes no room from it.
+  return {shape, among:place.slice(2 * shape.length + 1).replace(/^(\|*ribbon-stat \w+) category-leader/, "$1")};
+}
+function hudShapeWithin(shape, longer) {
+  let at = 0;
+  for (const letter of longer) if (letter === shape[at]) at++;
+  return at === shape.length;
+}
 function rememberHudFit(element, fit, root, targets) {
   const place = hudFitPlace(element, root);
   if (place === null) return;
   const known = hudFitsOf(root);
-  let fits = known.fits.get(fit.rule);
-  if (!fits) known.fits.set(fit.rule, fits = new Map());
-  fits.set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
-  if (fit.rule.together) known.columns.set(fit.rule, hudColumnCells(fit.rule, root, targets));
+  hudFitsHeld(known, fit.rule, root, targets, true).set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
+  if (fit.rule.together) known.worn.set(fit.rule, fit.css);
+  const figure = !fit.clipped && fit.css === `${fit.rule.max}px` ? hudFigureShape(element, fit.rule, place) : null;
+  if (!figure) return;
+  let full = known.full.get(fit.rule);
+  if (!full) known.full.set(fit.rule, full = new Map());
+  const longest = full.get(figure.among);
+  if (longest === undefined || hudShapeWithin(longest, figure.shape)) full.set(figure.among, figure.shape);
 }
 function recallHudFit(element, rule, root, targets) {
   const place = hudFitPlace(element, root);
   if (place === null) return false;
-  const known = hudFitsOf(root), fit = known.fits.get(rule)?.get(place);
-  if (!fit || (rule.together && known.columns.get(rule) !== hudColumnCells(rule, root, targets))) return false;
+  const known = hudFitsOf(root);
+  let fit = hudFitsHeld(known, rule, root, targets)?.get(place);
+  if (!fit) {
+    const figure = known.full.has(rule) ? hudFigureShape(element, rule, place) : null;
+    const longest = figure && known.full.get(rule).get(figure.among);
+    if (!longest || !hudShapeWithin(figure.shape, longest)) return false;
+    fit = {css:`${rule.max}px`, clipped:false, box:""};   // read when the boxes next are
+  }
+  if (rule.together && known.worn.get(rule) !== fit.css) return false;
   if (element.style.fontSize !== fit.css) element.style.fontSize = fit.css;
   if (fit.clipped) element.dataset.fitClipped = "true";
   else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;

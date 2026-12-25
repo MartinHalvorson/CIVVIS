@@ -22,6 +22,57 @@ lobby's `--difficulty` stays independent, including for Firaxis AI. Levels
 are fixed at game creation. A CIVVIS-recorded save restores them and doesn't
 reattach the opening grants. Off is the default.
 
+## In a Single Player game
+
+A game played through our own seat (`civ6_play.py`, the ranked-game harness) and a
+game whose computer players are ours (`civ6_solo.py`) take the same levels:
+
+```sh
+# Play the human seat through the CIVVIS engine with Deity bonuses.
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --cheat-level 4
+# Match the estimated level of RHAI opponents on Deity.
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --cheat-level match
+# Match the level selected for all CIVVIS AI fix opponents.
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods civvis-ai-fix --ai-fix-bonuses 5 --cheat-level match
+# Every computer player a step past Deity, two of them played by CIVVIS.
+python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
+```
+
+- `--cheat-level 0` leaves our seat alone. `match` follows the highest opposing
+  level, including any explicit raises, up to 6. At Prince the AI gets one step
+  of yields and `match` gives us that step.
+- For `rhai` and `rhai-5`, `match` adds one estimated step on the
+  [CIVVIS scale](CHEAT_SCALE.md#ai-mods-on-the-scale). On Deity this gives
+  CIVVIS the level 5 package. RHAI uses different effects such as cheaper
+  upkeep and upgrades. Use `--cheat-level 4` for just the Deity bonuses, or
+  `--rival-mods rhai-5-fair` to play the variant without AI-only bonuses.
+- `--rival-cheat-level N[,N...]` raises the computer players, whoever plays them. They
+  have their difficulty's bonuses from the game, a CIVVIS one too, so only the steps
+  past them are given, and a level at or below them is refused.
+- The ranked-game loop reads `CIVVIS_CHEAT_LEVEL` from the policy file at each game.
+
+Such a game is off the record: its folder is marked before it starts, and neither the
+ladder nor a page read from it counts it. The ranked-game loop names it `civvis-bonus-…`. The bonuses are given as the new game is made,
+before anybody moves. The state export carries each seat's `cheat_level`, read back from
+the game, and the engine's board plays by it. The run says what each seat was given
+(`[bonuses]` lines), and its summary keeps what was asked for beside what the game took
+(`ai_bonuses`). The game exports the board automatically for these checks.
+An incomplete placement, a script failure or a missing civilian grant for a city
+observed in our new game makes `took` false. A loaded game keeps its existing
+bonuses. The check skips the opening grants that happened before the save.
+
+## In the Steam mod
+
+CIVVIS AI fix has a setting of its own, **CIVVIS bonuses** in Advanced Setup, for Single
+Player and Hot Seat: As your difficulty (the default), then Lv 5 (King) to Lv 10
+(Deity+2). Every opponent CIVVIS plays is raised to that level, by the mod's own AI or by
+the full engine; Firaxis opponents in a CIVVIS + Firaxis game are not, and no opponent
+gets less than the difficulty gives. The mod's report says which level they have. The
+rows and the script are these same two files
+(`tools/civ6_control/rivals/__init__.py`, `bonuses`), and a game nobody picked a level in
+loads neither. `civ6_play.py --rival-mods civvis-ai-fix --ai-fix-bonuses 5` picks one for a
+test game.
+
 ## What the engine gets
 
 AI bonus level is the usual one-based Civ difficulty number minus four,
@@ -29,15 +80,21 @@ clamped to Prince as the no-bonus baseline. Figures are **bonuses** above
 the ordinary start and yields. The rows use the same ladder data as the
 simulator for their amounts, but apply the effects in the real game.
 
-| Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders at first city |
+| Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders with the first cities |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Prince | — | — | — | — | — | — |
-| 1 | King | +8% | +20% | +10% | +1 | 1 | 0, 1 |
-| 2 | Emperor | +16% | +40% | +20% | +2 | 2 | 1, 1 |
-| 3 | Immortal | +24% | +60% | +30% | +3 | 3 | 1, 2 |
-| 4 | Deity | +32% | +80% | +40% | +4 | 4 | 2, 2 |
-| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 2, 3 |
-| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3, 3 |
+| 0 | none | — | — | — | — | — | — |
+| 1 | King | +16% | +40% | +10% | +1 | 1 | 0, 1 |
+| 2 | Emperor | +24% | +60% | +20% | +2 | 2 | 1, 1 |
+| 3 | Immortal | +32% | +80% | +30% | +3 | 3 | 1, 2 |
+| 4 | Deity | +40% | +100% | +40% | +4 | 4 | 2, 2 |
+| 5 | Lv 9 | +48% | +120% | +50% | +5 | 5 | 2, 3 |
+| 6 | Lv 10 | +56% | +140% | +60% | +6 | 6 | 3, 3 |
+
+The yields are what the game pays its own AI at that level, read from real games
+([the readings](fidelity/native-difficulty-yields-2026-12-24.json)). Until
+2026-12-24 each was one step (8% and 20%) lower, so a CIVVIS seat given "Deity"
+made less than Civ VI's own Deity AI. Prince's AI gets +8% and +20% too; only a
+Single Player seat that matches Prince's AI is given that alone.
 
 The four combat values come from the game's own previews, preserved in the
 native readbacks for [Deity](fidelity/native-deity-combat-2026-11-05.json) and
@@ -54,10 +111,19 @@ part of this agent package.
 The in-game DLC actions exist only with a nonzero agent level. The SQL clones
 the native effect types and fixes each amount to its selected level instead
 of reading the lobby difficulty. Gameplay Lua attaches the clones only to
-the selected agent's Human seat on that seat's first turn. Settlers and
-builders use the engine's first-city grant. Opening warriors use the engine's
-valid-hex placement, with unplaced warriors deferred to a turn when the seat
-has a capital. A persisted level and pending count prevent duplicate grants.
+the selected agent's Human seat on that seat's first turn. Opening warriors use
+the engine's valid-hex placement, with unplaced warriors deferred to a turn when
+the seat has a capital. The extra Settlers and Builders come as the game gives
+them to its own AI (`OnDistrictCreated`): one of each beside every city the seat
+founds, until it has had its level's number. A row raised past its difficulty
+has the first ones from the game, so ours come with the cities after those. A
+persisted level, city count and pending count prevent duplicate grants.
+
+Until 2026-12-24 the Settlers and Builders were clones of the first-city units of
+Fertility Rites and Religious Settlements. A clone attached before the seat has a
+city gives nothing: our Lv 9 seat of `solo-20261225T062443Z` founded its city on
+turn 1 and got neither. Results from games before that date are of seats without
+them.
 
 ## The quick game: fair play by default
 
@@ -80,9 +146,8 @@ CIVVIS low-difficulty combat or XP bonuses. Explicit `--agent-cheat-level`
 experiments.
 
 The initial, experimental control is for scripted Hot Seat launches with an
-Ancient Era start. Modifier definitions and lifecycle have offline coverage;
-full live-game parity has not yet been measured. The desktop app, Workshop and manual lobby paths do not yet expose
-this option. The desktop control should sit on each CIVVIS row near the
+Ancient Era start. The desktop app and the manual lobby do not expose this option yet;
+the Steam mod has [its own](#in-the-steam-mod). The desktop control should sit on each CIVVIS row near the
 agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
 Do not make this a hidden change to the game's difficulty box or to HolyRoller
 itself.
@@ -111,19 +176,20 @@ difficulty's own is refused, and 0 leaves a row as it is. One level applies to
 every Firaxis row; a list follows row order.
 
 The SQL makes one set of clones per raise (`CIVVIS_HANDICAP_RAISE_4_TO_5_…`),
-each amount the difference of the two levels. The gameplay script reads the
+each amount the difference of the two levels. A Prince row takes
+`RAISE_0_TO_…`: the game already pays it Prince's yields. The gameplay script reads the
 row's own difficulty from the game (the harness's `--difficulty` is its
 fallback), attaches the raise on the row's first turn and stamps the level in
 the save, as for a CIVVIS seat. The read-back names the row as Civ VI's AI:
 
 ```text
-Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (8 effects over the game's own), Lv 9: +40% Science, Culture and Faith, +100% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers in its first city
+Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (7 effects over the game's own), Lv 9: +48% Science, Culture and Faith, +120% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers with its first cities
 ```
 
 The summary after the level is the whole Lv 9 package: the game's own Deity
-bonuses and the raise together. This path has offline coverage only
-(`hotseat_handicap_lv9_test.lua`, `HandicapSQLTest`); it has not yet been
-measured in a live game.
+bonuses and the raise together. Seen in Single Player games
+([below](#seen-in-the-real-game-2026-12-24)); in Hot Seat it has offline coverage
+(`hotseat_handicap_lv9_test.lua`, `HandicapSQLTest`).
 
 ## Stock references and verification
 
@@ -132,8 +198,7 @@ measured in a live game.
   `:5942–5947` requires both high difficulty and an AI player.
 - `Base/Assets/Gameplay/Data/Eras.xml:42–46` gives the Ancient Era opening
   units, including `AiOnly="true"` and `OnDistrictCreated="true"` for the
-  settlers and builders. `GameplayDB.ModifierArguments` has the first-city
-  unit grants for Fertility Rites and Religious Settlements.
+  settlers and builders.
 - `DLC/Expansion2/Data/Expansion1_Leaders.xml:136–137` removes the free
   boost trait links (Rise & Fall has the matching deletes).
 - `DLC/BlackDeathScenario/Scripts/BlackDeathScenario.lua:1204` shows the
@@ -146,7 +211,7 @@ The harness says what became of each seat's bonuses, so a person never has
 to assume they are on:
 
 ```text
-CIVVIS JackOfAllTrades (seat 2): AI bonuses on (9 effects), Deity: +32% Science, Culture and Faith, +80% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers in its first city
+CIVVIS JackOfAllTrades (seat 2): AI bonuses on (7 effects), Deity: +40% Science, Culture and Faith, +100% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers with its first cities
 CIVVIS JackOfAllTrades (seat 2): 4 extra Warriors placed
 ```
 
@@ -192,8 +257,25 @@ each new entry on once as a `hotseat_handicap` event, before the
 `hotseat_turn` it is announced with. `hotseat_handicap_relay_test.lua` runs
 both scripts on one shared table.
 
-Use a short live game to compare the opening unit counts and first-city
-yields of an assisted seat with level 0. Check at least one combat preview
-and save/reload without repeating the opening grants before calling the
-preset native-parity verified. The read-back above says what the script did,
-not what the engine made of it.
+The read-back above says what the script did, not what the engine made of it.
+
+## Seen in the real game (2026-12-24)
+
+Single Player, Deity, Online, Small Continents, 14 turns each, Gathering Storm:
+
+| Seat | Yields in the city breakdown | "Combat Strength bonus due to difficulty" | Warriors on turn 1 | Extra units with its cities |
+| --- | --- | --- | ---: | --- |
+| Ours at Lv 9 | +48, +120 | +5 | 6 | Settler and Builder, Settler and Builder, Builder |
+| Computer player raised to Lv 9 | +48, +120 | +4 and +1 | 6 | the game's own, then a Builder with the third |
+| Computer player raised to Lv 10 | +56, +140 | +4 and +2 | 7 | the game's own, then a Settler and a Builder with the third |
+
+Runs `solo-20261225T062443Z` and `solo-20261225T063211Z` (computer players played by the
+CIVVIS engine) and `bonus-rhai-20261225T062755Z` (against RHAI v5.222, `match` = Lv 9).
+`bonus-item-20261225T063431Z` had the Steam mod's own setting at Lv 9: all five computer
+players were raised, and four of them had founded the third city that brings the extra
+Builder by turn 14.
+Its turn-4 autosave, reloaded (`bonus-reload-20261225T063803Z`), gave nothing twice and kept
+counting cities from the save.
+
+The base is one Warrior and one Settler. Our seat had 5 cities on turn 14 with the units
+that come with cities, and 2 in the run before they came.

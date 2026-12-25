@@ -12,7 +12,6 @@
 
 use super::retainers_leads_an_amenity_crisis::RETAINERS_REPAIR_CITIES;
 use super::*;
-use crate::ai::deck_queue::is_queue_card;
 use crate::ai::policy_deck::{empire_reading, DECK_GROWTH_FOOD_SHARE};
 
 /// Effects the deck's own reading prices whole, as city yields. A military
@@ -95,7 +94,7 @@ impl AdvancedAi {
             None
         } else {
             let idle = g.players[pid].policies.iter().copied().find(|card| {
-                if !is_queue_card(g, *card)
+                if !g.is_queue_card(*card)
                     || g.rules.policies[*card].slot != "military"
                     || card == "integrated_space_cell"
                 {

@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import civ6_give_up  # noqa: E402
 import civ6_play  # noqa: E402
 
 US = 0
@@ -39,22 +40,15 @@ def state_record(turn: int, *cities: dict, ctx: str = "agent") -> dict:
 
 
 def fold(state: dict, *records: dict, count: int = 3) -> list:
-    return [civ6_play.early_city_reading(state, record, count) for record in records]
+    return [civ6_give_up.early_city_reading(state, record, count) for record in records]
 
 
 class EarlyCityReadingTest(unittest.TestCase):
-    def test_off_reads_nothing(self):
-        for count in (0, -1, True, None):
-            state: dict = {}
-            self.assertIsNone(civ6_play.early_city_reading(
-                state, state_record(5, CAPITAL), count), count)
-            self.assertEqual(state, {})
-
     def test_only_agent_state_records_count(self):
         state: dict = {}
-        self.assertIsNone(civ6_play.early_city_reading(
+        self.assertIsNone(civ6_give_up.early_city_reading(
             state, {"kind": "turn", "ctx": "agent", "turn": 5, "cities": 1}, 3))
-        self.assertIsNone(civ6_play.early_city_reading(
+        self.assertIsNone(civ6_give_up.early_city_reading(
             state, state_record(5, CAPITAL, ctx="ui"), 3))
         self.assertEqual(state, {})
 
@@ -126,7 +120,7 @@ class EarlyCityReadingTest(unittest.TestCase):
 
     def test_no_founder_until_the_capital_is_seen(self):
         state: dict = {}
-        self.assertIsNone(civ6_play.early_city_reading(state, state_record(5, SECOND), 3))
+        self.assertIsNone(civ6_give_up.early_city_reading(state, state_record(5, SECOND), 3))
         self.assertNotIn("early_city_owner", state)
 
     def test_a_guard_of_one_is_the_capital_alone(self):
@@ -138,24 +132,23 @@ class EarlyCityReadingTest(unittest.TestCase):
 
 class EarlyCityPolicyTest(unittest.TestCase):
     def test_parse(self):
-        self.assertEqual(civ6_play.parse_early_city_count("3"), 3)
+        self.assertEqual(civ6_give_up.EARLY_CITIES.parse("3"), 3)
         for value in (None, "", "0", "x", "-1", "1.5"):
-            self.assertEqual(civ6_play.parse_early_city_count(value), 0, value)
+            self.assertEqual(civ6_give_up.EARLY_CITIES.parse(value), 0, value)
 
     def test_policy_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy"
             path.write_text("# comment\nCIVVIS_RESTART_ON_EARLY_CITY_LOST=3\n")
-            self.assertEqual(civ6_play.early_city_count_policy(path), 3)
+            self.assertEqual(civ6_give_up.EARLY_CITIES.read(path), 3)
             path.write_text("CIVVIS_SPEED=GAMESPEED_ONLINE\n")
-            self.assertEqual(civ6_play.early_city_count_policy(path), 0)
+            self.assertEqual(civ6_give_up.EARLY_CITIES.read(path), 0)
 
     def test_flag_is_offered(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             civ6_play.main(["--help"])
         self.assertIn("--restart-on-early-city-lost", out.getvalue())
-
 
 
 def religion_record(turn: int, followers, religion="RELIGION_BUDDHISM", **extra) -> dict:
@@ -166,7 +159,7 @@ def religion_record(turn: int, followers, religion="RELIGION_BUDDHISM", **extra)
 class ReligionLostReading(unittest.TestCase):
     def read(self, records):
         state: dict = {}
-        return [civ6_play.religion_lost_reading(state, record) for record in records]
+        return [civ6_give_up.religion_lost_reading(state, record) for record in records]
 
     def test_fires_after_three_turns_with_no_followers(self):
         results = self.read([religion_record(40, 2), religion_record(50, 0),
@@ -201,7 +194,7 @@ class ReligionLostReading(unittest.TestCase):
                        religion_record(60, 0, ctx="autoclose"),
                        religion_record(60, None), religion_record(60, True),
                        religion_record("60", 0)):
-            self.assertIsNone(civ6_play.religion_lost_reading(state, record))
+            self.assertIsNone(civ6_give_up.religion_lost_reading(state, record))
         self.assertNotIn("religion_lost_since", state)
 
     def test_policy_key_reads_one_as_on(self):
@@ -211,7 +204,9 @@ class ReligionLostReading(unittest.TestCase):
                                    ("CIVVIS_RESTART_ON_RELIGION_LOST=0\n", False),
                                    ("OTHER=1\n", False)):
                 path.write_text(text)
-                self.assertIs(civ6_play.religion_lost_policy(path), expected)
+                rules = civ6_give_up.GiveUpRules.for_run(
+                    argparse.Namespace(civvis_victory="religious"), path)
+                self.assertIs(rules.religion_lost, expected)
 
 
 def spreader(charges: int, kind="UNIT_MISSIONARY", religion="RELIGION_BUDDHISM") -> dict:
@@ -227,7 +222,7 @@ class ReligionLostWaitsForTheSpreaders(unittest.TestCase):
 
     def read(self, records, wait_turns):
         state: dict = {}
-        return [civ6_play.religion_lost_reading(state, record, wait_turns)
+        return [civ6_give_up.religion_lost_reading(state, record, wait_turns)
                 for record in records]
 
     def test_the_default_wait_is_the_rule_as_it_was(self):
@@ -235,8 +230,8 @@ class ReligionLostWaitsForTheSpreaders(unittest.TestCase):
         records = [religion_record(57, 1), religion_record(60, 0, units=[spreader(3)]),
                    religion_record(61, 0, units=[spreader(3), spreader(1)]),
                    religion_record(62, 0, units=[spreader(3), spreader(1)])]
-        for results in (self.read(records, civ6_play.RELIGION_LOST_TURNS),
-                        [civ6_play.religion_lost_reading(state, record)
+        for results in (self.read(records, civ6_give_up.RELIGION_LOST_TURNS),
+                        [civ6_give_up.religion_lost_reading(state, record)
                          for state in [{}] for record in records]):
             self.assertEqual(results[:3], [None, None, None])
             self.assertTrue(results[3]["fires"])
@@ -313,13 +308,13 @@ class ReligionLostWaitsForTheSpreaders(unittest.TestCase):
         self.assertIsNone(results[8])
 
     def test_an_apostle_and_a_unit_with_no_religion_named_count(self):
-        self.assertEqual(civ6_play.religion_spread_charges(
+        self.assertEqual(civ6_give_up.religion_spread_charges(
             {"units": [spreader(3, kind="UNIT_APOSTLE"), spreader(2, religion=None),
                        spreader(1, religion=""), spreader(4, religion="RELIGION_ISLAM"),
                        spreader(5, kind="UNIT_INQUISITOR"), {"kind": "UNIT_BUILDER"}]},
             "RELIGION_BUDDHISM"), 6)
-        self.assertEqual(civ6_play.religion_spread_charges({}, "RELIGION_BUDDHISM"), 0)
-        self.assertEqual(civ6_play.religion_spread_charges({"units": "x"}, "RELIGION_BUDDHISM"), 0)
+        self.assertEqual(civ6_give_up.religion_spread_charges({}, "RELIGION_BUDDHISM"), 0)
+        self.assertEqual(civ6_give_up.religion_spread_charges({"units": "x"}, "RELIGION_BUDDHISM"), 0)
 
     def test_the_wait_key_reads_turns_and_never_under_the_hold(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -335,8 +330,8 @@ class ReligionLostWaitsForTheSpreaders(unittest.TestCase):
                                    ("OTHER=12\n", 3)):
                 path.write_text(text)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(civ6_play.religion_lost_wait_policy(path), expected, text)
-        self.assertEqual(civ6_play.parse_religion_lost_wait(None), 3)
+                    self.assertEqual(civ6_give_up.RELIGION_LOST_WAIT.read(path), expected, text)
+        self.assertEqual(civ6_give_up.RELIGION_LOST_WAIT.parse(None), 3)
 
     def test_the_russia_game_of_2026_11_18_is_not_retired_at_turn_62(self):
         # Frame 0 of each turn of civvis-20261118T092027Z: followers and the
@@ -345,14 +340,13 @@ class ReligionLostWaitsForTheSpreaders(unittest.TestCase):
                 (60, 0, [3, 1, 2]), (61, 0, [3, 2]), (62, 0, [3, 1])]
         records = [religion_record(turn, followers, units=[spreader(c) for c in charges])
                    for turn, followers, charges in rows]
-        as_played = self.read(records, civ6_play.RELIGION_LOST_TURNS)
+        as_played = self.read(records, civ6_give_up.RELIGION_LOST_TURNS)
         self.assertTrue(as_played[-1]["fires"])
         self.assertEqual((as_played[-1]["turn"], as_played[-1]["lost_turn"]), (62, 60))
         waited = self.read(records, 12)
         self.assertFalse(any(r and r.get("fires") for r in waited))
         self.assertEqual((waited[-1]["waiting"], waited[-1]["wait_until"],
                           waited[-1]["spread_charges"]), (True, 71, 4))
-
 
 
 def founding_record(turn: int, religion=None, pending=False,
@@ -367,7 +361,7 @@ def founding_record(turn: int, religion=None, pending=False,
 class ReligionNeverFoundedReading(unittest.TestCase):
     def read(self, records):
         state: dict = {}
-        return [civ6_play.religion_never_founded_reading(state, record) for record in records]
+        return [civ6_give_up.religion_never_founded_reading(state, record) for record in records]
 
     def test_fires_after_three_turns_with_no_prophet_left(self):
         results = self.read([founding_record(t) for t in (39, 40, 41)])
@@ -409,7 +403,7 @@ class ReligionNeverFoundedReading(unittest.TestCase):
                        founding_record(40, ctx="autoclose"), missing,
                        {**founding_record(40), "great_person_exhausted": None},
                        founding_record("40")):
-            self.assertIsNone(civ6_play.religion_never_founded_reading(state, record))
+            self.assertIsNone(civ6_give_up.religion_never_founded_reading(state, record))
         self.assertNotIn("no_religion_since", state)
 
 
@@ -424,23 +418,22 @@ class CityDeficitReading(unittest.TestCase):
     """Operator 2026-11-09: "restart if we ever have 8 or more less cities than someone"."""
 
     def test_one_reading_eight_behind_fires_and_names_the_leader(self):
-        reading = civ6_play.city_deficit_reading(deficit_record(92, 2, 5, 10, 7), 8)
+        reading = civ6_give_up.city_deficit_reading(deficit_record(92, 2, 5, 10, 7), 8)
         self.assertEqual(reading, {"rule": "city_deficit", "turn": 92, "ours": 2,
                                    "leader": "CIVILIZATION_1", "leader_cities": 10,
                                    "deficit": 8, "fires": True})
 
     def test_seven_behind_does_not_fire(self):
-        self.assertIsNone(civ6_play.city_deficit_reading(deficit_record(92, 3, 10), 8))
+        self.assertIsNone(civ6_give_up.city_deficit_reading(deficit_record(92, 3, 10), 8))
 
     def test_a_rival_we_lead_does_not_fire(self):
-        self.assertIsNone(civ6_play.city_deficit_reading(deficit_record(92, 12, 3), 8))
+        self.assertIsNone(civ6_give_up.city_deficit_reading(deficit_record(92, 12, 3), 8))
 
     def test_a_failed_rival_read_is_ignored(self):
-        self.assertIsNone(civ6_play.city_deficit_reading(deficit_record(92, 3, -1), 8))
-        self.assertIsNotNone(civ6_play.city_deficit_reading(deficit_record(92, 3, -1, 11), 8))
+        self.assertIsNone(civ6_give_up.city_deficit_reading(deficit_record(92, 3, -1), 8))
+        self.assertIsNotNone(civ6_give_up.city_deficit_reading(deficit_record(92, 3, -1, 11), 8))
 
-    def test_off_and_unreadable_records_say_nothing(self):
-        self.assertIsNone(civ6_play.city_deficit_reading(deficit_record(92, 1, 20), 0))
+    def test_unreadable_records_say_nothing(self):
         for record in (deficit_record(92, -1, 20),
                        deficit_record(92, True, 20),
                        deficit_record(92, 1, 20, ctx="autoclose"),
@@ -449,7 +442,7 @@ class CityDeficitReading(unittest.TestCase):
                        deficit_record("92", 1, 20),
                        deficit_record(92, 1, 20, rivals=None),
                        deficit_record(92, 1, 20, public_stats=None)):
-            self.assertIsNone(civ6_play.city_deficit_reading(record, 8), record)
+            self.assertIsNone(civ6_give_up.city_deficit_reading(record, 8), record)
 
     def test_policy_key(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -461,7 +454,7 @@ class CityDeficitReading(unittest.TestCase):
                                    ("OTHER=8\n", 0)):
                 path.write_text(text)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(civ6_play.city_deficit_policy(path), expected, text)
+                    self.assertEqual(civ6_give_up.CITY_DEFICIT.read(path), expected, text)
 
 
 # A city-state's capital we took: founded by minor 12, which `minors` names.
@@ -479,7 +472,7 @@ class DominationNoCapitalReading(unittest.TestCase):
 
     def read(self, records, from_turn=100):
         state: dict = {}
-        return [civ6_play.domination_no_capital_reading(state, record, from_turn)
+        return [civ6_give_up.domination_no_capital_reading(state, record, from_turn)
                 for record in records]
 
     def test_fires_after_three_turns_with_none_held(self):
@@ -502,41 +495,38 @@ class DominationNoCapitalReading(unittest.TestCase):
         level = {"techs": ["t"] * 51, "rivals": [{"techs": 54}, {"techs": 48}, {"techs": 52}]}
         behind = {"techs": ["t"] * 34, "rivals": [{"techs": 62}, {"techs": 55}]}
         state: dict = {}
-        spared = [civ6_play.domination_no_capital_reading(
+        spared = [civ6_give_up.domination_no_capital_reading(
             state, capital_record(t, CAPITAL, **level), 150, 0.85) for t in (150, 151, 152, 153)]
         self.assertEqual(spared, [None] * 4)
         self.assertNotIn("domination_no_capital", state)
         # The same records with no exemption set fire as before.
         state = {}
-        fired = [civ6_play.domination_no_capital_reading(
+        fired = [civ6_give_up.domination_no_capital_reading(
             state, capital_record(t, CAPITAL, **level), 150) for t in (150, 151, 152)]
         self.assertTrue(fired[2]["fires"])
         # Behind on techs, and a record without the counts: retired.
         state = {}
-        fired = [civ6_play.domination_no_capital_reading(
+        fired = [civ6_give_up.domination_no_capital_reading(
             state, capital_record(t, CAPITAL, **behind), 150, 0.85) for t in (150, 151, 152)]
         self.assertTrue(fired[2]["fires"])
         state = {}
-        fired = [civ6_play.domination_no_capital_reading(
+        fired = [civ6_give_up.domination_no_capital_reading(
             state, capital_record(t, CAPITAL), 150, 0.85) for t in (150, 151, 152)]
         self.assertTrue(fired[2]["fires"])
         # Falling behind later starts the count afresh.
         state = {}
         records = ([capital_record(t, CAPITAL, **level) for t in (150, 151)]
                    + [capital_record(t, CAPITAL, **behind) for t in (152, 153, 154)])
-        results = [civ6_play.domination_no_capital_reading(state, record, 150, 0.85)
+        results = [civ6_give_up.domination_no_capital_reading(state, record, 150, 0.85)
                    for record in records]
         self.assertEqual(results[:4], [None] * 4)
         self.assertEqual(results[4]["since"], 152)
 
     def test_the_level_share_parses(self):
-        self.assertEqual(civ6_play.parse_domination_no_capital_level("0.85"), 0.85)
-        self.assertEqual(civ6_play.parse_domination_no_capital_level(None), 0.0)
-        self.assertEqual(civ6_play.parse_domination_no_capital_level("lots"), 0.0)
-        self.assertEqual(civ6_play.parse_domination_no_capital_level("-1"), 0.0)
-        self.assertAlmostEqual(civ6_play.domination_tech_share(
-            {"techs": ["t"] * 51, "rivals": [{"techs": 54}, {"techs": 48}]}), 51 / 54)
-        self.assertIsNone(civ6_play.domination_tech_share({"techs": ["t"], "rivals": []}))
+        self.assertEqual(civ6_give_up.DOMINATION_NO_CAPITAL_LEVEL.parse("0.85"), 0.85)
+        self.assertEqual(civ6_give_up.DOMINATION_NO_CAPITAL_LEVEL.parse(None), 0.0)
+        self.assertEqual(civ6_give_up.DOMINATION_NO_CAPITAL_LEVEL.parse("lots"), 0.0)
+        self.assertEqual(civ6_give_up.DOMINATION_NO_CAPITAL_LEVEL.parse("-1"), 0.0)
 
     def test_turns_before_the_line_do_not_count(self):
         results = self.read([capital_record(t, CAPITAL) for t in (98, 99, 100, 101)])
@@ -569,9 +559,9 @@ class DominationNoCapitalReading(unittest.TestCase):
 
     def test_we_are_known_after_our_capital_falls(self):
         state: dict = {}
-        civ6_play.domination_no_capital_reading(state, capital_record(50, CAPITAL), 100)
+        civ6_give_up.domination_no_capital_reading(state, capital_record(50, CAPITAL), 100)
         moved = dict(SECOND, capital=True)  # the palace moved; Seoul is gone
-        results = [civ6_play.domination_no_capital_reading(state, capital_record(t, moved), 100)
+        results = [civ6_give_up.domination_no_capital_reading(state, capital_record(t, moved), 100)
                    for t in (100, 101, 102)]
         self.assertTrue(results[2]["fires"])
         self.assertEqual(state["domination_owner"], US)
@@ -586,7 +576,7 @@ class DominationNoCapitalReading(unittest.TestCase):
                        capital_record(100, dict(CAPITAL, original_capital=None)),
                        capital_record(100, CAPITAL, dict(TAKEN, original_owner=None)),
                        capital_record(100, CAPITAL, "not a city")):
-            self.assertIsNone(civ6_play.domination_no_capital_reading(state, record, 100), record)
+            self.assertIsNone(civ6_give_up.domination_no_capital_reading(state, record, 100), record)
         self.assertNotIn("domination_no_capital", state)
 
     def test_an_unreadable_turn_neither_counts_nor_breaks_the_run(self):
@@ -601,20 +591,21 @@ class DominationNoCapitalReading(unittest.TestCase):
         self.assertEqual(self.read([capital_record(t, dict(CAPITAL, capital=False))
                                     for t in (100, 101, 102)]), [None] * 3)
 
-    def test_off_reads_nothing(self):
-        for from_turn in (0, -1, True, None):
-            state: dict = {}
-            self.assertIsNone(civ6_play.domination_no_capital_reading(
-                state, capital_record(150, CAPITAL), from_turn), from_turn)
-            self.assertEqual(state, {})
-
 
 class DominationNoCapitalTurn(unittest.TestCase):
     def turn(self, **values):
         defaults = {"restart_domination_no_capital_from_turn": 100,
                     "civvis_victory": "domination", "speed": "GAMESPEED_ONLINE"}
-        return civ6_play.domination_no_capital_turn(
-            argparse.Namespace(**{**defaults, **values}))
+        return self.first_turn(argparse.Namespace(**{**defaults, **values}))
+
+    def first_turn(self, args):
+        """The turn the rule reads from in a game under `args`; 0 when it is off."""
+        rules = civ6_give_up.GiveUpRules.for_run(args, Path("/nonexistent/policy"))
+        state: dict = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            verdicts = [rules.verdict(state, capital_record(turn, CAPITAL))
+                        for turn in (900, 901, 902)]
+        return verdicts[-1]["from_turn"] if verdicts[-1] else 0
 
     def test_online_turn_is_unchanged(self):
         self.assertEqual(self.turn(), 100)
@@ -629,7 +620,7 @@ class DominationNoCapitalTurn(unittest.TestCase):
     def test_zero_or_unset_is_off(self):
         self.assertEqual(self.turn(restart_domination_no_capital_from_turn=0), 0)
         self.assertEqual(self.turn(restart_domination_no_capital_from_turn=None), 0)
-        self.assertEqual(civ6_play.domination_no_capital_turn(argparse.Namespace()), 0)
+        self.assertEqual(self.first_turn(argparse.Namespace()), 0)
 
     def test_policy_key(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -643,10 +634,10 @@ class DominationNoCapitalTurn(unittest.TestCase):
                     ("OTHER=100\n", 0)):
                 path.write_text(text)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(civ6_play.domination_no_capital_policy(path),
+                    self.assertEqual(civ6_give_up.DOMINATION_NO_CAPITAL_FROM.read(path),
                                      expected, text)
             path.unlink()
-            self.assertEqual(civ6_play.domination_no_capital_policy(path), 0)
+            self.assertEqual(civ6_give_up.DOMINATION_NO_CAPITAL_FROM.read(path), 0)
 
     def test_flag_is_offered(self):
         out = io.StringIO()

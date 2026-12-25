@@ -403,8 +403,7 @@ pub fn combat_pairs(combats: &[LedgerCombat], mirror: &LiveMirror) -> Vec<Pair> 
             let faithful = |unit: &Unit| game.rules.units[unit.kind].class == "religious";
             let expected = if faithful(attacker) && faithful(defender) {
                 // Neither has a Combat Strength; they fight with their faith's.
-                game.theological_exchange_with_host_edge(uid, defender.pos)?
-                    .0
+                game.theological_exchange_preview(uid, defender.pos)?.0
             } else {
                 match exact_strengths(game, combat, uid, did) {
                     Some((att, def)) => expected_damage(att, def),
@@ -1313,7 +1312,7 @@ mod tests {
         let target = mirror.game.units[&did].pos;
         let (dealt, received, _) = mirror
             .game
-            .theological_exchange_with_host_edge(uid, target)
+            .theological_exchange_preview(uid, target)
             .expect("two faiths meet");
         assert!(dealt > received, "an Apostle is the stronger preacher");
         assert_eq!(row(&mirror), Some(dealt));

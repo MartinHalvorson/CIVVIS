@@ -1,0 +1,94 @@
+# The Civilization VI lab: many games at once
+
+`tools/civ6_lab.py` plays computer-only games of the real Civilization VI side by
+side on one Mac, to test changes to CIVVIS AI fix ([CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)).
+An 18-core Mac plays six to eight at a time, 100 to 150 games to turn 100 an hour.
+`tools/civ6_ai_fix_bench.py` plays one at a time.
+
+```sh
+python3 tools/civ6_lab.py arm main --ref origin/main      # a build of the mod under a name
+python3 tools/civ6_lab.py arm walls ~/walls/rivals        # one from a `rivals` folder with a change
+cat > jobs.txt <<'EOF'
++d1 main
+d1_t4 main 110 d1mix/main 1,3,5
+d1_t4 walls 110 d1mix/walls 1,3,5
+EOF
+python3 tools/civ6_lab.py run jobs.txt --parallel 6
+python3 tools/civ6_lab_read.py main walls
+```
+
+The first job makes a new map and saves it on turn 4 as `d1_t4`. A name that starts
+with `p` makes a Prince game, any other a Deity game. The next two play that save
+twice, with the build in computer seats 1, 3 and 5 and the game's own AI in 2 and 4.
+
+**Two builds in one game** make every seat count:
+
+```sh
+cat > jobs.txt <<'EOF'
++e1 walls UNTIL=110 AT=1,3,5 REST=main OUT=e1a/walls
++e1 walls UNTIL=110 AT=2,4 REST=main OUT=e1b/walls
+EOF
+python3 tools/civ6_lab_read.py main walls --games both
+```
+
+`REST` is the arm for the other computer seats. The name of the map is its seed, so both
+games have the same map and opponents. They start on turn 1: a save opens only with the
+mods it was made with. The reader divides the one build by the other inside each game
+and takes the mean of the two games, in which they had each other's seats. A gain here
+can also be the other build's loss, land above all. What a build changes in the rules
+or in a behavior tree holds for every computer player of the game, so it cannot be
+measured this way.
+
+Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
+
+## How it works
+
+- Every game has a **home of its own** (`HOME` and `CFFIXED_USER_HOME`): its own
+  options, Mods folder, saves and logs. Nothing is written into the game or into the
+  user's own Civilization VI folder.
+- The program is the **installed game itself**, started directly as the harness does
+  (`civ6_control/launcher.py`). Never copy, rename or re-sign it to get more games or
+  a name of one's own: macOS refuses an altered copy as damaged, and rightly so.
+- A few lines after the main menu's own script, in that home only, load the save
+  (`Network.LoadGame`) or host the new game. Nothing is clicked. No window comes to
+  the screen and no game takes the focus (`SDL_MAC_BACKGROUND_APP`), so the Mac stays
+  usable.
+- With the 2K login unreachable, a "Connection Issue" notice stands before the main
+  menu. The lab presses that notice's OK. It never answers a legal text or a login.
+- The **copyright notice** is the user's to accept. A home starts with a copy of
+  their options, so the version they accepted is on record there. Without that record
+  for the installed version the lab does not start, and it never writes it.
+- A run holds the **lock all harnesses share** (`civ6_control/gamelock.py`) from its
+  first game to its last, so none of them starts in between, and it waits while one of
+  them has it. For a long list, agree on who plays when. A game opened by hand always
+  goes first: while a run only waits for it, the lock is free.
+- A game starts only while 24% of the processors are idle and two others at most are
+  loading, so the Mac as a whole stays under 90%.
+- Ctrl-C ends the run and its games. A line `stop` in the list, or the operator's halt
+  (`gamelock.py --halt-status`), ends it after the games that are on.
+
+A replay is exact: the same save with the same build gives the same game, on any
+home and beside any other game. Without `--ai-logs` the AI's own logs (`AI_*.csv`)
+are left out. That saves a quarter of the work and the game stays the same.
+
+## How to read it
+
+**Every game goes its own way after the first order that differs.** Two builds that
+differ in one line end 30 to 50% apart from the same start. So:
+
+- **Fifteen starts at least,** and more for anything smaller than a quarter. The
+  interval in the table is over the starts, not over the seats: seats of one game
+  share a map.
+- **Beside the original AI.** On 2026-12-24 a change (schools that Civ VI had
+  abandoned were ordered again every turn) gave 1.33 (1.12 to 1.58) times the
+  Science times Production at turn 100 on six of six starts, all five seats on the
+  mod. Beside the game's own AI, over nineteen starts, it was 0.97 (0.83 to 1.15)
+  with a weaker army. The six starts were the ones it had been made on.
+- **Write the rule first:** which starts, which number, which limit, what happens
+  then. Starts that gave the idea do not count.
+- **Choose on some starts, confirm on others.** The best of five arms looks better
+  than it is.
+
+`civ6_lab_read.py` prints one line an arm: Science times Production with its
+interval, the yields, people, military strength, cities, cities lost to an attack
+and through loyalty, and the faults the mod reported.

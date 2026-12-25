@@ -589,7 +589,7 @@ impl Game {
     /// (`ai/advanced/district_planning.rs`).
     pub(crate) fn city_accepts_new_district_site(&self, city: &City, dname: Name) -> bool {
         let spec = &self.rules.districts[dname];
-        if !spec.buildable {
+        if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
         if let Some(limit) = spec.max_per_city {
@@ -796,6 +796,7 @@ impl Game {
                     continue;
                 }
                 if tile.flooded
+                    || tile.fallout_until > self.turn
                     || tile.district.is_some()
                     || tile.wonder.is_some()
                     || tile.improvement == Some(names.national_park)
@@ -1294,6 +1295,7 @@ impl Game {
             return;
         }
         let accepts_new = accepts_new_city_gates
+            && !self.leader_never_builds(city.owner, dname)
             && spec.max_per_empire.is_none_or(|limit| {
                 self.cities.with_ids_for_owner(city.owner, |cids| {
                     let mut empire_family_count = 0usize;
@@ -1736,6 +1738,7 @@ impl Game {
                 continue;
             }
             if t.flooded
+                || t.fallout_until > self.turn
                 || t.district.is_some()
                 || t.wonder.is_some()
                 || t.improvement == Some(national_park)
@@ -2036,6 +2039,7 @@ impl Game {
                 .map(|i| &tiles_slice[i])
                 .unwrap_or_else(|| &self.map.tiles[&pos]);
             if tile.flooded
+                || tile.fallout_until > self.turn
                 || tile.district.is_some()
                 || tile.district_foundation.is_some()
                 || tile.wonder.is_some()

@@ -68,7 +68,7 @@ use super::settler_fallback_takes_seen_ground::Ground;
 use super::settling::SettlerDecisionCache;
 use super::{
     AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
-    SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_DEAD_SITE_AVOID_TURNS, SETTLER_STEP_RISK_LIMIT,
+    SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
 use crate::game::{Action, Game};
@@ -508,19 +508,15 @@ impl AdvancedAi {
             if let Some((site, _)) =
                 self.exhaustion_ranked_site_with_cache(g, pid, uid, &mut fog, cache)
             {
-                return Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache));
+                return Some(site);
             }
         }
-        let site = self.exhaustion_legal_site_with_cache(
-            g,
-            pid,
-            uid,
-            radius,
-            avoided,
-            Ground::Any,
-            cache,
-        )?;
-        Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache))
+        let ground = if self.exhaustion_prefers_seen_ground(g, pid) {
+            Ground::NotSea
+        } else {
+            Ground::Any
+        };
+        self.exhaustion_legal_site_with_cache(g, pid, uid, radius, avoided, ground, cache)
     }
 
     /// Tier 2 of [`Self::settler_exhaustion_target`]: the first reachable
@@ -941,6 +937,18 @@ impl AdvancedAi {
                 })
                 .collect()
         };
+        // Fog behind the sea shows no site: look behind the land first.
+        let goals = if self.exhaustion_prefers_seen_ground(g, pid) {
+            let (sea, land): (HashSet<Pos>, HashSet<Pos>) =
+                goals.into_iter().partition(|pos| Self::fog_is_sea(g, *pos));
+            if land.is_empty() {
+                sea
+            } else {
+                land
+            }
+        } else {
+            goals
+        };
         let Some(next) = g
             .route_step_to_any(uid, &goals)
             .filter(|next| g.can_move(uid, *next))
@@ -1197,10 +1205,7 @@ impl AdvancedAi {
                 think!(self.journal(), Expansion, Detail,
                        "Settler abandons loyalty-doomed watchdog arrival at {current:?}";
                        "{why}, so it retires the site before founding"; current);
-                self.settler_dead_sites.entry(uid).or_default().insert(
-                    current,
-                    g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-                );
+                self.retire_settler_site(g, uid, current);
                 self.settler_targets.remove(&uid);
                 self.settler_relaxed_targets.remove(&uid);
                 return false;

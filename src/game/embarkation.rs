@@ -113,7 +113,10 @@ impl EmbarkUnitTables {
             let religious_exempt = matches!(
                 spec.class.as_str(),
                 "religious" | "religious_apostle" | "support"
-            );
+            )
+                // No `CLASS_RELIGIOUS` among its tags: 4 logged Inquisitors had
+                // Defender of the Faith, and 40 had Wars of Religion.
+                && name != crate::name!("inquisitor");
             let mut flags = 0u8;
             if is_land {
                 flags |= EmbarkUnitMeta::LAND_UNIT;
@@ -705,26 +708,30 @@ impl Game {
     /// GENGHIS_KHAN_CAVALRY_BONUS (Amount=3) to light/heavy cavalry or the
     /// CLASS_MONGOLIAN_KESHIG tag. Other ranged cavalry do not qualify.
     pub(super) fn mongolian_cavalry_strength(&self, u: &Unit) -> f64 {
+        if self.is_cavalry_of_genghis(u) {
+            3.0
+        } else {
+            0.0
+        }
+    }
+
+    /// `REQUIREMENTS_UNIT_IS_MONGOLIAN_CAVALRY`, in the hands of Genghis Khan.
+    pub(super) fn is_cavalry_of_genghis(&self, u: &Unit) -> bool {
         if !self.owns_civ_unique(u.owner, "Mongolia")
             || self
                 .observed_leader_types
                 .get(&u.owner)
                 .is_some_and(|leader| leader != "LEADER_GENGHIS_KHAN")
         {
-            return 0.0;
+            return false;
         }
         // Without a host leader reading, the rules roster's Mongolian leader
         // is Genghis Khan. A host reading overrides that default on clones too.
         let spec = &self.rules.units[u.kind];
-        if matches!(
+        matches!(
             spec.promotion_class.as_str(),
             "light_cavalry" | "heavy_cavalry"
         ) || u.kind == "keshig"
-        {
-            3.0
-        } else {
-            0.0
-        }
     }
 
     #[cold]

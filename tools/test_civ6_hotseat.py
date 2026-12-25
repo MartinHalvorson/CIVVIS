@@ -745,6 +745,9 @@ class SeatCheckTest(unittest.TestCase):
                 for target, name, returned in (
                         (hotseat.env, "game_pids", []), (hotseat.gamelock, "acquire", True),
                         (hotseat.gamelock, "operator_halt_description", None),
+                        # A real subprocess can poll with our patched sleep and advance
+                        # the clock before the player even reaches the staging room.
+                        (hotseat, "checkout_revision", "abcd1234"), (hotseat, "engine_blocked", None),
                         (hotseat, "resolve_orders_bin", Path("/bin/sh")), (hotseat, "freeze_binary", Path("/bin/sh")),
                         (hotseat.modinstall, "install", "DLC"), (hotseat, "host_strain", {}),
                         (hotseat.launcher, "launch", argparse.Namespace(pid=4242)),
@@ -2107,6 +2110,15 @@ class UnattendedTableTest(unittest.TestCase):
         self.assertTrue(hotseat.table_settings(args, {})["free_for_all"])
         self.assertTrue(hotseat.settings_from_config(config)["free_for_all"])
         self.assertFalse(hotseat.settings_from_config(normal)["free_for_all"])
+
+    def test_only_a_table_against_rhai_v5_forecasts_its_congress_votes(self) -> None:
+        root = Path("/tmp/run")
+        for mods, on in (([], False), (["rhai"], False), (["rhai-5"], True)):
+            args = game_args(players=6, civvis_seats=3, leader=None, rival_mods=mods)
+            config = hotseat.hotseat_config(args, root, root / "o.sqlite")
+            self.assertEqual("HotseatForecastBallot" in config, on, mods)
+            self.assertEqual(install.hotseat_seat_config(config, 1).get("HotseatForecastBallot"),
+                             True if on else None, mods)
 
     def test_free_for_all_checks_the_loaded_rules_and_native_teams(self) -> None:
         for enabled, teams, ok in [(True, [0, 1, 2, 3], True), (None, [0, 1, 2, 3], False),

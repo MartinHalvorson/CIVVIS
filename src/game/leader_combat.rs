@@ -45,6 +45,8 @@ pub(super) enum LeaderCombat {
 }
 
 const MUTAL_RANGE: i32 = 6;
+/// `TRAIT_ADJUST_ALLIANCE_ADJUST_COMBAT_STRENGTH`.
+const ENKIDU: f64 = 5.0;
 
 impl LeaderCombat {
     fn of_civ(civ: &str) -> Option<Self> {
@@ -107,7 +109,7 @@ impl Game {
             None => 0.0,
             Some(row) => self.leader_row_unit_strength(row, u),
         };
-        row + self.leader_war_strength(u.owner)
+        row + self.leader_war_strength(u.owner) + self.emancipated_strength(u)
     }
 
     #[cold]
@@ -249,6 +251,29 @@ impl Game {
         }
     }
 
+    /// What a religious unit has against `opponent`'s in a fight over `ground`,
+    /// beside its own strength. The host's previews of 2,366 such fights name
+    /// Diplomatic Visibility, a Military Alliance, and of the leaders' rows the
+    /// two whose abilities carry a religious class: Philip II's and Ba Trieu's.
+    /// Wars of Religion is for units without `CLASS_RELIGIOUS`, which is the
+    /// Inquisitor alone (40 of 40).
+    pub(super) fn religious_strength_against(&self, u: &Unit, opponent: usize, ground: Pos) -> f64 {
+        let leader = match self.leader_combat(u.owner) {
+            Some(LeaderCombat::Philip) => self.leader_strength_against(u.owner, opponent),
+            Some(row @ LeaderCombat::Trieu) => self.leader_row_ground_strength(row, u, ground),
+            _ => 0.0,
+        };
+        let card = if u.kind == "inquisitor" {
+            self.wars_of_religion_strength(u.owner, opponent)
+        } else {
+            0.0
+        };
+        leader
+            + card
+            + self.visibility_combat_bonus(u.owner, opponent)
+            + self.common_vs_bonus(u.owner, opponent)
+    }
+
     /// `REQUIRES_OPPONENT_IS_OTHER_RELIGION`: both have one, and not the same.
     /// A player's is the one it founded, or else the one most of its cities
     /// follow. All 305 logged blows under Philip II's trait or our own Wars of
@@ -271,14 +296,44 @@ impl Game {
         opponent: &Unit,
         attacking: bool,
     ) -> f64 {
-        match self.leader_combat(owner) {
+        let own = match self.leader_combat(owner) {
             Some(LeaderCombat::NaderShah) if attacking && opponent.hp >= 100 => 5.0,
             // The row's requirement names no side, but her text says attacking,
             // and the one logged blow a unit of hers took from a wounded one
             // had nothing.
             Some(LeaderCombat::Tomyris) if attacking && opponent.hp < 100 => 5.0,
             _ => 0.0,
+        };
+        own + self.enkidu_strength(owner, opponent.owner)
+    }
+
+    /// Adventures of Enkidu: +5 for a unit of Gilgamesh's, or of an ally of his,
+    /// against a unit of somebody both of them are at war with. Two such allies
+    /// give no more than one.
+    #[inline]
+    fn enkidu_strength(&self, owner: usize, foe: usize) -> f64 {
+        let alliances = &self.players[owner].alliances;
+        if alliances.is_empty() || self.players[foe].is_barbarian {
+            return 0.0;
         }
+        let counts = alliances.iter().any(|(ally, alliance)| {
+            alliance.ends > self.turn
+                && (self.led_by_gilgamesh(owner) || self.led_by_gilgamesh(*ally))
+                && self.is_at_war(*ally, foe)
+        }) && self.is_at_war(owner, foe);
+        if counts {
+            ENKIDU
+        } else {
+            0.0
+        }
+    }
+
+    fn led_by_gilgamesh(&self, pid: usize) -> bool {
+        self.owns_civ_unique(pid, "Sumeria")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_GILGAMESH")
     }
 }
 

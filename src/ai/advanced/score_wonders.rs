@@ -4,7 +4,7 @@
 //!
 //! ## Why
 //!
-//! A wonder is 15 points at the tally and a historic moment of 4 Era Score in
+//! A wonder is 16 points at the tally and a historic moment of 4 Era Score in
 //! its own era, 3 after (`Expansion1_Moments.xml`:
 //! `MOMENT_BUILDING_CONSTRUCTED_GAME_ERA_WONDER`, `..._PAST_ERA_WONDER`).
 //! Fifteen Rome Score games of 2026-11-12 built 0.25 a game against the
@@ -41,7 +41,7 @@
 //!    in the plan's threatened city or a city attacked in the last four turns.
 //! 3. **Which wonder.** Of the wonders the city can build (with a legal site),
 //!    finishing within [`SCORE_WONDER_MAX_TURNS`] and before the turn limit,
-//!    the one with the most expected points a turn: (15 + the Era Score
+//!    the one with the most expected points a turn: (16 + the Era Score
 //!    moment) x the chance of finishing first / turns. **Race risk:** the
 //!    chance is `exp(-turns / pace)`, the pace measured from when the host
 //!    stopped offering a wonder in the Rome games: a wonder of the world's era
@@ -131,7 +131,7 @@ const SCORE_NEIGHBOUR_TILES: i32 = 10;
 pub(super) const SCORE_WONDER_V2_THREAT_RATIO: f64 = 1.5;
 
 /// Points at the tally for a finished wonder (`Game::score_parts`).
-const SCORE_WONDER_POINTS: f64 = 15.0;
+const SCORE_WONDER_POINTS: f64 = super::WONDER_TALLY_SCORE_POINTS;
 
 /// One candidate race: the item, its turns, chance and expected points a turn.
 #[derive(Clone, Debug)]
@@ -485,7 +485,7 @@ impl AdvancedAi {
                     .or_insert(0) += 1;
                 think!(self.journal(), Cities, Decision,
                        "{name} finishes {}", plain(wonder.as_str());
-                       "score-seat-raises-wonders: 15 points at the tally and its Era Score \
+                       "score-seat-raises-wonders: 16 points at the tally and its Era Score \
                         moment");
                 continue;
             }

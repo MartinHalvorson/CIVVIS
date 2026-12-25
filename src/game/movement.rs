@@ -147,6 +147,8 @@ pub(crate) struct MovementTables {
     terrain_move_cost: Vec<f64>,
     feature_impassable: Vec<bool>,
     feature_move_cost: Vec<f64>,
+    /// `Improvements.MovementChange`, which only the Polder has.
+    improvement_move_cost: Vec<(Name, f64)>,
     passage_improvement: PassageTable,
     district_flags: Vec<u8>,
     wonder_naval_passage: Vec<bool>,
@@ -585,6 +587,14 @@ impl MovementTables {
             terrain_move_cost,
             feature_impassable,
             feature_move_cost,
+            improvement_move_cost: rules
+                .improvements
+                .iter()
+                .filter_map(|(&name, spec)| {
+                    let change = *spec.effects.get("movement_change")?;
+                    Some((name, change))
+                })
+                .collect(),
             passage_improvement,
             district_flags,
             wonder_naval_passage,
@@ -691,6 +701,13 @@ impl MovementTables {
             } else {
                 Self::feature_move_cost_fallback(rules, f)
             };
+        }
+        if let Some(improvement) = t.improvement {
+            for &(name, change) in &self.improvement_move_cost {
+                if name == improvement {
+                    c += change;
+                }
+            }
         }
         c
     }
@@ -1725,9 +1742,7 @@ impl Game {
         let uflags = tables.unit_flags(unit.kind);
         let terms = StepTerms {
             religious_flat_movement: (uflags & MOV_U_RELIGIOUS) != 0
-                && unit.religion.as_deref().is_some_and(|religion| {
-                    self.religion_belief_effect(religion, names.religious_flat_movement) > 0.0
-                }),
+                && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
             ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit),
             ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
@@ -3272,10 +3287,9 @@ impl Game {
             let ignores_all = (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit)
                 || ((uflags & MOV_U_RELIGIOUS) != 0
-                    && unit.religion.as_deref().is_some_and(|religion| {
-                        let effect = movement_names().religious_flat_movement;
-                        self.religion_belief_effect(religion, effect) > 0.0
-                    }));
+                    && self
+                        .own_religion_effect(unit.owner, movement_names().religious_flat_movement)
+                        > 0.0);
             let waivers = GroundWaivers {
                 all: ignores_all,
                 woods: !ignores_all
@@ -3728,6 +3742,24 @@ impl Game {
             .is_some_and(|&gp_owner| gp_owner != owner)
     }
 
+    /// Whether `u` takes an enemy civilian or support unit on `tile` by walking
+    /// in. An embarked unit takes nobody: 0 of 16 live CAPTURE orders from land
+    /// onto water landed (40 Deity games, 2026-12). Ships and the Giant Death
+    /// Robot never embark. The step and every route search ask here.
+    #[inline]
+    pub(super) fn takes_civilians_on(
+        &self,
+        tables: &MovementTables,
+        u: &Unit,
+        uflags: u8,
+        tile: &Tile,
+    ) -> bool {
+        (uflags & MOV_U_MILITARY) != 0
+            && ((uflags & MOV_U_SEA) != 0
+                || !tables.is_water(tile)
+                || !self.unit_is_embarked_at(u, tile.pos))
+    }
+
     #[cold]
     #[inline(never)]
     fn enemy_occ_blocks_slow(
@@ -3855,8 +3887,6 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
-        let unit_is_military = (uflags & MOV_U_MILITARY) != 0;
-        let unit_is_sea = (uflags & MOV_U_SEA) != 0;
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             let Some(class) = traversal else {
@@ -3949,15 +3979,7 @@ impl Game {
                 if mask != 0 {
                     let occ = self.occ.get_index(to_index);
                     if !occ.is_empty() {
-                        // A land military unit cannot enter a water tile held
-                        // by an enemy civilian or support unit (0 of 16 live
-                        // land-to-water CAPTURE orders landed across 40 Deity
-                        // games, 2026-12); naval units can capture on water,
-                        // and embarked land units can disembark onto land.
-                        let can_capture_here = unit_is_military
-                            && (unit_is_sea
-                                || !tables.is_water(to_tile)
-                                || to_tile.wonder == Some(tables.golden_gate_bridge));
+                        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                         for oid in occ {
                             let o = &self.units[oid];
                             if (mask & (1u64 << o.owner)) == 0 {
@@ -3978,10 +4000,7 @@ impl Game {
             } else {
                 let occ = self.occ.get_index(to_index);
                 if !occ.is_empty() {
-                    let can_capture_here = unit_is_military
-                        && (unit_is_sea
-                            || !tables.is_water(to_tile)
-                            || to_tile.wonder == Some(tables.golden_gate_bridge));
+                    let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                     if self.enemy_occ_blocks_slow(
                         tables,
                         u.owner,
@@ -4367,10 +4386,7 @@ impl Game {
         let pos = to_tile.pos;
         let uflags = tables.unit_flags(u.kind);
         let u_religious = (uflags & MOV_U_RELIGIOUS) != 0;
-        let can_capture_here = (uflags & MOV_U_MILITARY) != 0
-            && ((uflags & MOV_U_SEA) != 0
-                || !tables.is_water(to_tile)
-                || to_tile.wonder == Some(tables.golden_gate_bridge));
+        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
         // One of our own on the layer we would finish on: the step is legal
         // and the arrival is not.
         let mut stacked = false;
@@ -4505,7 +4521,7 @@ impl Game {
     /// it may stand on. Home gets no preference. Of 1,008 live units with
     /// neutral ground nearer than their own, 965 landed on the neutral ground;
     /// with both equally near, 91 did and 82 landed at home.
-    fn border_displacement_destination(
+    pub(super) fn border_displacement_destination(
         &self,
         uid: u32,
         forbidden_owner: Option<usize>,
@@ -4530,7 +4546,11 @@ impl Game {
         nearest.map(|(_, position)| position)
     }
 
-    fn displace_unit_from_closed_border(&mut self, uid: u32, forbidden_owner: Option<usize>) {
+    pub(super) fn displace_unit_from_closed_border(
+        &mut self,
+        uid: u32,
+        forbidden_owner: Option<usize>,
+    ) {
         let Some(unit) = self.units.get(&uid) else {
             return;
         };
@@ -4540,34 +4560,37 @@ impl Game {
         let Some(destination) = self.border_displacement_destination(uid, forbidden_owner) else {
             return;
         };
-        let peer = self.units[&uid].linked_to;
-        let carried_aircraft: Vec<u32> = if self.units[&uid].kind
-            == movement_names().aircraft_carrier
-        {
-            self.unit_ids_at(self.units[&uid].pos)
-                .iter()
-                .filter(|other| {
-                    **other != uid
-                        && self.units[other].owner == self.units[&uid].owner
-                        && self.rules.units[self.units[other].kind].domain.as_deref() == Some("air")
-                })
-                .copied()
-                .collect()
-        } else {
-            Vec::new()
-        };
-        self.relocate(uid, destination);
-        if let Some(peer) = peer {
-            self.relocate(peer, destination);
-            let maximum = self.unit_max_moves(peer);
-            self.units.get_mut(&peer).unwrap().moves_left =
-                self.units[&peer].moves_left.min(maximum);
+        let company = self.company_of(uid);
+        for member in &company {
+            self.relocate(*member, destination);
         }
-        for aircraft in carried_aircraft {
-            self.relocate(aircraft, destination);
+        for member in company {
+            let maximum = self.unit_max_moves(member);
+            self.units.get_mut(&member).unwrap().moves_left =
+                self.units[&member].moves_left.min(maximum);
         }
-        let maximum = self.unit_max_moves(uid);
-        self.units.get_mut(&uid).unwrap().moves_left = self.units[&uid].moves_left.min(maximum);
+    }
+
+    /// `can_stop` for a unit and the one linked to it.
+    pub(super) fn pair_can_stop(&self, uid: u32, pos: Pos) -> bool {
+        let peer = self.units.get(&uid).and_then(|unit| unit.linked_to);
+        self.can_stop(uid, pos) && peer.is_none_or(|peer| self.can_stop(peer, pos))
+    }
+
+    /// `uid` and all that goes where it goes from its tile: the unit linked to
+    /// it, and a carrier's aircraft.
+    pub(super) fn company_of(&self, uid: u32) -> Vec<u32> {
+        let unit = &self.units[&uid];
+        let carrier = unit.kind == movement_names().aircraft_carrier;
+        let here = self.unit_ids_at(unit.pos).iter().copied();
+        let along = here.filter(|id| {
+            let other = &self.units[id];
+            let aboard = carrier
+                && other.owner == unit.owner
+                && self.rules.units[other.kind].domain.as_deref() == Some("air");
+            *id != uid && (unit.linked_to == Some(*id) || aboard)
+        });
+        std::iter::once(uid).chain(along).collect()
     }
 
     /// Civ VI expels units when an access grant lapses. Reconcile one mover at
@@ -4737,6 +4760,34 @@ mod helicopter_native_movement_tests {
         )
         .unwrap();
         assert_eq!(game.units[&uid2].moves_left, 1.0);
+    }
+
+    #[test]
+    fn a_linked_pair_that_must_turn_back_stays_together() {
+        let (from, through, to) = ((10, 10), (11, 10), (12, 10));
+        // Another support unit at the goal turns the siege tower away there, and
+        // what stands on the tile before it lets one of the pair stay, or none.
+        for between in ["battering_ram", "archer"] {
+            let mut game = open_ground();
+            for tile in game.map.tiles.values_mut() {
+                if ![from, through, to].contains(&tile.pos) {
+                    tile.terrain = crate::name!("mountain");
+                }
+            }
+            let warrior = game.spawn_test_unit("warrior", 0, from);
+            let tower = game.spawn_test_unit("siege_tower", 0, from);
+            game.do_link_units(0, warrior, tower).unwrap();
+            game.spawn_test_unit(between, 0, through);
+            game.spawn_test_unit("battering_ram", 0, to);
+
+            let order = Action::MoveTo { unit: warrior, to };
+            game.apply(0, &order).unwrap();
+
+            for unit in [warrior, tower] {
+                assert_eq!(game.units[&unit].pos, from, "past a {between}");
+                assert_eq!(game.units[&unit].moves_left, 0.0);
+            }
+        }
     }
 
     #[test]

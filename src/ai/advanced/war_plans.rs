@@ -512,6 +512,11 @@ impl AdvancedAi {
         best.map(|(_, goal)| goal)
     }
 
+    /// Lower is a better operational objective. Unlike a nearest-city rule,
+    /// this combines approach geometry, live defenses, staged forces,
+    /// occupation pressure, development, and victory-denial value. It is the
+    /// campaign analogue of a chess engine's move ordering: forces search the
+    /// most forcing and profitable front first rather than the first legal one.
     pub(super) fn campaign_city_value(
         &self,
         g: &Game,

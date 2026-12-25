@@ -89,6 +89,7 @@ CIVVIS_DIFFICULTY=DIFFICULTY_KING       # absent: the read-only ladder policy pi
 #CIVVIS_VICTORY=                        # a victory lane, if the operator wants one
 #CIVVIS_PLAY_ATTEMPTS=1                 # games per cycle; 1 = every game builds a fresh origin/main
 #CIVVIS_RESTART_BELOW_LEADER_RATIO=     # absent: the harness default (0.60 after t150); 0 plays every game out
+#CIVVIS_CHEAT_LEVEL=                    # AI bonuses for our seat, 1-6 or match; such games are off the record
 #CIVVIS_PLAY_TIMEOUT=10800              # seconds per game
 #CIVVIS_PLAY_TIMEOUT_CEILING=14400
 ```

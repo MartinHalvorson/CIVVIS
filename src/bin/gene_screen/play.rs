@@ -2,7 +2,7 @@
 //! then the whole batch or one game of it again.
 
 use super::gene_draw::GeneDraw;
-use super::options::{refuse, Run};
+use super::options::{refuse, Run, Slice};
 use super::*;
 use std::fs::File;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -104,14 +104,16 @@ impl Session {
     pub(super) fn play_batch(&self, mut out: File) {
         write_line(&mut out, &self.header);
         self.print_plan();
-        let games = self.run.games;
+        let mine = self.run.slice.games(self.run.games);
+        let games = mine.len();
         let started = Instant::now();
         let done = AtomicUsize::new(0);
         let out = std::sync::Mutex::new(out);
         let played: Vec<Vec<Row>> = civvis::parallel::map_reporting(
             games,
             self.run.jobs,
-            |game| {
+            |at| {
+                let game = mine[at];
                 play_game(
                     &self.profile,
                     &self.genes,
@@ -120,7 +122,7 @@ impl Session {
                     &self.draw.genomes(&self.run, &self.profile, game),
                 )
             },
-            |_game, rows| {
+            |_at, rows| {
                 let mut out = out.lock().expect("row writer");
                 for row in rows {
                     write_line(&mut *out, row);
@@ -181,6 +183,14 @@ impl Session {
             games = run.games,
             players = profile.players,
         );
+        if run.slice != Slice::WHOLE {
+            println!(
+                "slice {}/{}: this process plays {} of them",
+                run.slice.index,
+                run.slice.of,
+                run.slice.games(run.games).len()
+            );
+        }
     }
 }
 
@@ -322,6 +332,7 @@ impl Header {
             rival_contests_diplomacy: profile.rival_contests_diplomacy,
             rival_apostle_attacks: profile.rival_apostle_attacks,
             rival_no_era_boosts: profile.rival_no_era_boosts,
+            seat_cheat_level: profile.seat_cheat_level,
             seat_civ: profile.seat_civ.clone().unwrap_or_default(),
             deployment_genome: draw.deployment_genome,
             design: "independent".to_string(),

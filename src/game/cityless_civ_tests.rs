@@ -1,5 +1,6 @@
-//! A civilization that has lost its last city: when a Settler keeps it in the
-//! game, and that nothing which kills the Settler forgets to ask.
+//! A civilization without a city: a Settler keeps it in the game until it has
+//! founded its first and never after, and nothing which kills that Settler
+//! forgets to ask.
 
 use super::*;
 
@@ -24,7 +25,7 @@ fn three_capitals(seed: u64) -> Game {
     game
 }
 
-/// Take every city from `pid` and leave it one Settler on open land well away
+/// Put `pid` back to before its first city: one Settler on open land well away
 /// from the others. Returns the Settler and where it stands.
 fn down_to_a_settler(game: &mut Game, pid: usize) -> (u32, Pos) {
     for city in game.player_city_ids(pid) {
@@ -59,11 +60,11 @@ fn final_war(seed: u64) -> Game {
 }
 
 #[test]
-fn a_settler_keeps_a_civ_in_an_ordinary_game_and_not_in_the_final_war() {
+fn a_settler_keeps_a_civ_that_has_not_founded_and_not_in_the_final_war() {
     let mut ordinary = three_capitals(90_301);
     let (settler, _) = down_to_a_settler(&mut ordinary, 2);
     ordinary.check_elimination(2);
-    assert!(ordinary.players[2].alive, "it can still found a city");
+    assert!(ordinary.players[2].alive, "it can still found its first");
     assert!(ordinary.units.contains_key(&settler));
 
     let mut last = final_war(90_301);
@@ -78,6 +79,52 @@ fn a_settler_keeps_a_civ_in_an_ordinary_game_and_not_in_the_final_war() {
         "and its units go with it"
     );
     assert!(!last.is_finished(), "two civilizations are still fighting");
+}
+
+/// The last city is the end whatever becomes of it, with a Settler free
+/// elsewhere. A city lost before the last one is not.
+#[test]
+fn a_settler_does_not_outlive_its_last_city() {
+    for raze in [false, true] {
+        let mut game = three_capitals(90_307);
+        let open = |game: &Game| {
+            *game
+                .map
+                .tiles
+                .iter()
+                .find(|(pos, tile)| {
+                    game.terrain_allows_founding(tile)
+                        && tile.owner_city.is_none()
+                        && (game.cities.values()).all(|city| game.wdist(city.pos, **pos) > 5)
+                })
+                .expect("the fixture has open land")
+                .0
+        };
+        let capital = game.player_city_ids(2)[0];
+        let site = open(&game);
+        let second = game.found_city_for(2, site, None);
+        game.cities.get_mut(&second).unwrap().pop = 3;
+        let camp = open(&game);
+        let settler = game.spawn_test_unit("settler", 2, camp);
+        game.at_war.insert(pair(0, 2));
+        game.current = 0;
+
+        game.capture_city(capital, 0);
+        game.apply(0, &Action::KeepCity { city: capital }).unwrap();
+        assert!(game.players[2].alive, "one city is left");
+        assert!(game.units.contains_key(&settler));
+
+        game.capture_city(second, 0);
+        let fate = if raze {
+            Action::RazeCity { city: second }
+        } else {
+            Action::KeepCity { city: second }
+        };
+        game.apply(0, &fate).unwrap();
+        assert!(!game.players[2].alive, "raze: {raze}");
+        assert!(!game.units.contains_key(&settler), "raze: {raze}");
+        assert!(game.players[1].alive);
+    }
 }
 
 /// Whatever took the last city, the next turn boundary settles it.
@@ -99,7 +146,7 @@ fn a_turn_boundary_retires_a_cityless_civ_and_crowns_the_survivor() {
 }
 
 /// Only a world played to its last civilization is swept: a seat that has
-/// not founded yet, or is between cities, plays its turns.
+/// not founded yet plays its turns.
 #[test]
 fn a_turn_boundary_leaves_a_cityless_civ_alone_in_an_ordinary_game() {
     let mut game = three_capitals(90_303);
@@ -184,7 +231,7 @@ fn a_last_settler_the_world_kills_takes_its_civ_with_it() {
         }),
     ];
     for (cause, kill) in deaths {
-        let mut game = three_capitals(90_305);
+        let mut game = three_capitals(90_309);
         let (settler, pos) = down_to_a_settler(&mut game, 2);
         kill(&mut game, settler, pos);
         assert!(!game.units.contains_key(&settler), "{cause} kills it");

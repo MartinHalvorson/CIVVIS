@@ -1879,10 +1879,7 @@ impl AdvancedAi {
         think!(self.journal(), Expansion, Detail, "Settler gives up on {target:?}";
                "retreated {count} times while walking there; the approach is not clearing, so the \
                 site is retired for {SETTLER_DEAD_SITE_AVOID_TURNS} standard turns"; target);
-        self.settler_dead_sites.entry(uid).or_default().insert(
-            target,
-            g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-        );
+        self.retire_settler_site(g, uid, target);
         self.settler_targets.remove(&uid);
         self.settler_stalls.remove(&uid);
         self.settler_blocked_turns.remove(&uid);

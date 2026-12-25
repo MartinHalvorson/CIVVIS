@@ -42,8 +42,9 @@ TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Gover
     Improvement_ValidTerrains Improvement_ValidFeatures Terrains Features Yields Religions Victories Modifiers
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
     GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
-# Every game must have given each of these orders somewhere, or the check proves nothing.
-ORDERS = ("research", "civic", "government", "card", "build", "siege", "focus", "war", "launch", "reload", "quiet")
+# Each of these must have happened in some game, or the check proves nothing. "taken" is a city
+# the rival's own AI took back after an order.
+ORDERS = ("research", "civic", "government", "card", "build", "siege", "focus", "war", "launch", "reload", "quiet", "taken")
 
 
 def _find(path: Path) -> Path | None:

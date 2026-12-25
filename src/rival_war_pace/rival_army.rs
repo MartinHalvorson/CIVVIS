@@ -13,7 +13,22 @@
 //! **What it does.** At the start of its turn a chair whose army is below
 //! [`live_army`] raises its oldest soldiers with Gold over [`RESERVE`], buys
 //! land soldiers with it, then turns the builds of its cities into soldiers,
-//! city by city, until it is there. A chair at the live army is left alone.
+//! city by city, until it is there.
+//!
+//! **And no more soldiers than live (2026-12-24).** A chair over the live army
+//! was left alone, and its own AI builds on: at turn 80 the chairs had 40
+//! soldiers, live rivals 28, with Warriors, Archers and Scouts of turn 10 still
+//! among them. Nearly twice as many as live
+//! stood within three tiles of our cities from turn 60 to 99, whatever the
+//! assault rate, the approach rate or the length of the war footing. So a chair
+//! with [`live_soldiers`] and the live army trains no more, upgrades its oldest,
+//! and disbands the weakest over that number.
+//!
+//! **Old soldiers make way (2026-12-24).** At first such a chair trained no more
+//! whatever its army was worth. Upgrades need Gold and the right technology, so
+//! from turn 50 to 70 it stood at the live number with 13% to 15% less than the
+//! live strength. Now it trains the best it can until it has that too, and its
+//! weakest go the turn after.
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -28,28 +43,93 @@ const RESERVE: f64 = 60.0;
 const GOLD_IN_POWER: f64 = 0.0835;
 
 /// The mean army of a live RHAI v5 rival at Deity, by raw turn: strength
-/// without the treasury, 33 games of 2026-12-20..22. The first and last points
-/// are extrapolated.
-const LIVE_ARMY: [(u32, f64); 7] = [
+/// without the treasury, 47 games of 2026-12-16..24 (33 at turn 50, 20 at turn
+/// 150). The first point is extrapolated.
+const LIVE_ARMY: [(u32, f64); 12] = [
     (1, 100.0),
-    (20, 220.0),
-    (30, 320.0),
+    (20, 230.0),
+    (30, 324.0),
+    (40, 456.0),
     (50, 637.0),
-    (70, 1002.0),
-    (100, 1275.0),
-    (150, 1700.0),
+    (60, 828.0),
+    (80, 1063.0),
+    (100, 1265.0),
+    (120, 1624.0),
+    (140, 2132.0),
+    (150, 2301.0),
+    (160, 2364.0),
 ];
 
-/// [`LIVE_ARMY`] on raw `turn`, straight between its points.
-pub fn live_army(turn: u32) -> f64 {
-    let after = LIVE_ARMY.partition_point(|&(at, _)| at < turn);
+/// How many soldiers that army is: its strength over the mean strength of the
+/// rival soldiers in sight in the same games, times 1.07, what the same sum
+/// needs to give our own army's true number.
+const LIVE_SOLDIERS: [(u32, f64); 8] = [
+    (1, 6.0),
+    (10, 8.0),
+    (20, 13.0),
+    (30, 20.0),
+    (40, 22.0),
+    (60, 26.0),
+    (100, 27.0),
+    (150, 32.0),
+];
+
+/// [`LIVE_ARMY`] at Prince: 39 filmed six-player Hot Seat games of
+/// 2026-12-17..24 with three CIVVIS seats each. 42 to 75 rivals a point from
+/// turn 50, 12 at turn 20; the first point is extrapolated.
+const LIVE_ARMY_PRINCE: [(u32, f64); 9] = [
+    (1, 40.0),
+    (20, 64.0),
+    (30, 89.0),
+    (50, 213.0),
+    (80, 460.0),
+    (100, 557.0),
+    (125, 709.0),
+    (150, 895.0),
+    (175, 1084.0),
+];
+
+/// [`LIVE_SOLDIERS`] at Prince: the rivals' own public count of military units
+/// in the same games. For our seats that count is 3% over their true number.
+/// The first point is extrapolated.
+const LIVE_SOLDIERS_PRINCE: [(u32, f64); 8] = [
+    (1, 4.0),
+    (30, 6.1),
+    (40, 8.7),
+    (50, 10.0),
+    (80, 14.8),
+    (100, 15.8),
+    (125, 17.7),
+    (175, 18.5),
+];
+
+/// The live army on raw `turn` at `order` on the ladder (Prince 3, Deity 7).
+pub fn live_army(order: usize, turn: u32) -> f64 {
+    at_level(order, &LIVE_ARMY_PRINCE, &LIVE_ARMY, turn)
+}
+
+/// The live number of soldiers at `order` on raw `turn`, whole soldiers.
+fn live_soldiers(order: usize, turn: u32) -> usize {
+    at_level(order, &LIVE_SOLDIERS_PRINCE, &LIVE_SOLDIERS, turn).round() as usize
+}
+
+/// No live RHAI has been read between Prince and Deity: a level there is as far
+/// between the two as it is on the ladder, and one below Prince plays Prince's.
+fn at_level(order: usize, prince: &[(u32, f64)], deity: &[(u32, f64)], turn: u32) -> f64 {
+    let (low, high) = (on_the_line(prince, turn), on_the_line(deity, turn));
+    low + (high - low) * (order.clamp(3, 7) - 3) as f64 / 4.0
+}
+
+/// `points` on raw `turn`, straight between them and level outside.
+fn on_the_line(points: &[(u32, f64)], turn: u32) -> f64 {
+    let after = points.partition_point(|&(at, _)| at < turn);
     if after == 0 {
-        return LIVE_ARMY[0].1;
+        return points[0].1;
     }
-    let Some(&(to, high)) = LIVE_ARMY.get(after) else {
-        return LIVE_ARMY[after - 1].1;
+    let Some(&(to, high)) = points.get(after) else {
+        return points[after - 1].1;
     };
-    let (from, low) = LIVE_ARMY[after - 1];
+    let (from, low) = points[after - 1];
     low + (high - low) * f64::from(turn - from) / f64::from(to - from)
 }
 
@@ -58,9 +138,37 @@ pub fn army(g: &Game, pid: usize) -> f64 {
     g.military_power(pid) - g.players[pid].gold.max(0.0) * GOLD_IN_POWER
 }
 
-/// Bring chair `pid` toward [`live_army`]. See the module.
-pub fn raise(g: &mut Game, pid: usize, seed: u64) {
-    raise_to(g, pid, seed, live_army(g.turn));
+/// Bring chair `pid` toward [`live_army`] and hold it to [`live_soldiers`]. See
+/// the module.
+pub fn keep(g: &mut Game, pid: usize, seed: u64) {
+    let order = g.difficulty_spec().order;
+    let want = live_army(order, g.turn);
+    if hold_to(g, pid, live_soldiers(order, g.turn)) && army(g, pid) >= want {
+        upgrade_the_oldest(g, pid);
+    } else {
+        raise_to(g, pid, seed, want);
+    }
+}
+
+/// Disband the weakest of the chair's soldiers over `most`, its Scouts last.
+/// Whether it now has that many.
+fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
+    let mut soldiers: Vec<(bool, f64, u32)> = g
+        .player_unit_ids(pid)
+        .into_iter()
+        .filter_map(|uid| {
+            let spec = &g.rules.units[g.units.get(&uid)?.kind];
+            let scout = spec.promotion_class == "recon";
+            let best = spec.strength.max(spec.ranged_strength);
+            (spec.strength > 0.0).then_some((scout, best, uid))
+        })
+        .collect();
+    let over = soldiers.len().saturating_sub(most);
+    soldiers.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    for &(_, _, unit) in soldiers.iter().take(over) {
+        let _ = g.apply(pid, &Action::DisbandUnit { unit });
+    }
+    soldiers.len() >= most
 }
 
 fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
@@ -152,6 +260,8 @@ mod tests {
 
     fn chair_with_a_city(turn: u32) -> Game {
         let mut g = Game::new_full(2, 40, 30, 44_800_000, 250, 0, false);
+        // The numbers these tests count on are Deity's.
+        g.difficulty = "deity".into();
         g.current = 1;
         let settler = g
             .player_unit_ids(1)
@@ -182,11 +292,25 @@ mod tests {
     #[test]
     fn the_curve_reads_its_points_and_runs_straight_between_them() {
         for (turn, army) in LIVE_ARMY {
-            assert_eq!(live_army(turn), army);
+            assert_eq!(live_army(7, turn), army);
         }
-        assert_eq!(live_army(0), 100.0);
-        assert_eq!(live_army(40), (320.0 + 637.0) / 2.0);
-        assert_eq!(live_army(400), 1700.0);
+        assert_eq!(live_army(7, 0), 100.0);
+        assert_eq!(live_army(7, 45), (456.0 + 637.0) / 2.0);
+        assert_eq!(live_army(7, 400), 2364.0);
+        assert_eq!(live_soldiers(7, 50), 24);
+    }
+
+    #[test]
+    fn a_harder_level_arms_more_and_below_prince_is_prince() {
+        for (turn, army) in LIVE_ARMY_PRINCE {
+            assert_eq!(live_army(3, turn), army);
+            assert_eq!(live_army(0, turn), army);
+            let armies = [3, 4, 5, 6, 7].map(|order| live_army(order, turn));
+            assert!(armies.windows(2).all(|two| two[0] < two[1]), "{armies:?}");
+            assert!(live_soldiers(3, turn) < live_soldiers(7, turn));
+        }
+        assert_eq!(live_army(5, 100), (557.0 + 1265.0) / 2.0);
+        assert_eq!((live_soldiers(3, 100), live_soldiers(7, 100)), (16, 27));
     }
 
     #[test]
@@ -194,7 +318,7 @@ mod tests {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
         let before = (army(&g, 1), g.player_unit_ids(1).len());
-        raise(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed());
         assert!(army(&g, 1) > before.0, "{} -> {}", before.0, army(&g, 1));
         assert!(g.player_unit_ids(1).len() > before.1);
         assert!(g.players[1].gold < 1_000.0);
@@ -208,6 +332,54 @@ mod tests {
     }
 
     #[test]
+    fn a_chair_over_the_live_number_drops_its_weakest_and_its_scouts_last() {
+        let mut g = chair_with_a_city(1);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        for kind in ["scout", "warrior", "slinger", "swordsman"] {
+            for _ in 0..3 {
+                g.spawn_unit(kind, 1, home);
+            }
+        }
+        let count = |g: &Game, kind: &str| {
+            g.units
+                .values()
+                .filter(|unit| unit.owner == 1 && unit.kind == kind)
+                .count()
+        };
+        keep(&mut g, 1, front_line_seed());
+        assert_eq!(count(&g, "scout"), 3, "Scouts go last");
+        assert_eq!(count(&g, "swordsman"), 3);
+        assert_eq!(count(&g, "warrior") + count(&g, "slinger"), 0);
+        assert!(hold_to(&mut g, 1, 6), "it has the live number");
+        assert!(!hold_to(&mut g, 1, 7), "it is one short");
+    }
+
+    #[test]
+    fn a_chair_with_the_live_number_of_old_soldiers_trains_better_ones() {
+        let mut g = chair_with_a_city(50);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        let trains = |g: &Game| {
+            let city = g.player_city_ids(1)[0];
+            matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit })
+                if g.rules.units[*unit].class == "military")
+        };
+        for _ in 0..live_soldiers(7, 50) {
+            g.spawn_unit("warrior", 1, home);
+        }
+        assert!(army(&g, 1) < live_army(7, 50));
+        g.players[1].gold = 0.0;
+        let mut strong = g.clone();
+        keep(&mut g, 1, front_line_seed());
+        assert!(trains(&g), "the number is there, the strength is not");
+
+        for _ in 0..live_soldiers(7, 50) {
+            strong.spawn_unit("knight", 1, home);
+        }
+        keep(&mut strong, 1, front_line_seed());
+        assert!(!trains(&strong), "it has both");
+    }
+
+    #[test]
     fn a_chair_with_the_army_it_wants_is_left_alone() {
         let mut g = chair_with_a_city(50);
         g.players[1].gold = 1_000.0;
@@ -216,7 +388,7 @@ mod tests {
         raise_to(&mut g, 1, 7, has);
         assert_eq!(g.player_unit_ids(1).len(), before);
         assert_eq!(g.players[1].gold, 1_000.0);
-        raise(&mut g, 1, front_line_seed());
+        keep(&mut g, 1, front_line_seed());
         assert!(g.players[1].gold < 1_000.0, "short of the live army");
     }
 }

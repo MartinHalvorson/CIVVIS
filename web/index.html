@@ -110,6 +110,9 @@
     // is the simulator's own page on it, which opens on the map with its
     // panels put away ("a phone opens on the map", app_standings.js): not a
     // debugger's page, and not a frame of one, which arrange themselves.
+    // `html.phone-box` is a page with the debugger's box over its map
+    // (`phoneBox`, app_standings.js): its panels are put away too, and the
+    // bar under the map opens them.
     {
       let phone = false;
       try {
@@ -118,6 +121,8 @@
       } catch (_) {}
       const mode = window.CIVVIS_PAGE_MODE;
       window.CIVVIS_PHONE = phone;
+      window.CIVVIS_PHONE_BOX = phone && window.parent === window && ["play", "strange", "worldsend"].includes(mode);
+      document.documentElement.classList.toggle("phone-box", window.CIVVIS_PHONE_BOX);
       window.CIVVIS_PHONE_STAGE = phone && window.parent === window &&
         (!mode || mode === "watch") && query.get("display") !== "dedicated";
       document.documentElement.classList.toggle("phone", phone);
@@ -133,8 +138,21 @@
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='16' fill='%2307110f'/%3E%3Ccircle cx='16' cy='16' r='12.5' fill='%23d7b66a' stroke='%23f6e4ac'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='Georgia,serif' font-size='15' font-weight='700' fill='%2315221c'%3EV%3C/text%3E%3C/svg%3E">
 <style>
+  /* The icons that are characters (◆ ⚔ ▸ ⋮ …). Windows' interface font has few
+     of them, and for the rest the browser went looking through the computer's
+     fonts, 46 times in an opening: half of all its work on text on a slow
+     laptop. This names the font that has them. The gaps in the range are the
+     characters drawn in colour (⚡ ⚓ …), which stay with the emoji font. */
+  @font-face {
+    font-family: "CIVVIS Symbols"; src: local("Segoe UI Symbol"); font-display: swap;
+    unicode-range: U+2190-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-24FF, U+25A0-25FC, U+25FF-2613,
+      U+2616-2647, U+2654-267E, U+2680-2692, U+2694-26A0, U+26A2-26A9, U+26AC-26BC, U+26BF-26C3,
+      U+26C6-26CD, U+26CF-26D3, U+26D5-26E9, U+26EB-26F1, U+26F4, U+26F6-26F9, U+26FB-26FC,
+      U+26FE-2704, U+2706-2709, U+270C-2727, U+2729-274B, U+274D, U+274F-2752, U+2756,
+      U+2758-2794, U+2798-27AF, U+27B1-27BE, U+27C0-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF;
+  }
   :root {
-    --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-ui: system-ui, "CIVVIS Symbols", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --type-micro: 9px;
     --type-caption: 9.5px;
@@ -1066,7 +1084,13 @@
   .section-title { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   /* On the narrowest deck a long title gives way before the chevron does. */
   .section-title { min-width: 0; }
-  .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .05em; }
+  /* "Keyboard shortcuts" is the longest, and on a 1280px window it was cut
+     off for the sake of a hairline. */
+  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: .02em; }
+  #side[data-type-size="compact"] .section-label .rule { display: none; }
+  #side[data-type-size="compact"] .section-label { gap: 5px; }
+  #side[data-type-size="compact"] .section-title { gap: 6px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -1074,7 +1098,7 @@
     font-size: var(--type-control); line-height: 1; letter-spacing: 0;
   }
   .section-meta { min-width: 22px; flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-  .section-label .rule { height: 1px; min-width: 12px; flex: 1; background: linear-gradient(90deg, var(--line), transparent); }
+  .section-label .rule { height: 1px; min-width: 0; flex: 1; background: linear-gradient(90deg, var(--line), transparent); }
   .section-chevron {
     width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center;
     border-radius: 7px; color: var(--gold); background: #08120f66; border: 1px solid #30473f;
@@ -1966,6 +1990,8 @@
     background: #0d1a16; color: #d8e2dd; font-size: var(--type-secondary); font-weight: 800; cursor: pointer;
   }
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
+  .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
+  .dossier-ability b { color: var(--gold-bright); }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -3952,14 +3978,13 @@
   }
   .spec-controls #restart-sim .sub {
     display: block; margin-top: 3px; color: var(--muted); font-size: var(--type-label);
-    font-weight: 700; letter-spacing: .07em; white-space: nowrap;
+    font-weight: 700; letter-spacing: 0; white-space: nowrap;
   }
-  .spec-controls #restart-sim .sub::before { content: "with "; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim .sub { margin-inline: -3px; }
   .spec-controls #restart-sim.primary {
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
     border-color: #efd184; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
-  .spec-controls #restart-sim.primary .sub::before { content: ""; }
   .spec-controls #restart-sim.primary .sub { color: #51401f; }
   .speed-row, .view-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; margin-top: 9px; }
   .speed-row span, .view-row span { color: var(--muted); font-size: var(--type-small); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
@@ -4787,8 +4812,8 @@
     touch-action: none;
   }
   .hud-head-identity {
-    padding-inline: 3px; border-left: 1px solid #ffffff10;
-    font-size: var(--type-micro); letter-spacing: .025em;
+    padding-inline: 1px; border-left: 1px solid #ffffff10;
+    font-size: var(--type-micro); letter-spacing: 0;
   }
   .player-standings-drag + .hud-head-cell,
   .ribbon-stat-heading > .hud-head-cell:first-child { border-left-color: transparent; }
@@ -4819,8 +4844,8 @@
   }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
-     compact label's exact footprint; the active direction sits in the corner
-     instead of spending a character of a narrow heading such as SCORE. */
+     compact label's exact footprint; the active direction is a line under the
+     word (over it when ascending), where a corner arrow hid the E of SCORE. */
   .hud-sort-cell { position: relative; }
   #playerhud .hud-sort-head {
     position: absolute; inset: 0; z-index: 1; display: block; min-width: 0; min-height: 0;
@@ -4833,16 +4858,12 @@
     outline: 1px solid var(--gold-bright); outline-offset: -1px;
   }
   #playerhud .hud-sort-cell[data-hud-sort-active="true"] { color: #ecd37e; }
+  #playerhud .hud-sort-cell[data-hud-sort-active="true"] { padding-block: 3px; }
   #playerhud .hud-sort-head[data-hud-sort-active="true"]::after {
-    content: ""; position: absolute; right: 1px; width: 0; height: 0;
-    border-inline: 3px solid transparent;
+    content: ""; position: absolute; inset-inline: 3px; border-top: 1.5px solid currentColor;
   }
-  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="asc"]::after {
-    top: 2px; border-bottom: 5px solid currentColor;
-  }
-  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="desc"]::after {
-    top: 5px; border-top: 5px solid currentColor;
-  }
+  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="asc"]::after { top: 0; }
+  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="desc"]::after { bottom: 0; }
   .diplomacy-odds-head > span {
     min-width: 0; overflow: hidden; text-overflow: clip; text-align: right;
   }
@@ -5217,7 +5238,9 @@
   #playerhud .diplomacy-rank { font-weight: 800; font-variant-numeric: tabular-nums; }
   #playerhud .diplomacy-civ { font-weight: 750; }
   #playerhud .diplomacy-leader-name { color: var(--muted); font-weight: 650; }
-  #playerhud .diplomacy-player { color: #d9e1dc; font-weight: 700; }
+  /* Digits of one width, so a name is as wide on every day's version of CIVVIS
+     and `RATED_PLAYER_FLOORS_OPEN` holds: 20271111 was 7px narrower than 20260808. */
+  #playerhud .diplomacy-player { color: #d9e1dc; font-weight: 700; font-variant-numeric: tabular-nums; }
   /* The level and the maker over the AI's own name (`seatPlayerLines`). */
   #playerhud .player-line { display: block; line-height: 1.12; }
   #playerhud .player-level { color: var(--muted); font-weight: 650; }
@@ -7102,7 +7125,16 @@
   html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
   html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
   html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  /* Under the debugger's box the bar opens the same three panels, one at a
+     time and over the map, so the tracker stands at the top without the
+     standings above it. The research card gives way to the open deck, which
+     lies where it does. */
+  html.phone-box body.debugger-view.overlay-players-hidden #maparea #victoryhud { top: var(--panel-edge); }
+  html.phone-box body.debugger-view #zoomctl-main > .phone-button { display: block; }
+  html.phone-box body.debugger-view #zoomctl #mapareaset { display: none; }
+  html.phone-box body.debugger-view:not(.sidebar-hidden) #livetracker { visibility: hidden; }
   /* The button whose panel is up is the one that puts it away again. */
+  html.phone-box #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
   html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
 
@@ -7138,9 +7170,21 @@
     grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
   }
   html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  /* A civ's window, opened from its row, takes the standings' place. */
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window {
+    inset: auto var(--phone-right) calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left) !important;
+    width: auto !important; min-width: 0; height: auto !important;
+    max-height: min(60%, calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px)) !important;
+    animation: phone-sheet .18s ease-out;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .widget-resize-handle { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-head { min-height: 48px; padding-right: 50px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .overlay-close { top: 2px; right: 2px; width: 44px; height: 44px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-btn { min-height: 40px; }
+  html.phone-stage body:not(.playing-solo) #maparea .dossier-window .dossier-tag:not(.civ, .war) { display: none; } /* its rows say them */
   @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame, .dossier-window) { animation: none; }
   }
 
   /* The deck lies over the map between the strip and the bar, either way up. */
@@ -7334,7 +7378,7 @@
         <button id="compass" type="button" data-phone-label="North" title="Face north" aria-label="Face north"><span id="compass-needle"></span></button>
         <button id="lenspicker-toggle" type="button" aria-expanded="false" aria-controls="lens-picker"
           title="Map lenses" aria-label="Map lenses">◎</button>
-        <button id="zin" title="Zoom in" aria-label="Zoom in">＋</button>
+        <button id="zin" title="Zoom in" aria-label="Zoom in">+</button>
         <button id="zout" title="Zoom out" aria-label="Zoom out">−</button>
         <div id="spin-wrap">
           <button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin"><span id="spin-globe"></span></button>

@@ -865,6 +865,24 @@ def together_asked(carried, count):
             if not any(pair <= set(combo) for pair in apart)]
 
 
+def beside_kinds(pairs):
+    """The kinds of setting a fit of conquests speaks for beside one another, from the pairs
+    of kinds its games were played with (" with "-joined kinds -> scores): kinds whose every
+    pair read closer, and of such sets the one whose pairs hold the most games. A pair that
+    was not played, or did not read closer, keeps its two kinds apart: one of them is then
+    spoken for alone only. Nothing where no pair read closer."""
+    kinds = sorted({kind for name in pairs for kind in name.split(" with ")})
+    best, most = [], 0
+    for size in range(2, len(kinds) + 1):
+        for some in itertools.combinations(kinds, size):
+            names = [" with ".join(pair) for pair in itertools.combinations(some, 2)]
+            if all(pairs.get(name, {}).get("closer") for name in names):
+                games = sum(pairs[name]["games"] for name in names)
+                if games > most:
+                    best, most = list(some), games
+    return best
+
+
 def together_reach(carried, closer):
     """How many things of the player's own at once the fit is carried to, from which
     combinations of kinds read closer (" with "-joined kinds -> closer or not): two when
@@ -1136,7 +1154,11 @@ def conquest(corpus, record, log, jobs=1, seats=2):
         """The censored weight of the fit made on `train` (the size's games as dealt and
         with a setup of the player's own), chosen on its games set aside."""
         tune = train & aside
-        groups = [("as dealt", mine & tune), ("a setup of the player's own", set_up & tune)]
+        # Scored at the fitted speed alone, where a turn is the turn the model counts in:
+        # a Marathon game runs six times the turns of an Online one, and in a mean of
+        # turns over every speed the few slow games would choose the weight for the many.
+        judged = tune & np.array([game["speed"] == "online" for game in corpus.games])
+        groups = [("as dealt", mine & judged), ("a setup of the player's own", set_up & judged)]
         told_of, standings = {}, {}
         for tried_weight in CONQUEST_WEIGHTS:
             models = fit_models(corpus, train & ~tune, dict(weight, domination=tried_weight),
@@ -1147,7 +1169,7 @@ def conquest(corpus, record, log, jobs=1, seats=2):
             apart, _ = given(turns)
             standings[tried_weight] = apart
             entry = told_of[str(tried_weight)] = {
-                "loss": loss(score.measure(on_time, apart, tune[game_of])), "groups": {}}
+                "loss": loss(score.measure(on_time, apart, judged[game_of])), "groups": {}}
             for name, games in groups:
                 if not games.any():
                     continue
@@ -1164,7 +1186,7 @@ def conquest(corpus, record, log, jobs=1, seats=2):
                                   for clock in ("winner", "soonest"))}
             entry["closer"] = all(group["closer"] for group in entry["groups"].values())
             log(f"  a seat that did not conquer counted {tried_weight}: loss {entry['loss']:.2f} on "
-                f"{int(tune.sum())} games set aside; " + "; ".join(
+                f"{int(judged.sum())} games set aside at Online speed; " + "; ".join(
                     f"{name} {group['before']['winner']:.1f} -> {group['after']['winner']:.1f} and "
                     f"{group['before']['soonest']:.1f} -> {group['after']['soonest']:.1f} "
                     f"(the soonest {group['taken_off']['soonest']['mean']:+.2f}, standard error "
@@ -1172,6 +1194,17 @@ def conquest(corpus, record, log, jobs=1, seats=2):
                     for name, group in entry["groups"].items())
                 + ("" if entry["closer"] else ": not closer than the forecaster by a standard error everywhere"))
         allowed = [one for one in CONQUEST_WEIGHTS if told_of[str(one)]["closer"]]
+        by = "every group"
+        if not allowed:
+            # No weight reads every group closer. The games as dealt are the ones the fit
+            # is published for whatever else it is carried to, and a value of a setup is
+            # carried or not by its own games: the weight is then the one for the games
+            # as dealt.
+            allowed = [one for one in CONQUEST_WEIGHTS if told_of[str(one)]["groups"]["as dealt"]["closer"]]
+            by = "as dealt"
+            log(f"  no weight reads every group closer: in the running by the games as dealt, {allowed}")
+        if not allowed:
+            by = "none"
         least = min(allowed or CONQUEST_WEIGHTS, key=lambda one: told_of[str(one)]["loss"])
         # Weights a draw of games apart are not told apart by their loss, and the one a seat
         # that did not conquer counts most at is the one that gives a seat a conquest it
@@ -1183,7 +1216,7 @@ def conquest(corpus, record, log, jobs=1, seats=2):
         for one in allowed:
             if one <= least:
                 continue
-            gain = score.intervals(on_time, standings[least], standings[one], tune[game_of])["together"]
+            gain = score.intervals(on_time, standings[least], standings[one], judged[game_of])["together"]
             told_of[str(one)]["against_the_least_loss"] = {"closer": gain["mean"], "error": gain["error"]}
             log(f"  {one} against {least}, of least loss: the two means together {gain['mean']:+.2f} closer, "
                 f"standard error {gain['error']:.2f}")
@@ -1191,6 +1224,8 @@ def conquest(corpus, record, log, jobs=1, seats=2):
                 chosen = one
         log(f"  chosen: {chosen}")
         return {"grid": list(CONQUEST_WEIGHTS), "games": int(tune.sum()), "as_dealt": int((mine & tune).sum()),
+                "judged": {"speed": "online", "games": int(judged.sum()), "as_dealt": int((mine & judged).sum())},
+                "in_the_running": {"by": by, "weights": allowed},
                 "tried": told_of, "least_loss": least, "chosen": chosen}
 
     def fitted_on(mine):
@@ -1333,12 +1368,14 @@ def conquest(corpus, record, log, jobs=1, seats=2):
     # how far each is carried beside others: every value's games with something else set, by
     # the same rule, and as far as every value on the way read closer. Then the games of
     # every combination of kinds played, each thing no further than that, by how many are
-    # set: the fit speaks for as many at once as every combination of that many, and of
-    # every number below it, read closer.
+    # set. The pairs say which kinds the fit speaks for beside one another (`beside_kinds`:
+    # a pair that did not read closer keeps its two kinds apart, and does not take the
+    # pairs that did with it), and the fit speaks for as many of those at once as every
+    # combination of that many among them, and of every number below it, read closer.
     several = [setups_of(game) if on else [] for game, on in zip(corpus.games, set_up)]
     in_reach = [len(things) > 1 and all(value <= own["carried"].get(kind, 0) for kind, value in things)
                 for things in several]
-    beside = own["beside"] = {"held_out": {}, "carried": {}}
+    beside = own["beside"] = {"held_out": {}, "carried": {}, "kinds": []}
     for kind in sorted({kind for things, on in zip(several, in_reach) if on for kind, _ in things}):
         closer = {}
         for value in sorted({far for things, on in zip(several, in_reach) if on
@@ -1364,7 +1401,12 @@ def conquest(corpus, record, log, jobs=1, seats=2):
             scores["closer"] = reads_closer(scores)
             show(f"{count} things of the player's own at once, {name}" + (": closer" if scores["closer"] else ""),
                  scores)
-        told_at["closer"] = all(scores["closer"] for scores in told_at["combinations"].values())
+        if count == 2:
+            beside["kinds"] = beside_kinds(told_at["combinations"])
+            log(f"  spoken for beside one another: {', '.join(beside['kinds']) or 'nothing'}")
+        among = [scores["closer"] for name, scores in told_at["combinations"].items()
+                 if set(name.split(" with ")) <= set(beside["kinds"])]
+        told_at["closer"] = bool(among) and all(among)
     at_once = 1
     while own["together"].get(str(at_once + 1), {}).get("closer"):
         at_once += 1
@@ -1379,8 +1421,9 @@ def conquest(corpus, record, log, jobs=1, seats=2):
         own["mercy_rule"] = bool(own["carried"].get("mercy_rule"))
         own["at_once"] = at_once if own["reads"] or own["mercy_rule"] else 0
         if own["at_once"] > 1:
-            beside["reads"] = reads(beside["carried"])
-            beside["mercy_rule"] = bool(beside["carried"].get("mercy_rule"))
+            spoken = {kind: far for kind, far in beside["carried"].items() if kind in beside["kinds"]}
+            beside["reads"] = reads(spoken)
+            beside["mercy_rule"] = bool(spoken.get("mercy_rule"))
     log(f"  things of the player's own at once: {own['at_once']}")
     if out["kept"]:
         rule["published"] = sorted([size, limits[speed], C.LEVELS.index(level)] for size in rule["seats"]
@@ -1875,7 +1918,7 @@ def mirror_tables(host, record, apart, log):
     on_time = score.dated(host)
     game_of = host.sample["game"]
     before, after = score.held(host, host.published), score.held(host, apart)
-    published = {tuple(shape) for shape in record["mirror"]["tables"]["published"]}
+    published = mirror_shapes(record)
     lent = {tuple(shape) for shape in record["mirror"].get("borrowed", {}).get("tables", [])}
     near = np.array([game["limit"] == game["pace"]
                      or (game["limit"] < game["pace"] and tenths_short(game["limit"], game["pace"]) == 1)
@@ -1912,6 +1955,91 @@ def mirror_tables(host, record, apart, log):
     return out
 
 
+def mirror_shapes(record):
+    """Every table the mirror's fit is published at: the ones carried by the rule of forty
+    games (`tables`) and the small ones their own games carry (`mirror_small`)."""
+    mirror = record["mirror"]
+    return ({tuple(shape) for shape in mirror["tables"]["published"]}
+            | {tuple(shape) for shape in mirror.get("small_tables", {}).get("published", [])})
+
+
+def limit_lent(things, lent):
+    """Whether a game's setup is a turn limit of its own and nothing else, and one of the
+    limits `lent`: a kind carried whole at any value, or the value itself."""
+    if len(things) != 1 or things[0][0] not in ("longer_turn_limit", "shorter_turn_limit"):
+        return False
+    return any(kind == things[0][0] and (kind in WHOLE_SETUPS or value == things[0][1]) for kind, value in lent)
+
+
+# A mirrored table with fewer games than a table is carried on (`FEWEST_GAMES`) is held to
+# more than reading closer: what the fit takes off its games has to clear chance, on this
+# many games at least.
+FEWEST_SMALL = 10
+
+
+def mirror_small(host, record, apart, log, with_limits=True):
+    """The mirrored tables with too few games for the rule a table is carried by
+    (`FEWEST_GAMES` games, both headline means closer). The mirror's fit is made on every
+    mirrored game as dealt whatever its table, the difficulty among its readings, and it is
+    the closer beyond chance at the tables on either side with games enough to say so. A
+    small table's own games can say it too: every recorded game the fit would read there
+    (the games as dealt and, `with_limits`, the ones whose own turn limit the fit of the
+    engine's own games reads alone: `mirror_limits`), each read by a fit made without its
+    part and held to its last turn, by the rule a fit of conquests is kept by. What the fit
+    takes off the two headline means together is above zero by the whole 95% interval, and
+    neither mean is further out by the whole interval, on `FEWEST_SMALL` games at least. A
+    table that passes is published to; one lent the fit of the engine's own games
+    (`borrowed`) keeps that, and any other keeps the forecaster on its measurement."""
+    kinds = ("longer_turn_limit", "shorter_turn_limit")
+    limits = [list(one) for one in record["setups"]["readers"].get("played", []) if one[0] in kinds]
+    on_time = score.dated(host)
+    game_of = host.sample["game"]
+    before, after = score.held(host, host.published), score.held(host, apart)
+    published = {tuple(shape) for shape in record["mirror"]["tables"]["published"]}
+    lent = {tuple(shape) for shape in record["mirror"].get("borrowed", {}).get("tables", [])}
+    found = [setups_of(game) if own else [] for game, own in zip(host.games, host.own_limit)]
+    dealt = ~host.own_limit
+    limited = np.array([with_limits and limit_lent(things, limits) for things in found])
+    shape_of = [(game["players"], int(game["pace"]), C.LEVELS.index(game["difficulty"])) for game in host.games]
+
+    def told(games):
+        rows = games[game_of]
+        return {"games": int(games.sum()),
+                "before": brief(score.measure(on_time, before, rows)),
+                "after": brief(score.measure(on_time, after, rows)),
+                "interval": score.intervals(on_time, before, after, rows),
+                "games_closer": games_closer(on_time, before, after, games)}
+
+    out = {"fewest_games": FEWEST_SMALL, "limits": limits if with_limits else [], "tables": {}, "published": []}
+    for shape in sorted(set(shape_of)):
+        if shape in published or shape in lent:
+            continue
+        at = np.array([one == shape for one in shape_of])
+        read = at & (dealt | limited)
+        if not read.any():
+            continue
+        name = f"{shape[0]} seats, {C.LEVELS[shape[2]]}"
+        assert name not in out["tables"], name
+        entry = out["tables"][name] = {"shape": list(shape), "read": told(read)}
+        for key, games in (("as_dealt", at & dealt), ("with_a_limit", at & limited)):
+            if games.any():
+                entry[key] = told(games)
+        gain = entry["read"]["interval"]
+        entry["kept"] = bool(entry["read"]["games"] >= FEWEST_SMALL and gain["together"]["gain"][0] > 0
+                             and not gain["winner_mean"]["gain"][1] < 0
+                             and not gain["soonest_mean"]["gain"][1] < 0)
+        if entry["kept"]:
+            out["published"].append(list(shape))
+        told_of = entry["read"]
+        log(f"  {name}: {told_of['games']} games the fit would read"
+            f" ({entry.get('as_dealt', {}).get('games', 0)} as dealt, {entry.get('with_a_limit', {}).get('games', 0)} with a "
+            f"limit it reads), winner's clock {told_of['before']['winner']:.2f} -> {told_of['after']['winner']:.2f}, soonest "
+            f"{told_of['before']['soonest']:.2f} -> {told_of['after']['soonest']:.2f}, the two together "
+            f"{gain['together']['gain'][0]:+.2f} to {gain['together']['gain'][1]:+.2f}: "
+            + ("published to" if entry["kept"] else "left to the forecaster"))
+    return out
+
+
 def mirror_limits(host, record, apart, log):
     """The mirrored games with a turn limit of their own. No fit is made on them (nearly
     every mirrored game has its speed's own limit, so a limit is nothing the mirror's
@@ -1920,9 +2048,10 @@ def mirror_limits(host, record, apart, log):
     read by that fit when two things hold. The fit of the engine's own games is carried to
     such a limit set alone (`readers`' `played`): how far a limit can move before a fit
     that never saw one stops reading closer was measured there, on hundreds of games no
-    mirror has. And the mirrored games recorded with the limits so carried bear it out: the
-    table's soonest clock closer by the whole 95% interval, the winner's own no further out.
-    The limits then read are those, at the tables the mirror's own fit is published at."""
+    mirror has. And the mirrored games recorded with the limits so carried, at the tables
+    the mirror's own fit is published at (`mirror_shapes`), bear it out: the table's soonest
+    clock closer by the whole 95% interval, the winner's own no further out. The limits then
+    read are those, at those tables."""
     kinds = ("longer_turn_limit", "shorter_turn_limit")
     lent = [list(one) for one in record["setups"]["readers"].get("played", []) if one[0] in kinds]
 
@@ -1933,9 +2062,11 @@ def mirror_limits(host, record, apart, log):
         return kind if kind in WHOLE_SETUPS else f"{kind} {value}"
 
     def lent_to(things):
-        return named(things) is not None and any(
-            kind == things[0][0] and (kind in WHOLE_SETUPS or value == things[0][1])
-            for kind, value in lent)
+        return limit_lent(things, lent)
+
+    shapes = mirror_shapes(record)
+    at_table = np.array([(game["players"], int(game["pace"]), C.LEVELS.index(game["difficulty"])) in shapes
+                         for game in host.games])
 
     found = [setups_of(game) if own else [] for game, own in zip(host.games, host.own_limit)]
     on_time = score.dated(host)
@@ -1963,12 +2094,14 @@ def mirror_limits(host, record, apart, log):
             f"{entry['before']['winner']:.2f} -> {entry['after']['winner']:.2f}, soonest "
             f"{entry['before']['soonest']:.2f} -> {entry['after']['soonest']:.2f}"
             f"{', a limit the played fit reads alone' if entry['lent'] else ''}")
-    read = np.array([lent_to(things) for things in found])
+    every = np.array([lent_to(things) for things in found])
+    read = every & at_table
+    out["elsewhere"] = int((every & ~at_table).sum())
     if read.any():
         entry = out["read"] = told(read)
         gain = entry["interval"]["soonest_mean"]["gain"]
         out["carried"] = bool(gain[0] > 0 and no_further(entry["after"]["winner"], entry["before"]["winner"]))
-        log(f"  the limits the played fit reads alone: {entry['games']} games, winner's clock "
+        log(f"  the limits the played fit reads alone, at the tables the mirror's fit is published at: {entry['games']} games, winner's clock "
             f"{entry['before']['winner']:.2f} -> {entry['after']['winner']:.2f}, soonest "
             f"{entry['before']['soonest']:.2f} -> {entry['after']['soonest']:.2f} "
             f"({gain[0]:+.2f} to {gain[1]:+.2f} taken off): "
@@ -2147,8 +2280,14 @@ def main():
             host, clocks(host, record["models"]), every,
             "mirrored games, by the fit of the engine's own games", log)
         record["mirror"]["borrowed"] = borrowed(host, every, record, log)
+        log("  the tables with too few games for the rule:")
+        record["mirror"]["small_tables"] = mirror_small(host, record, apart, log)
         log("  a turn limit of the player's own:")
         record["mirror"]["own_limit"] = mirror_limits(host, record, apart, log)
+        if not record["mirror"]["own_limit"]["carried"] and record["mirror"]["small_tables"]["published"]:
+            log("  the limits are not carried: the small tables by their games as dealt alone")
+            record["mirror"]["small_tables"] = mirror_small(host, record, apart, log, with_limits=False)
+            record["mirror"]["own_limit"] = mirror_limits(host, record, apart, log)
         log("  every mirrored table by the mirror's own fit:")
         record["mirror"]["by_table"] = mirror_tables(host, record, apart, log)
         if record["conquest"]["models"]:

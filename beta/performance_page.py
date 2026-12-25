@@ -121,13 +121,13 @@ import datetime
 import functools
 import json
 import math
-import os
 import pathlib
 import re
 import sys
 
 import control_times
 import elo_page
+import fill_cache
 import page_slot
 import self_play_hours
 import speedup_timeline
@@ -804,26 +804,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
         return 0
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    data = None
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "performance_page.json"
-        if cache_path.is_file():
-            try:
-                data = json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        if data is None:
-            data = performance(pathlib.Path(argv[1]))
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        data = performance(pathlib.Path(argv[1]))
+    data = fill_cache.kept(fill_cache.place("performance_page"), lambda: performance(pathlib.Path(argv[1])))
     filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
