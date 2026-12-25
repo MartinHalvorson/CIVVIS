@@ -34,9 +34,10 @@
 //! (0.49 with one such neighbour, 0.54 with two). A tile lit by spread keeps
 //! its own clock, so a fire can walk a forest for several turns.
 //!
-//! Two shipped rows are not modelled. `POPULATION_LOSS` needs a city centre
-//! on the tile, and founding clears the feature a fire needs. And the
-//! `ChanceIncreasePerDegree` of 50 is read through the climate multiplier
+//! `POPULATION_LOSS` (101%, on the turn the tile catches) kills the citizen
+//! working the tile. The live counts are in `docs/FIDELITY.md`.
+//!
+//! The `ChanceIncreasePerDegree` of 50 is read through the climate multiplier
 //! every class shares (`CLIMATE_DISASTER_SCALE`), as the storms' and floods'
 //! own values are.
 
@@ -148,6 +149,8 @@ impl Game {
         if tile.feature != Some(kind.living()) {
             return;
         }
+        let at_work = self.citizen_at_work(position);
+        let tile = self.map.tiles.get_mut(&position).unwrap();
         tile.feature = Some(kind.burning());
         self.fires.push(Fire {
             pos: position,
@@ -156,6 +159,11 @@ impl Game {
         });
         if self.drop_improvement_off_its_ground(position, kind.living()) {
             self.tally_disaster_tile(position);
+        }
+        if let Some(city_id) = at_work {
+            if !self.disaster_immune(position, None) {
+                self.disaster_population_loss(city_id, 1);
+            }
         }
         let mut rng = self.fire_rng(kind, position, 0);
         self.scorch(position, &mut rng);

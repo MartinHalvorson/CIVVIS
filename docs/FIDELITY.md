@@ -4206,6 +4206,23 @@ Two honest boundaries around it:
   chances (`RandomEvents.MitigatedYieldReduction` is 50); Egypt's Iteru
   and Liang's Reinforced Materials stop the damage alone. No sheltered
   city loses citizens to a flood.
+- **Disasters take citizens and wound cities (2026-12-24).**
+  `RandomEvent_Damages.POPULATION_LOSS` is a chance, for each struck tile,
+  that the citizen working it dies; a City Center is always worked. The
+  ruleset held a fixed count instead and took it only when the City Center
+  itself was struck. Measured in 60 logged games of 2026-12-22:
+  - Fire (101%): 35 times a city had one or two worked Woods or Rainforest
+    tiles catch. In 25 it lost exactly that many citizens. In the other 10 its
+    population stood level, and its food store shows that it grew that turn.
+  - Floods that struck a City Center (15% Major, 25% 1000-year): the rows
+    predict 21 citizens lost over 34 floods with 75 worked floodplains; 23
+    were. Without the City Center's own roll they predict 15.
+
+  `CITY_GARRISON` and `CITY_WALLS` take HP from a struck City Center, each
+  rolled apart: 30 to 50 in a Major flood, 50 to 70 in a 1000-year one, 40 to
+  60 and 60 to 80 in the two worse eruptions. No storm carries them. Every
+  garrison loss logged in a flood lies between 30 and 66. A city keeps its last
+  citizen, and its HP stops at 0; neither limit was measured.
 - **A warm world ends it.** From the fourth sea-level rise floods and
   storms leave no fertility (`HaltsFloodFertility`,
   `HaltsStormFertility`). Not modelled: from the fifth, storms and
@@ -4243,10 +4260,10 @@ spreads stayed in the fire's own feature. On 60 of them, a burning tile lit
 each eligible neighbour on a given turn 49% of the time with one such
 neighbour (164 tile-turns) and 54% with two (60).
 
-Two rows are not modelled. `POPULATION_LOSS` needs a city centre on the
-tile, and founding a city clears the feature a fire needs. And
-`ChanceIncreasePerDegree="50"` goes through the one climate multiplier
-every class shares, as the storms' and floods' own values do.
+`POPULATION_LOSS` 101 kills the citizen working the tile as it catches (see
+"Disasters take citizens and wound cities"). `ChanceIncreasePerDegree="50"`
+goes through the one climate multiplier every class shares, as the storms' and
+floods' own values do.
 
 **Both halves of every Dedication.** A Dedication in Civ VI is two rules,
 not one: the Normal-Age half that turns the behaviour it names into Era

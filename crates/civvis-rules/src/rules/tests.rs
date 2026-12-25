@@ -600,9 +600,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the notes of France and Canada say what Catherine and the Four
     // Faces of Peace give, and Catherine's Spy place is hers alone.
     // 2026-12-24: Twilight Valor joins the Dark Age cards.
+    // 2026-12-24: a disaster kills the citizen working the tile it strikes, at
+    // the odds of its `POPULATION_LOSS` row, and wounds a City Center and its
+    // walls (`CITY_GARRISON`, `CITY_WALLS`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:fb320f23c3350ced"
+        "fnv1a64:6b44dffcead8fc61"
     );
 }
 
