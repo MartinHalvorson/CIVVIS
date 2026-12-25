@@ -2489,6 +2489,7 @@ impl Game {
         }
         self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
+        self.start_units_with_a_city(pid, self.cities[&cid].pos);
         self.grant_nihithaw_trader(pid);
         Ok(())
     }
@@ -2547,6 +2548,7 @@ impl Game {
             food: 0.0,
             production: 0.0,
             production_progress: BTreeMap::new(),
+            leftover_production: 0.0,
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
             border_tiles_grown: 0,
@@ -4778,8 +4780,10 @@ impl Game {
             // `Game::saved_item_progress`).
             if !Self::same_item_work(&old_item, item) {
                 let old_key = Self::item_progress_key(&old_item);
-                city.production_progress.insert(old_key, city.production);
-                city.production = 0.0;
+                let leftover = Self::leftover_production(city);
+                let paid = city.production - leftover;
+                city.production_progress.insert(old_key, paid);
+                city.production = leftover;
             }
             city.production += Self::take_saved_item_progress(city, item);
         } else {
@@ -8730,7 +8734,7 @@ impl Game {
             .or_insert(0) += 1;
         if request.is_empty() {
             self.record_gift(from, to);
-            self.score_aid_gold_gift(from, to, offer.gold);
+            self.score_aid_gift(from, to, offer.gold);
         }
         Ok(())
     }
@@ -8741,19 +8745,6 @@ impl Game {
     pub(super) fn record_gift(&mut self, from: usize, to: usize) {
         bump(&mut self.players[from], "gifts_given");
         bump(&mut self.players[to], "gifts_received");
-    }
-
-    /// Score only a completed gift to the currently running request's target.
-    /// Sending an offer, paying for goods, and giving to an unrelated rival do
-    /// not satisfy the shipped FromGold source. Host scores remain host-owned.
-    fn score_aid_gold_gift(&mut self, from: usize, to: usize, gold: f64) {
-        if self
-            .competition
-            .as_ref()
-            .is_some_and(|running| running.target == Some(to))
-        {
-            self.score_native_competition(from, CompetitionScoreSource::GoldGift, gold);
-        }
     }
 
     /// Gold per turn this empire has already promised away in live contracts.

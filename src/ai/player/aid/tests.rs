@@ -138,12 +138,13 @@ fn native_planning_logs_the_same_gift_without_mutating_its_source() {
     game.players[0].met.insert(1);
     game.players[1].met.insert(0);
     game.players[0].gold = 251.0;
-    game.competition = Some(crate::game::Competition {
+    game.aid_requests.push(crate::game::Competition {
         kind: "EMERGENCY_SEND_AID".into(),
         target: Some(1),
         ends: game.turn + 2,
         // The recipient is not a scoring member. A third major holds the lead.
         scores: [(0, 50.0), (2, 200.0)].into(),
+        members: Default::default(),
     });
     let mut view = game.player_decision_view(0);
     let mut queued = view.clone();
@@ -172,7 +173,7 @@ fn native_planning_logs_the_same_gift_without_mutating_its_source() {
     // the native score. Re-observing that result must not spend on a held lead.
     game.apply(0, action).unwrap();
     assert_eq!(game.players[0].gold, 100.0);
-    assert_eq!(game.competition.as_ref().unwrap().scores[&0], 201.0);
+    assert_eq!(game.aid_requests[0].scores[&0], 201.0);
     game.players[0].gold = 500.0;
     let mut refreshed = game.player_decision_view(0);
     plan_native(&mut refreshed, 0);

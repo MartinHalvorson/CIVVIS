@@ -89,7 +89,12 @@ pub(super) fn plan_native(game: &mut Game, pid: usize) {
     if game.sends_no_aid_gift(pid) {
         return;
     }
-    let Some(running) = game.competition.as_ref() else {
+    let Some(running) = game
+        .aid_requests
+        .iter()
+        .filter(|running| running.ends > game.turn && running.admits(pid))
+        .min_by_key(|running| running.ends)
+    else {
         return;
     };
     let Some(target) = running.target else {
