@@ -1725,7 +1725,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-fn native_base_game(
+pub(crate) fn native_base_game(
     players: usize,
     width: i32,
     height: i32,
@@ -1755,6 +1755,8 @@ fn native_base_game(
             key.city_states,
         );
         Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        // The host holds the competitions.
+        game.native_competitions = false;
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result

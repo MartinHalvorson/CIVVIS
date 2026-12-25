@@ -266,10 +266,8 @@ impl<'a> Table<'a> {
             )
         }));
         // ⚠ Set on the world rather than through `GameOptions`, which has no such
-        // field: `civvis simulate --native-competitions` reaches it exactly the
-        // same way. Nothing in the engine changes for this — the flag has shipped
-        // since the competitions landed, off by default and waiting for an
-        // instrument that could price it.
+        // field. Every game holds its competitions; a profile may still ask for a
+        // field without them, to compare with screens from before 2026-12-24.
         world.native_competitions = profile.native_competitions;
         // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
         // live, our seat's ballots are moved onto the side the rivals' cast votes
