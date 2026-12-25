@@ -901,6 +901,7 @@ impl Game {
                 None,
                 Some("MOMENT_PLAYER_GAVE_ENVOY_BECAME_SUZERAIN_FIRST_IN_WORLD"),
             );
+            self.show_city_state_map(pid, minor);
         }
         // As many Envoys as the Suzerain topple it, though nobody follows it.
         let toppled = old_suzerain.filter(|&owner| owner != pid && new_suzerain != Some(owner));
