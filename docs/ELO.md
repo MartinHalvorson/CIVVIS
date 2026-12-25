@@ -1228,7 +1228,7 @@ has no ELO column.
 - The setup panel's **Rival Civ AI Agent** select, under Difficulty, seats every
   rival major with one agent. Each option reads Elo first, then the handle
   (`1291 - TouristTrap`), then the nearest Civilization VI level and the
-  tilt; the note under it is the whole ladder in Elo. `House mix` is the
+  tilt; the note under it is the whole ladder in Elo. `CIVVIS default` is the
   default fleet and changes nothing.
 - The auto-play bar's **Civ AI** select hands your own seat to an agent. It
   lists the agents the same way, `<Elo> - <handle>`.
