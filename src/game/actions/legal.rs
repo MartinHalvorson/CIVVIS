@@ -3690,9 +3690,6 @@ impl Game {
                             });
                         }
                     }
-                    if self.defensive_pact_available(pid, o.id) {
-                        acts.push(Action::ProposeDefensivePact { player: o.id });
-                    }
                     for target in self.players.iter().filter(|target| {
                         target.id != pid && target.id != o.id && target.alive && target.is_major()
                     }) {

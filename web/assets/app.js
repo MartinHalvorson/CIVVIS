@@ -30433,6 +30433,17 @@ function allianceWord(player) {
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
 }
+// Whoever answers a declaration of war on `player`: an Alliance is a Defensive
+// Pact, but it does not set friends of ours against us.
+function warAnsweredBy(player) {
+  return ((state.world_politics || {}).bonds || [])
+    .filter(bond => (bond.kind === "alliance" || bond.kind === "team") &&
+      (bond.first === player.id || bond.second === player.id))
+    .map(bond => state.players[bond.first === player.id ? bond.second : bond.first])
+    .filter(ally => ally && ally.id !== state.player && ally.alive &&
+      !ally.friend && !ally.allied && !ally.at_war_with_me)
+    .map(ally => ally.civ);
+}
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
   if (player.at_war_with_me) return {tone: "war", word: "At war", mark: "⚔"};
@@ -31132,7 +31143,6 @@ function dealWords(action) {
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
-  if (action.defensive_pact) parts.push("a Defensive Pact");
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
@@ -31162,7 +31172,6 @@ function drawDiplomacy() {
   const proposals = byPlayer("propose_deal");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
-  const defensivePacts = byPlayer("propose_defensive_pact");
   const jointWars = byPlayer("propose_joint_war");
   const promises = byPlayer("request_promise");
   const demands = byPlayer("demand_gold");
@@ -31218,6 +31227,8 @@ function drawDiplomacy() {
         : relationship === "friendly" ? "Friendly"
         : relationship === "unfriendly" ? "Unfriendly"
         : opinionWord(opinion);
+      const answered = player.is_minor ? [] : warAnsweredBy(player);
+      const joined = answered.length ? `. ${answered.join(" and ")} will join the war against you` : "";
       const actions = []
         .concat((delegations.get(player.id) || []).map(action =>
           diploButton(action, "✉ Send Delegation", "",
@@ -31225,9 +31236,6 @@ function drawDiplomacy() {
         .concat((embassies.get(player.id) || []).map(action =>
           diploButton(action, "🏛 Establish Embassy", "",
             "Pay 25 Gold to replace your delegation with a Resident Embassy")))
-        .concat((defensivePacts.get(player.id) || []).map(action =>
-          diploButton(action, "🛡 Propose Defensive Pact", "",
-            "An ally may accept a 30-turn pact that brings them into a defensive war")))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
           return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
@@ -31247,10 +31255,10 @@ function drawDiplomacy() {
             "They may refuse; Quick Deals shows what they would accept today")))
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
-            "A surprise war. Everyone who knows you will hold it against you")))
+            `A surprise war. Everyone who knows you will hold it against you${joined}`)))
         .concat((casus.get(player.id) || []).map(action =>
           diploButton(action, `⚔ ${titleCase(action.casus_belli)}`, "danger",
-            "A justified war carries far fewer grievances than a surprise one")))
+            `A justified war carries far fewer grievances than a surprise one${joined}`)))
         .concat((denounce.get(player.id) || []).map(action =>
           diploButton(action, "☒ Denounce", "",
             "Say publicly what you think of them. A war declared after this is not a surprise war")));
@@ -31275,7 +31283,8 @@ function drawDiplomacy() {
           meter("Their stance", titleCase(relationship)) +
           meter("Your mission", missionName(player.mission_to_them || player.delegation_to_them)) +
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
-          meter("Defensive Pact", player.defensive_pact ? `until ${player.defensive_pact}` : "none") +
+          meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
+            answered.length ? "bad" : "") +
           meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +
