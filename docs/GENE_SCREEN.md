@@ -78,7 +78,7 @@ five Firaxis AIs, mostly at Deity. A ledger verdict says how a gene does
 against our own agents. It is not evidence against the Firaxis Deity AI,
 and the ranking, the strategy panel and the Interpretability page now say
 "Prince self-play" wherever they show one. `tools/test_sim_live_calibration.py`
-holds the field facts below to the files that make them true: Prince's empty
+holds the field facts below to the files that make them true: Prince's
 handicap row, the screen's defaults, the batch's flags and every source's
 rung. It fails when a reporting batch plays another field, so the label
 cannot go stale.
@@ -91,7 +91,9 @@ plays the binary's defaults: `--difficulty` falls back to
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
 and bonus start units of `data/difficulties.json`. Prince's row
-carries none of them. In the ledger's games the difficulty therefore changes
+carries one of them, a step of yields for Civilization VI's own AI, and a table
+of our seats alone pays it to nobody (`Game::rung_yield_pct`): the live seat
+gets nothing at Prince either. In the ledger's games the difficulty therefore changes
 nothing for any major. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
 rung: two act at Immortal and Deity only and so never fire in a ledger game
@@ -3557,6 +3559,10 @@ natively (seen in a trace at −12); the host never does. Engine-side, noted
 here only.
 
 #### ⭐ Calibrated to live: `--rival-rung -2 --rival-pace` (2026-10-31)
+
+⚠ Every percentage in `data/difficulties.json` went up one step on 2026-12-24, to
+what real games pay. The rung numbers in this file are the older ones: `-2` here
+is `-3` now, and `-1` is `-2` (`docs/CHEAT_SCALE.md`).
 
 Two opt-in knobs, both for `--rivals firaxis-faithful` only, and both needed:
 
