@@ -1820,6 +1820,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE": 1,
     "RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER": 2,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
+    "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
     # A Trade Route is directional: the city the Trader travels *to* takes
     # twice the pressure it sends back.
