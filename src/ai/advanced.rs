@@ -7417,6 +7417,8 @@ pub struct AdvancedAi {
     neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
     /// The turn from which it may leave again.
     neighbour_campaign_rests_until: u32,
+    /// The neighbour it builds soldiers for, until it can attack it.
+    arming_for_the_neighbour: Option<String>,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -20393,6 +20395,12 @@ impl AdvancedAi {
         } else {
             desired_military
         };
+        // `lane-takes-the-weak-neighbour`: `None` unless the seat is arming.
+        let desired_military = self
+            .soldiers_for_the_neighbour()
+            .map_or(desired_military, |a_city| {
+                desired_military.max((a_city * city_count as f64).ceil() as usize)
+            });
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
