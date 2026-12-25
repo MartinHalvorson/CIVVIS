@@ -3530,6 +3530,7 @@ counting its tiles again at a Trading Post in any city but an enemy's, and not
 only in its owner's own cities, so the anchor has more routes to choose from.
 
 The engine before this change measures **16,493 decisions /
-`0x5e00_74df_4620_490c`**. The corrected engine measures **MEASURED**. The legacy
+`0x5e00_74df_4620_490c`**. The corrected engine measures **16,500 decisions /
+`0x0d52_b04f_1049_cbdc`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
