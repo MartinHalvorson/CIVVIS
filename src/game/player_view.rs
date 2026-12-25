@@ -1338,6 +1338,7 @@ impl Game {
             map_script: self.map_script,
             leader_pool: self.leader_pool,
             map_poles: self.map_poles,
+            start_position: self.start_position,
             game_speed: self.game_speed,
             max_turns: self.max_turns,
             turn: self.turn,

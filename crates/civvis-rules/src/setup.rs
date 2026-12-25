@@ -1156,6 +1156,10 @@ impl StartPosition {
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|position| position.id() == id)
     }
+
+    pub fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
 }
 
 /// The parts of the lobby's Map menu, in the order it lists them.

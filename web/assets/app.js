@@ -9211,6 +9211,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       document.getElementById("mapshape").value = st.map.shape || "planet";
     }
     document.getElementById("mappoles").value = st.map.poles || "poles";
+    document.getElementById("startposition").value = st.map.start_position || "standard";
     syncEarthShape();
     document.getElementById("gamespeed").value = st.game_speed || "standard";
     // Every other control here adopts the world on screen; the seed must not.
