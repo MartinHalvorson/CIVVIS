@@ -3348,9 +3348,33 @@ pillaged districts pay like the rest. The host lists the site of a Wonder that
 was started and never finished as well, and the board does not keep those, so
 his Tourism still reads a few points low where he has some.
 
-Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
-the same again as Tourism from Castles on (seen in a logged game, from the turn
-the Wonder is placed), and Kristina's automatic themes.
+Ludwig II's Culture from the districts beside his Wonders is under "Ludwig's
+Wonders and Choral Music", and Kristina's themes are the next section.
+
+## Measured: Kristina's halls theme themselves (2026-12-25)
+
+`TRAIT_LEADER_KRISTINA_AUTO_THEME`: a building with at least three slots for
+Great Works and a Wonder with at least two are themed once every slot is
+filled, whoever made the works. A themed hall pays each work in full, repeated
+artists too, and doubles all of its yields and its Tourism.
+
+Every hall that filled in the one logged game she led for us far enough:
+
+| Hall | Works | Culture before the last work | after |
+|---|---|---|---|
+| Queen's Bibliotheque (6 slots) | 2 writing, 2 music, 2 art by one artist | 15 | 36 |
+| Art Museum | three by one artist | 4 | 18 |
+| Art Museum | three by two artists | 6 | 18 |
+| Amphitheater (2 slots), three cities | two by one writer | 2 | 4 |
+
+- 🟡 Wonders, the Archaeological Museum and the National History Museum go by
+  the rows alone; no logged game filled one. So does the doubled Faith of the
+  Relics in Mont St. Michel and St. Basil's Cathedral, which we take on the
+  printed 4, before Kandy's or a belief's share.
+- 🟡 Whether a museum that also meets the usual theme pays more than double is
+  not known; we pay double.
+- In a simulated game works fill the cities in order, and a city gives its
+  works to the halls with the most slots first.
 
 ## Measured: England, Workshop of the World (2026-12-23)
 
