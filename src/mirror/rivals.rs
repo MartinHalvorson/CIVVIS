@@ -62,6 +62,9 @@ pub(crate) fn apply_rival_wars(
 /// stays empty and nothing that reads it changes. Rebuilt from the export
 /// each time, like the wars between rivals. Our own seat and unmapped
 /// players are skipped.
+///
+/// In a computer player's seat (`Seat::computer`) these are the players the host pays
+/// no difficulty bonus.
 pub(crate) fn apply_person_rivals(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -74,6 +77,9 @@ pub(crate) fn apply_person_rivals(
         .filter_map(|rival| seat_of_host.get(&rival.player).copied())
         .filter(|seat| *seat != 0 && *seat < game.players.len())
         .collect();
+    if state.seat.computer {
+        game.human_seats.extend(&persons);
+    }
     if *game.observed_person_rivals != persons {
         game.observed_person_rivals = Arc::new(persons);
     }
