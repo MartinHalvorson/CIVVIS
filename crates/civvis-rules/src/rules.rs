@@ -1006,6 +1006,14 @@ pub struct BuildingSpec {
     pub purchase_only: bool,
 }
 
+impl BuildingSpec {
+    /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
+    /// capture of its city pillages this building.
+    pub fn not_pillaged(&self) -> bool {
+        self.effects.get("not_pillaged").is_some_and(|on| *on > 0.0)
+    }
+}
+
 /// A world wonder occupies a map tile, unlike an ordinary district building.
 /// Placement fields deliberately mirror the predicates used by stock Civ VI
 /// so requirements remain data-driven and testable.
@@ -3305,6 +3313,40 @@ impl DisasterDamage {
         let [chance, least, most] = self.land_units;
         chance * (least + most) / 2.0
     }
+
+    /// The same rows on the outer ring of the worst eruptions, each with
+    /// `ExtraRangePercentage` in place of its own chance.
+    pub fn on_the_outer_ring(self, chance: f64) -> DisasterDamage {
+        let one = |own: f64| if own > 0.0 { chance } else { 0.0 };
+        let wound = |[own, least, most]: [f64; 3]| [one(own), least, most];
+        DisasterDamage {
+            improvement_destroyed: one(self.improvement_destroyed),
+            improvement_pillaged: one(self.improvement_pillaged),
+            district_pillaged: one(self.district_pillaged),
+            building_pillaged: one(self.building_pillaged),
+            coastal_lowland_pillaged: one(self.coastal_lowland_pillaged),
+            civilian_killed: one(self.civilian_killed),
+            citizen_killed: one(self.citizen_killed),
+            city_garrison: wound(self.city_garrison),
+            city_walls: wound(self.city_walls),
+            land_units: wound(self.land_units),
+            naval_units: wound(self.naval_units),
+        }
+    }
+}
+
+/// What an eruption does at a volcano that is a Natural Wonder, by severity from
+/// the mildest. The game gives Vesuvius, Kilimanjaro and Eyjafjallajokull rows of
+/// their own. The fields are those of [`DisasterSpec`], which they replace.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, default)]
+pub struct EruptionRows {
+    pub damage: Vec<DisasterDamage>,
+    pub fertility_chance: Vec<f64>,
+    pub fertility_production_chance: Vec<f64>,
+    pub fertility_science_chance: Vec<f64>,
+    pub fertility_culture_chance: Vec<f64>,
+    pub outer_ring: Vec<f64>,
 }
 
 /// One Gathering Storm random-disaster class.
@@ -3372,6 +3414,20 @@ pub struct DisasterSpec {
     /// reads as zero, which is what every ruleset older than this field meant.
     #[serde(default)]
     pub fertility_production_chance: Vec<f64>,
+    /// `YIELD_SCIENCE` and `YIELD_CULTURE` of the same table: only the worse
+    /// eruptions leave Science, and only Vesuvius leaves Culture.
+    #[serde(default)]
+    pub fertility_science_chance: Vec<f64>,
+    #[serde(default)]
+    pub fertility_culture_chance: Vec<f64>,
+    /// The chance of each kind of damage one ring further out
+    /// (`RandomEvent_Damages.ExtraRangePercentage`), on the two settings that
+    /// have such a ring (`RealismSettings.ExtraRange`).
+    #[serde(default)]
+    pub outer_ring: Vec<f64>,
+    /// The rows of a volcano that is a Natural Wonder, by its feature.
+    #[serde(default)]
+    pub wonder_rows: BTreeMap<Name, EruptionRows>,
     /// The same two chances where `RandomEvent_Yields` rates the ground's
     /// features apart: a flood leaves Food most readily on Plains Floodplains
     /// and Production on Grassland ones. Ground without a row gains nothing.
@@ -3433,6 +3489,34 @@ impl DisasterSpec {
 
     pub fn fertility_production_chance(&self, severity: u8) -> f64 {
         Self::tier(&self.fertility_production_chance, severity)
+    }
+
+    pub fn fertility_science_chance(&self, severity: u8) -> f64 {
+        Self::tier(&self.fertility_science_chance, severity)
+    }
+
+    pub fn fertility_culture_chance(&self, severity: u8) -> f64 {
+        Self::tier(&self.fertility_culture_chance, severity)
+    }
+
+    /// See the field of this name.
+    pub fn outer_ring(&self, severity: u8) -> f64 {
+        Self::tier(&self.outer_ring, severity)
+    }
+
+    /// An eruption's rows at the volcano `feature`: its own where it has them.
+    pub fn erupting_from(&self, feature: Option<Name>) -> DisasterSpec {
+        let mut spec = self.clone();
+        if let Some(own) = feature.and_then(|feature| self.wonder_rows.get(&feature)) {
+            let own = own.clone();
+            spec.damage = own.damage;
+            spec.fertility_chance = own.fertility_chance;
+            spec.fertility_production_chance = own.fertility_production_chance;
+            spec.fertility_science_chance = own.fertility_science_chance;
+            spec.fertility_culture_chance = own.fertility_culture_chance;
+            spec.outer_ring = own.outer_ring;
+        }
+        spec
     }
 
     /// Food and Production chances on ground carrying `feature`; zero where the

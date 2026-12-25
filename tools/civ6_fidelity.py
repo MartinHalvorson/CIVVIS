@@ -107,6 +107,7 @@ CROSS_EXPANSION = re.compile(r"_Expansion[12]\.xml$", re.IGNORECASE)
 TABLE_KEYS = {
     "Units": "UnitType",
     "Units_XP2": "UnitType",
+    "Buildings_XP2": "BuildingType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
@@ -173,6 +174,7 @@ TABLE_KEYS = {
     "RandomEvents": "RandomEventType",
     "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
     "RandomEvent_Damages": ("RandomEventType", "DamageType"),
+    "RandomEvent_Yields": ("RandomEventType", "YieldType", "FeatureType"),
     "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
@@ -402,6 +404,10 @@ class Database:
                         del rows[key]
 
     def rows(self, table: str) -> list[dict]:
+        # Unlisted, a table is never loaded, and every comparison against it
+        # would pass on nothing.
+        if table not in TABLE_KEYS:
+            raise KeyError(f"{table} is not in TABLE_KEYS")
         return list(self.tables.get(table, {}).values())
 
 
@@ -2043,6 +2049,11 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_VOLCANO_GENTLE": ("volcanic_eruption", 0),
     "RANDOM_EVENT_VOLCANO_CATASTROPHIC": ("volcanic_eruption", 1),
     "RANDOM_EVENT_VOLCANO_MEGACOLOSSAL": ("volcanic_eruption", 2),
+    "RANDOM_EVENT_KILIMANJARO_GENTLE": ("volcanic_eruption@kilimanjaro", 0),
+    "RANDOM_EVENT_KILIMANJARO_CATASTROPHIC": ("volcanic_eruption@kilimanjaro", 1),
+    "RANDOM_EVENT_VESUVIUS_MEGACOLOSSAL": ("volcanic_eruption@vesuvius", 2),
+    "RANDOM_EVENT_EYJAFJALLAJOKULL_CATASTROPHIC": ("volcanic_eruption@eyjafjallajokull", 1),
+    "RANDOM_EVENT_EYJAFJALLAJOKULL_MEGACOLOSSAL": ("volcanic_eruption@eyjafjallajokull", 2),
     "RANDOM_EVENT_FLOOD_MODERATE": ("river_flood", 0),
     "RANDOM_EVENT_FLOOD_MAJOR": ("river_flood", 1),
     "RANDOM_EVENT_FLOOD_1000_YEAR": ("river_flood", 2),
@@ -2057,8 +2068,15 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
     "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
 }
+RANDOM_EVENT_KEYS = {f"{name}:{severity + 1}" for name, severity in RANDOM_EVENT_CLASSES.values()}
 # `--disasters` settings 1..4 (0 is none) against the realism rows.
 RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+ERUPTION_YIELDS = {
+    "YIELD_FOOD": "fertility_chance",
+    "YIELD_PRODUCTION": "fertility_production_chance",
+    "YIELD_SCIENCE": "fertility_science_chance",
+    "YIELD_CULTURE": "fertility_culture_chance",
+}
 RANDOM_EVENT_DAMAGES = {
     "IMPROVEMENT_DESTROYED": "improvement_destroyed",
     "IMPROVEMENT_PILLAGED": "improvement_pillaged",
@@ -2100,8 +2118,12 @@ def project_random_events(database: Database) -> dict[str, dict]:
             {
                 **{field: 0.0 for field in RANDOM_EVENT_DAMAGES.values()},
                 "coastal_lowland_pillaged": 0.0,
+                "outer_ring": 0.0,
                 **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
+        )
+        fields["outer_ring"] = max(
+            fields["outer_ring"], number(row.get("ExtraRangePercentage")) / 100
         )
         # A drought's rows name the improvements it harms one by one.
         kind = row.get("DamageType", "").removeprefix("SPECIFIC_")
@@ -2123,17 +2145,37 @@ def project_random_events(database: Database) -> dict[str, dict]:
         key = random_event_key(row.get("RandomEventType", ""))
         if key in projected:
             projected[key]["improvements"].add(slug(row["ImprovementType"], "IMPROVEMENT_"))
+    # Volcanoes alone: every plot of theirs has the same row. A flood's and a
+    # storm's differ by feature.
+    volcanic = {key: fields for key, fields in projected.items() if "volcanic" in key}
+    for fields in volcanic.values():
+        fields.update({field: 0.0 for field in ERUPTION_YIELDS.values()})
+    for row in database.rows("RandomEvent_Yields"):
+        fields = volcanic.get(random_event_key(row.get("RandomEventType", "")))
+        if fields is not None:
+            fields[ERUPTION_YIELDS[row["YieldType"]]] = number(row.get("Percentage")) / 100
     return projected
 
 
 def ours_random_events() -> dict[str, dict]:
     out: dict[str, dict] = {}
     classes = {entry[0] for entry in RANDOM_EVENT_CLASSES.values()}
-    for name, entry in load_ours("disasters").items():
+    entries = dict(load_ours("disasters"))
+    volcano = entries["volcanic_eruption"]
+    for wonder, rows in volcano["wonder_rows"].items():
+        entries[f"volcanic_eruption@{wonder}"] = {
+            **rows,
+            "severities": volcano["severities"],
+            "per_intensity_tiers": volcano["natural_wonders"][wonder],
+        }
+    at = lambda values, severity: values[min(severity, len(values) - 1)] if values else 0.0
+    for name, entry in entries.items():
         if name not in classes:
             continue
         tiers = entry.get("per_intensity_tiers", [])
         for severity in range(entry.get("severities", 1)):
+            if f"{name}:{severity + 1}" not in RANDOM_EVENT_KEYS:
+                continue  # Vesuvius has no gentle eruption
             row: dict = {"improvements": set(entry.get("improvements", []))}
             for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
                 if index < len(tiers) and severity < len(tiers[index]):
@@ -2144,8 +2186,13 @@ def ours_random_events() -> dict[str, dict]:
                     {field: damage[severity].get(field, 0.0) for field in RANDOM_EVENT_DAMAGES.values()}
                 )
                 row["coastal_lowland_pillaged"] = damage[severity].get("coastal_lowland_pillaged", 0.0)
+                row["outer_ring"] = at(entry.get("outer_ring"), severity)
                 for wounded in RANDOM_EVENT_WOUNDS.values():
                     row[wounded] = list(damage[severity].get(wounded, [0.0, 0.0, 0.0]))
+            if "volcanic" in name:
+                row.update(
+                    {field: at(entry.get(field), severity) for field in ERUPTION_YIELDS.values()}
+                )
             out[f"{name}:{severity + 1}"] = row
     return out
 
@@ -2344,6 +2391,11 @@ def project_buildings(database: Database) -> dict[str, dict]:
         slug(row["BuildingType"], "BUILDING_"): number(row.get("TourismBombValue"))
         for row in database.rows("Building_TourismBombs_XP2")
     }
+    spared = {
+        slug(row["BuildingType"], "BUILDING_")
+        for row in database.rows("Buildings_XP2")
+        if row.get("Pillage") is not None and not truthy(row["Pillage"])
+    }
     projected = {}
     for row in database.rows("Buildings"):
         if truthy(row.get("IsWonder")):
@@ -2360,6 +2412,7 @@ def project_buildings(database: Database) -> dict[str, dict]:
             "yields": yields.get(name, {}),
             "regional_range": number(row.get("RegionalRange")),
             "rock_concert_tourism": concerts.get(name, 0),
+            "not_pillaged": name in spared,
         }
         if row.get("PrereqTech"):
             entry["tech"] = slug(row["PrereqTech"], "TECH_")
@@ -3161,6 +3214,7 @@ def ours_buildings() -> dict[str, dict]:
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
             "rock_concert_tourism": entry.get("effects", {}).get("rock_concert_tourism", 0),
+            "not_pillaged": bool(entry.get("effects", {}).get("not_pillaged", 0)),
         }
         for key in (
             "tech",

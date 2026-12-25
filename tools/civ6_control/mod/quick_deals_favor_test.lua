@@ -151,6 +151,21 @@ local function reply(other, items, action)
 	assert(open == nil)
 end
 
+-- A Congress segment starts between bids. Finish the first response
+-- without probing the next rival or keeping End Turn on hold.
+do
+	local previous = DB
+	DB = { MakeHash = function(name) return name end }
+	start("sell", 40)
+	ask(1, 20)
+	Game.GetCurrentTurnSegment = function() return "TURNSEG_WORLDCONGRESS_2" end
+	reply(1, quote(false, 1, 20, 1, 0))
+	trade.favorMarketTick()
+	assert(not open and #asks == 1 and trade.favorMarket == nil)
+	assert(not trade.holdsEndTurn(turn) and next(trade.pending) == nil)
+	Game.GetCurrentTurnSegment, DB = nil, previous
+end
+
 -- For the same 20 Favor, 3 Gold/turn for 30 turns is a 90-Gold contract.
 -- A low first offer is never accepted and the selected rival is re-quoted.
 start("sell", 40)

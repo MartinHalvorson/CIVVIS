@@ -63,11 +63,14 @@ fn volcano_and_ring(game: &Game) -> (Pos, Vec<Pos>) {
 }
 
 fn arm_certain_eruption(game: &mut Game, volcano: Pos, ring: &[Pos]) {
-    std::sync::Arc::make_mut(&mut game.rules)
+    let spec = std::sync::Arc::make_mut(&mut game.rules)
         .disasters
         .get_mut("volcanic_eruption")
-        .unwrap()
-        .fertility_chance = vec![1.0; 3];
+        .unwrap();
+    spec.fertility_chance = vec![1.0; 3];
+    for own in spec.wonder_rows.values_mut() {
+        own.fertility_chance = vec![1.0; 3];
+    }
     {
         let tile = game.map.tiles.get_mut(&volcano).unwrap();
         tile.terrain = crate::name!("mountain");
@@ -759,9 +762,10 @@ fn the_top_two_intensities_widen_the_eruption_to_two_rings() {
     arm(&mut game);
     game.resolve_eruption(volcano, 3);
     assert!(
-        second_ring
-            .iter()
-            .any(|position| game.map.tiles[position].pillaged),
+        second_ring.iter().any(|position| {
+            let tile = &game.map.tiles[position];
+            tile.pillaged || tile.improvement.is_none()
+        }),
         "at Hyperreal it reaches two"
     );
 }
