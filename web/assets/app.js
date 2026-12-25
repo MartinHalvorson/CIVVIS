@@ -1117,7 +1117,7 @@ try {
 // A phone opens on the map ("a phone opens on the map", app_standings.js):
 // its panels are put away, whatever was saved, and the bar that brings them
 // back cannot be.
-if (window.CIVVIS_PHONE_STAGE)
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX)
   Object.assign(OVERLAY_VISIBILITY, {players: false, victory: false, minimap: false, controls: true});
 // The dedicated display beside Civilization VI is the regular map plus the
 // player HUD and the victory tracker (operator, 2026-10-30: the ladder plays
@@ -1138,7 +1138,7 @@ function applyOverlayVisibility() {
   for (const name of OVERLAY_NAMES) {
     document.body.classList.toggle(`overlay-${name}-hidden`, !OVERLAY_VISIBILITY[name]);
   }
-  if (window.CIVVIS_PHONE_STAGE) syncPhoneButtons();
+  if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) syncPhoneButtons();
 }
 function setOverlayVisibility(name, visible) {
   if (!OVERLAY_NAMES.includes(name)) return;
@@ -1153,7 +1153,7 @@ function setOverlayVisibility(name, visible) {
   const checkbox = document.querySelector(`[data-overlay="${name}"]`);
   if (checkbox) checkbox.checked = visible;
   // Which panel a phone has up is the moment's, not a choice to keep.
-  try { if (!window.CIVVIS_PHONE_STAGE) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
+  try { if (!window.CIVVIS_PHONE_STAGE && !window.CIVVIS_PHONE_BOX) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
   catch (_) {}
   if (name === "minimap") {
     // A hidden canvas may have been sized at the invisible fallback.
@@ -1182,7 +1182,7 @@ function flashDisplaySettingsHeader() {
 }
 function dismissOverlay(name, source) {
   if (!OVERLAY_NAMES.includes(name) || source?.classList.contains("overlay-collapsing")) return;
-  if (window.CIVVIS_PHONE_STAGE) { setOverlayVisibility(name, false); return; }
+  if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) { setOverlayVisibility(name, false); return; }
   const target = document.getElementById("display-settings-header");
   if (!source || !target) { setOverlayVisibility(name, false); return; }
   target.scrollIntoView({block:"nearest", inline:"nearest"});
@@ -30441,7 +30441,7 @@ function drawSoloHud() {
   document.body.classList.toggle("civ6-frame", civ6Frame());
   document.body.classList.toggle("debugger-view", debuggerView());
   paintLivePause();
-  if (changed && window.CIVVIS_PHONE_STAGE) settlePhoneStage();
+  if (changed && (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX)) settlePhoneStage();
   // The arrangement hands the standings masthead's band and the arena rail's
   // column back to the world. A fitted map area follows chrome that moves,
   // and this is the largest move it ever makes.
@@ -36202,7 +36202,7 @@ function mapWidgetBox(name, origin) {
 function uncoveredMapBox(origin, width, height) {
   let left = 0, right = width, top = 0, bottom = height;
   // A phone's panels and deck come and go over a world that keeps the screen.
-  if (phoneStage()) return {left, right, top, bottom};
+  if (phoneStage() || phoneBox()) return {left, right, top, bottom};
   // On compact layouts the command deck floats over the canvas instead of
   // shrinking it, so its right edge has to be read off the page. Under the
   // desktop flex layout that width is already outside `area` and this is 0.
@@ -38607,7 +38607,7 @@ function togglePanel(force, persist = true) {
   const priorFocus = currentMapFocusWorld();
   const hide = force === undefined ? !document.body.classList.contains("sidebar-hidden") : force;
   document.body.classList.toggle("sidebar-hidden", hide);
-  if (!hide && phoneStage()) showPhonePanel(null); // the deck lies where they do
+  if (!hide && (phoneStage() || phoneBox())) showPhonePanel(null); // the deck lies where they do
   const panelToggle = document.getElementById("paneltoggle");
   const panelAction = hide ? "Show command deck" : "Hide command deck";
   panelToggle.textContent = hide ? ">" : "<";
@@ -39514,7 +39514,7 @@ catch (_) {}
 // A phone's deck covers its map, so it is opened when it is wanted and never
 // by having been left open.
 if (savedSidebarCollapsed === "1" || window.CIVVIS_PHONE) togglePanel(true, false);
-if (window.CIVVIS_PHONE_STAGE) settlePhoneStage();
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) settlePhoneStage();
 else if (savedSidebarCollapsed === "0") togglePanel(false, false);
 else if (window.matchMedia("(max-width: 720px)").matches) togglePanel(true, false);
 resize();
