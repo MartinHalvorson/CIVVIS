@@ -796,6 +796,7 @@ impl Game {
                     continue;
                 }
                 if tile.flooded
+                    || tile.fallout_until > self.turn
                     || tile.district.is_some()
                     || tile.wonder.is_some()
                     || tile.improvement == Some(names.national_park)
@@ -1736,6 +1737,7 @@ impl Game {
                 continue;
             }
             if t.flooded
+                || t.fallout_until > self.turn
                 || t.district.is_some()
                 || t.wonder.is_some()
                 || t.improvement == Some(national_park)
@@ -2036,6 +2038,7 @@ impl Game {
                 .map(|i| &tiles_slice[i])
                 .unwrap_or_else(|| &self.map.tiles[&pos]);
             if tile.flooded
+                || tile.fallout_until > self.turn
                 || tile.district.is_some()
                 || tile.district_foundation.is_some()
                 || tile.wonder.is_some()
