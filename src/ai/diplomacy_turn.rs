@@ -206,7 +206,11 @@ impl BasicAi {
                 let emergency_choice = g
                     .emergency_proposal_for_resolution(&resolution.id)
                     .and_then(|proposal| {
-                        if proposal.target == pid {
+                        if proposal.target == pid
+                            || g.are_friends(pid, proposal.target)
+                            || g.are_allied(pid, proposal.target)
+                        {
+                            // A Betrayal Emergency asks the target's friends too.
                             Some("B:oppose".to_string())
                         } else if proposal.eligible.contains(&pid) {
                             Some("A:support".to_string())
