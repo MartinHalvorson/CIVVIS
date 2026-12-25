@@ -2,7 +2,7 @@
 //! civilizations.
 //!
 //! Opening and closing a native competition and the host's own
-//! (`open_native_competition`, `close_native_competition`,
+//! (`competition_vote`, `close_native_competition`,
 //! `host_competition`, `replace_host_competitions`); whether a game meets a
 //! competition's trait and a player can score it; scoring by holdings,
 //! favor, Great Person points or the competition's own rule
@@ -19,6 +19,24 @@ mod aid_war_tests;
 mod station;
 mod world_games;
 mod worlds_fair;
+
+/// What the id of a vote on one of the Congress's competitions starts with.
+const COMPETITION_VOTE: &str = "competition:";
+
+/// Aid Requests are locked out for each target on its own.
+fn aid_lockout_key(kind: &str, target: usize) -> String {
+    format!("{kind}:{target}")
+}
+
+fn competition_title(kind: &str) -> &'static str {
+    match kind {
+        "EMERGENCY_WORLDS_FAIR" => "World's Fair",
+        "EMERGENCY_WORLD_GAMES" => "World Games",
+        "EMERGENCY_CLIMATE_ACCORDS" => "Climate Accords",
+        "EMERGENCY_SPACE_STATION" => "International Space Station",
+        _ => "Nobel Peace Prize",
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompetitionTier {
@@ -72,8 +90,7 @@ impl Game {
 
     /// Whether [`Self::host_competition`] can answer `pid` for any kind.
     pub(crate) fn any_host_competition(&self, pid: usize) -> bool {
-        let native = self.competition.as_ref();
-        native.is_some_and(|running| running.ends > self.turn)
+        self.running_competitions().next().is_some()
             || (pid == 0 && self.host_competitions.iter().any(|c| c.ends > self.turn))
     }
 
@@ -85,14 +102,16 @@ impl Game {
         // presents in the same shape a mirrored one does — so the production
         // catalog and the AI's valuation cannot tell them apart and neither
         // needed changing.
-        if let Some(native) = self
-            .competition
-            .as_ref()
-            .filter(|running| running.kind == kind && running.ends > self.turn)
-        {
-            if native.target == Some(pid) || self.leaves_the_aid_request(pid, native) {
-                return None;
-            }
+        let mut natives = self
+            .running_competitions()
+            .filter(|running| running.kind == kind)
+            .peekable();
+        if natives.peek().is_some() {
+            // Two civilizations can ask for the same aid at once. One project
+            // scores for both; the later one is on the menu longer.
+            let native = natives
+                .filter(|running| running.admits(pid) && !self.leaves_the_aid_request(pid, running))
+                .max_by_key(|running| running.ends)?;
             let ours = native.scores.get(&pid).copied().unwrap_or(0.0);
             let leader = native.scores.values().copied().fold(0.0, f64::max);
             let rival = native
@@ -191,13 +210,10 @@ impl Game {
     /// takes cheaper Rock Bands and Physics' a technology boost — so neither is
     /// a source of a Diplomatic Victory Point at all. Only Peace is.
     ///
-    /// ⚠ **Order is the seating preference**, because the shipped data does not
-    /// say how the congress picks among the competitions it could offer: that
-    /// choice lives in the compiled engine, not in `Emergencies_XP2`. The list
-    /// is newest-era-first, so the latest competition an era has unlocked takes
-    /// the seat and the Nobel Peace Prize — the only one available before the
-    /// Modern era — takes it in the Industrial era and in the gaps another
-    /// competition's per-kind lockout leaves.
+    /// `lockout` counts real turns at every speed. World Games and Climate
+    /// Accords that passed on Online came back after 80 turns 135 times and
+    /// never sooner: the 20 they run and 60 more. A refused one came back after
+    /// 60 (41 times).
     pub(in crate::game) const NATIVE_COMPETITIONS: &'static [NativeCompetitionSpec] = &[
         NativeCompetitionSpec {
             kind: "EMERGENCY_SPACE_STATION",
@@ -346,36 +362,200 @@ impl Game {
         Self::native_competition(kind).map_or(0, |spec| spec.diplomatic_victory_points)
     }
 
-    /// Seat a competition if one may run and an empire could score in it.
-    pub(in crate::game) fn open_native_competition(&mut self) {
-        if !self.native_competitions || self.competition.is_some() {
+    /// Every competition CIVVIS runs that is still open: the Congress's own and
+    /// the Aid Requests.
+    pub(crate) fn running_competitions(&self) -> impl Iterator<Item = &Competition> {
+        self.competition
+            .iter()
+            .chain(&self.aid_requests)
+            .filter(|running| running.ends > self.turn)
+    }
+
+    /// `EMERGENCY_TRIGGER_PLAYER_LOSES_POP_TO_RANDOM_EVENT` and
+    /// `EMERGENCY_TRIGGER_WAR_WITH_GRIEVANCES`: `target` asks the World
+    /// Congress for aid, and a Special Session votes on it. Of 1,828 votes in
+    /// live games 303 refused it.
+    ///
+    /// One request at a time for each target, which asks again `LockoutTime`
+    /// turns after the last one opened: 60 live repeats came 31 turns or more
+    /// after it and two sooner. A refused one may be asked again at once. The first
+    /// Congress sits in the Medieval Era; the earliest of 126 live requests
+    /// opened on turn 55 (189 games on Online, 2026-12-12 to 12-23).
+    pub(in crate::game) fn ask_for_aid(
+        &mut self,
+        target: usize,
+        trigger: NativeCompetitionTrigger,
+    ) {
+        if !self.native_competitions
+            || !self.victory_eligible(target)
+            || !self.emergencies_are_heard_against(target)
+        {
             return;
         }
-        let majors: Vec<usize> = self
-            .players
+        let Some(spec) = Self::NATIVE_COMPETITIONS
             .iter()
-            .filter(|player| self.victory_eligible(player.id))
-            .map(|player| player.id)
-            .collect();
-        let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {
-            competition.trigger == NativeCompetitionTrigger::Congress
-                && competition.offered_in_world_era(self.world_era)
-                && self.game_meets_competition_trait(competition)
-                && self
-                    .competition_lockout_until
-                    .get(competition.kind)
-                    .is_none_or(|until| self.turn >= *until)
-                && majors
-                    .iter()
-                    .any(|pid| self.can_score_competition(*pid, competition.kind))
-        }) else {
+            .find(|spec| spec.trigger == trigger)
+        else {
             return;
         };
+        let kind = match trigger {
+            NativeCompetitionTrigger::WarWithGrievances => "send_military_aid",
+            _ => "send_aid",
+        };
+        let asked = self
+            .pending_emergencies
+            .iter()
+            .any(|request| request.kind == kind && request.target == target)
+            || self
+                .running_competitions()
+                .any(|running| running.kind == spec.kind && running.target == Some(target));
+        let locked = self
+            .competition_lockout_until
+            .get(&aid_lockout_key(spec.kind, target))
+            .is_some_and(|until| self.turn < *until);
+        let capital = self.cities.palace_city_id(target);
+        let Some(capital) = capital.filter(|_| !asked && !locked) else {
+            return;
+        };
+        let eligible: BTreeSet<usize> = self
+            .players
+            .iter()
+            .filter(|player| player.id != target && self.victory_eligible(player.id))
+            .map(|player| player.id)
+            .collect();
+        if eligible.is_empty() {
+            return;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.pending_emergencies.push(EmergencyProposal {
+            id,
+            kind: kind.to_string(),
+            target,
+            city: capital,
+            original_owner: target,
+            eligible,
+            requested: self.turn,
+            religion: None,
+        });
+    }
+
+    /// A request that passed: those who voted for it send aid.
+    pub(in crate::game) fn open_aid_request(
+        &mut self,
+        kind: &str,
+        target: usize,
+        members: BTreeSet<usize>,
+    ) {
+        let kind = match kind {
+            "send_military_aid" => "EMERGENCY_SEND_MILITARY_AID",
+            _ => "EMERGENCY_SEND_AID",
+        };
+        let (duration, lockout) =
+            Self::native_competition(kind).map_or((30, 30), |spec| (spec.duration, spec.lockout));
+        self.competition_lockout_until
+            .insert(aid_lockout_key(kind, target), self.turn + lockout);
+        self.aid_requests.push(Competition {
+            kind: kind.to_string(),
+            ends: self.turn + self.standard_duration(duration),
+            target: Some(target),
+            scores: BTreeMap::new(),
+            members,
+        });
+        self.query_memo.producible.borrow_mut().clear();
+    }
+
+    /// The competitions the next regular session may vote on. In 3,500 live
+    /// sessions nothing was offered while locked, and one time nothing was
+    /// though a competition was free.
+    pub(in crate::game) fn competitions_on_offer(&self) -> Vec<&'static NativeCompetitionSpec> {
+        if !self.native_competitions || self.competition.is_some() {
+            return Vec::new();
+        }
+        Self::NATIVE_COMPETITIONS
+            .iter()
+            .filter(|competition| {
+                competition.trigger == NativeCompetitionTrigger::Congress
+                    && competition.offered_in_world_era(self.world_era)
+                    && self.game_meets_competition_trait(competition)
+                    && self
+                        .competition_lockout_until
+                        .get(competition.kind)
+                        .is_none_or(|until| self.turn >= *until)
+            })
+            .collect()
+    }
+
+    /// One of the free competitions, drawn at random, as a vote for the session
+    /// that is opening. With two free, live games took the World Games 15 times
+    /// and the Climate Accords 12.
+    pub(in crate::game) fn competition_vote(&mut self) -> Option<CongressResolution> {
+        let free = self.competitions_on_offer();
+        let index = match free.len() {
+            0 => return None,
+            1 => 0,
+            free => self.rng.below(free),
+        };
+        let kind = free[index].kind;
+        Some(CongressResolution {
+            id: format!("{COMPETITION_VOTE}{kind}"),
+            title: competition_title(kind).to_string(),
+            choices: vec!["A:support".to_string(), "B:oppose".to_string()],
+            ballots: BTreeMap::new(),
+        })
+    }
+
+    /// The competition a resolution would open.
+    pub(crate) fn competition_voted_on(resolution: &str) -> Option<&str> {
+        resolution.strip_prefix(COMPETITION_VOTE)
+    }
+
+    /// Open the competition with those who voted for it, or lock it out when it
+    /// is refused, `LockoutTime` turns from the session's opening.
+    pub(in crate::game) fn resolve_competition_vote(
+        &mut self,
+        kind: &str,
+        resolution: &CongressResolution,
+        convened: u32,
+    ) {
+        let votes = |side: (&str, &str)| -> u32 {
+            resolution
+                .ballots
+                .values()
+                .filter(|(choice, _)| Self::congress_choice_parts(choice) == side)
+                .map(|(_, votes)| *votes)
+                .sum()
+        };
+        let passed = votes(("A", "support")) > votes(("B", "oppose"));
+        let mut members = BTreeSet::new();
+        for (voter, (choice, votes)) in &resolution.ballots {
+            let supported = Self::congress_choice_parts(choice) == ("A", "support");
+            if supported != passed {
+                self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
+            } else if supported && self.victory_eligible(*voter) {
+                members.insert(*voter);
+            }
+        }
+        if members.is_empty() {
+            if let Some(spec) = Self::native_competition(kind) {
+                self.competition_lockout_until
+                    .insert(kind.to_string(), convened + spec.lockout);
+            }
+        } else {
+            self.open_competition(kind, members);
+        }
+    }
+
+    /// Open one of the Congress's competitions for `members`, or for every
+    /// major when there are none.
+    pub(in crate::game) fn open_competition(&mut self, kind: &str, members: BTreeSet<usize>) {
+        let duration = Self::native_competition(kind).map_or(29, |spec| spec.duration);
         self.competition = Some(Competition {
-            kind: competition.kind.to_string(),
-            ends: self.turn + self.standard_duration(competition.duration),
+            kind: kind.to_string(),
+            ends: self.turn + self.standard_duration(duration),
             target: None,
             scores: BTreeMap::new(),
+            members,
         });
         self.query_memo.producible.borrow_mut().clear();
     }
@@ -400,63 +580,6 @@ impl Game {
             .any(|player| self.has_ability(player.id, ability))
     }
 
-    /// Whether this empire could score at all in a competition, after its exact
-    /// era gate has selected it.
-    ///
-    /// Every source the competition declares is asked, because a competition
-    /// nobody can score in pays nobody and still spends its lockout.
-    pub(in crate::game) fn can_score_competition(&self, pid: usize, kind: &str) -> bool {
-        let Some(competition) = Self::native_competition(kind) else {
-            return false;
-        };
-        competition.scoring.iter().any(|source| match source {
-            CompetitionScoreSource::GoldGift => self.players[pid].gold >= 1.0,
-            CompetitionScoreSource::WarWithTargetPerTurn { .. } => false,
-            // Every empire generates Great Person Points and Diplomatic Favor,
-            // so there is no ground to hold and nothing to gate on.
-            CompetitionScoreSource::GreatPersonPointsPerTurn
-            | CompetitionScoreSource::DiplomaticFavorPerTurn => true,
-            CompetitionScoreSource::DistrictPerTurn { district, .. } => {
-                let district = Name::new(district);
-                self.cities
-                    .values()
-                    .any(|city| city.owner == pid && self.city_has_district_family(city, district))
-            }
-            CompetitionScoreSource::BuildingPerTurn { building, .. } => {
-                let building = Name::new(building);
-                self.cities
-                    .values()
-                    .any(|city| city.owner == pid && city.buildings.contains(&building))
-            }
-            // A member under the biggest polluter scores the gap every turn.
-            CompetitionScoreSource::Co2BelowThePolluter => {
-                self.co2_polluter_rate() > self.players[pid].co2_this_turn
-            }
-            CompetitionScoreSource::Project => self.rules.projects.iter().any(|(_, spec)| {
-                if spec.competition_score <= 0.0
-                    || !spec.host_competition_kinds().any(|k| k == kind)
-                {
-                    return false;
-                }
-                // ⚠ The district is not the whole requirement. A decommissioning
-                // project also eats a power plant, and a competition offered to an
-                // empire that holds none is a competition nobody can score in: the
-                // first trace of this seated Climate Accords on turn 100 and closed
-                // it on 119 with no score at all, having spent the lockout.
-                self.cities.values().any(|city| {
-                    city.owner == pid
-                        && spec
-                            .district
-                            .is_none_or(|district| city.districts.contains_key(district))
-                        && spec
-                            .consumes_buildings
-                            .iter()
-                            .all(|building| city.buildings.contains(&Name::new(building)))
-                })
-            }),
-        })
-    }
-
     /// Add `amount` to this seat's score, if the running competition counts
     /// `source`.
     ///
@@ -473,17 +596,48 @@ impl Game {
             return;
         }
         let turn = self.turn;
-        let counts = self
-            .competition
-            .as_ref()
-            .filter(|running| running.ends > turn && running.target != Some(pid))
-            .and_then(|running| Self::native_competition(&running.kind))
-            .is_some_and(|competition| competition.counts(source));
-        if !counts {
+        for running in self.competition.iter_mut().chain(&mut self.aid_requests) {
+            if running.ends > turn
+                && running.admits(pid)
+                && Self::native_competition(&running.kind).is_some_and(|spec| spec.counts(source))
+            {
+                *running.scores.entry(pid).or_insert(0.0) += amount;
+            }
+        }
+    }
+
+    /// A Gold gift counts for the request of the civilization it went to.
+    pub(in crate::game) fn score_aid_gift(&mut self, pid: usize, target: usize, gold: f64) {
+        if !gold.is_finite() || gold <= 0.0 || !self.victory_eligible(pid) {
             return;
         }
-        if let Some(running) = self.competition.as_mut() {
-            *running.scores.entry(pid).or_insert(0.0) += amount;
+        let turn = self.turn;
+        for running in &mut self.aid_requests {
+            if running.ends > turn && running.target == Some(target) && running.admits(pid) {
+                *running.scores.entry(pid).or_insert(0.0) += gold;
+            }
+        }
+    }
+
+    /// A finished project counts in every competition that lists it.
+    pub(in crate::game) fn score_competition_project(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::ProjectSpec,
+    ) {
+        if spec.competition_score <= 0.0 || !self.victory_eligible(pid) {
+            return;
+        }
+        let turn = self.turn;
+        for running in self.competition.iter_mut().chain(&mut self.aid_requests) {
+            if running.ends > turn
+                && running.admits(pid)
+                && spec
+                    .host_competition_kinds()
+                    .any(|kind| kind == running.kind)
+            {
+                *running.scores.entry(pid).or_insert(0.0) += spec.competition_score;
+            }
         }
     }
 
@@ -544,52 +698,74 @@ impl Game {
         if !self.victory_eligible(pid) {
             return;
         }
-        let turn = self.turn;
-        let Some((spec, target)) = self
-            .competition
-            .as_ref()
-            .filter(|running| running.ends > turn && running.target != Some(pid))
-            .and_then(|running| Some((*Self::native_competition(&running.kind)?, running.target)))
-        else {
-            return;
-        };
-        for source in spec.scoring {
-            let held = match source {
-                CompetitionScoreSource::DistrictPerTurn { district, amount } => {
-                    let district = Name::new(district);
-                    let cities = self
-                        .cities
-                        .values()
-                        .filter(|city| {
-                            city.owner == pid && self.city_has_district_family(city, district)
-                        })
-                        .count();
-                    amount * cities as f64
-                }
-                CompetitionScoreSource::BuildingPerTurn { building, amount } => {
-                    let building = Name::new(building);
-                    let cities = self
-                        .cities
-                        .values()
-                        .filter(|city| city.owner == pid && city.buildings.contains(&building))
-                        .count();
-                    amount * cities as f64
-                }
-                CompetitionScoreSource::Co2BelowThePolluter => {
-                    (self.co2_polluter_rate() - self.players[pid].co2_this_turn).max(0.0)
-                }
-                CompetitionScoreSource::WarWithTargetPerTurn { cost }
-                    if target.is_some_and(|target| self.is_at_war(pid, target)) =>
-                {
-                    -cost
-                }
-                _ => 0.0,
-            };
-            if held != 0.0 {
-                if let Some(running) = self.competition.as_mut() {
-                    *running.scores.entry(pid).or_insert(0.0) += held;
-                }
+        let running: Vec<(
+            &'static str,
+            &'static [CompetitionScoreSource],
+            Option<usize>,
+        )> = self
+            .running_competitions()
+            .filter(|running| running.admits(pid))
+            .filter_map(|running| {
+                let spec = Self::native_competition(&running.kind)?;
+                Some((spec.kind, spec.scoring, running.target))
+            })
+            .collect();
+        for (kind, scoring, target) in running {
+            let held: f64 = scoring
+                .iter()
+                .map(|source| self.competition_holding(pid, target, source))
+                .sum();
+            if held == 0.0 {
+                continue;
             }
+            if let Some(running) = self
+                .competition
+                .iter_mut()
+                .chain(&mut self.aid_requests)
+                .find(|running| running.kind == kind && running.target == target)
+            {
+                *running.scores.entry(pid).or_insert(0.0) += held;
+            }
+        }
+    }
+
+    /// What one score source pays `pid` this turn for what it holds.
+    fn competition_holding(
+        &self,
+        pid: usize,
+        target: Option<usize>,
+        source: &CompetitionScoreSource,
+    ) -> f64 {
+        match source {
+            CompetitionScoreSource::DistrictPerTurn { district, amount } => {
+                let district = Name::new(district);
+                let cities = self
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        city.owner == pid && self.city_has_district_family(city, district)
+                    })
+                    .count();
+                amount * cities as f64
+            }
+            CompetitionScoreSource::BuildingPerTurn { building, amount } => {
+                let building = Name::new(building);
+                let cities = self
+                    .cities
+                    .values()
+                    .filter(|city| city.owner == pid && city.buildings.contains(&building))
+                    .count();
+                amount * cities as f64
+            }
+            CompetitionScoreSource::Co2BelowThePolluter => {
+                (self.co2_polluter_rate() - self.players[pid].co2_this_turn).max(0.0)
+            }
+            CompetitionScoreSource::WarWithTargetPerTurn { cost }
+                if target.is_some_and(|target| self.is_at_war(pid, target)) =>
+            {
+                -cost
+            }
+            _ => 0.0,
         }
     }
 
@@ -607,16 +783,27 @@ impl Game {
     /// Pay the finished native competition once. A mirrored competition
     /// lives in `host_competitions` and the host has already paid it.
     pub(in crate::game) fn close_native_competition(&mut self) {
-        let Some(running) = self.competition.as_ref() else {
-            return;
-        };
-        if self.turn < running.ends {
-            return;
+        let turn = self.turn;
+        let mut over: Vec<Competition> = self
+            .competition
+            .take_if(|running| turn >= running.ends)
+            .into_iter()
+            .collect();
+        self.aid_requests.retain(|running| {
+            let open = turn < running.ends;
+            if !open {
+                over.push(running.clone());
+            }
+            open
+        });
+        for running in over {
+            self.pay_native_competition(running);
         }
+    }
+
+    fn pay_native_competition(&mut self, running: Competition) {
         let spec = Self::native_competition(&running.kind).copied();
         let kind = running.kind.clone();
-        let until = self.turn
-            + self.standard_duration(spec.map(|competition| competition.lockout).unwrap_or(60));
         if let Some(spec) = spec {
             for (pid, tier) in competition_tiers(&running.scores) {
                 let favor = match tier {
@@ -643,8 +830,10 @@ impl Game {
                 }
             }
         }
-        self.competition = None;
-        self.competition_lockout_until.insert(kind, until);
+        if let Some(spec) = spec.filter(|_| running.target.is_none()) {
+            self.competition_lockout_until
+                .insert(kind, self.turn + spec.lockout);
+        }
         self.query_memo.producible.borrow_mut().clear();
     }
 }

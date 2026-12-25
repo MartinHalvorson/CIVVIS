@@ -2938,6 +2938,7 @@ fn a_stale_emergency_queue_does_not_cost_the_world_its_regular_session() {
         original_owner: 2,
         eligible: BTreeSet::from([0, 2]),
         requested: 30,
+        religion: None,
     });
     g.process_congress();
     assert!(
@@ -3411,6 +3412,7 @@ fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
         original_owner: 1,
         eligible: BTreeSet::from([0, 2]),
         requested: 0,
+        religion: None,
     };
     g.turn = 40;
     g.pending_emergencies = vec![proposal(1), proposal(2)];
@@ -4172,7 +4174,6 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
             district,
             cost: 60.0,
         });
-        assert!(!game.can_score_competition(0, ISS));
 
         let tile = game.map.tiles.get_mut(&site).unwrap();
         tile.district_foundation = None;
@@ -4182,10 +4183,7 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
             .unwrap()
             .districts
             .insert(district, site);
-        assert!(game.can_score_competition(0, ISS), "{district}");
-        assert!(!game.can_score_competition(1, ISS));
-        game.open_native_competition();
-        assert_eq!(game.competition.as_ref().unwrap().kind, ISS);
+        game.open_competition(ISS, BTreeSet::new());
         game.score_competition_holdings(0);
         game.score_competition_holdings(1);
         assert_eq!(game.host_competition(0, ISS).unwrap().ours, 1.0);
@@ -4193,7 +4191,6 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
 
         game.turn += 1;
         game.map.tiles.get_mut(&site).unwrap().pillaged = true;
-        assert!(game.can_score_competition(0, ISS));
         game.score_competition_holdings(0);
         assert_eq!(game.host_competition(0, ISS).unwrap().ours, 2.0);
 
@@ -4232,12 +4229,8 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
         .insert(crate::name!("spaceport"), pos);
 
     assert!(game.competition.is_none(), "nothing is running yet");
-    game.open_native_competition();
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a Spaceport makes the Space Station competition offerable");
-    assert_eq!(running.kind, "EMERGENCY_SPACE_STATION");
+    game.open_competition("EMERGENCY_SPACE_STATION", BTreeSet::new());
+    let running = game.competition.as_ref().unwrap();
     let ends = running.ends;
     assert!(ends > game.turn, "a competition runs for a while");
 
@@ -4304,9 +4297,10 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
         50.0,
         "and `ISS_TOP_TIER_FAVOR` beside it: Gold Tier takes all Silver Tier rewards"
     );
-    assert!(
-        game.competition_lockout_until["EMERGENCY_SPACE_STATION"] > game.turn,
-        "a finished competition locks its own kind out"
+    assert_eq!(
+        game.competition_lockout_until["EMERGENCY_SPACE_STATION"],
+        game.turn + 60,
+        "a finished competition locks its own kind out for 60 turns at any speed"
     );
     assert!(
         !game
@@ -4322,8 +4316,8 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
 ///
 /// ⚠ This is the whole safety argument for an off-by-default rules mechanism,
 /// so it checks the scorers too, not only the seating. Every path #2379 adds
-/// runs off `Game::competition`, and nothing but `open_native_competition` and
-/// `open_native_aid_request` can set it — both of which return immediately with
+/// runs off `Game::competition`, and nothing but `competition_vote` and
+/// `ask_for_aid` can set it — both of which return immediately with
 /// the flag off. A default game therefore faces exactly the board it always
 /// did, and the frozen rating anchor does not move.
 #[test]
@@ -4338,9 +4332,8 @@ fn native_competitions_are_off_unless_a_game_turns_them_on() {
         .unwrap()
         .districts
         .insert(crate::name!("spaceport"), pos);
-    game.open_native_competition();
     assert!(
-        game.competition.is_none(),
+        game.competitions_on_offer().is_empty() && game.competition_vote().is_none(),
         "a seat that did not ask for native competitions must face the same \
          board it always did, or the frozen rating anchor moves without a \
          protocol bump"
@@ -4372,60 +4365,6 @@ fn native_competitions_are_off_unless_a_game_turns_them_on() {
     assert!(game.competition_lockout_until.is_empty());
 }
 
-/// A competition nobody can score in is not offered.
-///
-/// ★★★★★ THE FIRST TRACE SPENT A LOCKOUT ON NOTHING. Seating Climate Accords
-/// needs more than an Industrial Zone: its projects *decommission a power
-/// plant*, and an empire holding none cannot score a single point. The first
-/// run of the mechanism seated it on turn 100, closed it on 119 with an empty
-/// score table, and spent the sixty-turn lockout — while the whole 250-turn
-/// game seated two competitions and paid one point.
-///
-/// So eligibility asks for everything the scoring project consumes, not only
-/// the district it sits in.
-#[test]
-fn a_competition_is_offered_only_where_its_project_could_be_built() {
-    let mut game = game_with_capitals(3, 62_000, 400);
-    game.native_competitions = true;
-    game.world_era = 7;
-    let city = *game.cities.keys().next().expect("the fixture has a city");
-    let pos = game.cities[&city].pos;
-    let owner = game.cities[&city].owner;
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .insert(crate::name!("industrial_zone"), pos);
-
-    assert!(
-        !game.can_score_competition(owner, "EMERGENCY_CLIMATE_ACCORDS"),
-        "an Industrial Zone with no power plant in it cannot decommission one"
-    );
-    game.open_native_competition();
-    assert_ne!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS"),
-        "a competition nobody can score in must not be seated: it pays no one          and spends the lockout"
-    );
-    // World Games is seatable here: its athletes project needs no district.
-    // Clear it so the check below is about Climate Accords becoming offerable,
-    // not about which competition came first.
-    game.competition = None;
-
-    // Give it something to decommission and it becomes offerable.
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .buildings
-        .push(crate::name!("coal_power_plant"));
-    assert!(game.can_score_competition(owner, "EMERGENCY_CLIMATE_ACCORDS"));
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS")
-    );
-}
-
 /// `CLIMATE_ACCORDS_SCORE_CO2`: every turn a member scores the CO2 the
 /// biggest polluter emitted over its own, and the polluter scores nothing. An
 /// empire under a polluter can enter without a power plant to decommission,
@@ -4441,23 +4380,10 @@ fn the_climate_accords_score_co2_under_the_biggest_polluter() {
         .collect();
     assert!(members.len() >= 3, "the fixture seats three majors");
     let (polluter, light, clean) = (members[0], members[1], members[2]);
-    assert!(
-        members
-            .iter()
-            .all(|&pid| !game.can_score_competition(pid, "EMERGENCY_CLIMATE_ACCORDS")),
-        "with nobody emitting there is no polluter to be under"
-    );
 
     game.players[polluter].co2_this_turn = 50.0;
     game.players[light].co2_this_turn = 7.0;
-    assert!(game.can_score_competition(light, "EMERGENCY_CLIMATE_ACCORDS"));
-    assert!(!game.can_score_competition(polluter, "EMERGENCY_CLIMATE_ACCORDS"));
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS"),
-        "a member under the polluter can score, so the congress seats it"
-    );
+    game.open_competition("EMERGENCY_CLIMATE_ACCORDS", BTreeSet::new());
 
     for _ in 0..2 {
         for &pid in &members {
@@ -4507,15 +4433,7 @@ fn the_worlds_fair_scores_the_great_person_points_an_empire_generates() {
     game.native_competitions = true;
     game.world_era = 5;
 
-    // No Spaceport and no power plant anywhere, so the other three are not
-    // offerable — and the lane still gets a competition.
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR"),
-        "the World's Fair needs no ground to hold, which is why it is the one \
-         that can recur from the first congress"
-    );
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
 
     let owner = game.cities.values().next().unwrap().owner;
     let running = game.competition.as_ref().unwrap();
@@ -4564,33 +4482,31 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
             player.civ = "Rome".to_string();
         }
     }
-    game.world_era = 4;
-    game.open_native_competition();
-    assert!(
-        game.competition.is_none(),
-        "without Sweden, no congress competition is available before Modern"
-    );
+    let on_offer = |game: &Game| -> Vec<&str> {
+        let offered = game.competitions_on_offer();
+        offered.iter().map(|competition| competition.kind).collect()
+    };
+    for (era, kinds) in [
+        (4, &[][..]),
+        (5, &["EMERGENCY_WORLDS_FAIR"]),
+        (6, &["EMERGENCY_WORLD_GAMES"]),
+        (7, &["EMERGENCY_CLIMATE_ACCORDS", "EMERGENCY_WORLD_GAMES"]),
+        (
+            8,
+            &[
+                "EMERGENCY_SPACE_STATION",
+                "EMERGENCY_CLIMATE_ACCORDS",
+                "EMERGENCY_WORLD_GAMES",
+            ],
+        ),
+    ] {
+        game.world_era = era;
+        assert_eq!(on_offer(&game), kinds, "era {era}");
+    }
 
-    game.world_era = 5;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR"),
-        "World's Fair is Modern only"
-    );
-    game.competition = None;
-
-    game.world_era = 6;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_WORLD_GAMES"),
-        "World Games begins in Atomic"
-    );
+    game.world_era = 7;
+    game.open_competition("EMERGENCY_WORLD_GAMES", BTreeSet::new());
+    assert!(on_offer(&game).is_empty(), "one at a time");
     let declared_score = game.rules.projects["train_athletes"].competition_score;
     game.complete_item(
         owner,
@@ -4613,26 +4529,13 @@ fn native_competitions_honor_era_windows_and_world_games_pays_its_winner() {
         "World Games pays its first-place finisher one Diplomatic Victory Point"
     );
 
-    game.world_era = 7;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_CLIMATE_ACCORDS"),
-        "Climate Accords begins in Information"
-    );
-    game.competition = None;
-
-    game.world_era = 8;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition
-            .as_ref()
-            .map(|competition| competition.kind.as_str()),
-        Some("EMERGENCY_SPACE_STATION"),
-        "International Space Station begins in Future"
-    );
+    // The next session votes on the Climate Accords, until the World Games are
+    // free again 60 turns later.
+    assert_eq!(on_offer(&game), ["EMERGENCY_CLIMATE_ACCORDS"]);
+    game.turn += 59;
+    assert_eq!(on_offer(&game), ["EMERGENCY_CLIMATE_ACCORDS"]);
+    game.turn += 1;
+    assert_eq!(on_offer(&game).len(), 2);
 }
 
 /// The seventh competition: Sweden's Nobel Peace Prize, scored from Favor.
@@ -4675,9 +4578,8 @@ fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates()
         }
     }
 
-    game.open_native_competition();
     assert!(
-        game.competition.is_none(),
+        game.competitions_on_offer().is_empty(),
         "no Sweden, no Nobel prize: the emergency requires \
          TRAIT_CIVILIZATION_NOBEL_PRIZE to be in the game at all"
     );
@@ -4688,19 +4590,16 @@ fn the_nobel_peace_prize_needs_sweden_and_scores_the_favor_an_empire_generates()
         "Sweden carries the Nobel Institution in civs.json"
     );
     game.world_era = 3;
-    game.open_native_competition();
     assert!(
-        game.competition.is_none(),
+        game.competitions_on_offer().is_empty(),
         "and not before the Industrial era, whoever is playing"
     );
 
     game.world_era = 4;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_NOBEL_PRIZE_PEACE"),
-        "with Sweden on the board the Industrial era can seat one"
-    );
+    let kind = "EMERGENCY_NOBEL_PRIZE_PEACE";
+    let offered = game.competitions_on_offer();
+    assert!(offered.len() == 1 && offered[0].kind == kind);
+    game.open_competition(kind, BTreeSet::new());
 
     // Favor generated scores; the class of every other source does not.
     game.score_favor_competition(0, 7.0);
@@ -4732,11 +4631,7 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     let mut game = game_with_capitals(3, 64_001, 400);
     game.native_competitions = true;
     game.world_era = 5;
-    game.open_native_competition();
-    assert_eq!(
-        game.competition.as_ref().map(|c| c.kind.as_str()),
-        Some("EMERGENCY_WORLDS_FAIR")
-    );
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
 
     game.score_great_person_point_competition(0, 12.0);
     game.score_great_person_point_competition(1, 12.0);
@@ -4770,7 +4665,7 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     // outscored them would take the point off the board for nobody.
     game.competition_lockout_until.clear();
     game.turn += 1;
-    game.open_native_competition();
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.players[2].alive = false;
     game.score_great_person_point_competition(2, 500.0);
     game.score_favor_competition(2, 500.0);
@@ -4784,7 +4679,7 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     let dvp: Vec<_> = game.players.iter().map(|player| player.dvp).collect();
     game.competition_lockout_until.clear();
     game.turn += 1;
-    game.open_native_competition();
+    game.open_competition("EMERGENCY_WORLDS_FAIR", BTreeSet::new());
     game.score_great_person_point_competition(0, 12.0);
     game.score_great_person_point_competition(1, 11.0);
     game.turn = game.competition.as_ref().unwrap().ends;
@@ -4833,6 +4728,7 @@ fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_i
             ends: game.turn + 1,
             target: None,
             scores: scores.into_iter().map(f64::from).enumerate().collect(),
+            members: Default::default(),
         });
         game.close_native_competition();
         assert!(game.competition.is_some());

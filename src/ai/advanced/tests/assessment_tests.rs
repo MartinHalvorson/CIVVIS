@@ -308,6 +308,8 @@ fn live_campaign_holds_a_major_war_city_until_capture_or_emergency() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
     assert_eq!(
         live.assess(&game, 0).target_city,
