@@ -998,13 +998,15 @@ def project_units(database: Database) -> dict[str, dict]:
             "ranged_strength": number(row.get("RangedCombat")),
             "bombard_strength": number(row.get("Bombard")),
             "range": number(row.get("Range")),
-            # One CIVVIS field covers three game columns: builders spend build
+            # One CIVVIS field covers four game columns: builders spend build
             # charges, religious units spend spread charges, gurus spend heal
-            # charges. They are never combined on one unit.
+            # charges, Naturalists and Mounties park charges. They are never
+            # combined on one unit.
             "charges": max(
                 number(row.get("BuildCharges")),
                 number(row.get("SpreadCharges")),
                 number(row.get("ReligiousHealCharges")),
+                number(row.get("ParkCharges")),
             ),
             "zone_of_control": truthy(row.get("ZoneOfControl")),
             "wmd_capable": truthy(row.get("WMDCapable")),
@@ -2705,7 +2707,7 @@ UNIT_DEFAULTS = {
 UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
     "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
-    "ReligiousHealCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
+    "ReligiousHealCharges", "ParkCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
     "PrereqTech", "PrereqCivic", "StrategicResource",
 }
@@ -2735,7 +2737,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "CanTrain": "not audited", "PurchaseYield": "not audited",
     "Stackable": "not audited", "AirSlots": "not audited",
     "CanTargetAir": "not audited", "Spy": "not audited",
-    "ParkCharges": "not audited", "IgnoreMoves": "not audited",
+    "IgnoreMoves": "not audited",
     "TeamVisibility": "not audited", "EnabledByReligion": "not audited",
     "TrackReligion": "not audited", "DisasterCharges": "not audited",
     "UseMaxMeleeTrainedStrength": "not audited",
