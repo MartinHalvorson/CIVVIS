@@ -690,6 +690,10 @@ class _Harness:
         climb.time = _NoWait(climb.time)
 
         self.steam = True
+        # Model the desktop separately from the Steam process. Never read the test host's console.
+        console = mock.patch.object(climb.launcher, "desktop_unavailable", return_value=False)
+        self.no_desktop = console.start()
+        self.addCleanup(console.stop)
         self.saved_steam = climb.launcher.steam_running
         self.saved_binary = climb.launcher.game_binary
         climb.launcher.steam_running = lambda: self.steam
@@ -1352,6 +1356,21 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(code, 3, "a batch with no games played is not a loss")
         self.assertEqual(rows, [], "a game that never started is not a ledger row")
         self.assertTrue(self.woke, "it should try to bring Steam back")
+
+    def test_missing_desktop_does_not_wake_steam_or_consume_an_attempt(self):
+        self.no_desktop.return_value = True
+        self.steam = False
+        code, rows = self.climb_with([], attempts=3)
+        self.assertEqual((code, rows), (3, []))
+        self.assertFalse(self.woke)
+        self.assertEqual(list(self.logs.iterdir()), [])
+
+    def test_the_first_game_after_desktop_recovery_is_attempt_one(self):
+        self.no_desktop.side_effect = [True, False]
+        code, rows = self.climb_with([{"last_turn": 178}], attempts=1)
+        self.assertEqual(code, 1)
+        self.assertEqual([row["attempt"] for row in rows], [1])
+        self.assertFalse(self.woke)
 
     def test_a_busy_host_spends_no_attempts(self):
         self.busy_host = "this host is too busy to play: its load is 90"

@@ -1266,59 +1266,29 @@ impl Game {
             if self.policy_effect(offender, crate::name!("no_grievance_decay")) > 0.0 {
                 continue;
             }
-            let occupation_modifier = |founder: usize, occupier: usize| {
-                let occupied = self
-                    .cities
+            let held = |founder: usize, occupier: usize| -> f64 {
+                self.cities
                     .values()
-                    .filter(|city| city.original_owner == founder && city.owner == occupier)
-                    .collect::<Vec<_>>();
-                if occupied.iter().any(|city| city.is_capital) {
-                    3.0
-                } else if occupied.is_empty() {
-                    0.0
-                } else {
-                    1.0
-                }
+                    .filter(|city| {
+                        city.won_in_war && city.original_owner == founder && city.owner == occupier
+                    })
+                    .map(|city| if city.is_capital { 3.0 } else { 1.0 })
+                    .fold(0.0, f64::max)
             };
-            // Base decay runs from 10 in Ancient to 2 in Future. Holding the
-            // victim's city slows decay; the victim holding the offender's
-            // city accelerates it, with original Capitals using +/-3.
-            let decay = (10.0 - self.world_era.min(8) as f64 - occupation_modifier(pid, offender)
-                + occupation_modifier(offender, pid))
-            .max(0.0);
+            // They fade by 10 a turn in the Ancient era and 2 in the Future.
+            // The offender's hold on a city taken from the aggrieved is one
+            // term of the same change, `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3
+            // for its first Capital or `_NON_CAPITAL_` 1 for any other, and it
+            // can outweigh the fading. The other way round it adds to it.
+            let change =
+                held(pid, offender) - held(offender, pid) - (10.0 - self.world_era.min(8) as f64);
             if let Some(amount) = self.players[pid].grievances.get_mut(&offender) {
-                *amount = (*amount - decay).max(0.0);
+                *amount += change;
             }
         }
         self.players[pid]
             .grievances
             .retain(|_, amount| *amount > 0.0);
-
-        // Retaining a city founded by another civilization continues to
-        // create Grievances every turn; it is not only a one-off capture
-        // penalty. A city returned to its founder stops this immediately.
-        let mut occupied_founders: BTreeMap<usize, f64> = BTreeMap::new();
-        for city in self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && city.original_owner != pid)
-            .filter(|city| {
-                self.players
-                    .get(city.original_owner)
-                    .is_some_and(|player| player.alive && !player.is_barbarian)
-            })
-            .filter(|city| !self.is_at_war(pid, city.original_owner))
-        {
-            occupied_founders
-                .entry(city.original_owner)
-                .and_modify(|amount| {
-                    *amount = (*amount).max(if city.is_capital { 3.0 } else { 1.0 })
-                })
-                .or_insert(if city.is_capital { 3.0 } else { 1.0 });
-        }
-        for (founder, amount) in occupied_founders {
-            self.add_grievances(founder, pid, amount);
-        }
 
         let partners: Vec<usize> = self.players[pid]
             .alliances
@@ -1565,11 +1535,13 @@ impl Game {
             second,
             terms,
         };
+        let mut refunds: Vec<CaptureRefund> = Vec::new();
         for war in self.wars.values_mut().filter(|war| {
             (first_side.contains(&war.aggressor) && second_side.contains(&war.defender))
                 || (second_side.contains(&war.aggressor) && first_side.contains(&war.defender))
         }) {
             war.peace_terms.push(settlement.clone());
+            refunds.append(&mut war.capture_refunds);
         }
         for first_member in &first_side {
             for second_member in &second_side {
@@ -1620,6 +1592,9 @@ impl Game {
             {
                 self.add_grievances(former, holder, grievance);
             }
+        }
+        for refund in refunds {
+            self.relieve_direct_grievances(refund.former, refund.captor, refund.amount);
         }
         for city in self.cities.values_mut() {
             let cross_team_occupation = (first_side.contains(&city.owner)
