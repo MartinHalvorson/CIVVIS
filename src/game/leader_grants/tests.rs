@@ -347,10 +347,42 @@ fn castles_bring_catherine_a_spy_with_a_promotion_to_choose() {
 #[test]
 fn a_suguba_makes_districts_cheaper_too() {
     let (mut g, capital) = board("Mali", None);
-    let price = |g: &Game, currency: &str| g.district_purchase_cost(0, capital, "campus", currency);
-    let (gold, faith) = (price(&g, "gold"), price(&g, "faith"));
+    g.turn = 10;
+    g.players[0].techs.insert(crate::name!("writing"));
+    // Room for a second district beside the Suguba.
+    g.cities.get_mut(&capital).unwrap().pop = 10;
+    for (governor, promotion) in [("reyna", "contractor"), ("moksha", "divine_architect")] {
+        let state = GovernorState {
+            city: Some(capital),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: [promotion.to_string()].into(),
+        };
+        g.players[0]
+            .governor_roster
+            .insert(governor.to_string(), state);
+    }
+    g.sync_governor_cities(0);
+    let campus_prices = |g: &Game| {
+        let items = g.producible_items(0, capital);
+        let campus = |item: &Item| match item {
+            Item::District { district, pos } if *district == "campus" => Some(*pos),
+            _ => None,
+        };
+        let pos = items.iter().find_map(campus).expect("a Campus site");
+        ["gold", "faith"].map(|currency| {
+            let buy = Action::BuyDistrict {
+                city: capital,
+                district: crate::name!("campus"),
+                pos,
+                currency: currency.to_string(),
+            };
+            g.purchase_quote(0, &buy).expect("a Governor sells it")
+        })
+    };
+    let before = campus_prices(&g);
     give_district(&mut g, capital, "suguba", 0);
-    for (before, after) in [(gold, price(&g, "gold")), (faith, price(&g, "faith"))] {
+    for (before, after) in before.into_iter().zip(campus_prices(&g)) {
         // Every price ends on a multiple of 5.
         assert!((after - before * 0.8).abs() < 5.0, "{before} {after}");
         assert!(after < before);

@@ -203,30 +203,60 @@ fn ethiopia_buys_archaeology_with_faith() {
     }
 }
 
-/// Moksha's Divine Architect sells a district for 2 Faith a Production where
-/// Reyna's Contractor asks 4 Gold. The menu, the quote and the bill agree, on a
-/// multiple of 5.
-#[test]
-fn a_district_costs_half_as_much_faith_as_gold() {
+/// A city that may place a Campus, with a Governor in it.
+fn governed_city(governor: &str, promotion: &str) -> (Game, u32) {
     let mut game = board();
     let city = found(&mut game, 0, 10, 10);
     game.turn = 10;
     game.players[0].techs.insert(crate::name!("writing"));
     game.players[0].governor_roster.insert(
-        "moksha".to_string(),
+        governor.to_string(),
         GovernorState {
             city: Some(city),
             assigned_turn: 0,
             disabled_until: 0,
-            promotions: BTreeSet::from(["divine_architect".to_string()]),
+            promotions: BTreeSet::from([promotion.to_string()]),
         },
     );
     game.sync_governor_cities(0);
-    let production = game.district_cost_for_placement(0, "campus", true);
-    let faith = game.district_purchase_cost(0, city, "campus", "faith");
-    assert_eq!(faith, (production * 2.0 / 5.0).floor() * 5.0);
-    let gold = game.district_purchase_cost(0, city, "campus", "gold");
-    assert_eq!(gold, (production * 4.0 / 5.0).floor() * 5.0);
+    (game, city)
+}
+
+fn campus_site(game: &Game, city: u32) -> Pos {
+    let sites = game.producible_items(0, city);
+    let mut sites = sites.into_iter().filter_map(|item| match item {
+        Item::District { district, pos } if district == "campus" => Some(pos),
+        _ => None,
+    });
+    sites.next().expect("a site for a Campus")
+}
+
+fn buy_campus(city: u32, pos: Pos, currency: &str) -> Action {
+    Action::BuyDistrict {
+        city,
+        district: crate::name!("campus"),
+        pos,
+        currency: currency.to_string(),
+    }
+}
+
+/// Moksha's Divine Architect sells a district for 2 Faith a Production where
+/// Reyna's Contractor asks 4 Gold. The menu, the quote and the bill agree, on a
+/// multiple of 5.
+#[test]
+fn a_district_costs_half_as_much_faith_as_gold() {
+    let quotes = |game: &Game, city| {
+        let site = campus_site(game, city);
+        ["faith", "gold"].map(|paid| game.purchase_quote(0, &buy_campus(city, site, paid)))
+    };
+    let (reynas, city) = governed_city("reyna", "contractor");
+    let production = reynas.district_cost_for_placement(0, "campus", true);
+    let gold = (production * 4.0 / 5.0).floor() * 5.0;
+    assert_eq!(quotes(&reynas, city), [None, Some(gold)]);
+
+    let (mut game, city) = governed_city("moksha", "divine_architect");
+    let faith = (production * 2.0 / 5.0).floor() * 5.0;
+    assert_eq!(quotes(&game, city), [Some(faith), None]);
     let offer = |game: &Game| {
         game.legal_actions(0).into_iter().find(
             |action| matches!(action, Action::BuyDistrict { district, .. } if district == "campus"),
@@ -241,4 +271,50 @@ fn a_district_costs_half_as_much_faith_as_gold() {
     assert!(game.cities[&city]
         .districts
         .contains_key(crate::name!("campus")));
+}
+
+/// On a live board the city asks what Civ's own menu asks, on the bill too.
+#[test]
+fn a_district_is_bought_at_the_price_on_the_hosts_menu() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    let site = campus_site(&game, city);
+    let buy = buy_campus(city, site, "gold");
+    let ours = game.purchase_quote(0, &buy).expect("she sells a Campus");
+    let host = HostPurchaseEntry {
+        gold: Some(ours + 35.0),
+        faith: None,
+    };
+    let campus = Game::production_block_key(&Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    });
+    game.replace_host_menus(
+        BTreeMap::new(),
+        BTreeMap::from([(city, BTreeMap::from([(campus, host)]))]),
+        BTreeMap::new(),
+    );
+    assert_eq!(game.purchase_quote(0, &buy), Some(ours + 35.0));
+    game.players[0].gold = ours + 34.0;
+    assert!(game.apply(0, &buy).is_err());
+    game.players[0].gold = ours + 35.0;
+    game.apply(0, &buy).unwrap();
+    assert_eq!(game.players[0].gold, 0.0);
+}
+
+/// A placed district is completed with Production.
+#[test]
+fn a_district_the_city_has_begun_is_not_for_sale() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    let site = campus_site(&game, city);
+    let buy = buy_campus(city, site, "gold");
+    game.players[0].gold = 50_000.0;
+    assert!(game.legal_purchase_actions(0).contains(&buy));
+    let item = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    game.apply(0, &Action::Produce { city, item }).unwrap();
+    assert_eq!(game.purchase_quote(0, &buy), None);
+    assert!(!game.legal_purchase_actions(0).contains(&buy));
+    assert!(game.apply(0, &buy).is_err());
 }

@@ -1,8 +1,8 @@
 //! What a city sells its owner, for which currency, and at what price.
 //!
-//! [`Shop::unit_price`] and [`Shop::building_price`] are the only places that know. The
-//! list of purchases, a question about one price and the purchase itself all ask them. On
-//! a live board the game's own purchase menu answers first.
+//! [`Shop::unit_price`], [`Shop::building_price`] and [`Shop::district_price`] are the only
+//! places that know. The list of purchases, a question about one price and the purchase
+//! itself all ask them. On a live board the game's own purchase menu answers first.
 //!
 //! What a city can train or build comes from its build [`Menu`]; the shop adds what it
 //! sells beyond that, and what it does not sell.
@@ -12,6 +12,7 @@ use crate::game::city::Menu;
 use std::cell::OnceCell;
 
 mod buildings;
+mod districts;
 mod units;
 
 /// What one player brings to every purchase, each worked out when a price first needs it.
@@ -42,11 +43,10 @@ pub(super) struct Shop<'a, 'b> {
     has_jesuit_education: OnceCell<bool>,
     district_discount: OnceCell<f64>,
     encampment_discount: OnceCell<f64>,
-    /// What the city could build, once a list of purchases needs it.
-    buildable: OnceCell<Vec<Name>>,
+    building_candidates: OnceCell<Vec<Name>>,
 }
 
-/// What a unit is paid with.
+/// What a purchase is paid with.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::game) enum Currency {
     Gold,
@@ -216,7 +216,7 @@ impl<'a, 'b> Shop<'a, 'b> {
             has_jesuit_education: OnceCell::new(),
             district_discount: OnceCell::new(),
             encampment_discount: OnceCell::new(),
-            buildable: OnceCell::new(),
+            building_candidates: OnceCell::new(),
         })
     }
 

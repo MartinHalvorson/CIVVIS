@@ -1,7 +1,7 @@
 //! Buying units.
 //!
 //! A city sells for Gold what its build menu offers, and some of that for Faith too
-//! ([`Shop::takes_faith_for`]). Missionaries and their like, Warrior Monks, Rock Bands and
+//! ([`Shop::takes_faith_for_unit`]). Missionaries and their like, Warrior Monks, Rock Bands and
 //! Naturalists are sold for Faith alone and never trained.
 
 use super::*;
@@ -60,8 +60,8 @@ impl Shop<'_, '_> {
         let price = match host {
             Some(host) => host?,
             None => self
-                .sells(unit, spec, formation, currency)
-                .then(|| self.model_price(unit, spec, formation, currency))?,
+                .sells_unit(unit, spec, formation, currency)
+                .then(|| self.model_unit_price(unit, spec, formation, currency))?,
         };
         (!game.purchase_is_blocked(self.cid, &item)).then_some(price)
     }
@@ -76,7 +76,7 @@ impl Shop<'_, '_> {
         trained.or_else(|| sold_regardless().then_some(0))
     }
 
-    fn sells(
+    fn sells_unit(
         &self,
         unit: Name,
         spec: &crate::rules::UnitSpec,
@@ -101,7 +101,7 @@ impl Shop<'_, '_> {
             0 => Item::Unit { unit },
             _ => Item::Formation { unit, formation },
         };
-        (currency == Currency::Gold || self.takes_faith_for(unit, spec))
+        (currency == Currency::Gold || self.takes_faith_for_unit(unit, spec))
             && self.menu.offers(&item)
             && game.purchase_slot_open(self.city, unit)
             // The menu lets a paused formation finish without asking for its citizen.
@@ -137,7 +137,7 @@ impl Shop<'_, '_> {
     }
 
     /// Whether Faith buys a unit that the city trains.
-    pub(in crate::game::actions) fn takes_faith_for(
+    pub(in crate::game::actions) fn takes_faith_for_unit(
         &self,
         unit: Name,
         spec: &crate::rules::UnitSpec,
@@ -154,7 +154,7 @@ impl Shop<'_, '_> {
             || Game::aksumite_archaeologist(self.buyer.player, &unit)
     }
 
-    fn model_price(
+    fn model_unit_price(
         &self,
         unit: Name,
         spec: &crate::rules::UnitSpec,

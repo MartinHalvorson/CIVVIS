@@ -139,6 +139,19 @@ impl Shop<'_, '_> {
         Game::round_purchase_cost(price)
     }
 
+    /// The buildings a list has to ask the price of: any may stand on the host's menu, and
+    /// without one the city sells only what it could build.
+    fn building_candidates(&self) -> &[Name] {
+        let game = self.buyer.game;
+        self.building_candidates.get_or_init(|| {
+            if game.host_purchasable.contains_key(&self.cid) {
+                game.rules.buildings.keys().copied().collect()
+            } else {
+                self.menu.buildings().collect()
+            }
+        })
+    }
+
     /// Every building the city sells for `currency` that its owner can pay for, in the
     /// ruleset's order.
     pub(in crate::game::actions) fn add_buildings(
@@ -146,8 +159,7 @@ impl Shop<'_, '_> {
         currency: Currency,
         purchases: &mut Vec<Action>,
     ) {
-        let game = self.buyer.game;
-        let mut add = |building: Name| {
+        for &building in self.building_candidates() {
             let price = self.building_price(building, currency);
             if price.is_some_and(|price| self.is_affordable(price, currency)) {
                 purchases.push(Action::BuyBuilding {
@@ -156,14 +168,6 @@ impl Shop<'_, '_> {
                     currency: currency.name().to_string(),
                 });
             }
-        };
-        if game.host_purchasable.contains_key(&self.cid) {
-            game.rules.buildings.keys().copied().for_each(add);
-        } else {
-            let buildable = self
-                .buildable
-                .get_or_init(|| self.menu.buildings().collect());
-            buildable.iter().copied().for_each(&mut add);
         }
     }
 }

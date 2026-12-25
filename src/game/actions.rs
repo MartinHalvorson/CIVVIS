@@ -5028,9 +5028,9 @@ impl Game {
             Action::BuyDistrict {
                 city,
                 district,
+                pos,
                 currency,
-                ..
-            } => Some(self.district_purchase_cost(pid, *city, district, currency)),
+            } => self.district_price(pid, *city, *district, *pos, Currency::named(currency)?),
             Action::BuyPlot { cost, .. } => Some(*cost),
             _ => None,
         }
@@ -5167,7 +5167,7 @@ impl Game {
             if currency == "faith" && !nihang {
                 let buyer = Buyer::of(self, pid);
                 let takes_faith = Shop::of(&buyer, cid)
-                    .is_some_and(|shop| shop.takes_faith_for(Name::new(unit), spec));
+                    .is_some_and(|shop| shop.takes_faith_for_unit(Name::new(unit), spec));
                 if !takes_faith {
                     return Err("faith cannot purchase that unit".into());
                 }
@@ -5390,31 +5390,18 @@ impl Game {
         }
     }
 
-    /// What a whole district costs in `currency`, the same for the menu, the
-    /// quote and the purchase. `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as
-    /// for a unit, and `GetDistrictPurchaseCost` ends on a multiple of
-    /// `PURCHASE_DIVISOR`. A Suguba takes a fifth off here too
-    /// (`SUGUBA_CHEAPER_DISTRICT_PURCHASE`).
-    pub(super) fn district_purchase_cost(
+    /// What the city asks its owner for the district on `pos`, or `None` where it does not
+    /// sell it so ([`Shop::district_price`]).
+    fn district_price(
         &self,
         pid: usize,
         cid: u32,
-        district: &str,
-        currency: &str,
-    ) -> f64 {
-        let (per_production, government) = if currency == "faith" {
-            (2.0, 0.0)
-        } else {
-            (4.0, self.gov_effects(pid).gold_purchase_discount_pct)
-        };
-        let discount = government
-            + self.city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct");
-        Self::round_purchase_cost(
-            self.game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * per_production
-                * (1.0 - discount / 100.0).max(0.0),
-        )
+        district: Name,
+        pos: Pos,
+        currency: Currency,
+    ) -> Option<f64> {
+        self.players.get(pid)?;
+        Shop::of(&Buyer::of(self, pid), cid)?.district_price(district, pos, currency)
     }
 
     pub(super) fn do_buy_district(
@@ -5428,43 +5415,21 @@ impl Game {
         if self.cities.get(&cid).is_none_or(|city| city.owner != pid) {
             return Err("not your city".into());
         }
-        let allowed = match currency {
-            "faith" => {
-                self.governor_effect(pid, cid, crate::name!("faith_purchase_districts")) > 0.0
-            }
-            "gold" => self.governor_effect(pid, cid, crate::name!("gold_purchase_districts")) > 0.0,
-            _ => false,
-        };
-        if !allowed {
+        let district = Name::new(district);
+        let price = Currency::named(currency).and_then(|currency| {
+            let price = self.district_price(pid, cid, district, pos, currency)?;
+            Some((currency, price))
+        });
+        let Some((currency, cost)) = price else {
             return Err("district cannot be purchased that way".into());
-        }
-        let item = Item::District {
-            district: Name::new(district),
-            pos,
         };
-        if !self.can_produce(pid, cid, &item) {
-            return Err("cannot purchase that district".into());
-        }
-        if self.map.tiles[&pos].district_foundation.is_some() {
-            return Err("a placed district must be completed with production".into());
-        }
-        let cost = self.district_purchase_cost(pid, cid, district, currency);
-        let bank = if currency == "faith" {
-            self.players[pid].faith
-        } else {
-            self.players[pid].gold
-        };
-        if bank + f64::EPSILON < cost {
+        if currency.held_by(&self.players[pid]) + f64::EPSILON < cost {
             return Err("cannot afford".into());
         }
-        if !self.complete_item(pid, cid, &item) {
+        if !self.complete_item(pid, cid, &Item::District { district, pos }) {
             return Err("district placement failed".into());
         }
-        if currency == "faith" {
-            self.players[pid].faith -= cost;
-        } else {
-            self.players[pid].gold -= cost;
-        }
+        *currency.purse_of(&mut self.players[pid]) -= cost;
         Ok(())
     }
 
