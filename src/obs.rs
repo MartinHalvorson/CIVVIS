@@ -1024,6 +1024,24 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 })
             })
             .collect::<Vec<_>>(),
+        // Traders between their cities, where this viewer can see them. Idle
+        // ones are ordinary units; these are what a raider plunders.
+        "road_traders": g
+            .routes
+            .iter()
+            .filter_map(|route| Some((route, g.trader_position(route)?)))
+            .filter(|(route, at)| {
+                g.city_at(*at).is_none()
+                    && (omniscient || route.owner == pid || vis.contains(at))
+            })
+            .map(|(route, at)| {
+                json!({
+                    "id": format!("{}-{}", route.origin, route.dest),
+                    "owner": route.owner,
+                    "pos": [at.0, at.1],
+                })
+            })
+            .collect::<Vec<_>>(),
         "droughts": g
             .droughts
             .iter()

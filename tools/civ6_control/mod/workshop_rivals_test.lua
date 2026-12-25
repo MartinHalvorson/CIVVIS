@@ -1036,6 +1036,33 @@ local function checkStrongest()
 end
 checkStrongest()
 
+-- With the app playing every rival the mod has no opening on file. If
+-- seat one falls before the first handoff, seat two keeps its own plan.
+local function checkStrongHandoff(last)
+    local row = world("strong")
+    local p, manager, shared = row.players, row.env.PlayerManager, row.env.ExposedMembers
+    shared.CivvisAiFixRest = ","
+    row:start(2)
+    assert(next(p[2].properties) == nil)
+    p[1].IsAlive, p[1].WasEverAlive = constant(false), constant(true)
+    if last then
+        -- Fall back to the player flag. One surviving rival does
+        -- not turn a six-player game into a duel.
+        for id=3,5 do p[id].IsAlive, p[id].WasEverAlive = constant(false), constant(true) end
+        manager.GetAliveMajors = constant({p[2],p[0]})
+    else
+        manager.GetWasEverAliveMajors = constant({p[4],p[1],p[0],p[3],p[5],p[2]})
+        manager.GetAliveMajors = constant({p[3],p[2],p[0],p[4],p[5]})
+    end
+    shared.CivvisAiFixRest = nil
+    row.turn = 30
+    for id=0,6 do row:start(id) end
+    assert(p[2].properties.CivvisRivalsMemory1:match("^moonshot|"), "the defeated Culture seat moved")
+    for _, id in ipairs({0,1,6}) do assert(next(p[id].properties) == nil) end
+end
+checkStrongHandoff(false)
+checkStrongHandoff(true)
+
 local function checkPhases()
     local war=world("siege")
     war.info.Units[4]={UnitType="UNIT_WARRIOR",Domain="DOMAIN_LAND",Combat=20}

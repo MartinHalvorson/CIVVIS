@@ -745,6 +745,9 @@ class SeatCheckTest(unittest.TestCase):
                 for target, name, returned in (
                         (hotseat.env, "game_pids", []), (hotseat.gamelock, "acquire", True),
                         (hotseat.gamelock, "operator_halt_description", None),
+                        # A real subprocess can poll with our patched sleep and advance
+                        # the clock before the player even reaches the staging room.
+                        (hotseat, "checkout_revision", "abcd1234"), (hotseat, "engine_blocked", None),
                         (hotseat, "resolve_orders_bin", Path("/bin/sh")), (hotseat, "freeze_binary", Path("/bin/sh")),
                         (hotseat.modinstall, "install", "DLC"), (hotseat, "host_strain", {}),
                         (hotseat.launcher, "launch", argparse.Namespace(pid=4242)),

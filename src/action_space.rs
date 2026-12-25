@@ -67,6 +67,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::UnslotPolicy { .. } => "unslot_policy",
         Action::TradeRoute { .. } => "trade_route",
         Action::TransferTrader { .. } => "transfer_trader",
+        Action::PlunderTradeRoute { .. } => "plunder_trade_route",
         Action::SendEnvoy { .. } => "send_envoy",
         Action::LevyMilitary { .. } => "levy_military",
         Action::RecruitGreatPerson { .. } => "recruit_great_person",

@@ -245,7 +245,8 @@
     "promotion_class": "naval_melee",
     "zone_of_control": true,
     "upgrade_to": "caravel",
-    "obsolete_tech": "steam_power"
+    "obsolete_tech": "steam_power",
+    "effects": {"trader_guard_range": 4}
   },
   "quadrireme": {
     "class": "military",
@@ -740,7 +741,7 @@
     "unique_to": "Mali", "replaces": "knight", "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "cuirassier", "obsolete_tech": "composites",
-    "effects": {"gold_on_kill_strength_pct": 100}
+    "effects": {"gold_on_kill_strength_pct": 100, "trader_guard_range": 4}
   },
   "cossack": {
     "class": "military", "cost": 340, "maintenance": 5, "moves": 5, "strength": 67,

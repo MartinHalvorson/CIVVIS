@@ -2165,52 +2165,29 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
 }
 
 #[test]
-fn a_city_state_weighs_its_own_citizens_and_carries_its_base_strength() {
+fn a_city_state_never_revolts() {
     let mut g = game_with_capitals(2, 4_245, 300);
     g.players[1].is_minor = true;
     let state = g.player_city_ids(1)[0];
     let major = g.player_city_ids(0)[0];
     let neighbor = g.nbrs(g.cities[&state].pos)[0];
     g.cities.get_mut(&major).unwrap().pos = neighbor;
-    g.cities.get_mut(&major).unwrap().pop = 6;
-    g.cities.get_mut(&state).unwrap().pop = 6;
 
-    // Its own Citizens are the whole domestic side of the balance. Before
-    // they counted, a city-state compared 0 against its neighbours and read
-    // a permanent -20 that nothing ever applied. Here it holds its ground
-    // against an equally sized Capital one tile away, whose Citizens press
-    // at double rate, and the +20 base carries it clear.
-    let change = g.city_loyalty_per_turn(&g.cities[&state].clone());
-    assert!(
-        change > 0.0,
-        "a city-state that counts nothing for itself reads a permanent -20; got {change}"
-    );
-    // And that domestic side really is its own Population.
-    g.cities.get_mut(&state).unwrap().pop = 12;
-    assert!(
-        g.city_loyalty_per_turn(&g.cities[&state].clone()) > change,
-        "its own Citizens have to move the balance"
-    );
-
-    // And it is not exempt from the rules: swamp it and it revolts into a
-    // Free City exactly as a major's city does. Foreign pressure alone tops
-    // out at the -20 the +20 base cancels, so the push over the edge is the
-    // Unrest amenity band (-6), the way a starving, miserable city goes —
-    // its Food is not banded by loyalty (the host never touches Food), so
-    // starvation cannot be manufactured from loyalty 1 alone.
+    // A great Capital next door and Unrest at home: a major's city would go.
     g.cities.get_mut(&major).unwrap().pop = 60;
     g.cities.get_mut(&state).unwrap().pop = 1;
     g.cities.get_mut(&state).unwrap().loyalty = 1.0;
     g.players[1].bankruptcy_amenity_penalty = 6;
     g.process_loyalty(1);
-    let free_cities = g
-        .players
-        .iter()
-        .find(|player| player.is_free_city)
-        .unwrap()
-        .id;
-    assert_eq!(g.cities[&state].owner, free_cities);
+    assert_eq!(g.cities[&state].owner, 1);
     assert_eq!(g.cities[&state].loyalty, 100.0);
+    assert_eq!(g.city_loyalty_per_turn(&g.cities[&state].clone()), 0.0);
+
+    // The same city under a major does.
+    g.players[1].is_minor = false;
+    g.cities.get_mut(&state).unwrap().loyalty = 1.0;
+    g.process_loyalty(1);
+    assert!(g.players[g.cities[&state].owner].is_free_city);
 }
 
 #[test]

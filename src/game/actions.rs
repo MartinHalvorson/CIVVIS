@@ -1364,6 +1364,7 @@ impl Game {
             | Action::Spread { unit }
             | Action::TheologicalAttack { unit, .. }
             | Action::CondemnHeretic { unit, .. }
+            | Action::PlunderTradeRoute { unit }
             | Action::HealReligious { unit }
             | Action::RemoveHeresy { unit }
             | Action::LaunchInquisition { unit }
@@ -1592,6 +1593,7 @@ impl Game {
             Action::CondemnHeretic { unit, target_unit } => {
                 self.do_condemn_heretic(pid, *unit, *target_unit)
             }
+            Action::PlunderTradeRoute { unit } => self.do_plunder_trade_route(pid, *unit),
             Action::HealReligious { unit } => self.do_heal_religious(pid, *unit),
             Action::RemoveHeresy { unit } => self.do_remove_heresy(pid, *unit),
             Action::LaunchInquisition { unit } => self.do_launch_inquisition(pid, *unit),
@@ -6227,6 +6229,7 @@ impl Game {
                 Action::UpgradeUnit { unit }
                 | Action::DisbandUnit { unit }
                 | Action::CondemnHeretic { unit, .. }
+                | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
