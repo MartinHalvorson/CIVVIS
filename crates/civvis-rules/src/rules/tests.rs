@@ -618,9 +618,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and Mandekalu Cavalry keep the Traders within four tiles safe.
     // 2026-12-24: Vilnius says what it does (its Theater Squares, by Alliance
     // level), which is what the rules already gave it.
+    //
+    // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
+    // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
+    // form on deep Ocean alone, droughts on Grassland and Plains.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:c89c8475e92d240f"
+        "fnv1a64:31e69c4365a9c029"
     );
 }
 
