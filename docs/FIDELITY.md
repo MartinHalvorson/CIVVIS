@@ -1682,20 +1682,30 @@ tiles the Trader walks, and lets it start the count again on the way.
 | Shipbuilding embarks Traders too | `Technologies.EmbarkAll` | the games without Celestial Navigation were wrong until it counted |
 | A finished route leaves a Trading Post at both ends | Civilopedia TRADE_4: "to or from that city" | a later route to the city it left from found one 142 of 150 times, to our own city it went to 1,181 of 1,188 |
 | A post in a city-state counts, and pays 1 Gold | `TRADING_POST_GOLD_IN_FOREIGN_CITY` 1 | seen in Bologna, Lisbon, Armagh and Preslav |
-| A post in one of our own cities starts the count again | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30 | by land, all 933 offers and 23 of 31 refusals |
+| A post on the way starts the count again, in anybody's city but an enemy's | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30; Civilopedia TRADE_4 | 41,502 of 42,195 offers in 178 games, below |
 | Portugal: 15 tiles more by water, Traders embark at once, routes abroad only between coastal cities or Harbors | `TRAIT_WATER_TRADE_ROUTE_RANGE`, `TRAIT_TRADER_EARLY_EMBARK`, `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES` | none logged |
 
 An origin counts here only where the export held all its offers: it sends the 12
 richest from each city.
 
-**Where the logs and the text differ.** Civilopedia TRADE_4 lets a route refuel in
-any city with your post, another player's included. The host does not: counting
-those posts explains 66 more offers and allows 735 pairs it refused. CIVVIS
-follows the host.
+**A post abroad counts too.** Until 2026-12-25 CIVVIS let a route refuel only in
+one of its owner's cities, against Civilopedia TRADE_4: a first count had found
+735 pairs the host refused past a post abroad. It left out war. Of 871 such
+refusals in a wider count, 569 lay past the posts of enemies only. Every sixth
+turn of the 178 games with a post abroad, 43,227 pairs:
 
-**Not settled.** With Traders afloat and posts on the way, 23,644 of 24,762 pairs
-agree. A refill of 15 on water, and not the shipped 30, would agree with 86 more.
-Mountain Tunnels carry no route yet.
+| A post refuels in | Offered and out of range | Refused and within it |
+|---|---|---|
+| our own cities | 4,456 | 386 |
+| and the cities of players we are at peace with | 693 | 536 |
+| and an enemy's | 649 | 590 |
+| the second row, with 15 tiles afloat and not 30 | 3,501 | 441 |
+
+The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
+posts in our own cities allow, and none further than posts anywhere do.
+
+**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
+yet.
 
 ## Leaders' own trade routes (2026-12-23)
 

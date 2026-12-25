@@ -64,7 +64,7 @@ fn a_route_by_land_walks_fifteen_tiles_and_round_the_mountains() {
 }
 
 #[test]
-fn a_post_in_our_own_city_starts_the_count_again() {
+fn a_post_on_the_way_starts_the_count_again_but_not_an_enemys() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
     let midway = game.place_city(0, at(17), None);
@@ -75,13 +75,13 @@ fn a_post_in_our_own_city_starts_the_count_again() {
     );
     game.establish_trading_post(0, midway);
     assert!(reaches(&game, home, far));
-    // Another player's city, with a post of ours in it, does not.
-    game.players[0]
-        .counters
-        .remove(&format!("trading_post_city:{midway}"));
-    let theirs = game.place_city(1, at(24), None);
-    game.establish_trading_post(0, theirs);
-    game.cities.get_mut(&midway).unwrap().owner = 1;
+    // It does as well in a city of somebody else's, until we fight them.
+    let state = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    game.cities.get_mut(&midway).unwrap().owner = state;
+    assert!(reaches(&game, home, far));
+    game.at_war.insert(pair(0, state));
     assert!(!reaches(&game, home, far));
 }
 
