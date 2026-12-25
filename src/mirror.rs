@@ -3220,6 +3220,7 @@ const RIVAL_KEYS: &[&str] = &[
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
     "fellow_seat",
+    "cheat_level",
     "techs",
     "civics",
     "cities",

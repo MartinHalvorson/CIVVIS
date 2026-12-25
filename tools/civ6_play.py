@@ -10497,6 +10497,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="raise the computer players past the bonuses their difficulty gives them, "
                          "whoever plays them (Civ VI, a mod, or CIVVIS with --solo-seats): one level "
                          "for all or one each in seat order, 0 to leave one. Off the record too")
+    ap.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1), default=None,
+                    help=f"with --rival-mods {ai_bonuses.OWN_MOD}: that mod's own \"CIVVIS bonuses\" "
+                         "setting, picked on the setup screen as a player would. Off the record")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "

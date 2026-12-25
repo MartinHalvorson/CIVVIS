@@ -51,6 +51,17 @@ the game, and the engine's board plays by it. The run says what each seat was gi
 (`[bonuses]` lines), and its summary keeps what was asked for beside what the game took
 (`ai_bonuses`).
 
+## In the Steam mod
+
+CIVVIS AI fix has a setting of its own, **CIVVIS bonuses** in Advanced Setup, for Single
+Player and Hot Seat: As your difficulty (the default), then Lv 5 (King) to Lv 10
+(Deity+2). Every opponent CIVVIS plays is raised to that level, by the mod's own AI or by
+the full engine; Firaxis opponents in a CIVVIS + Firaxis game are not, and no opponent
+gets less than the difficulty gives. The rows and the script are these same two files
+(`tools/civ6_control/rivals/__init__.py`, `bonuses`), and a game nobody picked a level in
+loads neither. `civ6_play.py --rival-mods civvis-ai-fix --ai-fix-bonuses 5` picks one for a
+test game.
+
 ## What the engine gets
 
 AI bonus level is the usual one-based Civ difficulty number minus four,

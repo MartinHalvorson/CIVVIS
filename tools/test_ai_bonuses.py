@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import io
 import json
+import sqlite3
 from pathlib import Path
 import subprocess
 import shutil
@@ -113,6 +114,25 @@ class GameTest(unittest.TestCase):
             install._write_mod(target, play.build_config(game("--solo-seats", "1,3", "--rival-cheat-level", "5")))
             names = {path.name for path in target.iterdir()}
             self.assertLessEqual({"CivvisSolo.lua", "CivvisHotseatHandicap.lua", "CivvisHotseatHandicap.sql"}, names)
+
+    def test_our_steam_mod_gives_them_by_its_own_setting(self):
+        """`--ai-fix-bonuses`: the option a player picks, not the control mod's script."""
+        config = play.build_config(game("--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "5"))
+        self.assertEqual(ai_bonuses.marker(config)["label"], "computer players 1, 2, 3, 4, 5 raised to Lv 9 (Deity+1)")
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            install._write_mod(target, config)
+            self.assertFalse(list(target.glob("CivvisHotseatHandicap*")))
+            with contextlib.closing(sqlite3.connect(":memory:")) as db:
+                db.execute("CREATE TABLE Parameters(ConfigurationGroup, ConfigurationId, DefaultValue)")
+                db.execute("INSERT INTO Parameters VALUES('Game', 'CIVVIS_BONUSES', 'difficulty')")
+                db.executescript((target / "CivvisBenchBonuses.sql").read_text())
+                self.assertEqual(db.execute("SELECT DefaultValue FROM Parameters").fetchone(), ("lv9",))
+        for flags in (("--ai-fix-bonuses", "5"),
+                      ("--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "5", "--rival-cheat-level", "5"),
+                      ("--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "4")):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                play.build_config(game(*flags))
 
     def test_a_loaded_save_is_given_nothing_new(self):
         self.assertFalse(play.build_config(game("--cheat-level", "4", "--load-save", "x"))["HotseatAgentCheatNewGame"])

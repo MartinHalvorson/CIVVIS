@@ -9,6 +9,15 @@ local levels = cfg.HotseatAgentCheatLevels or {};
 -- Deity AI with one or two more steps). Only the steps over its own are
 -- attached: the `RAISE_<its level>_TO_<level>` clones of CivvisHotseatHandicap.sql.
 local raised = cfg.HotseatFiraxisCheatLevels or {};
+-- The Steam item knows its seats only once the game has its players: "CIVVIS bonuses"
+-- on the setup screen names one level, and Choose AI who gets it (rivals/Bonuses.lua).
+local function raisedLevels()
+	if cfg.HandicapSeats ~= nil then
+		local seats = cfg.HandicapSeats();
+		if seats ~= nil then raised = seats; end
+	end
+	return raised;
+end
 -- `HandicapSinglePlayer`: a Single Player game (`civ6_play.py --cheat-level`,
 -- `--rival-cheat-level`). Our seat is the game's one human, and the rivals are
 -- computer players the game already pays, so the same two lists say it all. A
@@ -198,10 +207,13 @@ end
 -- from the game like a quick game's row (`rowLevel`). If the game will not
 -- say, the harness's own record of the row's Difficulty stands in
 -- (`HotseatFiraxisBaseLevel`). Returns the level, or nil and why not.
+-- Below Prince the game pays its AI nothing, not even Prince's step of yields: `false`,
+-- and the seat gets a level's whole package.
+local UNPAID = { DIFFICULTY_SETTLER = true, DIFFICULTY_CHIEFTAIN = true, DIFFICULTY_WARLORD = true };
 local function stockLevel(pid)
-	local level = nil;
-	pcall(function() level = rowLevel(pid); end);
-	if level ~= nil then return level; end
+	local level, difficulty = nil, nil;
+	pcall(function() level, difficulty = rowLevel(pid); end);
+	if level ~= nil then return UNPAID[difficulty] == nil and level; end
 	local told = tonumber(cfg.HotseatFiraxisBaseLevel);
 	if told ~= nil and told >= 0 and told <= 4 and told % 1 == 0 then return told; end
 	return nil, "the game did not say the row's Difficulty";
@@ -212,7 +224,7 @@ local function turnStarted(pid, newGame)
 	local wanted = levels[tostring(pid)];
 	local firaxis = false;
 	if wanted == nil then
-		wanted = raised[tostring(pid)];
+		wanted = raisedLevels()[tostring(pid)];
 		firaxis = wanted ~= nil;
 	end
 	if wanted == nil then return; end
@@ -277,7 +289,9 @@ local function turnStarted(pid, newGame)
 				reportOnce(pid, "refused", { { "level", level }, { "why", why } });
 				return;
 			end
-			if base >= level then
+			if base == false then
+				base = nil;
+			elseif base >= level then
 				reportOnce(pid, "refused", { { "level", level }, { "why",
 					"its row's Difficulty already gives Civ VI's AI level " .. tostring(base)
 					.. "; a Firaxis row can only be raised" } });
@@ -336,7 +350,7 @@ end
 if single then
 	pcall(function()
 		LuaEvents.NewGameInitialized.Add(function()
-			for _, list in ipairs({ levels, raised }) do
+			for _, list in ipairs({ levels, raisedLevels() }) do
 				for seat in pairs(list) do
 					local pid = tonumber(seat);
 					local ok, why = pcall(turnStarted, pid, true);

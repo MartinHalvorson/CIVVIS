@@ -1055,6 +1055,18 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 """)
 
 
+def _item_bonuses(target: Path, config: dict) -> None:
+    """Pick a level for the item's "CIVVIS bonuses" on the setup screen, as a player would."""
+    levels = set((config.get("AiFixBonuses") or {}).values())
+    if not levels:
+        return
+    level, = levels
+    # After CivvisSetup.sql, and nothing at all when that item is not in the game.
+    _bench_database(target, "FrontEndActions", "CivvisBenchBonuses", 901,
+                    f"UPDATE Parameters SET DefaultValue = 'lv{level + 4}'\n"
+                    "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
+
+
 #: CIVVIS in the computer rivals' seats of a Single Player game (`SoloSeats`):
 #: the adapter put in front of each seat's agent copy, the gameplay script that
 #: opens and closes those seats' turns, and its interface half.
@@ -1285,6 +1297,7 @@ def _write_mod(target: Path, config: dict) -> None:
     else:
         _bench_lineup(target, config)
         _bench_votes(target, config)
+        _item_bonuses(target, config)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.
     # ⚠⚠ THE RUN TAG IN THIS FILE IS THE GAME LOCK'S IDENTITY. `gamelock.foreign_run`

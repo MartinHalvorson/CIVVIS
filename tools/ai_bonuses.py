@@ -33,6 +33,8 @@ MOD_STEPS = {"rhai": 1, "rhai-5": 1}
 #: The file that keeps a game out of every record (`civ6_ladder.with_diagnostic`).
 MARK = "native-diagnostic.json"
 KIND = "ai_bonuses"
+#: Our own Steam mod in every computer seat (`rival_mods.OWN_NAME`).
+OWN_MOD = "civvis-ai-fix"
 
 
 def read_level(text: str) -> int | str:
@@ -106,9 +108,16 @@ def config(args: argparse.Namespace, majors: int) -> dict:
     ours = seat_level(getattr(args, "cheat_level", None), args.difficulty,
                       getattr(args, "rival_mods", None))
     theirs = rival_levels(getattr(args, "rival_cheat_level", None), args.difficulty, majors)
+    item = getattr(args, "ai_fix_bonuses", None)
+    if item:
+        if OWN_MOD not in (getattr(args, "rival_mods", None) or []) or theirs:
+            raise ValueError(f"--ai-fix-bonuses is that mod's own setting: it needs --rival-mods {OWN_MOD}, "
+                             "and no --rival-cheat-level beside it")
+        # Checked as a raise, given by the mod itself (rivals/Bonuses.lua).
+        item = {"AiFixBonuses": rival_levels([item], args.difficulty, majors)}
     if ours is None and not theirs:
-        return {}
-    return {"HandicapSinglePlayer": True,
+        return item or {}
+    return {**(item or {}), "HandicapSinglePlayer": True,
             # A loaded save has the bonuses it was started with, and is given no others.
             "HotseatAgentCheatNewGame": not getattr(args, "load_save", None),
             "HotseatAgentCheatLevels": {} if ours is None else {"0": ours},
@@ -118,10 +127,10 @@ def config(args: argparse.Namespace, majors: int) -> dict:
 
 def asked(settings: dict) -> dict[int, int]:
     """The level each seat was to be given, by seat, from the mod's settings."""
-    if not settings.get("HandicapSinglePlayer"):
-        return {}
-    levels = {**(settings.get("HotseatFiraxisCheatLevels") or {}),
-              **(settings.get("HotseatAgentCheatLevels") or {})}
+    levels = dict(settings.get("AiFixBonuses") or {})
+    if settings.get("HandicapSinglePlayer"):
+        levels.update({**(settings.get("HotseatFiraxisCheatLevels") or {}),
+                       **(settings.get("HotseatAgentCheatLevels") or {})})
     return {int(seat): int(level) for seat, level in sorted(levels.items(), key=lambda row: int(row[0]))}
 
 
