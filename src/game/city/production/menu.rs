@@ -964,8 +964,6 @@ impl<'a> Menu<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// The menu reads what is a civilization's own by its place in `Rules::civs`.
     #[test]
     fn every_civilization_with_something_of_its_own_is_listed() {
