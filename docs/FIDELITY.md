@@ -3302,6 +3302,54 @@ turns is given up, because the trees set no limit. And the pause between two rep
 follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
 where the library takes that of the player reported.
 
+## Where a Barbarian camp stands (2026-12-25)
+
+`GlobalParameters` holds the distances and the opening share. How one plot is
+weighed against another, and which plots are out, is in the game's own library
+alone, and was read there. The code is `src/game/barbarians/camp_places.rs`.
+
+A plot is out when somebody owns it, when a full civilization sees it, when a
+feature or a resource forbids the improvement, or by one of these:
+
+| Rule | The engine before |
+|---|---|
+| nearer than 4 tiles to a full civilization's City Center (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`) | the same, and as far from a Settler |
+| a person's City Center, one tile more for each level below Prince that the game is played at (`BARBARIAN_CAMP_EXTRA_DISTANCE_PER_LOW_DIFFICULTY`) | no such rule |
+| within 7 tiles of a standing camp (`BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`), so that two stand 8 apart at the least | 7 apart |
+| on a continent of 10 tiles or fewer that is a landmass of its own | no such rule |
+
+Of the others, the camp takes the one with the highest sum, by lot among equals:
+
+- the tiles to the nearest standing camp, to the second nearest, and to the nearest
+  camp there has ever been;
+- the tiles to the farthest City Center of a full civilization within 7 tiles, or 0
+  without one.
+
+CIVVIS counted the nearest camp there has ever been and nothing else.
+
+**The first camps.** They come in the Barbarians' first turn, when everybody has
+moved and most capitals are founded: `BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD`
+33% of the camps wanted, rounded down. All are weighed before any stands, so the
+highest sum is the 7 tiles from a capital. Each comes to another continent, and
+one drawn within 7 tiles of the last is dropped. CIVVIS put them down at setup, on any
+legal plot.
+
+**Live.** 330 logged games show 984 camps:
+
+| | |
+|---|---|
+| Two camps at once, 7 tiles apart or nearer | none |
+| 8, 9 and 10 apart | 11, 15 and 18 pairs |
+| First seen by turn 12, from our capital: 4, 5, 6, 7, 8 tiles | 20, 13, 17, 44, 1 |
+| First seen later | 32, 26, 50, 189, 14 |
+
+A capital founded on turn 1 (237 games) has by turn 12 shown 42 camps for each
+thousand free land tiles 7 tiles away, 6 to 12 for the rings of 4 to 6, and none
+at 8 or 9.
+
+A game for one civilization gets one camp at the start here. The real game has no
+such game.
+
 ## Closed: Barbarian camps are as sparse, and raids as small, as in live games
 
 Counted on 120 live King games to turn 80 and on 246 simulated ones (six
@@ -10462,7 +10510,7 @@ we also have):
 |---|---|---|
 | camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
 | a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
-| a new camp stands as far as it can from every camp so far, cleared ones too | the median of 32 stood on one of the three farthest plots | anywhere legal |
+| a new camp stands far from every camp so far, cleared ones too ([the whole rule](#where-a-barbarian-camp-stands-2026-12-25)) | the median of 32 stood on one of the three farthest plots | anywhere legal |
 | only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
 | a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
 | one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
