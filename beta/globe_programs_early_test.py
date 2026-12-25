@@ -134,7 +134,7 @@ console.log(JSON.stringify({linkedEarly, after: calls}));
 # `page` says what kind of browser it is; the world's scripts run after it.
 PAGE = r"""
 const assert = require("node:assert/strict");
-const page = __PAGE__, log = [], timers = [], waited = [], contexts = [];
+const page = __PAGE__, log = [], timers = [], waited = [], contexts = [], touched = [];
 let now = 0, linked = false, failed = false, caught = false, serial = 0;
 globalThis.setTimeout = (run, ms = 0) => { timers.push({at: now + ms, run}); return timers.length; };
 const pass = ms => { for (const end = now + ms;;) { timers.sort((a, b) => a.at - b.at); if (!timers.length || timers[0].at > end) { now = end; return; } const next = timers.shift(); now = next.at; next.run(); } };
@@ -181,7 +181,7 @@ function context(options) {
 }
 const element = () => {
   const made = {style: {}, width: 300, height: 150, listeners: {}, setAttribute() {}, remove() { made.gone = true; }, addEventListener(what, run) { made.listeners[what] = run; },
-    getContext(kind, options) { if (kind === "2d") return {}; if (page.throws) throw new Error("no"); if (page.refused || kind !== "webgl2") return null; return made.context ??= context(options); }};
+    getContext(kind, options) { if (kind === "2d") return page.plain === false ? null : {setTransform() { touched.push([made.width, made.height, contexts.length]); }}; if (page.throws) throw new Error("no"); if (page.refused || kind !== "webgl2") return null; return made.context ??= context(options); }};
   return made;
 };
 if (page.document !== false) globalThis.document = {hidden: !!page.hidden, createElement: element};
@@ -396,6 +396,15 @@ const [gpu] = world(); assert.equal(gpu.gl.name, 2); assert.equal(draws().length
 
     def test_programs_that_do_not_link_are_not_drawn_with(self):
         page("""failed = linked = true; pass(500); assert.equal(draws().length, 0); const [, map] = world(); assert.equal(map, null); assert.equal(draws().length, 0); assert.match(PLANET_GPU_MAP_STATS.declined, /link|shader/);""")
+
+    def test_a_plain_canvas_is_used_before_the_graphics_process_has_work(self):
+        # The browser waits for that process at the page's first plain canvas:
+        # one pixel of it, once, before the surface is asked for.
+        page("""assert.deepEqual(touched, [[1, 1, 0]]); assert.equal(contexts.length, 1); assert.ok(PLANET_GPU_EARLY);""")
+        # Where a plain canvas has no context the surface is made all the same.
+        page("""assert.deepEqual(touched, []); assert.equal(contexts.length, 1); assert.ok(PLANET_GPU_EARLY);""", plain=False)
+        # A page that will not have the surface now does not open the channel for it.
+        page("""assert.deepEqual(touched, []);""", hidden=True)
 
     def test_a_page_that_shows_no_globe_gives_the_surface_back(self):
         page("""

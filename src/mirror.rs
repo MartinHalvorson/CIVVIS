@@ -3430,6 +3430,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "turns_to_establish",
         "neutralized_turns",
         "promotions",
+        "can_earn_embrasure",
     ];
     const RIVAL_ROUTE: &[&str] = &[
         "origin_x",
@@ -6168,12 +6169,14 @@ fn host_envoy_report(state: &StateSnapshot) -> String {
         return String::new();
     };
     let placed: i64 = state.minors.iter().map(|m| m.envoys.max(0)).sum();
-    // ⚠ `suzerain` is a SEAT ID defaulting to `minus_one`, not a flag. Seat 0 is
-    // ours, and an unclaimed city-state reads -1 — so testing `== 0` counts only
-    // the ones we actually hold. A truthiness test here would report every
-    // masterless city-state as ours, which is the instrument lying in the one
-    // direction that would make this whole finding look already-solved.
-    let suzerain = state.minors.iter().filter(|m| m.suzerain == 0).count();
+    // On the mirrored board we play seat zero. The host names the
+    // Suzerain by the native player ID, which changes between Hot Seats.
+    let local = state.seat.local_player;
+    let suzerain = state
+        .minors
+        .iter()
+        .filter(|m| m.suzerain >= 0 && m.suzerain == local)
+        .count();
     format!(
         "; envoys unspent {free} placed {placed} suzerain {suzerain}/{}",
         state.minors.len()

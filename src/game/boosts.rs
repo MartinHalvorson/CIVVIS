@@ -814,6 +814,9 @@ impl Game {
         if !technology && first && node == "early_empire" {
             self.reconcile_closed_border_units(None);
         }
+        if !technology && first && node == "diplomatic_service" {
+            self.recall_delegations(pid);
+        }
         if first {
             self.note_era_first_tree_node(pid, technology, node);
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {

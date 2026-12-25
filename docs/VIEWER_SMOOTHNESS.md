@@ -2475,6 +2475,34 @@ most. Of 167 such characters in the
 page and its scripts, 40 changed font. A computer without Segoe UI Symbol (a
 Mac, a phone) finds nothing under that name and goes on as before.
 
+## The first plain canvas waited for the globe's surface (2026-12-24)
+
+**Clearing an empty canvas took 82 to 118 ms, in 13 visits of 14.** The first
+use of an ordinary canvas in a page has the browser open a channel to the
+graphics process and wait for its answer (`GpuChannel::CreateCommandBuffer`,
+from the page's own thread). The game page's first such canvas was the one the
+globe's faces are painted on, right after the globe's own surface was made, and
+the graphics process was at that for 110 to 123 ms. The page stood still for
+nearly all of it, in the middle of its longest task.
+
+The page's first script uses one pixel of a plain canvas now, before it asks
+for the early surface (`PLANET_GPU_EARLY`): the graphics process is idle then
+and the channel is open in 2 or 3 ms.
+
+| medians of 9 warm visits in turns, each from another site, the engine held back, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| the page's thread waits for the graphics process | 111 ms | 19 ms |
+| the first world is seen | 1,517 ms | 1,442 ms |
+| page read | 1,328 ms | 1,261 ms |
+
+A first visit in a new browser had that wait in one of three before; in the
+others something had opened the channel already, and nothing is won.
+
+Tried on the same page and left, because the first world came no sooner: the
+second whole fit of the standings, the map drawn again when a sheet of pictures
+arrives, the build marker placed before the world. A CPU profile is no measure
+of such a wait: it put it on another function.
+
 ## The minimap projected each corner three times (2026-12-08)
 
 In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the
@@ -4700,6 +4728,33 @@ browser, or another graphics processor.
 
 `beta/minimap_look_test.py` and `beta/city_badge_sheet_test.py` hold the canvas, and all
 that is laid on it, to be in memory.
+
+### A slow page never had the map of directions (2026-12-25)
+
+The map of directions was drawn up in idle moments, a slice of 4 ms at a time, or one every
+two seconds if there were none. A page an eighth as fast has none while a game runs. After
+14 seconds and 102 turns the map was still not there, and each of those minimaps had been
+painted, at 25 ms, where a looked-up one takes 11: the computers it was made for were the
+ones that did not get it. A slice waits for 50 ms at most now (`PLANET_MINI_LOOK_WAIT_MS`).
+All of it takes 33 ms at that speed, which two or three turns with it win back.
+
+Watching, slowed from the load on, before and after:
+
+| | map there after | pictures a second | turns a second |
+|---|---|---|---|
+| lean page, an eighth of full speed | more than 14 s, 2.0 s | 23.6, 25.7 (5 of 5 pairs) | 7.9, 8.6 |
+| every effect, an eighth | more than 8 s, less than 8 s | 21.4, 22.3 (4 of 4) | 7.0, 7.4 |
+| lean page, a quarter | 1.5 s, .5 s | | |
+
+With the whole browser on the slow cores no difference was seen in 7 s (7.0 and 7.0).
+
+- **Slow the page before it loads.** The benches here slowed it from turn 20 or 45 on, when
+  the map had long been drawn up at full speed. That is a computer nobody has, and it hid this.
+- **Tried and taken out: the minimap's ground filled in the lean page's ground worker.** With
+  the page alone slowed it drew 5 to 8 pictures in a hundred more. But that leaves the worker
+  at full speed. With the whole browser on the slow cores the globe had turned by 2 degrees
+  when an answer came. Held to a pixel, six answers of eight were thrown away and the page was
+  slower (0 of 5 pairs better); held to six, it was no better than without (3 of 6).
 
 ## A flat world's minimap was 3,404 shapes (2026-12-25)
 

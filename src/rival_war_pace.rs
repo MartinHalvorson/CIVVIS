@@ -797,16 +797,16 @@ fn city_roll(seed: u64, city: u32) -> f64 {
     roll(seed ^ 0x5741_4C4C_5300, u32::MAX, city as usize, 0)
 }
 
-/// A deal that would bind the two players out of war: a friendship, an
-/// alliance or a defensive pact.
+/// A deal that would bind the two players out of war: a friendship or an
+/// alliance.
 fn binds(deal: &DiplomaticDeal) -> bool {
-    deal.friendship || deal.alliance.is_some() || deal.defensive_pact
+    deal.friendship || deal.alliance.is_some()
 }
 
-/// A friendship with no alliance or pact on it: the bond a warm Deity chair
+/// A friendship with no alliance on it: the bond a warm Deity chair
 /// takes.
 fn friendship_only(deal: &DiplomaticDeal) -> bool {
-    deal.friendship && deal.alliance.is_none() && !deal.defensive_pact
+    deal.friendship && deal.alliance.is_none()
 }
 
 /// The band of [`BOND_BANDS`] raw `turn` falls in.

@@ -211,3 +211,16 @@ fn a_scout_that_finds_a_natural_wonder_earns_ten_once() {
     assert_eq!(xp(&game, scout), 10);
     assert_eq!((xp(&game, idle), xp(&game, warrior)), (0, 0));
 }
+
+#[test]
+fn a_village_does_not_promote_a_rock_band() {
+    let (mut game, center, ring) = plain();
+    let band = game.spawn_unit("rock_band", 0, center);
+    let warrior = game.spawn_unit("warrior", 0, ring[0]);
+    let first = game.available_promotions(band)[0];
+    game.do_promote(0, band, &first).unwrap();
+    for (unit, promoted) in [(band, false), (warrior, true)] {
+        game.gain_xp(unit, 20);
+        assert_eq!(game.promotion_pending(unit), promoted);
+    }
+}

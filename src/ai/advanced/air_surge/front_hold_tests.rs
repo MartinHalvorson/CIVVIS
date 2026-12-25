@@ -233,7 +233,6 @@ fn the_armed_surge_target_s_peace_offer_is_refused() {
             friendship: false,
             peace: true,
             alliance: None,
-            defensive_pact: false,
             joint_war_target: None,
             promise: None,
             demand: false,
