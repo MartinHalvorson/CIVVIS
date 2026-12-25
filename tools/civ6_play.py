@@ -1172,6 +1172,36 @@ def state_export_enabled(args: argparse.Namespace) -> bool:
                 or getattr(args, "isolated_action_probes", False))
 
 
+def apply_opening_voyage(args, config: dict, binary: Path, *, deploy: Path | None = None, run=None) -> None:
+    """A direct bonus game has no supervisor to give Kupe the live ocean opening.
+
+    The gene acts only before the first city, when an embarked Settler cannot
+    find a site. A random leader or a loaded save can also be Kupe. Use the
+    installed game settings on attach. Leave every experimental arm intact.
+    """
+    if not args.civvis_decides or not ai_bonuses.asked(config):
+        return
+    own, off = args.civvis_with, args.civvis_without
+    explicit = [*own, *off, *live_screen.split(args.screen_gene)]
+    if any(lane_force.family(tag) == "founding-voyage" for tag in explicit):
+        return
+    path = (deploy or REPO_ROOT / "deploy") / "live-force-on.txt"
+    try:
+        live = lane_force.parse(path.read_text(encoding="utf-8"))
+    except OSError:
+        return
+    voyage = [tag for tag in live if lane_force.family(tag) == "founding-voyage"]
+    if len(voyage) != 1:
+        return
+    # A pinned binary can predate the voyage or already include it.
+    added, notes = lane_force.armed(binary, own, off, voyage, run)
+    for note in notes:
+        print(f"[bonuses] ocean start: {note}", flush=True)
+    if added:
+        args.civvis_with = [*own, *added]
+        print(f"[bonuses] ocean start: {added[0]} from {path.name}", flush=True)
+
+
 def supervised_brain_command(args: argparse.Namespace, run_dir: Path,
                              orders_db: Path, binary: Path) -> list[str]:
     """The decision worker's full command line — one builder, echoed whole by
@@ -6479,6 +6509,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
               f"{state['outcome'].get('kind')} at turn {state['turn']}", flush=True)
         return 0
 
+    apply_opening_voyage(args, config, binary)
     brain_log = (run_dir / "brain.log").open("a", buffering=1)
     brain = None
     first_brain = True
@@ -7532,6 +7563,7 @@ def _play(args: argparse.Namespace,
         if not binary.is_file():
             print(f"CIVVIS decision binary does not exist: {binary}", file=sys.stderr)
             return 4
+        apply_opening_voyage(args, config, binary)
         brain_log = (run_dir / "brain.log").open("a", buffering=1)
         command = supervised_brain_command(args, run_dir, orders_db, binary)
         brain = subprocess.Popen(
