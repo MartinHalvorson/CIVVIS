@@ -205,25 +205,7 @@ impl BasicAi {
                 let own_a = format!("A:{pid}");
                 let emergency_choice = g
                     .emergency_proposal_for_resolution(&resolution.id)
-                    .and_then(|proposal| {
-                        if crate::game::emergency_is_aid(&proposal.kind) {
-                            if g.is_at_war(pid, proposal.target) {
-                                Some("B:oppose".to_string())
-                            } else {
-                                Some("A:support".to_string())
-                            }
-                        } else if proposal.target == pid
-                            || g.are_friends(pid, proposal.target)
-                            || g.are_allied(pid, proposal.target)
-                        {
-                            // A Betrayal Emergency asks the target's friends too.
-                            Some("B:oppose".to_string())
-                        } else if proposal.eligible.contains(&pid) {
-                            Some("A:support".to_string())
-                        } else {
-                            None
-                        }
-                    });
+                    .and_then(|proposal| request_choice(g, pid, proposal));
                 if g.emergency_proposal_for_resolution(&resolution.id)
                     .is_some()
                     && emergency_choice.is_none()
@@ -320,6 +302,18 @@ impl BasicAi {
                         votes,
                     },
                 );
+            }
+        }
+        while let Some(request) = g
+            .requests_open_to(pid)
+            .into_iter()
+            .find(|request| request_choice(g, pid, request).as_deref() == Some("A:support"))
+            .map(|request| request.id)
+        {
+            if g.apply(pid, &Action::CallSpecialSession { request })
+                .is_err()
+            {
+                break;
             }
         }
         self.bilateral_trade(g, pid);
@@ -756,5 +750,26 @@ impl BasicAi {
                    sold.join(", "));
         }
         raised
+    }
+}
+
+/// How Basic votes on a request put to a Special Session.
+fn request_choice(g: &Game, pid: usize, proposal: &EmergencyProposal) -> Option<String> {
+    if crate::game::emergency_is_aid(&proposal.kind) {
+        if g.is_at_war(pid, proposal.target) {
+            Some("B:oppose".to_string())
+        } else {
+            Some("A:support".to_string())
+        }
+    } else if proposal.target == pid
+        || g.are_friends(pid, proposal.target)
+        || g.are_allied(pid, proposal.target)
+    {
+        // A Betrayal Emergency asks the target's friends too.
+        Some("B:oppose".to_string())
+    } else if proposal.eligible.contains(&pid) {
+        Some("A:support".to_string())
+    } else {
+        None
     }
 }

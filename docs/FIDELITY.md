@@ -6795,8 +6795,15 @@ major compete in it, and ran nothing else beside it.
 A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
 project for every request its owner takes part in.
 
-🟡 Calling a request costs 30 Favor in the game, and it is the caller's choice. Here every
-request is put, for nothing.
+**A request waits until somebody calls a Special Session for it**, for 30 Favor
+(`FAVOR_COST_FOR_EMERGENCY`; the live menu asks 30 for every kind, aid as well, though
+`FAVOR_COST_FOR_REQUEST` is 20). Aid is its target's to ask for. A hostile request is
+anybody's who is asked to join, one for each target in a call. The session opens at the end
+of the turn, and others may add their requests until then. Calls are blocked from the last
+special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
+In 149 live games our own seat, which calls nothing, had a request for aid waiting for
+tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
+would vote for and can pay.
 
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a

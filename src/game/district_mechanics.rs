@@ -4081,6 +4081,7 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
     );
     assert_eq!(medieval.pending_emergencies.len(), 1);
     medieval.turn = medieval.congress.as_ref().unwrap().closes;
+    medieval.call_every_request();
     medieval.process_congress();
     assert!(medieval.congress.as_ref().unwrap().resolutions[0]
         .id
@@ -4117,6 +4118,7 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     assert_eq!(queued.pending_emergencies, game.pending_emergencies);
     // The session opens before the next round's first player acts.
     assert_eq!((&queued.congress, &game.congress), (&None, &None));
+    game.call_every_request();
     game.turn += 1;
     game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
@@ -4332,6 +4334,7 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     game.capture_city(objective, 0);
     game.do_keep_city(0, objective).unwrap();
     assert_eq!(game.pending_emergencies[0].kind, "military");
+    game.call_every_request();
     game.turn += 1;
     game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();

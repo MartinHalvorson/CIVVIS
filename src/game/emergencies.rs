@@ -225,6 +225,7 @@ impl Game {
             eligible,
             requested: self.turn,
             religion,
+            called_by: None,
         });
     }
 
@@ -274,6 +275,50 @@ impl Game {
         if let Some(capital) = self.cities.palace_city_id(declarer) {
             self.call_emergency("betrayal", declarer, capital, None);
         }
+    }
+
+    /// The requests `pid` may put to a Special Session now, for
+    /// [`SPECIAL_SESSION_FAVOR`] each. One for aid is its target's to call, a
+    /// hostile one anybody's who is asked to join. A call opens the session at
+    /// the turn's end. In live games calls are blocked from the last special
+    /// session's result until 15 turns later (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`),
+    /// and until then a request waits.
+    pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
+        let blocked = self.last_special_session > 0
+            && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
+        if blocked || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR {
+            return Vec::new();
+        }
+        self.pending_emergencies
+            .iter()
+            .filter(|request| {
+                let asks = if emergency_is_aid(&request.kind) {
+                    request.target == pid
+                } else {
+                    request.eligible.contains(&pid) && self.has_met(pid, request.target)
+                };
+                // `LOC_WORLD_CONGRESS_TT_MAX_ONE_PROPOSAL`: one a target.
+                asks && !self
+                    .pending_emergencies
+                    .iter()
+                    .any(|other| other.called_by.is_some() && other.target == request.target)
+            })
+            .collect()
+    }
+
+    pub(super) fn do_call_special_session(&mut self, pid: usize, id: u32) -> Result<(), String> {
+        if !self
+            .requests_open_to(pid)
+            .iter()
+            .any(|request| request.id == id)
+        {
+            return Err("no such request can be put to a Special Session now".into());
+        }
+        self.players[pid].diplomatic_favor -= SPECIAL_SESSION_FAVOR;
+        if let Some(request) = self.pending_emergencies.iter_mut().find(|r| r.id == id) {
+            request.called_by = Some(pid);
+        }
+        Ok(())
     }
 
     /// `VotingBlockers`: the target of a hostile request may only vote against
