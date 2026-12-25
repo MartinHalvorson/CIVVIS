@@ -75,7 +75,7 @@ fn position() -> (Game, StateSnapshot, u32) {
 }
 
 fn choice(ai: &AdvancedAi, g: &Game) -> String {
-    ai.preferred_governor_promotion(g, 0, GrandStrategy::Religion, "victor")
+    ai.governor_promotion_for_board(g, 0, GrandStrategy::Religion, "victor")
         .unwrap()
 }
 
@@ -95,7 +95,7 @@ fn a_title_at_the_firing_city_buys_a_second_legal_shot() {
         GrandStrategy::Recovery,
     ] {
         assert_eq!(
-            ai.preferred_governor_promotion(&g, 0, strategy, "victor")
+            ai.governor_promotion_for_board(&g, 0, strategy, "victor")
                 .as_deref(),
             Some("embrasure"),
         );

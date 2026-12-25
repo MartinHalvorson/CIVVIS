@@ -40,7 +40,32 @@ impl AdvancedAi {
         })();
     }
 
-    pub(super) fn victor_has_a_shot(&self, g: &Game, pid: usize) -> bool {
+    /// Apply the live offer only after the usual priorities have chosen
+    /// Defense Logistics. All other governor decisions stand as planned.
+    pub(super) fn governor_promotion_for_board(
+        &self,
+        g: &Game,
+        pid: usize,
+        strategy: GrandStrategy,
+        governor: &str,
+    ) -> Option<String> {
+        let preferred = self.preferred_governor_promotion(g, pid, strategy, governor);
+        if governor == "victor"
+            && preferred.as_deref() == Some("defense_logistics")
+            && self.native_embrasure.is_some()
+            && g.available_governor_promotions(pid, governor)
+                .iter()
+                .any(|p| p == "embrasure")
+            && self.victor_has_a_shot(g, pid)
+        {
+            think!(self.journal(), Government, Decision, "Victor takes Embrasure before Defense Logistics";
+                   "his walls have a shot at an invading army and the city can still heal");
+            return Some("embrasure".to_owned());
+        }
+        preferred
+    }
+
+    fn victor_has_a_shot(&self, g: &Game, pid: usize) -> bool {
         let Some((turn, pos)) = self.native_embrasure else {
             return false;
         };

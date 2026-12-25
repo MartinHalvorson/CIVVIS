@@ -2316,15 +2316,6 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
-        if governor == "victor"
-            && available.iter().any(|p| p == "defense_logistics")
-            && available.iter().any(|p| p == "embrasure")
-            && self.victor_has_a_shot(g, pid)
-        {
-            think!(self.journal(), Government, Decision, "Victor takes Embrasure before Defense Logistics";
-                   "his walls have a shot at an invading army and the city can still heal");
-            return Some("embrasure".to_owned());
-        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         Self::governor_promotion_priority(strategy, governor)
             .iter()
@@ -2376,7 +2367,7 @@ impl AdvancedAi {
                 .unwrap_or(0);
             if primary_promotions < 2 {
                 if let Some(promotion) =
-                    self.preferred_governor_promotion(g, pid, strategy, primary)
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
                 {
                     if g.apply(
                         pid,
@@ -2420,7 +2411,7 @@ impl AdvancedAi {
                 }
             }
 
-            if let Some(promotion) = self.preferred_governor_promotion(g, pid, strategy, primary) {
+            if let Some(promotion) = self.governor_promotion_for_board(g, pid, strategy, primary) {
                 if g.apply(
                     pid,
                     &Action::PromoteGovernor {
@@ -2461,7 +2452,7 @@ impl AdvancedAi {
             }
 
             let next_promotion = priority.iter().find_map(|governor| {
-                self.preferred_governor_promotion(g, pid, strategy, governor)
+                self.governor_promotion_for_board(g, pid, strategy, governor)
                     .map(|promotion| ((*governor).to_string(), promotion))
             });
             if let Some((governor, promotion)) = next_promotion {
