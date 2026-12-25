@@ -52,7 +52,8 @@ fn a_palgum_needs_a_river() {
     assert!(game.can_produce(0, city, &palgum));
 }
 
-/// `BuildingPrereqs`: a wall stands on the one below it, and the Tsikhe is Georgia's last.
+/// `BuildingPrereqs`: a wall stands on the one below it, once that is whole, and the Tsikhe
+/// is Georgia's last.
 #[test]
 fn a_city_builds_its_walls_one_tier_at_a_time() {
     let tiers = |civ: &str| {
@@ -67,6 +68,9 @@ fn a_city_builds_its_walls_one_tier_at_a_time() {
         while let Some(Item::Building { building }) = game.next_wall(0, city) {
             game.cities.get_mut(&city).unwrap().buildings.push(building);
             built.push(building);
+            assert_eq!(game.next_wall(0, city), None, "{building} is damaged");
+            let whole = game.city_max_wall_hp(&game.cities[&city]);
+            game.cities.get_mut(&city).unwrap().wall_hp = whole;
         }
         built
     };

@@ -2225,8 +2225,8 @@ impl Game {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
-    /// The wall the city could build now. Each tier stands on the one below it, so there
-    /// is never a choice of two.
+    /// The wall the city could build now: none while the one it has is damaged. Each tier
+    /// stands on the one below it, so there is never a choice of two.
     pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {
         let walls = self
             .rules
