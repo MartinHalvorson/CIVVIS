@@ -122,7 +122,11 @@ class FairPlay(unittest.TestCase):
         # Never one meant for the person: `trade` alone settles, and only what `nextAsk` hands it.
         self.assertEqual(mark.count("nextAsk("), 2, "its definition and `trade`")
         self.assertIn("local ask = nextAsk(open);", mark)
-        self.assertIn("if ask.to ~= person() then return table.remove(list, i); end", mark)
+        self.assertIn('if ask.kind == "ACCEPTED" and ask.to ~= person() and (X.CivvisSoloSeats or listed)[ask.to] then', mark)
+        self.assertIn("deal:IsValid() == true and X.CivvisSoloTerms(from, to, items) ~= nil", mark)
+        seat = code(MOD / "CivvisSoloSeat.lua")
+        self.assertIn('if offer and offer.items then CivvisSolo.say(to, "ACCEPTED", offer.items); end', seat)
+        self.assertEqual(seat.count('CivvisSolo.say(to, "ACCEPTED"'), 1)
         self.assertIn('return type(open) == "table" and open.person or Game.GetLocalPlayer();', mark)
 
     def test_a_rival_does_to_another_only_what_the_game_allows(self):
