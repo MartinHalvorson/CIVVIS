@@ -316,3 +316,49 @@ fn persia_has_a_route_more_with_political_philosophy_and_better_roads() {
     assert_eq!((persia.0, rome.0), (1, 0));
     assert_eq!(persia.1, rome.1 + 1);
 }
+
+#[test]
+fn elizabeth_has_two_routes_more_after_her_first_great_admiral() {
+    let gained = |leader: &str, kind: &str| {
+        let (mut g, ..) = three_cities("England");
+        led_by(&mut g, 0, leader);
+        let before = g.trade_capacity(0);
+        g.players[0].gp_claimed.insert(kind.to_string(), 1);
+        g.trade_capacity(0) - before
+    };
+    assert_eq!(gained("LEADER_ELIZABETH", "admiral"), 2);
+    assert_eq!(gained("LEADER_ELIZABETH", "general"), 0);
+    assert_eq!(gained("LEADER_VICTORIA", "admiral"), 0);
+}
+
+#[test]
+fn cleopatras_trade_with_an_ally_counts_twice() {
+    let gained = |civ: &str, leader: Option<&str>, trades: bool| {
+        let (mut g, home, _, abroad) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, 0, leader);
+        }
+        if trades {
+            sent(&mut g, 0, home, abroad);
+        }
+        for (one, other) in [(0, 1), (1, 0)] {
+            let alliance = AllianceState {
+                kind: "economic".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: g.turn + 30,
+            };
+            g.players[one].alliances.insert(other, alliance);
+        }
+        g.process_diplomacy(0);
+        assert_eq!(
+            g.players[0].alliances[&1].points,
+            g.players[1].alliances[&0].points
+        );
+        g.players[0].alliances[&1].points
+    };
+    assert_eq!(gained("Egypt", None, true), 1.5);
+    assert_eq!(gained("Egypt", None, false), 1.0);
+    assert_eq!(gained("Egypt", Some("LEADER_RAMSES"), true), 1.25);
+    assert_eq!(gained("Greece", None, true), 1.25);
+}
