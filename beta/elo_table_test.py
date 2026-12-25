@@ -474,9 +474,9 @@ class Drawn(unittest.TestCase):
             self.pages[page, "four"] = path.as_uri()
             self.scored("four", 1280, page)
             for column, says in (
-                    ("continents6_no_diplo", "With Diplomatic off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
-                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but all three others are too close to call."),
-                    ("pangaea2_domination", "In the 2P duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
+                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and HolyRoller are too close to call."),
+                    ("continents6", "With every victory on, JackOfAllTrades leads the CIVVIS strategies, but the other three are too close to call."),
+                    ("pangaea2_domination", "In the two-player duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
                 self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
                 self.assertEqual(self.dev.evaluate("document.querySelector('[data-fair-sub] b').textContent"), says, page)
 
@@ -588,18 +588,18 @@ class Drawn(unittest.TestCase):
         self.assertIn("no official game leads to Lv 4 (Prince) yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
-        self.assertEqual(read["sub"], "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven. "
-                                      "Lv 4 (Prince) is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
-                                      "against the Firaxis AI and AI mods. Each level’s games help place its neighbors too.")
+        self.assertEqual(read["sub"], "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven. "
+                                      "The Firaxis AI at Lv 4 (Prince) is set at 1000. Rated from 270 games in Civilization VI over the last 30 days, "
+                                      "against the Firaxis AI and AI mods. A level’s games also help place the others.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.
         lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
-        self.assertEqual(self.dev.evaluate(lead), "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")
+        self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")
         self.assertTrue(read["titles"][1][4].endswith("\n170 behind HolyRoller: over the 150 that luck could make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
         for column, says in (("continents6", "With every victory on, MoonshotMaven leads the CIVVIS strategies, but HolyRoller is too close to call."),
-                             ("pangaea2_domination", None), ("continents6_no_diplo", "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven.")):
+                             ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, HolyRoller is clearly ahead of MoonshotMaven.")):
             self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
             self.assertEqual(self.dev.evaluate(lead), says, column)
         # Not of self-play, whose error is its own, nor with no strategy listed.
@@ -610,7 +610,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate(self.FAIR_READ), read)
         # Under the table, the marks that are on it and no other: no figure
         # is a bound yet, and no player listed has a star.
-        margin, unrated = "± 95% margin of error, white over 200", "– not rated there"
+        margin, unrated = "± 95% margin of error, white if over 200", "– not rated there"
         self.assertEqual(read["key"], [margin, unrated])
         self.assertFalse(read["page_wide"])
         # Include centaur games checked: the centaur joins, named for Dev,
@@ -723,7 +723,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(read["rows"][0], ["is-agent", "1", "Lv 4 (Prince) CIVVIS HolyRoller 20261127 Religion", self.NONE, "1920 ±30", "≥1837 ±30", "≥1837 ±30", self.DASH])
             self.assertEqual(read["titles"][0][4], "Lv 4 (Prince) CIVVIS HolyRoller 20261127 · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥1837; won 250 of 400 "
                                                    "self-play tables; Lv 4 (Prince) won none there, so it could be far higher")
-            self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "≥ Lv 4 (Prince) won no table there, so it could be far higher",
+            self.assertEqual(read["key"], ["± 95% margin of error, white if over 200", "≥ Lv 4 (Prince) won no table there, so it could be far higher",
                                            "– not rated there"])
             self.assertNotIn("beaten there", json.dumps(read["titles"], ensure_ascii=False))
 
@@ -776,11 +776,11 @@ class Drawn(unittest.TestCase):
             "6P Continents, Diplomatic and Religious victories off: CIVVIS self-play, 480 simulator tables of 6 players, read at the "
             "6P Continents, Diplomatic victory off fit, the nearest one played. Rank by this column",
             "2P Pangaea duel, Domination or Score only: no CIVVIS self-play fit yet"])
-        self.assertEqual(read["sub"], "Lv 4 (Prince) is 1000 in every column. Rated from 960 CIVVIS self-play tables in the simulator, where our "
+        self.assertEqual(read["sub"], "The stand-in for the Firaxis AI at Lv 4 (Prince) is set at 1000. Rated from 960 CIVVIS self-play tables in the simulator, where our "
                                       "agent with a level’s handicap stands in for the Firaxis AI. Only the strategies Civilization VI can test "
                                       "are listed. 6P Continents · No Diplo or Religion is read from the nearest kind played: 6P Continents, "
                                       "Diplomatic victory off.")
-        self.assertEqual(read["key"], ["± 95% margin of error, white over 200", "– not rated there"])
+        self.assertEqual(read["key"], ["± 95% margin of error, white if over 200", "– not rated there"])
         # The checks keep working in self-play: Cheating lists the levels
         # over Prince, none with a stand-in at these setups, and the title
         # swaps.
