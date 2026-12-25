@@ -13464,7 +13464,7 @@ fn the_hosts_embarked_flag_wins_over_the_tile_while_the_unit_stands_there() {
     );
 }
 
-/// Replays a recorded live run at one turn and prints seat 0's delegation at
+/// Replays a recorded live run at one turn and prints the local delegation at
 /// every met city-state beside the host's, so the Amani correction can be read
 /// off a real export rather than a fixture. Ignored by default; run it as
 ///
@@ -13512,7 +13512,8 @@ fn replay_city_state_envoys_against_the_host() {
                  suzerain host={} board={board_suzerain:?}",
             state.turn, minor.civ, minor.suzerain
         );
-        if board != host || (board_suzerain == Some(0)) != (minor.suzerain == 0) {
+        let host_ours = minor.suzerain >= 0 && minor.suzerain == state.seat.local_player;
+        if board != host || (board_suzerain == Some(0)) != host_ours {
             mismatches.push(minor.civ.clone());
         }
     }
