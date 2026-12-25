@@ -1357,6 +1357,13 @@ impl AdvancedAi {
             self.ordering(OrderStep::RaidPrize);
             return acted;
         }
+        if !holding_threatened_city
+            && !self.siege_needs_the_unit(g, pid, uid)
+            && self.base.plunder_step(g, pid, uid)
+        {
+            self.ordering(OrderStep::RaidPrize);
+            return true;
+        }
         if matches!(doctrine, UnitDoctrine::AirDefense | UnitDoctrine::AirStrike) {
             self.ordering(OrderStep::Air);
             let Some(action) = self.advanced_air_action(g, pid, uid, plan) else {
