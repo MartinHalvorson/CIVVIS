@@ -396,6 +396,10 @@
     if (startPosition) payload.start_position = startPosition;
     const worldAge = word("world_age");
     if (worldAge) payload.world_age = worldAge;
+    const disasters = word("disasters");
+    if (/^[0-4]$/.test(disasters || "")) payload.disasters = Number(disasters);
+    const barbarians = word("barbarians");
+    if (barbarians === "on" || barbarians === "off") payload.barbarians = barbarians === "on";
     const speed = word("speed");
     if (speed) payload.game_speed = speed;
     // `era` names both ends of the same question, so it travels as both: the
