@@ -8,7 +8,7 @@ use crate::Pos;
 /// [`WorldMap::distance`] from one tile. The shape of the map is looked at
 /// once, and on a globe the tile's row of distances is found once; each
 /// distance is then a sum or a few reads.
-pub(crate) struct Ruler<'a> {
+pub struct Ruler<'a> {
     map: &'a WorldMap,
     from: Pos,
     shape: Shape<'a>,
@@ -25,7 +25,7 @@ enum Shape<'a> {
 
 impl WorldMap {
     #[inline]
-    pub(crate) fn ruler(&self, from: Pos) -> Ruler<'_> {
+    pub fn ruler(&self, from: Pos) -> Ruler<'_> {
         let shape = match (self.sphere(), self.topology) {
             (Some(sphere), _) => sphere
                 .cached_row_to(from)
@@ -43,12 +43,13 @@ impl WorldMap {
 }
 
 impl Ruler<'_> {
-    pub(crate) fn from(&self) -> Pos {
+    #[inline]
+    pub fn from(&self) -> Pos {
         self.from
     }
 
     #[inline]
-    pub(crate) fn to(&self, pos: Pos) -> i32 {
+    pub fn to(&self, pos: Pos) -> i32 {
         match &self.shape {
             Shape::Wraps(width) => hex::wdistance(self.from, pos, *width),
             Shape::Flat => hex::distance(self.from, pos),
@@ -63,7 +64,7 @@ impl Ruler<'_> {
     /// The distance to `pos` if that is at most `limit`. On a flat map most
     /// tiles farther away than that already lie too many rows away.
     #[inline]
-    pub(crate) fn within(&self, pos: Pos, limit: i32) -> Option<i32> {
+    pub fn within(&self, pos: Pos, limit: i32) -> Option<i32> {
         if matches!(self.shape, Shape::Wraps(_) | Shape::Flat)
             && (self.from.1 - pos.1).abs() > limit
         {
@@ -73,7 +74,7 @@ impl Ruler<'_> {
     }
 
     #[inline]
-    pub(crate) fn reaches(&self, pos: Pos, limit: i32) -> bool {
+    pub fn reaches(&self, pos: Pos, limit: i32) -> bool {
         self.within(pos, limit).is_some()
     }
 }

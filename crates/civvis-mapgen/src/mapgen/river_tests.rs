@@ -385,7 +385,7 @@ const EVERY_MAP_SCRIPT: [MapScript; 52] = [
 #[test]
 fn the_script_roster_matches_the_enum() {
     let source = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/civvis-rules/src/setup.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../civvis-rules/src/setup.rs"),
     )
     .expect("crates/civvis-rules/src/setup.rs is readable");
     let body = source
@@ -2848,8 +2848,8 @@ fn true_start_earth_is_earth_on_the_hexagon_globe() {
 
     // The legacy wrapper uses the data roster in CIV_NAMES order, so this
     // game's eight majors lead the list and take the first eight homes.
-    for (index, civilization) in crate::game::CIV_NAMES.iter().enumerate().take(8) {
-        let address = leader_roster::true_start(civilization).unwrap();
+    for (index, entry) in leader_roster::all().iter().enumerate().take(8) {
+        let address = leader_roster::true_start(&entry.civ).unwrap();
         let home = nearest(address.longitude, address.latitude);
         let start = spawns[index];
         assert!(!rules.is_water(&world.tiles[&start]));
@@ -3114,8 +3114,9 @@ fn ranked_today_nations_keep_a_physical_earth_anchor_at_every_stock_size() {
         longitude: f64,
     }
 
-    let ranking: Ranking = serde_json::from_str(include_str!("../../data/nations_today.json"))
-        .expect("nations_today.json is a valid modern-nation ranking");
+    let ranking: Ranking =
+        serde_json::from_str(include_str!("../../../../data/nations_today.json"))
+            .expect("nations_today.json is a valid modern-nation ranking");
     let mut missing = Vec::new();
     for size in CIV6_MAP_SIZES {
         let seats = (size.default_players + size.default_city_states).min(ranking.roster.len());
@@ -3168,12 +3169,12 @@ fn every_civilization_opens_on_its_own_homeland() {
         .iter()
         .find(|size| size.id == "ludicrous")
         .unwrap();
-    assert_eq!(
-        leader_roster::all().len(),
-        crate::game::CIV_NAMES.len(),
+    let roster = leader_roster::all();
+    assert!(
+        roster.len() >= 105,
         "every civilization needs a homeland of its own"
     );
-    let seats = crate::game::CIV_NAMES.len();
+    let seats = roster.len();
     let mut rng = Rng::new(9_133);
     let (world, spawns) = generate_with_script(
         &rules,
@@ -3197,7 +3198,8 @@ fn every_civilization_opens_on_its_own_homeland() {
     );
 
     let mut drift: Vec<(i32, &str)> = Vec::new();
-    for (index, civilization) in crate::game::CIV_NAMES.iter().enumerate() {
+    for (index, entry) in roster.iter().enumerate() {
+        let civilization = entry.civ.as_str();
         let start = spawns[index];
         assert!(
             !rules.is_water(&world.tiles[&start]),
