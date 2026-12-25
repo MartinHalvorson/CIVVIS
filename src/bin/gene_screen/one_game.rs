@@ -632,6 +632,48 @@ mod tests {
             .expect("the game");
     }
 
+    /// The experiment's levels: 0 pays nothing, and 1 to 6 pay one part each.
+    #[test]
+    fn each_level_pays_one_part_of_deitys_bonus() {
+        let row = |level| {
+            let profile = Profile {
+                seat_cheat_level: Some(level),
+                ..Profile::deity_field()
+            };
+            let table = Table::new(&profile, &[], 0, 7, &[], None);
+            let world = table.world();
+            let seating = table.seating(&world);
+            let of = |pid: usize| {
+                let pay = world.handicap_yield_pct(pid);
+                let own = |kind: &str| {
+                    let mine = world.units.values().filter(|unit| unit.owner == pid);
+                    mine.filter(|unit| unit.kind == kind).count()
+                };
+                let paid = [pay.production, pay.gold, pay.science, pay.culture, pay.faith];
+                let fight = [world.handicap_combat_strength(pid), world.handicap_xp_pct(pid)];
+                (paid, fight, [own("settler"), own("builder"), own("warrior")])
+            };
+            println!("level {level}: seat {:?} rival {:?}", of(seating.measured[0]), of(seating.chairs[0]));
+            (of(seating.measured[0]), of(seating.chairs[0]))
+        };
+        let (base, chair) = row(0);
+        assert_eq!((base.0, base.1), ([0.0; 5], [0.0; 2]));
+        for level in 1..=6 {
+            let (seat, rival) = row(level);
+            assert_eq!(rival, chair, "the rivals keep theirs");
+            let mut want = base;
+            match level {
+                1 => want.0[0] = 100.0,
+                2 => want.0[1] = 100.0,
+                3 => want.0 = [0.0, 0.0, 40.0, 40.0, 40.0],
+                4 => want.1 = [4.0, 40.0],
+                5 => (want.2[0], want.2[1]) = (base.2[0] + 2, base.2[1] + 2),
+                _ => want.2[2] += 4,
+            }
+            assert_eq!(seat, want, "level {level}");
+        }
+    }
+
     /// `--seat-cheat-level` pays the measured seat what a Deity rival is paid
     /// and leaves it exempt, so the calibrated chairs still meet a human side.
     #[test]

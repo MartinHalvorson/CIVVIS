@@ -486,7 +486,7 @@ impl Profile {
         self.seat_cheat_level = text(args, "--seat-cheat-level").map(|spec| {
             spec.parse()
                 .ok()
-                .filter(|level| (1..=6).contains(level))
+                .filter(|level| (0..=6).contains(level))
                 .unwrap_or_else(|| {
                     refuse(format!(
                         "--seat-cheat-level takes a level from 1 to 6 (Deity's own is 4); {spec:?} is not"

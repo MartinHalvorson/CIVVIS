@@ -3888,11 +3888,9 @@ impl Rules {
     /// Deity off `cheat_scale` (Lv 9 and Lv 10). `None` past the top of the
     /// scale. Only the `ai_*` fields are the seat's: see `cheat_scale`.
     pub fn cheat_rung(&self, level: usize) -> Option<&DifficultySpec> {
+        // Experiment: levels 1 to 6 are the six parts of Deity's bonus, one each.
         let order = self.fair_order() + level;
-        self.difficulties
-            .values()
-            .chain(self.cheat_scale.values())
-            .find(|spec| spec.order == order)
+        self.cheat_scale.values().find(|spec| spec.order == order)
     }
 
     /// The top of the scale of cheating: 6 with the shipped data.
