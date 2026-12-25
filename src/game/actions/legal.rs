@@ -2975,6 +2975,9 @@ impl Game {
                     }
                 }
             }
+            if self.can_plunder_trade_route(pid, u) {
+                acts.push(Action::PlunderTradeRoute { unit: uid });
+            }
             self.push_religious_special_actions(pid, p, uid, u, acts);
             if u.kind == "apostle"
                 && u.moves_left > 0.0
