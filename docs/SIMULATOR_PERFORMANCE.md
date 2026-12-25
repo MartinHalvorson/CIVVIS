@@ -59,6 +59,21 @@ and -4.5% on flat maps, every game the same.
 no finer than a percent or two. To find a slowdown that got through: count a
 few seeds with `/usr/bin/time -l` at several commits, then compare
 `/usr/bin/sample` of the two builds beside the step.
+## 2026-12-24: a Builder's jobs are measured from each other once
+
+A Builder's next job is the first of the best run among its twelve best jobs,
+and the search for that run asked the map for the distance between two jobs at
+every step, up to 1,452 times for at most 66 distances. They are laid out
+beforehand now (`best_run`, `ai/advanced/production_first/crews.rs`):
+**-0.85%** of instructions over 100 turns of `civvis site-bench` (-0.65% to
+-1.20% on seven seeds) and nothing beyond the spread on flat maps, where a
+distance is a subtraction. Every game the same. The table has a fixed size on
+the stack: as a vector of vectors, filled both ways, it saved 0.51%.
+
+⚠ Built beside it and dropped: ending the Builder's walk search once every job
+had its price. The search is 1.7% of a browser's samples and the change saved
+0.02%, for a hundred lines. So did skipping the list of an empire's actions
+for a seat with no nuclear device to launch: 0.34% of samples, 0.03% saved.
 
 ## 2026-12-24: tables worked out from the rules are kept for every seat
 

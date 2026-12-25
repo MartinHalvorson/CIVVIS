@@ -116,7 +116,7 @@ log is 54 KB gzipped.
   fires.
 
 **Presumed core** (84): never exercised by a tested window, read by rule code,
-so kept. Among them `current`, `winner`, `peace_treaties`, `war_weariness`,
+so kept. Among them `current`, `winner`, `peace_treaties`, `war_weariness_by_enemy`,
 the age thresholds, `past_governments`, `tourism_pressure`,
 `great_work_pieces`, the space-race and mass-driver state, citizen locks and
 focus, defensive pacts, promises, anarchy, competitions, flood and fallout
