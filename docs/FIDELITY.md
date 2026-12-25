@@ -7088,6 +7088,12 @@ was gone afterwards in all 26 without the Dark Age card. With the card slotted
 it paid one charge and stood there with no movement left, except in 3 of 22
 where it was gone; those may have dropped the card on the same turn.
 
+**Where it is launched, live.** Our Apostles launch it at the Holy City or one
+tile from it, which is where our rule let them. On December 16, 2026 one launched
+it from the Holy City's Holy Site two tiles out, and the game took it: an
+Inquisitor was bought the same turn. So the Holy Site counts too. 🟡 No order was
+refused for the tile it stood on, so the game's true limit may be wider still.
+
 **Beliefs in the score, live.** In 92 turns that added a belief to our religion
 the host's score rose a median 6 after Era Score, technologies and civics are
 taken out, against 1 in 12,608 turns that did not.
@@ -7959,6 +7965,35 @@ What the engine now does:
 No player's view shows what lies in the ground. A mirrored board gets its sites
 from the host and lays none. A game that opens in the Modern era or later has
 its sites from the first turn.
+
+## Where a religion is founded, and how strongly it starts (2026-12-25)
+
+A Great Prophet founds "at a Holy Site district or Stonehenge", and that
+"establishes this city as a Holy City". So a player with two such cities chooses
+between them. We always took the older one. `Action::FoundReligion` now names the
+city when there is more than one. Without a name it is still the oldest, and that
+is what our controllers ask for. In both live games with two finished Holy Sites
+the Holy City was the one whose Holy Site the Prophet stood on.
+
+100 of the 330 logged games have a founding of our own with a state on either
+side of it:
+
+| in the founder's cities | the host | the engine had |
+|---|---|---|
+| Pressure of the new religion in the Holy City | 200 a Citizen (`RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP`), exactly in 96 | 1,000 |
+| The founder's other city with a finished Holy Site or with Stonehenge | 200 a Citizen too, in all 4, one with that turn's gains on top | 1,000 |
+| A Holy Site still being built | only the turn's passive pressure, 16 at most, in all 9 | the same |
+| Pressure of other religions there | gone, in 30 of 31 | kept |
+| Pressure of no religion | unchanged, in all 100 | unchanged |
+
+Four Holy Cities were off the 200 by what else happened that turn. Two had 50
+more, as a new Citizen brings; one had the first turn's 4. The last had 2,880 of
+its 3,200 with 200 of the rival religion back, which looks like a rival
+Missionary's spread. A founder with neither a Holy Site nor Stonehenge is no
+longer offered a founding that would be refused.
+
+🟡 A Prophet of ours is not a unit and walks nowhere: it founds on the turn it
+comes.
 
 ## Four leaders' missing rows (2026-12-24)
 

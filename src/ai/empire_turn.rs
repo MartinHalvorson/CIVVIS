@@ -492,6 +492,7 @@ impl BasicAi {
                         &Action::FoundReligion {
                             follower: Name::new(&follower),
                             founder: Name::new(founder),
+                            city: None,
                         },
                     )
                     .is_ok()

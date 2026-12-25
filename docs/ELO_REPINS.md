@@ -3671,3 +3671,16 @@ The engine before this change measures **16,443 decisions /
 `0x3ad8_cd7c_4a04_ba56`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v125 (2026-12-25) — a religion starts with 200 pressure a Citizen
+
+A founding put 1,000 pressure of the new religion in each city that could found
+it and left the other religions' there. The game puts 200 for each Citizen and
+takes the others' away (100 logged foundings, `docs/FIDELITY.md`, "Where a
+religion is founded, and how strongly it starts"). So small Holy Cities start
+weaker, large ones stronger, and none starts divided.
+
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

@@ -127,6 +127,7 @@ fn a_religion_may_be_founded_with_an_enhancer_and_an_apostle_adds_the_founder_be
     let found = |founder: Name| Action::FoundReligion {
         follower: crate::name!("work_ethic"),
         founder,
+        city: None,
     };
     let legal = game.legal_actions(0);
     for second in ["pilgrimage", "defender_of_the_faith", "mosque"] {
