@@ -3,7 +3,7 @@ use crate::game::{LeaderPool, VictoryConditions};
 use crate::server::Params;
 use crate::setup::{
     BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapTopology, StartPosition,
-    TacticsRules, TurnStructure,
+    TacticsRules, TurnStructure, WorldAge,
 };
 
 fn params() -> Params {
@@ -11,6 +11,7 @@ fn params() -> Params {
         map_topology: MapTopology::Flat,
         map_poles: MapPoles::Poles,
         start_position: StartPosition::Standard,
+        world_age: WorldAge::Standard,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),

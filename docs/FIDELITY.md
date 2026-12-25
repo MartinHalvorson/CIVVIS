@@ -2781,6 +2781,39 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## World Age (2026-12-25)
+
+CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
+new|standard|old` now gives each script the number its own file gives it:
+
+| | New | Standard | Old |
+|---|---:|---:|---:|
+| Island Plates | 3 | 2 | 1 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes | 5 | 3 | 2 |
+
+What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
+middle column. It widens the two bands of the hills field and lowers the cuts for
+Mountains and their foothills, multiplies the tectonic plates by 1.5 on New and
+0.75 on Old, and sets land for each lone peak (`8 + 3 * age`) and each Volcano
+(`(8 - age) * 50`). Lakes sets its own age for the ground, so there only the
+Volcanoes follow the setting.
+
+20 six-player worlds for each, flat; a globe reads alike:
+
+| | Hills, of land | Mountains, of land | Volcanoes a world |
+|---|---:|---:|---:|
+| Continents: New, Standard, Old | 33.8%, 25.2%, 21.0% | 8.1%, 8.4%, 9.4% | 9.3, 6.2, 5.5 |
+| Pangaea: New, Standard, Old | 36.8%, 27.5%, 22.4% | 8.4%, 8.3%, 8.1% | 10.5, 7.1, 6.2 |
+
+A new world has no more Mountains than an old one: it has more ranges and fewer
+lone peaks.
+
+CIVVIS's own world types take the same changes to their own cuts. Earth's ranges
+are real and an arena has none, so neither follows the setting. The lobby's fourth
+choice, Random, is not offered. Standard is the default and its worlds are the same
+as before, seed for seed. No recorded game was played on New or Old, so those two
+rest on the scripts.
+
 ## Balanced and Legendary starts (2026-12-25)
 
 Civ VI's Start Position has three settings, and CIVVIS played only Standard.

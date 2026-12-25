@@ -51,7 +51,7 @@ const LEGENDARY_BONUSES: i32 = 5;
 pub(super) fn add_resources(
     wm: &mut WorldMap,
     rules: &Rules,
-    rule: StartRule,
+    options: MapOptions,
     starts: &[Pos],
     occupied: &BTreeSet<Pos>,
     rng: &mut Rng,
@@ -62,12 +62,12 @@ pub(super) fn add_resources(
         occupied,
         rng,
     };
-    match rule.position {
+    match options.start_position {
         StartPosition::Standard => {}
         StartPosition::Balanced => {
             for start in starts {
                 giver.remove_one(*start);
-                giver.add_strategics(*start, rule.era);
+                giver.add_strategics(*start, options.start_era);
             }
         }
         StartPosition::Legendary => {
@@ -75,7 +75,7 @@ pub(super) fn add_resources(
             // the first in line gets nearly everything.
             let (mut luxuries, mut bonuses) = (LEGENDARY_LUXURIES, LEGENDARY_BONUSES);
             for start in starts {
-                giver.add_strategics(*start, rule.era);
+                giver.add_strategics(*start, options.start_era);
                 if giver.on_a_divide(*start) {
                     luxuries -= 1;
                 } else {

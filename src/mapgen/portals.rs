@@ -26,6 +26,7 @@ pub(super) fn generate(
     minors: usize,
     script: MapScript,
     poles: MapPoles,
+    world_age: WorldAge,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
     // A hex disk holds 3r(r+1)+1 tiles. Even the largest lobby must
@@ -35,7 +36,9 @@ pub(super) fn generate(
     let radius = (area / 3).isqrt().max(8).max((count - 1).div_ceil(6)) as i32;
     let (mut home, zone) = WorldMap::portal_template(count, radius);
     let center = zone.center;
-    cut_from_sheet(&mut home, center, radius, rules, script, poles, rng);
+    cut_from_sheet(
+        &mut home, center, radius, rules, script, poles, world_age, rng,
+    );
 
     let kept = open_the_gates(&mut home, &zone);
     water_the_capital(&mut home, center, &kept, rng);
@@ -72,6 +75,7 @@ pub(super) fn generate(
 
 /// Roll a flat world of the type asked for and lay a round piece of it, with
 /// a good start in the middle, on the home board.
+#[allow(clippy::too_many_arguments)]
 fn cut_from_sheet(
     home: &mut WorldMap,
     center: Pos,
@@ -79,6 +83,7 @@ fn cut_from_sheet(
     rules: &Rules,
     script: MapScript,
     poles: MapPoles,
+    world_age: WorldAge,
     rng: &mut Rng,
 ) {
     // In a flat map's proportions, and never under the smallest one the
@@ -87,7 +92,7 @@ fn cut_from_sheet(
     let width = height * 8 / 5;
     let size = MapSize::for_players(4);
     // No natural wonders: a wonder in every zone is the same wonder many times.
-    let (sheet, _) = generate_with_script(
+    let (sheet, _) = generate_with_script_and_leader_starts(
         rules,
         width,
         height,
@@ -98,6 +103,12 @@ fn cut_from_sheet(
         script,
         MapTopology::Flat,
         poles,
+        &[],
+        &[],
+        MapOptions {
+            world_age,
+            ..MapOptions::default()
+        },
         rng,
     );
     // The whole disk fits on the sheet, clear of its seam and its polar rows.

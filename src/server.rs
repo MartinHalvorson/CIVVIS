@@ -28,7 +28,7 @@ use crate::rules::Rules;
 use crate::setup::{
     battlefield_sizes, future_era_from_id, future_era_id, start_era_from_id, start_era_id,
     turn_structure_id, BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize,
-    MapTopology, StartPosition, TacticsEra, TacticsRules, TurnStructure,
+    MapTopology, StartPosition, TacticsEra, TacticsRules, TurnStructure, WorldAge,
 };
 use crate::Pos;
 
@@ -566,6 +566,8 @@ pub struct Params {
     pub map_poles: MapPoles,
     /// How the starts are chosen: Civ VI's Balanced, Standard or Legendary.
     pub start_position: StartPosition,
+    /// How much of the land is Hills: Civ VI's New, Standard or Old.
+    pub world_age: WorldAge,
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub victory_conditions: VictoryConditions,
@@ -2316,6 +2318,7 @@ impl Session {
             map_topology: params.map_topology,
             map_poles: params.map_poles,
             start_position: params.start_position,
+            world_age: params.world_age,
             difficulty: params.difficulty.clone(),
             speed: params.speed.clone(),
             human_seats,
@@ -2442,6 +2445,7 @@ impl Session {
         params.map_script = game.map_script;
         params.map_poles = game.map_poles;
         params.start_position = game.start_position;
+        params.world_age = game.world_age;
         params.game_speed = game.game_speed;
         params.max_turns = game.max_turns;
         params.difficulty = game.difficulty.clone();
@@ -3991,6 +3995,7 @@ fn stock_opening_params(seed: u64) -> Params {
         // cold at the poles. Explicit setup choices still take precedence.
         map_poles: MapPoles::Poles,
         start_position: StartPosition::Standard,
+        world_age: WorldAge::Standard,
         game_speed: GameSpeed::Online,
         max_turns: GameSpeed::Online.turn_limit(),
         victory_conditions: VictoryConditions {
@@ -4061,6 +4066,7 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
         "shape": params.map_topology.id(),
         "poles": params.map_poles.id(),
         "start_position": params.start_position.id(),
+        "world_age": params.world_age.id(),
         "speed": params.game_speed.id(),
         "leader_pool": params.leader_pool.id(),
         "teams": params.teams,
@@ -4212,6 +4218,9 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         .and_then(StartPosition::from_id)
     {
         p.start_position = v;
+    }
+    if let Some(v) = request["world_age"].as_str().and_then(WorldAge::from_id) {
+        p.world_age = v;
     }
     // Heat was a boolean once — poles on or off. Only its `true` still names a
     // world that exists, and it names it plainly, so an old client sending it
