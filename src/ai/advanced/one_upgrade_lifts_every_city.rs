@@ -58,7 +58,10 @@
 
 use super::*;
 
+mod funding;
 mod native_frontier_archer;
+
+const MAX_HELD_UPGRADE_GOLD: f64 = 250.0;
 
 /// Strength one upgrade must add to every city's defence or ranged strike
 /// before it goes ahead of the treasury floor.
@@ -137,9 +140,8 @@ impl AdvancedAi {
     /// qualifying city-lifting upgrade is available under military threat
     /// (at war with a major, deterred by a stronger neighbor, or watched at
     /// the capital). Zero with the gene off, at peace without threat, or when
-    /// no qualifying upgrade is ready.
+    /// no qualifying upgrade is ready or within four turns of income.
     pub(super) fn city_lift_upgrade_gold_held(&self, g: &Game, pid: usize) -> f64 {
-        const MAX_HELD_UPGRADE_GOLD: f64 = 250.0;
         if !self.one_upgrade_lifts_every_city
             || g.players[pid].is_barbarian
             || g.player_city_ids(pid).is_empty()
@@ -172,7 +174,9 @@ impl AdvancedAi {
             }
             cheapest = Some(cheapest.map_or(gold, |best| best.min(gold)));
         }
-        cheapest.unwrap_or(0.0)
+        cheapest
+            .or_else(|| self.city_strike_savings(g, pid))
+            .unwrap_or(0.0)
     }
 
     /// `one-upgrade-lifts-every-city`: take every Gold upgrade that lifts

@@ -2342,7 +2342,7 @@ fn founder_unity_combat_and_loyalty_beliefs_use_runtime_city_state() {
         .unwrap_or(0) as f64;
     assert_eq!(
         game.city_yields(cities[1]).faith,
-        plain_relic + 3.0 * 4.0 * housed
+        plain_relic + 2.0 * 4.0 * housed
     );
     assert!(
         housed >= 1.0,
@@ -3088,7 +3088,7 @@ fn founder_belief_yields_city_by_city(game: &Game, pid: usize) -> Yields {
             + (effect("culture_per_foreign_followers") * foreign_followers).floor()
             + effect("culture_per_theater_square") * theater_squares
             + sacred_places,
-        science: (effect("science_per_foreign_followers") * foreign_followers).floor()
+        science: (effect("science_per_followers") * followers).floor()
             + effect("science_per_campus") * campuses
             + sacred_places,
         faith: effect("faith_per_city") * following

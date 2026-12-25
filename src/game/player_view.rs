@@ -8169,6 +8169,7 @@ fn public_city(c: &RememberedCity) -> City {
         religion_next_seen: None,
         occupied_from: c.occupied_from,
         occupation_grievance: None,
+        won_in_war: false,
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
         keepsakes: Default::default(),
