@@ -56,6 +56,7 @@
     "defense": -2
   },
   "reef": {
+    "blocks_district": true,
     "yields": {
       "food": 1,
       "production": 1
@@ -72,6 +73,7 @@
     "impassable": true
   },
   "volcano": {
+    "blocks_district": true,
     "impassable": true,
     "volcano": true
   },

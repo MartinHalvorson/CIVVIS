@@ -31,7 +31,7 @@ use crate::specmap::SpecMap;
 
 use crate::setup::{
     BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
-    TacticsRules, TurnStructure,
+    TacticsRules, TurnStructure, WorldAge,
 };
 use crate::world::{
     DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
@@ -10796,6 +10796,8 @@ pub struct GameOptions {
     /// The lobby's Start Position: Balanced, Standard or Legendary. Read once,
     /// while the world is made.
     pub start_position: StartPosition,
+    /// The lobby's World Age: New, Standard or Old. Read once, likewise.
+    pub world_age: WorldAge,
     pub difficulty: String,
     /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
     /// cadence — independent of `difficulty`. See
@@ -11042,6 +11044,7 @@ impl GameOptions {
             map_topology: MapTopology::default(),
             map_poles: MapPoles::default(),
             start_position: StartPosition::default(),
+            world_age: WorldAge::default(),
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
             speed: default_speed(),
@@ -12394,8 +12397,10 @@ pub struct Game {
     /// baked into the terrain — this is kept so that a loaded game can still
     /// say what it was set up with, and offer the same world again.
     pub map_poles: MapPoles,
-    /// How this world's starts were chosen, kept for the same reason.
+    /// How this world's starts were chosen and how old it is, kept for the
+    /// same reason.
     pub start_position: StartPosition,
+    pub world_age: WorldAge,
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub turn: u32,
@@ -12821,6 +12826,8 @@ struct GameSer {
     /// without it was rolled on.
     #[serde(default, skip_serializing_if = "StartPosition::is_standard")]
     start_position: StartPosition,
+    #[serde(default, skip_serializing_if = "WorldAge::is_standard")]
+    world_age: WorldAge,
     #[serde(default)]
     game_speed: GameSpeed,
     #[serde(default)]
@@ -13129,6 +13136,7 @@ impl From<GameSer> for Game {
             leader_pool: s.leader_pool.available_or_default(),
             map_poles: s.map_poles,
             start_position: s.start_position,
+            world_age: s.world_age,
             game_speed,
             max_turns: s.max_turns,
             turn: s.turn,
@@ -13407,6 +13415,7 @@ impl From<Game> for GameSer {
             leader_pool: g.leader_pool,
             map_poles: g.map_poles,
             start_position: g.start_position,
+            world_age: g.world_age,
             game_speed: g.game_speed,
             max_turns: g.max_turns,
             turn: g.turn,

@@ -9626,6 +9626,8 @@ mod hidden_resource_wonder_tests;
 #[cfg(test)]
 mod menu_rules_tests;
 #[cfg(test)]
+mod site_clearing_tests;
+#[cfg(test)]
 mod wonder_progress_tests;
 
 #[cfg(test)]

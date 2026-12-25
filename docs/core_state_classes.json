@@ -446,6 +446,7 @@
 "visibility_memory_version": "setup",
 "wars": "core",
 "winner": "presumed core",
+"world_age": "setup",
 "world_era": "core",
 "world_era_countdown_end": "core",
 "world_era_since": "core"
@@ -887,6 +888,7 @@
 "visibility_memory_version": "feeds-record",
 "wars": "core",
 "winner": "untested",
+"world_age": "untested",
 "world_era": "core",
 "world_era_countdown_end": "core",
 "world_era_since": "core"

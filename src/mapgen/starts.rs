@@ -1342,7 +1342,7 @@ pub(super) struct SeatRequest<'a> {
     pub(super) num_minor_spawns: usize,
     pub(super) leader_starts: &'a [TrueStartPoint],
     pub(super) minor_starts: &'a [Option<TrueStartPoint>],
-    pub(super) start_rule: StartRule,
+    pub(super) options: MapOptions,
 }
 
 /// The end of map generation, once the terrain is final: choose every start,
@@ -1362,7 +1362,7 @@ pub(super) fn place_starts_and_finish(
         num_minor_spawns,
         leader_starts,
         minor_starts,
-        start_rule,
+        options,
     } = seats;
     // --- spawns. Civilization VI does not search for good plots and hope they
     // come out spread: `AssignStartingPlots` calls
@@ -1489,7 +1489,7 @@ pub(super) fn place_starts_and_finish(
         &wm,
         rows,
         script,
-        start_rule.position,
+        options.start_position,
         num_major_spawns,
         num_minor_spawns,
     );
@@ -1927,7 +1927,7 @@ pub(super) fn place_starts_and_finish(
                     .copied()
                     .collect::<Vec<_>>(),
             );
-            gifts::add_resources(&mut wm, rules, start_rule, &region_order, &occupied, rng);
+            gifts::add_resources(&mut wm, rules, options, &region_order, &occupied, rng);
         }
     } else {
         for site in &occupied {
