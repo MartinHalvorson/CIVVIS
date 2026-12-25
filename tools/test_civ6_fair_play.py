@@ -150,6 +150,10 @@ class FairPlay(unittest.TestCase):
         made = turns[turns.index("GameEvents.CivvisSoloPact.Add("):]
         self.assertLess(made.index("diplomacy:IsAtWarWith(order.Target) then return; end"), made.index("SetHas"))
         agent = code(MOD / "CivvisControlAgent.lua")
+        asked = seat[seat.index("function CivvisSolo.befriend("):seat.index("DiplomacyManager = CivvisSolo.over(")]
+        self.assertLess(asked.index('IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true'),
+                        asked.index('CivvisSolo.say(to, "DECLARE_FRIEND");'), "the person answers it themselves")
+        self.assertNotIn("CivvisSoloPact", asked)
         self.assertIn('(kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true '
                       "and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then", agent)
 

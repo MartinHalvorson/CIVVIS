@@ -20745,6 +20745,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then
 		return CivvisSolo.pact(subject, kind == "alliance" and verb or nil);
 	end
+	if kind == "friendship" and cfg.SoloSeat == true and CivvisSolo ~= nil and subject == CivvisSolo.person() then
+		return CivvisSolo.befriend(subject);
+	end
 
 	-- Delegations and embassies: diplomatic visibility and a relationship
 	-- modifier for pocket change. `verb` is the session name
