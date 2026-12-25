@@ -1510,6 +1510,7 @@ impl Game {
             food: 0.0,
             production: 0.0,
             production_progress: BTreeMap::new(),
+            leftover_production: 0.0,
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
             border_tiles_grown: 0,

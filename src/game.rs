@@ -7631,6 +7631,11 @@ pub struct City {
     /// progress (or unassigned overflow when the queue is empty).
     #[serde(default)]
     pub production_progress: BTreeMap<String, f64>,
+    /// The part of `production` that the last build left over. It helps the
+    /// next one for a turn and is never passed on again. Read it through
+    /// `Game::leftover_production`.
+    #[serde(default)]
+    pub leftover_production: f64,
     /// Strategic material already committed to paused or active unit builds,
     /// keyed by `item_progress_key`. This prevents production switching from
     /// charging twice while still charging when a build begins, as Civ VI does.
