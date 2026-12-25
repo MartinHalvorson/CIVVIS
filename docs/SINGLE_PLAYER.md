@@ -661,6 +661,9 @@ result screen shows it with **Pause**, which keeps the result up until
   standing in* instead of *Next game in*, and at zero the same world plays on. Once
   one civilization is left, or after a drawn battle, the next game starts as
   usual.
+- While **Last civ standing** is chosen, by the button or by **Always on**, the
+  standings keep their **NUK** column, the nuclear devices each civilization
+  holds. At other times it is one of the first columns a narrow table drops.
 
 Leaving the screen alone starts the next world when the count reaches zero;
 **Restart sim** starts one at once.
