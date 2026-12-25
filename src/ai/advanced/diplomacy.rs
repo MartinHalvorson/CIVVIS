@@ -276,10 +276,7 @@ impl AdvancedAi {
                 (plan.strategy, promise),
                 (GrandStrategy::Expansion, "no_settling")
                     | (GrandStrategy::Religion, "no_conversion")
-                    | (
-                        GrandStrategy::Conquest | GrandStrategy::Recovery,
-                        "no_city_state_attack"
-                    )
+                    | (GrandStrategy::Culture, "no_excavating")
             );
             value += if conflicts_with_plan { -130.0 } else { 20.0 };
         }

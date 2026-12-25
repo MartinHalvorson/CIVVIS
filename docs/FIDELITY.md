@@ -1968,10 +1968,19 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-Two rows remain, the Dark Age cards Twilight Valor and Letters of Marque. The
-file that deletes them loads only in the Dramatic Ages mode
+One row remains, the Dark Age card Letters of Marque. The file that deletes it
+and Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
-Age offers both: 54 and 43 of 241 logged seats had them on the menu.
+Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Twilight Valor** has its rules since 2026-12-24
+(`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
+Strength to melee, anti-cavalry, cavalry, naval melee and recon units, and to the
+Nihang, when they attack, whatever they attack. The War Cart carries none of
+these class tags and gets nothing. Its owner's units do not heal outside their
+own territory. The game's text says "your territory" and its two modifiers name
+foreign and neutral land; that a suzerain's units do not heal in the land of
+their city-state either is our reading and has not been seen in a game.
 
 ## Running the audit without an install
 
@@ -4263,8 +4272,9 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 (+50% Gold with a Stock Exchange, +25% Production with a Factory, -2 Amenities
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
-their slot. Twilight Valor and Letters of Marque are not modelled yet. An
-ordinary game offers them; only the Dramatic Ages mode deletes them.
+their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
+healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
 
@@ -6731,6 +6741,40 @@ the city.
 
 Still missing: the Religious, Nuclear and Betrayal Emergencies, more than one
 request in a Special Session, and the 30 Favor it costs to call one.
+
+
+
+## Promises and refusals (2026-12-24)
+
+`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
+the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
+it is done after one. The live log keeps which stand with each rival and the
+balance of Grievances: 736 of them in 361 games.
+
+| | The game | The engine had |
+|---|---|---|
+| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
+| Asking | 30 Favor, returned on a refusal | free |
+| Refusing | 25, each time | 25, 50, 75 |
+| Doing it again after refusing | 25 each time, for 30 turns | nothing |
+| Not answering | the same as refusing | nothing |
+| Breaking a promise | 100, each time | 100, 125, 150 |
+| How long either stands | 30 turns at every speed | 20 on Online |
+| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
+| Spying | a Spy caught or killed | any mission, from its first turn |
+| At war with the one who asked | nothing counts | counted |
+| A refused demand for Gold | no Grievances | 25, 50, 75 |
+
+A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
+caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
+got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
+one (131 of 386), and 1 of 80 at 9 hexes.
+
+**The live seat.** The export calls these `promises_received`, and the mirror took
+them for promises the rival had made to us. They are what it asked of us, and our
+controller answers every request with a refusal. `src/mirror/rivals.rs` now books
+them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
+them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
 
 ## Four leaders' missing rows (2026-12-24)
 
