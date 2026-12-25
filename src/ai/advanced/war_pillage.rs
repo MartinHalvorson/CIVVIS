@@ -189,10 +189,6 @@ impl AdvancedAi {
                         if (safe || lifesaver)
                             && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
                         {
-                            *g.players[pid]
-                                .counters
-                                .entry("war_pillage:land_pillages".to_string())
-                                .or_insert(0) += 1;
                             targeted_tiles.insert(origin);
                             if let Some(now) = g.units.get(&uid) {
                                 let score_val = score.value;
@@ -334,10 +330,6 @@ impl AdvancedAi {
             {
                 break;
             }
-            *g.players[pid]
-                .counters
-                .entry("war_pillage:coastal_raids".to_string())
-                .or_insert(0) += 1;
             if let Some(now) = g.units.get(&uid) {
                 think!(self.journal(), Military, Decision,
                     "{} coastal-raids {:?} for {value:.0}", plain(now.kind.as_str()), target;
@@ -469,10 +461,6 @@ impl AdvancedAi {
                 .is_some_and(|u| g.can_unit_pillage(pid, u))
             && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
         {
-            *g.players[pid]
-                .counters
-                .entry("war_pillage:land_pillages".to_string())
-                .or_insert(0) += 1;
             if let Some(now) = g.units.get(&uid) {
                 think!(self.journal(), Military, Decision,
                     "{} rides onto {:?} and pillages {}", plain(now.kind.as_str()), target, Self::pillage_target_name(g, target);
