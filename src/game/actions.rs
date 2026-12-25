@@ -694,7 +694,7 @@ impl Game {
             Action::AppointGovernor { governor, .. }
             | Action::ReassignGovernor { governor, .. }
             | Action::PromoteGovernor { governor, .. }
-                if no_host_gate && governor != "amani" =>
+                if no_host_gate && !governor_posts::goes_abroad(*governor) =>
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
@@ -1651,6 +1651,7 @@ impl Game {
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
             Action::RestoreCity { city } => self.do_restore_city(pid, *city),
+            Action::RefuseCity { city } => self.do_refuse_city(pid, *city),
             Action::EndTurn => {
                 self.do_end_turn();
                 Ok(())
@@ -1727,6 +1728,7 @@ impl Game {
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. }
                     | Action::RestoreCity { .. }
+                    | Action::RefuseCity { .. }
             ) {
                 // Mid-turn freshness for the spectator's war infobox only;
                 // headless rollouts switch it off and rely on the
@@ -2629,6 +2631,8 @@ impl Game {
             won_in_war: false,
             held_before: None,
             freed_by: None,
+            asks_to_join: false,
+            refused_by: BTreeSet::new(),
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),

@@ -1097,6 +1097,18 @@ fn pingala_executes_population_gpp_space_and_curator_effects() {
         2.0 * without_grants.players[0].gpp["scientist"]
     );
 
+    // The empire's own bonuses for a building here are not doubled
+    // (`EFFECT_ADJUST_GREAT_PERSON_POINTS`); a district's are.
+    for (seat, pays) in [(&game, 2.0), (&without_grants, 1.0)] {
+        let mut spark = seat.clone();
+        set_district(&mut spark, city, sites[1], "holy_site");
+        let before = spark.great_person_points_per_turn(0);
+        spark.players[0].pantheon = Some("divine_spark".to_string());
+        let after = spark.great_person_points_per_turn(0);
+        assert_eq!(after["scientist"] - before["scientist"], 1.0);
+        assert_eq!(after["prophet"] - before["prophet"], pays);
+    }
+
     set_district(&mut game, city, sites[1], "spaceport");
     let project = Item::Project {
         project: crate::name!("launch_earth_satellite"),

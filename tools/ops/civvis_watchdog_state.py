@@ -187,18 +187,19 @@ def ai_phase_stall(
 ) -> tuple[int, float] | None:
     """Return ``(turn, waited)`` for an unresolved ``ai_phase_stall``, or None.
 
-    The mod emits it once a turn when the AI phase has not handed the turn
-    back `AiPhaseStallSeconds` after ours ended (G84 t117: the app stopped
-    driving the game core for two minutes). A later ``turn`` or a terminal
-    event resolves it. The watchdog can poll the instant the report lands,
+    The mod emits one warning after `AiPhaseStallSeconds` without a rival
+    advancing. A second rival can then hang on the same turn. A later
+    ``turn``, a terminal event or the agent's receipt for that exact
+    warning resolves it. The watchdog can poll the instant the report lands,
     before the harness has given a busy core or a turn handoff time to finish.
     In 61 reports on Dec 6–12, 17 of the 18 that reached a later turn had a
     busy core, no active player, or only our own seat active. Allow these
-    reports the harness's window, measured from the first receipt on the turn.
+    reports the harness's window, measured from the first receipt of that warning.
     An idle rival can still be handed over immediately.
     """
 
     stall: tuple[int, float] | None = None
+    last_report: tuple[int, str, int] | None = None
     first_report: float | None = None
     handoff = False
     local_player: int | None = None
@@ -216,7 +217,19 @@ def ai_phase_stall(
             latest_turn = max(latest_turn, turn)
         elif kind in GAME_TERMINAL_KINDS:
             terminal_turns.add(turn)
+        elif kind == "ai_phase_advanced":
+            if (last_report and type(event.get("turn")) is int
+                    and type(event.get("stall_id")) is int
+                    and (turn, event.get("run"), event["stall_id"]) == last_report):
+                stall = None
         elif kind == "ai_phase_stall":
+            run, serial = event.get("run"), event.get("stall_id")
+            if last_report:
+                last_turn, last_run, last_id = last_report
+                if turn < last_turn or (turn == last_turn and (
+                        run != last_run or type(serial) is not int or serial <= last_id)):
+                    continue
+            last_report = ((turn, run, serial) if run and type(serial) is int and serial > 0 else None)
             if stall is None or stall[0] != turn:
                 first_report = _utc_seconds(event)
             active = event.get("active_players")

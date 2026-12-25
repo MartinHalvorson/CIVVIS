@@ -3337,6 +3337,9 @@ impl Game {
             ch.u64(self.toqui_loyalty(&toqui, city.pos).to_bits());
             ch.u64(self.court_loyalty(&courts, city.pos).to_bits());
             ch.u64(city.freed_by.map_or(u64::MAX, |by| by as u64));
+            for &refuser in &city.refused_by {
+                ch.u64(refuser as u64);
+            }
             ch.u64(Self::happiness_loyalty_delta(self.city_amenity_surplus(city)).to_bits());
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
@@ -6629,6 +6632,8 @@ fn public_city(c: &RememberedCity) -> City {
         won_in_war: false,
         held_before: None,
         freed_by: None,
+        asks_to_join: false,
+        refused_by: Default::default(),
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
         keepsakes: Default::default(),

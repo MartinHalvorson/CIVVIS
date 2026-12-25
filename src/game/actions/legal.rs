@@ -650,15 +650,15 @@ impl Game {
         }
         let mut acts = Vec::new();
         if let Some(city) = target_city {
-            if !self.cities.get(&city).is_some_and(|c| c.owner == pid)
-                || p.governor_roster
-                    .values()
-                    .any(|other| other.city == Some(city))
+            if p.governor_roster
+                .values()
+                .any(|other| other.city == Some(city))
             {
                 return acts;
             }
             for (governor, state) in &p.governor_roster {
-                if state.city != Some(city) && self.turn >= state.disabled_until {
+                if self.turn >= state.disabled_until && self.may_post_governor(pid, *governor, city)
+                {
                     acts.push(Action::ReassignGovernor {
                         governor: Name::new(governor),
                         city,
@@ -669,7 +669,8 @@ impl Game {
         }
         let cities = self.player_city_ids(pid);
         for (governor, state) in &p.governor_roster {
-            for &city in &cities {
+            let abroad = self.foreign_governor_posts(pid, *governor);
+            for &city in cities.iter().chain(&abroad) {
                 if state.city != Some(city)
                     && self.turn >= state.disabled_until
                     && !p
@@ -1424,7 +1425,9 @@ impl Game {
         let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
-            self.legal_unit_upgrade_actions(pid)
+            let mut acts = self.asking_city_actions(pid);
+            acts.extend(self.legal_unit_upgrade_actions(pid));
+            acts
         } else {
             Vec::new()
         };
@@ -2326,8 +2329,12 @@ impl Game {
         }
         if p.governor_titles_spent < self.governor_titles(pid) {
             for governor in self.rules.governors.keys() {
+                if !self.may_have_governor(pid, *governor) {
+                    continue;
+                }
                 if !p.governor_roster.contains_key(governor) {
-                    for city in self.player_city_ids(pid) {
+                    let abroad = self.foreign_governor_posts(pid, *governor);
+                    for city in self.player_city_ids(pid).into_iter().chain(abroad) {
                         if !p
                             .governor_roster
                             .values()
@@ -2350,7 +2357,8 @@ impl Game {
             }
         }
         for (governor, state) in &p.governor_roster {
-            for city in self.player_city_ids(pid) {
+            let abroad = self.foreign_governor_posts(pid, *governor);
+            for city in self.player_city_ids(pid).into_iter().chain(abroad) {
                 if state.city != Some(city)
                     && self.turn >= state.disabled_until
                     && !p

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import shutil
 import stat
@@ -2147,18 +2148,53 @@ class UserModsFolderInstallTest(unittest.TestCase):
 
     def test_a_read_only_mark_is_taken_off_before_windows_removes_the_mod(self) -> None:
         self.assertEqual(install.install(self.PERSON), self.user)
-        self.user.chmod(0o555)
-        rmtree = shutil.rmtree
 
-        def windows(folder: Path) -> None:
-            if not folder.stat().st_mode & stat.S_IWUSR:
-                raise PermissionError(13, "Access is denied")
-            rmtree(folder)
+        def windows(folder: Path, *, onexc=None, onerror=None) -> None:
+            # Windows allows deleting the contents of a read-only folder.
+            for path in folder.iterdir():
+                path.unlink()
+            folder.chmod(0o555)
+            error = PermissionError(13, "Access is denied")
+            if onexc:
+                onexc(os.rmdir, str(folder), error)
+            else:
+                onerror(os.rmdir, str(folder), (type(error), error, None))
 
-        with patch.object(install, "_use_finder", return_value=False), \
+        with patch.object(install.env, "on_windows", return_value=True), \
                 patch.object(install.shutil, "rmtree", side_effect=windows):
             self.assertTrue(install.uninstall())
         self.assertFalse(self.user.exists())
+
+    def test_only_the_failed_windows_deletion_gets_a_retry(self) -> None:
+        file = self.root / "part.sql"
+        file.write_text("data")
+        file.chmod(0o444)
+        error = PermissionError(13, "Access is denied")
+        with patch.object(install.env, "on_windows", return_value=True):
+            with self.assertRaises(PermissionError):
+                install._retry_readonly(os.scandir, self.root, error)
+            with self.assertRaises(FileNotFoundError):
+                install._retry_readonly(os.unlink, file, FileNotFoundError())
+            self.assertFalse(file.stat().st_mode & stat.S_IWUSR)
+            install._retry_readonly(os.unlink, file, error)
+            self.assertFalse(file.exists())
+            file.touch()
+            with self.assertRaises(PermissionError):
+                install._retry_readonly(os.unlink, file, error)
+            self.assertTrue(file.is_file())
+
+    def test_junctions_are_outside_the_mod_on_removal_and_replacement(self) -> None:
+        self.user.mkdir(parents=True)
+        foreign = self.user / "other.txt"
+        foreign.write_text("leave this alone")
+        with patch.object(install.env, "on_windows", return_value=True), \
+                patch.object(Path, "is_junction", lambda p: p == self.user, create=True):
+            with self.assertRaisesRegex(OSError, "linked"):
+                install._remove(self.user)
+            with self.assertRaisesRegex(OSError, "linked"):
+                install._replace_dir(self.dlc, self.user)
+            self.assertFalse(install.clear_readonly(self.user))
+        self.assertEqual(foreign.read_text(), "leave this alone")
 
     def test_a_copy_that_cannot_be_removed_stops_the_install(self) -> None:
         install.install(self.UNATTENDED)
