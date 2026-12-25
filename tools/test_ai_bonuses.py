@@ -108,6 +108,21 @@ class GameTest(unittest.TestCase):
             self.assertIsNone(ai_bonuses.mark(Path(folder), config))
             self.assertFalse((Path(folder) / ai_bonuses.MARK).exists())
 
+    def test_single_player_difficulty_runs_open_the_requested_ruleset(self):
+        for ruleset in ("RULESET_STANDARD", "RULESET_EXPANSION_1", "RULESET_EXPANSION_2"):
+            with self.subTest(ruleset=ruleset), tempfile.TemporaryDirectory() as folder:
+                config = play.build_config(game("--ruleset", ruleset, "--civvis-difficulty", "4"))
+                target = Path(folder)
+                install._write_mod(target, config)
+                xml = ElementTree.parse(target / "CivvisControlConfig.xml")
+                query = "./Parameters/Update/Where[@ParameterId='Ruleset']/../Set"
+                self.assertEqual([row.get("DefaultValue") for row in xml.findall(query)],
+                                 [] if ruleset == "RULESET_EXPANSION_2" else [ruleset])
+                config["Hotseat"] = True
+                source = (install.MOD_SOURCE / "CivvisControlConfig.xml").read_text()
+                hotseat = ElementTree.fromstring(install._frontend_defaults_xml(source, config))
+                self.assertEqual(hotseat.findall(query), [])
+
     def test_the_mod_carries_the_script_the_rows_and_the_levels(self):
         config = play.build_config(game("--cheat-level", "match", "--rival-mods", "rhai-5",
                                         "--rival-cheat-level", "5,0,0,0,6"))
@@ -155,6 +170,87 @@ class GameTest(unittest.TestCase):
                       ("--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "4")):
             with self.subTest(flags=flags), self.assertRaises(ValueError):
                 play.build_config(game(*flags))
+
+    def test_picker_numbers_are_independent_of_the_host_and_the_original_scale(self):
+        for host in ("DIFFICULTY_SETTLER", "DIFFICULTY_PRINCE", "DIFFICULTY_DEITY"):
+            for picked in range(1, 9):
+                flags = ["--difficulty", host, "--rival-mods", "civvis-ai-fix",
+                         "--ai-fix-difficulty", str(picked), "--players", "3"]
+                config = play.build_config(game(*flags, "--cheat-level", "match"))
+                level = picked - 4
+                expected = {0: level, 1: level, 2: level}
+                self.assertEqual(config["HandicapHumanDifficulty"], picked)
+                self.assertEqual(ai_bonuses.asked(config), expected)
+                self.assertIn(ai_bonuses.PICKER_NAMES[picked - 1], ai_bonuses.marker(config)["label"])
+                self.assertTrue(config["ExportState"])
+                alone = play.build_config(game(*flags))
+                self.assertNotIn("HotseatAgentCheatLevels", alone)
+                report = [{"seat": i, "status": "carried", "level": level} for i in (1, 2)]
+                self.assertTrue(ai_bonuses.readback(report, alone)["took"])
+                self.assertFalse(ai_bonuses.readback(report[:1], alone)["took"])
+                with tempfile.TemporaryDirectory() as folder:
+                    target = Path(folder)
+                    install._write_mod(target, alone)
+                    sql = (target / "CivvisBenchBonuses.sql").read_text()
+                    self.assertIn(f"DefaultValue = 'ai{picked}'", sql)
+                    self.assertNotIn("GAME_HANDICAP", sql)
+        with self.assertRaises(ValueError):
+            play.build_config(game("--ai-fix-difficulty", "4"))
+        with self.assertRaises(ValueError):
+            play.build_config(game("--ai-fix-difficulty", "4", "--rival-mods", "civvis-ai-fix",
+                                   "--rival-cheat-level", "5"))
+        for flags in (["--ai-fix-difficulty", "0"], ["--ai-fix-difficulty", "9"],
+                      ["--ai-fix-difficulty", "8", "--ai-fix-bonuses", "1"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                game(*flags)
+
+    def test_original_control_can_play_each_ai_level_even_on_a_low_table(self):
+        for n, host in enumerate((*ai_bonuses.LOW_DIFFICULTIES, *ai_bonuses.DIFFICULTIES), 1):
+            explicit = play.build_config(game("--difficulty", "DIFFICULTY_SETTLER", "--civvis-difficulty", str(n)))
+            match = play.build_config(game("--difficulty", host, "--cheat-level", "match"))
+            for config in (explicit, match):
+                self.assertEqual(ai_bonuses.asked(config), {0: n - 4})
+                self.assertEqual(config["HandicapHumanDifficulty"], n)
+                self.assertIn(ai_bonuses.PICKER_NAMES[n - 1], ai_bonuses.marker(config)["label"])
+                self.assertTrue(config["ExportState"])
+            with tempfile.TemporaryDirectory() as folder:
+                target = Path(folder)
+                install._write_mod(target, explicit)
+                sql = (target / "CivvisHotseatHandicap.sql").read_text()
+                for modifier in ("LOW_DIFFICULTY_COMBAT_SCALING", "LOW_DIFFICULTY_UNIT_XP_SCALING",
+                                 "BARBARIAN_CAMP_GOLD_SCALING", "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW",
+                                 "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW"):
+                    self.assertIn(modifier, sql)
+                self.assertFalse((target / "CivvisOpening.sql").exists())
+        for flags in (["--civvis-difficulty", "0"], ["--civvis-difficulty", "9"],
+                      ["--civvis-difficulty", "6", "--cheat-level", "4"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                game(*flags)
+
+    def test_split_verifies_stock_seats_and_can_match_the_stronger_side(self):
+        flags = ["--rival-mods", "civvis-ai-fix", "--ai-fix-difficulty", "5", "--players", "5",
+                 "--ai-fix-lineup", "split"]
+        config = play.build_config(game(*flags, "--cheat-level", "match"))
+        self.assertEqual(ai_bonuses.asked(config), {0: 4, 1: 1, 3: 1})
+        self.assertEqual(config["AiFixStockBonuses"], {"2": 4, "4": 4})
+        report = [{"seat": i, "level": level, "status": "carried"} for i, level in enumerate([4, 1, 4, 1, 4])]
+        self.assertTrue(ai_bonuses.readback(report, config)["took"])
+        self.assertFalse(ai_bonuses.readback(report[:-1], config)["took"])
+        lower = play.build_config(game(*flags, "--difficulty", "DIFFICULTY_PRINCE", "--cheat-level", "match"))
+        self.assertEqual(ai_bonuses.asked(lower)[0], 1)
+        low = ["--rival-mods", "civvis-ai-fix", "--ai-fix-difficulty", "1",
+               "--difficulty", "DIFFICULTY_WARLORD", "--cheat-level", "match"]
+        for lineup, expected in (("mixed", 1), ("split", 3)):
+            table = play.build_config(game(*low, "--ai-fix-lineup", lineup))
+            self.assertEqual(table["HandicapHumanDifficulty"], expected)
+            self.assertNotIn("AiFixStockBonuses", table)
+        with tempfile.TemporaryDirectory() as folder:
+            install._write_mod(Path(folder), config)
+            sql = (Path(folder) / "CivvisBenchBonuses.sql").read_text()
+            self.assertIn("'split'", sql)
+            self.assertIn("'ai5'", sql)
+        with self.assertRaises(ValueError):
+            play.build_config(game(*flags, "--players", "2"))
 
     def test_reattaching_uses_the_installed_level_and_keeps_the_run_unranked(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -268,6 +364,28 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(ai_bonuses.readback([*start, third], config)["took"])
         for bad in ({"settlers": 1}, {"builders": 0}, {"city": 1}):
             self.assertFalse(ai_bonuses.readback([*start, {**third, **bad}], config)["took"])
+
+    def test_only_a_controller_package_replaces_the_human_adjustments(self):
+        for flags, controller in [
+            (("--cheat-level", "6"), True),
+            (("--cheat-level", "match", "--difficulty", "DIFFICULTY_DEITY",
+              "--rival-cheat-level", "5"), True),
+            (("--cheat-level", "0", "--rival-cheat-level", "5"), False),
+            (("--rival-cheat-level", "5"), False),
+        ]:
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as folder:
+                install._write_mod(Path(folder), play.build_config(game(*flags)))
+                sql = (Path(folder) / "CivvisHotseatHandicap.sql").read_text()
+                self.assertEqual("BARBARIAN_CAMP_GOLD_SCALING" in sql, controller)
+
+    def test_readback_rejects_conflicting_stamps_or_incomplete_effects(self):
+        for difficulty, count in ((1, 0), (4, 7)):
+            config = play.build_config(game("--civvis-difficulty", str(difficulty)))
+            row = dict(seat=0, level=difficulty - 4, status="applied", attachments=count)
+            self.assertTrue(ai_bonuses.readback([row], config)["took"])
+            for events in ([row, row], [dict(row, attachments=6)],
+                           [dict(row, level=1, status="carried"), row]):
+                self.assertFalse(ai_bonuses.readback(events, config)["took"])
 
     def test_the_summary_says_what_the_game_took(self):
         config = play.build_config(game("--cheat-level", "4", "--rival-cheat-level", "5,0,0,0,0"))

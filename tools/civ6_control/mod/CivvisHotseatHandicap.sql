@@ -23,25 +23,26 @@ INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), 
 -- what makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the
 -- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
-    (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER);
--- Family 0 is the single step of yields and combat XP given to a Prince AI.
+    (Family TEXT, Steps INTEGER, Combat INTEGER);
+-- Prince pays the first step of yields, XP and (Standard Rules only)
+-- one technology and one civic boost. Deity paid five of each on turn 1.
+-- Combat Strength still starts at King.
 INSERT INTO CivvisHandicapFamilies
-SELECT '' || Level, Level + 1, Level, Combat
+SELECT '' || Level, Level + 1, Combat
 FROM CivvisHandicapLadder;
 INSERT INTO CivvisHandicapFamilies
 SELECT 'RAISE_' || Base.Level || '_TO_' || Top.Level,
-    Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat
+    Top.Level - Base.Level, Top.Combat - Base.Combat
 FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
     ON Base.Level < Top.Level AND Base.Level <= 4;
 
 CREATE TEMP TABLE CivvisHandicapEffects (Family TEXT, StockId TEXT, Amount INTEGER);
-WITH Effects(Suffix, PerYieldStep, PerStep) AS (VALUES
-    ('SCIENCE_SCALING', 8, 0), ('CULTURE_SCALING', 8, 0), ('FAITH_SCALING', 8, 0),
-    ('PRODUCTION_SCALING', 20, 0), ('GOLD_SCALING', 20, 0), ('UNIT_XP_SCALING', 10, 0),
-    ('FREE_TECH_BOOSTS', 0, 1), ('FREE_CIVIC_BOOSTS', 0, 1), ('COMBAT_SCALING', 0, 0))
+WITH Effects(Suffix, PerStep) AS (VALUES
+    ('SCIENCE_SCALING', 8), ('CULTURE_SCALING', 8), ('FAITH_SCALING', 8),
+    ('PRODUCTION_SCALING', 20), ('GOLD_SCALING', 20), ('UNIT_XP_SCALING', 10),
+    ('FREE_TECH_BOOSTS', 1), ('FREE_CIVIC_BOOSTS', 1), ('COMBAT_SCALING', 0))
 INSERT INTO CivvisHandicapEffects
-SELECT Family, ModifierId, CASE WHEN PerYieldStep = 0 AND PerStep = 0 THEN Combat
-    ELSE YieldSteps * PerYieldStep + Steps * PerStep END
+SELECT Family, ModifierId, CASE WHEN Suffix = 'COMBAT_SCALING' THEN Combat ELSE Steps * PerStep END
 FROM CivvisHandicapFamilies CROSS JOIN Effects
 JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
     AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;

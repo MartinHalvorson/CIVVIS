@@ -58,6 +58,7 @@ impl Game {
                     .counters
                     .entry("goody_huts_claimed".to_string())
                     .or_insert(0) += 1;
+                self.leave_in_the_ground(pos, owner, None);
                 self.award_village_xp(uid);
                 self.roll_goody_reward(owner, Some(uid), pos);
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");

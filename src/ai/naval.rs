@@ -14,6 +14,7 @@
 //! method of `ai` had; the code is otherwise unchanged.
 
 use super::*;
+use crate::small_list::SmallList;
 
 impl BasicAi {
     pub(super) fn best_naval_unit(&self, g: &Game, pid: usize, cid: u32) -> Option<Name> {
@@ -1168,9 +1169,7 @@ impl WaterwayCharts {
         self.ensure_buffers(grid_tiles.len());
         let comp_gen = self.active_comp_gen;
         let mut union = WaterwayTotals::default();
-        let mut counted_stack = [0u32; 8];
-        let mut counted_len = 0usize;
-        let mut counted_overflow: Vec<u32> = Vec::new();
+        let mut counted = SmallList::<u32, 8>::new(0);
         with_waterway_rules(&g.rules, |info| {
             for start in starts {
                 let Some(index) = g.map.tiles.index_of(start) else {
@@ -1194,13 +1193,7 @@ impl WaterwayCharts {
                     },
                     Some(known) => known,
                 };
-                if !counted_stack[..counted_len].contains(&id) && !counted_overflow.contains(&id) {
-                    if counted_len < counted_stack.len() {
-                        counted_stack[counted_len] = id;
-                        counted_len += 1;
-                    } else {
-                        counted_overflow.push(id);
-                    }
+                if counted.push_new(id) {
                     union = union.with(self.components[id as usize]);
                 }
             }
