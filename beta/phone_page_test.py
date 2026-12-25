@@ -85,8 +85,15 @@ class WhatIsAPhone(unittest.TestCase):
 
     def test_pages_that_arrange_themselves_keep_their_arrangement(self):
         for other in ({"mode": "play"}, {"mode": "fronts"}, {"framed": True}, {"query": "display=dedicated"}):
-            self.assertEqual(self.head(390, 844, **other), ["phone"], other)
+            box = ["phone-box"] if other.get("mode") == "play" else []
+            self.assertEqual(self.head(390, 844, **other), [*box, "phone"], other)
         self.assertEqual(self.head(390, 844, mode="watch"), ["phone", "phone-stage"])
+
+    def test_the_debugger_s_box_is_one_only_on_a_phone_and_not_in_a_frame(self):
+        for mode in ("play", "strange", "worldsend"):
+            self.assertEqual(self.head(390, 844, mode=mode), ["phone-box", "phone"], mode)
+            self.assertEqual(self.head(1440, 900, coarse=False, mode=mode), [], mode)
+            self.assertEqual(self.head(390, 844, mode=mode, framed=True), ["phone"], mode)
 
 
 @unittest.skipUnless(NODE, "needs node to run the page's own rules")
@@ -242,6 +249,22 @@ class OnAPhone(first_frame.Drawn):
         self.assertGreaterEqual(len(controls), 7, controls)
         small = [one for one in controls if min(one[1], one[2]) < FINGER]
         self.assertEqual(small, [], "controls a finger misses")
+
+    def test_under_the_debugger_s_box_the_map_ends_where_the_screen_does(self):
+        # The page does not scroll. Until 2026-12-25 the map area was a whole
+        # screen tall under the box, and the bar at its foot was off a phone.
+        style = cut(text("assets/app_debugger.js"), "const DEBUG_BAR_STYLE = `", "\n  #debugbar {")
+        rules = style.split("`", 1)[1].rsplit("\n", 1)[0]
+        ends = self.visits.dev.evaluate("""(() => {
+          const page = document.documentElement, box = document.createElement('style');
+          box.textContent = %s;
+          // A page of the debugger's is not the simulator's own on a phone.
+          document.head.append(box); page.classList.replace('phone-stage', 'dbg-docked'); page.style.setProperty('--dbg-top', '180px');
+          const at = document.getElementById('maparea').getBoundingClientRect();
+          box.remove(); page.classList.replace('dbg-docked', 'phone-stage'); page.style.removeProperty('--dbg-top');
+          return [at.top, at.bottom].map(Math.round);
+        })()""" % json.dumps(rules))
+        self.assertEqual(ends, [180, self.tall])
 
     def test_each_panel_rises_alone_and_is_put_away_by_its_own_button(self):
         for name in ("players", "victory", "minimap"):
