@@ -657,9 +657,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
     // where it had none; the meteor showers' and the nuclear accidents' rows
     // move out of the engine's code.
+    // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
+    // counts from beside the border too, the second on friendly land only.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3f18d08d7507ecd5"
+        "fnv1a64:aa8aa9961257d98e"
     );
 }
 
