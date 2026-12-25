@@ -14,25 +14,22 @@ use crate::rules::BuildingSpec;
 /// Whether the game sells the building for Gold in any city.
 fn takes_gold(game: &Game, spec: &BuildingSpec) -> bool {
     let guards_the_coast = |effect: &f64| *effect > 0.0;
-    !spec.wonder
-        // The nine worship buildings are the only ones the game sells for
-        // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
-        && spec.worship_belief.is_none()
-        // Walls and the Flood Barrier have no `PurchaseYield` at all.
+    // The nine worship buildings are the only ones the game sells for
+    // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
+    spec.worship_belief.is_none()
+        // Walls, the Flood Barrier and the Government Plaza's have no
+        // `PurchaseYield` at all.
         && spec.outer_defense <= 0
         && !spec
             .effects
             .get("protect_coastal_lowlands")
             .is_some_and(guards_the_coast)
-        && family_of(game, spec) != crate::name!("government_plaza")
+        && family_of(game, spec) != Some(crate::name!("government_plaza"))
 }
 
 /// The kind of district the building stands in.
-fn family_of(game: &Game, spec: &BuildingSpec) -> Name {
-    spec.district
-        .map_or(crate::name!("city_center"), |district| {
-            game.district_family(district)
-        })
+fn family_of(game: &Game, spec: &BuildingSpec) -> Option<Name> {
+    spec.district.map(|district| game.district_family(district))
 }
 
 impl Shop<'_, '_> {
@@ -88,7 +85,7 @@ impl Shop<'_, '_> {
         if spec.worship_belief.is_some() {
             return true;
         }
-        match family_of(game, spec).as_str() {
+        match family_of(game, spec).map_or("", Name::as_str) {
             "city_center" | "encampment" => buyer.is_suzerain_of(&buyer.valletta, "Valletta"),
             "commercial_hub" => game.buys_commercial_buildings_with_faith(buyer.pid),
             "campus" | "theater_square" => {
