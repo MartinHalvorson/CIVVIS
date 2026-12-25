@@ -63,6 +63,7 @@ fn propose(g: &mut Game, city: u32) {
         eligible: BTreeSet::from([0, 2]),
         requested: 70,
         religion: None,
+        called_by: Some(0),
     });
 }
 
@@ -125,6 +126,7 @@ fn a_capture_mid_round_waits_for_a_complete_round_of_voting() {
     g.request_city_capture_emergency(target, city, (target + 1) % 3);
     assert_eq!(g.pending_emergencies.len(), 1);
     assert!(g.congress.is_none());
+    g.call_every_request();
     g.turn = 63;
     g.process_congress();
     assert_eq!(g.congress.as_ref().unwrap().closes, 64);

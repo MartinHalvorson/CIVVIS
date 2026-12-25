@@ -6923,8 +6923,15 @@ major compete in it, and ran nothing else beside it.
 A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
 project for every request its owner takes part in.
 
-🟡 Calling a request costs 30 Favor in the game, and it is the caller's choice. Here every
-request is put, for nothing.
+**A request waits until somebody calls a Special Session for it**, for 30 Favor
+(`FAVOR_COST_FOR_EMERGENCY`; the live menu asks 30 for every kind, aid as well, though
+`FAVOR_COST_FOR_REQUEST` is 20). Aid is its target's to ask for. A hostile request is
+anybody's who is asked to join, one for each target in a call. The session opens at the end
+of the turn, and others may add their requests until then. Calls are blocked from the last
+special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
+In 149 live games our own seat, which calls nothing, had a request for aid waiting for
+tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
+would vote for and can pay.
 
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
@@ -7040,6 +7047,27 @@ them for promises the rival had made to us. They are what it asked of us, and ou
 controller answers every request with a refusal. `src/mirror/rivals.rs` now books
 them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
 them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
+## Friends and allies share the Grievances of a war only (2026-12-24)
+
+`SHARE_WAR_GRIEVANCES_ALLY` 50 and `SHARE_WAR_GRIEVANCES_DECLARED_FRIENDS` 25 are the
+share of an offence that the victim's allies and Declared Friends feel. The engine
+applied them to denouncements and to refused and broken promises as well, after the
+Civilopedia's "a percentage of those Grievances". The rows are named for wars, and
+the only text for a share is the one about a declaration ("one of your friends or
+allies").
+
+In 1,500 live games, what every other civilization at peace with us gained in the turn
+one of them gained at least 20:
+
+| The turn's event | Readings | A quarter (within 1.5) | A half (within 1.5) |
+|---|---:|---:|---:|
+| we denounced it | about 2,200 | 5 | 0 |
+| any at peace: a denouncement, a promise refused or broken | about 9,500 | 20 | 1 |
+| a war: a city taken, razed or ceded | about 900 | 7 | 11 |
+
+Now a denouncement and a promise are between the two. A declaration, a captured or
+razed city and a cession at peace are shared as before.
 
 ## Four leaders' missing rows (2026-12-24)
 

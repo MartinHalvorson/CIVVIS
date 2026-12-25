@@ -12579,6 +12579,21 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
         theirs.production > 0.0 && theirs.science > 0.0,
         "the rival seats keep the AI bonus the host pays them, got {theirs:?}"
     );
+
+    // The engine in a computer player's seat of a person's game is paid that bonus too.
+    // The person it plays against is not.
+    state.seat.computer = true;
+    state.rivals.push(StateRival {
+        player: 0,
+        person: Some(true),
+        ..StateRival::default()
+    });
+    let rival = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game;
+    assert_eq!(
+        [0, 1, 2].map(|seat| rival.handicap_yield_pct(seat).production),
+        [theirs.production, theirs.production, 0.0],
+        "our computer seat, another one, the person"
+    );
 }
 
 /// `live_divergence::combat_pairs` resolves BOTH sides of a `combat` event
