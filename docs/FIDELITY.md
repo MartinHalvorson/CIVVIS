@@ -8608,6 +8608,49 @@ number, and 53% did.
 - Not known: whether anyone can be culturally dominant over a city-state or a Free City.
   CIVVIS says no.
 
+## A civilization hands out only the tourists it has (2026-12-25)
+
+Items 4, 7, 12 and 13 of issue #9962, read in the logged games.
+
+**The cap.** What every rival would draw from a civilization is added up, and past the
+tourists its Culture has made each share is cut to fit. CIVVIS gave every rival its full
+count. In 17 logged duels our own home tourists ran out for eight turns or more. Until the
+end of those stretches the rival gained:
+
+| | Visitors |
+|---|---:|
+| in the game | 808 |
+| our Culture for each 100, Inspirations left out | 645 |
+| what its Tourism would have drawn at the rate from before | 2,529 |
+
+The host's count of home tourists then reads 0, and now and then -1 or -2.
+
+**A Trade Route either way** brings both civilizations the Tourism bonus. CIVVIS counted
+only the source's own routes. A rival's visitors from us, in logged duels, against 400
+Tourism a visitor less what differing late governments cost:
+
+| Routes between us | Turns | Visitors | Due without the bonus |
+|---|---:|---:|---:|
+| none | 13,341 | 3,976 | 3,594 |
+| ours only | 2,350 | 1,235 | 711 |
+| its own only | 860 | 413 | 210 |
+| both | 2,205 | 2,065 | 1,047 |
+
+The first row shows how far that estimate runs low, about a tenth. Even so scaled, 786 were
+due with only our route. More than the 25% came with a route of either kind: policy cards and Great People that pay
+for trade partners add to it, and a log does not name a rival's.
+
+**The Favor penalty is for net Grievances**: those held against us less those we hold
+against other civilizations. It fits all 239 turns with more than 150 held against us, in a
+sample of 134 logged games; the total CIVVIS used fits 124. At 561 against us and 343 of our
+own the game charged nothing, and CIVVIS 7 Favor a turn.
+
+- Open: whether the Enlightenment's and another religion's halves of religious Tourism
+  multiply, as the issue says, or add up to nothing, as here; and whether "another
+  religion" means the one most of the other's cities follow, as it says, or the one the
+  other founded. No logged game tells. From #10017 on, a live game records the host's own
+  account of each rival's tourists (`tourists_sources`), which will.
+
 ## What Pingala's Grants doubles (2026-12-25)
 
 Grants doubles the Great Person points of the city Pingala is in
