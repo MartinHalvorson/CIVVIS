@@ -38,6 +38,53 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: known technologies are counted once, and a path is read from a table
+
+- **How far a civilization has come** sets the price of every plot and
+  district: its share of all technologies or civics. Pricing the plots a city
+  could buy counted both again for each plot. The share is kept now with what
+  else is read off a seat's technologies (`PlayerFastEntry`), which is worked
+  out again when one of them changes.
+- **What a technology still costs** adds up everything on the way to it, and
+  the standings ask that several times for every civilization on every frame.
+  Each step was looked up by its text. `Rules::tech_paths` holds the places of
+  every technology's path, taken when the tree is.
+
+`civvis site-bench` does **1.04%** less over 100 turns (seven globes, -0.93 to
+-1.16%), about half from each, every game and document the same. Flat maps read
+-0.04%.
+
+Counted and left out, both on rivals' city yields, which are worked out again
+when an alliance or a trade deal changes although nine in ten come out the
+same: leaving an ally's government out of what they are kept by (-0.11%), and
+going by the net goods traded, not by each deal (-0.06%).
+
+## 2026-12-24: land areas are kept while a view only reveals more ground
+
+Which tiles share a landmass decides how close two cities may stand. Every
+seat's view asked afresh, about 790 times in 100 turns of the site's game, and
+each time every tile was read and the whole globe flooded. The answer went with
+the view.
+
+The last sixteen divisions are kept on each thread now, and a view is compared
+with them (`src/game/city/founding_range.rs`). About four in ten ask about land
+already divided. The rest differ from a kept one only where hidden ground was
+revealed:
+
+- Hidden ground counts as a bridge, so ground that turns out to be land changes
+  no area.
+- Ground that turns out to be water can only split its area when the ground
+  around it no longer touches, which its neighbors show. Then, and when water
+  becomes ground, the map is flooded again: about 115 times a game.
+
+**A globe leaves cells of its grid empty, and "is every cell filled" is not the
+question to ask of a cache.** The cache of routing zones asked it, and so never
+held a globe. Both now ask whether the layout is the very same one.
+
+`civvis site-bench` does **1.65%** less over 100 turns (seven globes, -1.28 to
+-1.77%), every game and document the same, and flat maps read +0.05%. A
+stopwatch in the function read 23 ms a game before and 10 ms after.
+
 ## 2026-12-24: a city site keeps its value unless ground it reads has changed
 
 A seat keeps what it worked out for each city site and drops it when the ground

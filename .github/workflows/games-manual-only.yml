@@ -19,8 +19,11 @@ on:
         description: "The commit whose gene_screen plays"
         required: true
       runners:
-        description: "A JSON list with one number for each runner, from 0"
+        description: "A JSON list with one number for each runner asked for, from 0"
         required: true
+      least:
+        description: "The fewest runners that finish the batch in time"
+        default: "1"
       plan:
         description: "The runs and their files, as tools/hosted_games.py packs them"
         required: true
@@ -37,6 +40,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      runners: ${{ steps.share.outputs.runners }}
     env:
       CARGO_INCREMENTAL: 0
       # Not the released build: 211 s to make and not 662, for games that take
@@ -73,6 +81,24 @@ jobs:
           name: gene-screen
           path: gene_screen
           retention-days: 1
+      # Last, and not when the batch was sent: how many runners the gate leaves
+      # free changes from minute to minute. The first two batches took fourteen
+      # together at a busy moment, and one gate job in ten waited over three
+      # minutes for a runner (20 s before).
+      - uses: actions/checkout@v4
+        with:
+          path: of-main
+          sparse-checkout: tools/hosted_games.py
+          sparse-checkout-cone-mode: false
+      - name: How many runners are free now?
+        id: share
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.runners }}
+          LEAST: ${{ inputs.least }}
+        run: |
+          got="$(python3 of-main/tools/hosted_games.py share --asked "$ASKED" --least "$LEAST")" || got="$ASKED"
+          echo "runners=$got" | tee -a "$GITHUB_OUTPUT"
 
   play:
     needs: build
@@ -81,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runners) }}
+        runner: ${{ fromJSON(needs.build.outputs.runners) }}
     steps:
       # The tool of `main`, which sent the plan, and not the commit's.
       - uses: actions/checkout@v4

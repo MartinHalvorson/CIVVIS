@@ -2536,9 +2536,12 @@ class CivvisEnvoyBlockerRecoveryTest(unittest.TestCase):
             "local function currentBlocker", 1
         )[0]
         self.assertIn("player:GetInfluence()", helper)
-        self.assertIn("fresh:IsGivingTokensConsidered()", helper)
-        self.assertIn("fresh:SetGivingTokensConsidered(true)", helper)
-        self.assertIn("return ran and marked == true", helper)
+        self.assertIn('return CivvisK.consider("envoy", player)', helper)
+        # The call itself waits until the game core is idle (considered_when_idle_test.lua).
+        consider = self.source.split("CivvisK.CONSIDERED = {", 1)[1].split("\n};", 1)[0]
+        self.assertIn("player:GetInfluence()", consider)
+        self.assertIn("influence:IsGivingTokensConsidered()", consider)
+        self.assertIn("influence:SetGivingTokensConsidered(true)", consider)
 
     def test_the_first_civvis_envoy_blocker_sighting_dismisses_and_forces(self) -> None:
         handler = self.source.split("local blocker = currentBlocker(pid);", 1)[1].split(
@@ -2705,9 +2708,11 @@ class CityDispositionVerbsAreWiredTest(unittest.TestCase):
         self.assertIn(
             "CityManager.RequestCommand(city, CityCommandTypes.DESTROY, params);", block
         )
-        # The engine liberates to the founder; the owner-before-occupation
-        # button has no board action.
-        self.assertNotIn("LIBERATE_PREVIOUS_OWNER", block)
+        self.assertIn('RESTORE = "LIBERATE_PREVIOUS_OWNER",', block)
+        # The founder who also held it before the occupation is that button too.
+        self.assertIn(
+            "return city:GetOwnerBeforeOccupation() == city:GetOriginalOwner();", block
+        )
         self.assertIn('return false, "unknown_city_verb_" .. verb; end', block)
         self.assertIn('emit("city_disposition", {', block)
 

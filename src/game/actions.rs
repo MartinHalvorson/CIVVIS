@@ -190,16 +190,12 @@ impl Game {
                 if can_raze {
                     actions.push(Action::RazeCity { city: city.id });
                 }
-                if !self.players[pid].is_minor
-                    && city.original_owner != pid
-                    && city.captured_from != Some(city.original_owner)
-                    && self
-                        .players
-                        .get(city.original_owner)
-                        .is_some_and(|founder| !founder.is_barbarian)
-                    && !self.stays_out(city.original_owner)
-                {
+                let [founder, holder] = self.liberation_offers(pid, city);
+                if founder.is_some() {
                     actions.push(Action::LiberateCity { city: city.id });
+                }
+                if holder.is_some() {
+                    actions.push(Action::RestoreCity { city: city.id });
                 }
             }
         });
@@ -1639,6 +1635,7 @@ impl Game {
             Action::KeepCity { city } => self.do_keep_city(pid, *city),
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
+            Action::RestoreCity { city } => self.do_restore_city(pid, *city),
             Action::EndTurn => {
                 self.do_end_turn();
                 Ok(())
@@ -1714,6 +1711,7 @@ impl Game {
                     | Action::KeepCity { .. }
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. }
+                    | Action::RestoreCity { .. }
             ) {
                 // Mid-turn freshness for the spectator's war infobox only;
                 // headless rollouts switch it off and rely on the
@@ -2591,6 +2589,8 @@ impl Game {
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
+            held_before: None,
+            freed_by: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -4801,7 +4801,7 @@ impl Game {
     }
 
     /// What a Delegation or an Embassy costs at this game's speed, in fives.
-    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+    pub(crate) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
         Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
@@ -7229,6 +7229,28 @@ impl Game {
         });
     }
 
+    /// Whether `pid` may send `other` a mission of `kind` by its civics and by
+    /// what the two make of each other. Diplomatic Service puts the Resident
+    /// Embassy in the Delegation's place (`InitiatorPrereqCivic` of the one,
+    /// `InitiatorObsoleteCivic` of the other), and `DiplomaticStateActions` has
+    /// neither while one of the two has denounced the other.
+    pub(super) fn diplomatic_mission_open(&self, pid: usize, other: usize, kind: &str) -> bool {
+        let service = self.players[pid]
+            .civics
+            .contains(&crate::name!("diplomatic_service"));
+        service == (kind == "embassy")
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
+    /// Diplomatic Service calls a civilization's own Delegations home. It is
+    /// without a mission there until it pays for an Embassy.
+    pub(super) fn recall_delegations(&mut self, pid: usize) {
+        self.players[pid]
+            .diplomatic_missions
+            .retain(|_, mission| mission.kind != "delegation");
+    }
+
     pub(super) fn do_send_diplomatic_mission(
         &mut self,
         pid: usize,
@@ -7238,18 +7260,13 @@ impl Game {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
-        let (cost, permitted) = match kind {
-            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
-            "embassy" => (
-                self.diplomatic_mission_gold(EMBASSY_GOLD),
-                self.players[pid]
-                    .civics
-                    .contains(&crate::name!("diplomatic_service")),
-            ),
+        let cost = match kind {
+            "delegation" => self.diplomatic_mission_gold(DELEGATION_GOLD),
+            "embassy" => self.diplomatic_mission_gold(EMBASSY_GOLD),
             _ => return Err("unknown diplomatic mission".into()),
         };
-        if !permitted {
-            return Err("Resident Embassies require Diplomatic Service".into());
+        if !self.diplomatic_mission_open(pid, other, kind) {
+            return Err("that diplomatic mission is not open now".into());
         }
         if self.players[pid].gold + f64::EPSILON < cost {
             return Err("not enough gold for that diplomatic mission".into());
@@ -7296,6 +7313,10 @@ impl Game {
         self.do_send_diplomatic_mission(pid, other, "embassy")
     }
 
+    /// Whether `first` and `second` may agree to fight `target`: a Joint War
+    /// when both are at peace with it, and `DIPLOACTION_THIRD_PARTY_WAR`, "Join
+    /// Ongoing War", when one of them is fighting it already. Neither has a row
+    /// in `DiplomaticStateActions` for a pair that is denounced or at war.
     pub(super) fn joint_war_available(&self, first: usize, second: usize, target: usize) -> bool {
         first != second
             && first != target
@@ -7309,8 +7330,10 @@ impl Game {
             && self.players[second]
                 .civics
                 .contains(&crate::name!("foreign_trade"))
-            && !self.is_at_war(first, target)
-            && !self.is_at_war(second, target)
+            && !self.is_at_war(first, second)
+            && !self.denounced_active(first, second)
+            && !self.denounced_active(second, first)
+            && !(self.is_at_war(first, target) && self.is_at_war(second, target))
             && !self.are_friends(first, target)
             && !self.are_friends(second, target)
             && !self.are_allied(first, target)

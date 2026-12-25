@@ -1778,6 +1778,13 @@ const PLANET_GPU_EARLY_KEPT_MS = 120000;
 const PLANET_GPU_EARLY = (() => {
   try {
     if (!PLANET_GPU_MAP || typeof document === "undefined" || document.hidden || typeof WebGL2RenderingContext === "undefined") return null;
+    // The first use of an ordinary canvas has the browser open a channel to the
+    // graphics process and wait until that one answers. The first such canvas
+    // was the one the globe's faces are painted on, 0.1 s of waiting on a 4 GB
+    // laptop while that process made the globe's surface. It is idle here.
+    const first = document.createElement("canvas");
+    first.width = first.height = 1;
+    first.getContext("2d")?.setTransform(1, 0, 0, 1, 0, 0);
     const lean = window.CIVVIS_LEAN_FX, antialias = !(lean && lean !== "full"); // `leanEffects`, before app.js
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
