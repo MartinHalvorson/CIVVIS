@@ -3495,3 +3495,17 @@ The engine before this change measures **16,235 decisions /
 `0x25e5_6114_87ba_0ad8`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v112 (2026-12-24) — A village seldom repeats a kind of reward
+
+An engine rule, not an AI change. A tribal village used to draw one of its seven
+kinds of reward evenly. A kind now weighs half as much each time the player has
+had it, and kinds and rewards with nothing to give today are left out of the
+draw, as the game's logged rolls have it. The anchor finds other rewards in the
+same villages, and plays on from there.
+
+The engine before this change measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
