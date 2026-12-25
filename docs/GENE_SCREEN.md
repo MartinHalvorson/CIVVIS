@@ -1738,6 +1738,21 @@ the genome handed in is not used and `tools/evidence_floor.py` chooses here.
 #8454 carried a three-report selection and undid all six flips #8451 had made
 from 202,588 games twelve minutes earlier.
 
+**A gene that only the live game acts on is not moved** (2026-12-24). Thirty-nine
+variable genes are read by nothing but the live program (`civvis_orders`) or the
+game's own agent. A simulated game is the same with and without them, so a batch
+reads the deal of its seeds: over the 21 newest reports their win z spread by
+0.97 (chance alone gives 1.00) and the other genes' by 1.61. The floor flipped
+them all the same, one reading in twenty past z 2: 73 flips of 33 of these genes
+in the publications of 12-01 to 12-24, 27 of them off, and each reached the
+ranked games. `tools/live_only_genes.json` names them and the floor leaves them
+as they ship. A person or live games decide one, and
+`deploy/live-force-on.txt` or a file of `deploy/lane-force-on/` arms it.
+`tools/test_live_only_genes.py` reads the list from the source again, so a new
+gene of this kind has to be added and one that a simulated game comes to read has
+to go. Not covered: a gene that a simulated game does read but whose condition
+only the live game meets, such as `saved-work-is-seen`.
+
 **Why twenty batches and not the three the ranking shows** (2026-12-22). A
 gene's effect hardly moves with the code around it: over the 140 published
 batches with a date, the true win effects of two batches agree at 0.97 a day

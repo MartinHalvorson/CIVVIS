@@ -288,6 +288,7 @@ from pathlib import Path
 
 import _common
 import evidence_floor
+import live_only_genes
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -2096,7 +2097,8 @@ def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, 
         bring=lambda: checkout_reports.bring(ROOT, absent))
     tags = screenable_tags()
     genome, why = evidence_floor.decide(
-        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF))
+        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF),
+        live_only_genes.listed())
     return tuple(sorted(genome)), evidence_floor.note(why)
 
 
