@@ -339,11 +339,7 @@ impl AdvancedAi {
                 !g.at_war_with_a_major(pid) && soldiers >= cities
             }
             Item::Building { building } => {
-                let walls = g
-                    .rules
-                    .buildings
-                    .get(building)
-                    .is_some_and(|spec| spec.outer_defense > 0);
+                let walls = g.rules.is_wall(*building);
                 let first_library = *building == "library"
                     && !city.buildings.iter().any(|built| *built == "library");
                 !(walls || first_library || *building == "granary" || *building == "aqueduct")

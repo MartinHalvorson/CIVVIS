@@ -1008,6 +1008,12 @@ pub struct BuildingSpec {
 }
 
 impl BuildingSpec {
+    /// Whether the building adds to its city's outer defences: the three tiers of
+    /// walls, and Georgia's Tsikhe in place of the last.
+    pub fn is_wall(&self) -> bool {
+        self.outer_defense > 0
+    }
+
     /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
     /// capture of its city pillages this building.
     pub fn not_pillaged(&self) -> bool {
@@ -3366,7 +3372,7 @@ pub struct EruptionRows {
 pub struct DisasterSpec {
     pub per_game: f64,
     /// Expected occurrences per game at each `--disasters` setting, indexed by
-    /// that setting (0 none, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
+    /// that setting (0 Minimal, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
     /// the class has the shipped `RandomEvent_Frequencies` rows. A class with
     /// this list uses it in place of `per_game` times the generic intensity
     /// ladder; an absent list keeps that ladder.
@@ -4674,6 +4680,12 @@ impl Rules {
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
     #[inline]
+    /// Whether `building` is a wall ([`BuildingSpec::is_wall`]).
+    pub fn is_wall(&self, building: Name) -> bool {
+        let spec = self.buildings.get_interned(building);
+        spec.is_some_and(BuildingSpec::is_wall)
+    }
+
     pub fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {

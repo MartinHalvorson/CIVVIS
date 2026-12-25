@@ -654,11 +654,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Diplomatic Victory Points.
     // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
     // `Happinesses` table move out of the engine's code, at the same values.
+    // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
+    // where it had none; the meteor showers' and the nuclear accidents' rows
+    // move out of the engine's code.
     // 2026-12-25: Global Coalition's Strength is for a fight in friendly land, not
     // beside it, so it has an effect of its own.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1f7ed52f20921a0e"
+        "fnv1a64:7ec11e5eab15804b"
     );
 }
 

@@ -1633,7 +1633,7 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
 
 #[test]
 fn barbarian_camps_open_with_fortified_guards_and_recon() {
-    let game = Game::new_full(2, 44, 30, 88_100, 100, 0, true);
+    let game = Game::new_full(2, 44, 30, 88_100, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.unwrap();
 
     assert_eq!(game.barb_camp_guards.len(), game.barb_camps.len());
@@ -1779,7 +1779,7 @@ fn alerted_naval_barbarian_camps_reconnoiter_and_produce_ships() {
 
 #[test]
 fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
-    let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true);
+    let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.unwrap();
     let home = *game.barb_camps.keys().next().unwrap();
     let settler = game
@@ -1802,6 +1802,8 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
         })
         .unwrap();
     let scout = game.spawn_unit("scout", barbarian, scout_position);
+    // The only Scout: another camp's may see the city first.
+    game.barb_scout_homes.clear();
     game.barb_scout_homes.insert(scout, home);
 
     game.barbarian_scout_phase(barbarian);
@@ -1829,7 +1831,7 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
 #[test]
 fn barbarian_scout_takes_the_settler_beside_it() {
     let board = |guarded: bool| {
-        let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true);
+        let mut game = Game::new_full(2, 26, 16, 88_101, 100, 0, true).with_opening_camps();
         let barbarian = game.barb_pid.unwrap();
         let home = *game.barb_camps.keys().next().unwrap();
         let settler = game
@@ -1881,7 +1883,7 @@ fn barbarian_scout_takes_the_settler_beside_it() {
 
 #[test]
 fn barbarian_scouts_report_only_cities_they_can_really_see() {
-    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true);
+    let mut game = Game::new_full(1, 26, 16, 88_102, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
     let home = *game.barb_camps.keys().next().expect("opening camp");
     game.barb_scout_homes.clear();
@@ -1957,7 +1959,7 @@ fn barbarian_scouts_report_only_cities_they_can_really_see() {
 
 #[test]
 fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
-    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true).with_opening_camps();
     let home = *game.barb_camps.keys().next().expect("opening camp");
     let settler = game
         .player_unit_ids(0)
@@ -2052,7 +2054,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
 /// camp. Measuring instead from every land tile is what made a land-heavy
 /// globe hang in setup: a sphere answers a distance past its cached ring
 /// with an A* search of the world, and a third of the camp target is
-/// placed before turn one. Twenty-one seats is where the size table moves
+/// placed in the first turn. Twenty-one seats is where the size table moves
 /// up to a globe large enough for that to matter — at twenty it still
 /// finished in under two seconds, and at twenty-one it had not finished
 /// after three minutes. The floors it may place under are unchanged.
@@ -2066,7 +2068,8 @@ fn camps_keep_their_clearance_on_a_land_heavy_globe_without_searching_it() {
         map_script: MapScript::LandOnly,
         map_topology: MapTopology::Planet,
         ..GameOptions::new(21, width, height, 88_207, 100, 0)
-    });
+    })
+    .with_opening_camps();
     let elapsed = started.elapsed();
 
     assert!(
@@ -2083,7 +2086,7 @@ fn camps_keep_their_clearance_on_a_land_heavy_globe_without_searching_it() {
         }
         for other in game.barb_camps.keys().filter(|other| *other != camp) {
             assert!(
-                game.wdist(*camp, *other) >= 7,
+                game.wdist(*camp, *other) > 7,
                 "camps {camp:?} and {other:?} sit {} apart",
                 game.wdist(*camp, *other)
             );

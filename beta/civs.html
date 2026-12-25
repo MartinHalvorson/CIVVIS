@@ -1407,7 +1407,7 @@
     const ending = (sure, [g1, w1], [g2, w2]) => {
       const [p1, p2] = [(w1 + 1) / (g1 + 2), (w2 + 1) / (g2 + 2)];
       const apart = Math.abs(w1 / g1 - w2 / g2) > 1.96 * Math.sqrt((p1 * (1 - p1)) / (g1 + 2) + (p2 * (1 - p2)) / (g2 + 2));
-      return sure ? "." : apart ? ", about as far apart as their pars." : ", which could be luck.";
+      return sure ? "." : apart ? ", about the gap their pars alone would give." : ", which could be luck.";
     };
     const capital = data.games?.capital_settlement;
     if (capital) {
@@ -1918,7 +1918,7 @@
         };
       };
       const heldWords = (turn) => ({
-        sub: "Win rate by cities held (games reaching turn " + turn + ")",
+        sub: "Win rate by cities held (games with turn " + turn + " on record)",
         when: ([lo, hi]) => (hi === null ? lo + " or more cities" : hi > lo ? hi + " or fewer cities" : lo + (lo === 1 ? " city" : " cities")) + " at turn " + turn,
         axis: "Cities at turn " + turn,
         name: ([lo, hi]) => (hi === null ? "\u2265" + lo : hi > lo ? "\u2264" + hi : String(lo)),
@@ -1966,7 +1966,7 @@
         cities50: heldWords(50),
         cities100: heldWords(100),
         science100: {
-          sub: "Win rate by share of the best rival\u2019s science (games reaching turn 100)",
+          sub: "Win rate by share of the best rival\u2019s science (games with turn 100 on record)",
           when: ([lo, hi]) => "Science at turn 100 " + (hi === null ? lo + "% or more" : lo === 0 ? "under " + (hi + 1) + "%" : lo + "\u2013" + hi + "%") + " of the best rival\u2019s",
           axis: "Science at turn 100, share of the best rival\u2019s",
           name: ([lo, hi]) => (hi === null ? "\u2265" + lo + "%" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),

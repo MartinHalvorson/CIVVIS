@@ -386,10 +386,9 @@ impl Game {
 
     /// How many meteor showers this game expects, from
     /// `RandomEvent_Frequencies` in `GranColombia_Maya_Expansion2.xml`:
-    /// Light 4, Moderate 6, Heavy 10, Hyperreal 15. CIVVIS's lowest intensity
-    /// is its own "no disasters", so it has none (the game's Minimal row is
-    /// 3). The Apocalypse mode installs `REALISM_SETTING_MEGADISASTERS`, whose
-    /// row in `GranColombia_Maya_RandomEvents_MODE.xml` is 20.
+    /// Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15. The Apocalypse
+    /// mode installs `REALISM_SETTING_MEGADISASTERS`, whose row in
+    /// `GranColombia_Maya_RandomEvents_MODE.xml` is 20.
     fn meteor_showers_per_game(&self) -> u32 {
         if !Self::script_disaster_allowed(self.map_script, "meteor_shower") {
             return 0;
@@ -397,7 +396,10 @@ impl Game {
         if self.game_mode("apocalypse") {
             return 20;
         }
-        [0, 4, 6, 10, 15][self.disaster_intensity() as usize]
+        if self.disaster_frequency() == 0.0 {
+            return 0;
+        }
+        self.rules.parameters.meteor_showers_per_game[self.disaster_intensity() as usize]
     }
 
     /// Meteor showers: each hits one open hex of the shipped strike terrains
