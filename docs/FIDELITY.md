@@ -2667,6 +2667,8 @@ counts, because the shipped rules live in the compiled game:
 
 The "After" column is two draws and one turn in eight, with raids that had no
 end. The next section gives raids theirs and sets six draws and one in five.
+Since then the game's own logs have given the rule for new camps, and the draws
+are gone: "Barbarian camps and soldiers, as logged".
 
 ## Closed: a Barbarian raid ends
 
@@ -2680,7 +2682,7 @@ turns, goes home, and tells its owner it is over.
 |---|---|---|
 | gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
 | boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
-| a spare soldier every 10, 15 or 25 turns, up to one party | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
+| a spare soldier every 10, 15 or 25 turns at Standard speed, up to five | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
 | a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
 
 Two parts are not shipped data. A party still on the road after 15 turns is
@@ -7886,3 +7888,74 @@ Emperor and Immortal follow from the same rows and are not measured.
 
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
+
+## Barbarian camps and soldiers, as logged (2026-12-24)
+
+Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing
+and added, land plots, and plots nobody sees, every turn), `Barbarians_Units.csv`
+(each unit a camp raises), `RandCalls.csv` (each roll) and `AI_Behavior_Trees.csv`
+(each raid). Four hotseat games, three at Deity on Online and one at King on
+Standard, gave these rules (the places of camps come from two of them, whose maps
+we also have):
+
+| Rule | What the logs show | The engine before |
+|---|---|---|
+| camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
+| a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
+| a new camp stands as far as it can from every camp so far, cleared ones too | the median of 32 stood on one of the three farthest plots | anywhere legal |
+| only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
+| a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
+| one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
+| a raid gathers for 5 turns on Online and 10 at Standard, then goes with whom it has | 11 of 14 raids and 2 of 7 left short when the time was up; the rest were whole sooner | 10 at every speed |
+| a raid raises a unit a turn on Online, one every second turn at Standard | 21 raids, each logged with "spawn rate 2" | by level: one a turn from Immortal, else every second |
+
+`LOGGED` in `src/game/barbarians/camp_tests.rs` holds sixteen of those turns, each
+at the limit or one camp short of it.
+
+What a full civilization sees of them, live (our own logged games, 17 Deity and 6
+King) and in 24 simulated games each (144 seats, the same maps, all with the
+[extra Settlers coming with the cities](#extra-settlers-and-builders-come-with-the-cities-2026-12-24)):
+
+| | Deity live | before | now | King live | before | now |
+|---|---:|---:|---:|---:|---:|---:|
+| Different soldiers seen by turn 60 | 10.1 | 8.8 | 12.7 | 11.3 | 10.8 | 14.5 |
+| Different Scouts seen by turn 60 | 2.9 | 3.2 | 3.8 | 3.3 | 3.5 | 4.7 |
+| Soldiers within 3 tiles of a city, a turn, turns 21 to 60 | 0.83 | 0.39 | 0.55 | 0.79 | 0.66 | 0.88 |
+| Camps known per 100 explored land tiles, turn 20 | 0.38 | 0.32 | 0.36 | 0.68 | 0.58 | 0.70 |
+| turn 40 | 0.30 | 0.24 | 0.31 | 0.25 | 0.43 | 0.48 |
+| Camps gone 20 turns after first sight | 75% | 64% | 56% | 71% | 38% | 37% |
+
+The live figures are rough: one standard error is 1.6 soldiers and 0.21 soldiers
+near a city at Deity, 3.1 and 0.28 at King.
+
+The whole map at Deity, two hotseat games against the same 24 simulated ones:
+
+| | Turn 10 | 20 | 30 | 40 | 60 |
+|---|---:|---:|---:|---:|---:|
+| Camps standing, live | 12, 9 | 11, 11 | 8, 9 | 5, 8 | 4, 7 |
+| before | 6.0 | 6.0 | 5.5 | 4.5 | 3.0 |
+| now | 11.0 | 10.0 | 8.0 | 6.8 | 4.5 |
+| Land no full civilization sees, live | 71%, 75% | 60%, 63% | 41%, 43% | 28%, 26% | 18%, 26% |
+| now | 68% | 53% | 34% | 22% | 9% |
+
+City-states clear 2.1 camps a game by turn 100, before 0.5. They probably do live
+too: five camps three or four tiles from a city-state were gone before any of the
+five logged seats had seen them (the sixth seat keeps no log).
+
+Four things are not settled.
+
+- Simulated King seats leave camps standing too long, as the section on raids says:
+  half of those they clear have stood for 54 turns, at Deity 26, and live Deity 22. So they
+  meet more soldiers than live and know about twice as many camps at turn 40.
+- By turn 60 the simulated world has had 13.9 camps, the live ones 18 to 20. Part of
+  it is the two live games: their sixth civilization sat idle in one city. Five
+  explorers of six would leave 61% of the simulated land unseen at turn 20 and 24%
+  at turn 60, about what the live games show.
+- Every logged Online game was at Deity and the Standard one at King, so the pace
+  of a raid could follow the level. The speed fits better: both logged the same
+  rate of 2, where `BarbarianAttackForces.SpawnRate` is 1 from Immortal.
+- `BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING` is 2 in the shipped data and shows
+  nowhere in the logs.
+
+A camp's Scout now walks its whole movement each turn, not one tile: live Scouts
+cover two or three tiles on 39% of the turns they are watched.
