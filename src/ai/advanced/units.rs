@@ -157,6 +157,11 @@ impl AdvancedAi {
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
             return acted;
         }
+        // `charge-spent-at-the-gate`: the owed city it stands beside comes
+        // before every other errand. False off.
+        if self.spends_its_charge_at_the_gate(g, pid, uid, offensive) {
+            return true;
+        }
         // `spreader-steps-out-of-the-apostle`: out of a rival Apostle's reach
         // before the heal, too — a unit killed in a fight heals nothing.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {
@@ -324,6 +329,14 @@ impl AdvancedAi {
             ) {
                 targets[..=index].rotate_right(1);
             }
+            // `spare-charges-hold-the-majority`: this spreader's own city
+            // leads its list, a won rival's thin majority included.
+            if let Some(site) = self.corps_errand(g, pid, uid, &religion) {
+                match targets.iter().position(|(_, _, _, pos)| *pos == site) {
+                    Some(index) => targets[..=index].rotate_right(1),
+                    None => targets.insert(0, (false, 0, std::cmp::Reverse(0), site)),
+                }
+            }
         }
         // `missionary_last_charge_explores*`: the third charge is the unit's
         // life, and the fog is worth more than a third pass at the same city.
@@ -440,6 +453,11 @@ impl AdvancedAi {
         // stepping away. See `advanced/religion_seat_fields_apostles.rs`.
         if let Some(acted) = self.religion_seat_apostle_fights_first(g, pid, uid) {
             return acted;
+        }
+        // `charge-spent-at-the-gate`: the owed city it stands beside comes
+        // before every other errand. False off.
+        if self.spends_its_charge_at_the_gate(g, pid, uid, offensive) {
+            return true;
         }
         // `spreader-steps-out-of-the-apostle`: the whole corps, likewise, out
         // of a rival Apostle's reach first.

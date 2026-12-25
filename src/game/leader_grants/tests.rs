@@ -237,9 +237,14 @@ fn romes_new_cities_have_a_road_to_the_capital() {
         for x in 11..15 {
             assert_eq!(g.map.tiles[&(x, 12)].road > 0, road, "{civ} at {x}");
         }
-        // Sixteen tiles away is beyond a Trade Route.
+        // Sixteen tiles away is beyond a Trade Route, but not past the Trading
+        // Post that every city of Rome's has.
         let beyond = g.place_city(0, (26, 12), None);
         g.new_city_gifts(0, beyond);
+        assert_eq!(g.map.tiles[&(20, 12)].road > 0, road, "{civ}");
+        let (mut g, _) = board(civ, None);
+        let alone = g.place_city(0, (26, 12), None);
+        g.new_city_gifts(0, alone);
         assert_eq!(g.map.tiles[&(20, 12)].road, 0, "{civ}");
     }
 }

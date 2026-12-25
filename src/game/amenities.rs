@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use crate::small_list::SmallList;
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -1946,29 +1947,15 @@ impl Game {
         // city-state's patron twenty-odd times over.
         let can_cs = self.player_can_have_cs_bonus(pid);
         let owner_player = &self.players[pid];
-        let mut clients_stack = [0usize; 16];
-        let mut clients_len = 0usize;
-        let mut clients_overflow: Vec<usize> = Vec::new();
+        let mut clients = SmallList::<usize, 16>::new(0);
         if can_cs && (!owner_player.envoys.is_empty() || !owner_player.governor_roster.is_empty()) {
             for player in self.players.iter() {
                 if player.is_city_state() && self.suzerain_of(player.id) == Some(pid) {
-                    if clients_overflow.is_empty() && clients_len < clients_stack.len() {
-                        clients_stack[clients_len] = player.id;
-                        clients_len += 1;
-                    } else {
-                        if clients_overflow.is_empty() {
-                            clients_overflow.extend_from_slice(&clients_stack[..clients_len]);
-                        }
-                        clients_overflow.push(player.id);
-                    }
+                    clients.push(player.id);
                 }
             }
         }
-        let clients: &[usize] = if clients_overflow.is_empty() {
-            &clients_stack[..clients_len]
-        } else {
-            &clients_overflow
-        };
+        let clients: &[usize] = &clients;
         let amani_minor = if self.players[pid].governor_roster.is_empty() {
             None
         } else {
@@ -3777,34 +3764,16 @@ impl Game {
     }
 
     fn luxury_amenity_allocations_uncached_arc(&self, pid: usize) -> Arc<BTreeMap<u32, i64>> {
-        let mut cities_overflow: Vec<&City> = Vec::new();
-        let mut cities_stack_len = 0usize;
-        let mut cities_stack: Option<[&City; 32]> = None;
-        self.cities.with_ids_for_owner(pid, |cids| {
-            if let Some(first_cid) = cids.first() {
-                if cids.len() <= 32 {
-                    let first = &self.cities[first_cid];
-                    let mut buf = [first; 32];
-                    for (dst, cid) in buf[1..].iter_mut().zip(&cids[1..]) {
-                        *dst = &self.cities[cid];
-                    }
-                    cities_stack = Some(buf);
-                    cities_stack_len = cids.len();
-                } else {
-                    cities_overflow.reserve(cids.len());
-                    for cid in cids {
-                        cities_overflow.push(&self.cities[cid]);
-                    }
-                }
-            }
+        let cities = self.cities.with_ids_for_owner(pid, |cids| {
+            let first = &self.cities[cids.first()?];
+            let mut cities = SmallList::<&City, 32>::new(first);
+            cities.extend(cids.iter().map(|cid| &self.cities[cid]));
+            Some(cities)
         });
-        let cities: &[&City] = match cities_stack.as_ref() {
-            Some(buf) => &buf[..cities_stack_len],
-            None => &cities_overflow,
-        };
-        if cities.is_empty() {
+        let Some(cities) = cities else {
             return Arc::new(BTreeMap::new());
-        }
+        };
+        let cities: &[&City] = &cities;
         let has_luxury_congress = self
             .active_congress_effects
             .iter()
@@ -4062,9 +4031,7 @@ impl Game {
         has_congress: bool,
     ) -> (BTreeMap<u32, i64>, Vec<(u32, i64)>, bool) {
         let names = AmenityNames::get();
-        let mut reaches_stack = [0usize; 32];
-        let mut reaches_len = 0usize;
-        let mut reaches_overflow: Vec<usize> = Vec::new();
+        let mut reaches = SmallList::<usize, 32>::new(0);
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
         self.with_empire_luxury_names(pid, |luxuries| {
             for &luxury in luxuries {
@@ -4086,23 +4053,11 @@ impl Game {
                     4
                 };
                 for _ in 0..copies {
-                    if reaches_overflow.is_empty() && reaches_len < reaches_stack.len() {
-                        reaches_stack[reaches_len] = reach;
-                        reaches_len += 1;
-                    } else {
-                        if reaches_overflow.is_empty() {
-                            reaches_overflow.extend_from_slice(&reaches_stack[..reaches_len]);
-                        }
-                        reaches_overflow.push(reach);
-                    }
+                    reaches.push(reach);
                 }
             }
         });
-        let reaches: &[usize] = if reaches_overflow.is_empty() {
-            &reaches_stack[..reaches_len]
-        } else {
-            &reaches_overflow
-        };
+        let reaches: &[usize] = &reaches;
         // If every luxury reaches every city (including no luxuries at all),
         // need cannot affect the answer. Avoid valuing the whole empire just
         // to discover that every city receives the same supply.

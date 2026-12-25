@@ -1446,6 +1446,12 @@ fn island_colony_game(players: usize) -> (Game, Pos, Pos) {
     }
     g.map.tiles.get_mut(&source).unwrap().terrain = crate::name!("plains");
     g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("grassland");
+    // The first Warrior starts on a tile that is sea now.
+    for unit in g.player_unit_ids(0) {
+        if unit != founding_settler {
+            g.relocate(unit, source);
+        }
+    }
     g.apply(
         0,
         &Action::FoundCity {

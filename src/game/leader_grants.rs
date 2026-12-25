@@ -35,8 +35,6 @@ const EMANCIPATED_STRENGTH: f64 = 5.0;
 
 /// `REQUIRES_OBJECT_6_TILES_FROM_CAPITAL_NOT_CAPITAL`.
 const SIX_SKY_TILES: i32 = 6;
-/// `TRADE_ROUTE_BASE_RANGE`.
-const TRADE_ROUTE_RANGE: i32 = 15;
 
 /// The places of the classes in `GP_KIND_NAMES`.
 const ENGINEER: usize = 2;
@@ -135,9 +133,14 @@ impl Game {
         if near || overseas {
             self.place_new_unit("builder", pid, at);
         }
-        if self.owns_civ_unique(pid, "Rome") && self.wdist(at, capital) <= TRADE_ROUTE_RANGE {
+        if self.owns_civ_unique(pid, "Rome") {
+            let Some(way) = self.trade_route_way(pid, at, capital) else {
+                return;
+            };
             let level = self.road_level_for(pid);
-            self.build_road(at, capital, level);
+            for pos in std::iter::once(at).chain(way.tiles.iter().copied()) {
+                self.lay_road(pos, level);
+            }
         }
     }
 

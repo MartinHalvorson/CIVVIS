@@ -897,7 +897,7 @@ impl AdvancedAi {
         if let Some(acted) = self.air_resource_builder_step(g, pid, uid) {
             return acted;
         }
-        if let Some((city, pos)) = BasicAi::aztec_district_job(g, pid, uid) {
+        if let Some((city, pos)) = BasicAi::charge_job(g, pid, uid) {
             if pos == current
                 && g.can_contribute_district(pid, uid, city)
                 && g.apply(pid, &Action::ContributeDistrict { unit: uid, city })

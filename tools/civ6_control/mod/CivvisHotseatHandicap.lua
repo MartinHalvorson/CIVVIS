@@ -27,6 +27,11 @@ local single = cfg.HandicapSinglePlayer == true;
 -- The top of the scale of cheating: 4 is Deity, 5 and 6 are Lv 9 and Lv 10.
 local TOP_LEVEL = 6;
 local levelKey = "CivvisHandicapLevel";
+-- An explicit difficulty keeps Settler through Warlord separate even though
+-- none of those three grants AI bonuses. Never put negative steps in the
+-- legacy level property used by the app and old saves.
+local difficultyKey = "CivvisHandicapDifficulty";
+local stockKey = "CivvisHandicapStockLevel";
 local pendingKey = "CivvisHandicapOpeningWarriors";
 local required = {
 	"HIGH_DIFFICULTY_SCIENCE_SCALING", "HIGH_DIFFICULTY_CULTURE_SCALING",
@@ -93,12 +98,13 @@ end
 -- `base` is the level the game already gives the seat, nil for a Hot Seat human,
 -- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
 -- own level only the steps from there are (0 is Prince, whose AI has one step
--- of yields already).
-local function apply(pid, player, level, base)
+-- of yields and experience already).
+local function apply(pid, player, level, base, stock)
 	local whole = base == nil;
 	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
 	local modifiers = {};
+	if stock then prefix = ""; end
 	for _, id in ipairs(required) do
 		modifiers[#modifiers + 1] = prefix .. id;
 	end
@@ -109,7 +115,9 @@ local function apply(pid, player, level, base)
 		end
 	end
 	for _, id in ipairs(optional) do
-		if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
+		-- The expansions keep the definitions but unlink the two boosts.
+		local enabled = stock and "CIVVIS_HANDICAP_0_" .. id or prefix .. id;
+		if GameInfo.Modifiers[enabled] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 	end
 	-- Attach first, then stamp the save property so a failed attachment never
 	-- leaves a seat marked applied without its modifiers.
@@ -118,7 +126,10 @@ local function apply(pid, player, level, base)
 			error("modifier refused: " .. id);
 		end
 	end
-	player:SetProperty(levelKey, level);
+	player:SetProperty(stock and stockKey or levelKey, level);
+	if (cfg.HandicapExact and not stock) or (single and pid == 0 and cfg.HandicapHumanDifficulty) then
+		player:SetProperty(difficultyKey, level + 4);
+	end
 	-- One extra Warrior a step: the whole level's, or the steps of a raise.
 	player:SetProperty(pendingKey, level - (base or 0));
 	player:SetProperty(baseKey, base or 0);
@@ -181,7 +192,7 @@ end
 -- what it gets here comes with the ones after them.
 local function cityUnits(pid, cityId, x, y)
 	local player = Players[pid];
-	local level = player ~= nil and number(player, levelKey) or 0;
+	local level = player ~= nil and (number(player, levelKey) or number(player, stockKey)) or 0;
 	local cities = level > 0 and number(player, citiesKey) or nil;
 	-- nil: a seat without bonuses, or a save from before these were counted.
 	if cities == nil then return; end
@@ -189,7 +200,11 @@ local function cityUnits(pid, cityId, x, y)
 	pcall(function() owner = player:GetCities():FindID(cityId):GetOriginalOwner(); end);
 	if owner ~= pid then return; end
 	-- Our control mod and the Steam mod each load this script, and both hear of the city.
-	if number(player, lastCityKey) == cityId then return; end
+	-- Mark the first few origins individually. Interleaved callbacks for
+	-- an earlier foundation cannot consume the next city's grant.
+	local key = lastCityKey .. "_" .. tostring(cityId);
+	if number(player, lastCityKey) == cityId or number(player, key) then return; end
+	if cities < 3 then player:SetProperty(key, 1); end
 	player:SetProperty(lastCityKey, cityId);
 	cities = cities + 1;
 	player:SetProperty(citiesKey, cities);
@@ -199,7 +214,12 @@ local function cityUnits(pid, cityId, x, y)
 		local units, added = player:GetUnits(), 0;
 		if cities > (row[3][base] or 0) and cities <= (row[3][level] or 0) then
 			local before = units:GetCount();
-			UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, 1);
+			-- Keep civilians nearby. Only widen the search for a crowded
+			-- or coastal opening when the previous attempt placed nothing.
+			for radius = 1, 3 do
+				UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, radius);
+				if units:GetCount() > before then break; end
+			end
 			added, any = units:GetCount() - before, true;
 		end
 		fields[#fields + 1] = { row[2], added };
@@ -239,7 +259,7 @@ end
 -- from the game like a quick game's row (`rowLevel`). If the game will not
 -- say, the harness's own record of the row's Difficulty stands in
 -- (`HotseatFiraxisBaseLevel`). Returns the level, or nil and why not.
--- Below Prince the game pays its AI nothing, not even Prince's step of yields: `false`,
+-- Below Prince the game pays its AI nothing, not even Prince's initial yields and XP: `false`,
 -- and the seat gets a level's whole package.
 local UNPAID = { DIFFICULTY_SETTLER = true, DIFFICULTY_CHIEFTAIN = true, DIFFICULTY_WARLORD = true };
 local function stockLevel(pid)
@@ -262,7 +282,21 @@ local function turnStarted(pid, newGame)
 	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
+	local exact = cfg.HandicapExact == true and firaxis;
+	local stock = exact and wanted == "stock";
 	local level = tonumber(wanted);
+	if exact then
+		if GlobalParameters == nil or tonumber(GlobalParameters.CIVVIS_EXACT_OPENING) ~= 1 then
+			reportOnce(pid, "refused", { { "why", "the game does not have the standard Ancient AI start" } });
+			return;
+		end
+		if stock then
+			local why;
+			level, why = stockLevel(pid);
+			if level == false then return; end
+			if not level then reportOnce(pid, "refused", { { "why", why } }); return; end
+		end
+	end
 	if wanted == "row" and not firaxis then
 		-- Only in a game the quick game set up (CivvisFrontLobby.lua stamps it):
 		-- a player who set the table up by hand chose every Difficulty for
@@ -279,14 +313,15 @@ local function turnStarted(pid, newGame)
 		end
 		if level == 0 then
 			-- Prince or below has no package here. (Civ VI's own AI gets one step
-			-- of yields at Prince and nothing below it.)
+			-- of yields and combat XP at Prince and nothing below it.)
 			reportOnce(pid, "none", { { "difficulty", difficulty } });
 			return;
 		end
 	end
 	-- Level 0 is nothing to a Hot Seat seat. A Single Player seat asked to match
-	-- the AI of a Prince game gets what that AI gets, its one step of yields.
-	local lowest = (single and not firaxis) and 0 or 1;
+	-- the AI of a Prince game gets what that AI gets, one step of yields and combat XP.
+	local humanPick = single and not firaxis and pid == 0 and cfg.HandicapHumanDifficulty ~= nil;
+	local lowest = (exact or humanPick) and -3 or ((single and not firaxis) and 0 or 1);
 	if level == nil or level < lowest or level > TOP_LEVEL or level % 1 ~= 0 then return; end
 	local base = nil;
 	if firaxis then
@@ -301,7 +336,11 @@ local function turnStarted(pid, newGame)
 		return;
 	end
 	local opening = newGame == true or Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
-	local saved = player:GetProperty(levelKey);
+	local saved = player:GetProperty(stock and stockKey or levelKey);
+	if (exact and not stock) or humanPick then
+		local difficulty = number(player, difficultyKey);
+		if difficulty then saved = difficulty - 4; end
+	end
 	if saved == nil then
 		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
 			reportOnce(pid, "refused", { { "level", level },
@@ -314,7 +353,12 @@ local function turnStarted(pid, newGame)
 				{ "why", "the AI bonuses currently need an Ancient Era start" } });
 			return;
 		end
-		if firaxis then
+		if level < 0 then
+			player:SetProperty(difficultyKey, level + 4);
+			reportOnce(pid, "applied", { { "level", level }, { "attachments", 0 } });
+			return;
+		end
+		if firaxis and not exact then
 			local why;
 			base, why = stockLevel(pid);
 			if base == nil then
@@ -330,7 +374,7 @@ local function turnStarted(pid, newGame)
 				return;
 			end
 		end
-		if not apply(pid, player, level, base) then return; end
+		if not apply(pid, player, level, base, stock) then return; end
 	elseif saved ~= level then
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
 		return;
