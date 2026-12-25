@@ -2499,6 +2499,9 @@ pub struct Rules {
     /// Rocketry and every technology it depends on. The victory planner
     /// counts how many of them each civilization holds, many times a turn.
     pub rocketry_path: Vec<Name>,
+    /// For each technology, in the order of `techs`: the places in `techs` of
+    /// itself and of every technology it depends on.
+    pub tech_paths: Vec<Vec<u16>>,
     pub civic_ancestors: SpecMap<BTreeSet<String>>,
     /// Which effect keys each family of specs declares at all.
     pub effect_index: EffectIndex,
@@ -4181,6 +4184,7 @@ impl Rules {
             city_states: take(&mut files, "city_states")?,
             tree_effects: SpecMap::default(),
             tech_ancestors: SpecMap::default(),
+            tech_paths: Vec::new(),
             rocketry_path: Vec::new(),
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
@@ -4537,6 +4541,18 @@ impl Rules {
             .into_iter()
             .filter(|tech| self.techs.contains_key(*tech))
             .map(Name::new)
+            .collect();
+        self.tech_paths = self
+            .techs
+            .keys()
+            .map(|tech| {
+                let before = self.tech_ancestors.get(tech).into_iter().flatten();
+                before
+                    .filter_map(|tech| self.techs.position_str(tech))
+                    .chain(self.techs.position_of(*tech))
+                    .map(|at| at as u16)
+                    .collect()
+            })
             .collect();
     }
 

@@ -2657,4 +2657,24 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
     shorter.techs.get_mut("rocketry").unwrap().requires.clear();
     shorter.index_tech_ancestors();
     assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
+    let rocketry = shorter.techs.position_str("rocketry").unwrap();
+    assert_eq!(shorter.tech_paths[rocketry], vec![rocketry as u16]);
+}
+
+#[test]
+fn a_technology_path_is_the_technology_and_everything_before_it() {
+    let future = Rules::for_game(7, None, crate::setup::FutureEra::Classic);
+    for rules in [Rules::shared(), future] {
+        assert_eq!(rules.tech_paths.len(), rules.techs.len());
+        for (path, tech) in rules.tech_paths.iter().zip(rules.techs.keys()) {
+            let mut before = rules.tech_ancestors[tech.as_str()].clone();
+            before.insert(tech.to_string());
+            let named: BTreeSet<String> = path
+                .iter()
+                .map(|&at| rules.techs.keys().nth(usize::from(at)).unwrap().to_string())
+                .collect();
+            assert_eq!(named, before, "the path to {tech}");
+            assert_eq!(path.len(), before.len(), "each once");
+        }
+    }
 }
