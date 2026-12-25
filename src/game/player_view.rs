@@ -3331,13 +3331,14 @@ impl Game {
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
                 || player.is_city_state()
-                || self.is_loyal_colony(pid, city.original_owner, city.pos);
+                || self.never_revolts(pid, city.original_owner, city.pos);
             if may_be_locked {
                 ch.u64(city.loyalty.to_bits());
             }
             // What one leader's own rules put on it.
             ch.u64(self.toqui_loyalty(&toqui, city.pos).to_bits());
             ch.u64(self.court_loyalty(&courts, city.pos).to_bits());
+            ch.u64(self.radio_oranje_loyalty(pid, cid).to_bits());
             ch.u64(city.freed_by.map_or(u64::MAX, |by| by as u64));
             for &refuser in &city.refused_by {
                 ch.u64(refuser as u64);

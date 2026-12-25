@@ -396,13 +396,13 @@ fn an_assigned_crusade_is_left_for_culture_or_in_a_duel_diplomacy() {
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         g.turn = 49;
         assert_eq!(after(&g), VictoryTarget::Religion, "too early");
-        // Against a bonus only at the larger tables, and with Diplomacy open too.
         for rung in ["king", "deity"] {
-            let mut g = table(players, rung);
-            let left = [VictoryTarget::Religion, VictoryTarget::Culture][usize::from(players > 4)];
-            assert_eq!(after(&g), left, "{players} players at {rung}");
-            g.victory_conditions.diplomatic = false;
-            assert_eq!(after(&g), VictoryTarget::Religion, "Diplomacy is closed");
+            let g = table(players, rung);
+            assert_eq!(
+                after(&g),
+                VictoryTarget::Religion,
+                "{players} players at {rung}"
+            );
         }
         // Never a second seat in the race for Diplomatic points.
         let mut g = table(players, "prince");

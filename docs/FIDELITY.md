@@ -8388,6 +8388,43 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## How far a Governor's Loyalty reaches, and two leaders' (2026-12-25)
+
+Read from `loyalty_per_turn` of our own cities in 40 logged games, 37,603 readings.
+
+**Ten tiles.** Garrison Commander pays each of Victor's owner's cities near him 4. The
+Civilopedia says within 9 tiles, and CIVVIS did too. The shipped constant is
+`CITIZEN_IDENTITY_PRESSURE_RADIUS_CUTOFF` 10. Citizens press with a tenth less for each
+tile, so at the tenth they weigh nothing and the two readings agree. A Governor's 4 is flat:
+
+| Tiles from Victor, established | Paid the 4 | Not paid | Unclear: other terms differ too |
+|---|---|---|---|
+| 9 | 273 | 0 | 64 |
+| 10 | 288, in 9 cities | 1 | 165 |
+| 11 | 0 | 310 | 18 |
+
+Amani's Emissary and Toqui have the same effect type
+(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. No reading tells for them:
+a log does not show where a rival's Governors are. Eleanor's great works have a constant of
+their own, also 10 (`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`), and stay at 9 until a
+game shows it.
+
+**Tokugawa** (`TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`): his cities within six tiles of the
+Capital are always loyal. All 1,039 readings at 0 and 4 tiles say 0 a turn at 100 Loyalty,
+none from 8 tiles on does. CIVVIS had his Tourism and Trade Routes and not this.
+
+**Wilhelmina** (`TRAIT_IDENTITY_FROM_DOMESTIC_TRADE_ROUTES`): a city gains 2 for each route
+it sends to another city of hers, from the turn it leaves to the turn it ends. CIVVIS had
+only her Culture.
+
+Wrong readings fell from 7,575 to 6,128. Outside the games of Tokugawa and Lautaro 5,394
+are left: 3,500 are fractions, from Citizens near the city, 1,227 are a turn early or late,
+and 660 are whole steps.
+
+Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T201046Z`, and
+Toqui's 4 was gone from every city, also once the Governor was established, until he
+appointed a second on turn 69. One game shows it, once.
+
 ## What Pingala's Grants doubles (2026-12-25)
 
 Grants doubles the Great Person points of the city Pingala is in
