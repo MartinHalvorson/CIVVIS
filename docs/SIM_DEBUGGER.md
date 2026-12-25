@@ -1698,7 +1698,7 @@ for this demo. the ai debugger we will make to scale to any number of
 screens."
 
 `/doctor-strange` (once `?mode=strange`) is the split screen above, shown another way. It is listed
-under Thought exercises/ in the site list, and it is the same played game: one
+under Other, among the thought exercises, in the site list, and it is the same played game: one
 engine, a world for each timeline, a Civ AI in each seat. `beta/shim.js`
 seats the visitor for `mode=strange` as it does for `mode=play`, and the last
 section of `web/assets/app_debugger.js` draws the rest over the split the
@@ -2290,7 +2290,8 @@ path). these should alert on the top section out in the distance."
   which the cards beside it stand clear of) so it stays one line; and New
   game became two buttons under the title. Home, Charts/ and CIVVIS are
   relative links (`home`, `charts/civ-analytics/`, `./`; Charts/
-  opened AI Insights until it left the list on 2026-12-04), so the `/test` lane
+  opened AI Insights until it left the list on 2026-12-04, and is named
+  Other, as in the site list, since 2026-12-25), so the `/test` lane
   keeps its own. 2P Pangaea New Game and 6P Continents New Game load the
   page again at its own address without `?game=` and with `players` and
   `map` set (`strangeNewGame`, `strangeNewGameAddress`), which the page
@@ -2803,8 +2804,8 @@ Operator, 2026-11-25: "above civ 6 and below ai debugger add: Edge of
 Tomorrow. This should be civ 6 with a jump back (like the concept from the
 movie)".
 
-`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed first under
-Thought exercises/ in the site list. The seat is in the person's own hands, on the
+`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, the first of the
+thought exercises under Other in the site list. The seat is in the person's own hands, on the
 Civilization VI screen, and the page adds one thing: a jump back. The world
 goes back to the turn the person woke on, exactly as it stood, and they play
 it again knowing what they saw. Each time round is a loop, and the loops are

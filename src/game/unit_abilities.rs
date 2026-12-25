@@ -46,6 +46,7 @@ pub(in crate::game) enum UnitAbility {
     MalonRaider,
     Mountie,
     Mustang,
+    Nihang,
     Redcoat,
     RoughRider,
     SabumKibittum,
@@ -75,6 +76,7 @@ impl UnitAbility {
             "llanero" => Self::Llanero,
             "malon_raider" => Self::MalonRaider,
             "mountie" => Self::Mountie,
+            "nihang" => Self::Nihang,
             "p51_mustang" => Self::Mustang,
             "redcoat" => Self::Redcoat,
             "rough_rider" => Self::RoughRider,
@@ -144,6 +146,17 @@ impl Game {
                     other.owner == u.owner && other.kind == u.kind
                 }) as f64
             }
+            // `NIHANG_FLANKED_BONUS`, Tegh: `PLOT_UNIT_FLANKED` counts the
+            // fighting units of anybody else beside it, at war or not, and
+            // asks for two.
+            UnitAbility::Nihang if !u.promotions.is_empty() => {
+                let tegh = self.promotion_effect(u, crate::name!("combat_when_flanked"));
+                let flanked = tegh > 0.0
+                    && self.beside(u, false, |other| {
+                        other.owner != u.owner && self.rules.units[other.kind].class == "military"
+                    }) > 1;
+                f64::from(u8::from(flanked)) * tegh
+            }
             // `JONG_BONUS_IN_FORMATION`.
             UnitAbility::Jong if u.linked_to.is_some() => 5.0,
             _ => 0.0,
@@ -209,8 +222,13 @@ impl Game {
             {
                 5.0
             }
-            // `REDCOAT_FOREIGN_COMBAT`.
-            UnitAbility::Redcoat if self.on_foreign_continent(u.owner, ground) => {
+            // `REDCOAT_FOREIGN_COMBAT`: anywhere but the home continent, and
+            // the sea belongs to none.
+            UnitAbility::Redcoat
+                if self
+                    .home_continent(u.owner)
+                    .is_some_and(|home| tile.continent != Some(home)) =>
+            {
                 self.rules.abilities.redcoat_foreign_combat
             }
             // `GARDE_CONTINENT_COMBAT`.
@@ -309,8 +327,9 @@ impl Game {
             {
                 17.0
             }
-            // `HULCHE_BONUS_VS_WOUNDED_UNITS`.
-            UnitAbility::Hulche if opponent.hp < 100 => 5.0,
+            // `HULCHE_BONUS_VS_WOUNDED_UNITS`: `OPPONENT_IS_WOUNDED` looks at
+            // the defender alone, so a Hul'che under attack has nothing.
+            UnitAbility::Hulche if attacking && opponent.hp < 100 => 5.0,
             // `DROMON_COMBAT_STRENGTH_AGAINST_UNITS`: all but a district.
             UnitAbility::Dromon => self.rules.abilities.dromon_combat_strength_against_units,
             _ => 0.0,
