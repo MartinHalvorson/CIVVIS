@@ -91,7 +91,10 @@ impl Game {
         let Some(player) = self.players.get(pid) else {
             return;
         };
-        if player.policies.is_empty() || player.anarchy_turns > 0 {
+        if player.policies.is_empty()
+            || player.anarchy_turns > 0
+            || !self.deck_fact(pid).holds_legacy
+        {
             return;
         }
         for card in &player.policies {

@@ -403,6 +403,18 @@ impl Game {
                 yields.gold +=
                     gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
             }
+            if domestic {
+                // Raja Todar Mal: half a Gold a specialty district there.
+                let each = player
+                    .counters
+                    .get("great_person:domestic_route_gold_per_specialty_pct")
+                    .copied()
+                    .unwrap_or(0) as f64
+                    / 100.0;
+                if each != 0.0 {
+                    yields.gold += each * self.city_specialty_district_count(city) as f64;
+                }
+            }
         }
         yields
     }

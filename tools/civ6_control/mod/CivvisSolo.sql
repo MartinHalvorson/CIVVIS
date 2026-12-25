@@ -6,18 +6,32 @@
 -- number of plans a player may have is the sum of its lists, so this one leaves it none.
 -- `CivvisSoloPlays` (CivvisSolo.lua) is false for every other seat, and for all of them while
 -- the CIVVIS program is not running.
-INSERT INTO Types (Type, Kind) VALUES ('CIVVIS_ENGINE_SEAT', 'KIND_VICTORY_STRATEGY');
-INSERT INTO Strategies (StrategyType, NumConditionsNeeded) VALUES ('CIVVIS_ENGINE_SEAT', 1);
+--
+-- Steam may update AI fix between launches of the companion. Register
+-- the complete strategy once, including the lists with nullable keys.
+CREATE TEMP TABLE CivvisSoloInstall AS
+SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM Types WHERE Type = 'CIVVIS_ENGINE_SEAT');
+INSERT INTO Types (Type, Kind)
+SELECT 'CIVVIS_ENGINE_SEAT', 'KIND_VICTORY_STRATEGY' FROM CivvisSoloInstall;
+INSERT INTO Strategies (StrategyType, NumConditionsNeeded)
+SELECT 'CIVVIS_ENGINE_SEAT', 1 FROM CivvisSoloInstall;
 INSERT INTO StrategyConditions (StrategyType, ConditionFunction, StringValue, ThresholdValue)
-VALUES ('CIVVIS_ENGINE_SEAT', 'Call Lua Function', 'CivvisSoloPlays', 0);
-INSERT INTO AiListTypes (ListType) VALUES ('CIVVIS_ENGINE_SEAT_PLANS'), ('CIVVIS_ENGINE_SEAT_WARS');
+SELECT 'CIVVIS_ENGINE_SEAT', 'Call Lua Function', 'CivvisSoloPlays', 0 FROM CivvisSoloInstall;
+INSERT INTO AiListTypes (ListType)
+SELECT * FROM (VALUES ('CIVVIS_ENGINE_SEAT_PLANS'), ('CIVVIS_ENGINE_SEAT_WARS'))
+WHERE EXISTS (SELECT 1 FROM CivvisSoloInstall);
 INSERT INTO AiLists (ListType, System)
-VALUES ('CIVVIS_ENGINE_SEAT_PLANS', 'AiOperationTypes'), ('CIVVIS_ENGINE_SEAT_WARS', 'PerWarOperationTypes');
+SELECT * FROM (VALUES ('CIVVIS_ENGINE_SEAT_PLANS', 'AiOperationTypes'), ('CIVVIS_ENGINE_SEAT_WARS', 'PerWarOperationTypes'))
+WHERE EXISTS (SELECT 1 FROM CivvisSoloInstall);
 INSERT INTO Strategy_Priorities (StrategyType, ListType)
-VALUES ('CIVVIS_ENGINE_SEAT', 'CIVVIS_ENGINE_SEAT_PLANS'), ('CIVVIS_ENGINE_SEAT', 'CIVVIS_ENGINE_SEAT_WARS');
+SELECT * FROM (VALUES ('CIVVIS_ENGINE_SEAT', 'CIVVIS_ENGINE_SEAT_PLANS'), ('CIVVIS_ENGINE_SEAT', 'CIVVIS_ENGINE_SEAT_WARS'))
+WHERE EXISTS (SELECT 1 FROM CivvisSoloInstall);
 INSERT INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_PLANS', Item, 1, -100 FROM AiFavoredItems
-WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'AiOperationTypes');
+WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'AiOperationTypes')
+AND EXISTS (SELECT 1 FROM CivvisSoloInstall);
 INSERT INTO AiFavoredItems (ListType, Item, Favored, Value)
 SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
-WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes');
+WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
+AND EXISTS (SELECT 1 FROM CivvisSoloInstall);
+DROP TABLE CivvisSoloInstall;

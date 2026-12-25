@@ -80,9 +80,10 @@ desktop and restart it once when prompted. The companion adds this picker
 beside that version in **CIVVIS Single Player**. Keep both mods enabled when
 loading the save. The original version's report has no level indicator.
 Check the companion window after each CIVVIS rival has played a turn.
-It confirms the level from the rivals' own game data. Once the newer AI fix
-arrives, open the companion before launching Civ VI so it can retire its
-extra copy. It never edits your subscription.
+It confirms the level from the rivals' own game data. If Steam updates AI
+fix while the companion is closed, the helper steps aside when the game
+loads. The companion removes its own helper on its next launch once it has
+checked the download. It never edits your subscription.
 
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
