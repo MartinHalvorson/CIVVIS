@@ -62,13 +62,19 @@
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The light at the top of a page has a box of its own. On `body` it was
+     painted over the whole page, 8,000 px of it on Tournaments, for the 340
+     it shows in, and all of it again whenever the page's height changed. */
+  body::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; pointer-events: none;
     background:
       radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
       radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
       linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
-    font: 15px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
   ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
@@ -1545,18 +1551,28 @@
     };
     const starts = new Map();
     const stops = new Map();
+    // A video a reader scrolls past is not started. Each player is most of
+    // half a second of a slow processor's work, and one scroll down the page
+    // started every one of them on its way. A tile gives its picture up once
+    // the page has stood still for a quarter of a second with it in view.
+    const wanted = new Set();
+    let moved = -Infinity, resting = 0;
+    const rest = () => {
+      const left = moved + 250 - performance.now();
+      resting = left > 0 ? setTimeout(rest, left) : 0;
+      if (resting) return;
+      for (const tile of wanted) starts.get(tile)(true);
+      wanted.clear();
+    };
+    if (!still) window.addEventListener("scroll", () => { moved = performance.now(); }, { passive: true });
     const seen = !still && "IntersectionObserver" in window && new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (!small) {
-          if (!entry.isIntersecting) continue;
-          seen.unobserve(entry.target);
-          starts.get(entry.target)(true);
-        } else if (entry.isIntersecting && entry.intersectionRatio >= 0.49) {
-          starts.get(entry.target)(true);
-        } else if (!entry.isIntersecting && stops.has(entry.target)) {
-          stops.get(entry.target)();
-        }
+        const tile = entry.target;
+        if (entry.isIntersecting && (!small || entry.intersectionRatio >= 0.49)) wanted.add(tile);
+        else wanted.delete(tile);
+        if (!entry.isIntersecting && stops.has(tile)) stops.get(tile)();
       }
+      if (wanted.size && !resting) rest();
     }, { threshold: small ? [0, 0.5] : 0.5 });
     for (const tile of document.querySelectorAll(".watch-tile")) {
       const id = tile.dataset.video;

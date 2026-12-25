@@ -107,7 +107,7 @@ impl Game {
             None => 0.0,
             Some(row) => self.leader_row_unit_strength(row, u),
         };
-        row + self.leader_war_strength(u.owner)
+        row + self.leader_war_strength(u.owner) + self.emancipated_strength(u)
     }
 
     #[cold]

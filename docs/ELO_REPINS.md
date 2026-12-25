@@ -3381,3 +3381,16 @@ The engine before this change measures **17,697 decisions /
 `0x5837_08e9_e79b_952f`**. The legacy planning configuration
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
+
+## v104 (2026-12-24) — Barbarian camps and soldiers as the game logs them
+
+A rules correction (`src/game/barbarians.rs`, `src/game/barbarians/camp_recruits.rs`,
+`src/game/barbarians/raids.rs`). How many camps the world wants, where a new one
+stands, when a camp raises a soldier and how a raid gathers now follow the game's
+own logs. The counts are in `docs/FIDELITY.md`.
+
+The engine before this change measures **16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The corrected engine measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

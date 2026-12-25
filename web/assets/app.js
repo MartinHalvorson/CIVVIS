@@ -8139,7 +8139,7 @@ let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
 for (const kind of ["pointerdown", "click", "keydown", "change"])
   addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
-// camera's: turns take a third of the time at most until it rests.
+// camera's: turns take a seventh of the time until it rests (`HAND_TURN_WAIT`).
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
 // A turn is drawn in two pictures, its map in one and its panels in the next,
 // and the globe turns in both. In one picture it held the page for as long as
@@ -14946,11 +14946,12 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefin
   cx.fill();
   if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
-    cx.lineWidth = Math.max(.65, bh * .14);
+    const grown = inOneFont(cx, HEALTH_FIGURE_FONT, bh * .76, x, by + bh / 2); // app_setup.js
+    cx.lineWidth = Math.max(.65, bh * .14) / grown;
     cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
     cx.strokeText(String(health), x, by + bh / 2);
-    cx.fillText(String(health), x, by + bh / 2); }
+    cx.fillText(String(health), x, by + bh / 2);
+    cx.restore(); }
   if (frac <= 0.25) { // low health pulses for attention without growing outward
     cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
     cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);
@@ -32404,6 +32405,10 @@ const COMPETITION_NAMES = {
   EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
   EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
 };
+const REQUEST_NAMES = {
+  military: "Military Emergency", city_state: "City-State Emergency", religious: "Religious Emergency",
+  nuclear: "Nuclear Emergency", betrayal: "Betrayal Emergency", send_aid: "Aid", send_military_aid: "Military Aid",
+};
 // A World Congress vote in words: the resolution's own title, whom a request
 // is about, and Support or Oppose where that is the question.
 function congressVoteLabel(vote) {
@@ -34301,9 +34306,10 @@ function drawSide(force = true) {
   const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
   const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
   const competitions = noGov ? [] : (state.competitions || []);
+  const sessionCalls = noGov ? [] : legalFor("call_special_session");
   const levies = noGov ? [] : legalFor("levy_military");
   const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || competitions.length || levies.length || dealReplies.length)) {
+  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || competitions.length || sessionCalls.length || levies.length || dealReplies.length)) {
     if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
@@ -34354,6 +34360,14 @@ function drawSide(force = true) {
         votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
         onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
+    }
+    if (!SPEC && sessionCalls.length) {
+      politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
+        sessionCalls.map(a => {
+          const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
+          const target = state.players[request.target]?.civ || `player ${request.target}`;
+          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === me.id ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+        }).join("");
     }
     if (!SPEC && aidActions.length) {
       const requests = new Map((state.active_emergencies || [])
@@ -39504,10 +39518,11 @@ const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
 // every picture it does not get. While it is there the camera may use the
 // thread for every refresh, and a turn that is ready waits in `specFrame`
-// until the last one has been paid for twice over, so turns take a third of
-// the time at most: otherwise a slow computer paints turn after turn, and the globe
-// only moves under the hand when a turn does (docs/VIEWER_SMOOTHNESS.md).
-const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+// until the last one has been paid for six times over, so turns take a seventh of
+// the time, more only if a turn takes over a sixth of a second: otherwise a slow
+// computer paints turn after turn, and the globe only moves under the hand when a
+// turn does (docs/VIEWER_SMOOTHNESS.md).
+const HAND_TURN_WAIT = 6, HAND_TURN_WAIT_MS = 1000, HAND_ON_CAMERA_MS = 150;
 let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
 function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {
