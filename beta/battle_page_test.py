@@ -193,13 +193,20 @@ class SetupPage(unittest.TestCase):
         # Both platforms offer a single copyable terminal/PowerShell install command
         # that fetches cleanly without browser quarantine/Mark-of-the-Web.
         self.assertIn(
-            f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-x86_64.zip" -OutFile $z; '
+            # A failed download ends the line before the installed copy is removed. PowerShell 5's
+            # progress bar made the 32 MB take 120 s instead of 2 (measured 2026-12-25).
+            '&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; '
+            '$d="$env:LOCALAPPDATA\\CIVVIS"; $z="$env:TEMP\\civvis.zip"; $a="x86_64"; '
+            # The computer's own processor, also in a shell that runs emulated.
+            'if ((Get-ItemProperty "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")'
+            '.PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; '
+            f'Invoke-WebRequest "{RELEASE}civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; '
             # Before the old copy goes: Windows will not replace a running program,
             # and the half that was replaced did not start.
             'Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; '
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
-            'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe"', windows)
+            'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe" }', windows)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>', windows)
         self.assertIn(
             f"curl -fSL {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "

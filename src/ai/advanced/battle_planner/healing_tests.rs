@@ -348,3 +348,105 @@ fn safe_doomed_hold_pillages_enemy_improvement_before_fortifying() {
     );
     assert!(controller.battle_planner_claims(unit_id));
 }
+
+fn archer_under_attack() -> (Game, AdvancedAi, u32, u32, Pos) {
+    let mut g = Game::new_full(2, 36, 22, 377306, 500, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map.clear_rivers();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.road = 0;
+    }
+    let city = (8, 8);
+    g.found_city_for(0, city, None);
+    g.found_city_for(1, (21, 8), None);
+    g.current = 0;
+    g.turn = 30;
+    g.at_war.insert((0, 1));
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    let uid = g.spawn_test_unit("archer", 0, (9, 8));
+    let enemy = g.spawn_test_unit("warrior", 1, (10, 8));
+    g.units.get_mut(&uid).unwrap().hp = 35;
+    let mut ai = AdvancedAi::new();
+    ai.battle_planner_3 = true;
+    ai.free_shot_is_taken = true;
+    (g, ai, uid, enemy, city)
+}
+
+#[test]
+fn a_withdrawing_archer_fires_only_after_reaching_the_city() {
+    let (mut g, mut ai, uid, enemy, city) = archer_under_attack();
+    let mut field = DangerField::new(&g, 0);
+    let (moved, fired) =
+        ai.rotate_wounded(&mut g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
+    assert_eq!(moved, 1);
+    assert_eq!(g.units[&uid].pos, city);
+    assert!(fired);
+    assert!(g.units[&enemy].hp < 100);
+    assert!(ai.battle_planner_claims(uid));
+    assert!(ai.battle_planner_recovering.contains(&uid));
+}
+
+#[test]
+fn a_resting_archer_keeps_its_heal_and_a_spent_one_does_not_fire() {
+    let (mut g, mut ai, uid, enemy, city) = archer_under_attack();
+    assert!(!ai.fire_after_rotation(&mut g, 0, uid, false));
+    g.units.get_mut(&uid).unwrap().moves_left = 1.0;
+    let mut field = DangerField::new(&g, 0);
+    let (_, fired) = ai.rotate_wounded(&mut g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
+    assert_eq!(g.units[&uid].pos, city);
+    assert!(!fired);
+    assert_eq!(g.units[&enemy].hp, 100);
+}
+
+#[test]
+fn a_withdrawal_respects_a_refused_shot_and_the_disabled_gene() {
+    for blocked in [true, false] {
+        let (mut g, mut ai, uid, enemy, city) = archer_under_attack();
+        ai.free_shot_is_taken = blocked;
+        if blocked {
+            let target = g.units[&enemy].pos;
+            std::sync::Arc::make_mut(&mut g.blocked_strikes).insert((uid, target));
+        }
+        let mut field = DangerField::new(&g, 0);
+        let (moved, fired) =
+            ai.rotate_wounded(&mut g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
+        assert_eq!(moved, 1);
+        assert!(!fired);
+        assert_eq!(g.units[&uid].pos, city);
+        assert_eq!(g.units[&enemy].hp, 100);
+    }
+}
+
+#[test]
+fn a_line_of_fire_breaks_an_exact_tie_in_retreats_only() {
+    let (mut g, ai, old, enemy, _) = archer_under_attack();
+    g.remove_unit(old);
+    g.remove_unit(enemy);
+    let uid = g.spawn_test_unit("archer", 0, (14, 8));
+    let aim = (16, 8);
+    g.spawn_test_unit("warrior", 1, aim);
+    let retreat = (15, 7);
+    let other = (14, 7);
+    assert_eq!(
+        g.unit_heal_rate_at(uid, retreat),
+        g.unit_heal_rate_at(uid, other)
+    );
+    assert_eq!(g.wdist(retreat, aim), 2);
+    assert_eq!(g.wdist(other, aim), 3);
+    assert!(g.path_to(uid, retreat).is_some() && g.path_to(uid, other).is_some());
+    std::sync::Arc::make_mut(&mut g.blocked_strikes).insert((uid, aim));
+    let choices = [(-10, 1, other), (-10, 1, retreat)];
+    assert!(ai.retreat_with_line_of_fire(&g, 0, uid, &choices).is_none());
+    std::sync::Arc::make_mut(&mut g.blocked_strikes).clear();
+    assert_eq!(
+        ai.retreat_with_line_of_fire(&g, 0, uid, &choices),
+        Some(retreat)
+    );
+    let unequal = [(-20, 1, other), (-10, 1, retreat)];
+    assert!(ai.retreat_with_line_of_fire(&g, 0, uid, &unequal).is_none());
+}

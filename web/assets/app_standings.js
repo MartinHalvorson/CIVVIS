@@ -327,6 +327,24 @@ function markNextAction() {
 // or the server's own stepper. The page keeps the choice in this browser,
 // tells a server process that has not heard it, and after that shows what the
 // server says, so two people watching one server see one setting.
+// While it is chosen, by the button or by Always on, NUK is on the standings
+// (operator, 2026-12-25: "if last civ standing is selected (manually or by
+// default) we should have nukes showing as a col in the player hud"). It is
+// among the first columns a narrow table gives up, so it joins the ones no
+// layout takes out (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS, app.js) until the choice
+// ends. A viewer who has unticked it finds it unticked again after that.
+function lastCivStandingChosen() {
+  return state?.decided?.mode === "last_civ_standing" || Boolean(SPEC && alwaysPlayOn);
+}
+// True when the column's place changed, which needs a repaint.
+function holdNukesColumn() {
+  const hold = lastCivStandingChosen();
+  if (hold === PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has("nukes")) return false;
+  if (hold) PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.add("nukes");
+  else PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.delete("nukes");
+  renderHudColumnList();
+  return true;
+}
 const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
 let alwaysPlayOn = false;
 try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
@@ -347,6 +365,7 @@ function chooseAlwaysPlayOn(on) {
     else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
   } catch (e) {}
   markNextAction();
+  if (holdNukesColumn()) drawPlayerHud();
   paintExhibitionCountdown();
   return tellAlwaysPlayOn();
 }
@@ -369,6 +388,7 @@ function syncAlwaysPlayOn(st) {
   const box = document.getElementById("always-one-more-turn");
   if (box) box.checked = alwaysPlayOn;
   markNextAction();
+  if (holdNukesColumn()) drawPlayerHud();
 }
 
 // The figures of the standings the table carries, in its order, each under
