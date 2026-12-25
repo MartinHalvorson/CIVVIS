@@ -7584,6 +7584,52 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+## Historic Moments that come once (2026-12-25)
+
+`src/game/actions.rs`, `src/game/visibility.rs`, `src/game/disasters.rs`. The
+exports of 330 logged games list the player's Historic Moments with their count
+and their Era Score. All 137 kinds that turned up pay what
+`data/historic_moments.json` says, 1 more for those of 2 or more with the Taj
+Mahal. Seven came too often or too seldom in CIVVIS. Five of them:
+
+| Moment | CIVVIS | Live games |
+|---|---|---|
+| `CITY_BUILT_NEAR_FLOODABLE_RIVER` | every such city | the first: 228 of 231. After it: 1 of 494 |
+| `CITY_BUILT_NEAR_VOLCANO` | every such city | the first: 102 of 111. After it: 2 of 49 |
+| `CITY_BUILT_NEAR_NATURAL_WONDER` | every such city | the first by each Wonder: 147 of 148. By one that has paid: 0 of 54 |
+| `MITIGATED_RIVER_FLOOD` | every flood | 43 games in 1,871 turns with a Dam or the Great Bath, and no second one in the 3,131 turns after it |
+| `FIND_NEW_CONTINENT_FIRST_IN_WORLD` | rivals' homelands paid, and nothing counted before the first city | below |
+
+**A new continent** pays 4 Era Score to the first who sees it. CIVVIS never noted
+the continent a player starts on, so the first rival to sight it was its finder.
+After the first turn the logged players sighted 259 continents that were some
+rival's homeland and none paid; of 79 with no known capital 3 did, as rivals had
+mostly seen them before. Of 15 games with a second continent in sight on the
+first turn, 12 paid for it on that turn; the other three have no export of the
+Moments before turns 2, 7 and 10. CIVVIS now does the same: the continent under a
+player's Settler is theirs, any other is a find, and players look in their
+seating order.
+
+**A hostile Suzerain toppled** pays 2, and so does ending its levy. CIVVIS asked
+that the player become Suzerain in its place. As many Envoys as the Suzerain are
+enough, though the city-state then follows nobody. In 586 logged turns the player
+sent Envoys to one city-state whose Suzerain they were at war with: reaching its
+count paid 282 times of 285, 8 of them on a tie, and stopping short never did (0
+of 301). A levy ended on 74 of the 998 turns that passed another Suzerain, and on
+4 of the 82 that tied one.
+
+A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
+129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
+here.
+
+The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
+city within 5 tiles of another civilization's each time (180 of 186), the first
+city on each new continent (43 of 43).
+
+**Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
+had it. That is too few to prove, and it follows the river's rule here. No game
+founded a city beside two Natural Wonders at once; here both pay.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
