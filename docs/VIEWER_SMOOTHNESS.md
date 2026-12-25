@@ -4690,7 +4690,7 @@ With the whole browser on the slow cores no difference was seen in 7 s (7.0 and 
 - **Tried and taken out: the minimap's ground filled in the lean page's ground worker.** With
   the page alone slowed it drew 5 to 8 pictures in a hundred more. But that leaves the worker
   at full speed. With the whole browser on the slow cores the globe had turned by 2 degrees
-  when an answer came. Held to a pixel, nearly every answer was thrown away and the page was
+  when an answer came. Held to a pixel, six answers of eight were thrown away and the page was
   slower (0 of 5 pairs better); held to six, it was no better than without (3 of 6).
 
 ## A flat world's minimap was 3,404 shapes (2026-12-25)
