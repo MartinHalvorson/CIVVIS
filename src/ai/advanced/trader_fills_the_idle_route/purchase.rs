@@ -84,6 +84,17 @@ impl AdvancedAi {
                 continue;
             }
             let city = &g.cities[&cid];
+            let finishes_its_own = open_slots == 1
+                && city.queue.first() == Some(&trader)
+                && city.production > 0.0
+                && g.host_production_turns(cid, &trader) == Some(1.0);
+            // The price before the origin: that lays out the city's routes.
+            let price = g
+                .unit_purchase_cost(pid, cid, "trader", "gold")
+                .filter(|price| *price <= budget + 1e-9);
+            if price.is_none() && !finishes_its_own {
+                continue;
+            }
             if (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                 // `trader-braves-the-far-raid`: only a raid in reach holds
                 // the origin. The old test while the gene is off.
@@ -96,11 +107,7 @@ impl AdvancedAi {
             // Buying it cost 165 Gold. It had no moves until turn 98, when
             // the city would have finished it. The last slot is spoken for
             // even if a different city offers a cheaper Trader.
-            if open_slots == 1
-                && city.queue.first() == Some(&trader)
-                && city.production > 0.0
-                && g.host_production_turns(cid, &trader) == Some(1.0)
-            {
+            if finishes_its_own {
                 think!(self.journal(), Economy, Detail,
                     "{} finishes its Trader for the last slot", city.name;
                     "gold-buys-the-idle-trader: the city's Trader completes next turn"; city.pos);
@@ -109,12 +116,9 @@ impl AdvancedAi {
             if g.purchase_is_blocked(cid, &trader) {
                 continue;
             }
-            let Some(price) = g.unit_purchase_cost(pid, cid, "trader", "gold") else {
+            let Some(price) = price else {
                 continue;
             };
-            if price > budget + 1e-9 {
-                continue;
-            }
             let training = city
                 .queue
                 .iter()

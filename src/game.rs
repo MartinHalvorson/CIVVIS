@@ -566,6 +566,8 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// Bolívar's Comandante Generals. See `game/comandantes.rs`.
+mod comandantes;
 /// Combat: attack range and reach, strength and bonuses, city strikes, XP
 /// and promotions. See `game/combat.rs`.
 mod combat;
@@ -5580,7 +5582,8 @@ pub struct Unit {
     /// the Royal Navy Dockyard).
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub bonus_moves: f64,
-    /// What Natural Wonders taught the unit: bits of `game/wonder_visits.rs`.
+    /// What Natural Wonders and Comandante Generals taught the unit: bits of
+    /// `game/wonder_visits.rs` and `game/comandantes.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub wonder_lore: u8,
     /// The city whose Archaeological Museum trained this Archaeologist. It supports
@@ -7783,9 +7786,8 @@ pub struct City {
     #[serde(default)]
     pub religion_next_seen: Option<String>,
     /// The civilization from which this city was taken in war. Unlike
-    /// `captured_from`, this survives the mandatory keep decision: an
-    /// occupied city keeps its -5 Loyalty pressure until the former owner is
-    /// eliminated or the city is ceded/returned.
+    /// `captured_from`, this survives the mandatory keep decision: it stands
+    /// until the former owner is eliminated or the city is ceded/returned.
     #[serde(default)]
     pub occupied_from: Option<usize>,
     /// The population- and casus-adjusted grievance incurred when this city
@@ -8080,6 +8082,12 @@ pub struct DiplomaticDeal {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub give_gpt: f64,
     pub request_gold: f64,
+    /// Recurring Gold per turn requested from `to` to `from` for the shipped
+    /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
+    /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
+    /// the same at every game speed (`STANDARD_DEAL_TURNS`).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub request_gpt: f64,
     pub open_borders: bool,
     pub friendship: bool,
     pub peace: bool,
@@ -10416,6 +10424,8 @@ pub enum Action {
         give_gpt: f64,
         #[serde(default)]
         request_gold: f64,
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        request_gpt: f64,
         #[serde(default)]
         open_borders: bool,
         #[serde(default)]
@@ -15119,6 +15129,16 @@ impl Game {
         rounded * (1.0 - discount / 100.0)
     }
 
+    /// What the cheapest plot can cost `pid`: none is sold for less. Zero
+    /// where a host quotes its own prices.
+    pub(crate) fn least_plot_price(&self, pid: usize) -> f64 {
+        if self.host_plot_purchases.is_empty() {
+            self.tile_purchase_cost(pid, 50.0)
+        } else {
+            0.0
+        }
+    }
+
     /// The observed native price for annexing `pos` to `cid`, or the ordinary
     /// connected, three-ring model price when no native menu was supplied.
     /// A present native menu authorizes only its quoted plots. Ownership and
@@ -15155,7 +15175,12 @@ impl Game {
             3 => 75.0,
             _ => return None,
         };
-        Some(self.tile_purchase_cost(pid, base))
+        let price = self.tile_purchase_cost(pid, base);
+        Some(if self.has_last_best_west(pid) {
+            Self::last_best_west_plot_price(price, tile.terrain)
+        } else {
+            price
+        })
     }
 
     /// Sum global abilities from every researched technology and civic.
@@ -16557,6 +16582,9 @@ impl Game {
             yields.culture += raj;
             yields.faith += raj;
         }
+        let voyage = self.kupes_voyage_yield(pid);
+        yields.science += voyage;
+        yields.culture += voyage;
         yields
     }
 
@@ -18889,6 +18917,7 @@ impl Game {
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");
         for pid in majors.clone() {
             self.note(pid, "General", format!("entered the {era_name} era"), None);
+            self.a_comandante_joins(pid);
         }
         // Above Prince every AI civilization enters the new era holding a
         // handful of free Eurekas and Inspirations: its own rung's count, the

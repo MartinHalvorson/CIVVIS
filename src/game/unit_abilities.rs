@@ -345,7 +345,10 @@ impl Game {
             Some(UnitAbility::Berserker) => 10.0,
             _ => 0.0,
         };
-        ability + self.attack_card_strength(u) + self.serasker_strength(u)
+        ability
+            + self.attack_card_strength(u)
+            + self.serasker_strength(u)
+            + Self::montilla_strength(u)
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.

@@ -3327,6 +3327,7 @@ impl Game {
             let mut ch = StampMix::new(0x6c6f_6361_6c31);
             ch.u64(u64::from(cid));
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
+            ch.usize(city.original_owner);
             ch.u64(city.keepsakes.stamp());
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
@@ -5770,12 +5771,14 @@ impl Game {
                         // Rivals in `view` have empty `policies`/`attached_modifiers`,
                         // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
-                        // Science or Culture.
+                        // Science or Culture, or is Kupe with no city in sight.
                         let rate = if view.players[other].religion.is_some()
                             && view.founder_belief_has_science_or_culture(other)
                         {
                             let extras = view.founder_belief_yields(other);
-                            let (mut science, mut culture) = (extras.science, extras.culture);
+                            let voyage = view.kupes_voyage_yield(other);
+                            let mut science = extras.science + voyage;
+                            let mut culture = extras.culture + voyage;
                             for &(s, c) in &e.city_rates {
                                 science += s;
                                 culture += c;
