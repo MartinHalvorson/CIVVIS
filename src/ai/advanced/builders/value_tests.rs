@@ -118,3 +118,56 @@ fn mountains_make_the_incas_terrace_farm_the_best_job() {
     let anchor = AdvancedAi::legacy().worthwhile_improvements(&g, 0, site, GrandStrategy::Science);
     assert_eq!(anchor.first(), Some(&crate::name!("mine")));
 }
+
+#[test]
+fn qins_builder_steps_onto_the_early_wonder_and_pays_for_it() {
+    for (civ, wonder, helps) in [
+        ("China", "pyramids", true),
+        ("China", "alhambra", false),
+        ("Rome", "pyramids", false),
+    ] {
+        let mut game = Game::new_full(1, 30, 20, 61_404, 40, 0, false);
+        for unit in game.player_unit_ids(0) {
+            game.remove_unit(unit);
+        }
+        let everywhere: Vec<Pos> = game.map.tiles.keys().copied().collect();
+        for pos in everywhere {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+        }
+        game.players[0].civ = civ.to_string();
+        let city = game.found_city_for(0, (14, 10), None);
+        let site = game.nbrs((14, 10))[0];
+        let item = Item::Wonder {
+            wonder: Name::new(wonder),
+            pos: site,
+        };
+        let share = game.item_cost_for_city(0, city, &item) * 0.15;
+        game.cities.get_mut(&city).unwrap().queue = vec![item];
+        let builder = game.spawn_unit("builder", 0, (14, 10));
+        let job = BasicAi::charge_job(&game, 0, builder);
+        assert_eq!(job, helps.then_some((city, site)), "{civ} {wonder}");
+        if helps {
+            let before = game.cities[&city].production;
+            let mut ai = AdvancedAi::new();
+            assert!(ai.advanced_builder_step_unfiltered(
+                &mut game,
+                0,
+                builder,
+                GrandStrategy::Culture
+            ));
+            assert_eq!(game.units[&builder].pos, site);
+            game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+            assert!(ai.advanced_builder_step_unfiltered(
+                &mut game,
+                0,
+                builder,
+                GrandStrategy::Culture
+            ));
+            assert!((game.cities[&city].production - before - share).abs() < 1e-9);
+        }
+    }
+}

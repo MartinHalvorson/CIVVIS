@@ -144,16 +144,61 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 -- player AI is evaluating our lists. Only a true strategy callback counts.
 local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
--- "CIVVIS bonuses" (Bonuses.lua), read back from the opponents who got them: nobody
--- plays against them without being told here.
-local bonusLevels = {"Lv 5 (King)", "Lv 6 (Emperor)", "Lv 7 (Immortal)", "Lv 8 (Deity)", "Lv 9 (Deity+1)", "Lv 10 (Deity+2)"}
-local function showBonuses()
-    local top
-    for _, player in ipairs(PlayerManager.GetAliveMajors()) do
-        local level = player:GetID() ~= Game.GetLocalPlayer() and tonumber(read(player, "GetProperty", nil, "CivvisHandicapLevel"))
-        if level and level > (top or 0) then top = level end
+-- Only the opponents CIVVIS plays count here. A person can also be
+-- playing with AI bonuses, and a split opponent can be on another level.
+local bonusNames = {"Settler", "Chieftain", "Warlord", "Prince", "King",
+    "Emperor", "Immortal", "Deity", "Deity+1", "Deity+2"}
+local function bonusTip(n)
+    local who = lineup == "split" and "CIVVIS opponents only. Firaxis opponents keep their own difficulty."
+        or "CIVVIS opponents. Choose a level in Advanced Setup under CIVVIS bonuses."
+    if n < 4 then return who .. "[NEWLINE]No extra yields, unit XP, Combat Strength or starting units." end
+    local steps = n - 4
+    local tip = who .. "[NEWLINE]+" .. (8 * (steps + 1)) .. "% Science, Culture and Faith"
+        .. "[NEWLINE]+" .. (20 * (steps + 1)) .. "% Production and Gold"
+        .. "[NEWLINE]+" .. (10 * (steps + 1)) .. "% unit XP"
+    if GameConfiguration.GetValue("RULESET") == "RULESET_STANDARD" then
+        tip = tip .. "[NEWLINE]Technology boosts  " .. (steps + 1) .. "    Civic boosts  " .. (steps + 1)
     end
-    Controls.Bonuses:SetText(top and "Bonuses: " .. (bonusLevels[top] or top) or "")
+    if steps == 0 then return tip .. "[NEWLINE]No extra units or Combat Strength." end
+    return tip .. "[NEWLINE]+" .. steps .. " Combat Strength"
+        .. "[NEWLINE]Extra Warriors  " .. steps .. "    Builders  " .. math.floor((steps + 1) / 2)
+        .. "    Settlers  " .. math.floor(steps / 2)
+        .. "[NEWLINE]Builders and Settlers arrive as cities are founded."
+end
+
+local function showBonuses()
+    local picked = GameConfiguration.GetValue("CIVVIS_BONUSES")
+    local requested = type(picked) == "string" and tonumber((picked:match("^ai(%d+)$") or picked:match("^lv(%d+)$")))
+    local seen, missing, mixed
+    for _, player in ipairs(PlayerManager.GetAliveMajors()) do
+        local id = player:GetID()
+        if id ~= Game.GetLocalPlayer() and civvisSeat(id) then
+            local n = tonumber((read(player, "GetProperty", nil, "CivvisHandicapDifficulty")))
+            if not n then
+                local steps = tonumber((read(player, "GetProperty", nil, "CivvisHandicapLevel")))
+                if steps then n = steps + 4 end
+            end
+            if n and bonusNames[n] then
+                if seen and n ~= seen then mixed = true end
+                seen = n
+            else
+                missing = true
+            end
+        end
+    end
+    local label, tip = "", ""
+    if mixed or (requested and seen and missing) then
+        label = "Mixed AI bonuses"
+        tip = "The CIVVIS opponents in this save do not all have the same bonuses."
+    elseif seen then
+        label, tip = "AI   /   Lv " .. seen .. " (" .. bonusNames[seen] .. ")", bonusTip(seen)
+    elseif requested and missing then
+        label = "AI level unconfirmed"
+        tip = "No override was confirmed. Start a new Ancient Era game with CIVVIS AI fix as the only AI overhaul."
+    end
+    Controls.Bonuses:SetText(label)
+    Controls.Bonuses:SetToolTipString(tip)
+    Controls.Title:SetTruncateWidth(label == "" and 475 or 292)
 end
 
 local function connection()
@@ -290,6 +335,7 @@ local function display(direction)
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
     Controls.Title:SetText(page[1])
+    Controls.Title:SetToolTipString(page[1])
     Controls.Page:SetText(index .. "  /  " .. #pages)
     Controls.Guide:SetHide(page.clock == true)
     Controls.Summary:SetHide(page.clock == true)

@@ -1707,6 +1707,10 @@ impl Game {
         let spec = self.difficulty_spec();
         if self.is_human_seat(pid) {
             spec.human_xp_pct
+        } else if self.base_prince_table() {
+            // Our all-computer Prince table plays base rules, like
+            // rung_yield_pct. An AI yield calibration cannot change XP.
+            0.0
         } else {
             spec.ai_xp_pct
         }

@@ -110,6 +110,16 @@ class ThePlan(Folder):
         with self.assertRaisesRegex(hosted.Refused, "too many"):
             hosted.runners_for(1_000_000)
 
+    def test_a_long_game_counts_as_one(self):
+        def least(games, *turns):
+            args = ["--games", str(games), *turns]
+            return hosted.runners_for(games, hosted.seconds_of(args, "gene_screen"))[1]
+
+        self.assertEqual(least(3000), least(3000, "--turns", "100"))
+        # The batch that lost two of its five runners to the hour.
+        self.assertGreater(least(3000, "--turns", "150"), 5)
+        self.assertGreater(least(2000, "--turns", "250"), least(2000, "--turns", "150"))
+
     def test_a_batch_gets_what_the_gate_leaves(self):
         for busy, got in ((0, 10), (20, 10), (24, 6), (27, 3), (29, 1), (40, 1), (90, 1)):
             with self.subTest(busy=busy):

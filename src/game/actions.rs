@@ -2335,6 +2335,37 @@ impl Game {
         None
     }
 
+    /// Send a civilian that `CanRetreatWhenCaptured` home from `captor_pos`, its
+    /// turn over. False for any other unit, and when it has nowhere to go.
+    pub(super) fn retreats_from_captor(&mut self, uid: u32, captor_pos: Pos) -> bool {
+        if !Self::unit_retreats_when_captured(self.units[&uid].kind.as_str()) {
+            return false;
+        }
+        let Some(dest) = self.retreat_destination_for_captured_unit(uid, captor_pos) else {
+            return false;
+        };
+        self.unlink(uid);
+        self.relocate(uid, dest);
+        self.units.update_in_place(&uid, |unit| {
+            unit.moves_left = 0.0;
+            unit.acted = true;
+            unit.moved = true;
+            unit.fortified = false;
+            unit.fortify_turns = 0;
+        });
+        true
+    }
+
+    /// End the link between `uid` and its partner, if it has one.
+    pub(super) fn unlink(&mut self, uid: u32) {
+        if let Some(peer) = self.units[&uid].linked_to {
+            for unit in [uid, peer] {
+                self.units
+                    .update_in_place(&unit, |unit| unit.linked_to = None);
+            }
+        }
+    }
+
     /// Resolve undefended units when a combat unit enters their tile.
     /// Settlers and Builders are captured; `CanRetreatWhenCaptured` civilians
     /// (`UNIT_ROCK_BAND`, `UNIT_ARCHAEOLOGIST`, `UNIT_NATURALIST`) retreat to
@@ -2405,22 +2436,7 @@ impl Game {
                 self.tally_combat_death(owner, oid);
                 self.transfer_unit_owner(oid, owner);
             } else if can_capture && Self::unit_retreats_when_captured(kind.as_str()) {
-                if let Some(dest) = self.retreat_destination_for_captured_unit(oid, pos) {
-                    if let Some(peer) = self.units[&oid].linked_to {
-                        self.units
-                            .update_in_place(&peer, |unit| unit.linked_to = None);
-                        self.units
-                            .update_in_place(&oid, |unit| unit.linked_to = None);
-                    }
-                    self.relocate(oid, dest);
-                    self.units.update_in_place(&oid, |unit| {
-                        unit.moves_left = 0.0;
-                        unit.acted = true;
-                        unit.moved = true;
-                        unit.fortified = false;
-                        unit.fortify_turns = 0;
-                    });
-                } else {
+                if !self.retreats_from_captor(oid, pos) {
                     let old = self.units[&oid].owner;
                     affected_owners.insert(old);
                     if mover_is_barbarian {
@@ -3125,17 +3141,7 @@ impl Game {
             }
         }
         if excavates_artifact {
-            // A dig raises something from a past era, left by one of the
-            // world's peoples - the shipped sites record whose history
-            // happened there, and museum theming asks for variety.
-            let era = self.rng.below(self.world_era.max(1));
-            let civs: Vec<String> = self
-                .players
-                .iter()
-                .filter(|player| !player.is_barbarian)
-                .map(|player| player.civ.clone())
-                .collect();
-            let origin = civs[self.rng.below(civs.len().max(1))].clone();
+            let (era, origin) = self.dig_up(pid, improvement_position);
             self.grant_great_work(pid, "artifact", era, &origin);
             self.break_promises_on_excavating(pid, improvement_position);
             self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
@@ -3400,7 +3406,7 @@ impl Game {
             }
         }
         let pos = self.units[&uid].pos;
-        self.map.tiles.get_mut(&pos).unwrap().road = 5;
+        self.map.tiles.get_mut(&pos).unwrap().build_road(5);
         self.units.get_mut(&uid).unwrap().moves_left = 0.0;
         if self.has_railroad_city_connection(pid) {
             self.first_historic_moment(
@@ -3426,13 +3432,16 @@ impl Game {
         }
         let target = match unit.kind.as_str() {
             "military_engineer" => self.district_contribution_target(pid, cid),
-            "builder" => self.aztec_district_contribution_target(pid, cid),
+            "builder" => self
+                .aztec_district_contribution_target(pid, cid)
+                .or_else(|| self.first_emperor_site(pid, cid)),
             _ => None,
         };
         target == Some(unit.pos)
     }
 
-    /// One Builder charge adds 20% to an active Aztec district. The existing
+    /// One Builder charge adds 20% to an active Aztec district, or 15% to an
+    /// early Wonder of Qin's (`first_emperor_site`). The existing
     /// Military Engineer contribution remains limited to engineering districts
     /// and supplies 40% for England. An eligible contribution can complete
     /// the district immediately.
@@ -3447,8 +3456,11 @@ impl Game {
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        // District_BuildChargeProductions: 20 for every district and builder.
-        let percent = 20.0;
+        let percent = match item {
+            Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
+            // District_BuildChargeProductions: 20 for every district and builder.
+            _ => 20.0,
+        };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();
@@ -4655,6 +4667,7 @@ impl Game {
         self.apply_unit_damage(uid, defender_id, 65);
         let killed = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, killed);
+        self.leave_a_battle(defender.pos, pid, defender.owner, killed);
         self.award_unit_combat_xp(uid, &defender, true, true, killed);
         if killed {
             bump(&mut self.players[pid], "kills");
@@ -6652,6 +6665,7 @@ impl Game {
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);
+        self.leave_a_battle(target, pid, defender.owner, defender_dead);
         if !defender_dead {
             self.award_district_fire_xp(defender_id);
         } else {

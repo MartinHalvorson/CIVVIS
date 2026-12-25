@@ -88,6 +88,8 @@ mod tests {
     #[test]
     fn only_a_scientist_is_news() {
         let mut game = library_in_the_second_capital();
+        let city = game.player_city_ids(0)[0];
+        install_test_district(&mut game, city, "commercial_hub");
         let before = game.players[1].boosted_techs.clone();
         recruit(&mut game, 0, "merchant");
         assert_eq!(game.players[1].boosted_techs, before);

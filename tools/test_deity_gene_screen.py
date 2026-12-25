@@ -141,7 +141,13 @@ class TestProfilesAndCliArgs(unittest.TestCase):
     def test_expected_profiles_exist_with_calibrated_flags(self) -> None:
         self.assertEqual(
             set(dgs.PROFILES.keys()),
-            {"rhai-5-live", "rhai-5-live-whole", "deity-no-diplo-religion", "deity-duel-domination"},
+            {
+                "rhai-5-live",
+                "rhai-5-live-whole",
+                "rhai-5-live-science",
+                "deity-no-diplo-religion",
+                "deity-duel-domination",
+            },
         )
         rhai = dgs.PROFILES["rhai-5-live"]
         self.assertIn("--rival-mod", rhai.gene_screen_args)
@@ -157,6 +163,16 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(whole.gene_screen_args[: len(fight)], fight)
         self.assertEqual(whole.gene_screen_args[whole.gene_screen_args.index("--turns") + 1], "250")
         self.assertNotIn("--victories", whole.gene_screen_args)
+        self.assertIn("--rival-live-yields", whole.gene_screen_args)
+        self.assertNotIn("--seat-cheat-level", whole.gene_screen_args)
+
+        even = dgs.PROFILES["rhai-5-live-science"].gene_screen_args
+        shared = dgs.RHAI_WHOLE_GAME_ARGS
+        self.assertEqual(whole.gene_screen_args[: len(shared)], shared)
+        self.assertEqual(even[: len(shared)], shared)
+        self.assertIn("--rival-statue", whole.gene_screen_args)
+        self.assertNotIn("diplomatic", even[even.index("--victories") + 1])
+        self.assertEqual(even[even.index("--seat-cheat-level") + 1], "2")
 
         nodip = dgs.PROFILES["deity-no-diplo-religion"]
         self.assertIn("domination,science,culture,score", nodip.gene_screen_args)

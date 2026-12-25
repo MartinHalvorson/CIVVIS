@@ -204,6 +204,7 @@
 //! `battle_plan_doomed`; one Decision line per plan when it fires.
 
 use crate::shared_sort::SharedSort;
+use crate::small_list::SmallList;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -1632,22 +1633,8 @@ impl DangerField {
         let garrisoned =
             self.probe.city_at(tile).is_some() || self.probe.defending_district_at(tile).is_some();
         if !garrisoned {
-            let mut hitting_stack = [0u32; 16];
-            let mut hitting_len = 0usize;
-            let mut hitting_overflow: Vec<u32> = Vec::new();
+            let mut hitting_enemies = SmallList::<u32, 16>::new(0);
             if !self.reaches.is_empty() && self.union_contains(tile) {
-                let mut push_enemy = |enemy: u32| {
-                    if hitting_overflow.is_empty() && hitting_len < hitting_stack.len() {
-                        hitting_stack[hitting_len] = enemy;
-                        hitting_len += 1;
-                    } else {
-                        if hitting_overflow.is_empty() {
-                            hitting_overflow.reserve(self.reaches.len());
-                            hitting_overflow.extend_from_slice(&hitting_stack[..hitting_len]);
-                        }
-                        hitting_overflow.push(enemy);
-                    }
-                };
                 if !self.row_masks.is_empty() {
                     let mut cand_mask = 0u64;
                     if tile.1 >= 0 && (tile.1 as usize) < self.row_masks.len() {
@@ -1658,22 +1645,18 @@ impl DangerField {
                         cand_mask &= cand_mask - 1;
                         let (enemy, ref entry) = self.reaches[slot];
                         if entry.contains(&tile) && self.probe.units.contains_key(&enemy) {
-                            push_enemy(enemy);
+                            hitting_enemies.push(enemy);
                         }
                     }
                 } else {
                     for (enemy, entry) in &self.reaches {
                         if entry.contains(&tile) && self.probe.units.contains_key(enemy) {
-                            push_enemy(*enemy);
+                            hitting_enemies.push(*enemy);
                         }
                     }
                 }
             }
-            let hitting_enemies = if hitting_overflow.is_empty() {
-                &hitting_stack[..hitting_len]
-            } else {
-                hitting_overflow.as_slice()
-            };
+            let hitting_enemies: &[u32] = &hitting_enemies;
             #[cfg(debug_assertions)]
             {
                 let expected: Vec<u32> = self

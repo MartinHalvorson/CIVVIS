@@ -1,0 +1,178 @@
+//! What the gate must take, what it must leave, and what still comes first.
+
+use super::*;
+use crate::game::ObservedCityFaith;
+use std::sync::Arc;
+
+const FAITH: &str = "Buddhism";
+const TARGET: Pos = (12, 8);
+const GATE: Pos = (11, 8);
+
+/// A Religion seat, two rivals of another faith with one city each on open
+/// grassland, and one Apostle with three charges beside the first city.
+fn fixture() -> (Game, AdvancedAi, u32, u32) {
+    let mut g = Game::new_full(3, 32, 18, 917_061, 250, 0, false);
+    g.units.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.current = 0;
+    g.at_war.clear();
+    g.victory_conditions.religious = true;
+    let home = g.place_city(0, (4, 8), None);
+    g.players[0].religion = Some(FAITH.into());
+    // An enhanced religion: nothing is left for an Apostle to evangelize.
+    g.players[0].religion_beliefs = ["choral_music", "pilgrimage", "holy_order", "mosque"]
+        .map(crate::name::Name::new)
+        .into_iter()
+        .collect();
+    let city = g.cities.get_mut(&home).unwrap();
+    city.pressure.insert(FAITH.into(), 500.0);
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    for (id, religion) in [(0, FAITH), (1, "Shinto"), (2, "Shinto")] {
+        Arc::make_mut(&mut g.observed_majority_religion).insert(id, religion.into());
+    }
+    for (owner, pos) in [(1, TARGET), (2, (19, 8))] {
+        g.record_contact(0, owner);
+        let cid = g.place_city(owner, pos, None);
+        Arc::make_mut(&mut g.host_observed).insert(pos);
+        Arc::make_mut(&mut g.observed_city_religion_markers).insert(cid);
+        press(&mut g, cid, 240.0);
+    }
+    let cid = g.city_at(TARGET).unwrap();
+    let apostle = spreader(&mut g, "apostle", GATE, 3);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_religion_seat_counts_the_pressure();
+    ai.enable_charge_spent_at_the_gate();
+    (g, ai, cid, apostle)
+}
+
+/// Eight Citizens of another faith under `pressure`, in the city and on its
+/// banner.
+fn press(g: &mut Game, cid: u32, pressure: f64) {
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 8;
+    city.pressure.clear();
+    city.pressure.insert("Shinto".into(), pressure);
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        cid,
+        vec![ObservedCityFaith {
+            religion: Some("Shinto".into()),
+            followers: 8,
+            pressure,
+            per_turn: 8.0,
+        }],
+    );
+}
+
+fn spreader(g: &mut Game, kind: &str, pos: Pos, charges: i32) -> u32 {
+    let uid = g.spawn_test_unit(kind, 0, pos);
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.religion = Some(FAITH.to_string());
+    unit.charges = charges;
+    unit.moves_left = 4.0;
+    unit.hp = 100;
+    uid
+}
+
+fn spreads(ai: &AdvancedAi, g: &Game, uid: u32) -> bool {
+    let mut g = g.clone();
+    let before = g.units[&uid].charges;
+    let spent = ai.spends_its_charge_at_the_gate(&mut g, 0, uid, true);
+    let after = g.units.get(&uid).map_or(0, |unit| unit.charges);
+    assert_eq!(
+        spent,
+        after == before - 1,
+        "a charge goes with a true answer"
+    );
+    spent
+}
+
+/// Timbuktu, 20261225T042810Z turn 117: beside an owed city, with Movement
+/// and charges in hand.
+#[test]
+fn a_spreader_beside_an_owed_city_spends_a_charge_there() {
+    let (g, mut ai, _, apostle) = fixture();
+    assert!(spreads(&ai, &g, apostle));
+
+    // A defensive turn, or the gene off: unchanged.
+    assert!(!ai.spends_its_charge_at_the_gate(&mut g.clone(), 0, apostle, false));
+    ai.disable_charge_spent_at_the_gate();
+    assert!(!spreads(&ai, &g, apostle));
+}
+
+#[test]
+fn another_seat_or_a_finished_city_keeps_the_charge() {
+    let (g, ai, cid, apostle) = fixture();
+
+    // The seat is after another victory.
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.enable_charge_spent_at_the_gate();
+    assert!(!spreads(&science, &g, apostle));
+
+    // The city follows our faith already.
+    let mut ours = g.clone();
+    let city = ours.cities.get_mut(&cid).unwrap();
+    city.pressure.clear();
+    city.pressure.insert(FAITH.into(), 500.0);
+    Arc::make_mut(&mut ours.observed_city_faiths).insert(
+        cid,
+        vec![ObservedCityFaith {
+            religion: Some(FAITH.into()),
+            followers: 8,
+            pressure: 500.0,
+            per_turn: 8.0,
+        }],
+    );
+    assert!(!spreads(&ai, &ours, apostle));
+
+    // No Movement left, or no city beside it.
+    let mut spent = g.clone();
+    spent.units.get_mut(&apostle).unwrap().moves_left = 0.0;
+    assert!(!spreads(&ai, &spent, apostle));
+    let mut away = g.clone();
+    let far = spreader(&mut away, "missionary", (8, 8), 3);
+    assert!(!spreads(&ai, &away, far));
+}
+
+/// A city that takes more than five charges is left to the campaign's plan.
+#[test]
+fn a_city_out_of_reach_of_its_charges_is_left_to_the_plan() {
+    let (mut g, ai, cid, apostle) = fixture();
+    press(&mut g, cid, 20_000.0);
+    assert!(!spreads(&ai, &g, apostle));
+}
+
+/// The last charge stays with a small corps unless it flips the city; a large
+/// corps has charges to spare.
+#[test]
+fn the_last_charge_is_spent_by_a_large_corps_or_on_a_flip() {
+    let (mut g, ai, cid, apostle) = fixture();
+    press(&mut g, cid, 600.0);
+    g.units.get_mut(&apostle).unwrap().charges = 1;
+    assert!(!spreads(&ai, &g, apostle), "one spreader keeps it");
+
+    let mut large = g.clone();
+    for step in 0..5 {
+        spreader(&mut large, "missionary", (2, 4 + step), 3);
+    }
+    assert!(
+        spreads(&ai, &large, apostle),
+        "six spreaders have charges to spare"
+    );
+
+    press(&mut g, cid, 100.0);
+    assert!(spreads(&ai, &g, apostle), "this one flips the city");
+}
+
+/// The second Apostle leaves a city this turn's first spread already flips.
+#[test]
+fn a_flip_already_ordered_is_not_paid_twice() {
+    let (mut g, ai, cid, first) = fixture();
+    press(&mut g, cid, 100.0);
+    let second = spreader(&mut g, "apostle", (13, 8), 3);
+    assert!(ai.spends_its_charge_at_the_gate(&mut g, 0, first, true));
+    assert!(!spreads(&ai, &g, second));
+}

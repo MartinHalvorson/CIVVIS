@@ -28,9 +28,8 @@ impl Game {
         }
         let mut quotes = BTreeMap::new();
         for origin in self.player_city_ids(pid) {
-            for &dest in view.cities.keys() {
-                // A remembered city may be gone, which the check refuses.
-                if self.can_establish_trade_route(pid, origin, dest) {
+            for dest in self.trade_route_destinations(pid, origin) {
+                if view.cities.contains_key(&dest) {
                     quotes.insert((origin, dest), self.quoted_route_yields(pid, origin, dest));
                 }
             }
