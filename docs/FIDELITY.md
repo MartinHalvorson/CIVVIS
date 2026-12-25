@@ -8018,6 +8018,9 @@ of Cavalry on an Eagle Warrior had 92 where the rule says 100.
   t127), so the winner stays where it struck from.
 
 **Assumed:** a unit on land does not take a Sea Dog, and an air strike takes nobody.
+No logged capture had a second enemy on the tile: here a captured fighting unit takes
+a Settler or Builder it stood with, and a Builder made of the beaten unit stands
+beside the tile if another unit is still on it.
 
 ## The Ptolemaic Cleopatra's Floodplains (2026-12-24)
 
