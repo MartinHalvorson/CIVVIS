@@ -408,7 +408,7 @@ impl Game {
             city.loyalty = (city.loyalty + loyalty).min(100.0);
         }
         if effect("reactor_age_reset") > 0.0 {
-            self.cities.get_mut(&cid).unwrap().reactor_age = 0;
+            self.recommission_reactor(cid);
         }
         self.consume_project_buildings(cid, &spec);
         if let Some(plant) = Self::converted_power_plant(&project) {
