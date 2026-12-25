@@ -1057,7 +1057,8 @@ TOURISM_EFFECTS = {
 
 
 def ours_plunder(entry: dict) -> list:
-    return [entry["plunder_type"], entry.get("plunder_amount", 0)] if entry.get("plunder_type") else []
+    kind = entry.get("plunder_type") or "none"
+    return [] if kind == "none" else [kind, entry.get("plunder_amount", 0)]
 
 
 # `Technologies_XP2` / `Civics_XP2` in the compiled cache carry 74 and 66 rows,
