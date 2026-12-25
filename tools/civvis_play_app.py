@@ -1029,6 +1029,10 @@ class Want:
     resume: bool = False
     #: Whether it was started for a Single Player game (`SINGLE_SETUP`).
     single: bool = False
+    #: Civ VI was open before this Play, and has to be started again (`restart`) or not
+    #: (`theirs`): one that need not be is the player's to close, and stays closed.
+    restart: bool = False
+    theirs: bool = False
     #: When this window started the game, and how ("direct", "steam", None).
     launched_at: float | None = None
     launched_how: str | None = None
@@ -1449,6 +1453,15 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                     last_line(want.failure), primary=("Try again", "play"),
                     secondary=("Show details", "details"), tone="warn")
     if not want.playing:
+        if (snapshot.other_harness or "").startswith("single-"):
+            # `civ6_solo.py --person` names its own runs so: started with Civ VI
+            # (`start_with_civ.py`) or from a terminal, and no window's.
+            return View("other", "CIVVIS is already playing",
+                        "It is running beside Civilization VI and plays the computer rivals of "
+                        "your Single Player games. It needs nothing from this window, and ends "
+                        "when you quit the game. For a Hot Seat game, stop it here first.",
+                        primary=("Look again", "refresh"),
+                        secondary=("Stop that CIVVIS", "stop_other"))
         if snapshot.other_harness:
             return View("other", "CIVVIS is already playing",
                         f"A game is being played from another window ({snapshot.other_harness}). "
@@ -2359,7 +2372,10 @@ class Session:
             return
         if snapshot.harness_installed and not want.stopping:
             self.installed_here = True
-            if want.launched_at is None and not snapshot.civ_running:
+            if want.single and want.launched_at is None and snapshot.single:
+                want.restart = want.restart or snapshot.single.get("phase") == "restart"
+                want.theirs = not want.restart and (want.theirs or snapshot.civ_running)
+            if want.launched_at is None and not snapshot.civ_running and not want.theirs:
                 self.launch()
             elif want.launched_at is not None:
                 self.forward(snapshot)
