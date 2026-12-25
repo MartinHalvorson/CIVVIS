@@ -125,6 +125,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::ContinentsIslands,
             MapScript::SmallContinents,
             MapScript::Primordial,
+            MapScript::TiltedAxis,
             MapScript::Fjords,
             MapScript::Islands,
             MapScript::WaterWorld,
@@ -680,6 +681,11 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         Some(MapTopology::Mobius)
     );
     assert!(MapScript::MobiusStrip.scatters_climate());
+    // Tilted Axis is flat whatever is asked for: tipped over, a globe is the
+    // globe it was.
+    for shape in [MapTopology::Planet, MapTopology::Mobius, MapTopology::Flat] {
+        assert_eq!(MapScript::TiltedAxis.shape_built(shape), MapTopology::Flat);
+    }
     // Portals is a shape any rolled map is laid out on. A world with a shape
     // of its own keeps it, and so does the one Earth of the homelands.
     for spec in CIV6_MAP_SCRIPTS {

@@ -6,6 +6,7 @@ import gzip
 import json
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -237,6 +238,111 @@ class InPlace(unittest.TestCase):
         rivals.build(item)
         self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
         self.assertFalse(helper.exists())
+
+    def test_a_locked_file_leaves_the_manifest_for_the_next_play(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        manifest = helper / solo.solo.MANIFEST
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        files = solo.solo._managed(helper)
+        held = next(path for path in files if path.suffix == ".xml")
+        unlink = Path.unlink
+
+        def locked(path):
+            if path == held:
+                raise PermissionError(13, "file is busy")
+            unlink(path)
+
+        # The directory may list its manifest first. Leave proof of ownership
+        # until even the last file has been removed.
+        order = [manifest, *sorted(files - {manifest, held}), held]
+        with mock.patch.object(solo.solo, "_managed", return_value=order), \
+                mock.patch.object(Path, "unlink", locked):
+            with self.assertRaisesRegex(PermissionError, "file is busy"):
+                solo.mod_in_place(lambda _: None)
+        self.assertTrue(manifest.is_file())
+        self.assertTrue(held.is_file())
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+
+    def test_no_permission_changes_to_a_normal_helper(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        with mock.patch.object(Path, "chmod", side_effect=AssertionError("unexpected chmod")):
+            self.assertTrue(solo.solo.remove())
+        self.assertFalse(helper.exists())
+
+    def test_refresh_cannot_write_through_a_hard_link(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        script = next(helper.glob("*.lua"))
+        original = self.root / "my-file.txt"
+        original.write_text("keep this file")
+        script.unlink()
+        script.hardlink_to(original)
+        with self.assertRaisesRegex(SystemExit, "unrecognized"):
+            solo.solo.build(helper)
+        self.assertEqual(original.read_text(), "keep this file")
+
+    def test_only_the_read_only_file_needs_a_retry(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        script = next(helper.glob("*.lua"))
+        script.chmod(0o444)
+        modes = []
+        unlink = Path.unlink
+
+        def windows(path):
+            if path == script:
+                modes.append(path.stat().st_mode)
+                if not modes[-1] & stat.S_IWRITE:
+                    raise PermissionError(13, "Access is denied")
+            unlink(path)
+
+        with mock.patch.object(solo.env, "on_windows", return_value=True), \
+                mock.patch.object(Path, "unlink", windows):
+            self.assertTrue(solo.solo.remove())
+        self.assertEqual(len(modes), 2)
+        self.assertTrue(modes[1] & stat.S_IWRITE)
+        self.assertEqual(modes[1] & stat.S_IXUSR, modes[0] & stat.S_IXUSR)
+        self.assertFalse(helper.exists())
+
+    def test_a_junction_is_not_a_helper_to_refresh_or_remove(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        before = {p.name: p.read_bytes() for p in helper.iterdir()}
+        with mock.patch.object(Path, "is_junction", lambda p: p == helper, create=True):
+            for attempt in (solo.solo.remove, lambda: solo.solo.build(helper)):
+                with self.assertRaisesRegex(SystemExit, "a link"):
+                    attempt()
+        self.assertEqual({p.name: p.read_bytes() for p in helper.iterdir()}, before)
+
+    def test_a_folder_onedrive_marked_read_only_does_not_stop_the_update(self) -> None:
+        """Windows, 2026-12-25: the first Play after Steam brought version 9 failed, because
+        the helper of version 8 lay in a Documents folder that OneDrive keeps."""
+        rmdir = Path.rmdir
+        attempts = []
+
+        def windows(folder: Path) -> None:
+            attempts.append(folder)
+            if len(attempts) == 1:
+                folder.chmod(0o555)
+                raise PermissionError(13, "Access is denied")
+            self.assertTrue(folder.stat().st_mode & stat.S_IWUSR)
+            rmdir(folder)
+
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        with mock.patch.object(solo.env, "on_windows", return_value=True), \
+                mock.patch.object(Path, "rmdir", windows):
+            self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertEqual(attempts, [helper, helper])
+        self.assertFalse(helper.exists())
+
+    def test_a_folder_that_will_not_go_is_left_empty_and_play_goes_on(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        with mock.patch.object(Path, "rmdir", side_effect=PermissionError(13, "Access is denied")):
+            self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertEqual(list(helper.iterdir()), [], "no mod to Civ VI")
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, False))
+        shutil.rmtree(item)
+        self.assertEqual(solo.mod_in_place(lambda _: None), (helper, True), "and it is used again")
 
     def test_a_partial_or_duplicate_install_does_not_remove_a_working_helper(self) -> None:
         helper, _ = solo.mod_in_place(lambda _: None)

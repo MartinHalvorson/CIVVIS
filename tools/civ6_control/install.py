@@ -34,8 +34,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1616,9 +1618,51 @@ def mod_present(target: Path | None = None) -> bool:
     return (target / "CivvisControl.modinfo").is_file()
 
 
+def linked(path: Path) -> bool:
+    """Include Windows directory junctions, even in an older source checkout."""
+    if path.is_symlink():
+        return True
+    if hasattr(path, "is_junction"):
+        return path.is_junction()
+    return (os.name == "nt" and path.exists()
+            and path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def clear_readonly(path: Path) -> bool:
+    """OneDrive can mark even an empty folder read-only (Windows, 2026-12-25).
+    Clear that bit only on the entry Windows refused to remove. A link, junction
+    or hard-linked file can lead to a player's files outside this mod."""
+    if not env.on_windows() or linked(path):
+        return False
+    info = path.lstat()
+    if info.st_mode & stat.S_IWRITE or (stat.S_ISREG(info.st_mode) and info.st_nlink > 1):
+        return False
+    path.chmod(info.st_mode | stat.S_IWRITE)
+    return True
+
+
+def _retry_readonly(operation, name, error) -> None:
+    """Retry just the failed deletion. A scan or access error must still be reported."""
+    if (not isinstance(error, PermissionError) or operation not in (os.unlink, os.rmdir)
+            or not clear_readonly(Path(name))):
+        raise error
+    operation(name)
+
+
+def _remove_tree(path: Path) -> None:
+    if linked(path):
+        raise OSError(f"Cannot remove a linked mod folder: {path}")
+    if not env.on_windows():
+        shutil.rmtree(path)
+    elif sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_retry_readonly)
+    else:
+        shutil.rmtree(path, onerror=lambda op, name, exc: _retry_readonly(op, name, exc[1]))
+
+
 def _remove(path: Path) -> None:
     try:
-        shutil.rmtree(path)
+        _remove_tree(path)
     except PermissionError:
         if not _use_finder():
             raise
@@ -1725,7 +1769,7 @@ def _replace_dir(source: Path, target: Path) -> None:
     macOS `PermissionError` when operating inside `Civ6.app/Contents/Assets/DLC`."""
     try:
         if target.exists():
-            shutil.rmtree(target)
+            _remove_tree(target)
         shutil.copytree(source, target)
     except PermissionError:
         if not _use_finder():

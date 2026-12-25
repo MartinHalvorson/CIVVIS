@@ -172,7 +172,11 @@ impl Game {
                     .count() as i64;
                 self.active_routes(owner) + waiting < self.trade_capacity(owner)
             }
+            // `GoodyHutSubTypes_XP2.CityState` and `.StrategicResources`.
             "envoy" => (0..self.players.len()).any(|minor| self.has_met_city_state(owner, minor)),
+            "strategic_resources" => self.rules.resources.iter().any(|(name, spec)| {
+                spec.class == "strategic" && self.resource_visible_to(owner, *name)
+            }),
             _ => true,
         }
     }
@@ -205,12 +209,13 @@ impl Game {
 
     /// The Eurekas (technologies) or Inspirations (civics) a village teaches.
     ///
-    /// `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT` belongs to villages
-    /// alone. Each one falls in the earliest era that still has a boost to
-    /// give, whether or not the node can be researched yet. Over 600 live
-    /// games, 358 of the 431 boosts seen right after a village did; most of
-    /// the rest are what ordinary play earns in the same moments.
-    fn grant_village_boosts(&mut self, pid: usize, n: usize, techs: bool) {
+    /// `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT` belongs to villages and
+    /// to Macedon's conquests, and the Great Library draws alike. Each one
+    /// falls in the earliest era that still has a boost to give, whether or
+    /// not the node can be researched yet. Over 600 live games, 358 of the 431
+    /// boosts seen right after a village did; most of the rest are what
+    /// ordinary play earns in the same moments.
+    pub(super) fn grant_earliest_boosts(&mut self, pid: usize, n: usize, techs: bool) {
         for _ in 0..n {
             let p = &self.players[pid];
             let (tree, learned, boosted) = if techs {
@@ -257,8 +262,8 @@ impl Game {
                 // Resources row `ScaleByGameSpeed`; the rest pay in full.
                 "gold" => self.players[owner].gold += self.one_time_yield(*amount),
                 "faith" => self.players[owner].faith += self.one_time_yield(*amount),
-                "civic_boosts" => self.grant_village_boosts(owner, *amount as usize, false),
-                "tech_boosts" => self.grant_village_boosts(owner, *amount as usize, true),
+                "civic_boosts" => self.grant_earliest_boosts(owner, *amount as usize, false),
+                "tech_boosts" => self.grant_earliest_boosts(owner, *amount as usize, true),
                 "techs" => self.complete_random_nodes(owner, *amount as usize, true),
                 "relic" => {
                     for _ in 0..*amount as usize {
