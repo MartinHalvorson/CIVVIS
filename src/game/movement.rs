@@ -26,7 +26,6 @@ const MOV_T_UNKNOWN: u8 = 1;
 const MOV_T_PASSABLE: u8 = 2;
 const MOV_T_WATER: u8 = 4;
 const MOV_T_OCEAN: u8 = 8;
-const MOV_T_MOUNTAIN: u8 = 16;
 
 const MOV_D_NAVAL_PASSAGE: u8 = 1;
 const MOV_D_DEFENSIBLE: u8 = 2;
@@ -197,10 +196,6 @@ pub(crate) struct MovementTables {
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
     pub(super) golden_gate_bridge: Name,
-    /// Pre-computed `(tech_mask, civic_mask, exact)` unlock bits for mountain traversal improvements.
-    ski_resort_bits: (u128, u128, bool),
-    qhapaq_nan_bits: (u128, u128, bool),
-    mountain_tunnel_bits: (u128, u128, bool),
     shipbuilding_bit: (u128, bool),
 }
 
@@ -232,9 +227,6 @@ impl MovementTables {
             }
             if name == names.ocean {
                 flags |= MOV_T_OCEAN;
-            }
-            if name == names.mountain {
-                flags |= MOV_T_MOUNTAIN;
             }
             terrain_flags[id] = flags;
             terrain_move_cost[id] = spec.move_cost;
@@ -558,29 +550,6 @@ impl MovementTables {
                 (0.0, 0.0)
             };
 
-        let imp_unlock_bits = |imp: Name| -> (u128, u128, bool) {
-            let Some(spec) = rules.improvements.get_interned(imp) else {
-                return (0, 0, false);
-            };
-            let (tm, tok) = match spec.tech {
-                None => (0u128, true),
-                Some(t) => match rules.techs.position_of(t) {
-                    Some(idx) if idx < 128 => (1u128 << idx, true),
-                    _ => (0, false),
-                },
-            };
-            let (cm, cok) = match spec.civic {
-                None => (0u128, true),
-                Some(c) => match rules.civics.position_of(c) {
-                    Some(idx) if idx < 128 => (1u128 << idx, true),
-                    _ => (0, false),
-                },
-            };
-            (tm, cm, tok && cok)
-        };
-        let ski_resort_bits = imp_unlock_bits(names.ski_resort);
-        let qhapaq_nan_bits = imp_unlock_bits(names.qhapaq_nan);
-        let mountain_tunnel_bits = imp_unlock_bits(names.mountain_tunnel);
         let shipbuilding_bit = match rules.techs.position_of(names.shipbuilding) {
             Some(idx) if idx < 128 => (1u128 << idx, true),
             _ => (0, false),
@@ -638,9 +607,6 @@ impl MovementTables {
             min_non_road_step_cost,
             min_road_step_cost,
             golden_gate_bridge: names.golden_gate_bridge,
-            ski_resort_bits,
-            qhapaq_nan_bits,
-            mountain_tunnel_bits,
             shipbuilding_bit,
         }
     }
@@ -863,7 +829,7 @@ impl MovementTables {
                     .copied()
                     .unwrap_or(false)
             });
-        if !passable && !((tf & MOV_T_MOUNTAIN != 0) && class.mountain) {
+        if !passable {
             let improvement_passage = !tile.pillaged
                 && tile.improvement.is_some_and(|improvement| match game {
                     Some(game) => game
@@ -954,7 +920,7 @@ impl MovementTables {
                 {
                     return true;
                 }
-            } else if (tf & MOV_T_PASSABLE) == 0 && !class.mountain && tile.improvement.is_none() {
+            } else if (tf & MOV_T_PASSABLE) == 0 && tile.improvement.is_none() {
                 return false;
             }
         } else {
@@ -1025,15 +991,13 @@ impl MovementTables {
         let terrain_flags = self.terrain_flags.as_slice();
         let feature_impassable = self.feature_impassable.as_slice();
         let passage_improvement = self.passage_improvement.as_slice();
-        let can_mountain = class.mountain;
         let can_ocean = class.ocean;
         if !class.sea {
             const LAND_NEVER: u8 = 0;
-            const LAND_ALWAYS: u8 = 1;
-            const LAND_UNKNOWN: u8 = 2;
-            const LAND_PASSABLE: u8 = 3;
-            const LAND_IMPASSABLE: u8 = 4;
-            const LAND_WATER_GGB: u8 = 5;
+            const LAND_UNKNOWN: u8 = 1;
+            const LAND_PASSABLE: u8 = 2;
+            const LAND_IMPASSABLE: u8 = 3;
+            const LAND_WATER_GGB: u8 = 4;
 
             let can_embark = class.embark;
             let ggb = Some(self.golden_gate_bridge);
@@ -1058,8 +1022,6 @@ impl MovementTables {
                     } else {
                         LAND_IMPASSABLE
                     }
-                } else if (tf & MOV_T_MOUNTAIN) != 0 && can_mountain {
-                    LAND_ALWAYS
                 } else if (tf & MOV_T_PASSABLE) != 0 {
                     LAND_PASSABLE
                 } else {
@@ -1074,7 +1036,6 @@ impl MovementTables {
                     .unwrap_or(LAND_IMPASSABLE);
                 let ok = match mode {
                     LAND_NEVER => false,
-                    LAND_ALWAYS => true,
                     LAND_UNKNOWN => tile.assumed_traversable,
                     LAND_PASSABLE => {
                         let passable = !tile.feature.is_some_and(|feature| {
@@ -1227,7 +1188,6 @@ impl MovementTables {
                                         .unwrap_or(false)
                                 });
                             passable
-                                || ((tf & MOV_T_MOUNTAIN != 0) && can_mountain)
                                 || (!tile.pillaged
                                     && tile.improvement.is_some_and(|improvement| {
                                         passage_improvement
@@ -1270,18 +1230,13 @@ struct MovementNames {
     lake: Name,
     giant_death_robot: Name,
     builder: Name,
-    military_engineer: Name,
     guru: Name,
     trader: Name,
     rock_band: Name,
     archaeologist: Name,
     aircraft_carrier: Name,
-    mountain: Name,
     ocean: Name,
     shipbuilding: Name,
-    ski_resort: Name,
-    qhapaq_nan: Name,
-    mountain_tunnel: Name,
     religious_flat_movement: Name,
     amphibious: Name,
     scale_cliffs: Name,
@@ -1319,18 +1274,13 @@ fn movement_names() -> &'static MovementNames {
         lake: Name::new("lake"),
         giant_death_robot: Name::new("giant_death_robot"),
         builder: Name::new("builder"),
-        military_engineer: Name::new("military_engineer"),
         guru: Name::new("guru"),
         trader: Name::new("trader"),
         rock_band: Name::new("rock_band"),
         archaeologist: Name::new("archaeologist"),
         aircraft_carrier: Name::new("aircraft_carrier"),
-        mountain: Name::new("mountain"),
         ocean: Name::new("ocean"),
         shipbuilding: Name::new("shipbuilding"),
-        ski_resort: Name::new("ski_resort"),
-        qhapaq_nan: Name::new("qhapaq_nan"),
-        mountain_tunnel: Name::new("mountain_tunnel"),
         religious_flat_movement: Name::new("religious_flat_movement"),
         amphibious: Name::new("amphibious"),
         scale_cliffs: Name::new("scale_cliffs"),
@@ -2058,12 +2008,10 @@ impl Game {
         // units alike; Mana lets Māori cross Ocean from the opening turn.
         let crosses_without_research =
             unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
-        let is_builder = unit.kind == names.builder;
-        let is_mil_eng = !is_builder && unit.kind == names.military_engineer;
         let owner_player = &self.players[unit.owner];
         let bits = if owner_player.techs.is_empty() && owner_player.civics.is_empty() {
             Some((0u128, 0u128))
-        } else if crosses_without_research && !(is_builder || is_mil_eng) {
+        } else if crosses_without_research {
             None
         } else {
             self.player_tech_civic_bits(unit.owner)
@@ -2088,41 +2036,11 @@ impl Game {
                     _ => owner_player.techs.contains(&names.shipbuilding),
                 })
             || (sea && self.erikson_opened_the_ocean(unit.owner));
-        // The observed host blocks a Builder on bare peaks after either
-        // unlock. Foreign Trade opens Qhapaq Nan long before Ski Resorts.
-        // A finished passage is checked separately on the tile.
-        let mountain = if (is_builder && !self.observed_builders_avoid_mountains) || is_mil_eng {
-            let imp_unlocked = |unlock: (u128, u128, bool), imp: Name| -> bool {
-                if let Some((tb, cb)) = bits {
-                    if unlock.2 {
-                        return (tb & unlock.0) == unlock.0 && (cb & unlock.1) == unlock.1;
-                    }
-                }
-                self.unlocked_with_bits(
-                    unit.owner,
-                    bits,
-                    &self.rules.improvements[imp].tech,
-                    &self.rules.improvements[imp].civic,
-                )
-            };
-            (is_builder && imp_unlocked(tables.ski_resort_bits, names.ski_resort))
-                // Qhapaq Nan is built by a Builder *on* a mountain. The
-                // ordinary mountain passage comes from the finished route,
-                // but an Incan Builder must be able to reach the first site
-                // when Foreign Trade unlocks it.
-                || (is_builder
-                    && owner_player.civ == "Inca"
-                    && imp_unlocked(tables.qhapaq_nan_bits, names.qhapaq_nan))
-                || (is_mil_eng
-                    && imp_unlocked(tables.mountain_tunnel_bits, names.mountain_tunnel))
-        } else {
-            false
-        };
         let embark = !sea
             && (crosses_without_research || {
                 #[cfg(not(test))]
                 {
-                    let cached = if is_builder {
+                    let cached = if unit.kind == names.builder {
                         tables.builder_embark_tree.as_ref()
                     } else if unit.kind == names.trader {
                         tables.trader_embark_tree.as_ref()
@@ -2144,12 +2062,7 @@ impl Game {
                     self.embarkation_from_research(unit.owner, &unit.kind)
                 }
             });
-        TraversalClass {
-            sea,
-            embark,
-            ocean,
-            mountain,
-        }
+        TraversalClass { sea, embark, ocean }
     }
 
     /// Whether a unit moving as `class` could ever stand on `tile`. The

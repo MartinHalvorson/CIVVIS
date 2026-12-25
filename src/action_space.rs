@@ -16,6 +16,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::Ranged { .. } => "ranged",
         Action::FoundCity { .. } => "found_city",
         Action::Improve { .. } => "improve",
+        Action::ImproveBeside { .. } => "improve_beside",
         Action::FoundCorporation { .. } => "found_corporation",
         Action::MoveProduct { .. } => "move_product",
         Action::ContributeProject { .. } => "contribute_project",
