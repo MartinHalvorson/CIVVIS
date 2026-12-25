@@ -1,8 +1,10 @@
-"""`tools/rustc_threads.sh`: the compiler, reading the crate on every core."""
+"""`tools/rustc_threads.sh`: the compiler, reading the crate on every core and
+building the unit tests with a short list of LLVM's passes."""
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +19,9 @@ TOOLCHAIN = REPO / ".github" / "actions" / "rust-gate-toolchain" / "action.yml"
 WORKFLOWS = REPO / ".github" / "workflows"
 USED = "- uses: ./.github/actions/rustc-on-every-core\n"
 OPTIONS = ["-Zthreads=4", "-Zallow-features="]
+SHORT = ["-Cno-prepopulate-passes",
+         "-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg,"
+         "instcombine<no-verify-fixpoint>))),globaldce"]
 
 
 class Folder(unittest.TestCase):
@@ -33,6 +38,7 @@ class Folder(unittest.TestCase):
         (folder / "rustc").chmod(0o755)
         env = dict(os.environ, PATH=f"{folder}{os.pathsep}{os.environ['PATH']}")
         env.pop("RUSTC_WRAPPER", None)
+        env.pop("CIVVIS_SHORT_PASSES", None)
         return env
 
 
@@ -43,6 +49,33 @@ class TheWrapper(Folder):
                              capture_output=True, text=True)
         self.assertEqual(ran.stdout.splitlines(), ["1", "--crate-name", "a b", "--cfg", 'feature="x"', *OPTIONS])
         self.assertEqual(ran.returncode, 7, "cargo has to see how the compiler ended")
+
+    def test_the_short_list_goes_with_opt_level_1_where_it_was_asked_for(self):
+        """The unit tests are the one build at that level. At 0 the passes
+        would be run for nothing (LLVM leaves such functions alone), and a
+        build at 3 is measured or shipped."""
+        env = self.compiler('printf "%s\n" "$@"\n')
+        for asked, level, added in (("1", "1", SHORT), ("1", "0", []), ("1", "3", []), ("", "1", []), (None, "1", [])):
+            with self.subTest(asked=asked, level=level):
+                words = ["--crate-name", "civvis", "-C", f"opt-level={level}", "--test"]
+                ran = subprocess.run([str(WRAPPER), "rustc", *words], capture_output=True, text=True, check=True,
+                                     env=env if asked is None else dict(env, CIVVIS_SHORT_PASSES=asked))
+                self.assertEqual(ran.stdout.splitlines(), [*words, *added, *OPTIONS])
+
+    @unittest.skipUnless(shutil.which("rustc"), "no Rust compiler here")
+    def test_a_program_built_with_the_short_list_does_what_it_says(self):
+        """The list is in LLVM's own words, and this is a compiler to say them to."""
+        source = ("fn main() { let v: Vec<u64> = (0..1000).collect(); "
+                  "println!(\"{}\", v.iter().filter(|x| **x % 3 == 0).map(|x| x * 2).sum::<u64>()); }\n")
+        env = {k: v for k, v in os.environ.items() if k != "RUSTC_WRAPPER"}
+        program = self.root / "program"
+        built = subprocess.run([str(WRAPPER), "rustc", "--crate-name", "program", "-C", "opt-level=1", "-o",
+                                str(program), "-"], input=source, capture_output=True, text=True,
+                               env=dict(env, CIVVIS_SHORT_PASSES="1"))
+        if "unknown unstable option" in built.stderr or "pass name" in built.stderr:
+            self.skipTest("this compiler does not take the options, and the gate goes without them")
+        self.assertEqual(built.returncode, 0, built.stderr)
+        self.assertEqual(subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout, "333666\n")
 
     def test_for_clippy_the_dependencies_are_compiled_as_they_are(self):
         """There it is RUSTC_WRAPPER, which cargo runs for every crate:
@@ -100,14 +133,33 @@ class TheStepThatTurnsItOn(Folder):
 
     def test_a_compiler_that_takes_the_options_is_given_them(self):
         env, said = self.run_step("exit 0\n")
-        self.assertEqual(env, f"RUSTC_WORKSPACE_WRAPPER={WRAPPER}\n")
+        self.assertEqual(env, f"RUSTC_WORKSPACE_WRAPPER={WRAPPER}\nCIVVIS_SHORT_PASSES=1\n")
         self.assertNotIn("::notice", said)
-        self.assertEqual(self.run_step("exit 0\n", "RUSTC_WRAPPER")[0], f"RUSTC_WRAPPER={WRAPPER}\n")
+        self.assertEqual(self.run_step("exit 0\n", "RUSTC_WRAPPER")[0],
+                         f"RUSTC_WRAPPER={WRAPPER}\nCIVVIS_SHORT_PASSES=1\n")
+
+    def test_one_that_refuses_only_the_short_list_still_reads_on_every_core(self):
+        env, said = self.run_step('case "$*" in *-Cpasses=*) echo "rustc-LLVM ERROR: unknown pass name" >&2; exit 1 ;; esac\n')
+        self.assertEqual(env, f"RUSTC_WORKSPACE_WRAPPER={WRAPPER}\n")
+        self.assertIn("::notice title=Every LLVM pass::", said)
 
     def test_one_that_does_not_compiles_as_before_and_the_job_goes_on(self):
         env, said = self.run_step('echo "error: unknown unstable option: threads" >&2\nexit 1\n')
         self.assertEqual(env, "")
         self.assertIn("::notice title=One compiler thread::", said)
+
+    @unittest.skipUnless(shutil.which("rustc"), "no Rust compiler here")
+    def test_the_crates_it_tries_are_ones_a_compiler_takes(self):
+        """With the compiler of this machine: a mistake in the crate itself
+        would read as a refusal, on every run and for good."""
+        env, said = self.run_step(f'exec {shutil.which("rustc")} "$@"\n')
+        if "title=One compiler thread" in said or "title=Every LLVM pass" in said:
+            tried = subprocess.run(["rustc", "-Copt-level=1", "--crate-type", "lib", "--emit", "obj", "-o",
+                                    str(self.root / "plain.o"), "-"], capture_output=True, text=True,
+                                   input=re.search(r"echo '(pub fn .*)' \|", self.step())[1])
+            self.assertEqual(tried.returncode, 0, tried.stderr)
+            self.skipTest("this compiler does not take the options")
+        self.assertIn("CIVVIS_SHORT_PASSES=1\n", env)
 
     def test_only_a_pull_request_has_it(self):
         """`main` compiles as what ships is compiled, so a difference between

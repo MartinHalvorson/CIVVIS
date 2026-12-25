@@ -191,7 +191,7 @@ const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
 /// `Game::score_parts` awards `15 * wonders` — the **densest line in the whole
 /// tally**: a civic is 3, a city 5, a district 2, a building 1, a point of
 /// population 1, a Great Person 5, a tech 2, a point of era score 1. Nothing
-/// else in the build menu pays fifteen.
+/// else in the build menu pays as much.
 ///
 /// `wonder_score_tally` is the only thing on a native board that tells the
 /// production queue so. `live_wonder_race` prices the same fifteen points on
@@ -204,7 +204,9 @@ const LIVE_WONDER_RACE_CITIES_PER_LANE: usize = 6;
 /// The constant is pinned to the engine by
 /// `the_tally_pays_what_the_wonder_gene_prices`, so a rules change that
 /// re-scores a wonder fails the test rather than silently mispricing the gene.
-const WONDER_TALLY_SCORE_POINTS: f64 = 15.0;
+///
+/// Fifteen as a wonder, and one more because it counts among the buildings.
+const WONDER_TALLY_SCORE_POINTS: f64 = 16.0;
 
 /// What one point of the score tally is worth in the raw units
 /// `production_value` normalises by `(7 + turns)`.
@@ -7548,9 +7550,13 @@ pub struct AdvancedAi {
     rival_leaves_statue: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair votes on World
     /// Leader as the live Deity field does, `A` on itself until the leading
-    /// rival holds 16 points. `false` everywhere but a calibrated rival
-    /// chair. See `advanced/diplomacy/host_world_leader.rs`.
-    rival_votes_host_world_leader: bool,
+    /// rival nears twenty points. The value is the game's seed, which the votes
+    /// draw from and a seat's view of the game hides. `None` everywhere but a
+    /// calibrated rival chair. See `advanced/diplomacy/host_world_leader.rs`.
+    rival_leader_vote_seed: Option<u64>,
+    /// `gene_screen --rival-mod rhai-5-live`: and on World Leader each chair
+    /// votes by itself, as RHAI v5 does. `false` everywhere else.
+    rival_votes_as_rhai_five: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -10326,6 +10332,7 @@ mod science_wonder_sites;
 /// `second-city-closes-the-book`: see `advanced/second_city_closes_the_book.rs`.
 mod second_city_closes_the_book;
 mod wonder_clearance;
+mod wonder_ground;
 /// `wonder-adjacent-sites-2` prices a settle site beside a natural wonder
 /// the way the engine pays it; `wonder-ring-recon` sends an explorer to the
 /// unseen ring of a natural wonder near home before it picks a frontier. Two
@@ -11931,8 +11938,15 @@ impl AdvancedAi {
 
     /// `gene_screen --rivals firaxis-faithful`: vote on World Leader as the
     /// live Deity field does; see `advanced/diplomacy/host_world_leader.rs`.
-    pub fn set_rival_votes_host_world_leader(&mut self) {
-        self.rival_votes_host_world_leader = true;
+    /// `seed` is the game's own.
+    pub fn set_rival_votes_host_world_leader(&mut self, seed: u64) {
+        self.rival_leader_vote_seed = Some(seed);
+    }
+
+    /// `gene_screen --rival-mod rhai-5-live`: vote on World Leader as RHAI v5
+    /// does, each chair by itself; see `diplomacy/host_world_leader.rs`.
+    pub fn set_rival_votes_as_rhai_five(&mut self) {
+        self.rival_votes_as_rhai_five = true;
     }
 
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to
@@ -12101,6 +12115,24 @@ impl AdvancedAi {
                 // played on to its last civilization has no other lane.
                 || (*target == VictoryTarget::Domination && g.plays_to_the_last_civ())
         })
+    }
+
+    /// The spare project that feeds the victory this seat plays for.
+    ///
+    /// District projects cost the same, so the default governor took the first
+    /// by name, `campus_research_grants`, for every goal. A Festival pays
+    /// Culture and Great Writers, Artists and Musicians; Prayers pay the Faith
+    /// that buys Apostles. For Science the name already picks the right one,
+    /// and no district project earns Diplomatic points.
+    fn goal_project(&self, g: &Game) -> Option<&'static str> {
+        if self.lane_lost {
+            return None;
+        }
+        match self.active_victory_target(g)? {
+            VictoryTarget::Culture => Some("theater_square_festival"),
+            VictoryTarget::Religion => Some("holy_site_prayers"),
+            _ => None,
+        }
     }
 
     /// An assigned victory can be off in the lobby. Checking only the
@@ -13681,6 +13713,9 @@ impl AdvancedAi {
         // `culture-digs-every-site`: lent the same way; zero with it off.
         let restore_dig_museums_wanted = self.base.dig_museums_wanted;
         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
+        // What an idle city runs. Lent the same way; see `goal_project`.
+        let restore_goal_project = self.base.goal_project;
+        self.base.goal_project = self.goal_project(g);
         // The delegated governor's own Gold pass keeps the upgrade bills
         // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;
@@ -13716,6 +13751,7 @@ impl AdvancedAi {
             self.base.exclude_space_race = restore_space_race;
             self.base.digs_one_museum = restore_dig_museum;
             self.base.dig_museums_wanted = restore_dig_museums_wanted;
+            self.base.goal_project = restore_goal_project;
             self.base.w.mil_per_city = restore_military;
             self.base.w.faith_builder = restore_faith_builder;
             self.base.lent_military_floor_base = None;
@@ -13760,6 +13796,7 @@ impl AdvancedAi {
         self.base.exclude_space_race = restore_space_race;
         self.base.digs_one_museum = restore_dig_museum;
         self.base.dig_museums_wanted = restore_dig_museums_wanted;
+        self.base.goal_project = restore_goal_project;
         self.base.w.city_target = restore_target;
         self.base.w.settler_stop_turn = restore_stop;
         self.base.w.builder_per_city = restore_builders;
