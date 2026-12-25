@@ -4544,7 +4544,11 @@ impl Game {
         nearest.map(|(_, position)| position)
     }
 
-    fn displace_unit_from_closed_border(&mut self, uid: u32, forbidden_owner: Option<usize>) {
+    pub(super) fn displace_unit_from_closed_border(
+        &mut self,
+        uid: u32,
+        forbidden_owner: Option<usize>,
+    ) {
         let Some(unit) = self.units.get(&uid) else {
             return;
         };

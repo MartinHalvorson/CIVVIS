@@ -38,12 +38,22 @@ pub(super) struct Before {
     /// leave lapses, after the player has moved.
     land: BTreeMap<Pos, usize>,
     open: BTreeSet<usize>,
+    /// A player that was a city-state's Suzerain for part of the turn may have
+    /// moved in then.
+    suzerains: BTreeMap<usize, Option<usize>>,
     stockpile: BTreeMap<Name, f64>,
     techs: BTreeSet<Name>,
     civics: BTreeSet<Name>,
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,
+}
+
+fn suzerains(g: &Game) -> BTreeMap<usize, Option<usize>> {
+    let city_states = g.players.iter().filter(|player| player.is_city_state());
+    city_states
+        .map(|player| (player.id, g.suzerain_of(player.id)))
+        .collect()
 }
 
 fn enemies(g: &Game, pid: usize) -> BTreeSet<usize> {
@@ -90,6 +100,7 @@ impl Before {
             open: (0..g.players.len())
                 .filter(|host| g.has_open_borders(pid, *host))
                 .collect(),
+            suzerains: suzerains(g),
             stockpile: g.players[pid].strategic_resources.clone(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
@@ -235,6 +246,7 @@ pub(super) fn audit_player_turn(
 /// Where the player's own units ended up.
 fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
+    let now = suzerains(g);
     for id in g.player_unit_ids(pid) {
         let unit = &g.units[&id];
         let Some(was) = before.units.get(&id).filter(|was| was.owner == pid) else {
@@ -265,6 +277,7 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
             || g.is_at_war(pid, host)
             || before.open.contains(&host)
             || g.has_open_borders(pid, host)
+            || before.suzerains.get(&host) != now.get(&host)
             || before.land.get(&unit.pos) != Some(&host)
             || before
                 .units
@@ -495,9 +508,17 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                 } else {
                     let faith = is_religious(g, one.kind) != is_religious(g, two.kind);
                     // A levied unit stays where it stood, be it on a Builder of
-                    // its city-state's, as a live levy showed.
-                    let levied =
-                        one.levied_from == Some(two.owner) || two.levied_from == Some(one.owner);
+                    // its city-state's, as a live levy showed, and it goes back
+                    // where it stands.
+                    let went_back = |id: &u32, unit: &Unit| {
+                        before.units.get(id).is_some_and(|was| {
+                            was.owner != unit.owner && is_levy(g, unit.kind, was.owner, unit.owner)
+                        })
+                    };
+                    let levied = one.levied_from == Some(two.owner)
+                        || two.levied_from == Some(one.owner)
+                        || went_back(a, one)
+                        || went_back(b, two);
                     (
                         "two players' units share a tile",
                         !trader && !faith && !levied,
