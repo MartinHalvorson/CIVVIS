@@ -86,15 +86,15 @@
     const NONE = "(none)";
     const CHEAT_STEPS = {
       0: "Plays under base Prince rules with no AI-only bonuses.",
-      1: "King (1 step): +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +10% unit XP, +1 Warrior, +1 Builder.",
-      2: "Emperor (2 steps): +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +20% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
-      3: "Immortal (3 steps): +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +30% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
-      4: "Deity (4 steps): +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +40% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
-      5: "Lv 9 (5 steps): +48% Science/Culture/Faith, +120% Production/Gold, +5 Combat Strength, +50% unit XP, +5 Warriors, +3 Builders, +2 Settlers.",
-      6: "Lv 10 (6 steps): +56% Science/Culture/Faith, +140% Production/Gold, +6 Combat Strength, +60% unit XP, +6 Warriors, +3 Builders, +3 Settlers.",
+      1: "King (1 step): +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder.",
+      2: "Emperor (2 steps): +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler.",
+      3: "Immortal (3 steps): +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler.",
+      4: "Deity (4 steps): +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers.",
+      5: "Lv 9 (5 steps): +48% Science/Culture/Faith, +120% Production/Gold, +5 Combat Strength, +60% unit XP, +5 Warriors, +3 Builders, +2 Settlers.",
+      6: "Lv 10 (6 steps): +56% Science/Culture/Faith, +140% Production/Gold, +6 Combat Strength, +70% unit XP, +6 Warriors, +3 Builders, +3 Settlers.",
     };
     // The scale counts steps over Prince, whose own AI is not paid nothing.
-    const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts: +8% Science/Culture/Faith, +20% Production/Gold and nothing else.";
+    const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts, gains +8% Science/Culture/Faith, +20% Production/Gold and +10% unit XP.";
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
       + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
