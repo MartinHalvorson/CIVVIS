@@ -80,10 +80,9 @@ const TRAV_T_UNKNOWN: u8 = 1 << 0;
 const TRAV_T_PASSABLE: u8 = 1 << 1;
 const TRAV_T_WATER: u8 = 1 << 2;
 const TRAV_T_OCEAN: u8 = 1 << 3;
-const TRAV_T_MOUNTAIN: u8 = 1 << 4;
 
-/// Compact per-ruleset lookup tables for computing all 16 `TraversalClass`
-/// traversability bits of a tile in one pass (`u16` per tile, ~6.8 KB L1-resident),
+/// Compact per-ruleset lookup tables for computing all 8 `TraversalClass`
+/// traversability bits of a tile in one pass (`u8` per tile, ~3.4 KB L1-resident),
 /// avoiding repeated full-map scans over the 550 KB `Tile` array when a board or
 /// decision view queries multiple `TraversalClass`es.
 struct TravRuleFlags {
@@ -99,7 +98,6 @@ struct TravRuleFlags {
 impl TravRuleFlags {
     fn build(rules: &crate::rules::Rules) -> Self {
         let ocean = crate::name!("ocean");
-        let mountain = crate::name!("mountain");
         let naval_passage = crate::name!("naval_passage");
         let golden_gate_bridge = crate::name!("golden_gate_bridge");
         let city_center = crate::name!("city_center");
@@ -121,9 +119,6 @@ impl TravRuleFlags {
             }
             if name == ocean {
                 f |= TRAV_T_OCEAN;
-            }
-            if name == mountain {
-                f |= TRAV_T_MOUNTAIN;
             }
             terrain_flags[id] = f;
         }
@@ -200,13 +195,13 @@ impl TravRuleFlags {
         TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
     }
 
-    /// 14-bit exact traversability bitmask for one tile across all 16
+    /// 7-bit exact traversability bitmask for one tile across all 8
     /// `TraversalClass` combinations:
-    /// - bits `0..8`: `!sea`, indexed by `(embark << 2) | (ocean << 1) | mountain`
-    /// - bits `8..12`: `sea` (without city center), indexed by `(ocean << 1) | mountain`
-    /// - bits `12..14`: `sea` iff `city_slots[idx]` names a city, indexed by `mountain`
+    /// - bits `0..4`: `!sea`, indexed by `(embark << 1) | ocean`
+    /// - bits `4..6`: `sea` (without city center), indexed by `ocean`
+    /// - bit `6`: `sea` iff `city_slots[idx]` names a city
     #[inline]
-    fn tile_mask(&self, tile: &Tile) -> u16 {
+    fn tile_mask(&self, tile: &Tile) -> u8 {
         let tf = self
             .terrain_flags
             .get(tile.terrain.id() as usize)
@@ -215,27 +210,20 @@ impl TravRuleFlags {
         if tile.feature.is_none() && tile.wonder.is_none() {
             let common = tf & (TRAV_T_UNKNOWN | TRAV_T_WATER | TRAV_T_PASSABLE);
             if common == TRAV_T_PASSABLE && tile.district.is_none() {
-                return 0x30FF;
+                return 0x4F;
             }
             if common == (TRAV_T_WATER | TRAV_T_PASSABLE) {
-                return if (tf & TRAV_T_OCEAN) != 0 {
-                    0x0CC0
-                } else {
-                    0x0FF0
-                };
+                return if (tf & TRAV_T_OCEAN) != 0 { 0x28 } else { 0x3C };
             }
-            if (common | (tf & TRAV_T_MOUNTAIN)) == TRAV_T_MOUNTAIN
-                && tile.improvement.is_none()
-                && tile.district.is_none()
-            {
-                return 0x20AA;
+            if common == 0 && tile.improvement.is_none() {
+                return 0;
             }
         }
         if (tf & TRAV_T_UNKNOWN) != 0 {
             return if tile.assumed_traversable {
-                0x0FFF
+                0x3F
             } else if tile.assumed_navigable {
-                0x0F00
+                0x30
             } else {
                 0
             };
@@ -246,7 +234,7 @@ impl TravRuleFlags {
                 .copied()
                 .unwrap_or(false)
         });
-        let passable_m0 = ((tf & TRAV_T_PASSABLE) != 0 && feature_ok)
+        let passable = ((tf & TRAV_T_PASSABLE) != 0 && feature_ok)
             || (!tile.pillaged
                 && tile.improvement.is_some_and(|imp| {
                     self.passage_improvement
@@ -254,13 +242,10 @@ impl TravRuleFlags {
                         .copied()
                         .unwrap_or(false)
                 }));
-        let passable_m1 = passable_m0 || (tf & TRAV_T_MOUNTAIN) != 0;
-        if !passable_m1 {
+        if !passable {
             return 0;
         }
-        let mtn_pair = u16::from(passable_m0) | (u16::from(passable_m1) << 1);
         if (tf & TRAV_T_WATER) == 0 {
-            let land_bits = mtn_pair * 0x0055;
             let static_naval = (!tile.pillaged
                 && tile.district.is_some_and(|d| {
                     self.district_naval_passage
@@ -275,25 +260,21 @@ impl TravRuleFlags {
                         .unwrap_or(false)
                 });
             if static_naval {
-                land_bits | (mtn_pair * 0x0500)
+                0x3F
             } else {
-                land_bits | (mtn_pair << 12)
+                0x4F
             }
         } else {
-            let ocean_pair = if (tf & TRAV_T_OCEAN) != 0 {
-                mtn_pair << 2
-            } else {
-                mtn_pair * 0x0005
-            };
-            let mut mask = (ocean_pair << 8) | (ocean_pair << 4);
+            let by_ocean = if (tf & TRAV_T_OCEAN) != 0 { 0b10 } else { 0b11 };
+            let mut mask = (by_ocean << 4) | (by_ocean << 2);
             if tile.wonder == Some(self.golden_gate_bridge) {
-                mask |= ocean_pair;
+                mask |= by_ocean;
             }
             mask
         }
     }
 
-    fn build_tile_bits(&self, tiles: &[Tile]) -> Arc<Vec<u16>> {
+    fn build_tile_bits(&self, tiles: &[Tile]) -> Arc<Vec<u8>> {
         let mut bits = Vec::with_capacity(tiles.len());
         for tile in tiles {
             bits.push(self.tile_mask(tile));
@@ -303,12 +284,12 @@ impl TravRuleFlags {
 
     fn patch_tile_bits(
         &self,
-        prev_bits: &Arc<Vec<u16>>,
+        prev_bits: &Arc<Vec<u8>>,
         grid: &crate::world::TileGrid,
         tiles: &[Tile],
         writes: &[(u64, u64, Option<Pos>)],
-    ) -> Arc<Vec<u16>> {
-        let mut owned: Option<Vec<u16>> = None;
+    ) -> Arc<Vec<u8>> {
+        let mut owned: Option<Vec<u8>> = None;
         for &(_, _, pos_opt) in writes {
             let Some(idx) = pos_opt.and_then(|pos| grid.index_of(pos)) else {
                 return self.build_tile_bits(tiles);
@@ -332,21 +313,18 @@ impl TravRuleFlags {
 #[inline]
 fn extract_traversable_from_bits(
     class: TraversalClass,
-    flags: &[u16],
+    flags: &[u8],
     city_slots: &[u32],
     out: &mut Vec<u8>,
 ) {
     out.clear();
     out.reserve(flags.len());
     if !class.sea {
-        let bit = 1u16
-            << ((u8::from(class.embark) << 2)
-                | (u8::from(class.ocean) << 1)
-                | u8::from(class.mountain));
+        let bit = 1u8 << ((u8::from(class.embark) << 1) | u8::from(class.ocean));
         out.extend(flags.iter().map(|&f| u8::from((f & bit) != 0)));
     } else {
-        let base_bit = 1u16 << (8 | (u8::from(class.ocean) << 1) | u8::from(class.mountain));
-        let city_bit = 1u16 << (12 | u8::from(class.mountain));
+        let base_bit = 1u8 << (4 | u8::from(class.ocean));
+        let city_bit = 1u8 << 6;
         let city_len = city_slots.len();
         for (idx, &f) in flags.iter().enumerate() {
             let ok = (f & base_bit) != 0
@@ -824,7 +802,7 @@ struct BoardZonesCache {
     topology: crate::world::Topology,
     has_sphere: bool,
     city_slots: Arc<Vec<u32>>,
-    tile_trav_bits: Arc<Vec<u16>>,
+    tile_trav_bits: Arc<Vec<u8>>,
     entries: Vec<BoardZoneEntry>,
 }
 
@@ -5847,16 +5825,16 @@ impl Game {
                 let can_cache_board = Arc::strong_count(&self.rules) > 1;
                 enum BoardZonesLookup {
                     Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
-                    HaveFlags(Arc<Vec<u16>>),
+                    HaveFlags(Arc<Vec<u8>>),
                     DeltaUnchanged(
                         Arc<Vec<u8>>,
                         Arc<Vec<u32>>,
-                        Arc<Vec<u16>>,
+                        Arc<Vec<u8>>,
                         u64,
                         Vec<BoardZoneEntry>,
                     ),
-                    DeltaFlipped(Arc<Vec<u8>>, Arc<Vec<u16>>, u64, Option<Arc<Vec<u32>>>),
-                    DeltaFlags(Arc<Vec<u16>>, u64),
+                    DeltaFlipped(Arc<Vec<u8>>, Arc<Vec<u8>>, u64, Option<Arc<Vec<u32>>>),
+                    DeltaFlags(Arc<Vec<u8>>, u64),
                     Miss,
                 }
                 let tls_lookup = if can_cache_board {
@@ -5866,7 +5844,7 @@ impl Game {
                     let tables = movement::movement_tables(&self.rules);
                     BOARD_ZONES_CACHE.with(|cell| {
                         let mut cache = cell.borrow_mut();
-                        let mut same_board_flags: Option<Arc<Vec<u16>>> = None;
+                        let mut same_board_flags: Option<Arc<Vec<u8>>> = None;
                         for pos in 0..cache.len() {
                             let b = &cache[pos];
                             if b.width != self.map.width
@@ -5906,7 +5884,7 @@ impl Game {
                         // reconcile against the cached ancestor board via
                         // `TileGrid`'s write log instead of rescanning all 3,400
                         // tiles and relabeling every connected component.
-                        let mut best_delta_flags: Option<(Arc<Vec<u16>>, u64)> = None;
+                        let mut best_delta_flags: Option<(Arc<Vec<u8>>, u64)> = None;
                         for b in cache.iter() {
                             if b.tile_trav_bits.len() != tile_len
                                 || b.width != self.map.width
@@ -7181,16 +7159,11 @@ impl Game {
         let traversal = self.unit_traversal_for(u, tables);
         let (trav_base_bit, trav_city_bit) = match traversal {
             Some(class) if !class.sea => (
-                1u16 << ((u8::from(class.embark) << 2)
-                    | (u8::from(class.ocean) << 1)
-                    | u8::from(class.mountain)),
-                0u16,
+                1u8 << ((u8::from(class.embark) << 1) | u8::from(class.ocean)),
+                0u8,
             ),
-            Some(class) => (
-                1u16 << (8 | (u8::from(class.ocean) << 1) | u8::from(class.mountain)),
-                1u16 << (12 | u8::from(class.mountain)),
-            ),
-            None => (0u16, 0u16),
+            Some(class) => (1u8 << (4 | u8::from(class.ocean)), 1u8 << 6),
+            None => (0u8, 0u8),
         };
         let patrols = {
             let roster = self.units.patrol_epoch();
