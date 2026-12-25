@@ -9322,6 +9322,12 @@ Of 41 pauses in our cities (without a city-state that shares its name with one o
 them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
 and not lost it, and most had an item's own bonus on the last turn.
 
+The Civilopedia also promises "some Gold" for a lost Wonder. None is paid. In 330
+logged games a Wonder left our city's menu 54 times with the city's order gone
+and the Wonder not ours. The treasury then moved by its own income, within 5
+Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
+at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values

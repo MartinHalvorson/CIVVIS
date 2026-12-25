@@ -167,8 +167,10 @@ fn a_drop_comes_down_on_free_land_in_sight() {
     let sight = game.player_visibility(0);
     assert!(now.iter().all(|pos| sight.contains(pos)));
 
-    // A rival's land is closed in peace and open in war; its city never opens.
+    // A rival's land is closed in peace, once it has Early Empire, and open in
+    // war; its city never opens.
     let inside = game.nbrs(RIVAL)[0];
+    game.players[1].civics.insert(crate::name!("early_empire"));
     assert_eq!(game.territory_owner_at(inside), Some(1));
     let unit = &game.units[&unit].clone();
     assert!(!game.may_come_down_on(unit, inside));
