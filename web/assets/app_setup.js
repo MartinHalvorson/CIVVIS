@@ -6451,14 +6451,15 @@ function planetSoftFaceSize(radius) {
 // The squares take many frames' time to paint. The canvas paints a picture of the
 // whole globe in no less, but one of few tiles in a fraction of it. So where
 // few are known the page's first pictures are the canvas's, and the squares are
-// begun a frame after the stage has been seen (`stage-settled`, above).
+// begun a frame after the stage has been seen (`stage-settled`, above) and the
+// engine is there, which needs the processor more until then (`engineLoading`).
 const PLANET_SOFT_FEW = 1000;
 function planetSoftFew() { return state.map.tiles.length < PLANET_SOFT_FEW; }
 function planetSoftWaits(gpu) {
   if (gpu.seen === undefined) {
     gpu.seen = !planetSoftFew();
     if (gpu.seen) return false;
-    const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled");
+    const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled") || engineLoading();
     const next = () => requestAnimationFrame(() => unseen() ? next() : requestAnimationFrame(() => setTimeout(() => { gpu.seen = true; if (state) draw(); })));
     next();
   }

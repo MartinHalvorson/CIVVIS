@@ -351,9 +351,11 @@ const classes = new Set(['exhibition-boot']), frames = [], later = []; let drawn
 document.documentElement = {classList:{contains:name => classes.has(name)}};
 const requestAnimationFrame = todo => frames.push(todo), setTimeout = todo => later.push(todo), draw = () => { drawn++; };
 const frame = () => { for (const todo of frames.splice(0)) todo(); for (const todo of later.splice(0)) todo(); };
+let loading = true; const engineLoading = () => loading;
 const gpu = {soft:true}; assert.equal(planetSoftWaits(gpu), true);
 for (let i = 0; i < 5; i++) { frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(frames.length, 1); }  // for as long as the stage is unseen
-classes.add('stage-settled'); frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(drawn, 0);  // and one frame more
+classes.add('stage-settled'); for (let i = 0; i < 5; i++) { frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(frames.length, 1); }  // and the engine on its way
+loading = false; frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(drawn, 0);  // and one frame more
 frame(); assert.equal(planetSoftWaits(gpu), false); assert.equal(drawn, 1); assert.equal(frames.length, 0);
 // A page that holds no stage; and one that knows many tiles, which the canvas would be slow with.
 classes.clear(); const other = {soft:true}; assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), false);
