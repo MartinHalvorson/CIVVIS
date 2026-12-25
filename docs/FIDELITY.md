@@ -9265,6 +9265,103 @@ The checks are `Game::training_places` and `Game::purchase_slot_open`
 (`src/game/completion/training.rs`), which every menu asks; the tests beside them
 hold the tables.
 
+## Where a district and a Wonder may stand (2026-12-25)
+
+The live board builds what the game's Production panel offers, so a rule of ours
+that lists too much never shows there. `live_divergence` now takes the game's
+answers off the board, lets the engine list the same city's work, and prints
+where the two lists part (`menus`; `mirror::board_menu`). On the first 40 games
+they agreed on 779,346 entries and on 784,740 district plots; 37,987 plots were
+ours alone and 22 the game's alone. Each difference below was then counted in up
+to 300 logged games.
+
+**The ground.** A district goes on Floodplains, on Volcanic Soil and on what a
+Builder could clear with the technology for it. Both columns of the shipped
+`Features_XP2` (`ValidDistrictPlacement`, `ValidWonderPlacement`) name only those
+two features:
+
+| The plot holds | A district is offered |
+|---|---|
+| Geothermal Fissure | 0 of 533 |
+| Woods or Rainforest that burn or have burnt | 0 of about 105 |
+| an Antiquity Site the seat can see | 0 of 1,059 |
+| an Antiquity Site it cannot see yet | like bare ground |
+| Maize or Cattle, for the Maori, who harvest nothing | 0 of 86, 0 of 41 |
+
+None of about 2,700 Wonders went up on a fissure, on burnt ground or on an oasis,
+and a Wonder reads its ground the same way. Its own tile is excused once the work
+is begun: what is found or burns there later does not take the site back. The
+engine had let both on all of these. The settlement planner reads the features
+too; it does not know what its player can see, so it still counts Antiquity Sites
+as free ground.
+
+**The Canal** needs exactly two separate ways out, each open water or a City
+Center, with land between them on both sides. That is the game's own text
+("straight through the hex or bend by 60 degrees", no "three-way Canal junctures",
+"a full land tile on each side"). A ring with one stretch of openings was offered 0
+times in thousands of plots, and `...W.c` 136 times of 143. The engine asked for
+any two openings.
+
+**The Panama Canal** needs a straight line through its tile that a Canal carries
+on at one end at least:
+
+| The two ways out | Offered |
+|---|---|
+| straight, and a Canal stands or could stand beside | 112 of 122 |
+| at a bend | 10 of 120 |
+| straight, with no such tile | 21 of 1,228 |
+
+**The Golden Gate Bridge** needs land on two opposite sides, with water between
+them both ways round.
+
+**What a city may start.** Read from the same menus:
+
+| | The game lists it | The engine had |
+|---|---|---|
+| Trader, with a free Trade Route | 25,208 of 25,239 | listed |
+| Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
+| Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
+| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Battering Ram after Civil Engineering | 0 of 63,144 | listed |
+| Siege Tower after Civil Engineering | 0 of 59,469 | listed |
+| Repair of a building in a pillaged district | 5 of about 41,700 | listed |
+| Repair of a building whose lower building is pillaged | 4 of 2,148 | listed |
+| Manhattan Project without an Industrial Zone | 16,648 of 16,656 | not listed |
+| Manhattan Project with the City Center in ruins | 0 of 2,275 | listed |
+| a new City Center building with the Center in ruins | 0 of 4,262 | listed |
+
+A live board keeps a Trader on the map while its route runs, so there the game's
+own menu answers for the Trader. Our AI kept its own count: the pinned reference
+games are the same with the limit in the engine. The rows for the two great bomb
+projects (`Projects.PrereqDistrict` is empty) lose their district, and a project
+without a district is worked on in the City Center. The other 68 obsolescence rows
+of the game's `Units` table already matched ours.
+
+**After the change**, on the same 40 games:
+
+| | Before | After |
+|---|---|---|
+| Entries both sides list | 779,346 | 780,321 |
+| The engine alone | 147,865 | 90,803 |
+| The game alone | 8,550 | 7,575 |
+| District plots, the engine alone | 37,987 | 11,916 |
+| District plots, the game alone | 22 | 22 |
+
+76798 of the entries that are still ours alone are Wonders; a board cannot know which
+ones a rival has built out of its sight. The 548 Traders that the game alone lists
+fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali,
+entered a Golden Age: the engine has both rules, but one logged turn does not say
+that it happened.
+
+**Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
+nothing else may be zoned there. The engine keeps the tile open until the Wonder
+stands, which is most of the plots that are still ours alone. The game's table
+names no district for the Nuclear and Thermonuclear Device either; no logged
+menu holds one, so they keep the Industrial Zone here.
+
+The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
+and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs`.
+
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
 Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing

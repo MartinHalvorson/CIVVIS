@@ -44,6 +44,8 @@ mod band_closed_hosts;
 mod band_concert_history;
 mod board;
 pub(crate) use board::*;
+mod board_menu;
+pub use board_menu::{board_menu, MenuEntry};
 mod board_numbers;
 pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;

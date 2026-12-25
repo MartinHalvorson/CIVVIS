@@ -24,12 +24,19 @@ pub struct BoardNumber {
 
 /// The board without the game's own answers. What a rule reads as its input
 /// stays: the plots worked, Appeal, fresh water, Power, the routes' yields.
-fn without_answers(game: &Game) -> Game {
+pub(super) fn without_answers(game: &Game) -> Game {
     let mut game = game.clone();
     let host: &mut crate::game::HostMirror = &mut game;
     host.host_buildable = Default::default();
     host.host_purchasable = Default::default();
     host.host_district_capacity = Default::default();
+    host.host_district_plots = Default::default();
+    host.host_district_sites = Default::default();
+    host.host_wonder_sites = Default::default();
+    host.blocked_wonders = Default::default();
+    host.blocked_districts = Default::default();
+    host.host_unit_resource_prices = Default::default();
+    host.host_laser_power_shortfalls = Default::default();
     host.host_maintenance = Default::default();
     host.observed_trade_capacity = Default::default();
     host.observed_spy_capacity = None;
