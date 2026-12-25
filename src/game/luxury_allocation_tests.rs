@@ -18,7 +18,7 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
         })
         .collect();
     let mut supplied_luxuries = Vec::new();
-    for luxury in game.empire_luxury_names(pid) {
+    for luxury in game.amenity_kinds(pid) {
         if game.congress_effect_active("luxury_policy", "B", &luxury) {
             continue;
         }
@@ -37,7 +37,9 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
         .map(|luxury| {
             let wide = matches!(luxury.as_str(), "cinnamon" | "cloves")
                 || game.has_ability(pid, "gifts_for_the_tlatoani");
-            if wide {
+            if game.is_bonus(*luxury) {
+                1
+            } else if wide {
                 6
             } else {
                 4
@@ -161,6 +163,59 @@ fn luxury_allocation_matches_ranked_oracle_across_reach_and_congress_boundaries(
             .empire_luxury_names(0)
             .contains(&crate::name!("cinnamon")));
         assert_allocation(&game);
+    }
+}
+
+/// Logged games led Buenos Aires on 197 turns: one Amenity for each kind of
+/// bonus resource, in one city, and no Luxury.
+#[test]
+fn a_bonus_resource_of_buenos_aires_serves_one_city() {
+    for (cities, luxuries) in [(1, false), (3, false), (4, false), (6, true), (8, true)] {
+        let mut game = board(cities);
+        if luxuries {
+            give_luxuries(&mut game);
+        }
+        let supply = |game: &Game| -> i64 {
+            let _memo = game.query_memo();
+            game.cities
+                .values()
+                .filter(|city| city.owner == 0)
+                .map(|city| game.city_luxury_amenities(city))
+                .sum()
+        };
+        let (before, luxuries) = (supply(&game), game.empire_luxuries(0));
+        let centers: Vec<Pos> = game.cities.values().map(|city| city.pos).collect();
+        let mut kinds = 0;
+        for (center, resource) in centers.iter().rev().zip(["wheat", "stone", "wheat"]) {
+            let tile = game.map.tiles.get_mut(center).unwrap();
+            if tile.resource.is_none() {
+                tile.resource = Some(Name::new(resource));
+                kinds = (kinds + 1).min(2);
+            }
+        }
+        assert!(kinds > 0, "{cities} cities: a center without a resource");
+        assert_eq!(supply(&game), before, "nobody leads Buenos Aires");
+
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, "Buenos Aires", true));
+        game.players[0].envoys.push((minor, 3));
+        assert_eq!(supply(&game), before + kinds, "{cities} cities");
+        assert_eq!(game.empire_luxuries(0), luxuries);
+        assert_allocation(&game);
+
+        // A client's own bonus resource is not its Suzerain's.
+        let site = (game.map.tiles.iter())
+            .find(|(at, tile)| tile.owner_city.is_none() && game.city_at(**at).is_none())
+            .map(|(at, _)| *at)
+            .expect("free ground");
+        game.found_city_for(minor, site, None);
+        game.map.tiles.get_mut(&site).unwrap().resource = Some(crate::name!("deer"));
+        assert_eq!(game.suzerain_of(minor), Some(0));
+        assert_eq!(
+            supply(&game),
+            before + kinds,
+            "{cities} cities and a client"
+        );
     }
 }
 
