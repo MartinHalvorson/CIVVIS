@@ -4400,6 +4400,11 @@ pub const GENES: &[Gene] = &[
     // home condemner when undefended. Opt-in; see
     // `advanced/faith_war_at_match_point_2.rs`.
     Gene { tag: "faith-war-at-match-point-2", field: "faith_war_at_match_point_2", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_at_match_point_2, disable: AdvancedAi::disable_faith_war_at_match_point_2 },
+    // 92 live Hot Seat seats to 2026-12-25: when a rival with three soldiers
+    // within six tiles of a city declared war, 5 of 12 cities without Walls
+    // fell inside 30 turns and 5 of 60 with their first Walls. Opt-in; see
+    // `advanced/frontier_walls_before_the_surprise.rs`.
+    Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
