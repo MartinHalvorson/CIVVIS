@@ -18,14 +18,14 @@ local function fire(list, ...) for _, f in ipairs(list) do f(...) end end
 -- game turns down before it ends a turn; `set` is a person's own game, where nothing
 -- acts without the CIVVIS program (`set.age`: its last beat, nil for none).
 local function game(refuse, set, X0)
-	local g = { slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
+	local g = { pacts = {}, slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
 		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {}, acts = {}, tables = {}, purse = 1000 }
 	function g.table(a, b)
 		local key = a .. ">" .. b
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
@@ -52,9 +52,20 @@ local function game(refuse, set, X0)
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
 				CanDeclareWarOn = function(_, to) return to ~= 5 end,
-				IsDiplomaticActionValid = function(_, _, to) return to ~= 5, to == 5 and { FailureReasons = { "too soon" } } or nil end,
+				-- An alliance takes a friendship first, and two friends declare no other.
+				IsDiplomaticActionValid = function(_, action, to)
+					if to == 5 then return false, { FailureReasons = { "too soon" } } end
+					local friends = false
+					for _, pact in ipairs(g.pacts) do friends = friends or pact == id .. "+" .. to or pact == to .. "+" .. id end
+					if action:find("ALLIANCE") then return friends and not g.noAlliance end
+					if action:find("FRIEND") then return not friends end
+					return true
+				end,
 				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
+				HasMet = function() return true end,
+				SetHasDeclaredFriendship = function(_, to, yes) assert(yes == true and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to end,
+				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
 			GetUnits = function() return { Members = function() return pairs({ {}, {} }) end } end,
 		}
@@ -71,7 +82,7 @@ local function game(refuse, set, X0)
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
-		GameInfo = set and set.info,
+		GameInfo = set and set.info or { Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
@@ -182,7 +193,7 @@ local function game(refuse, set, X0)
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
-			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar) },
+			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
@@ -630,28 +641,41 @@ g = game(2, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.DiplomacyManager.RequestSession(1, 4, "DENOUNCE"); g.agent.UI.RequestAction("end")
 for _ = 1, 8 do g.frame(0.5) end
 assert(#g.sent >= 3 and table.concat(g.acts, ",") == "1>4 denounces")
--- A friendship takes both of them, and neither old wishes nor a rival Civ VI plays.
+-- A friendship takes the word of the other engine, given in the last two turns; none is
+-- made with a rival Civ VI plays, and the game must offer it.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
-g.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND"); assert(#g.acts == 0)
-g.agent.DiplomacyManager.RequestSession(1, 3, "DECLARE_FRIEND"); assert(#g.acts == 0)
-g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01); g.turn = 18
-two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0, "eleven turns ago")
-g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0)
-two.UI.RequestAction("end"); frames(g, 6)
-assert(table.concat(g.acts, ",") == "2>1 befriends" and #g.talks == 0)
+local function pact(agent, ...) local ok, why = agent.CivvisSolo.pact(...); g.work(); return ok, why end
+assert(select(2, pact(g.agent, 2)) == "pact_not_welcome")
+two.CivvisSolo.welcome("FROM=3,1"); two.CivvisSolo.welcome("FROM=3"); assert(not pact(g.agent, 2), "it took its word back")
+two.CivvisSolo.welcome("FROM=3,1"); g.turn = 10; assert(not pact(g.agent, 2), "three turns ago")
+g.turn = 9; g.noAlliance = true
+assert(select(2, pact(g.agent, 2, "ALLIANCE_RESEARCH")) == "friendship_made" and g.pacts[1] == "1+2" and #g.acts == 0)
+assert(select(2, pact(g.agent, 2)) == "pact_not_offered" and #g.pacts == 1, "friends already")
+-- The alliance it asked for follows once the game offers it, for twelve turns.
+g.agent.CivvisSolo.court(); g.work(); assert(#g.pacts == 1)
+two.CivvisSolo.welcome("FROM=1"); g.turn = 11; g.noAlliance = nil
+g.agent.CivvisSolo.court(); g.work(); assert(g.pacts[2] == "1+2 0" and #g.pacts == 2)
+g.agent.CivvisSolo.court(); g.work(); assert(#g.pacts == 2, "once")
+g.X.CivvisSoloWelcome[5] = { turn = 11, from = { [1] = true } }
+assert(select(2, pact(g.agent, 5)) == "pact_not_offered")
+g.agent.CivvisSolo.courting[2] = { alliance = "ALLIANCE_RESEARCH", turn = 11 }; g.turn = 24
+g.agent.CivvisSolo.court(); assert(next(g.agent.CivvisSolo.courting) == nil)
+g.war = "1>2 SURPRISE_WAR true"; g.agent.UI.RequestPlayerOperation(1, "script", { OnStart = "CivvisSoloPact", Target = 2 }); g.work()
+assert(#g.pacts == 2, "nor with an enemy")
 -- The next game of the same evening: nothing asked for in the last one counts in it, and
 -- the first turn says and closes nothing for a rival of that one, even if it begins
 -- before the interface has loaded.
 local last = game(0, person); fire(last.hooks.loaded); last.toFirst()
-last.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND")
+last.agent.CivvisSolo.welcome("FROM=2")
 last.X.CivvisSoloAsks = { [1] = { { to = 0, kind = "DENOUNCE", turn = 40 } } }
 g = game(0, person, last.X); g.turn = 1
 g.open(0); g.frame(0.01)
 assert(#g.talks == 0 and g.told == nil and g.X.CivvisSoloOpen == nil)
 g.turn = 7; fire(g.hooks.loaded); two = g.other(2); g.close(0); g.open(1); g.frame(0.01)
 g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01)
-two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); two.UI.RequestAction("end"); frames(g, 6)
-assert(#g.acts == 0 and #g.talks == 0, "seat 1 of this game has asked for no friendship")
+assert(select(2, two.CivvisSolo.pact(1)) == "pact_not_welcome", "seat 1 of this game has given no word")
+two.UI.RequestAction("end"); frames(g, 6)
+assert(#g.acts == 0 and #g.talks == 0)
 -- The person may take as long as they like over a leader's screen, but one with nothing
 -- left on it to press is closed.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)

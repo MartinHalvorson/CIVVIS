@@ -2829,7 +2829,10 @@ end
 local upgradeTried, upgradeBlocked, upgradeBlockedWhy = 0, {}, {};
 local function upgradeUnit(unit)
 	upgradeTried = upgradeTried + 1;
+	local id = try(function() return unit:GetID(); end, nil);
+	CivvisLedger.expectChange(id, "upgraded");
 	if commandUnit(unit, CMD["UNITCOMMAND_UPGRADE"]) then return "upgrade"; end
+	CivvisLedger.expectChange(id, nil);
 	local name = unitTypeName(unit) or "?";
 	upgradeBlocked[name] = (upgradeBlocked[name] or 0) + 1;
 	-- Ask the engine WHY, the way the shipped UnitPanel does: the two-flag form
@@ -18472,7 +18475,7 @@ end
 -- One bare global table: the chunk is at Lua 5.1's 200-local ceiling.
 CivvisLedger = {
 	open = {}, damage = {}, pending = {}, kinds = {}, positions = {}, expected_gp_activation = {},
-	expected_condemn = {}, expected_spy_travel = {}
+	expected_condemn = {}, expected_spy_travel = {}, expected_change = {}
 };
 
 -- UnitCommands.xml:47 gives Condemn Heretic no target parameters. Record the
@@ -19313,6 +19316,19 @@ end;
 -- (12,27) to Agra t89, removed t89, Spy 3080195 standing in Agra t92). Read
 -- as losses, 163 of the 253 Deity Spy `unit_lost` lines of 11-04/05 were
 -- journeys. `applyOrder` marks the request; the removal names it.
+--
+-- An upgrade gives the soldier a NEW unit id, and a Corps or Army takes its
+-- partner off the map. Of the 248 soldiers ten Deity seats "lost" by turn 100
+-- (single-20261224T214233Z and T225040Z), 209 were upgraded that same turn, 37
+-- had joined a formation, and two were unexplained.
+CivvisLedger.expectChange = function(unitId, cause)
+	if unitId == nil then return; end
+	CivvisLedger.expected_change[tostring(unitId)] = cause ~= nil and {
+		cause = cause,
+		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+	} or nil;
+end;
+
 CivvisLedger.onUnitRemoved = function(player, unitId)
 	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
 	local turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1;
@@ -19323,11 +19339,14 @@ CivvisLedger.onUnitRemoved = function(player, unitId)
 	CivvisLedger.expected_gp_activation[key] = nil;
 	local travelTurn = CivvisLedger.expected_spy_travel[key];
 	CivvisLedger.expected_spy_travel[key] = nil;
+	local change = CivvisLedger.expected_change[key];
+	CivvisLedger.expected_change[key] = nil;
 	CivvisLedger.positions[key] = nil;
 	emit("unit_lost", {
 		turn = turn, unit = tonumber(unitId), unit_kind = CivvisLedger.kinds[key],
 		cause = activationTurn == turn and "great_person_activation"
 			or (travelTurn ~= nil and turn >= travelTurn and turn - travelTurn <= 1 and "spy_travel")
+			or (change ~= nil and change.turn == turn and change.cause)
 			or nil,
 		gold = tonumber(try(function()
 			return math.floor(Players[pid]:GetTreasury():GetGoldBalance());
@@ -20648,6 +20667,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			threw = reason == "throw",
 		});
 		return ok, ok and "peace_submitted" or reason;
+	end
+
+	-- Between two CIVVIS rivals of a Single Player game no session asks for a friendship
+	-- or an alliance: see `CivvisSolo.pact` (CivvisSoloSeat.lua).
+	if kind == "pact_welcome" then
+		if cfg.SoloSeat ~= true then return false, "pact_welcome_unused"; end
+		CivvisSolo.welcome(verb);
+		return true, "pact_welcome_noted";
+	end
+	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then
+		return CivvisSolo.pact(subject, kind == "alliance" and verb or nil);
 	end
 
 	-- Delegations and embassies: diplomatic visibility and a relationship
@@ -22975,9 +23005,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			if not (okCan and can == true) then
 				return false, "cannot_" .. string.lower(verb);
 			end
+			-- The partner is the one that leaves the map, possibly inside the request.
+			if x == pid then CivvisLedger.expectChange(y, "joined_formation"); end
 			local ok = CivvisK.attempt(function()
 				UnitManager.RequestCommand(unit, hash, params);
 			end);
+			if not ok and x == pid then CivvisLedger.expectChange(y, nil); end
 			if ok and x == pid then
 				CivvisFrames.noteFormation(pid, turn, subject, y, verb == "FORM_ARMY" and 2 or 1);
 			end

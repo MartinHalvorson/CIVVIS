@@ -403,7 +403,9 @@ The mod writes the combat record the host already knows (`CivvisLedger`):
 `combat` at `CombatVisEnd` with attacker, defender, hit points read back at
 Begin and End, damage both ways, kills, the `UnitDamageChanged` deltas seen
 while the combat was open, and the strike's preview joined on; `unit_lost`
-for our units leaving the map (last known kind, treasury); `city_occupation`
+for our units leaving the map (last known kind, treasury, and a `cause` when it
+is no loss: `great_person_activation`, `spy_travel`, `upgraded`,
+`joined_formation`; a founding Settler has none); `city_occupation`
 when a city changes hands. Hostile and rival units carry the host's unit id.
 `tools/civ6_tactics_ledger.py <run-dir>` turns a run into the arrival,
 combat, roster and hover ledger; see `docs/LIVE_TACTICS.md` §5.
