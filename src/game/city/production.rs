@@ -1028,7 +1028,7 @@ impl ProductionRuleTables {
     }
 
     #[inline]
-    pub(in crate::game) fn building_replaces_of(&self, building: Name) -> Option<Name> {
+    fn building_replaces_of(&self, building: Name) -> Option<Name> {
         self.building_replaces
             .get(building.id() as usize)
             .copied()
@@ -1954,46 +1954,6 @@ impl Game {
         // The host purchase event names the unit type, not the Corps/Army wrapper.
         // One refusal therefore cools down every formation of that unit in this city.
         matches!(item, Item::Formation { unit, .. } if blocked.contains(&format!("unit:{unit}")))
-    }
-
-    pub(in crate::game) fn purchase_action_is_blocked(&self, action: &Action) -> bool {
-        match action {
-            Action::Buy {
-                city,
-                unit,
-                formation,
-                ..
-            } => {
-                let item = if *formation == 0 {
-                    Item::Unit { unit: *unit }
-                } else {
-                    Item::Formation {
-                        unit: *unit,
-                        formation: *formation,
-                    }
-                };
-                self.purchase_is_blocked(*city, &item)
-            }
-            Action::BuyBuilding { city, building, .. } => self.purchase_is_blocked(
-                *city,
-                &Item::Building {
-                    building: *building,
-                },
-            ),
-            Action::BuyDistrict {
-                city,
-                district,
-                pos,
-                ..
-            } => self.purchase_is_blocked(
-                *city,
-                &Item::District {
-                    district: *district,
-                    pos: *pos,
-                },
-            ),
-            _ => false,
-        }
     }
 
     /// Whether a civic has taken the unit off its owner's menu.

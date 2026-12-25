@@ -1,75 +1,10 @@
-//! Buying units: which ones a city sells, for which currency, and at what price.
+//! Buying units.
 //!
-//! A city sells for Gold what its build [`Menu`] offers, and some of that for Faith too
-//! ([`UnitShop::takes_faith_for`]). Missionaries and their like, Warrior Monks, Rock Bands
-//! and Naturalists are sold for Faith alone and never trained. On a live board the game's
-//! own purchase menu answers first.
-//!
-//! [`UnitShop::price`] is the only place that knows all this. The list of purchases and a
-//! question about one unit both ask it.
+//! A city sells for Gold what its build menu offers, and some of that for Faith too
+//! ([`Shop::takes_faith_for`]). Missionaries and their like, Warrior Monks, Rock Bands and
+//! Naturalists are sold for Faith alone and never trained.
 
 use super::*;
-use crate::game::city::Menu;
-use std::cell::OnceCell;
-
-/// What one player brings to every purchase, each worked out when a price first needs it.
-pub(super) struct Buyer<'a> {
-    game: &'a Game,
-    pid: usize,
-    player: &'a Player,
-    monumentality: OnceCell<bool>,
-    faith_buys_soldiers: OnceCell<bool>,
-    warrior_monks: OnceCell<bool>,
-    lahore: OnceCell<bool>,
-    ngazargamu: OnceCell<bool>,
-    government_discounts: OnceCell<[f64; 2]>,
-    card_surcharge: OnceCell<f64>,
-    missionary_discount: OnceCell<f64>,
-    guru_discount: OnceCell<f64>,
-    mercenary_factors: OnceCell<[f64; 2]>,
-}
-
-/// One city selling to its owner.
-pub(super) struct UnitShop<'a, 'b> {
-    buyer: &'b Buyer<'a>,
-    cid: u32,
-    city: &'a City,
-    menu: Menu<'a>,
-    preaches: OnceCell<bool>,
-    district_discount: OnceCell<f64>,
-    encampment_discount: OnceCell<f64>,
-}
-
-/// What a unit is paid with.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(in crate::game) enum Currency {
-    Gold,
-    Faith,
-}
-
-impl Currency {
-    pub(super) const ALL: [Self; 2] = [Self::Gold, Self::Faith];
-
-    pub(super) fn named(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|currency| currency.name() == name)
-    }
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Gold => "gold",
-            Self::Faith => "faith",
-        }
-    }
-
-    fn held_by(self, player: &Player) -> f64 {
-        match self {
-            Self::Gold => player.gold,
-            Self::Faith => player.faith,
-        }
-    }
-}
 
 /// A unit that no city trains: Faith buys it, one at a time.
 #[derive(Clone, Copy)]
@@ -98,134 +33,15 @@ fn is_land_soldier(spec: &crate::rules::UnitSpec) -> bool {
     spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
 }
 
-impl<'a> Buyer<'a> {
-    pub(super) fn of(game: &'a Game, pid: usize) -> Self {
-        Self {
-            game,
-            pid,
-            player: &game.players[pid],
-            monumentality: OnceCell::new(),
-            faith_buys_soldiers: OnceCell::new(),
-            warrior_monks: OnceCell::new(),
-            lahore: OnceCell::new(),
-            ngazargamu: OnceCell::new(),
-            government_discounts: OnceCell::new(),
-            card_surcharge: OnceCell::new(),
-            missionary_discount: OnceCell::new(),
-            guru_discount: OnceCell::new(),
-            mercenary_factors: OnceCell::new(),
-        }
-    }
-
-    /// Monumentality in a Golden Age.
-    fn has_monumentality(&self) -> bool {
-        *self
-            .monumentality
-            .get_or_init(|| self.game.dedication_active(self.pid, "monumentality"))
-    }
-
-    /// A city-state's own bonus, which its suzerain has.
-    fn is_suzerain_of(&self, kept: &OnceCell<bool>, city_state: &str) -> bool {
-        *kept.get_or_init(|| {
-            self.game
-                .grants_city_state_unique_bonus(self.pid, city_state)
-        })
-    }
-
-    fn faith_buys_soldiers(&self) -> bool {
-        *self
-            .faith_buys_soldiers
-            .get_or_init(|| self.game.faith_buys_land_soldiers(self.pid))
-    }
-
-    fn has_warrior_monks(&self) -> bool {
-        *self
-            .warrior_monks
-            .get_or_init(|| self.game.player_has_warrior_monks_belief(self.pid))
-    }
-
-    fn government_discount(&self, currency: Currency) -> f64 {
-        self.government_discounts.get_or_init(|| {
-            let government = self.game.gov_effects(self.pid);
-            [
-                government.gold_purchase_discount_pct,
-                government.faith_purchase_discount_pct,
-            ]
-        })[currency as usize]
-    }
-
-    /// Flower Power: every unit costs +100% to buy (ADJUST_UNITS_PURCHASE_COST
-    /// -100 with IncludeCivilian) except a Rock Band, which keeps its
-    /// normal price: live civvis-20261110T192354Z held the card t171-185
-    /// and the band's Faith quote kept its +50 step (450 to 650).
-    fn card_surcharge(&self) -> f64 {
-        *self.card_surcharge.get_or_init(|| {
-            self.game
-                .policy_effect(self.pid, crate::name!("unit_purchase_cost_pct"))
-        })
-    }
-
-    /// `HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER` and
-    /// `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
-    /// and Apostles, not Inquisitors or Gurus.
-    fn missionary_discount(&self) -> f64 {
-        *self.missionary_discount.get_or_init(|| {
-            self.game
-                .own_religion_effect(self.pid, crate::name!("religious_unit_faith_discount_pct"))
-        })
-    }
-
-    fn guru_discount(&self) -> f64 {
-        *self.guru_discount.get_or_init(|| {
-            if !self.game.cities.player_has_any_wonder(self.pid) {
-                return 0.0;
-            }
-            self.game
-                .empire_wonder_effect(self.pid, crate::name!("guru_purchase_discount_pct"))
-        })
-    }
-
-    /// What the World Congress's Mercenary Companies resolution multiplies a price by.
-    fn mercenary_factor(&self, currency: Currency) -> f64 {
-        self.mercenary_factors.get_or_init(|| {
-            Currency::ALL.map(|currency| {
-                let voted = |outcome: &str| {
-                    self.game.congress_effect_active(
-                        "mercenary_companies",
-                        outcome,
-                        currency.name(),
-                    )
-                };
-                if voted("A") {
-                    2.0
-                } else if voted("B") {
-                    0.5
-                } else {
-                    1.0
-                }
-            })
-        })[currency as usize]
-    }
-}
-
-impl<'a, 'b> UnitShop<'a, 'b> {
-    /// `None` where the buyer does not own the city.
-    pub(super) fn of(buyer: &'b Buyer<'a>, cid: u32) -> Option<Self> {
-        let city = buyer.game.cities.get(&cid)?;
-        (city.owner == buyer.pid).then(|| Self {
-            buyer,
-            cid,
-            city,
-            menu: Menu::of(buyer.game, buyer.pid, cid).for_sale(),
-            preaches: OnceCell::new(),
-            district_discount: OnceCell::new(),
-            encampment_discount: OnceCell::new(),
-        })
-    }
-
+impl Shop<'_, '_> {
     /// What the city asks for the unit now, whether or not its owner has that much. `None`
     /// where it does not sell it for this currency.
-    pub(super) fn price(&self, unit: Name, formation: u8, currency: Currency) -> Option<f64> {
+    pub(in crate::game::actions) fn unit_price(
+        &self,
+        unit: Name,
+        formation: u8,
+        currency: Currency,
+    ) -> Option<f64> {
         let game = self.buyer.game;
         let spec = game.rules.units.get_interned(unit)?;
         if unit == crate::name!("spy") || formation > 2 {
@@ -234,14 +50,20 @@ impl<'a, 'b> UnitShop<'a, 'b> {
         // ★ The host's own answer first, for the standard formation the menu
         // prices (`StateCity::purchasable`). Corps and Army purchases are not
         // exported and keep the model's arithmetic below.
-        if formation == 0 {
-            let plain = Item::Unit { unit };
-            if let Some(host) = game.host_purchase_price(self.cid, &plain, currency.name()) {
-                return host.filter(|_| !game.purchase_is_blocked(self.cid, &plain));
-            }
-        }
-        self.sells(unit, spec, formation, currency)
-            .then(|| self.model_price(unit, spec, formation, currency))
+        let (item, host) = if formation == 0 {
+            let item = Item::Unit { unit };
+            let host = game.host_purchase_price(self.cid, &item, currency.name());
+            (item, host)
+        } else {
+            (Item::Formation { unit, formation }, None)
+        };
+        let price = match host {
+            Some(host) => host?,
+            None => self
+                .sells(unit, spec, formation, currency)
+                .then(|| self.model_price(unit, spec, formation, currency))?,
+        };
+        (!game.purchase_is_blocked(self.cid, &item)).then_some(price)
     }
 
     /// A quick first question that settles most units: the largest formation the city may
@@ -315,7 +137,11 @@ impl<'a, 'b> UnitShop<'a, 'b> {
     }
 
     /// Whether Faith buys a unit that the city trains.
-    pub(super) fn takes_faith_for(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
+    pub(in crate::game::actions) fn takes_faith_for(
+        &self,
+        unit: Name,
+        spec: &crate::rules::UnitSpec,
+    ) -> bool {
         // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
         // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
         // receive the additional 30% discount.
@@ -357,14 +183,11 @@ impl<'a, 'b> UnitShop<'a, 'b> {
         }
 
         let base = game.item_cost_for(buyer.pid, &Item::Unit { unit });
-        let multiplier = match currency {
-            Currency::Gold => 4.0,
-            Currency::Faith => 2.0,
-        };
         // Buying a formation pays for every constituent. Direct Production
         // instead uses the separate 150%/200% formation cost.
         let units = f64::from(formation + 1);
-        let mut price = base * multiplier * units * (1.0 - discount / 100.0).max(0.0);
+        let mut price =
+            base * currency.per_production() * units * (1.0 - discount / 100.0).max(0.0);
         if Game::mercenary_companies_price(spec) {
             price *= buyer.mercenary_factor(currency);
         }
@@ -373,14 +196,6 @@ impl<'a, 'b> UnitShop<'a, 'b> {
         // five (e.g. Online Builders 100/105/115/120/130, Online Missionaries
         // 70/80/85, Online Slinger 65, Online Trader 47 Prod -> 185 Gold).
         Game::round_purchase_cost(price)
-    }
-
-    pub(super) fn district_discount(&self) -> f64 {
-        *self.district_discount.get_or_init(|| {
-            self.buyer
-                .game
-                .city_district_effect(self.city, "gold_faith_purchase_discount_pct")
-        })
     }
 
     /// Ngazargamu: 20% off land soldiers and support units for each Encampment building.
@@ -408,21 +223,21 @@ impl<'a, 'b> UnitShop<'a, 'b> {
 
     /// The purchase of `unit`, where the city sells it and its owner has the price.
     /// `keep` shares the price with whoever asks next under the same [`QueryMemo`].
-    pub(super) fn purchase(
+    pub(in crate::game::actions) fn unit_purchase(
         &self,
         unit: Name,
         formation: u8,
         currency: Currency,
         keep: bool,
     ) -> Option<Action> {
-        let price = || self.price(unit, formation, currency);
+        let price = || self.unit_price(unit, formation, currency);
         let price = if keep {
             let key = (self.buyer.pid, self.cid, unit, formation, currency);
             remembered(&self.buyer.game.query_memo.purchase_price, key, price)
         } else {
             price()
         };
-        (currency.held_by(self.buyer.player) + f64::EPSILON >= price?).then(|| Action::Buy {
+        self.is_affordable(price?, currency).then(|| Action::Buy {
             city: self.cid,
             unit,
             formation,
@@ -432,14 +247,14 @@ impl<'a, 'b> UnitShop<'a, 'b> {
 
     /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
     /// size and one currency after another.
-    pub(super) fn add_purchases(&self, keep: bool, purchases: &mut Vec<Action>) {
+    pub(in crate::game::actions) fn add_units(&self, keep: bool, purchases: &mut Vec<Action>) {
         for &unit in self.buyer.game.rules.units.keys() {
             let Some(largest) = self.largest_for_sale(unit) else {
                 continue;
             };
             for formation in 0..=largest {
                 for currency in Currency::ALL {
-                    purchases.extend(self.purchase(unit, formation, currency, keep));
+                    purchases.extend(self.unit_purchase(unit, formation, currency, keep));
                 }
             }
         }

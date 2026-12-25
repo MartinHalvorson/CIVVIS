@@ -47,7 +47,6 @@ mod passages;
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
-pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;

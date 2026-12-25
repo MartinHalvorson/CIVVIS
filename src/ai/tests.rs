@@ -10695,10 +10695,9 @@ fn gold_spending_keeps_the_reserve_floor_it_was_handed() {
 
 /// ⚠⚠ A HOST PURCHASE REFUSAL MUST REACH THE BUYERS THAT NEVER ENUMERATE.
 ///
-/// `purchase_action_is_blocked` was applied only where legal actions are
-/// enumerated, but `buy_gold_infrastructure`, `buy_gold_unit` and
-/// `buy_gold_military` each build an `Action::Buy*` themselves and call
-/// `apply` directly. They gated on `can_produce`, which reads
+/// The block was applied only where legal actions are enumerated, but
+/// `buy_gold_infrastructure`, `buy_gold_unit` and `buy_gold_military` each
+/// build an `Action::Buy*` themselves and call `apply` directly. They gated on `can_produce`, which reads
 /// `blocked_production` — a DIFFERENT set meaning "cannot build here", not
 /// "the host will not sell this here".
 ///

@@ -16,189 +16,18 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
-use std::sync::OnceLock;
-
-#[derive(Clone, Copy)]
-struct PurchaseNames {
-    missionary: Name,
-    apostle: Name,
-    guru: Name,
-    inquisitor: Name,
-    city_center: Name,
-    government_plaza: Name,
-    campus: Name,
-    theater_square: Name,
-    faith_purchase_districts: Name,
-    gold_purchase_districts: Name,
-    faith_purchase_science_culture_buildings: Name,
-}
-
-impl PurchaseNames {
-    #[inline]
-    fn get() -> &'static Self {
-        static NAMES: OnceLock<PurchaseNames> = OnceLock::new();
-        NAMES.get_or_init(|| Self {
-            missionary: crate::name!("missionary"),
-            apostle: crate::name!("apostle"),
-            guru: crate::name!("guru"),
-            inquisitor: crate::name!("inquisitor"),
-            city_center: crate::name!("city_center"),
-            government_plaza: crate::name!("government_plaza"),
-            campus: crate::name!("campus"),
-            theater_square: crate::name!("theater_square"),
-            faith_purchase_districts: crate::name!("faith_purchase_districts"),
-            gold_purchase_districts: crate::name!("gold_purchase_districts"),
-            faith_purchase_science_culture_buildings: crate::name!(
-                "faith_purchase_science_culture_buildings"
-            ),
-        })
-    }
-}
 
 #[cfg(test)]
 mod building_quote_tests;
 #[cfg(test)]
 mod city_menu_tests;
 
-struct PurchaseBuildingRule {
-    building: Name,
-    spec_idx: usize,
-    req_family: Option<Name>,
-    buildable: bool,
-    has_unique_to: bool,
-    tech_mask: u128,
-    civic_mask: u128,
-    exact_bits: bool,
-}
-
-type FaithBuildingCandidate = (Name, Option<Name>, Option<Name>);
-
-pub(crate) struct PurchaseRuleTables {
-    gold_buildings: Vec<PurchaseBuildingRule>,
-    /// `(building, req_family, worship_belief)`.
-    faith_buildings: Vec<FaithBuildingCandidate>,
-    valletta_faith_buildings: Vec<FaithBuildingCandidate>,
-}
-
-impl PurchaseRuleTables {
-    fn resolve_district_family(rules: &Rules, district: Name) -> Name {
-        let mut current = district;
-        for _ in 0..rules.districts.len() {
-            let Some(parent) = rules
-                .districts
-                .get_interned(current)
-                .and_then(|spec| spec.replaces)
-            else {
-                break;
-            };
-            current = parent;
-        }
-        current
-    }
-
-    fn bit_for_tech(rules: &Rules, tech: Option<Name>) -> (u128, bool) {
-        match tech {
-            None => (0, true),
-            Some(name) => match rules.techs.position_of(name) {
-                Some(idx) if idx < 128 => (1u128 << idx, true),
-                _ => (0, false),
-            },
-        }
-    }
-
-    fn bit_for_civic(rules: &Rules, civic: Option<Name>) -> (u128, bool) {
-        match civic {
-            None => (0, true),
-            Some(name) => match rules.civics.position_of(name) {
-                Some(idx) if idx < 128 => (1u128 << idx, true),
-                _ => (0, false),
-            },
-        }
-    }
-
-    fn build(rules: &Rules) -> Self {
-        let names = PurchaseNames::get();
-        let mut gold_buildings = Vec::with_capacity(rules.buildings.len());
-        let mut faith_buildings = Vec::with_capacity(16);
-        let mut valletta_faith_buildings = Vec::with_capacity(rules.buildings.len());
-        for (spec_idx, (&building, spec)) in rules.buildings.iter().enumerate() {
-            let family = spec
-                .district
-                .map(|d| Self::resolve_district_family(rules, d));
-            let req_family = family.filter(|&f| f != names.city_center);
-            if !spec.wonder
-                && !spec.purchase_only
-                && spec.worship_belief.is_none()
-                && spec.outer_defense == 0
-                && family != Some(names.government_plaza)
-                && spec
-                    .effects
-                    .get("protect_coastal_lowlands")
-                    .copied()
-                    .unwrap_or(0.0)
-                    <= 0.0
-            {
-                let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
-                let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
-                gold_buildings.push(PurchaseBuildingRule {
-                    building,
-                    spec_idx,
-                    req_family,
-                    buildable: spec.buildable,
-                    has_unique_to: spec.unique_to.is_some(),
-                    tech_mask,
-                    civic_mask,
-                    exact_bits: tech_ok && civic_ok,
-                });
-            }
-            let worship_belief = spec.worship_belief;
-            if worship_belief.is_some()
-                || matches!(family, Some(f) if f == names.campus || f == names.theater_square)
-            {
-                faith_buildings.push((building, req_family, worship_belief));
-            }
-            valletta_faith_buildings.push((building, req_family, worship_belief));
-        }
-
-        Self {
-            gold_buildings,
-            faith_buildings,
-            valletta_faith_buildings,
-        }
-    }
-}
-
-#[inline]
-fn purchase_rule_tables(rules: &Rules) -> &PurchaseRuleTables {
-    rules
-        .purchase_rule_tables
-        .get_or_init(|| PurchaseRuleTables::build(rules))
-}
-
-struct GoldBuildingPrefilter<'a> {
-    building: Name,
-    req_family: Option<Name>,
-    spec: &'a crate::rules::BuildingSpec,
-}
-
 struct PurchasePrefilter<'a> {
     buyer: Buyer<'a>,
     annexes_tiles: bool,
     plot_r12_cost: f64,
     plot_r3_cost: f64,
-    faith_buys_beyond_belief: bool,
-    blocked_purchases_empty: bool,
-    host_purchasable_empty: bool,
     host_plot_purchases_empty: bool,
-    gold_gov_discount: f64,
-    /// Player-level unlocked gold-purchasable buildings in ruleset order,
-    /// paired with their pre-resolved district family (`None` for city-center
-    /// or district-less buildings) and borrowed spec. Used on non-host cities
-    /// so each city skips scanning the full building catalog.
-    gold_buildings: Vec<GoldBuildingPrefilter<'a>>,
-    /// Player-level unlocked faith-purchasable building candidates in ruleset
-    /// order: `(building, district_family, worship_belief)`.
-    faith_buildings: &'a [FaithBuildingCandidate],
 }
 
 impl Game {
@@ -717,12 +546,13 @@ impl Game {
         cid: u32,
     ) -> (Vec<Action>, Vec<Action>) {
         let prefilter = self.purchase_prefilter(pid);
-        self.legal_purchase_actions_for_city_with_price_memo(pid, cid, true, true, &prefilter)
+        let (mut purchases, mut empire) = (Vec::new(), Vec::new());
+        self.push_city_purchases(pid, cid, true, &prefilter, &mut purchases);
+        self.push_empire_purchases(pid, cid, true, &prefilter, &mut empire);
+        (purchases, empire)
     }
 
     fn purchase_prefilter(&self, pid: usize) -> PurchasePrefilter<'_> {
-        let p = &self.players[pid];
-        let tech_civic_bits = self.player_tech_civic_bits(pid);
         let annexes_tiles = self.annexes_tiles_with_own_yields(pid);
         let (plot_r12_cost, plot_r3_cost) = if annexes_tiles {
             (
@@ -732,93 +562,12 @@ impl Game {
         } else {
             (f64::INFINITY, f64::INFINITY)
         };
-        let can_cs = self.player_can_have_cs_bonus(pid);
-        let faith_buys_beyond_belief = (can_cs
-            && self.grants_city_state_unique_bonus(pid, "Valletta"))
-            || self.buys_commercial_buildings_with_faith(pid)
-            || Self::aksumite_museums(&self.players[pid]);
-        let rt = purchase_rule_tables(&self.rules);
-        let player_society_none = p.secret_society.is_none();
-        let mut gold_buildings = Vec::with_capacity(24);
-        let faith_buildings: &[FaithBuildingCandidate] = if p.is_minor {
-            &[]
-        } else if faith_buys_beyond_belief {
-            &rt.valletta_faith_buildings
-        } else {
-            &rt.faith_buildings
-        };
-        for row in &rt.gold_buildings {
-            if !row.buildable && player_society_none {
-                continue;
-            }
-            let unlocked = if let Some((tb, cb)) = tech_civic_bits {
-                if row.exact_bits {
-                    (tb & row.tech_mask) == row.tech_mask && (cb & row.civic_mask) == row.civic_mask
-                } else {
-                    let spec = self.rules.buildings.value_at(row.spec_idx).unwrap();
-                    self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-                }
-            } else {
-                let spec = self.rules.buildings.value_at(row.spec_idx).unwrap();
-                self.unlocked_with_bits(pid, tech_civic_bits, &spec.tech, &spec.civic)
-            };
-            if !unlocked {
-                continue;
-            }
-            let spec = self.rules.buildings.value_at(row.spec_idx).unwrap();
-            if row.has_unique_to && spec.unique_to.as_deref().is_some_and(|civ| civ != p.civ) {
-                continue;
-            }
-            gold_buildings.push(GoldBuildingPrefilter {
-                building: row.building,
-                req_family: row.req_family,
-                spec,
-            });
-        }
         PurchasePrefilter {
             buyer: Buyer::of(self, pid),
             annexes_tiles,
             plot_r12_cost,
             plot_r3_cost,
-            faith_buys_beyond_belief,
-            blocked_purchases_empty: self.blocked_purchases.is_empty(),
-            host_purchasable_empty: self.host_purchasable.is_empty(),
             host_plot_purchases_empty: self.host_plot_purchases.is_empty(),
-            gold_gov_discount: self.gov_effects(pid).gold_purchase_discount_pct,
-            gold_buildings,
-            faith_buildings,
-        }
-    }
-
-    /// The inner purchase-menu sweep, optionally sharing price quotes with an
-    /// enclosing read-only query.
-    ///
-    /// One menu asks each ordinary `(city, unit, formation, currency)` quote
-    /// once. A top-level menu therefore gains nothing by constructing and
-    /// populating [`QueryCache::purchase_price`] for every one of those
-    /// unique keys; callers that already hold a [`QueryMemo`] retain the
-    /// cache, because a second menu in that surrounding read-only pass can
-    /// reuse the quotes exactly.
-    #[cold]
-    #[inline(never)]
-    fn push_host_menu_building_purchases(
-        &self,
-        pid: usize,
-        cid: u32,
-        p: &Player,
-        purchases: &mut Vec<Action>,
-    ) {
-        for (building, _) in &self.rules.buildings {
-            if self
-                .building_gold_purchase_cost(pid, cid, building)
-                .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
-            {
-                purchases.push(Action::BuyBuilding {
-                    city: cid,
-                    building: *building,
-                    currency: "gold".to_string(),
-                });
-            }
         }
     }
 
@@ -838,7 +587,9 @@ impl Game {
             let Item::District { district, pos } = item else {
                 continue;
             };
-            if self.map.tiles[pos].district_foundation.is_some() {
+            if self.map.tiles[pos].district_foundation.is_some()
+                || self.purchase_is_blocked(cid, item)
+            {
                 continue;
             }
             // The host's purchase menu prices a district too, when present.
@@ -866,361 +617,58 @@ impl Game {
         }
     }
 
-    fn legal_purchase_actions_for_city_with_price_memo(
+    /// One city's block of the purchase menu: its plots, the buildings Gold buys, the
+    /// districts a Governor opens to Gold or Faith, and its units.
+    ///
+    /// `keep_prices` shares the units' prices with the rest of a [`QueryMemo`]. One menu
+    /// asks each price once, so only a caller that already holds a memo gains by it.
+    fn push_city_purchases(
         &self,
         pid: usize,
         cid: u32,
-        cache_unit_prices: bool,
-        with_empire_block: bool,
+        keep_prices: bool,
         prefilter: &PurchasePrefilter<'_>,
-    ) -> (Vec<Action>, Vec<Action>) {
-        let names = PurchaseNames::get();
-        let p = &self.players[pid];
-        let city = &self.cities[&cid];
-        let mut purchases = Vec::new();
-        self.push_legal_plot_purchases_with(pid, cid, prefilter, &mut purchases);
-        let shop = UnitShop::of(&prefilter.buyer, cid);
-
-        // Precompute this city's district families once so building, faith,
-        // and Holy Site checks avoid repeated BTreeMap walks over districts.
-        let mut district_stack = [names.city_center; 16];
-        let mut district_heap: Vec<Name> = Vec::new();
-        let mut city_district_mask = 0u64;
-        let district_kinds_len = city.districts.0.len();
-        let city_district_families: &[Name] = if district_kinds_len == 0 {
-            &[]
-        } else {
-            super::city::with_district_adj_cache(&self.rules, |dcache| {
-                let dist_family = |d: Name| -> Name {
-                    dcache
-                        .map(|c| c.family(d))
-                        .unwrap_or_else(|| self.district_family(d))
-                };
-                if district_kinds_len <= district_stack.len() {
-                    for (slot, &(district, _)) in
-                        district_stack.iter_mut().zip(city.districts.0.iter())
-                    {
-                        let fam = dist_family(district);
-                        city_district_mask |= 1u64 << (fam.id() & 63);
-                        *slot = fam;
-                    }
-                    &district_stack[..district_kinds_len]
-                } else {
-                    district_heap.reserve(district_kinds_len);
-                    for &(district, _) in &city.districts.0 {
-                        let fam = dist_family(district);
-                        city_district_mask |= 1u64 << (fam.id() & 63);
-                        district_heap.push(fam);
-                    }
-                    district_heap.as_slice()
-                }
-            })
-        };
-
-        let prod_tables = super::city::ProductionRuleTables::get(&self.rules);
-        let host_menu =
-            !prefilter.host_purchasable_empty && self.host_purchasable.contains_key(&cid);
-        let mut built_stack = [names.city_center; 32];
-        let mut built_len = 0usize;
-        let mut built_heap: Vec<Name> = Vec::new();
-        let mut city_buildings_mask = 0u64;
-        let mut built_building_mask = 0u64;
-        if !host_menu && !city.buildings.is_empty() && !prefilter.gold_buildings.is_empty() {
-            let mut push_built = |name: Name| {
-                built_building_mask |= 1u64 << (name.id() & 63);
-                if !built_heap.is_empty() {
-                    built_heap.push(name);
-                } else if built_len < built_stack.len() {
-                    built_stack[built_len] = name;
-                    built_len += 1;
-                } else {
-                    built_heap.reserve(built_len + 16);
-                    built_heap.extend_from_slice(&built_stack);
-                    built_heap.push(name);
-                }
-            };
-            for &built in &city.buildings {
-                city_buildings_mask |= 1u64 << (built.id() & 63);
-                push_built(built);
-                if let Some(replaces) = prod_tables.building_replaces_of(built) {
-                    push_built(replaces);
-                }
-            }
-        }
-        let built_building_families: &[Name] = if built_heap.is_empty() {
-            &built_stack[..built_len]
-        } else {
-            built_heap.as_slice()
-        };
-        let has_district_family = |family: Name| -> bool {
-            (city_district_mask & (1u64 << (family.id() & 63))) != 0
-                && city_district_families.contains(&family)
-        };
-        let has_built_family = |family: Name| -> bool {
-            (built_building_mask & (1u64 << (family.id() & 63))) != 0
-                && built_building_families.contains(&family)
-        };
-        if !host_menu {
-            if !prefilter.gold_buildings.is_empty() {
-                let district_discount = shop.as_ref().map_or(0.0, UnitShop::district_discount);
-                let gold_building_discount_factor = 1.0
-                    - (district_discount + prefilter.gold_gov_discount).clamp(0.0, 100.0) / 100.0;
-                for entry in &prefilter.gold_buildings {
-                    if let Some(family) = entry.req_family {
-                        if !has_district_family(family) {
-                            continue;
-                        }
-                    }
-                    let building = entry.building;
-                    if (city_buildings_mask & (1u64 << (building.id() & 63))) != 0
-                        && city.buildings.contains(&building)
-                    {
-                        continue;
-                    }
-                    let spec = entry.spec;
-                    if !spec.requires.iter().all(|req| has_built_family(*req))
-                        || (!spec.requires_any.is_empty()
-                            && !spec.requires_any.iter().any(|req| has_built_family(*req)))
-                        || spec.excludes.iter().any(|ex| has_built_family(*ex))
-                    {
-                        continue;
-                    }
-                    if self
-                        .building_gold_purchase_cost_prefiltered(
-                            pid,
-                            cid,
-                            building,
-                            gold_building_discount_factor,
-                            prefilter.blocked_purchases_empty,
-                        )
-                        .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
-                    {
-                        purchases.push(Action::BuyBuilding {
-                            city: cid,
-                            building,
-                            currency: "gold".to_string(),
-                        });
-                    }
-                }
-            }
-        } else {
-            self.push_host_menu_building_purchases(pid, cid, p, &mut purchases);
-        }
-
-        let (faith_districts, gold_districts) = if p.governor_roster.is_empty()
-            || !p.governor_roster.values().any(|s| s.city == Some(cid))
-        {
-            (false, false)
-        } else {
-            (
-                self.governor_effect(pid, cid, names.faith_purchase_districts) > 0.0,
-                self.governor_effect(pid, cid, names.gold_purchase_districts) > 0.0,
-            )
-        };
-        if faith_districts || gold_districts {
-            self.push_governor_district_purchases(
-                pid,
-                cid,
-                p,
-                faith_districts,
-                gold_districts,
-                &mut purchases,
-            );
-        }
-
-        if let Some(shop) = shop.as_ref() {
-            shop.add_purchases(cache_unit_prices, &mut purchases);
-        }
-
-        let mut empire = Vec::new();
-        if with_empire_block && !p.is_minor {
-            if let Some(shop) = shop.as_ref() {
-                let preachers = [
-                    names.missionary,
-                    names.apostle,
-                    names.guru,
-                    names.inquisitor,
-                ];
-                empire.extend(
-                    preachers.into_iter().filter_map(|unit| {
-                        shop.purchase(unit, 0, Currency::Faith, cache_unit_prices)
-                    }),
-                );
-            }
-            if host_menu || !prefilter.faith_buildings.is_empty() {
-                self.push_faith_building_purchases_with(
-                    pid,
-                    cid,
-                    host_menu,
-                    prefilter.faith_buys_beyond_belief,
-                    Some(prefilter.faith_buildings),
-                    city_district_families,
-                    &mut empire,
-                );
-            }
-        }
-        if !prefilter.blocked_purchases_empty || self.city_has_fallout(city) {
-            purchases.retain(|action| !self.purchase_action_is_blocked(action));
-            empire.retain(|action| !self.purchase_action_is_blocked(action));
-        }
-        (purchases, empire)
-    }
-
-    /// Narrow the catalogue once per city. The original quote still decides
-    /// eligibility, prerequisites and price in both action menus.
-    fn push_faith_building_purchases(&self, pid: usize, cid: u32, acts: &mut Vec<Action>) {
-        let host_menu =
-            !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
-        let faith_buys_beyond_belief = self.grants_city_state_unique_bonus(pid, "Valletta")
-            || self.buys_commercial_buildings_with_faith(pid)
-            || Self::aksumite_museums(&self.players[pid]);
-        let city_district_families: Vec<Name> = self
-            .cities
-            .get(&cid)
-            .map(|city| {
-                city.districts
-                    .keys()
-                    .map(|&district| self.district_family(district))
-                    .collect()
-            })
-            .unwrap_or_default();
-        self.push_faith_building_purchases_with(
-            pid,
-            cid,
-            host_menu,
-            faith_buys_beyond_belief,
-            None,
-            &city_district_families,
-            acts,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn push_faith_building_purchases_with(
-        &self,
-        pid: usize,
-        cid: u32,
-        host_menu: bool,
-        faith_buys_beyond_belief: bool,
-        prefiltered: Option<&[FaithBuildingCandidate]>,
-        city_district_families: &[Name],
-        acts: &mut Vec<Action>,
+        purchases: &mut Vec<Action>,
     ) {
-        let names = PurchaseNames::get();
-        let Some(city) = self.cities.get(&cid) else {
+        let Some(shop) = Shop::of(&prefilter.buyer, cid) else {
             return;
         };
-        // The host, Valletta and Mali can offer buildings without a majority
-        // religion. Otherwise only Jesuit Education and Worship can pay, and
-        // India has the first from any religion with a follower in the city.
-        let mut founder_beliefs: Option<&[Name]> = None;
-        let worship_only = if host_menu || faith_buys_beyond_belief {
-            false
-        } else {
-            let founder = self
-                .city_religion(city)
-                .and_then(|religion| self.religion_founder(religion));
-            let beliefs = founder.map_or(&[][..], |founder| {
-                self.players[founder].religion_beliefs.as_slice()
-            });
-            let effect = names.faith_purchase_science_culture_buildings;
-            let minority_jesuit = self.minority_follower_belief_effect(city, effect) > 0.0;
-            if beliefs.is_empty() && !minority_jesuit {
-                return;
-            }
-            founder_beliefs = Some(beliefs);
-            let jesuit = minority_jesuit
-                || founder.is_some_and(|founder| {
-                    self.rules
-                        .effect_index
-                        .beliefs
-                        .get_key_value(effect)
-                        .is_some_and(|(&effect_name, ())| {
-                            self.founder_belief_effect_named(founder, effect_name) > 0.0
-                        })
-                });
-            !jesuit
-        };
-        let faith = self.players[pid].faith;
-        if !host_menu {
-            if let Some(candidates) = prefiltered {
-                for &(building, req_family, worship_belief) in candidates {
-                    if worship_only {
-                        let Some(wb) = worship_belief else {
-                            continue;
-                        };
-                        if founder_beliefs.is_some_and(|beliefs| !beliefs.contains(&wb)) {
-                            continue;
-                        }
-                    } else if !faith_buys_beyond_belief {
-                        if let Some(wb) = worship_belief {
-                            if founder_beliefs.is_some_and(|beliefs| !beliefs.contains(&wb)) {
-                                continue;
-                            }
-                        }
-                    }
-                    if let Some(family) = req_family {
-                        if !city_district_families.contains(&family) {
-                            continue;
-                        }
-                    }
-                    if city.buildings.contains(&building) {
-                        continue;
-                    }
-                    if self
-                        .building_faith_purchase_cost(pid, cid, &building)
-                        .is_some_and(|cost| faith + f64::EPSILON >= cost)
-                    {
-                        acts.push(Action::BuyBuilding {
-                            city: cid,
-                            building,
-                            currency: "faith".to_string(),
-                        });
-                    }
-                }
-                return;
+        self.push_legal_plot_purchases_with(pid, cid, prefilter, purchases);
+        shop.add_buildings(Currency::Gold, purchases);
+        let p = &self.players[pid];
+        if p.governor_roster.values().any(|s| s.city == Some(cid)) {
+            let opens = |effect: Name| self.governor_effect(pid, cid, effect) > 0.0;
+            let for_faith = opens(crate::name!("faith_purchase_districts"));
+            let for_gold = opens(crate::name!("gold_purchase_districts"));
+            if for_faith || for_gold {
+                self.push_governor_district_purchases(pid, cid, p, for_faith, for_gold, purchases);
             }
         }
-        for (building, spec) in &self.rules.buildings {
-            if worship_only && spec.worship_belief.is_none() {
-                continue;
-            }
-            if city.buildings.contains(building) {
-                continue;
-            }
-            if !host_menu {
-                if let Some(district) = spec.district {
-                    let family = self.district_family(district);
-                    if family != names.city_center && !city_district_families.contains(&family) {
-                        continue;
-                    }
-                    if !faith_buys_beyond_belief
-                        && spec.worship_belief.is_none()
-                        && family != names.campus
-                        && family != names.theater_square
-                    {
-                        continue;
-                    }
-                } else if !faith_buys_beyond_belief && spec.worship_belief.is_none() {
-                    continue;
-                }
-            }
-            if self
-                .building_faith_purchase_cost(pid, cid, building)
-                .is_some_and(|cost| faith + f64::EPSILON >= cost)
-            {
-                acts.push(Action::BuyBuilding {
-                    city: cid,
-                    building: *building,
-                    currency: "faith".to_string(),
-                });
-            }
-        }
+        shop.add_units(keep_prices, purchases);
     }
 
-    /// Purchase-only projection of
-    /// `legal_actions_within(PURCHASES | EMPIRE)`, in identical relative
-    /// order and under one query-memo scope.
+    /// One city's part of the EMPIRE block: its preachers, then the buildings Faith buys.
+    fn push_empire_purchases(
+        &self,
+        pid: usize,
+        cid: u32,
+        keep_prices: bool,
+        prefilter: &PurchasePrefilter<'_>,
+        purchases: &mut Vec<Action>,
+    ) {
+        if self.players[pid].is_minor {
+            return;
+        }
+        let Some(shop) = Shop::of(&prefilter.buyer, cid) else {
+            return;
+        };
+        for preacher in ["missionary", "apostle", "guru", "inquisitor"] {
+            let unit = Name::new(preacher);
+            purchases.extend(shop.unit_purchase(unit, 0, Currency::Faith, keep_prices));
+        }
+        shop.add_buildings(Currency::Faith, purchases);
+    }
+
     /// The plots one city may buy, by position: the head of that city's
     /// block of the purchase menu.
     fn push_legal_plot_purchases_with(
@@ -1333,6 +781,9 @@ impl Game {
         plots
     }
 
+    /// Purchase-only projection of
+    /// `legal_actions_within(PURCHASES | EMPIRE)`, in identical relative
+    /// order and under one query-memo scope.
     pub(crate) fn legal_purchase_actions(&self, pid: usize) -> Vec<Action> {
         let city_ids = self.purchase_action_city_ids(pid);
         if city_ids.is_empty() {
@@ -1348,15 +799,9 @@ impl Game {
         let mut actions = Vec::new();
         let mut empire_actions = Vec::new();
         for cid in city_ids {
-            let (mut purchases, mut empire) = self.legal_purchase_actions_for_city_with_price_memo(
-                pid,
-                cid,
-                cache_unit_prices,
-                true,
-                &prefilter,
-            );
-            actions.append(&mut purchases);
-            empire_actions.append(&mut empire);
+            self.push_city_purchases(pid, cid, cache_unit_prices, &prefilter, &mut actions);
+            let empire = &mut empire_actions;
+            self.push_empire_purchases(pid, cid, cache_unit_prices, &prefilter, empire);
         }
         actions.append(&mut empire_actions);
         actions
@@ -1542,11 +987,6 @@ impl Game {
             self.push_diplomacy_actions(pid, p, &mut acts);
         }
         acts.push(Action::EndTurn);
-        if (!self.blocked_purchases.is_empty() || self.map_max_fallout_until() > self.turn)
-            && (families.has(ActionFamilies::PURCHASES) || families.has(ActionFamilies::EMPIRE))
-        {
-            acts.retain(|action| !self.purchase_action_is_blocked(action));
-        }
         acts
     }
 
@@ -1867,9 +1307,8 @@ impl Game {
         for cid in purchase_city_ids {
             // One enumeration asks each price once, so there is nothing to
             // remember, and `push_empire_actions` lists the EMPIRE block.
-            let (menu, _) = self.legal_purchase_actions_for_city_with_price_memo(
-                pid, cid, false, false, &prefilter,
-            );
+            let mut menu = Vec::new();
+            self.push_city_purchases(pid, cid, false, &prefilter, &mut menu);
             let mut menu = menu.into_iter().peekable();
             while let Some(plot) = menu.next_if(|act| matches!(act, Action::BuyPlot { .. })) {
                 acts.push(plot);
@@ -2350,21 +1789,9 @@ impl Game {
                 }
             }
         }
+        let prefilter = self.purchase_prefilter(pid);
         for cid in self.player_city_ids(pid) {
-            for unit in ["missionary", "apostle", "guru", "inquisitor"] {
-                if self
-                    .unit_purchase_cost(pid, cid, unit, "faith")
-                    .is_some_and(|cost| p.faith + f64::EPSILON >= cost)
-                {
-                    acts.push(Action::Buy {
-                        city: cid,
-                        unit: Name::new(unit),
-                        formation: 0,
-                        currency: "faith".to_string(),
-                    });
-                }
-            }
-            self.push_faith_building_purchases(pid, cid, acts);
+            self.push_empire_purchases(pid, cid, true, &prefilter, acts);
         }
     }
 
