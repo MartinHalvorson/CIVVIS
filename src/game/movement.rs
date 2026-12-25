@@ -2229,15 +2229,18 @@ impl Game {
             && terms.amphibious <= 0.0
             && !terms.ignores_shores
             && !self.embarkation_facility_at(from)
+            && !(!source.embarked && self.land_district_embarks_free_into_harbor(origin, tile))
             && !(source.embarked && self.embarkation_facility_at(to))
         {
             // Civ VI (`Base/Assets/Gameplay/Data/GlobalParameters.xml:402`
             // `MOVEMENT_EMBARK_COST = 2`) adds a two-point embark/disembark
             // surcharge to the destination terrain cost. `FreeEmbark="true"`
-            // (`Districts.xml:43,47,63`) waives it when embarking FROM a
-            // coastal City Center or Harbor, or disembarking from a Harbor /
-            // into a coastal City Center (not embarking from open land into a
-            // water Harbor). A full-movement unit can still take one
+            // (`Districts.xml:43,47,63`, `Expansion2_Districts_Major.xml:12`,
+            // arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc`) waives it when
+            // embarking FROM a coastal City Center or Harbor, embarking from a
+            // complete land district into a Harbor, or disembarking from owned
+            // water / a Harbor / into a coastal City Center (open land ->
+            // Harbor still pays `+2`). A full-movement unit can still take one
             // otherwise-unaffordable step, as with other rough terrain.
             cost += 2.0;
         }
@@ -2341,7 +2344,11 @@ impl Game {
             return 0.0;
         }
         if !source.embarked {
-            return 2.0;
+            return if self.land_district_embarks_free_into_harbor(origin, tile) {
+                0.0
+            } else {
+                2.0
+            };
         }
         let to_fac = (tile.district.is_some()
             || pos_map::CityIndex::names_a_city(city_slots.get(dest_index)))
@@ -3214,6 +3221,7 @@ impl Game {
                 && MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) <= 0.0
                 && !self.unit_ignores_shores(unit, tables)
                 && !self.embarkation_facility_at(origin.pos)
+                && !(!source_embarked && self.land_district_embarks_free_into_harbor(origin, tile))
                 && !(source_embarked && self.embarkation_facility_at(tile.pos))
             {
                 cost += 2.0;

@@ -514,3 +514,129 @@ fn builder_and_settler_with_same_turn_work_verify_while_standalone_and_automated
     assert!(!settler_log.reached(&settler, &move_order, std::slice::from_ref(&move_order)));
     assert!(settler_log.reached(&settler, &move_order, &[move_order.clone(), found]));
 }
+
+#[test]
+fn lateral_detour_with_host_move_verifies_while_standstill_and_bounce_back_fail_did_not_move() {
+    // Unit starts at (15, 7) targeting (17, 7) (hex distance 2). Moving
+    // laterally around an obstacle to (15, 6) or (16, 5) keeps hex distance 2
+    // to (17, 7) (`start == end == 2`, `now != was`). With locally-visible
+    // `host_move` callbacks after `orders_peek_wake` and no refusal, it DID
+    // move and must verify instead of feeding `did_not_move` strikes into
+    // `HostOrderRefusals`.
+    let pending = fixture((15, 7), (17, 7));
+    let detour_tile = (16, 5);
+    assert_eq!(offset_distance((15, 7), (17, 7)), 2);
+    assert_eq!(offset_distance(detour_tile, (17, 7)), 2);
+
+    let step1 = json!({"kind":"host_move", "ctx":"agent", "run":"test", "turn":2,
+        "unit":131073, "unit_kind":"UNIT_WARRIOR", "from_x":15, "from_y":7,
+        "x":15, "y":6, "locally_visible":true, "state_change":false});
+    let step2 = json!({"kind":"host_move", "ctx":"agent", "run":"test", "turn":2,
+        "unit":131073, "unit_kind":"UNIT_WARRIOR", "from_x":15, "from_y":6,
+        "x":16, "y":5, "locally_visible":true, "state_change":false});
+    let arrivals = arrival_log(&[ledger_seat(), wake(0), step1.clone(), step2]);
+    let after_detour = state(3, 0, detour_tile);
+    let answer = HostAnswer {
+        after: &after_detour,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence: &[],
+        states: &[],
+        arrivals: &arrivals,
+    };
+    let judged = judge_turn(std::slice::from_ref(&pending), &answer);
+    assert_eq!(judged[0][0].verdict, Verdict::Verified);
+
+    // Bounce-back (15,7) -> (15,6) -> (15,7) ends on the origin (`now == was`)
+    // and must STILL fail as `did_not_move`.
+    let bounce_back = json!({"kind":"host_move", "ctx":"agent", "run":"test", "turn":2,
+        "unit":131073, "unit_kind":"UNIT_WARRIOR", "from_x":15, "from_y":6,
+        "x":15, "y":7, "locally_visible":true, "state_change":false});
+    let bounce_arrivals = arrival_log(&[ledger_seat(), wake(0), step1.clone(), bounce_back]);
+    let after_bounce = state(3, 0, (15, 7));
+    let bounce_answer = HostAnswer {
+        after: &after_bounce,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence: &[],
+        states: &[],
+        arrivals: &bounce_arrivals,
+    };
+    let bounce_judged = judge_turn(std::slice::from_ref(&pending), &bounce_answer);
+    assert_eq!(
+        bounce_judged[0][0].verdict,
+        Verdict::Failed("did_not_move".into())
+    );
+
+    // True zero-movement standstill (`now == was`, no `host_move`) still fails.
+    let empty_arrivals = arrival_log(&[ledger_seat(), wake(0)]);
+    let standstill_answer = HostAnswer {
+        after: &after_bounce,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence: &[],
+        states: &[],
+        arrivals: &empty_arrivals,
+    };
+    let standstill_judged = judge_turn(std::slice::from_ref(&pending), &standstill_answer);
+    assert_eq!(
+        standstill_judged[0][0].verdict,
+        Verdict::Failed("did_not_move".into())
+    );
+
+    // Explicit `move_refused` / `order_refused` on this leg still blocks credit.
+    let refused = json!({"kind":"order_refused", "ctx":"agent", "run":"test", "turn":2,
+        "frame":0, "unit":131073, "verb":"MOVE_TO", "x":17, "y":7, "why":"move_no_path",
+        "at":[15,7]});
+    let refused_arrivals = arrival_log(&[
+        ledger_seat(),
+        wake(0),
+        refused.clone(),
+        step1,
+        json!({"kind":"host_move", "ctx":"agent", "run":"test", "turn":2,
+            "unit":131073, "unit_kind":"UNIT_WARRIOR", "from_x":15, "from_y":6,
+            "x":16, "y":5, "locally_visible":true, "state_change":false}),
+    ]);
+    let refused_answer = HostAnswer {
+        after: &after_detour,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence: &[refused],
+        states: &[],
+        arrivals: &refused_arrivals,
+    };
+    let refused_judged = judge_turn(std::slice::from_ref(&pending), &refused_answer);
+    assert_eq!(
+        refused_judged[0][0].verdict,
+        Verdict::Failed("host_refused_no_path".into())
+    );
+
+    // A same-turn ATTACK onto `detour_tile` must not credit an unrelated MOVE_TO.
+    let attack = IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(131073),
+        verb: Some("ATTACK".into()),
+        pos: Some(detour_tile),
+    };
+    assert!(!arrivals.progressed(
+        &pending,
+        &pending.orders[0],
+        &after_detour,
+        &[pending.orders[0].clone(), attack]
+    ));
+
+    // A replan frame whose reply arrived before an `orders_peek_wake` poll uses
+    // its `state` frame boundary, and a departure from `was` still verifies even
+    // when a later step to `now` crossed a callback gap (civvis-20261224T012700Z
+    // t=77 & t=137).
+    let state_f1 = json!({"kind":"state", "ctx":"agent", "run":"test", "turn":2, "frame":1});
+    let depart_only = json!({"kind":"host_move", "ctx":"agent", "run":"test", "turn":2,
+        "unit":131073, "unit_kind":"UNIT_WARRIOR", "from_x":15, "from_y":7,
+        "x":15, "y":6, "locally_visible":true, "state_change":false});
+    let mut pending_f1 = fixture((15, 7), (17, 7));
+    pending_f1.frame = 1;
+    pending_f1.before.frame = 1;
+    let f1_arrivals = arrival_log(&[ledger_seat(), state_f1, depart_only]);
+    assert!(f1_arrivals.progressed(
+        &pending_f1,
+        &pending_f1.orders[0],
+        &after_detour,
+        &pending_f1.orders
+    ));
+}
