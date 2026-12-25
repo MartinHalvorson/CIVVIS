@@ -373,7 +373,7 @@ impl Game {
                 || tile.submerged
                 || tile.improvement.is_some()
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some()
                 || self.city_at(pos).is_some()
             {
@@ -459,7 +459,7 @@ impl Game {
                 || first_tile.submerged
                 || first_tile.improvement.is_some()
                 || first_tile.district.is_some()
-                || first_tile.district_foundation.is_some()
+                || first_tile.is_a_building_site()
                 || first_tile.wonder.is_some()
             {
                 continue;
