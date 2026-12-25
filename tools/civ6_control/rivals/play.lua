@@ -500,6 +500,8 @@ local game = setmetatable({
     GameConfiguration = {IsAnyMultiplayer = constant(options.table ~= "single"), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
+            -- Civ VI answers with no value at all, not nil, for a setting the game was not begun with.
+            if key:find("^CIVVIS_") and key ~= "CIVVIS_LINEUP" then return end
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
                 or key == "GAME_MODE" and gameModes[options.table]
                 or options.modes[key] or 0
