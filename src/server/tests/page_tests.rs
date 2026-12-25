@@ -2615,6 +2615,20 @@ fn watching_a_civilization_frames_its_empire() {
     assert!(EMBEDDED_INDEX.contains("Number(unit.level) >= 3"));
     assert!(EMBEDDED_INDEX.contains("player log"));
     assert!(EMBEDDED_INDEX.contains("Spectator · combined summary"));
+    // Titles that end in "…" are fitted to the fraction of a pixel.
+    for title in [
+        "#side .section-title > span:last-child",
+        ".minimap-frame .minimap-label > span",
+    ] {
+        let rule = EMBEDDED_INDEX
+            .split_once(&format!("{{selector:\"{title}\""))
+            .unwrap()
+            .1;
+        assert!(
+            rule.split_once('}').unwrap().0.contains("exact:true"),
+            "{title}"
+        );
+    }
     // The heading itself has no room for that, and showed "S…" at every width.
     assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
 }
