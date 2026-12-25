@@ -7857,8 +7857,10 @@ Four things are not settled.
 - Simulated King seats leave camps standing too long, as the section on raids says:
   half of those they clear have stood for 54 turns, at Deity 26, and live Deity 22. So they
   meet more soldiers than live and know about twice as many camps at turn 40.
-- Simulated full civilizations see more of the map than live ones from turn 20 on,
-  so the world wants fewer camps: 13.9 by turn 60, live 18 to 20.
+- By turn 60 the simulated world has had 13.9 camps, the live ones 18 to 20. Part of
+  it is the two live games: their sixth civilization sat idle in one city. Five
+  explorers of six would leave 61% of the simulated land unseen at turn 20 and 24%
+  at turn 60, about what the live games show.
 - Every logged Online game was at Deity and the Standard one at King, so the pace
   of a raid could follow the level. The speed fits better: both logged the same
   rate of 2, where `BarbarianAttackForces.SpawnRate` is 1 from Immortal.
