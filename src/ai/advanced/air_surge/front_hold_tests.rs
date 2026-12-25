@@ -229,6 +229,7 @@ fn the_armed_surge_target_s_peace_offer_is_refused() {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: true,

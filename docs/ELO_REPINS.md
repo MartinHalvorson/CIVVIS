@@ -3796,3 +3796,47 @@ The engine before this change measures **16,657 decisions /
 `0xa549_a2ae_8655_22bd`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v133 (2026-12-25) — a conquest rounds down, a land unit at sea heals 15
+
+A conquered city keeps three quarters of its Citizens rounded down, where the engine
+rounded up. A land unit at sea heals 15 a turn in friendly waters, not a ship's 20.
+Founding a city counts the player's districts again for the discount. The numbers are
+in `FIDELITY.md`, "Three rules from a reader's list". The two reference players lose
+Citizens with a city, foresee that loss when they choose to keep one, and see other
+district prices, and play on from there.
+
+The engine before this change measures **16,657 decisions /
+`0xa549_a2ae_8655_22bd`**. The corrected engine measures **16,707 decisions /
+`0xdc27_a079_da6a_6e2c`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v134 (2026-12-25) — who presses on a city, and how hard
+
+Citizens of a civilization a city's owner has not met no longer press on its Loyalty,
+those of a culturally dominant one press a quarter harder, and the balance of the two
+sides loses the half that was added to the lesser. The numbers are in `FIDELITY.md`,
+"Who presses on a city, and how hard". The two reference players find other sites safe
+to settle, and play on from there.
+
+The engine before this change measures **16,707 decisions /
+`0xdc27_a079_da6a_6e2c`**. The corrected engine measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v135 (2026-12-25) — a Barbarian camp's tribe follows from its ground
+
+Whether a camp is naval, mounted or on foot is read from the land it is founded on,
+as the game's own library does it, where the engine rolled one in six for a camp
+beside water and counted Horses that had an owner. The rows and the 831 logged camps
+are in `FIDELITY.md`, "Barbarian camps belong to their tribes". No die is rolled for
+it, so every later roll of the shared stream moves, and the two reference players
+meet other Barbarians.
+
+The engine before this change measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The corrected engine measures **16,910 decisions /
+`0xce3f_7e65_109b_cded`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

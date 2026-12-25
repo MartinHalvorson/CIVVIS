@@ -6357,7 +6357,7 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
     let science: Vec<Name> = rules
         .buildings
         .iter()
-        .filter(|(_, s)| !s.wonder && s.yields.science > 0.0)
+        .filter(|(_, s)| s.yields.science > 0.0)
         .map(|(b, _)| *b)
         .collect();
     assert!(
@@ -6370,7 +6370,6 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
         let mut v: Vec<(i64, Name)> = rules
             .buildings
             .iter()
-            .filter(|(_, s)| !s.wonder)
             .map(|(b, s)| (s.cost as i64, *b))
             .collect();
         let makes = |b: &Name| on && rules.buildings[b].yields.science > 0.0;
@@ -10695,10 +10694,9 @@ fn gold_spending_keeps_the_reserve_floor_it_was_handed() {
 
 /// ⚠⚠ A HOST PURCHASE REFUSAL MUST REACH THE BUYERS THAT NEVER ENUMERATE.
 ///
-/// `purchase_action_is_blocked` was applied only where legal actions are
-/// enumerated, but `buy_gold_infrastructure`, `buy_gold_unit` and
-/// `buy_gold_military` each build an `Action::Buy*` themselves and call
-/// `apply` directly. They gated on `can_produce`, which reads
+/// The block was applied only where legal actions are enumerated, but
+/// `buy_gold_infrastructure`, `buy_gold_unit` and `buy_gold_military` each
+/// build an `Action::Buy*` themselves and call `apply` directly. They gated on `can_produce`, which reads
 /// `blocked_production` — a DIFFERENT set meaning "cannot build here", not
 /// "the host will not sell this here".
 ///
@@ -11748,6 +11746,7 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .unwrap();
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, city, "theater_square");
     g.cities
         .get_mut(&city)
         .unwrap()
@@ -11774,7 +11773,9 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .iter()
         .copied()
         .find(|position| {
-            g.wdist(*position, g.cities[&city].pos) == 1 && g.unit_ids_at(*position).is_empty()
+            g.wdist(*position, g.cities[&city].pos) == 1
+                && g.unit_ids_at(*position).is_empty()
+                && g.map.tiles[position].district.is_none()
         })
         .unwrap();
     let tile = g.map.tiles.get_mut(&site).unwrap();

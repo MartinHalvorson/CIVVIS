@@ -1399,6 +1399,12 @@ impl Game {
                 .copied()
                 .filter(|pos| visible.sees_tile(*pos))
                 .collect(),
+            barb_foot_camps: self
+                .barb_foot_camps
+                .iter()
+                .copied()
+                .filter(|pos| visible.sees_tile(*pos))
+                .collect(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
@@ -1754,8 +1760,9 @@ impl Game {
                     }
                 }
             }
+            let ruler = self.map.ruler(pos);
             for c in self.cities.values() {
-                if tile.owner_city == Some(c.id) || self.wdist_capped(c.pos, pos, 5) <= 5 {
+                if tile.owner_city == Some(c.id) || ruler.reaches(c.pos, 5) {
                     let ep = cache.city_tile_epoch.entry(c.id).or_insert(0);
                     *ep = ep.wrapping_add(1);
                     bump_owner(
@@ -2015,8 +2022,9 @@ impl Game {
             h.usize(piece.era);
             h.bytes(piece.creator.as_bytes());
             h.usize(piece.object.map_or(0, |object| object.id() as usize + 1));
-            h.usize(piece.in_art_museum.map_or(0, |held| 1 + usize::from(held)));
+            h.usize(piece.kept_in.map_or(0, |hall| hall.id() as usize + 1));
             h.bool(piece.doubles_tourism);
+            h.bool(self.great_work_may_move(piece));
         }
         if player.counters.has_yield_rules() {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
@@ -3185,6 +3193,12 @@ impl Game {
                     p.grievances.get(&pid).copied().unwrap_or(0.0)
                 };
                 h.u64(griev.to_bits());
+                if p.is_major() {
+                    h.u64(
+                        self.who_presses(pid, p.id)
+                            .map_or(u64::MAX, |(_, weight)| weight.to_bits()),
+                    );
+                }
                 if !p.governor_roster.is_empty() {
                     let amani_city = self.established_governor_city(p.id, amani);
                     h.u64(amani_city.map_or(u64::MAX, u64::from));
@@ -3202,31 +3216,10 @@ impl Game {
                 }
             }
         }
-        let mut own_positions_buf = [(0i32, 0i32); 32];
-        let mut own_positions_vec: Vec<Pos> = Vec::new();
-        let mut own_min_r = i32::MAX;
-        let mut own_max_r = i32::MIN;
-        let own_positions: &[Pos] = if own_cities.len() <= own_positions_buf.len() {
-            for (i, &cid) in own_cities.iter().enumerate() {
-                let p = self.cities[&cid].pos;
-                own_positions_buf[i] = p;
-                own_min_r = own_min_r.min(p.1);
-                own_max_r = own_max_r.max(p.1);
-            }
-            &own_positions_buf[..own_cities.len()]
-        } else {
-            own_positions_vec.reserve(own_cities.len());
-            for &cid in own_cities {
-                let p = self.cities[&cid].pos;
-                own_positions_vec.push(p);
-                own_min_r = own_min_r.min(p.1);
-                own_max_r = own_max_r.max(p.1);
-            }
-            &own_positions_vec
-        };
-        let flat_row_filter = self.map.sphere().is_none() && !own_positions.is_empty();
-        let row_lo = own_min_r.saturating_sub(9);
-        let row_hi = own_max_r.saturating_add(9);
+        let own_rulers: Vec<_> = own_cities
+            .iter()
+            .map(|cid| self.map.ruler(self.cities[cid].pos))
+            .collect();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         h.bool(has_any_wonder);
         let no_gov_tbl = &tf_table.building_has_no_gov_loyalty;
@@ -3280,13 +3273,7 @@ impl Game {
                     continue;
                 }
             }
-            if flat_row_filter && (source.pos.1 < row_lo || source.pos.1 > row_hi) {
-                continue;
-            }
-            if !own_positions
-                .iter()
-                .any(|&opos| self.wdist_capped(source.pos, opos, 9) <= 9)
-            {
+            if !own_rulers.iter().any(|own| own.reaches(source.pos, 9)) {
                 continue;
             }
             h.u64(u64::from(source.id));
@@ -3326,6 +3313,7 @@ impl Game {
             let mut ch = StampMix::new(0x6c6f_6361_6c31);
             ch.u64(u64::from(cid));
             ch.u64(city.occupied_from.map_or(u64::MAX, |o| o as u64));
+            ch.usize(city.original_owner);
             ch.u64(city.keepsakes.stamp());
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
@@ -3342,7 +3330,10 @@ impl Game {
             for &refuser in &city.refused_by {
                 ch.u64(refuser as u64);
             }
-            ch.u64(Self::happiness_loyalty_delta(self.city_amenity_surplus(city)).to_bits());
+            ch.u64(
+                self.happiness_loyalty_delta(self.city_amenity_surplus(city))
+                    .to_bits(),
+            );
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
             ch.bool(starving);
@@ -5766,12 +5757,14 @@ impl Game {
                         // Rivals in `view` have empty `policies`/`attached_modifiers`,
                         // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
-                        // Science or Culture.
+                        // Science or Culture, or is Kupe with no city in sight.
                         let rate = if view.players[other].religion.is_some()
                             && view.founder_belief_has_science_or_culture(other)
                         {
                             let extras = view.founder_belief_yields(other);
-                            let (mut science, mut culture) = (extras.science, extras.culture);
+                            let voyage = view.kupes_voyage_yield(other);
+                            let mut science = extras.science + voyage;
+                            let mut culture = extras.culture + voyage;
                             for &(s, c) in &e.city_rates {
                                 science += s;
                                 culture += c;

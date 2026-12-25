@@ -5840,7 +5840,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert seen["jump"] == {"off": True, "to": "to turn 1", "due": False}, seen
     assert seen["here"] == {"off": True, "says": "Checkpoint here"}, seen
     assert seen["ends"] == [] and seen["mem"] == [], seen
-    assert "Jump back returns the world to turn 1" in seen["said"], seen
+    assert "Going badly? Jump back to turn 1." in seen["said"], seen
     assert not key("j") and not key("l")
 
     # K presses the relocated Auto-play control, including when it is Stop.
@@ -6042,7 +6042,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
         bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
         bar.until(f"innerWidth === {width}", "the window is a phone's")
         bar.ev("""document.getElementById('autoplaybtn').textContent = '▶▶ Auto-play 250 turns',
-          tomorrowSay('Jump back returns the world to turn 1, as it stood. What you saw of it stays with you.'), window.dispatchEvent(new Event('resize')), true""")
+          tomorrowSay('Going badly? Jump back to turn 1. What you saw stays marked here'), window.dispatchEvent(new Event('resize')), true""")
         phone = bar.ev("""(() => {
           const box = pick => { const r = document.querySelector(pick).getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
           const cut = pick => { const one = document.querySelector(pick); return Math.max(one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight - 2); };
@@ -6363,7 +6363,7 @@ def check_moneyball(bar: Bar, address: str) -> None:
       const above = [...table.querySelectorAll('thead th .mb-pick')].map(button => top !== null && button.getBoundingClientRect().bottom <= top);
       return {shown: !document.getElementById('moneyball').hidden, turn: state.turn, dealt: dealt && dealt.turn, turns: dealt && dealt.turns,
         names: dealt ? dealt.columns.map(column => [column.letter, column.name]) : [], heads, rows, ends, picks, below, above,
-        estimate: document.getElementById('mb-estimate').textContent, said: document.getElementById('mb-said').textContent,
+        estimate: document.getElementById('mb-estimate').textContent, how: document.getElementById('mb-how').textContent, said: document.getElementById('mb-said').textContent,
         history: [...document.querySelectorAll('#mb-picks li')].map(li => li.textContent),
         debug: getComputedStyle(document.getElementById('debugbar') || document.body).display};
     })()"""
@@ -6401,7 +6401,9 @@ def check_moneyball(bar: Bar, address: str) -> None:
     # Where each column's game ends: the game's last turn.
     assert all(end.startswith("turn 60") for end in seen["ends"][1:]), seen["ends"]
     # How long the game will go, and how many picks that is.
-    assert "around turn 60" in seen["estimate"] and "about 6 more picks at 10 turns a pick, 0 made so far" in seen["estimate"], seen
+    assert "around turn 60" in seen["estimate"] and "about 6 more picks from now" in seen["estimate"], seen
+    # What to do, for whoever has not picked twice yet.
+    assert seen["how"].startswith("Each column is an AI player strategy, its name hidden, and shows your empire after it has played your next 10 turns.") and seen["how"].endswith("Letters joined by = came out the same."), seen
     # A row sorts the columns by it, the most first; again, back.
     drawn = seen["heads"][2:]
     bar.ev("document.querySelector('#mb-table [data-mb-sort=\"score\"]').click(), true")
@@ -6426,7 +6428,7 @@ def check_moneyball(bar: Bar, address: str) -> None:
     assert after["history"] == [f"Turns {turn}–{turn + 9}: {letters['stock']}, {stock}"], after
     # The seat is played by the picks alone: the left panel's Auto-play is put away.
     assert bar.ev("getComputedStyle(document.getElementById('humanfooter') || document.body).display") == "none"
-    assert "1 made so far" in after["estimate"], after
+    assert "about 5 more picks from now" in after["estimate"] and after["how"], after
     # A merged column picked plays the first of its strategies, and the pick
     # is named by all its letters.
     first = next(name for _, name in after["names"] if name != "stock")

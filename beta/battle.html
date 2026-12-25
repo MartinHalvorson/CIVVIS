@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <title>Battle CIVVIS AI in Civ 6 · CIVVIS.ai</title>
-<meta name="description" content="Get CIVVIS AI fix from the Steam Workshop for single-player Civilization VI, or install the CIVVIS desktop app for Hot Seat on Windows or Mac.">
+<meta name="description" content="Get CIVVIS AI fix from the Steam Workshop for single-player Civilization VI, or let the full CIVVIS engine play your opponents with the free app for Windows and Mac.">
 <link rel="canonical" href="https://civvis.ai/battle-civvis-ai-in-civ-6/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -682,8 +682,8 @@
       <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
       <div>
         <p class="intro">Close <cite>Civilization VI</cite> and click <b>Subscribe</b> on Steam. After the download, launch Civ VI and open <b>Single Player → Create Game</b>.</p>
-        <p class="bt-setup-hint">Under <b>Choose AI</b>, keep the default <b>CIVVIS - Mixed AI Strategies</b>. In Gathering Storm, look below <b>Game Modes</b>. Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses above Prince.</p>
-        <p class="bt-check">After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> and look for <b>Connected</b>.</p>
+        <p class="bt-setup-hint">Under <b>Choose AI</b>, keep the default <b>CIVVIS - Mixed AI Strategies</b>. In Gathering Storm, look below <b>Game Modes</b>. Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses from Prince up.</p>
+        <p class="bt-check">After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> and look for <b>Connected</b>. With the CIVVIS app open it says <b>CIVVIS app</b> instead.</p>
         <p class="bt-check"><a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results</a></p>
       </div>
       <details class="bt-ai-help">
@@ -691,15 +691,41 @@
         <p>In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. We tested Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm.</p>
         <p>For the widest mix in Gathering Storm, use at least <b>five Computer opponents</b> and enable <b>all victory types</b>. Rivals can change plans as the game unfolds.</p>
         <p>To face both AIs, choose <b>CIVVIS + Firaxis</b> and use at least two <b>Computer</b> opponents. They alternate in slot order, starting with CIVVIS.</p>
-        <p>On King, Emperor, Immortal and Deity, Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. The mod adds none.</p>
+        <p>From Prince up, Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. In a new Ancient Era game, <b>CIVVIS bonuses</b> in Advanced Setup can give the CIVVIS opponents those of any level from Lv 1 to Lv 10.</p>
         <p>Choose <b>Firaxis (original AI)</b> to turn off CIVVIS strategies and the report for this game.</p>
         <p><b>Local Hot Seat</b> with Computer players is experimental. In Internet, LAN and Play by Cloud games, opponents keep the original AI. Turn the mod off before you host one, or everyone who joins must download it.</p>
         <p>If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</p>
       </details>
     </section>
 
-    <h3 class="bt-desktop" id="desktop-app">CIVVIS desktop app for Hot Seat</h3>
-    <p class="bt-setup-hint">The Workshop mod works without this app. For Hot Seat against the desktop agents, choose your computer below.</p>
+    <section id="full-engine" class="bt-workshop" aria-labelledby="bt-engine-title">
+      <div>
+        <p class="bt-kicker">Single Player · Tougher opponents</p>
+        <h3 id="bt-engine-title">Let the full CIVVIS engine play your opponents</h3>
+      </div>
+      <a class="bt-btn is-battle" href="#desktop-app">Get the CIVVIS app</a>
+      <div>
+        <p class="bt-setup-hint">The engine that plays our own games plans every city, unit and deal of each opponent, every turn. A Civ 6 mod cannot start a program, so it runs in the free CIVVIS app beside your game.</p>
+        <p class="bt-setup-hint">Open the app, choose <b>Single Player</b> and press <b>Play</b>. Then start or load a Gathering Storm game in Civ 6 as you always do. The engine takes the opponents <b>Choose AI</b> gives to CIVVIS.</p>
+        <p class="bt-setup-hint"><b>Choose AI</b> and <b>CIVVIS bonuses</b> come with the Steam mod. Without it, the engine plays all your computer opponents.</p>
+        <p class="bt-setup-hint">With the default mix, each opponent chases a victory of its own. With five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination.</p>
+        <p class="bt-check">In our first Deity games it made two to four times the science of the Firaxis AI by turn 100, on equal bonuses.</p>
+        <p class="bt-check">In our Deity test games at Online speed, with a script in the human seat, engine opponents won by Science, Culture and Religion between turns 102 and 146.</p>
+      </div>
+      <details class="bt-ai-help">
+        <summary>Fair play, saves and closing the app</summary>
+        <p>The engine adds no bonuses. Opponents get those of your difficulty, or of the level you pick under <b>CIVVIS bonuses</b>. The engine sees only what each opponent can see.</p>
+        <p>They make friends and allies among themselves, and offer you trades and their friendship on the usual leader screen at the start of your turn.</p>
+        <p>On a Mac, tick <b>Start by itself with Civ VI from now on</b> and you never need to open the app again. macOS lists it under Login Items.</p>
+        <p>Saves are ordinary Single Player saves. Close the app at any time: Civ 6 plays on, with CIVVIS AI fix if you subscribe to it.</p>
+        <p>If Civ 6 was open when you pressed Play for the first time, the app asks you to restart it once.</p>
+        <p>If Steam offers to stream the game from another computer, choose <b>This device</b> beside Play.</p>
+        <p>The engine has played whole games on a Mac. On Windows it is new: so far we have tested the first turns of a game on one Snapdragon laptop, and not yet on an Intel or AMD computer.</p>
+      </details>
+    </section>
+
+    <h3 class="bt-desktop" id="desktop-app">The CIVVIS app</h3>
+    <p class="bt-setup-hint">For the full engine in Single Player, and for Hot Seat games against our agents. Choose your computer.</p>
 
     <!-- Windows, Mac: the visitor's own system is picked when the page
          opens (the script at the end), and a link can name one with
@@ -739,7 +765,7 @@
           </div>
           <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
           <div class="bt-code">
-            <pre id="bt-win-line">$d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe"</pre>
+            <pre id="bt-win-line">&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }</pre>
             <button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>
           </div>
           <div class="bt-actions">
@@ -747,7 +773,7 @@
           </div>
           <ul class="bt-list">
             <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
-            <li>Windows on ARM (Snapdragon)? <a href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip">This zip</a> is built for it and runs faster there.</li>
+            <li>The PowerShell line picks the build for your computer. For the zip on Windows on ARM (Snapdragon), <a href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip">take this one</a>: it is built for it and runs faster there.</li>
           </ul>
           <p class="bt-meta"><span class="bt-chip is-warn">Early preview</span> Built and self-checked; early turns tested on Windows 11, full games not yet verified. <a href="https://civvis.ai/github/issues" target="_blank" rel="noopener">Tell us how it went</a>.</p>
         </li>
@@ -757,11 +783,12 @@
             <div><p class="bt-kicker">Step 3 · Play</p><h3>Press Play</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
-          <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
+          <p><b>Single Player:</b> choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
+          <p><b>Hot Seat:</b> press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
-            <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
-            <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
+            <li><b>Hot Seat:</b> pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
+            <li><b>Hot Seat:</b> A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
+            <li><b>Hot Seat:</b> your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
             <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
@@ -809,11 +836,12 @@
             <div><p class="bt-kicker">Step 3 · Play</p><h3>Press Play</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
-          <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
+          <p><b>Single Player:</b> choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
+          <p><b>Hot Seat:</b> press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>Pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
-            <li>A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
-            <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
+            <li><b>Hot Seat:</b> pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> right in the CIVVIS window, with the <b>7 standard UI mods</b> on by default and optional <b>Better Balanced Starts (BBS)</b>.</li>
+            <li><b>Hot Seat:</b> A quick game is our single-player game: 6 players on a Small Continents map at Online speed, every row at Deity, no game modes, with a random leader for you. CIVVIS seats play fairly with no AI cheats or difficulty bonuses.</li>
+            <li><b>Hot Seat:</b> your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
             <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>

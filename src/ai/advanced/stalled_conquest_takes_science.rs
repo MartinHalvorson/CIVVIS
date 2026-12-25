@@ -42,7 +42,8 @@
 //!
 //! **A duel is left from turn 75 too**, where a better race than Science is open
 //! ([`AdvancedAi::stalled_duel_lane`]).
-//! In teams and on a live board nothing changes.
+//! In teams and on a live board nothing changes, nor for a bench seat told to
+//! play as a filmed one (`gene_screen --assigned-lanes-stay`).
 
 use super::*;
 
@@ -60,19 +61,26 @@ pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 const IDLE_CONQUEST_PERCENT: u32 = 30;
 
 impl AdvancedAi {
+    /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
+    /// A live board does, and so does a bench seat told to play as one
+    /// (`gene_screen --assigned-lanes-stay`).
+    fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+        self.keeps_its_assignment || super::battle_planner::mirrored_board(g, pid)
+    }
+
     /// A free-for-all against two rivals or more, off a live Civilization VI
     /// board: the tables a conquest is left early at.
-    fn conquest_among_several(g: &Game, pid: usize) -> bool {
+    fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
         Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !super::battle_planner::mirrored_board(g, pid)
+            && !self.conquest_keeps_the_live_clock(g, pid)
     }
 
     /// Whether a stalled conquest here goes to Culture rather than Science: on
     /// level terms only. Above them Science won more.
-    fn stalled_conquest_plays_culture(g: &Game, pid: usize) -> bool {
+    fn stalled_conquest_plays_culture(&self, g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
-            && Self::conquest_among_several(g, pid)
+            && self.conquest_among_several(g, pid)
     }
 
     /// Where a duel's stalled conquest goes. With Religion closed, Culture: it
@@ -81,9 +89,9 @@ impl AdvancedAi {
     /// level terms: 73 of 97 against 33 of 94. `None` leaves the usual clock and
     /// lanes. No plan won more than those with Religion open against a bonus or
     /// with Diplomacy closed.
-    fn stalled_duel_lane(g: &Game, pid: usize) -> Option<VictoryTarget> {
+    fn stalled_duel_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if Self::rivals_without_teams(g, pid) != Some(1)
-            || super::battle_planner::mirrored_board(g, pid)
+            || self.conquest_keeps_the_live_clock(g, pid)
         {
             return None;
         }
@@ -99,7 +107,7 @@ impl AdvancedAi {
     /// peace with every major and holds no city one of them founded.
     fn idle_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
         let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
-        (Self::conquest_among_several(g, pid) || Self::stalled_duel_lane(g, pid).is_some())
+        (self.conquest_among_several(g, pid) || self.stalled_duel_lane(g, pid).is_some())
             && self.forced_target_player.is_none()
             && 100 * g.turn >= IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
             && !g.at_war_with_a_major(pid)
@@ -127,11 +135,11 @@ impl AdvancedAi {
     /// The lane a stalled conquest takes: a duel's own
     /// ([`Self::stalled_duel_lane`]), Culture where that wins most
     /// ([`Self::stalled_conquest_plays_culture`]), then Science, then Culture.
-    fn stalled_conquest_lane(g: &Game, pid: usize) -> Option<VictoryTarget> {
-        if let Some(lane) = Self::stalled_duel_lane(g, pid) {
+    fn stalled_conquest_lane(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
+        if let Some(lane) = self.stalled_duel_lane(g, pid) {
             return Some(lane);
         }
-        if Self::stalled_conquest_plays_culture(g, pid) {
+        if self.stalled_conquest_plays_culture(g, pid) {
             return Some(VictoryTarget::Culture);
         }
         [VictoryTarget::Science, VictoryTarget::Culture]
@@ -310,7 +318,7 @@ impl AdvancedAi {
                 return;
             }
         }
-        let Some(lane) = Self::stalled_conquest_lane(g, pid) else {
+        let Some(lane) = self.stalled_conquest_lane(g, pid) else {
             return;
         };
         think!(self.journal(), Strategy, Strategy,

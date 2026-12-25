@@ -9,8 +9,10 @@ use crate::sphere::trig;
 use crate::{hex, Pos};
 
 mod portals;
+mod ruler;
 use portals::PortalMap;
 pub(crate) use portals::Zone as PortalZone;
+pub(crate) use ruler::Ruler;
 
 type WriteLogSlice<'a> = &'a [(u64, u64, Option<Pos>)];
 
@@ -2028,6 +2030,10 @@ mod disk_tests;
 #[cfg(test)]
 #[path = "world/mobius_tests.rs"]
 mod mobius_tests;
+
+#[cfg(test)]
+#[path = "world/ruler_tests.rs"]
+mod ruler_tests;
 
 #[cfg(test)]
 mod edge_lookup_tests;

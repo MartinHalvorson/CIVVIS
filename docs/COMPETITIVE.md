@@ -22,7 +22,9 @@ CIVVIS treats "tournament rules" as two distinct layers:
   spectator view.
 - Headless agent tournaments, paired-seat evaluation, and replayable action
   logs.
-- Ruleset overlays through `--mods`, with reference validation before play.
+- Ruleset overlays through `--mods`, with reference validation before play, and
+  the league's rules mod as a ruleset a game can be started on: its numbers, not
+  yet its abilities ([Better Balanced Game](#better-balanced-game)).
 - The Gathering Storm world systems a tournament lobby actually configures:
   Ages with both halves of every Dedication, climate change and sea-level
   rise, and random natural disasters on the five-step intensity slider
@@ -84,8 +86,9 @@ The Season 6 pool has nine maps, and each match drafts from it:
 | Continents & Islands | `--map continents_islands`, by the game's script |
 | Primordial | `--map primordial`, by the game's script |
 | Tilted Axis | `--map tilted_axis`, by the game's script; flat only |
-| Rich Highlands, Rich Riverlands | BBM's variants of the game's Highlands, which is not ported yet |
-| Pangaea Ultima East-West | BBM's own |
+| Rich Highlands | `--map highlands`, the game's own Highlands by its script. BBM's variant is the same land with more luxuries, on land and at sea |
+| Rich Riverlands | BBM's own: a smaller Rich Highlands with more fresh water; not ported |
+| Pangaea Ultima East-West | BBM's own; not ported |
 
 ### Three lines are not defaults
 
@@ -143,29 +146,66 @@ civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --speed online --map lakes \
 ```
 
 In a played game on the site, **8P League 4v4** over Start new game asks for the
-same lobby, on one of the six maps above drawn at random. A link asks for the
+same lobby, on one of the seven maps above drawn at random. A link asks for the
 map settings with `start_position`, `world_age`, `disasters` and `barbarians`
 (`beta/README.md`).
 
-Seventy-two such games between the stock computer players (12 on each of the six
-maps, 2026-12-25) all finished: Science won 63, Diplomacy 8 and Religion 1, at a
+Eighty-four such games between the stock computer players (12 on each of the seven
+maps, 2026-12-25) all finished: Science won 74, Diplomacy 9 and Religion 1, at a
 median of turn 205 to 216 by map. With the default settings in place of the
 league's (Standard starts and World Age, disasters at 2, Barbarians), 24 of the
 same 4v4 games on Lakes and on Continents & Islands ended about 30 turns later,
 and Science won 7 of them where it had won 20.
 
+## Better Balanced Game
+
+`--ruleset bbg` plays with the numbers of BBG 7.5.1, the version the rulebook
+names:
+
+```sh
+civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --map lakes --speed online \
+    --disasters 0 --barbarians off --start-position balanced --world-age new \
+    --ruleset bbg
+```
+
+It is a setting of the game, like its map: the save records it, and one server
+can play a stock game and then a league one. On the setup page it is the "Better
+Balanced Game" box under Mods, off unless asked for, and "8P League 4v4" turns
+it on. The numbers are built in from `mods/better-balanced-game/`, which
+`--mods` loads as well.
+
+The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
+SQL statements on a copy of the game's own database, in the order the mod's
+manifest gives, compares the result with the stock game table by table, and
+writes 759 changed numbers. It then reads the overlay back through the rules
+audit, which must agree with the modded database on every field it compares
+except the ones below.
+
+| In the overlay | Not in it yet |
+|---|---|
+| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | What an ability, policy card, belief, governor or Great Person does: 1,607 new rows of `Modifiers`, 24 removed and 267 with another value |
+| Costs and prerequisites of technologies, districts, buildings, wonders and projects | 14 new policy cards |
+| Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
+| Eurekas and Inspirations, tribal villages, disasters, government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
+| The game's constants, from `data/parameters.json`: every blow between equals does 30 (the game draws 24 to 35), a free Amenity in every city and one less from the Palace, Amenity levels and their rates, one turn of peace instead of ten, fortifying, what a held capital pays, technologies ahead of the world | A level over Ecstatic, from 8 Amenities, that two abilities ask for. Its rates are Ecstatic's |
+
+The mod's options (victory speed, City Center yields, settler capture) are at
+their defaults. The computer players still weigh a fight by the game's own die,
+whose mean is 29.5 where BBG's blow is 30, and by its two steps of fortifying.
+
 ## Remaining tournament-specific gaps
 
 | Layer | Current boundary |
 |---|---|
-| BBG balance/content | Overlay files can change existing data, but many BBG leader, civilization, policy, belief, and wonder changes require the general modifier interpreter in [MODIFIERS.md](MODIFIERS.md). CIVVIS seats 50 civilizations with one leader each, where the game has more than one for several. |
-| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and three of the league's nine maps remain to be ported. |
+| BBG balance/content | [Its numbers are in](#better-balanced-game). Overlay files can change existing data, but many BBG leader, civilization, policy, belief, and wonder changes require the general modifier interpreter in [MODIFIERS.md](MODIFIERS.md). CIVVIS seats 50 civilizations with one leader each, where the game has more than one for several. |
+| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and two of the league's nine maps, both BBM's own, remain to be ported. |
 | Multiplayer Helper | Lobby validation, dynamic turn timers, ready checks, pause/remap voting, reconnect administration, concede detection, and tournament result reporting are client/server work rather than simulation rules. |
 | Turn mode | The authoritative engine is sequential. Simultaneous-turn ordering, dynamic/hybrid turns during war, and network lockstep remain separate protocol work. |
 | Event policy | Drafts, civilization bans, disconnect/reload policy, no-quit enforcement, scheduling, and referee decisions belong to a tournament harness, not `Game` state transitions. |
 
 The practical implementation order is therefore: finish the modifier
-interpreter and full civilization roster; import a pinned BBG release as data;
+interpreter and full civilization roster; import the rest of the pinned BBG
+release, its abilities;
 port the BBM start and map algorithms; then add simultaneous multiplayer and the
 lobby/referee workflow. A tournament preset should pin every mod version rather
 than silently tracking latest releases, so old matches remain reproducible.
@@ -177,6 +217,8 @@ than silently tracking latest releases, so old matches remain reproducible.
   pool.
 - [Better Balanced Maps](https://docs.google.com/document/d/1IW7PyGcSt2QLkITqGMa7iuHo8YiwXUAN5RpqAXeHjw0/),
   version 1.39 — its map list, settings and start placement.
+- [Better Balanced Game](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/tree/7.5.1),
+  tag 7.5.1, MIT licence.
 - cpl.gg, the league's site until some time after 2026-07-25, is now an
   advertisement unrelated to it (checked 2026-12-25).
 - [Official team overview](https://www.civilopedia.net/en-US/standard-rules/concepts/teams_1/)

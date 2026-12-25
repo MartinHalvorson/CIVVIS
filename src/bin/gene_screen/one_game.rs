@@ -336,6 +336,9 @@ impl<'a> Table<'a> {
         if self.profile.seat_pace {
             ai.set_seat_city_pace();
         }
+        if ASSIGNED_LANES_STAY.get().is_some() {
+            ai.set_keeps_its_assignment();
+        }
         self.target(index).give(&mut ai);
         ai
     }

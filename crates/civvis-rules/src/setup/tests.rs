@@ -7,12 +7,12 @@ use super::{
     CIV6_MAP_SIZES, MAP_POLES, MAP_TOPOLOGIES, START_ERAS, TACTICS_GLOBE_DIAMETERS,
 };
 
-/// One ruleset is offered, and the setting still has to behave like a
-/// setting: it resolves by id, it round-trips, and an id from some other
-/// game is refused rather than quietly played as Civilization VI.
+/// Civilization VI, as shipped or with the league's rules mod. Each resolves
+/// by id and round-trips, and an id from some other game is refused rather
+/// than quietly played as Civilization VI.
 #[test]
-fn the_base_ruleset_is_civ6_and_nothing_else_resolves() {
-    assert_eq!(BASE_RULESETS.len(), 1);
+fn the_base_ruleset_is_civ6_or_the_leagues_and_nothing_else_resolves() {
+    assert_eq!(BASE_RULESETS.map(|spec| spec.id), ["civ6", "bbg"]);
     for spec in BASE_RULESETS {
         assert_eq!(BaseRuleset::from_id(spec.id), Some(spec.ruleset));
         assert_eq!(spec.ruleset.id(), spec.id);
@@ -126,6 +126,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::SmallContinents,
             MapScript::Primordial,
             MapScript::TiltedAxis,
+            MapScript::Highlands,
             MapScript::Fjords,
             MapScript::Islands,
             MapScript::WaterWorld,

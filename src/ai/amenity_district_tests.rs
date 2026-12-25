@@ -76,7 +76,7 @@ fn the_repair_outranks_specialty_districts_only_while_the_band_is_being_paid() {
 
     let surplus = game.city_amenity_surplus(&game.cities[&city]);
     assert!(surplus <= -3);
-    // `amenity_yield_mult_for` is private to the engine, so assert the band
+    // `amenity_yield_mult` is private to the engine, so assert the band
     // boundary it keys on rather than keeping a second copy of the table
     // here — a copy would be free to drift from the rule it describes.
     assert!(

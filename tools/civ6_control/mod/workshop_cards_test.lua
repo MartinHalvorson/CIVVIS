@@ -150,6 +150,8 @@ local function choose(slots, cities, options)
         return options.permission ~= false
     end}
     if options.missing then game[options.missing], culture[options.missing] = nil, nil end
+    -- Only Gathering Storm has these (civ6_ai_fix_names.json): its World Congress can ban a card.
+    if options.ruleset and options.ruleset ~= "RULESET_EXPANSION_2" then culture.IsPolicyBanned, culture.CanPolicyBeSlotted = nil, nil end
     if options.unknown then culture[options.unknown] = constant(nil) end
     if options.unreadable then culture.GetSlotPolicy = constant(10000) end
     local env = setmetatable({GameInfo = info, PlayerManager = manager, Players = {[1] = player}, Game = game,

@@ -915,8 +915,10 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
     let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
-    let (dealt_low, dealt_high) = crate::game::CombatForecast::roll_range(blow.damage_dealt);
-    let (taken_low, taken_high) = crate::game::CombatForecast::roll_range(blow.damage_taken);
+    let parameters = &session.game.rules.parameters;
+    let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
+    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
             "ranged": blow.ranged,

@@ -213,6 +213,9 @@ fn an_explicit_science_lane_rejects_a_slow_exhaustion_revolt() {
         g.players[0].explored.insert(*position);
     }
     g.cities.get_mut(&ours).unwrap().pop = 6;
+    // Only a civilization that has met us presses on our cities.
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     let probe = AdvancedAi::new();
     let mut moderate = None;
     for rival_pop in 2..=12 {

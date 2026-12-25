@@ -57,9 +57,35 @@ const POST_PEACE_WALLS_AT_ONCE: usize = 2;
 /// Maximum concurrent land defenders in training under the hold.
 const POST_PEACE_DEFENDERS_AT_ONCE: usize = 2;
 
+/// Rival-to-us power ratio at which an active post-peace defense hold
+/// escalates walled capital/frontier cities from Ancient Walls to Medieval
+/// Walls once `castles` is known and standing army readiness is met.
+pub(crate) const POST_PEACE_MEDIEVAL_WALLS_RATIO: f64 = 1.5;
+
+/// Longest uninvested Medieval Walls build queued during a post-peace hold.
+const POST_PEACE_MAX_MEDIEVAL_WALL_TURNS: f64 = 10.0;
+
+/// Maximum concurrent uninvested Medieval Walls builds started during a
+/// post-peace hold so tier-2 upgrades reinforce the capital/frontline without
+/// freezing empire-wide economy or victory production.
+const POST_PEACE_MEDIEVAL_WALLS_AT_ONCE: usize = 1;
+
+/// Maximum distance to a threatening neighbor's city for tier-2 Medieval Walls
+/// escalation during a post-peace defense hold (matches `BORDER_TILES`).
+const POST_PEACE_MEDIEVAL_FRONTIER_TILES: i32 = 9;
+
+/// Highest own tech era in which a post-peace hold actively escalates cities
+/// to Medieval Walls (Ancient..Renaissance; from Industrial on, `Steel` Urban
+/// Defenses and late economy/victory buildings govern queues).
+const POST_PEACE_MEDIEVAL_MAX_PLAYER_ERA: usize = 3;
+
 /// Turns remaining under which an existing defender or small-empire Settler
 /// keeps its queue ahead of post-peace Walls.
 const POST_PEACE_KEEP_TURNS: f64 = 2.0;
+
+/// Turns remaining under which an existing city build keeps its queue ahead of
+/// post-peace Tier-2 Medieval Walls (since Ancient Walls already stand).
+const POST_PEACE_MEDIEVAL_KEEP_TURNS: f64 = 3.0;
 
 impl AdvancedAi {
     /// Start-of-turn observation: open a ten-turn post-peace hold whenever a
@@ -214,6 +240,88 @@ impl AdvancedAi {
             && self.post_peace_defense_hold_threat(g, pid).is_some()
     }
 
+    /// Whether a seat in an active post-peace defense hold against a stronger
+    /// neighbor still lacks `masonry` while holding at least one unwalled city,
+    /// so Ancient-era survivors prioritize unlocking Ancient Walls before the
+    /// 10-turn peace treaty expires. Stands down while another major war is
+    /// active (leaving wartime research continuity in charge), outside the
+    /// hold, once Masonry is known, or on frozen `legacy()`.
+    pub(crate) fn post_peace_masonry_research(&self, g: &Game, pid: usize) -> Option<Name> {
+        let masonry = crate::name!("masonry");
+        if g.players[pid].techs.contains(&masonry)
+            || g.max_turns.saturating_sub(g.turn) <= 10
+            || g.at_war_with_a_major(pid)
+        {
+            return None;
+        }
+        self.post_peace_defense_hold_threat(g, pid)?;
+        let has_unwalled = g
+            .player_city_ids(pid)
+            .into_iter()
+            .any(|cid| g.city_max_wall_hp(&g.cities[&cid]) == 0);
+        has_unwalled.then_some(masonry)
+    }
+
+    /// Journal reason for [`Self::post_peace_masonry_research`].
+    pub(crate) fn post_peace_masonry_research_reason(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> Option<String> {
+        self.post_peace_masonry_research(g, pid)?;
+        let (rival, theirs) = self.post_peace_defense_hold_threat(g, pid)?;
+        Some(format!(
+            "post-peace-masonry: unlock Masonry for Ancient Walls during the 10-turn post-peace defense hold; {} fields {theirs:.0} power vs our {:.0}",
+            g.players[rival].civ,
+            g.military_power(pid)
+        ))
+    }
+
+    /// Switch non-essential in-progress research (banking its progress) to the
+    /// next legal step toward `masonry` when a post-peace defense hold opens
+    /// without Masonry yet, so Ancient Walls can finish before the peace treaty
+    /// expires. Never interrupts Archery / essential opening military,
+    /// Masonry's prerequisite (`mining`), or a tech finishing within two turns.
+    pub(crate) fn post_peace_masonry_research_switch(&self, g: &Game, pid: usize) -> Option<Name> {
+        let masonry = self.post_peace_masonry_research(g, pid)?;
+        let current = g.players[pid].research.as_deref()?;
+        if current == masonry.as_str()
+            || self.tech_leads_to(g, current, masonry.as_str())
+            || current == "archery"
+            || (current == "animal_husbandry"
+                && !g.players[pid].techs.contains(&crate::name!("archery")))
+            || self.capital_archers_research_goal(g, pid).is_some()
+            || self.opening_archery_goal(g, pid).is_some()
+        {
+            return None;
+        }
+        let science = Self::war_science_per_turn(g, pid);
+        let left = g
+            .host_remaining_research_cost(pid, Name::new(current))
+            .unwrap_or_else(|| (g.tech_cost(current) - g.players[pid].research_progress).max(0.0));
+        if left <= science * POST_PEACE_KEEP_TURNS {
+            return None;
+        }
+        let step = if g.players[pid].techs.contains(&crate::name!("mining")) {
+            masonry
+        } else {
+            crate::name!("mining")
+        };
+        if !g.available_techs(pid).contains(&step) {
+            return None;
+        }
+        if g.host_research_quotes.contains_key(&pid)
+            && (!g.host_research_prerequisites_revealed(step)
+                || g.host_can_research(pid, step) != Some(true)
+                || g.host_remaining_research_cost(pid, Name::new(current))
+                    .is_none()
+                || g.host_remaining_research_cost(pid, step).is_none())
+        {
+            return None;
+        }
+        Some(step)
+    }
+
     fn post_peace_head_keeps_over_walls(
         g: &Game,
         pid: usize,
@@ -235,7 +343,7 @@ impl AdvancedAi {
                 matches!(
                     building.as_str(),
                     "walls" | "medieval_walls" | "renaissance_walls"
-                ) || g.rules.buildings.get(building).is_some_and(|s| s.wonder)
+                )
             }
             Item::Unit { unit } if unit == "settler" => {
                 n_cities < POST_PEACE_SETTLER_MIN_CITIES && turns <= POST_PEACE_KEEP_TURNS
@@ -263,8 +371,7 @@ impl AdvancedAi {
                 matches!(
                     building.as_str(),
                     "walls" | "medieval_walls" | "renaissance_walls"
-                ) || g.rules.buildings.get(building).is_some_and(|s| s.wonder)
-                    || (cost > 0.0 && invested >= 0.5 * cost)
+                ) || (cost > 0.0 && invested >= 0.5 * cost)
             }
             Item::District { .. } => cost > 0.0 && invested >= 0.5 * cost,
             Item::Unit { unit } if unit == "settler" => n_cities < POST_PEACE_SETTLER_MIN_CITIES,
@@ -273,9 +380,75 @@ impl AdvancedAi {
         }
     }
 
+    fn post_peace_head_keeps_over_medieval_walls(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        head: &Item,
+        n_cities: usize,
+    ) -> bool {
+        if Self::post_peace_head_keeps_over_walls(g, pid, cid, head, n_cities) {
+            return true;
+        }
+        let prod = g.city_yields(cid).production.max(0.1);
+        let mult = g.item_prod_mult(pid, cid, Some(head)).max(0.1);
+        let cost = g.item_cost_for_city(pid, cid, head);
+        let invested = g.item_invested_production(cid, head);
+        let remaining = (cost - invested).max(0.0);
+        let turns = g
+            .host_production_turns(cid, head)
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .unwrap_or(remaining / (prod * mult));
+        if turns <= POST_PEACE_MEDIEVAL_KEEP_TURNS + f64::EPSILON {
+            return true;
+        }
+        // Ancient Walls already stand, so never discard substantial invested
+        // progress or displace military, economy-critical, or victory builds.
+        if cost > 0.0 && invested >= 0.25 * cost {
+            return true;
+        }
+        match head {
+            Item::Project { .. } => true,
+            Item::District { district, .. } => matches!(
+                g.district_family(*district).as_str(),
+                "campus"
+                    | "theater_square"
+                    | "industrial_zone"
+                    | "commercial_hub"
+                    | "harbor"
+                    | "spaceport"
+            ),
+            Item::Building { building } => matches!(
+                building.as_str(),
+                "university"
+                    | "research_lab"
+                    | "art_museum"
+                    | "archaeological_museum"
+                    | "broadcast_center"
+                    | "factory"
+                    | "coal_power_plant"
+                    | "oil_power_plant"
+                    | "nuclear_power_plant"
+                    | "stock_exchange"
+                    | "seaport"
+            ),
+            Item::Unit { unit } => {
+                Self::deterrence_land_unit(g, unit)
+                    || matches!(
+                        unit.as_str(),
+                        "trader" | "builder" | "archaeologist" | "rock_band" | "naturalist"
+                    )
+                    || (*unit == "settler" && n_cities < POST_PEACE_SETTLER_MIN_CITIES)
+            }
+            _ => false,
+        }
+    }
+
     /// During an active post-peace defense hold, prioritize finishing Ancient
-    /// Walls in unwalled cities and training garrison defenders while our army
-    /// lags nearby neighbors. Exact no-op outside the hold or on `legacy()`.
+    /// Walls in unwalled cities, training garrison defenders while our army
+    /// lags nearby neighbors, and escalating walled capital/frontier cities to
+    /// Medieval Walls once `castles` is known and standing army readiness is
+    /// met. Exact no-op outside the hold or on `legacy()`.
     pub(super) fn claim_post_peace_defense_hold(&self, g: &mut Game, pid: usize) {
         let Some((rival, theirs)) = self.post_peace_defense_hold_threat(g, pid) else {
             return;
@@ -383,109 +556,254 @@ impl AdvancedAi {
         // garrison-per-city plus reserve floor.
         let counts = self.counts(g, pid);
         let garrison_target = n_cities.saturating_add(1);
-        if counts.military >= garrison_target {
-            return;
-        }
-        let mut queued_defenders = city_ids
-            .iter()
-            .filter(|cid| {
-                matches!(
-                    g.cities[*cid].queue.first(),
-                    Some(Item::Unit { unit }) if Self::deterrence_land_unit(g, unit)
-                )
-            })
-            .count();
-        if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE {
-            return;
-        }
-        let max_turns = g.standard_duration(POST_PEACE_MAX_DEFENDER_STANDARD_TURNS) as f64;
-        let discount = g.unit_maintenance_discount(pid);
-        let surcharge = g.policy_effect(pid, crate::name!("unit_maintenance_surcharge"));
-        let mut defender_picks: Vec<(bool, f64, u32, Item)> = Vec::new();
-        for &cid in &city_ids {
-            let city = &g.cities[&cid];
-            if city.queue.first().is_some_and(|head| {
-                Self::post_peace_head_keeps_over_defender(g, pid, cid, head, n_cities)
-            }) {
-                continue;
-            }
-            let has_local_shooter = g.units.values().any(|unit| {
-                unit.owner == pid
-                    && g.wdist(unit.pos, city.pos) <= 2
-                    && g.rules.units.get(unit.kind).is_some_and(|spec| {
-                        spec.class == "military" && spec.has_ranged_attack() && !spec.siege
-                    })
-            });
-            let pick = if !has_local_shooter || counts.ranged <= counts.melee {
-                Self::garrison_shooter_for(g, pid, cid)
-                    .map(|u| u.to_string())
-                    .or_else(|| {
+        if counts.military < garrison_target {
+            let mut queued_defenders = city_ids
+                .iter()
+                .filter(|cid| {
+                    matches!(
+                        g.cities[*cid].queue.first(),
+                        Some(Item::Unit { unit }) if Self::deterrence_land_unit(g, unit)
+                    )
+                })
+                .count();
+            if queued_defenders < POST_PEACE_DEFENDERS_AT_ONCE {
+                let max_turns = g.standard_duration(POST_PEACE_MAX_DEFENDER_STANDARD_TURNS) as f64;
+                let discount = g.unit_maintenance_discount(pid);
+                let surcharge = g.policy_effect(pid, crate::name!("unit_maintenance_surcharge"));
+                let mut defender_picks: Vec<(bool, f64, u32, Item)> = Vec::new();
+                for &cid in &city_ids {
+                    let city = &g.cities[&cid];
+                    if city.queue.first().is_some_and(|head| {
+                        Self::post_peace_head_keeps_over_defender(g, pid, cid, head, n_cities)
+                    }) {
+                        continue;
+                    }
+                    let has_local_shooter = g.units.values().any(|unit| {
+                        unit.owner == pid
+                            && g.wdist(unit.pos, city.pos) <= 2
+                            && g.rules.units.get(unit.kind).is_some_and(|spec| {
+                                spec.class == "military" && spec.has_ranged_attack() && !spec.siege
+                            })
+                    });
+                    let pick = if !has_local_shooter || counts.ranged <= counts.melee {
+                        Self::garrison_shooter_for(g, pid, cid)
+                            .map(|u| u.to_string())
+                            .or_else(|| {
+                                self.base.combined_arms_unit(
+                                    g,
+                                    pid,
+                                    cid,
+                                    counts.melee,
+                                    counts.ranged,
+                                )
+                            })
+                    } else {
                         self.base
                             .combined_arms_unit(g, pid, cid, counts.melee, counts.ranged)
-                    })
-            } else {
-                self.base
-                    .combined_arms_unit(g, pid, cid, counts.melee, counts.ranged)
-                    .or_else(|| self.base.best_military(g, pid, cid, Some(false)))
-            };
-            let Some(unit) = pick.filter(|u| Self::deterrence_land_unit(g, &Name::new(u))) else {
-                continue;
-            };
-            let item = Item::Unit {
-                unit: Name::new(&unit),
-            };
-            if !g.can_produce(pid, cid, &item) {
-                continue;
+                            .or_else(|| self.base.best_military(g, pid, cid, Some(false)))
+                    };
+                    let Some(unit) = pick.filter(|u| Self::deterrence_land_unit(g, &Name::new(u)))
+                    else {
+                        continue;
+                    };
+                    let item = Item::Unit {
+                        unit: Name::new(&unit),
+                    };
+                    if !g.can_produce(pid, cid, &item) {
+                        continue;
+                    }
+                    let base_upkeep = g
+                        .rules
+                        .units
+                        .get(Name::new(&unit))
+                        .map_or(0.0, |spec| spec.maintenance);
+                    let net_upkeep = (base_upkeep - discount).max(0.0) + surcharge;
+                    if net_upkeep > 0.0
+                        && (self.drained(g, pid)
+                            || (g.players[pid].gold_per_turn < net_upkeep
+                                && g.players[pid].gold < 40.0))
+                    {
+                        continue;
+                    }
+                    let turns = g
+                        .host_production_turns(cid, &item)
+                        .filter(|t| t.is_finite() && *t > 0.0)
+                        .unwrap_or_else(|| {
+                            g.item_remaining_cost_for_city(pid, cid, &item)
+                                / g.city_yields(cid).production.max(0.1)
+                        });
+                    if turns > max_turns {
+                        continue;
+                    }
+                    defender_picks.push((has_local_shooter, turns, cid, item));
+                }
+                defender_picks.sort_by_shared(|a, b| {
+                    a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+                });
+                for (_, turns, cid, item) in defender_picks {
+                    if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE {
+                        break;
+                    }
+                    let name = g.cities[&cid].name.clone();
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: item.clone(),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        queued_defenders += 1;
+                        think!(
+                            self.journal(),
+                            Military,
+                            Decision,
+                            "{name} trains {} during post-peace defense hold",
+                            Self::plain_item(&item);
+                            "post-peace-defense-hold: {} fields {theirs:.0} power vs our {:.0}; rebuilding garrisons ({turns:.1} turns)",
+                            g.players[rival].civ,
+                            g.military_power(pid)
+                        );
+                    }
+                }
             }
-            let base_upkeep = g
-                .rules
-                .units
-                .get(Name::new(&unit))
-                .map_or(0.0, |spec| spec.maintenance);
-            let net_upkeep = (base_upkeep - discount).max(0.0) + surcharge;
-            if net_upkeep > 0.0
-                && (self.drained(g, pid)
-                    || (g.players[pid].gold_per_turn < net_upkeep && g.players[pid].gold < 40.0))
+            return;
+        }
+
+        // Pass 3: Tier-2 Walls (`medieval_walls`) escalation on the capital or
+        // directly exposed frontier (non-capital cities only when no second
+        // major war is active) once solvent, before `rifling` / Modern era
+        // (`Steel` Urban Defenses), `castles` is known, Ancient Walls already
+        // stand, standing army readiness is met (`counts.military >=
+        // garrison_target`), and the post-peace neighbor holds >= 1.5x power.
+        let my_power = g.military_power(pid).max(1.0);
+        let own_tech_era = g.players[pid]
+            .techs
+            .iter()
+            .filter_map(|t| g.rules.techs.get(t))
+            .map(|spec| spec.era)
+            .max()
+            .unwrap_or(0);
+        if self.drained(g, pid)
+            || own_tech_era > POST_PEACE_MEDIEVAL_MAX_PLAYER_ERA
+            || g.players[pid].techs.contains(&crate::name!("rifling"))
+            || !g.players[pid].techs.contains(&crate::name!("castles"))
+            || theirs < my_power * POST_PEACE_MEDIEVAL_WALLS_RATIO
+        {
+            return;
+        }
+        let at_major_war = g.at_war_with_a_major(pid);
+        let medieval_walls = Item::Building {
+            building: crate::name!("medieval_walls"),
+        };
+        let mut tier2_builds = city_ids
+            .iter()
+            .filter(|cid| g.cities[*cid].queue.first() == Some(&medieval_walls))
+            .count();
+        let visible = g.player_vision_frame(pid);
+        let threat_soldiers: Vec<Pos> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner != pid
+                    && Self::post_peace_non_allied_major(g, pid, unit.owner)
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+                    && g.rules.units.get(unit.kind).is_some_and(|spec| {
+                        spec.class == "military"
+                            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    })
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        struct MedievalWallPick {
+            order: (bool, i32, i32, u32),
+            invested: bool,
+            turns: f64,
+            cid: u32,
+        }
+        let mut medieval_picks: Vec<MedievalWallPick> = Vec::new();
+        for &cid in &city_ids {
+            let city = &g.cities[&cid];
+            if !city.buildings.contains(&crate::name!("walls"))
+                || city.buildings.contains(&crate::name!("medieval_walls"))
+                || city.buildings.contains(&crate::name!("renaissance_walls"))
+                || city.queue.first() == Some(&medieval_walls)
+                || !g.can_produce(pid, cid, &medieval_walls)
             {
                 continue;
             }
-            let turns = g
-                .host_production_turns(cid, &item)
-                .filter(|t| t.is_finite() && *t > 0.0)
-                .unwrap_or_else(|| {
-                    g.item_remaining_cost_for_city(pid, cid, &item)
-                        / g.city_yields(cid).production.max(0.1)
-                });
-            if turns > max_turns {
+            if at_major_war && !city.is_capital {
                 continue;
             }
-            defender_picks.push((has_local_shooter, turns, cid, item));
+            let nearest = threat_cities
+                .iter()
+                .map(|pos| g.wdist(city.pos, *pos))
+                .min()
+                .unwrap_or(i32::MAX);
+            let soldier_near = threat_soldiers
+                .iter()
+                .any(|pos| g.wdist(city.pos, *pos) <= POST_PEACE_SOLDIER_TILES);
+            if !city.is_capital && nearest > POST_PEACE_MEDIEVAL_FRONTIER_TILES && !soldier_near {
+                continue;
+            }
+            let invested = g.item_invested_production(cid, &medieval_walls) > 0.0;
+            let turns = g
+                .host_production_turns(cid, &medieval_walls)
+                .filter(|t| t.is_finite() && *t > 0.0)
+                .unwrap_or_else(|| {
+                    g.item_remaining_cost_for_city(pid, cid, &medieval_walls)
+                        / g.city_yields(cid).production.max(0.1)
+                });
+            if !invested && turns > POST_PEACE_MAX_MEDIEVAL_WALL_TURNS {
+                continue;
+            }
+            if city.queue.first().is_some_and(|head| {
+                Self::post_peace_head_keeps_over_medieval_walls(g, pid, cid, head, n_cities)
+            }) {
+                continue;
+            }
+            medieval_picks.push(MedievalWallPick {
+                order: (!city.is_capital, nearest, -city.pop, cid),
+                invested,
+                turns,
+                cid,
+            });
         }
-        defender_picks
-            .sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-        for (_, turns, cid, item) in defender_picks {
-            if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE {
-                break;
+        medieval_picks.sort_by_key_shared(|pick| pick.order);
+        for MedievalWallPick {
+            invested,
+            turns,
+            cid,
+            ..
+        } in medieval_picks
+        {
+            if !invested
+                && (tier2_builds >= POST_PEACE_MEDIEVAL_WALLS_AT_ONCE
+                    || wall_builds + tier2_builds >= POST_PEACE_WALLS_AT_ONCE)
+            {
+                continue;
             }
             let name = g.cities[&cid].name.clone();
             if g.apply(
                 pid,
                 &Action::Produce {
                     city: cid,
-                    item: item.clone(),
+                    item: medieval_walls.clone(),
                 },
             )
             .is_ok()
             {
-                queued_defenders += 1;
+                tier2_builds += 1;
                 think!(
                     self.journal(),
                     Military,
                     Decision,
-                    "{name} trains {} during post-peace defense hold",
-                    Self::plain_item(&item);
-                    "post-peace-defense-hold: {} fields {theirs:.0} power vs our {:.0}; rebuilding garrisons ({turns:.1} turns)",
+                    "{name} escalates to Medieval Walls during post-peace defense hold";
+                    "post-peace-medieval-walls: {} fields {theirs:.0} power ({:.1}x our {:.0}); reinforcing walled frontier ({turns:.1} turns)",
                     g.players[rival].civ,
+                    theirs / my_power,
                     g.military_power(pid)
                 );
             }

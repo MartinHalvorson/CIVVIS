@@ -33,11 +33,12 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 8 gives rivals new ways to handle a shortage of gold or
-production. They can also protect their religion and contest a
-diplomatic victory. Existing games keep their opening strategies.
-Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
-without strategies even when **Choose AI** was set to the default.
+With version 9 the [full CIVVIS engine](#the-full-engine-in-single-player)
+can play these opponents, once the free CIVVIS app is open beside the
+game; on a Mac the app can also start by itself with the game. Without the app the mod's own AI plays them: it chooses policy
+cards more often again, puts a Campus and its Library first, and
+prepares a launch city before Rocketry. Existing games keep their
+opening strategies.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -88,6 +89,26 @@ checked the download. It never edits your subscription.
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
 mod enabled while continuing a save that uses it.
+
+### When a rival is close to winning
+
+Civ VI warns you when another civilization nears a Culture Victory, but has
+no such warning for the other victories. In a game with CIVVIS opponents you
+get a notification when:
+
+- a foreign religion leads in your civilization, or is one city short of it
+- a foreign religion leads in every civilization but one
+- a rival needs two more launches for a Science Victory, then one, and when
+  its expedition has left
+- a rival is four points or less from a Diplomatic Victory
+
+Click one to see the place: the city of yours that decides, or the rival's
+capital if you have explored it. Each notification comes once in a game, and
+a newer one takes the place of the last about the same kind of victory.
+
+World Rankings shows the same facts. A civilization you have not met is never
+named. Teammates and victory types that are switched off cause no warning.
+Network games have none.
 
 ### Checking a CIVVIS opponent
 
@@ -302,14 +323,33 @@ merge. It plays every one of those games with both builds and stops at the first
 do not share: which technology, civic, government, cards, war, city focus or production, and
 on which tile. It reads the scripts only. `not_compared` names the other files that differ.
 
-1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
-   Check the item ID, visibility and description while signed out.
+1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
+
+   ```sh
+   python3 tools/civ6_control/workshop_upload.py check ~/AI-fix-stage                  # asks Steam, changes nothing
+   python3 tools/civ6_control/workshop_upload.py upload ~/AI-fix-stage --build BUILD   # the build that was tested
+   python3 tools/civ6_control/workshop_upload.py fetch ~/AI-fix-stage --build BUILD    # compares Steam's copy, file by file
+   ```
+
+   It uses the running Steam client, so it needs no password and no `steamcmd`. It
+   refuses other files than BUILD, a version that is not newer, and an item that is
+   not public or belongs to another account. The change note must begin with
+   "Version N. " and the page must say what changed in that version.
+   `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
+   run `check` before anything else: a second upload is a second update for every player.
+   Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
+   does the same from the publishing account. Check the item ID, visibility and
+   description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 8 (build
+   from the revision that built the item. For version 9 (build
+   `621c5f6eea13`, on Steam since 2026-12-25), use
+   [`3408acf210`](https://civvis.ai/github/commit/3408acf210c7c8fc2bed8f5cfdcc67279e84e793)
+   from the branch of [the version 9 release](https://civvis.ai/github/pull/9447).
+   Its merge holds later changes under the same number. For version 8 (build
    `a9829bfa8524`), use
    [`2d7b4f6e7a`](https://civvis.ai/github/commit/2d7b4f6e7a5f7f3b0de6631a5ec9113d25b16bad),
    the merge of [the Hot Seat fix](https://civvis.ai/github/pull/9244).
@@ -336,6 +376,8 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    Omit `--item ID` for automatic ID detection. Use `--logs DIR`
    for a custom log location. The separate `verify OUT --logs DIR` check
    can also inspect a local build but cannot establish Steam delivery.
+   Start the match by hand: a `civ6_play.py` or bench game loads the measuring
+   mod too, and the check refuses it.
 4. Confirm the setup options, chart and absence of unknown rivals. Save and
    reload, then check that playbooks still work. Test a fresh launch with
    religion and diplomacy off. Check `Database.log` and `Lua.log` when available.
@@ -623,7 +665,8 @@ establish installation and activation. They do not measure win rates.
 With the CIVVIS app open beside the game (**Single Player** in its window, or
 `python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
 own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players and use the same **CIVVIS bonuses** setting as the standalone mod. The engine
+players and use the same **CIVVIS bonuses** setting as the standalone mod
+([In the Steam mod](CIV6_HOTSEAT_HANDICAP.md#in-the-steam-mod)). The engine
 sees what that rival can see, and saves are ordinary Single Player saves.
 
 1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
@@ -665,7 +708,9 @@ genome with the live lists):
 | One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
 
 The first row is the real game's too: engine rivals won there on Science at turns 138 and
-140.
+140. With goals of their own they won real games on Science at turns 129 and 137 and on Culture
+at turn 117, and, played on from one save of turn 64, on Religion at turn 102 and on Culture at
+turn 111 (Deity, Online, five engine rivals, the person's seat played by a test script).
 
 Only one seat plays for Culture, although the simulator likes several. That victory needs
 more visitors than any rival keeps tourists at home, and in the real game a second Culture

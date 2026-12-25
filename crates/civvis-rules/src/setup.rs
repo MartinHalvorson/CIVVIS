@@ -14,20 +14,22 @@ use serde::{Deserialize, Serialize};
 ///
 /// This is the outermost setting on the lobby — it is asked before the game
 /// mode, because it decides what every other question means. CIVVIS models
-/// Civilization VI, so Civilization VI is the only answer today; the setting
-/// exists so that a second ruleset can be added without the first one having
-/// been an unstated assumption baked through the setup screen.
+/// Civilization VI, as Firaxis ships it or with the numbers of Better Balanced
+/// Game, the rules mod league games are played on. Like the Future Era it is
+/// resolved in [`crate::rules::Rules::for_game`] and recorded on the save.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BaseRuleset {
     #[default]
     Civ6,
+    Bbg,
 }
 
 impl BaseRuleset {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Civ6 => "civ6",
+            Self::Bbg => "bbg",
         }
     }
 
@@ -48,13 +50,22 @@ pub struct BaseRulesetSpec {
     pub ruleset: BaseRuleset,
 }
 
-pub const BASE_RULESETS: [BaseRulesetSpec; 1] = [BaseRulesetSpec {
-    id: "civ6",
-    name: "Civ 6",
-    description:
-        "Civilization VI with Rise & Fall and Gathering Storm — the rules every other setting on this screen is expressed in.",
-    ruleset: BaseRuleset::Civ6,
-}];
+pub const BASE_RULESETS: [BaseRulesetSpec; 2] = [
+    BaseRulesetSpec {
+        id: "civ6",
+        name: "Civ 6",
+        description:
+            "Civilization VI with Rise & Fall and Gathering Storm — the rules every other setting on this screen is expressed in.",
+        ruleset: BaseRuleset::Civ6,
+    },
+    BaseRulesetSpec {
+        id: "bbg",
+        name: "Better Balanced Game",
+        description:
+            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, and combat without a die. What it changes about abilities, policy cards and beliefs is not in yet.",
+        ruleset: BaseRuleset::Bbg,
+    },
+];
 
 /// One rung of the ladder a game can open on.
 ///
@@ -402,6 +413,7 @@ pub enum MapScript {
     SmallContinents,
     Primordial,
     TiltedAxis,
+    Highlands,
     Fjords,
     Islands,
     WaterWorld,
@@ -458,6 +470,7 @@ impl MapScript {
             Self::SmallContinents => "small_continents",
             Self::Primordial => "primordial",
             Self::TiltedAxis => "tilted_axis",
+            Self::Highlands => "highlands",
             Self::Fjords => "fjords",
             Self::Islands => "islands",
             Self::WaterWorld => "water_world",
@@ -753,6 +766,7 @@ impl MapScript {
             | Self::SmallContinents
             | Self::Primordial
             | Self::TiltedAxis
+            | Self::Highlands
             | Self::Islands => MapMenuGroup::Original,
             Self::DuelPangaea
             | Self::MirrorPlanet
@@ -791,7 +805,7 @@ impl MapScript {
     /// Pangaea 40% and 49%, Small Continents 36% and 40%, Islands 32% and 34%,
     /// Inland Sea 84% and 76%, Lakes 88% and 90%, Seven Seas 60% and 58%,
     /// Continents & Islands 45% and 46%, Primordial 47% and 46%. Tilted Axis is
-    /// flat alone, at 45%.
+    /// flat alone, at 45%. Highlands is 86% on both.
     pub const fn land_percent(self) -> u32 {
         match self {
             Self::LandOnly => 95,
@@ -821,6 +835,7 @@ impl MapScript {
             Self::SmallContinents => 38,
             Self::Primordial => 47,
             Self::TiltedAxis => 45,
+            Self::Highlands => 86,
             // Forty percent open water, forty percent ordinary land, and
             // twenty percent mountains. Mountains are land in the generator,
             // so this is sixty percent total non-water terrain.
@@ -1303,7 +1318,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 28] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 29] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1393,6 +1408,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 28] = [
         name: "Tilted Axis",
         description: "A flat world tipped on its side: ice and snow round the middle of the map, green country in a ring about it, and cold again in the corners. Four edges, none of them joined.",
         script: MapScript::TiltedAxis,
+    },
+    MapScriptSpec {
+        id: "highlands",
+        name: "Highlands",
+        description: "High ground from edge to edge: hills and mountain ranges with a few passes through them, lakes and small seas in the hollows, and short rivers that run down to them.",
+        script: MapScript::Highlands,
     },
     MapScriptSpec {
         id: "fjords",

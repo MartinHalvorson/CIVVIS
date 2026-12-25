@@ -129,7 +129,7 @@ impl AdvancedAi {
     // ---- what the turn starts from
 
     fn read_the_rules_in_play(&mut self, g: &mut Game, pid: usize) {
-        // See `last_civ_standing`: "one more turn" leaves one lane.
+        // See `last_civ_standing`: "last civ standing" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         self.reads_the_table(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -236,6 +236,8 @@ impl AdvancedAi {
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
         self.play_a_hopeless_duel_for_score(g, pid);
+        // `last_civ_standing`: whatever those chose, conquest it stays.
+        self.plays_for_the_last_civ(g, pid);
     }
 
     fn read_the_lane(&self, g: &Game) -> Lane {

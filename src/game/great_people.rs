@@ -1761,6 +1761,7 @@ impl Game {
             return;
         }
         self.send_waiting_great_people(pid);
+        self.comandantes_retire(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the
@@ -2686,15 +2687,7 @@ impl Game {
     // -------------------------------------------------- city-state envoys
 
     pub fn city_happiness(&self, city: &City) -> &'static str {
-        match self.city_amenity_surplus(city) {
-            5.. => "ecstatic",
-            3..=4 => "happy",
-            0..=2 => "content",
-            -2..=-1 => "displeased",
-            -4..=-3 => "unhappy",
-            -6..=-5 => "unrest",
-            _ => "revolt",
-        }
+        self.happiness_band(city).name.as_str()
     }
 
     /// Scottish Enlightenment has four city-local happiness modifiers. Its

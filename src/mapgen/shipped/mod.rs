@@ -2,11 +2,13 @@
 //!
 //! `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
 //! `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
-//! `Continents_Islands.lua`, `Primordial.lua` and `Tilted_Axis.lua` (Gathering
-//! Storm), with the three utilities they share: `MapUtilities.lua`,
-//! `MountainsCliffs.lua` and `TerrainGenerator.lua`. Each function here is the
-//! Lua function of the same name, read top to bottom, on the engine's own
-//! fractal ([`fractal::CvFractal`]).
+//! `Continents_Islands.lua`, `Primordial.lua`, `Tilted_Axis.lua` (Gathering
+//! Storm) and `Highlands_XP2.lua` (the Byzantium & Gaul Pack), with the three
+//! utilities they share: `MapUtilities.lua`, `MountainsCliffs.lua` and
+//! `TerrainGenerator.lua`. Each function here is the Lua function of the same
+//! name, read top to bottom, on the engine's own fractal
+//! ([`fractal::CvFractal`]). The rivers two of them lay with functions of
+//! their own are in [`sea_rivers`].
 //!
 //! Two things are kept that a tidy rewrite would lose, because they shape the
 //! worlds the game ships:
@@ -33,6 +35,7 @@
 //! same, and the worlds are drawn from the same distribution.
 
 pub mod fractal;
+pub mod sea_rivers;
 
 use crate::rng::Rng;
 use crate::setup::WorldAge;
@@ -71,6 +74,7 @@ pub enum StockScript {
     ContinentsIslands,
     Primordial,
     TiltedAxis,
+    Highlands,
 }
 
 /// `DirectionTypes`, in the engine's order.
@@ -120,12 +124,24 @@ impl Grid {
         }
     }
 
-    /// `Map.GetPlotDistance`, on a map whose edges do not meet. The one script
-    /// that asks draws only such a map.
+    /// [`Grid::adjacent`] by plot index.
+    pub fn across(self, plot: i32, direction: i32) -> Option<i32> {
+        self.adjacent(plot % self.w, plot / self.w, direction)
+            .map(|(x, y)| y * self.w + x)
+    }
+
+    /// `Map.GetPlotDistance`, the shorter way round where the map wraps.
     fn distance(self, from: (i32, i32), to: (i32, i32)) -> i32 {
         let column = |(x, y): (i32, i32)| x - (y - (y & 1)) / 2;
-        let (dq, dr) = (column(to) - column(from), to.1 - from.1);
-        dq.abs().max(dr.abs()).max((dq + dr).abs())
+        let across = |columns: i32| {
+            let (dq, dr) = (column(to) + columns - column(from), to.1 - from.1);
+            dq.abs().max(dr.abs()).max((dq + dr).abs())
+        };
+        if self.wrap_x {
+            across(0).min(across(-self.w)).min(across(self.w))
+        } else {
+            across(0)
+        }
     }
 
     /// `TerrainBuilder.GetFractalFlags()`: what a field has to do to fit the
@@ -201,10 +217,12 @@ impl StockWorld {
 /// `world_age_new`, `world_age_normal` and `world_age_old`: the number a script
 /// gives the lobby's World Age. They are the same in every script drawn here
 /// but Island Plates, which is flatter, and Primordial, which is steeper.
+/// Highlands never reads the setting: it hands its Volcanoes a plain 5.
 pub fn world_age(script: StockScript, setting: WorldAge) -> i32 {
     let (new, standard, old) = match script {
         StockScript::IslandPlates => (3, 2, 1),
         StockScript::Primordial => (7, 5, 3),
+        StockScript::Highlands => (5, 5, 5),
         _ => (5, 3, 2),
     };
     match setting {
@@ -225,6 +243,12 @@ pub fn wraps_east_west(script: StockScript) -> bool {
 /// on.
 pub fn tilted_pole(w: i32, h: i32) -> (i32, i32) {
     ((w + 1) / 2, (h + 1) / 2)
+}
+
+/// Whether a stock script lays its rivers from the sea inland, with functions
+/// of its own ([`sea_rivers`]).
+pub fn rivers_start_at_the_sea(script: StockScript) -> bool {
+    matches!(script, StockScript::InlandSea | StockScript::Highlands)
 }
 
 /// Run a stock script as far as `ApplyBaseTerrain`: land and sea, hills and
@@ -252,6 +276,7 @@ pub fn generate(
         StockScript::ContinentsIslands => continents_islands_plot_types(grid, world_age, rng),
         StockScript::Primordial => primordial_plot_types(grid, world_age, rng),
         StockScript::TiltedAxis => tilted_axis_plot_types(grid, world_age, rng),
+        StockScript::Highlands => highlands_plot_types(grid, rng),
     };
     let no_coastal_mountains = script == StockScript::Pangaea;
     let bands = match script {
@@ -999,6 +1024,51 @@ fn tilted_axis_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTabl
     };
     apply_tectonics(grid, &tectonics, &mut plot_types, rng);
     add_lonely_mountains(grid, &mut plot_types, f64::from(8 + world_age * 3), rng);
+    plot_types
+}
+
+/// `GeneratePlotTypes` in `Highlands_XP2.lua`: land from edge to edge, with
+/// one field for its lakes and one for its heights. The highest quarter of the
+/// heights is Mountain and the next third Hills, and a third field opens
+/// passes through the ranges, a few plots of Hills each.
+///
+/// No plate is laid and no lone peak raised. The cut for the passes is taken
+/// before the ridges are blended into their field, and the fields are laid
+/// without the map's wrap, so the ground breaks at the map's seam.
+fn highlands_plot_types(grid: Grid, rng: &mut Rng) -> PlotTable {
+    let (w, h) = (grid.w, grid.h);
+    let plates = 4;
+    let grain = plates + 1;
+    let (lakes, hills, mountains) = (15, 43, 75);
+    let heights = CvFractal::create(rng, w, h, grain, 0, 6, 5);
+    let basins = CvFractal::create(rng, w, h, 3, 0, 6, 5);
+    let mut passes = CvFractal::create(rng, w, h, grain, 0, 6, 5);
+    let lakes_threshold = basins.height_from_percent(100 - lakes);
+    let hills_threshold = heights.height_from_percent(hills);
+    let mountains_threshold = heights.height_from_percent(mountains);
+    let pass_threshold = passes.height_from_percent(85);
+    passes.build_ridges(rng, plates, 0, 1, 2);
+
+    let mut plot_types = PlotTable::new();
+    for x in 0..w {
+        for y in 0..h {
+            let height = heights.height(x, y);
+            let plot = if basins.height(x, y) >= lakes_threshold {
+                PLOT_OCEAN
+            } else if height >= mountains_threshold {
+                if passes.height(x, y) >= pass_threshold {
+                    PLOT_HILLS
+                } else {
+                    PLOT_MOUNTAIN
+                }
+            } else if height >= hills_threshold {
+                PLOT_HILLS
+            } else {
+                PLOT_LAND
+            };
+            plot_types.set(y * w + x + 1, plot);
+        }
+    }
     plot_types
 }
 

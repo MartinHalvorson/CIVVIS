@@ -37,6 +37,10 @@ pub(super) struct Later<'a> {
     pub moved: bool,
     /// The unit stood where the order sent it.
     pub move_reached: bool,
+    /// Post-wake `host_move` callbacks moved the unit onto a different tile
+    /// without refusal (e.g. a lateral detour around an obstacle at equal
+    /// hex distance to the destination).
+    pub move_progressed: bool,
     /// We sent another policy deck, and that is the one in force.
     pub policy_deck: bool,
 }

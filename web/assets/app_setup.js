@@ -460,6 +460,9 @@ function selectedSimulationSummary(settings = null) {
     .find(option => option.value && !option.disabled)?.value;
   const future = futureEra && futureEra !== stockFuture
     ? chosenText("futureera", futureEra) : "";
+  const baseRuleset = settings ? settings.base_ruleset : readSetting("baseruleset");
+  const ruleset = baseRuleset && baseRuleset !== "civ6"
+    ? chosenText("baseruleset", baseRuleset) : "";
   // Free-for-all is what you get by choosing nothing, so only a real division
   // is worth a clause — and it is named by its split, which is the part that
   // depends on a size this line has already reported.
@@ -469,7 +472,7 @@ function selectedSimulationSummary(settings = null) {
     ? teamRuleFromArray(settings.teams)
     : document.getElementById("teams")?.value;
   const teams = teamRule && teamRule !== "ffa" ? teamPhrase(players, teamRule) : "";
-  return [mode, arena, size, map, speed, era, future, teams].filter(Boolean).join(" · ");
+  return [mode, arena, size, map, speed, ruleset, era, future, teams].filter(Boolean).join(" · ");
 }
 function simulationSettingsKey(settings) {
   return JSON.stringify(settings);
@@ -516,6 +519,7 @@ function applyQueuedSimulationSettings(settings) {
   syncLeaderPool();
   syncCustomLeaderSelection();
   document.getElementById("baseruleset").value = settings.base_ruleset || "civ6";
+  syncModSummary();
   if (settings.start_era) document.getElementById("startera").value = settings.start_era;
   if (settings.future_era) document.getElementById("futureera").value = settings.future_era;
   const victories = new Set(settings.victories || []);
@@ -1404,6 +1408,9 @@ async function startNewSimulation(restartSource = "manual") {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(payload) });
     if (next.error) throw new Error(next.error);
+    // Another ruleset's costs come before the picture: nothing would draw them
+    // again until a person ends the first turn. The same ruleset's can follow.
+    if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);
     render(next);
     setPace({paused: wasPaused});
     reportSpecStatus();
@@ -1487,10 +1494,11 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
 // that this panel has, and a map drawn from those of its pool the engine
 // draws. A match drafts its map; here the roll does. Everything else, such as
 // the seat's leader and the rivals' strategy, stays as it was chosen.
-const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis"];
+const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
+  baseruleset: "bbg",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
@@ -1502,6 +1510,7 @@ function startLeagueGame() {
     if (id === "np") syncTeams();
   }
   for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncModSummary();
   syncCustomLeaderSelection();
   startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
 }
@@ -6310,7 +6319,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   const painter = planetGpuMapPainterFrame(ahead, frame);
   // A turn's frame shows all of that turn: the ground of another view is
   // finished for it, and only the frames before it may go without.
-  const cut = ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : cut && !viewChanging ? 6 : 3);
+  const cut = !want.beside && ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling || want.beside ? 1 : cut && !viewChanging ? 6 : 3);
   let painted = 0;
   for (const square of [...ahead.pending]) {
     if (!planetGpuMapSquareShows(square, frame)) continue;
@@ -6356,7 +6365,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
     drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 && (viewChanging || begun?.ground === ground);
   // A cut to another view is no zoom: its ground is made once, and sharp.
   const whole = !bake || bake.ground !== ground && !standsIn;
-  const moving = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
+  // Few known tiles and no graphics processor: the canvas goes on with them
+  // until this ground is painted beside it, a square or two a frame.
+  const beside = Boolean(map.soft) && (whole || standsIn) && planetSoftFew();
+  const moving = beside ? planetGpuMapSettling(map) : !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
   const keeps = planetGpuMapKeepsDistance(map, frame.radius, started) && moving && !far && !standsIn, settling = moving && !keeps;
   const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
@@ -6373,6 +6385,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
+    if (beside) {
+      planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize, beside}, settling);
+      gpuNeedsSettledPaint = true; return "first squares";
+    }
     if (standsIn) {
       if (!planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) { gpuNeedsSettledPaint = true; return ""; }
       bake = map.bake;
@@ -6415,7 +6431,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
     cx = canvasContext; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
     if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;
-    PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole) PLANET_GPU_MAP_STATS.fullBakes++;
+    PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole && !beside) PLANET_GPU_MAP_STATS.fullBakes++;
     const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
   }
   return "";
@@ -6433,23 +6449,30 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // pixel of the globe what the ground's shaders do
 // (docs/VIEWER_SMOOTHNESS.md, "Without a graphics processor").
 //
-// What the canvas costs goes by tiles, and this by pixels. So a view with fewer
-// than PLANET_SOFT_TILES known tiles on it is the canvas's still (one people's
-// view, most of it bare parchment), and so is one closer than the largest face
-// serves, PLANET_SOFT_STRETCH times what that is sharpest for.
-const PLANET_SOFT_TILES = 1000;
+// It is the quicker however few tiles are known, one people's first hundred on a
+// globe of bare parchment too. A view closer than the largest face serves,
+// PLANET_SOFT_STRETCH times what that is sharpest for, is the canvas's still.
 const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
 }
-// Whether so few known tiles face the viewer that the canvas is the quicker. A
-// tenth more than that hands them to the pixels, which then keep them until
-// they are fewer: a globe that turns on the line does not change hands.
-function planetSoftFewTiles(map, {basis:{out}, sheet}) {
-  const behind = sheet ?? -.03, enough = PLANET_SOFT_TILES * (map.soft.drawn ? 1 : 1.1); let known = 0;
-  for (let cell = 0; cell < map.cells.length && known < enough; cell++) if (dot3(map.cells[cell].center, out) > behind && TMAP.get(map.cellKeys[cell])) known++;
-  return !(map.soft.drawn = known >= enough);
+// The squares take many frames' time to paint. The canvas paints a picture of the
+// whole globe in no less, but one of few tiles in a fraction of it. So where
+// few are known the page's first pictures are the canvas's, and the squares are
+// begun a frame after the stage has been seen (`stage-settled`, above) and the
+// engine is there, which needs the processor more until then (`engineLoading`).
+const PLANET_SOFT_FEW = 1000;
+function planetSoftFew() { return state.map.tiles.length < PLANET_SOFT_FEW; }
+function planetSoftWaits(gpu) {
+  if (gpu.seen === undefined) {
+    gpu.seen = !planetSoftFew();
+    if (gpu.seen) return false;
+    const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled") || engineLoading();
+    const next = () => requestAnimationFrame(() => unseen() ? next() : requestAnimationFrame(() => setTimeout(() => { gpu.seen = true; if (state) draw(); })));
+    next();
+  }
+  return !gpu.seen;
 }
 // A pixel is some forty steps of arithmetic, and vector instructions take four
 // channels or four pixels a step: `planetSoftFill` below, built from

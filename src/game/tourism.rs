@@ -691,7 +691,35 @@ impl Game {
         if divisor <= 0.0 {
             return 0;
         }
-        (self.tourism_pressure_against(source, target) / divisor).floor() as i64
+        let drawn =
+            |by: usize| (self.tourism_pressure_against(by, target) / divisor).floor() as i64;
+        let ours = drawn(source);
+        // A mirrored board has the host's totals and no lifetime Culture.
+        if ours <= 0 || !self.observed_public_empire_stats.is_empty() {
+            return ours;
+        }
+        // Nobody can send abroad more tourists than it has: past that, each
+        // civilization's share is cut to fit (`docs/FIDELITY.md`, "A
+        // civilization hands out only the tourists it has").
+        let made = self.tourists_made(target);
+        let all = self
+            .players
+            .iter()
+            .filter(|by| {
+                by.id != target && by.alive && by.is_major() && !self.same_team(by.id, target)
+            })
+            .map(|by| drawn(by.id).max(0))
+            .sum::<i64>();
+        if all <= made {
+            ours
+        } else {
+            ours * made / all
+        }
+    }
+
+    /// Every tourist `pid`'s Culture has made, at home or abroad.
+    fn tourists_made(&self, pid: usize) -> i64 {
+        (self.players[pid].culture_lifetime / 100.0).floor() as i64
     }
 
     pub fn domestic_tourists(&self, pid: usize) -> i64 {
@@ -709,7 +737,7 @@ impl Game {
         {
             return observed as i64;
         }
-        let generated = (self.players[pid].culture_lifetime / 100.0).floor() as i64;
+        let generated = self.tourists_made(pid);
         let divisor = self.tourism_per_visitor();
         let visiting_elsewhere = self
             .players
@@ -722,6 +750,26 @@ impl Game {
         // of 174 live readings, 2026-10-31), and a negative native pool let
         // any rival clear the Culture Victory bar against it.
         generated.saturating_sub(visiting_elsewhere).max(0)
+    }
+
+    /// Whether `by` is culturally dominant over `over`: more tourists visit it
+    /// from everywhere than `over` keeps at home.
+    pub(super) fn culturally_dominates(&self, by: usize, over: usize) -> bool {
+        if by == over || !self.players[by].is_major() || !self.players[over].is_major() {
+            return false;
+        }
+        // On a live board require both standings. A missing domestic count
+        // must never turn into an apparent zero.
+        let stats = &self.observed_public_empire_stats;
+        if !stats.is_empty() {
+            return stats
+                .get(&by)
+                .and_then(|theirs| theirs.foreign_tourists)
+                .zip(stats.get(&over).and_then(|home| home.domestic_tourists))
+                .is_some_and(|(visitors, domestic)| visitors > domestic);
+        }
+        let visitors = self.foreign_tourists(by);
+        visitors > 0 && visitors > self.domestic_tourists(over)
     }
 
     fn government_tourism_intolerance(&self, pid: usize) -> f64 {
@@ -754,14 +802,22 @@ impl Game {
                 })
     }
 
+    /// Whether a Trade Route runs between the two, whoever sends it: the
+    /// Tourism of both gains by it.
     pub(crate) fn has_tourism_trade_route(&self, source: usize, target: usize) -> bool {
         self.routes.iter().any(|route| {
-            route.owner == source
-                && route.ends > self.turn
+            let other = if route.owner == source {
+                target
+            } else if route.owner == target {
+                source
+            } else {
+                return false;
+            };
+            route.ends > self.turn
                 && self
                     .cities
                     .get(&route.dest)
-                    .is_some_and(|city| city.owner == target)
+                    .is_some_and(|city| city.owner == other)
         })
     }
 
@@ -1344,7 +1400,8 @@ impl Game {
         }
         // Standard placement fills compatible typed slots first (religious art
         // takes a Cathedral's slot and then any slot for art; other art never
-        // enters a Cathedral), then places overflow into `"any"` slots.
+        // enters a Cathedral), then places overflow into `"any"` slots, which
+        // take every kind but artifacts (`GreatWork_ValidSubTypes`).
         // Multipliers choose which slot gets a work, never total capacity.
         let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
             if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
@@ -1374,9 +1431,8 @@ impl Game {
                 + w[2].min(s_music)
                 + in_cathedrals
                 + (w[0] + w[4] - in_cathedrals).min(s_art)
-                + w[1].min(s_artifact)
                 + w[5].min(s_writing);
-            total.min(typed + s_any)
+            (total - w[1]).min(typed + s_any) + w[1].min(s_artifact)
         };
         let before = total_housed(counts, named_total);
         let mut after_counts = counts;
@@ -1404,7 +1460,7 @@ impl Game {
     }
 
     /// Whether the Bank Giovanni de' Medici gave a city is open for his works.
-    fn bank_holds_works(&self, city: &City) -> bool {
+    pub(in crate::game) fn bank_holds_works(&self, city: &City) -> bool {
         city.buildings.iter().any(|bank| {
             self.building_is_family(*bank, crate::name!("bank"))
                 && !city.pillaged_buildings.contains(bank)
@@ -1721,6 +1777,15 @@ impl Game {
                 }
                 if remaining == 0 {
                     return housed;
+                }
+
+                // The other artifacts have nowhere to go: a slot for any work
+                // takes every kind but theirs (`GreatWork_ValidSubTypes`).
+                if let Ok(artifacts) = available.binary_search_by_key(&"artifact", |(k, _)| *k) {
+                    remaining -= std::mem::take(&mut available[artifacts].1);
+                    if remaining == 0 {
+                        return housed;
+                    }
                 }
 
                 any_slots.clear();
@@ -2684,17 +2749,23 @@ impl Game {
             .counters
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
+        let made = self.turn;
         let pieces = &mut self.players[pid].great_work_pieces;
         let earlier = pieces
             .iter()
             .filter(|piece| piece.kind == kind && piece.creator == creator)
             .count();
-        pieces.push(GreatWorkPiece::new(kind, era, creator, earlier));
+        pieces.push(GreatWorkPiece {
+            made,
+            ..GreatWorkPiece::new(kind, era, creator, earlier)
+        });
     }
 
     /// The pieces each city houses: the counted distribution decides how
     /// many works of each kind a city holds, and the player's pieces fill
-    /// those holdings in creation order.
+    /// those holdings in creation order, art and artifacts as
+    /// [`Self::great_works_as_hung`] moves them. The host's own housing of our
+    /// works on a live board stands as it is.
     pub(super) fn housed_great_work_pieces(&self, pid: usize) -> Arc<GreatWorkPiecesByCity> {
         crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
             let player = &self.players[pid];
@@ -2749,6 +2820,27 @@ impl Game {
                 extra_pools.push((piece.kind.as_str(), vec![piece]));
             }
         }
+        if !(pid == 0 && self.observed_great_work_housing.is_some()) {
+            for (slot, kind, museum) in [
+                (1, "art", crate::name!("art_museum")),
+                (3, "artifact", crate::name!("archaeological_museum")),
+            ] {
+                if by_slot[slot].len() < 2 {
+                    continue;
+                }
+                let halls: Vec<_> = housed
+                    .iter()
+                    .map(|(city, kinds)| super::art_museum::Hall {
+                        works: kinds.get(kind).copied().unwrap_or(0),
+                        museum: self
+                            .cities
+                            .get(city)
+                            .is_some_and(|city| city.buildings.contains(&museum)),
+                    })
+                    .collect();
+                by_slot[slot] = self.great_works_as_hung(&by_slot[slot], &halls);
+            }
+        }
         let mut slot_cursors = [0usize; 6];
         let mut extra_cursors: Vec<(&str, usize)> = Vec::new();
         let mut out: BTreeMap<u32, Vec<GreatWorkPiece>> = BTreeMap::new();
@@ -2796,6 +2888,9 @@ mod leaders;
 
 #[cfg(test)]
 mod housed_works_tests;
+
+#[cfg(test)]
+mod only_what_it_has_tests;
 
 #[cfg(test)]
 mod sundiata_market_slots_tests;
