@@ -2821,12 +2821,36 @@
     // yesterday) and on its own scale of seconds, which goes by tenfolds so
     // that a steady pace of improvement is a straight line. A chart is drawn
     // when its panel is first laid out and again when it changes width.
+    // These charts are far below the first screen and drawn once
+    // the page shows, a task each, `html` being `drawing` until the last. Where
+    // the page opens on a place whose height they make (a link into it, a
+    // reload, a step back) they are drawn at once.
+    const html = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+    const waits = !location.hash && document.readyState === "loading" && (!came || came.type === "navigate");
+    // Once it shows: after its first picture, which a timer alone does not
+    // wait for. A tab nobody looks at draws no pictures.
+    const shows = waits && new Promise((go) => addEventListener("DOMContentLoaded", () => {
+      if (document.hidden) go(); else requestAnimationFrame(() => setTimeout(go));
+    }));
+    let undrawn = 0;
+    const later = (draw) => {
+      if (!waits) { draw(); return; }
+      undrawn += 1;
+      html.classList.add("drawing");
+      shows.then(() => setTimeout(() => {
+        undrawn -= 1;
+        if (!undrawn) html.classList.remove("drawing");
+        draw();
+      }));
+    };
     const watched = (plot, draw) => {
       let width = 0;
       const again = () => { const now = plot.clientWidth; if (now && now !== width) { width = now; draw(now); } };
-      if (typeof ResizeObserver === "function") new ResizeObserver(again).observe(plot);
-      else window.addEventListener("resize", again);
-      again();
+      later(() => {
+        if (typeof ResizeObserver === "function") new ResizeObserver(again).observe(plot);
+        else window.addEventListener("resize", again);
+        again();
+      });
     };
     const past = data.history && typeof data.history === "object" ? data.history : null;
     const trends = (past && Array.isArray(past.rows) ? past.rows : [])
@@ -3965,7 +3989,7 @@
     const charts = [];
     if (drawControl) charts.push(drawControl);
     if (win() && (HOUR || BATCHES.length)) drawTiles();
-    if (drawControl) drawControl();
+    if (drawControl) later(drawControl);
     if (charts.length) {
       let queued = 0, lastWidth = document.documentElement.clientWidth;
       window.addEventListener("resize", () => {

@@ -46,8 +46,6 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
 }
 
 struct HousingNames {
-    oasis: Name,
-    lake: Name,
     coast: Name,
     ocean: Name,
     aqueduct: Name,
@@ -76,8 +74,6 @@ impl HousingNames {
     fn get() -> &'static Self {
         static NAMES: OnceLock<HousingNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
-            oasis: crate::name!("oasis"),
-            lake: crate::name!("lake"),
             coast: crate::name!("coast"),
             ocean: crate::name!("ocean"),
             aqueduct: crate::name!("aqueduct"),
@@ -138,8 +134,6 @@ impl Game {
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let names = HousingNames::get();
-        let oasis = names.oasis;
-        let lake = names.lake;
         let coast = names.coast;
         let ocean = names.ocean;
         let fallback_nbrs;
@@ -152,7 +146,7 @@ impl Game {
         };
         for &n in nbrs {
             let t = &tiles[n as usize];
-            if need_fresh_nbr && !fresh && (t.terrain == lake || t.feature == Some(oasis)) {
+            if need_fresh_nbr && !fresh && self.rules.is_fresh_water_source(t) {
                 fresh = true;
             }
             if !coastal && (t.terrain == coast || t.terrain == ocean) {

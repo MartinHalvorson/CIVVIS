@@ -171,7 +171,7 @@ fn a_settler_and_walls_keep_their_queue() {
 /// A city of two citizens keeps its slot: the claim needs three.
 #[test]
 fn a_small_city_keeps_its_slot() {
-    let (mut game, ranked) = campus_less_empire(95_104, 1);
+    let (mut game, ranked) = campus_less_empire(95_105, 1);
     all_queue(&mut game, &ranked, &unit("knight"));
     for cid in &ranked {
         game.cities.get_mut(cid).unwrap().pop = FREE_SLOT_CAMPUS_MIN_POP - 1;

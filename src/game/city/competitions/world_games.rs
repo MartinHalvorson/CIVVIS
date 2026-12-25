@@ -46,6 +46,7 @@ mod tests {
             target: None,
             scores: scores.iter().copied().enumerate().collect(),
             ends: game.turn,
+            members: Default::default(),
         });
         game
     }

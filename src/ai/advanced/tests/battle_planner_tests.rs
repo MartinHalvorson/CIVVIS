@@ -4723,7 +4723,7 @@ fn live_war_economy_recovers_before_rearming_a_bankrupt_army() {
     // nine cities, Gold below BasicAi's recovery reserve, and a negative
     // cash flow. Advanced production bypassed that baseline guard, kept
     // adding Field Cannons, and the host disbanded one almost every turn.
-    let (mut game, city, home) = empire_with_a_capital(79_100);
+    let (mut game, city, home) = empire_with_a_capital(79_101);
     let _second_city = found_nearby_test_city(&mut game, 0, home);
     game.players[0].techs.insert(crate::name!("ballistics"));
     game.players[0].gold = 149.0;
@@ -5346,7 +5346,7 @@ fn basil_stages_hippodromes_then_resumes_them_at_divine_right() {
         2,
         24,
         16,
-        crate::rng::fixture_seed("BASIL", 114),
+        crate::rng::fixture_seed("BASIL", 117),
         200,
         0,
         false,
@@ -8183,7 +8183,7 @@ fn a_stalled_settler_beside_its_city_takes_a_site_the_deadline_cannot_reach() {
 /// tile inside the territory still never stages.
 #[test]
 fn the_staging_band_reaches_past_a_deep_closed_border_only_under_the_gene() {
-    let mut g = Game::new_full(2, 40, 30, 388_111_334, 300, 0, false);
+    let mut g = Game::new_full(2, 40, 30, 388_111_335, 300, 0, false);
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;

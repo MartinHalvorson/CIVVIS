@@ -111,11 +111,18 @@ fn any_seat_plays_its_own_cheat_level_whatever_the_games_rung() {
             units(&g, seat, "warrior"),
             1 + rung.ai_bonus_units["warrior"]
         );
-        assert_eq!(
-            units(&g, seat, "settler"),
-            1 + rung.ai_bonus_units["settler"]
-        );
-        assert_eq!(units(&g, seat, "builder"), rung.ai_bonus_units["builder"]);
+        // The Settlers and Builders come with its cities (`start_units`).
+        assert_eq!(units(&g, seat, "settler"), 1);
+        assert_eq!(units(&g, seat, "builder"), 0);
+        for (counter, kind) in [
+            ("start_settlers_owed", "settler"),
+            ("start_builders_owed", "builder"),
+        ] {
+            assert_eq!(
+                g.players[seat].counters.get(counter).copied(),
+                Some(rung.ai_bonus_units[kind] as i64)
+            );
+        }
     }
     assert_eq!(g.handicap_yield_pct(2).production, 120.0);
     assert_eq!(g.handicap_yield_pct(3).science, 56.0);

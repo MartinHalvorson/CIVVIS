@@ -505,9 +505,9 @@ impl Game {
             return Err("at least one vote is required".into());
         }
         let favor_cost = self.congress_vote_cost(votes);
-        let emergency_voters = self
+        let emergency_vote = self
             .emergency_proposal_for_resolution(resolution)
-            .map(|proposal| (proposal.target, proposal.eligible.clone()));
+            .map(|proposal| self.emergency_vote_open_to(pid, proposal, choice));
         let open = self.congress_choice_open_to(pid, resolution, choice);
         let congress = self
             .congress
@@ -527,17 +527,8 @@ impl Game {
         if !open {
             return Err("this civilization has not met that one".into());
         }
-        if let Some((emergency_target, eligible)) = emergency_voters {
-            let (outcome, target) = Self::congress_choice_parts(choice);
-            let eligible_member = eligible.contains(&pid);
-            let target_vote = emergency_target == pid;
-            if target != "support" && target != "oppose"
-                || (outcome == "A" && (target != "support" || !eligible_member))
-                || (outcome == "B" && (target != "oppose" || (!eligible_member && !target_vote)))
-                || !matches!(outcome, "A" | "B")
-            {
-                return Err("civilization is not eligible for that Emergency vote".into());
-            }
+        if emergency_vote == Some(false) {
+            return Err("civilization is not eligible for that Emergency vote".into());
         }
         if ballot.ballots.contains_key(&pid) {
             return Err("this civilization has already voted on that resolution".into());
@@ -557,10 +548,14 @@ impl Game {
         let Some(mut session) = self.congress.take() else {
             return;
         };
-        if session.resolutions.len() == 1
-            && Self::emergency_id_from_resolution(&session.resolutions[0].id).is_some()
+        if session
+            .resolutions
+            .iter()
+            .all(|resolution| Self::emergency_id_from_resolution(&resolution.id).is_some())
         {
-            self.resolve_emergency_session(&session.resolutions[0]);
+            for resolution in &session.resolutions {
+                self.resolve_emergency_session(resolution);
+            }
             return;
         }
         self.join_the_cast(&mut session);
@@ -581,6 +576,10 @@ impl Game {
             })
             .collect();
         for resolution in session.resolutions {
+            if let Some(kind) = Self::competition_voted_on(&resolution.id) {
+                self.resolve_competition_vote(kind, &resolution, session.convened);
+                continue;
+            }
             let tie_break_share = |outcome: &str, target: Option<&str>| {
                 resolution
                     .ballots
@@ -814,7 +813,9 @@ impl Game {
         let start = self.turn as usize % joiners.len();
         joiners.rotate_left(start);
         for resolution in &mut session.resolutions {
-            if Self::emergency_id_from_resolution(&resolution.id).is_some() {
+            if Self::emergency_id_from_resolution(&resolution.id).is_some()
+                || Self::competition_voted_on(&resolution.id).is_some()
+            {
                 continue;
             }
             for &pid in &joiners {
@@ -1058,15 +1059,15 @@ impl Game {
                 resolutions.push(resolution);
             }
         }
+        // `EMERGENCY_TRIGGER_WORLD_CONGRESS`: a scored competition has no
+        // clock of its own, a regular session votes on one.
+        resolutions.extend(self.competition_vote());
         self.congress = Some(CongressSession {
             convened: self.turn,
             closes: self.congress_vote_deadline(),
             resolutions,
         });
         self.next_regular_congress = Some(self.turn + self.standard_duration(30));
-        // Gathering Storm seats a scored competition from the congress
-        // (`EMERGENCY_TRIGGER_WORLD_CONGRESS`), not on its own clock.
-        self.open_native_competition();
     }
 
     /// Process the results before opening another vote, which is one full
@@ -1145,14 +1146,11 @@ impl Game {
                 self.players[*voter].diplomatic_favor += self.congress_vote_cost(*votes);
             }
         }
-        if !passed
-            || !self
-                .cities
-                .get(&proposal.city)
-                .is_some_and(|city| city.owner == proposal.target)
-        {
+        if !passed || !self.emergency_still_stands(&proposal) {
             return;
         }
+        let is_a_war = emergency_is_a_war(&proposal.kind);
+        let is_aid = emergency_is_aid(&proposal.kind);
         let members: BTreeSet<usize> = resolution
             .ballots
             .iter()
@@ -1164,33 +1162,74 @@ impl Game {
                     // open. A supporter can sign peace with the target before
                     // the result resolves; the binding treaty must keep that
                     // civilization out of the resulting coalition.
-                    && self
-                        .peace_treaty_until(**voter, proposal.target)
-                        .is_none()
+                    && (!is_a_war
+                        || self
+                            .peace_treaty_until(**voter, proposal.target)
+                            .is_none())
             })
             .map(|(voter, _)| *voter)
             .collect();
         if members.is_empty() {
             return;
         }
-        let ends = self.turn + self.standard_duration(30);
+        if is_aid {
+            self.open_aid_request(&proposal.kind, proposal.target, members);
+            return;
+        }
+        let ends =
+            self.turn + self.standard_duration(super::emergencies::emergency_turns(&proposal.kind));
+        if is_a_war {
+            self.send_coalition_to_war(id, proposal.target, &members, ends);
+        } else {
+            // `KillFriendship`: a member and the target may have become
+            // friends since the proposal.
+            for member in &members {
+                self.players[*member].friends_until.remove(&proposal.target);
+                self.players[proposal.target].friends_until.remove(member);
+            }
+        }
+        self.active_emergencies.push(Emergency {
+            id,
+            kind: proposal.kind,
+            target: proposal.target,
+            city: proposal.city,
+            original_owner: proposal.original_owner,
+            members,
+            contributions: BTreeMap::new(),
+            started: self.turn,
+            ends,
+            religion: proposal.religion,
+            turns_held: 0,
+        });
+        self.share_emergency_visibility();
+    }
+
+    /// `WarOnTarget`, `RemovesWarState` and `OpenBorders`: every member is at
+    /// war with the target, and at peace with open borders among themselves.
+    fn send_coalition_to_war(
+        &mut self,
+        id: u32,
+        target: usize,
+        members: &BTreeSet<usize>,
+        ends: u32,
+    ) {
         let coalition_leader = *members.iter().next().unwrap();
-        for member in &members {
+        for member in members {
             // Emergency wars sever every bilateral relationship, including
             // the newer mission, pact, and promise ledgers. Keep this on the
             // same boundary as an ordinary declaration so a Congress result
             // cannot leave an Embassy or Defensive Pact active across war.
-            self.end_bilateral_relations_for_war(*member, proposal.target);
+            self.end_bilateral_relations_for_war(*member, target);
             // A congress that names a target names it to everyone it enlists.
-            self.record_contact(*member, proposal.target);
-            self.at_war.insert(pair(*member, proposal.target));
+            self.record_contact(*member, target);
+            self.at_war.insert(pair(*member, target));
             self.open_war_front(
                 *member,
-                proposal.target,
+                target,
                 WarDeclaration {
                     conflict: id,
                     declarer: coalition_leader,
-                    target: proposal.target,
+                    target,
                     declared_front: *member == coalition_leader,
                     casus_belli: None,
                     joint_war_until: None,
@@ -1208,17 +1247,5 @@ impl Game {
                 self.players[*peer].open_borders_until.insert(*member, ends);
             }
         }
-        self.active_emergencies.push(Emergency {
-            id,
-            kind: proposal.kind,
-            target: proposal.target,
-            city: proposal.city,
-            original_owner: proposal.original_owner,
-            members,
-            contributions: BTreeMap::new(),
-            started: self.turn,
-            ends,
-        });
-        self.share_emergency_visibility();
     }
 }

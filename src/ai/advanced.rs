@@ -8005,6 +8005,10 @@ pub struct AdvancedAi {
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
     // ---- append: s-s ------------------------------------------------
+    /// `science-seat-appoints-pingala-first`: a Science target gives its first
+    /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
+    /// Off by default.
+    science_seat_appoints_pingala_first: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See
@@ -23595,10 +23599,11 @@ impl AdvancedAi {
             _ => return value,
         };
         if let Some(city) = before.cities.get(&city_id) {
-            let emergency_objective = before
-                .active_emergencies
-                .iter()
-                .any(|emergency| emergency.city == city_id && emergency.members.contains(&pid));
+            let emergency_objective = before.active_emergencies.iter().any(|emergency| {
+                emergency.is_a_war()
+                    && emergency.city == city_id
+                    && emergency.members.contains(&pid)
+            });
             if emergency_objective {
                 value += if matches!(action, Action::LiberateCity { .. }) {
                     100_000.0

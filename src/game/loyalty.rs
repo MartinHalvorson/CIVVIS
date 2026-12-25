@@ -397,7 +397,9 @@ impl Game {
         if !owner.is_minor && self.city_has_palace(source) {
             pressure_per_citizen += 1.0;
         }
-        Some((pressure_per_citizen, side))
+        // `NUCLEAR_EMERGENCY_TARGET_CULTURAL_IDENTITY_REWARD`.
+        pressure_per_citizen -= owner.emergency_marks.loyalty_pressure_lost as f64;
+        Some((pressure_per_citizen.max(0.0), side))
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -915,7 +917,10 @@ impl Game {
             .unwrap_or(!self.active_emergencies.is_empty());
         if check_emergencies
             && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn && emergency.target == pid && emergency.city == cid
+                emergency.ends > self.turn
+                    && emergency.is_a_war()
+                    && emergency.target == pid
+                    && emergency.city == cid
             })
         {
             delta += 20.0;
@@ -1331,7 +1336,10 @@ impl Game {
         delta += ctx.congress_delta;
         if ctx.has_active_emergency
             && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn && emergency.target == pid && emergency.city == next_id
+                emergency.ends > self.turn
+                    && emergency.is_a_war()
+                    && emergency.target == pid
+                    && emergency.city == next_id
             })
         {
             delta += 20.0;

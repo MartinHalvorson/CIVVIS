@@ -53,7 +53,7 @@ Every step is read, none is written down here:
     ruleset unit  ->  Civilization VI unit type  ->  icon name  ->  atlas + index
 
 - the **roster** is `data/units.json`, the ruleset `Rules::embedded()` ships;
-- the **type** is `civ6_unit_type` in `src/bin/civvis_orders.rs`, the fleet's one
+- the **type** is `civ6_unit_type` in `src/bin/civvis_orders/translation/names.rs`, the one
   CIVVIS-to-Civilization VI unit translation, parsed out of that function rather
   than copied beside it, because the live order channel already has to be right
   about `UNIT_NUBIAN_PITATI` and two tables would drift;
@@ -112,7 +112,7 @@ MANIFEST = ROOT / "web/assets/civ6-unit-flags.json"
 
 #: The ruleset roster, and the one CIVVIS-to-Civilization VI unit translation.
 UNITS = ROOT / "data/units.json"
-ORDERS = ROOT / "src/bin/civvis_orders.rs"
+NAMES = ROOT / "src/bin/civvis_orders/translation/names.rs"
 
 #: The atlas the spectator draws: 12 columns of 64px cells, as #2298 measured.
 CELL, COLUMNS = 64, 12
@@ -160,11 +160,11 @@ def replacements():
 def civ6_unit_types():
     """The CIVVIS-to-Civilization VI unit translation, read from its one home.
 
-    `src/bin/civvis_orders.rs::civ6_unit_type` is what the live order channel
+    `civ6_unit_type` in `NAMES` is what the live order channel
     emits, and a name it gets wrong is silently discarded by the game. Parsing
     that function keeps one table in the repository instead of two.
     """
-    source = ORDERS.read_text()
+    source = NAMES.read_text()
     body = source.split("fn civ6_unit_type(")[1].split("\n}\n")[0]
     alias = dict(re.findall(r'"([a-z0-9_]+)" => "([A-Z0-9_]+)",', body))
     if len(alias) < 10 or "tagma" not in alias:
