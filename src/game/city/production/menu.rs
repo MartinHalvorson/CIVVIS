@@ -131,6 +131,8 @@ pub(super) struct Menu<'a> {
     city_owned: bool,
     /// Whether a paused order holds strategic resources already.
     has_commitments: bool,
+    /// Whether Traders in training elsewhere take up Trade Routes.
+    traders_in_training: TradersInTraining,
     host: HostGate<'a>,
     /// The player's technologies and civics as bits, where they fit.
     bits: Option<(u128, u128)>,
@@ -206,6 +208,7 @@ impl<'a> Menu<'a> {
             minor_or_barb,
             city_owned: city.owner == pid,
             has_commitments: !city.strategic_resource_commitments.is_empty(),
+            traders_in_training: TradersInTraining::Count,
             host: HostGate {
                 blocked: game.blocked_production.get(&cid).filter(|s| !s.is_empty()),
                 offered: game.host_buildable.get(&cid),
@@ -228,6 +231,13 @@ impl<'a> Menu<'a> {
             stockpiles: [const { Cell::new(f64::NAN) }; 16],
             site_scan: OnceCell::new(),
         }
+    }
+
+    /// The same city asked what it could sell. A Trader that another city is
+    /// still training does not stand in the way of a bought one.
+    pub(super) fn for_sale(mut self) -> Self {
+        self.traders_in_training = TradersInTraining::Ignore;
+        self
     }
 
     /// Whether the city may build `item` now, in the place it names.
@@ -543,6 +553,7 @@ impl<'a> Menu<'a> {
             })
             && self.replacement_of(name) == name
             && (name != self.names.spy || self.game.can_produce_spy_unit(self.pid, self.cid, name))
+            && (name != self.names.trader || self.has_trader_slot())
             && unit.requires_resource.is_none_or(|resource| {
                 let item = Item::Unit { unit: name };
                 self.is_committed(&item) || self.has_resource_for(&item, resource, refund)
@@ -563,7 +574,7 @@ impl<'a> Menu<'a> {
         bit_has_tech(self.bits, unit.obsolete_tech_bit).unwrap_or_else(|| {
             let tech = self.game.rules.units[unit.name].obsolete_tech;
             tech.is_some_and(|tech| self.game.has_tech_with_bits(self.pid, self.bits, tech))
-        })
+        }) || self.game.civic_retires(self.pid, self.bits, unit)
     }
 
     fn settling_is_forbidden(&self) -> bool {
@@ -675,7 +686,12 @@ impl<'a> Menu<'a> {
             return false;
         }
         let district = building.district_family;
-        if district != self.names.city_center && !self.working().unoccupied.contains(district) {
+        let has_its_district = if district == self.names.city_center {
+            !city.center_pillaged
+        } else {
+            self.working().unoccupied.contains(district)
+        };
+        if !has_its_district {
             return false;
         }
         let unlocked = self.unlocked(building.tech_bit, building.civic_bit, || {
@@ -718,6 +734,11 @@ impl<'a> Menu<'a> {
         }
         let item = Item::Building { building: name };
         game.can_produce_building_special_checks(pid, self.cid, city, &item, building)
+    }
+
+    fn has_trader_slot(&self) -> bool {
+        self.game
+            .has_trader_slot(self.pid, self.cid, self.traders_in_training)
     }
 
     /// Whether one of this player's own buildings stands in the place of this one.
@@ -844,9 +865,18 @@ impl<'a> Menu<'a> {
         let slice = |names: &'a [Name], (start, len): (u16, u16)| {
             &names[usize::from(start)..usize::from(start + len)]
         };
+        // A project that names no district is worked on in the City Center.
+        let has_center = !self.city.center_pillaged;
+        if project.main_district_fam.is_none() && !has_center {
+            return false;
+        }
         if let Some(district) = project.main_district_fam {
             let works = |family: Name| {
-                family == self.names.city_center || self.working().all.contains(family)
+                if family == self.names.city_center {
+                    has_center
+                } else {
+                    self.working().all.contains(family)
+                }
             };
             let others = slice(
                 &self.tables.project_alt_district_fams,

@@ -17,7 +17,6 @@ type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementS
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
-mod cleared_ground;
 pub(crate) use citizens::CITY_WORK_RANGE;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
@@ -41,10 +40,14 @@ mod mother_russia;
 mod natural_wonder_gifts;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
+/// Canals and the two Wonders that cut a ship passage. See
+/// `game/city/passages.rs`.
+mod passages;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(crate) use production::ProductionRuleTables;
+pub(in crate::game) use production::TradersInTraining;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -9620,6 +9623,10 @@ mod hidden_resource_district_tests;
 
 #[cfg(test)]
 mod hidden_resource_wonder_tests;
+#[cfg(test)]
+mod menu_rules_tests;
+#[cfg(test)]
+mod site_clearing_tests;
 #[cfg(test)]
 mod wonder_progress_tests;
 

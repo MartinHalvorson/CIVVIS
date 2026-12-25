@@ -1,8 +1,10 @@
+//! What has to be cleared away before a district or a Wonder goes up, and when
+//! it can be (`docs/FIDELITY.md`, "Where a district and a Wonder may stand").
 use super::*;
 
 /// A city on open Plains with one plot next to it to build on. Rome knows
 /// Writing (Campus), Celestial Navigation (Harbor), Mathematics (Petra) and
-/// Shipbuilding, and none of the clearing technologies.
+/// Steam Power, and none of the clearing technologies.
 fn city_and_plot() -> (Game, u32, Pos) {
     let mut game = Game::new_full(1, 24, 16, 91_986, 120, 0, false);
     let settler = game
@@ -93,50 +95,6 @@ fn treaty(game: &Game, outcome: &str, target: &str) -> CongressEffect {
 }
 
 #[test]
-fn a_feature_that_never_comes_off_takes_no_district_and_no_wonder() {
-    let (mut game, city, plot) = city_and_plot();
-    game.players[0].techs.extend([
-        crate::name!("mining"),
-        crate::name!("bronze_working"),
-        crate::name!("irrigation"),
-    ]);
-    on_desert(&mut game, plot);
-    assert!(takes(&game, city, plot, "campus"));
-    assert!(takes_wonder(&game, city, plot, "petra"));
-    for feature in [
-        "oasis",
-        "geothermal_fissure",
-        "burning_forest",
-        "burnt_forest",
-        "burning_jungle",
-        "burnt_jungle",
-    ] {
-        game.map.tiles.get_mut(&plot).unwrap().feature = Some(Name::new(feature));
-        assert!(!takes(&game, city, plot, "campus"), "{feature}");
-        assert!(!takes_wonder(&game, city, plot, "petra"), "{feature}");
-    }
-    for feature in ["floodplains", "volcanic_soil", "forest", "jungle", "marsh"] {
-        game.map.tiles.get_mut(&plot).unwrap().feature = Some(Name::new(feature));
-        assert!(takes(&game, city, plot, "campus"), "{feature}");
-        assert!(takes_wonder(&game, city, plot, "petra"), "{feature}");
-    }
-}
-
-#[test]
-fn an_antiquity_site_bars_its_plot_once_it_is_in_sight() {
-    let (mut game, city, plot) = city_and_plot();
-    on_desert(&mut game, plot);
-    game.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("antiquity_site"));
-    assert!(takes(&game, city, plot, "campus"));
-    assert!(takes_wonder(&game, city, plot, "petra"));
-    game.players[0]
-        .civics
-        .insert(crate::name!("natural_history"));
-    assert!(!takes(&game, city, plot, "campus"));
-    assert!(!takes_wonder(&game, city, plot, "petra"));
-}
-
-#[test]
 fn a_shipwreck_bars_a_harbor_once_it_is_in_sight() {
     let (mut game, city, plot) = city_and_plot();
     let tile = game.map.tiles.get_mut(&plot).unwrap();
@@ -161,20 +119,6 @@ fn a_bonus_resource_waits_for_its_harvest_technology() {
     game.players[0].techs.insert(crate::name!("masonry"));
     assert!(takes(&game, city, plot, "campus"));
     assert!(takes_wonder(&game, city, plot, "petra"));
-}
-
-#[test]
-fn the_maori_build_over_no_resource() {
-    let (mut game, city, plot) = city_and_plot();
-    on_desert(&mut game, plot);
-    game.players[0].civ = "Maori".to_string();
-    game.players[0].techs.insert(crate::name!("pottery"));
-    assert!(takes(&game, city, plot, "campus"));
-    game.map.tiles.get_mut(&plot).unwrap().resource = Some(crate::name!("wheat"));
-    assert!(!takes(&game, city, plot, "campus"));
-    assert!(!takes_wonder(&game, city, plot, "petra"));
-    game.players[0].civ = "Rome".to_string();
-    assert!(takes(&game, city, plot, "campus"));
 }
 
 #[test]
@@ -236,34 +180,4 @@ fn a_wonder_begun_keeps_its_plot_through_fire_and_treaty() {
     game.map.tiles.get_mut(&plot).unwrap().feature = Some(crate::name!("burnt_forest"));
     assert!(takes_wonder(&game, city, plot, "petra"));
     assert!(game.can_produce(0, city, &petra));
-}
-
-/// Each case is the plot's ring from the city center on, `W` for water. The
-/// counts are the game's own answers, offered and refused (docs/FIDELITY.md).
-#[test]
-fn a_canal_joins_two_stretches_of_water() {
-    for (ring, joins) in [
-        ("C.....", false), // 0 and 1,650
-        ("CW....", false), // 0 and 288
-        ("CWW...", false), // 0 and 212
-        ("CWWWW.", false), // 0 and 54
-        ("C.W...", true),  // 147 and 1
-        ("C..W..", true),  // 52 and 1
-        ("C.WW..", true),  // 102 and 1
-        ("C.WWW.", true),  // 34 and 0
-        ("CW.W..", true),  // 13 and 0
-        ("C.W.W.", false), // 0 and 3
-    ] {
-        let (mut game, city, plot) = city_and_plot();
-        let center = game.cities[&city].pos;
-        let around: Vec<Pos> = game.nbrs(plot).iter().copied().collect();
-        let start = around.iter().position(|pos| *pos == center).unwrap();
-        for (step, ground) in ring.chars().enumerate() {
-            if ground == 'W' {
-                let pos = around[(start + step) % around.len()];
-                game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
-            }
-        }
-        assert_eq!(takes(&game, city, plot, "canal"), joins, "{ring}");
-    }
 }

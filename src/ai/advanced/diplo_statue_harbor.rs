@@ -203,14 +203,11 @@ impl AdvancedAi {
                 && g.wdist(pos, city.pos) <= 3
                 && g.map.tiles.get(&pos).is_some_and(|tile| {
                     tile.terrain == "coast"
-                        && !g.feature_is_never_built_over(tile)
+                        && !g.plot_is_never_cleared(city.owner, tile)
                         && !tile.flooded
                         && tile.district.is_none()
                         && tile.district_foundation.is_none()
                         && tile.wonder.is_none()
-                        && !tile
-                            .resource
-                            .is_some_and(|resource| g.resource_bars_buildings(city.owner, resource))
                 })
                 && g.nbrs(pos)
                     .into_iter()

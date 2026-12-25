@@ -503,7 +503,8 @@
     "maintenance": 1,
     "moves": 2,
     "tech": "masonry",
-    "upgrade_to": "siege_tower"
+    "upgrade_to": "siege_tower",
+    "obsolete_civic": "civil_engineering"
   },
   "siege_tower": {
     "class": "support",
@@ -511,7 +512,8 @@
     "maintenance": 2,
     "moves": 2,
     "tech": "machinery",
-    "upgrade_to": "medic"
+    "upgrade_to": "medic",
+    "obsolete_civic": "civil_engineering"
   },
   "legion": {
     "class": "military",

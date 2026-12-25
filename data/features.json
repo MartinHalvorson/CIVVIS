@@ -84,32 +84,32 @@
     "impassable": true
   },
   "burning_forest": {
-    "appeal": -1,
     "blocks_district": true,
+    "appeal": -1,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,
     "defense": 3
   },
   "burnt_forest": {
-    "appeal": -1,
     "blocks_district": true,
+    "appeal": -1,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,
     "defense": 3
   },
   "burning_jungle": {
-    "appeal": -1,
     "blocks_district": true,
+    "appeal": -1,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,
     "defense": 3
   },
   "burnt_jungle": {
-    "appeal": -1,
     "blocks_district": true,
+    "appeal": -1,
     "yields": {},
     "move_cost": 1,
     "sight_through": 1,

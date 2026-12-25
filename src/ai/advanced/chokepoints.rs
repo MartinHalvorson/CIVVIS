@@ -852,13 +852,6 @@ impl AdvancedAi {
         }
         let vietnam = g.players[pid].civ == "Vietnam";
         if let Some(feature) = tile.feature {
-            if g.rules
-                .features
-                .get_interned(feature)
-                .is_some_and(|spec| spec.natural_wonder || spec.blocks_district)
-            {
-                return false;
-            }
             if !vietnam {
                 let needed = match feature.as_str() {
                     "forest" => Some(crate::name!("mining")),
@@ -871,9 +864,7 @@ impl AdvancedAi {
                 }
             }
         }
-        !tile
-            .resource
-            .is_some_and(|resource| g.resource_bars_buildings(pid, resource))
+        !g.plot_is_never_cleared(pid, tile)
     }
 
     /// Ring-2/3 frontier chokepoint tile buyout (`chokepoint-claim` +

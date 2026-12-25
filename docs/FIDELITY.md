@@ -2656,67 +2656,6 @@ Plains with no regard to the river.
 | Plains | 39% | 14% |
 | Desert | 46% | 100% |
 
-## Closed: a district or a wonder needs ground that can be cleared
-
-The game lists, for each city of ours, every plot it lets each district go on
-(`buildable`, 330 logged games, read on 2026-12-25). Every tenth turn, each plot
-in a city's three rings was judged by CIVVIS's rules and looked up in that list:
-1,542,357 readings of all districts but the Dam, which has its own section below.
-Two rules decide what may lie on the plot. The code is
-`src/game/city/cleared_ground.rs`.
-
-**A feature** has to be `Removable` (Woods, Rainforest, Marsh) or carry
-`ValidDistrictPlacement` (`Expansion2_Features.xml`: Floodplains and Volcanic
-Soil). **A resource** has to have a row in `Resource_Harvests`, which only the
-Bonus resources have, and the player has to know that row's technology. Plots
-with one reason against them and no other:
-
-| On the plot | offered | refused | CIVVIS before |
-|---|---:|---:|---|
-| nothing against it | 649,342 | 527 | |
-| Geothermal Fissure, with a plant or without | 0 | 3,877 | allowed |
-| Woods or Rainforest on fire or burnt over | 0 | 433 | allowed |
-| Antiquity Site or Shipwreck in sight | 0 | 10,148 | allowed, "reserves nothing" |
-| Bonus resource before its harvest technology | 0 | 699 | the technology of its improvement: Stone from Mining, not Masonry |
-| any Bonus resource, for the Maori (`TRAIT_MAORI_PREVENT_HARVEST`) | 0 | 1,144 | allowed |
-| the feature a Deforestation Treaty protects (outcome A) | 0 | 1,251 | barred Builders only |
-
-A Site nobody can see yet, like a hidden deposit, stops nothing.
-
-**A Canal joins two waters.** Going once round the plot, water and the city's own
-center have to lie in exactly two stretches with other ground between: 538 of 542
-such plots were offered, and none of 8,552 others, three stretches among them.
-CIVVIS asked only for two connections that do not touch, so a bay with land on one
-side of it would do.
-
-**Wonders** follow the same rules (`ValidWonderPlacement` marks the same rows). The
-game does not name a wonder's plots, only whether a city may build it. In cities
-where every plot CIVVIS allowed had the same thing against it:
-
-| On every plot | offered | not offered |
-|---|---:|---:|
-| nothing against at least one | 141,702 | 11,738 |
-| Geothermal Fissure | 16 | 439 |
-| Oasis | 3 | 152 |
-| Antiquity Site or Shipwreck | 43 | 1,688 |
-| Bonus resource too early | 0 | 14 |
-| Bonus resource, Maori | 4 | 69 |
-| Woods, Rainforest or Marsh too early | 0 | 208 |
-| the same, under a wonder that names it (Chichen Itza, Etemenanki) | 350 | 18 |
-| Woods or Rainforest under the treaty | 2 | 110 |
-| Rainforest or Marsh under the treaty, a wonder that names it | 17 | 0 |
-
-A wonder that names a feature stands on it and clears nothing, so neither the
-technology nor the treaty stops it. The few offers in the other rows are cities
-with a plot CIVVIS took for illegal: 710 cities with no legal plot at all were
-offered a wonder too. Of 3,406 wonders seen going up, none stands on a fissure, an
-oasis, a reef or burnt ground. A wonder already begun keeps its plot in CIVVIS
-whatever burns, turns up or is voted since.
-
-**Not known:** whether the treaty stops Vietnam's districts and the Mbanza, which
-have to stand on Woods or Rainforest. No logged game had both. CIVVIS lets them, as
-the game does for wonders.
-
 ## Closed: a Dam holds its whole river, and the first one finished takes it
 
 A Dam's text: "Prevents damage from flooding of this river", and "only one may be
@@ -9325,6 +9264,138 @@ unit at all. Contamination of the center does not stop the districts.
 The checks are `Game::training_places` and `Game::purchase_slot_open`
 (`src/game/completion/training.rs`), which every menu asks; the tests beside them
 hold the tables.
+
+## Where a district and a Wonder may stand (2026-12-25)
+
+The live board builds what the game's Production panel offers, so a rule of ours
+that lists too much never shows there. `live_divergence` now takes the game's
+answers off the board, lets the engine list the same city's work, and prints
+where the two lists part (`menus`; `mirror::board_menu`). On the first 40 games
+they agreed on 779,346 entries and on 784,740 district plots; 37,987 plots were
+ours alone and 22 the game's alone. Each difference below was then counted in up
+to 300 logged games.
+
+**The ground.** A district goes on Floodplains, on Volcanic Soil and on what a
+Builder could clear with the technology for it. Both columns of the shipped
+`Features_XP2` (`ValidDistrictPlacement`, `ValidWonderPlacement`) name only those
+two features:
+
+| The plot holds | A district is offered |
+|---|---|
+| Geothermal Fissure | 0 of 533 |
+| Woods or Rainforest that burn or have burnt | 0 of about 105 |
+| an Antiquity Site the seat can see | 0 of 1,059 |
+| an Antiquity Site it cannot see yet | like bare ground |
+| Maize or Cattle, for the Maori, who harvest nothing | 0 of 86, 0 of 41 |
+
+None of about 2,700 Wonders went up on a fissure, on burnt ground or on an oasis,
+and a Wonder reads its ground the same way. Its own tile is excused once the work
+is begun: what is found or burns there later does not take the site back. The
+engine had let both on all of these. The settlement planner reads the features
+too; it does not know what its player can see, so it still counts Antiquity Sites
+as free ground.
+
+**What has to be cleared first, and when.** A second count, on the same day, looked
+up every plot in a city's three rings in the game's list for each district but the
+Dam: 1,542,357 readings, every tenth turn of 330 games. Plots with one reason against
+them and no other:
+
+| On the plot | offered | refused | CIVVIS before |
+|---|---:|---:|---|
+| nothing against it | 649,342 | 527 | |
+| a Bonus resource before its harvest technology (`Resource_Harvests.PrereqTech`) | 0 | 699 | waited for its improvement's: Stone for Mining, not Masonry |
+| a Bonus resource, for the Maori | 0 | 1,144 | barred since the count above |
+| the feature a Deforestation Treaty protects (outcome A) | 0 | 1,251 | barred Builders only |
+| Geothermal Fissure, or Woods or Rainforest on fire or burnt over | 0 | 4,310 | barred since the count above |
+| an Antiquity Site or a Shipwreck in sight | 0 | 10,148 | barred since the count above |
+
+A Wonder waits for the same things. The game does not name a Wonder's plots, only
+whether a city may build it, so these are cities where every plot CIVVIS allowed had
+the same thing against it:
+
+| On every plot | offered | not offered |
+|---|---:|---:|
+| nothing against at least one | 141,702 | 11,738 |
+| a Bonus resource too early | 0 | 14 |
+| Woods, Rainforest or Marsh before the technology that clears it | 0 | 208 |
+| the same, under a Wonder that asks for it (Chichen Itza, Etemenanki) | 350 | 18 |
+| Woods or Rainforest under the treaty | 2 | 110 |
+| Rainforest or Marsh under the treaty, a Wonder that asks for it | 17 | 0 |
+
+CIVVIS asked neither the technology nor the treaty of a Wonder. One that asks for a
+feature stands on it and clears nothing. Not known: whether the treaty stops
+Vietnam's districts and the Mbanza, which have to stand on Woods or Rainforest. No
+logged game had both; CIVVIS lets them, as the game does for Wonders. The audit
+(`tools/civ6_fidelity.py`) now compares which features take buildings; the Reef's and
+the Volcano's rows were the only ones left to mark.
+
+**The Canal** needs exactly two separate ways out, each open water or a City
+Center, with land between them on both sides. That is the game's own text
+("straight through the hex or bend by 60 degrees", no "three-way Canal junctures",
+"a full land tile on each side"). A ring with one stretch of openings was offered 0
+times in thousands of plots, and `...W.c` 136 times of 143. The engine asked for
+any two openings.
+
+**The Panama Canal** needs a straight line through its tile that a Canal carries
+on at one end at least:
+
+| The two ways out | Offered |
+|---|---|
+| straight, and a Canal stands or could stand beside | 112 of 122 |
+| at a bend | 10 of 120 |
+| straight, with no such tile | 21 of 1,228 |
+
+**The Golden Gate Bridge** needs land on two opposite sides, with water between
+them both ways round.
+
+**What a city may start.** Read from the same menus:
+
+| | The game lists it | The engine had |
+|---|---|---|
+| Trader, with a free Trade Route | 25,208 of 25,239 | listed |
+| Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
+| Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
+| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Battering Ram after Civil Engineering | 0 of 63,144 | listed |
+| Siege Tower after Civil Engineering | 0 of 59,469 | listed |
+| Repair of a building in a pillaged district | 5 of about 41,700 | listed |
+| Repair of a building whose lower building is pillaged | 4 of 2,148 | listed |
+| Manhattan Project without an Industrial Zone | 16,648 of 16,656 | not listed |
+| Manhattan Project with the City Center in ruins | 0 of 2,275 | listed |
+| a new City Center building with the Center in ruins | 0 of 4,262 | listed |
+
+A live board keeps a Trader on the map while its route runs, so there the game's
+own menu answers for the Trader. Our AI kept its own count: the pinned reference
+games are the same with the limit in the engine. The rows for the two great bomb
+projects (`Projects.PrereqDistrict` is empty) lose their district, and a project
+without a district is worked on in the City Center. The other 68 obsolescence rows
+of the game's `Units` table already matched ours.
+
+**After the change**, on the same 40 games:
+
+| | Before | After |
+|---|---|---|
+| Entries both sides list | 779,346 | 780,321 |
+| The engine alone | 147,865 | 90,803 |
+| The game alone | 8,550 | 7,575 |
+| District plots, the engine alone | 37,987 | 11,916 |
+| District plots, the game alone | 22 | 22 |
+
+76798 of the entries that are still ours alone are Wonders; a board cannot know which
+ones a rival has built out of its sight. The 548 Traders that the game alone lists
+fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali,
+entered a Golden Age: the engine has both rules, but one logged turn does not say
+that it happened.
+
+**Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
+nothing else may be zoned there. The engine keeps the tile open until the Wonder
+stands, which is most of the plots that are still ours alone. The game's table
+names no district for the Nuclear and Thermonuclear Device either; no logged
+menu holds one, so they keep the Industrial Zone here.
+
+The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
+and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
+`site_clearing_tests.rs`.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 

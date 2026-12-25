@@ -3700,18 +3700,3 @@ The engine before this change measures **16,531 decisions /
 `0xd1be_4a92_c9ad_5b59`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
-
-## v127 (2026-12-25) — districts and wonders need ground that can be cleared
-
-A rules correction (`src/game/city/cleared_ground.rs`). No district and no wonder goes
-on a Geothermal Fissure, on burning or burnt Woods and Rainforest, on an Antiquity Site
-or a Shipwreck in sight, on a Bonus resource before its harvest technology, or on a
-feature a Deforestation Treaty protects; and a Canal joins exactly two stretches of
-water.
-
-The engine before this change measures **16,427 decisions /
-`0xd1be_4a92_c9ad_5b59`**. The corrected engine measures
-**16,430 decisions /
-`0xbae0_1915_3fa8_c958`**. The legacy
-planning configuration and the five anchor profiles are unchanged. This re-pin
-records a rules boundary and does not establish stronger play.
