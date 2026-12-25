@@ -9,6 +9,9 @@ docs/VIEWER_SMOOTHNESS.md). What a remembered size stands on is checked here:
 the words of the cell, the cell's own marks, the rest of its column where the
 column is one size, and the width of the tracks.
 
+A turn of remembered sizes reads nothing off the page either (2026-12-25): the
+first box read had all of it laid out, ahead of the layout its picture needs.
+
 The functions are cut out of `web/assets/*.js` as they ship and run in node on
 stand-ins for the browser.
 """
@@ -64,6 +67,7 @@ TABLE = (
     + function("app.js", "responsiveFitWithColumns")
     + function("app.js", "fitResponsiveType") + r"""
 const hud = {id: "playerhud", isConnected: true, className: "", dataset: {}};
+const document = {getElementById: id => id === "playerhud" ? hud : null}, scheduleResponsiveType = root => bumpResponsiveTypeEpoch(root);
 const responsiveFitBox = element => { boxes++; return `${element.box},${element.textContent.length}`; };
 // The largest type that fits the room, and one size for a `together` column.
 const responsiveFit = (elements, targets) => {
@@ -80,9 +84,9 @@ const responsiveFit = (elements, targets) => {
                                      css: element.style.fontSize, clipped: false, box: null});
   }
 };
-const cell = (column, words, room, mark = "", tabular = false) => {
+const cell = (column, words, room, mark = "", tabular = false, look = "") => {
   const row = {className: "diplomacy-card", dataset: {}, parentElement: hud};
-  const button = {className: "", dataset: {hudCol: column}, parentElement: row, get textContent() { return button.mark + element.textContent; }, mark};
+  const button = {className: look, dataset: {hudCol: column}, parentElement: row, get textContent() { return button.mark + element.textContent; }, mark};
   const element = {className: "", dataset: {}, style: {fontSize: ""}, textContent: words, room, box: 80, isConnected: true,
     parentElement: button, matches: () => tabular,
     closest: selector => selector === "[data-hud-col]" ? (column ? button : null) : selector === ".victory-turn" ? element.plate : null};
@@ -112,8 +116,8 @@ class ARememberedSize(unittest.TestCase):
         self.assertEqual(out["first"]["measured"], ["100", "99", "99"])
         # As wide as it was: nothing is asked at all.
         self.assertEqual(out["still"], {"measured": [], "boxes": 0})
-        # As wide as another in its column has been: that size, and every box gone over.
-        self.assertEqual(out["known"], {"measured": [], "boxes": 3})
+        # As wide as another in its column has been: that size, and nothing read.
+        self.assertEqual(out["known"], {"measured": [], "boxes": 0})
         self.assertEqual(out["css"], "10px")
         # Another column is another width.
         self.assertEqual(out["other"]["measured"], ["104"])
@@ -135,6 +139,95 @@ class ARememberedSize(unittest.TestCase):
         self.assertEqual((len(out["longer"]["measured"]), out["tighter"]), (3, "7px,7px,7px"))
         self.assertEqual((len(out["back"]["measured"]), out["last"]), (3, out["before"]))
 
+    def test_a_mark_that_comes_and_goes_brings_back_a_column_it_knows(self):
+        out = node(TABLE + r"""
+            const rule = {max: 13, together: true}, a = cell("civ", "Macedon", 77), b = cell("civ", "Mali", 77);
+            targets = new Map([[a, rule], [b, rule]]); turn(); const look = mark => {
+              a.button.mark = mark; a.textContent = a.textContent === "Macedon" ? "Hungary" : "Macedon"; return turn(); };
+            const marked = look("▼"), plain = look(""), again = look("▼"), css = sizes();
+            // Of the sets of cells a column has held a few are kept, the newest.
+            for (let i = 0; i < HUD_COLUMNS_KEPT + 3; i++) { a.textContent = "x".repeat(7) + String.fromCharCode(65 + i); turn(); }
+            const kept = hudFitsOf(hud).columns.get(rule).size;
+            console.log(JSON.stringify({marked, plain, again, css, kept, most: HUD_COLUMNS_KEPT}));""")
+        self.assertEqual(len(out["marked"]["measured"]), 2)
+        self.assertEqual(out["plain"], {"measured": [], "boxes": 0})
+        self.assertEqual((out["again"], out["css"]), ({"measured": [], "boxes": 0}, "11px,11px"))
+        self.assertEqual(out["kept"], out["most"])
+
+    def test_a_figure_fits_where_a_longer_one_stood_at_full_size(self):
+        out = node(TABLE + r"""
+            const rule = {max: 15}, said = {};
+            const look = (had, then, room = 60, {mark = "", tabular = true, was = "ribbon-stat gold", now = was, column = "gold", other = "ab"} = {}) => {
+              const a = cell("gold", had, room, "", tabular, was), b = cell(column, other, room, "", tabular, now);
+              targets = new Map([[a, rule], [b, rule]]); bumpResponsiveTypeEpoch(hud); turn();
+              b.button.mark = mark; b.textContent = then; const seen = turn(); return [seen.measured.length, b.style.fontSize];
+            };
+            said.shorter = look("1000", "99");
+            said.point = look("10.0", "9.9");
+            said.leads = look("1000", "99", 60, {now: "ribbon-stat gold category-leader"});
+            said.longer = look("99", "1000");
+            said.otherwise = look("1000", "9.9");
+            // A longer figure that had to shrink says nothing of a shorter one.
+            said.shrunk = look("10000", "9999", 60);
+            said.elsewhere = look("1000", "99", 60, {column: "food"});
+            said.beside = look("1000", "99", 60, {mark: "▲"});
+            const marks = [cell("gold", "1000", 60, "▲", true), cell("gold", "9", 60, "▼", true)];
+            targets = new Map(marks.map(a => [a, rule])); bumpResponsiveTypeEpoch(hud); turn();
+            marks[1].button.mark = "▲"; marks[1].textContent = "99"; said.marked = [turn().measured.length, ""];
+            // Of what fitted at full size the longest is kept, whichever came first.
+            const kept = first => { const a = cell("gold", first[0], 60, "", true); targets = new Map([[a, rule]]); bumpResponsiveTypeEpoch(hud); turn();
+              a.textContent = first[1]; turn(); a.textContent = "999"; return turn().measured.length; };
+            said.longest = [kept(["1000", "9.9"]) + kept(["99", "1000"]) + 1, ""];
+            said.uneven = look("1000", "99", 60, {tabular: false});
+            said.another = look("1000", "99", 60, {now: "ribbon-stat cities"});
+            console.log(JSON.stringify(said));""")
+        for what in ("shorter", "point", "leads"):
+            self.assertEqual(out.pop(what), [0, "15px"], what)
+        self.assertEqual(out.pop("shrunk"), [1, "15px"])
+        for what, (measured, _) in out.items():
+            self.assertEqual(measured, 1, what)
+
+    def test_what_a_cell_says_is_measured_in_that_cell(self):
+        out = node(TABLE + r"""
+            const rule = {max: 15}, a = cell("gold", "9", 60, "", true), b = cell("gold", "8", 60, "", true), name = cell("", "Rome", 60);
+            targets = new Map([[a, rule], [b, rule], [name, rule]]); const first = turn();
+            a.textContent = "100"; const grew = turn();
+            // Taken as fitting, its box is read when the boxes next are, and it is not measured for that.
+            b.textContent = "75"; const held = turn(), next = turn();
+            name.textContent = "Korea"; const loose = turn(); const still = (a.textContent = "11", turn());
+            console.log(JSON.stringify({first, grew, held, next, loose, still}));""")
+        self.assertEqual(out["first"]["boxes"], 3)
+        self.assertEqual(out["grew"], {"measured": ["100"], "boxes": 1})
+        self.assertEqual((out["held"], out["next"]), ({"measured": [], "boxes": 0},) * 2)
+        # Words that are in no cell can move any box.
+        self.assertEqual(out["loose"], {"measured": ["Korea"], "boxes": 3})
+        self.assertEqual(out["still"], {"measured": [], "boxes": 0})
+
+    def test_the_other_words_of_a_cell_are_known_beside_these(self):
+        out = node(TABLE + r"""
+            const rule = {max: 13}, a = cell("city", "Rome", 70), note = {...a, textContent: "7"};
+            a.button = a.parentElement; Object.defineProperty(a.button, "textContent", {get: () => a.textContent + note.textContent});
+            note.closest = a.closest; note.style = {fontSize: ""}; note.dataset = {};
+            targets = new Map([[a, rule], [note, rule]]); turn();
+            // New beside it: what stands there is looked at, and measured if it moved.
+            a.textContent = "Ostia"; const fresh = turn();
+            a.textContent = "Rome"; const back = turn();
+            a.textContent = "Arretium"; note.box = 60; const pushed = turn();
+            console.log(JSON.stringify({fresh, back, pushed}));""")
+        self.assertEqual(out["fresh"], {"measured": ["Ostia"], "boxes": 2})
+        self.assertEqual(out["back"], {"measured": [], "boxes": 0})
+        self.assertEqual(out["pushed"]["measured"], ["7", "Arretium"])
+
+    def test_the_parents_width_counts_where_the_figure_is_measured_against_it(self):
+        out = node(function("app.js", "responsiveFitBox") + r"""
+            const at = wide => ({clientWidth: 18, clientHeight: 14, scrollWidth: 18, scrollHeight: 15, parentElement: {clientWidth: wide, clientHeight: 22}});
+            const same = rule => responsiveFitBox(at(35), rule) === responsiveFitBox(at(36), rule);
+            const tall = {...at(35), parentElement: {clientWidth: 35, clientHeight: 21}};
+            console.log(JSON.stringify([same({max: 13}), same({max: 15, parentWidth: true}), responsiveFitBox(tall, {}) === responsiveFitBox(at(35), {})]));""")
+        self.assertEqual(out, [True, False, False])
+        fit = function("app.js", "responsiveFit")
+        self.assertEqual((fit.count("parent.clientWidth"), fit.count("if (rule.parentWidth && parent) {")), (1, 1))
+
     def test_a_size_is_forgotten_with_what_it_stood_on(self):
         out = node(TABLE + r"""
             const rule = {max: 15}, said = {};
@@ -147,23 +240,33 @@ class ARememberedSize(unittest.TestCase):
             said.mark = look(a => a.button.mark = "▲");
             said.row = look(a => a.row.className += " focus-player");
             said.tracks = look(() => bumpResponsiveTypeEpoch(hud));
-            // A box that is not the one the size was measured in is measured after all.
-            said.box = look(a => a.box = 60);
+            // The table has another width: the watcher of its size says so.
+            const width = wide => noteStandingsWidth([{target: {classList: {contains: () => false}}, contentRect: {width: 9}},
+              {target: {classList: {contains: name => name === "diplomacy-ribbon"}}, contentRect: {width: wide}}]);
+            width(994);
+            said.width = look(() => width(991));
+            said.nothing.push(...look(() => width(991.2)));
             // Off the table a cell's room is its neighbours' too.
             const a = cell("", "Rome", 40), b = cell("", "Korea", 40);
             targets = new Map([[a, rule], [b, rule]]); turn(); a.textContent = "Korea"; said.loose = turn().measured;
             console.log(JSON.stringify(said));""")
         self.assertEqual(out.pop("nothing"), [])
+        watcher = cut("app.js", "const playerRibbonSizeObserver = ", "\n  : null;")
+        self.assertIn("new ResizeObserver(entries => {\n      noteStandingsWidth(entries);", watcher)
         for what, measured in out.items():
             self.assertEqual(measured, ["Korea"], what)
 
     def test_the_turn_plate_is_measured_as_one(self):
         out = node(TABLE + r"""
+            const live = cell("", "Live time9", 200, "", true); live.matches = selector => selector.split(", ").includes(".turn-live");
+            targets = new Map([[live, {max: 14}]]); turn(); live.textContent = "Live time8"; const second = turn(); live.textContent = "Live time10"; const wider = turn();
             const plate = {}, rule = {max: 15}, name = {max: 13}, era = cell("", "Ancient Age", 200), count = cell("", "Turn9/ 250", 200, "", true), far = cell("", "Rome", 50);
             era.plate = count.plate = plate; targets = new Map([[era, rule], [count, rule], [far, name]]); turn();
             count.textContent = "Turn8/ 250"; const ticked = turn();
             count.textContent = "Turn10/ 250"; const grew = turn();
-            console.log(JSON.stringify({ticked, grew}));""")
+            console.log(JSON.stringify({ticked, grew, second, wider}));""")
+        # The stopwatch's row moves its figures every second, and holds as they do.
+        self.assertEqual((out["second"], out["wider"]["measured"]), ({"measured": [], "boxes": 0}, ["Live time10"]))
         # The count has a word in it, and is as wide as it was all the same.
         self.assertEqual(out["ticked"], {"measured": [], "boxes": 0})
         self.assertEqual(out["grew"]["measured"], ["Ancient Age", "Turn10/ 250"])

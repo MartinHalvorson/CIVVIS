@@ -14,21 +14,19 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
-use std::cell::RefCell;
-use std::sync::{Arc, Weak};
+use std::rc::Rc;
+use std::sync::Arc;
 
 const SLOT_OTHER: u8 = 0;
 const SLOT_MILITARY: u8 = 1;
 const SLOT_ECONOMIC: u8 = 2;
 const SLOT_DIPLOMATIC: u8 = 3;
 
-/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, keyed in a
-/// 4-slot MRU TLS ring by `Weak<Rules>` so alternating live and redacted views
-/// never thrash or rescan all 150+ policies on every turn.
+/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, which would
+/// otherwise scan all 150+ policies every turn.
 struct PolicyRulesTable {
-    rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
     /// Indexed by `policy_name.id()`: civic requirements (`None` = always
     /// unlocked) of successor policies that replace this card.
     replaced_by: Vec<Vec<Option<Name>>>,
@@ -43,7 +41,7 @@ struct PolicyRulesTable {
 }
 
 impl PolicyRulesTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for (&name, spec) in &rules.policies {
             max_id = max_id.max(name.id() as usize + 1);
@@ -91,8 +89,6 @@ impl PolicyRulesTable {
         }
 
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             replaced_by,
             direct_favor_policies: direct_favor_policies.into_boxed_slice(),
             slot_code,
@@ -103,29 +99,9 @@ impl PolicyRulesTable {
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static CACHE: RefCell<[Option<PolicyRulesTable>; 4]> =
-                const { RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<PolicyRulesTable>> = const { PerRules::new() };
         }
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0].as_ref().expect("policy rules table initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -218,6 +194,7 @@ impl HeldPoliciesSnapshot {
 mod bastions;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
+mod victor;
 
 #[cfg(test)]
 #[path = "policies/rationalism_tests.rs"]
@@ -1373,10 +1350,12 @@ impl AdvancedAi {
                    "standing Industrial Zones gain {production:.1} Production per turn; \
                     routine Logistics ranks below it while at peace");
         }
-        let upgrade_card = self.domination_upgrade_policy(g, pid);
-        if let Some(card) = upgrade_card {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
+        let upgrade_card = self.all_lane_upgrade_policy(g, pid);
+        if domination_target {
+            if let Some(card) = upgrade_card {
+                desired.retain(|wanted| *wanted != card);
+                desired.insert(0, card);
+            }
         }
         // `medina-quarter-houses-the-districts`: while housing-limited cities
         // with three specialty districts qualify, the housing card joins the
@@ -1583,6 +1562,16 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
                    "a visible enemy army is still beside a breached city or badly damaged walls");
         }
+        // Non-Domination lanes place the upgrade discount card at the end of
+        // `passes` (like Bastions) so it never steals a Wildcard slot ahead of
+        // Economic/Science/Culture multipliers; it takes only a free Military
+        // slot or displaces a routine Military card below.
+        if !domination_target {
+            if let Some(card) = upgrade_card {
+                passes.retain(|(_, existing)| *existing != card);
+                passes.push((passes.len(), card));
+            }
+        }
         let wanted = passes.len();
         for (rank, card) in passes {
             if card == "bastions" && bastions.is_some() && Self::unpaid_army_needs_the_slot(g, pid)
@@ -1733,6 +1722,8 @@ impl AdvancedAi {
                                 current.as_str(),
                                 "conscription" | "levee_en_masse" | "limitanei" | "praetorium"
                             )
+                            && (domination_target
+                                || !matches!(current.as_str(), "bastions" | "limes" | "retainers"))
                             && !culture_defense_cards.contains(&current.as_str());
                     }
                     // `bankruptcy-exits-the-drain`: a drain gold card takes an
@@ -2390,7 +2381,7 @@ impl AdvancedAi {
                 .unwrap_or(0);
             if primary_promotions < 2 {
                 if let Some(promotion) =
-                    self.preferred_governor_promotion(g, pid, strategy, primary)
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
                 {
                     if g.apply(
                         pid,
@@ -2434,7 +2425,7 @@ impl AdvancedAi {
                 }
             }
 
-            if let Some(promotion) = self.preferred_governor_promotion(g, pid, strategy, primary) {
+            if let Some(promotion) = self.governor_promotion_for_board(g, pid, strategy, primary) {
                 if g.apply(
                     pid,
                     &Action::PromoteGovernor {
@@ -2475,7 +2466,7 @@ impl AdvancedAi {
             }
 
             let next_promotion = priority.iter().find_map(|governor| {
-                self.preferred_governor_promotion(g, pid, strategy, governor)
+                self.governor_promotion_for_board(g, pid, strategy, governor)
                     .map(|promotion| ((*governor).to_string(), promotion))
             });
             if let Some((governor, promotion)) = next_promotion {

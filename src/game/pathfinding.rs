@@ -23,8 +23,10 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -191,38 +193,11 @@ impl TravRuleFlags {
     }
 
     #[inline]
-    fn get(rules: &Arc<crate::rules::Rules>) -> Arc<Self> {
-        struct Entry {
-            ptr: usize,
-            _weak: std::sync::Weak<crate::rules::Rules>,
-            flags: Arc<TravRuleFlags>,
-        }
+    fn get(rules: &Arc<crate::rules::Rules>) -> Rc<Self> {
         thread_local! {
-            static CACHE: RefCell<[Option<Entry>; 4]> = const { RefCell::new([const { None }; 4]) };
+            static TABLES: PerRules<Rc<TravRuleFlags>> = const { PerRules::new() };
         }
-        let ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|s| {
-                // `rules` is live in this frame and `_weak` pins `ArcInner`
-                // until eviction, so matching `ptr` proves identity without
-                // an atomic `strong_count()` load on every hit.
-                s.as_ref().is_some_and(|e| e.ptr == ptr)
-            }) {
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                return Arc::clone(&slots[0].as_ref().expect("matched trav rule flags").flags);
-            }
-            let built = Arc::new(Self::build(rules));
-            slots.rotate_right(1);
-            slots[0] = Some(Entry {
-                ptr,
-                _weak: Arc::downgrade(rules),
-                flags: Arc::clone(&built),
-            });
-            built
-        })
+        TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
     }
 
     /// 14-bit exact traversability bitmask for one tile across all 16
@@ -6386,19 +6361,15 @@ impl Game {
         movement::movement_tables(&self.rules).fill_traversable_slice(class, tiles, city_slots)
     }
 
-    /// Cached region labeling for dense maps with exact byte-for-byte
-    /// verification of both `traversable` and tile slot layout, returning both
-    /// shared `traversable` and `zones` arcs so `ZONE_CACHE` hits allocate zero
-    /// `Vec<u8>` buffers.
+    /// Cached region labeling with exact byte-for-byte verification of both
+    /// `traversable` and tile slot layout, returning both shared `traversable`
+    /// and `zones` arcs so `ZONE_CACHE` hits allocate zero `Vec<u8>` buffers.
+    /// A globe leaves cells empty, and equal layouts with empty cells need not
+    /// hold the same tiles, so there only the very same layout will do.
     fn label_routing_zones_pair(&self, traversable: &[u8]) -> (Arc<Vec<u8>>, Arc<Vec<u32>>) {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
-        if !self.map.tiles.is_complete_dense() {
-            return (
-                Arc::new(traversable.to_vec()),
-                Arc::new(self.label_routing_zones(traversable)),
-            );
-        }
+        let complete = self.map.tiles.is_complete_dense();
         let slot_arc = self.map.tiles.slot_arc();
         let slot = slot_arc.as_slice();
         let key = ZoneCacheKey {
@@ -6416,7 +6387,8 @@ impl Game {
                 if let Some(e) = set.ways[w].as_ref() {
                     if e.key.hash == key.hash
                         && e.key == key
-                        && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
+                        && (Arc::ptr_eq(&e.slot, slot_arc)
+                            || (complete && e.slot.as_slice() == slot))
                         && e.traversable.as_slice() == traversable
                     {
                         let hit = (Arc::clone(&e.traversable), Arc::clone(&e.zones));
@@ -7894,5 +7866,20 @@ mod scanline_zones_tests {
                 }
             }
         }
+    }
+
+    /// A globe leaves cells of its grid empty, which once shut it out of this
+    /// cache altogether.
+    #[test]
+    fn a_globe_reuses_its_routing_zones() {
+        let mut g = Game::new_full(2, 20, 14, 91_611, 40, 0, false);
+        g.map = WorldMap::globe(6);
+        let mut open = vec![1u8; g.map.tiles.len()];
+        open[5] = 0;
+        let (_, first) = g.label_routing_zones_pair(&open);
+        assert!(Arc::ptr_eq(&first, &g.label_routing_zones_pair(&open).1));
+        // The same layout numbers belong to another globe's own tiles.
+        g.map = WorldMap::globe(6);
+        assert!(!Arc::ptr_eq(&first, &g.label_routing_zones_pair(&open).1));
     }
 }

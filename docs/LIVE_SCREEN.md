@@ -200,7 +200,7 @@ difference.
   it printed membership in `deployment_genome`; `genes.py arm` prints the
   seat's default. The off arm of a host-only gene has always been reachable
   (`--civvis-without`); the off arm of an opt-in the ledger turns on is
-  reachable from 2026-09-01 (`civvis_orders.rs::withholdable`).
+  reachable from 2026-09-01 (`civvis_orders/agent.rs::withholdable`).
 - A `forced` history row (59 of them) is not a control corpus: those bundles
   rotated with the code revision. The first screen starts from zero paired
   data.

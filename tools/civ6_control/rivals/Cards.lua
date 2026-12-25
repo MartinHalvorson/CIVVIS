@@ -112,8 +112,10 @@ end
 
 -- Limes doubles wall production, including the Tsikhe. Keep it when
 -- besieged, building walls, or unable to rule out a wall in the queue.
+-- Also report whether a Settler is already in production.
 local function wallsIdle(player)
     local districts, found = read(player, "GetDistricts"), false
+    local settler, training = GameInfo.Units and GameInfo.Units.UNIT_SETTLER, false
     for _, city in player:GetCities():Members() do
         local id = read(city, "GetDistrictID")
         local center = id and read(districts, "FindID", nil, id)
@@ -123,9 +125,22 @@ local function wallsIdle(player)
         if (size ~= 0 and size ~= 1) or type(hash) ~= "number" or (size == 1 and hash == 0) then return false end
         local building = GameInfo.Buildings[hash]
         if building and (building.OuterDefenseHitPoints or 0) > 0 then return false end
+        if size == 1 and settler and hash == settler.Hash then training = true end
         found = true
     end
-    return found
+    return found, training
+end
+
+-- Limes can be available well before Ancient Walls. Keep it if Masonry
+-- is already known or underway, or if the rules use a different prerequisite.
+local function beforeWalls(player)
+    local walls = GameInfo.Buildings.BUILDING_WALLS
+    local masonry = GameInfo.Technologies and GameInfo.Technologies.TECH_MASONRY
+    if not walls or walls.PrereqTech ~= "TECH_MASONRY" or not masonry or not masonry.Index then return false end
+    local techs = read(player, "GetTechs")
+    local current = read(techs, "GetResearchingTech")
+    return type(current) == "number" and current >= 0 and current ~= masonry.Index
+        and GameInfo.Technologies[current] ~= nil and read(techs, "HasTech", nil, masonry.Index) == false
 end
 
 -- Use the same net income as the top bar. Look ahead eight turns because
@@ -237,6 +252,7 @@ local function betterCards(player, culture, job)
     -- Only consider switching from Diplomatic League to another diplomatic card
     -- if the rival is out of Envoys (CityStates.lua:635).
     local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0
+    local settlerSlot
     for _, slot in pairs(slots) do
         local name = slot.row and slot.row.PolicyType
         slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
@@ -245,7 +261,11 @@ local function betterCards(player, culture, job)
         slot.reserved = supply and name == supply.PolicyType
             or short and (name == "POLICY_LIMES" or name == "POLICY_CONSCRIPTION"
                 or name == "POLICY_LEVEE_EN_MASSE")
-            or name == "POLICY_LIMES" and slot.kind == "SLOT_WILDCARD" and not wallsIdle(player)
+        if not slot.reserved and name == "POLICY_LIMES" and slot.kind == "SLOT_WILDCARD" then
+            local idle, training = wallsIdle(player)
+            slot.reserved = not idle
+            if idle and training then settlerSlot = slot end
+        end
     end
     local wanted = {}
     for name, value in pairs(worth) do
@@ -279,6 +299,11 @@ local function betterCards(player, culture, job)
         end
     end
     if short and cutUpkeep(player, culture, slots, total, held) then changed = true end
+    -- Only spend the idle wildcard if all other cards would stay in place.
+    if not changed and settlerSlot and not held.POLICY_COLONIZATION and beforeWalls(player) then
+        local card = GameInfo.Policies.POLICY_COLONIZATION
+        if canSlot(culture, card) then settlerSlot.row, changed = card, true end
+    end
     if not changed then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do

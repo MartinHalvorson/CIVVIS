@@ -3760,6 +3760,22 @@ def retry_on_latest_main(worktree: Path, publication: dict[str, Any]) -> None:
           flush=True)
 
 
+def tables_left_behind(worktree: Path, batch: dict[str, Any]) -> bool:
+    """Whether main has changed what the publication's tables should say.
+
+    CI derives the selection again on the publication merged with main. On
+    2026-12-25 main gained a live-only gene after the tables were written, one
+    count in the ledger's note was off, and every retry shipped the same
+    tables. Merges main first, so the answer is the one CI will come to.
+    """
+    run_checked(["git", "fetch", "origin", "main"], cwd=worktree, description="fetch main")
+    run_checked(["git", "merge", "--no-edit", "-m", "Merge main into the publication",
+                 "-m", f"Computer: {batch['publication'].get('computer') or computer_name()}",
+                 "FETCH_HEAD"], cwd=worktree, description="merge main")
+    return subprocess.run([sys.executable, "tools/test_genes.py"], cwd=worktree, text=True,
+                          capture_output=True, check=False).returncode != 0
+
+
 def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any],
                        batches: Path | None = None) -> bool:
     """Redo a publication on the main that another publication just moved.
@@ -3769,15 +3785,18 @@ def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any],
     meets it again. Nothing in those files is written by hand: take main's and
     rotate this report into them. ``ship`` leaves that merge open; a conflict
     in any other file is a person's to resolve, and nothing here touches it.
-    Returns whether a merge was completed. CI runs the full Rust suite on the
-    result before it can merge.
+    A main that merges cleanly can leave the tables wrong as well
+    (`tables_left_behind`), and they are written again the same way.
+    Returns whether there is a new commit to ship. CI runs the full Rust suite
+    on the result before it can merge.
     """
     unmerged = set(run_checked(["git", "diff", "--name-only", "--diff-filter=U"], cwd=worktree,
                                description="list unmerged paths").stdout.split())
     generated = list(PUBLICATION_WRITTEN_FILES)
-    if not unmerged or unmerged - set(generated):
+    if unmerged - set(generated) or not unmerged and not tables_left_behind(worktree, batch):
         return False
-    run_checked(["git", "checkout", "MERGE_HEAD", "--", *generated], cwd=worktree,
+    main = "MERGE_HEAD" if unmerged else "FETCH_HEAD"
+    run_checked(["git", "checkout", main, "--", *generated], cwd=worktree,
                 description="take main's generated files")
     write_publication_tables(worktree, report, batch)
     if batches is not None:
@@ -3787,7 +3806,9 @@ def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any],
             ("run generated-ranking regressions", [sys.executable, "tools/test_genes.py"])):
         run_checked(command, cwd=worktree, description=description)
     run_checked(["git", "add", "--", *generated], cwd=worktree, description="stage publication")
-    run_checked(["git", "commit", "-m", "Merge main and regenerate the publication on it",
+    run_checked(["git", "commit", "-m",
+                 f"{'Merge main and regenerate' if unmerged else 'Regenerate'} the publication on "
+                 f"{'it' if unmerged else 'the latest main'}",
                  "-m", f"Computer: {batch['publication'].get('computer') or computer_name()}"],
                 cwd=worktree, description="commit regenerated publication")
     return True
@@ -3980,7 +4001,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
             publication["regenerations"] = int(publication.get("regenerations") or 0) + 1
             publication["stage"] = "committed"
             atomic_json(state_pathname, state)
-            print(f"{utc_now()} another publication landed first; regenerated on its main",
+            print(f"{utc_now()} main moved under the publication; regenerated on it",
                   flush=True)
             if publication["regenerations"] % PUBLICATION_REGENERATIONS == 0:
                 raise

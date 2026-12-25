@@ -11,7 +11,9 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
 /// Combat actions: attack, ranged, air, WMD and city strikes, pillage. See
 /// `game/actions/combat.rs`.
@@ -188,16 +190,12 @@ impl Game {
                 if can_raze {
                     actions.push(Action::RazeCity { city: city.id });
                 }
-                if !self.players[pid].is_minor
-                    && city.original_owner != pid
-                    && city.captured_from != Some(city.original_owner)
-                    && self
-                        .players
-                        .get(city.original_owner)
-                        .is_some_and(|founder| !founder.is_barbarian)
-                    && !self.stays_out(city.original_owner)
-                {
+                let [founder, holder] = self.liberation_offers(pid, city);
+                if founder.is_some() {
                     actions.push(Action::LiberateCity { city: city.id });
+                }
+                if holder.is_some() {
+                    actions.push(Action::RestoreCity { city: city.id });
                 }
             }
         });
@@ -679,6 +677,7 @@ impl Game {
             | Action::UnlinkUnits { .. }
             | Action::Promote { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
             | Action::RejectDeal { .. }
@@ -1250,6 +1249,12 @@ impl Game {
         if self.current != pid {
             return Err("not your turn".into());
         }
+        // Its last city can revolt as its own turn begins. What is left of that
+        // turn is nobody's: one such civilization offered an Alliance, and a
+        // rival signed it.
+        if !self.players[pid].alive && *action != Action::EndTurn {
+            return Err("this civilization is out of the game".into());
+        }
         // ⭐ `--rival-host-tactics` (`host_tactics.rs`): set only while a
         // harness-governed rival chair plays its turn; never otherwise.
         if self.host_gate.is_some() {
@@ -1361,6 +1366,7 @@ impl Game {
             | Action::Spread { unit }
             | Action::TheologicalAttack { unit, .. }
             | Action::CondemnHeretic { unit, .. }
+            | Action::PlunderTradeRoute { unit }
             | Action::HealReligious { unit }
             | Action::RemoveHeresy { unit }
             | Action::LaunchInquisition { unit }
@@ -1435,12 +1441,12 @@ impl Game {
             Action::Attack { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_attack(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, blow))
+                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
             }
             Action::Ranged { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_ranged(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, blow))
+                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
             }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
@@ -1463,7 +1469,7 @@ impl Game {
             Action::AirStrike { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_air_strike(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, blow))
+                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
             }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
@@ -1498,7 +1504,9 @@ impl Game {
             Action::Denounce { player } => self.do_denounce(pid, *player),
             Action::SendDelegation { player } => self.do_send_delegation(pid, *player),
             Action::SendEmbassy { player } => self.do_send_embassy(pid, *player),
-            Action::ProposeDefensivePact { player } => self.do_propose_defensive_pact(pid, *player),
+            Action::ProposeDefensivePact { .. } => {
+                Err("an Alliance is the only Defensive Pact there is".into())
+            }
             Action::ProposeJointWar { player, target } => {
                 self.do_propose_joint_war(pid, *player, *target)
             }
@@ -1538,6 +1546,7 @@ impl Game {
                 choice,
                 votes,
             } => self.do_congress_vote(pid, resolution, choice, *votes),
+            Action::CallSpecialSession { request } => self.do_call_special_session(pid, *request),
             Action::AssignSpy { spy, city } => self.do_assign_spy(pid, *spy, *city),
             Action::SpyMission {
                 spy,
@@ -1588,6 +1597,7 @@ impl Game {
             Action::CondemnHeretic { unit, target_unit } => {
                 self.do_condemn_heretic(pid, *unit, *target_unit)
             }
+            Action::PlunderTradeRoute { unit } => self.do_plunder_trade_route(pid, *unit),
             Action::HealReligious { unit } => self.do_heal_religious(pid, *unit),
             Action::RemoveHeresy { unit } => self.do_remove_heresy(pid, *unit),
             Action::LaunchInquisition { unit } => self.do_launch_inquisition(pid, *unit),
@@ -1631,6 +1641,7 @@ impl Game {
             Action::KeepCity { city } => self.do_keep_city(pid, *city),
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
+            Action::RestoreCity { city } => self.do_restore_city(pid, *city),
             Action::EndTurn => {
                 self.do_end_turn();
                 Ok(())
@@ -1706,6 +1717,7 @@ impl Game {
                     | Action::KeepCity { .. }
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. }
+                    | Action::RestoreCity { .. }
             ) {
                 // Mid-turn freshness for the spectator's war infobox only;
                 // headless rollouts switch it off and rely on the
@@ -2053,92 +2065,55 @@ impl Game {
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {
         struct TileDefenseRules {
-            rules_ptr: usize,
-            rules_weak: std::sync::Weak<crate::rules::Rules>,
-            feature_defense: Box<[f64]>,
-            wonder_defense: Box<[f64]>,
-            improvement_defense: Box<[f64]>,
+            feature: Vec<f64>,
+            wonder: Vec<f64>,
+            improvement: Vec<f64>,
         }
         thread_local! {
-            static TILE_DEFENSE_RULES_TLS: std::cell::RefCell<Box<[Option<TileDefenseRules>; 4]>> =
-                std::cell::RefCell::new(Box::new([None, None, None, None]));
+            static TABLES: PerRules<Rc<TileDefenseRules>> = const { PerRules::new() };
+        }
+        /// What each name adds, by its id, as far as the last that adds any.
+        fn by_id(defenses: impl Iterator<Item = (Name, f64)>) -> Vec<f64> {
+            let mut table = Vec::new();
+            for (name, defense) in defenses.filter(|(_, defense)| *defense != 0.0) {
+                let id = name.id() as usize;
+                if id >= table.len() {
+                    table.resize(id + 1, 0.0);
+                }
+                table[id] = defense;
+            }
+            table
         }
         let t = &self.map.tiles[&pos];
         let mut bonus = if t.hills { 3.0 } else { 0.0 };
         let imp = if t.pillaged { None } else { t.improvement };
         if t.feature.is_some() || t.wonder.is_some() || imp.is_some() {
-            let ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
-            let (feat_def, wonder_def, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let slot_idx = if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.rules_ptr == ptr && e.rules_weak.strong_count() > 0)
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    0
-                } else {
-                    let mut feature_defense = Vec::new();
-                    for (&name, spec) in &self.rules.features {
-                        if spec.defense != 0.0 {
-                            let id = name.id() as usize;
-                            if id >= feature_defense.len() {
-                                feature_defense.resize(id + 1, 0.0);
-                            }
-                            feature_defense[id] = spec.defense;
-                        }
-                    }
-                    let mut wonder_defense = Vec::new();
-                    for (&name, spec) in &self.rules.wonders {
-                        if let Some(val) = spec.effects.get_name(crate::name!("defense")) {
-                            let id = name.id() as usize;
-                            if id >= wonder_defense.len() {
-                                wonder_defense.resize(id + 1, 0.0);
-                            }
-                            wonder_defense[id] = val;
-                        }
-                    }
-                    let mut improvement_defense = Vec::new();
-                    for (&name, spec) in &self.rules.improvements {
-                        if let Some(&val) = spec.effects.get("defense") {
-                            if val != 0.0 {
-                                let id = name.id() as usize;
-                                if id >= improvement_defense.len() {
-                                    improvement_defense.resize(id + 1, 0.0);
-                                }
-                                improvement_defense[id] = val;
-                            }
-                        }
-                    }
-                    slots.rotate_right(1);
-                    slots[0] = Some(TileDefenseRules {
-                        rules_ptr: ptr,
-                        rules_weak: std::sync::Arc::downgrade(&self.rules),
-                        feature_defense: feature_defense.into_boxed_slice(),
-                        wonder_defense: wonder_defense.into_boxed_slice(),
-                        improvement_defense: improvement_defense.into_boxed_slice(),
-                    });
-                    0
-                };
-                let tbl = slots[slot_idx].as_ref().unwrap();
-                let feat_def = t
-                    .feature
-                    .and_then(|f| tbl.feature_defense.get(f.id() as usize).copied())
-                    .unwrap_or(0.0);
-                let wonder_def = t
-                    .wonder
-                    .and_then(|w| tbl.wonder_defense.get(w.id() as usize).copied())
-                    .unwrap_or(0.0);
-                let imp_def = imp
-                    .and_then(|i| tbl.improvement_defense.get(i.id() as usize).copied())
-                    .unwrap_or(0.0);
-                (feat_def, wonder_def, imp_def)
-            });
-            bonus += feat_def;
+            let table =
+                TABLES.with(|kept| {
+                    kept.get(&self.rules, |rules| {
+                        let wonder = crate::name!("defense");
+                        Rc::new(TileDefenseRules {
+                            feature: by_id(rules.features.iter().map(|(n, s)| (*n, s.defense))),
+                            wonder: by_id(
+                                rules
+                                    .wonders
+                                    .iter()
+                                    .map(|(n, s)| (*n, s.effects.get_name(wonder).unwrap_or(0.0))),
+                            ),
+                            improvement: by_id(rules.improvements.iter().map(|(n, s)| {
+                                (*n, s.effects.get("defense").copied().unwrap_or(0.0))
+                            })),
+                        })
+                    })
+                });
+            let of = |table: &[f64], name: Option<Name>| {
+                name.and_then(|name| table.get(name.id() as usize).copied())
+                    .unwrap_or(0.0)
+            };
+            bonus += of(&table.feature, t.feature);
             // The Alhambra and Mont St. Michel serve as Forts.
-            bonus += wonder_def;
-            bonus += imp_def;
+            bonus += of(&table.wonder, t.wonder);
+            bonus += of(&table.improvement, imp);
         }
         #[cfg(debug_assertions)]
         {
@@ -2385,15 +2360,8 @@ impl Game {
         {
             return;
         }
-        let can_capture = mover_spec.domain.as_deref() == Some("sea")
-            || !self
-                .map
-                .get(pos)
-                .map(|tile| {
-                    self.rules.is_water(tile)
-                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
-                })
-                .unwrap_or(false);
+        // An embarked unit takes nobody. A Giant Death Robot never embarks.
+        let can_capture = !self.unit_is_embarked_at(unit, pos);
         if !can_capture {
             return;
         }
@@ -2524,6 +2492,7 @@ impl Game {
         }
         self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
+        self.start_units_with_a_city(pid, self.cities[&cid].pos);
         self.grant_nihithaw_trader(pid);
         Ok(())
     }
@@ -2582,6 +2551,7 @@ impl Game {
             food: 0.0,
             production: 0.0,
             production_progress: BTreeMap::new(),
+            leftover_production: 0.0,
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
             border_tiles_grown: 0,
@@ -2617,6 +2587,9 @@ impl Game {
             religion_next_seen: None,
             occupied_from: None,
             occupation_grievance: None,
+            won_in_war: false,
+            held_before: None,
+            freed_by: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -2672,6 +2645,7 @@ impl Game {
                 self.players[pid]
                     .counters
                     .insert(format!("discovered_continent:{continent}"), 1);
+                self.first_historic_moment(pid, &format!("continent:{continent}"), None, None);
             }
             self.phoenicia_knows_writing(pid);
         }
@@ -2696,7 +2670,7 @@ impl Game {
         } else if terrain.starts_with("tundra") {
             self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_TUNDRA");
         }
-        let (floodable_river, volcano, natural_wonder) = {
+        let (floodable_river, volcano, natural_wonders) = {
             // The ball itself rather than a filter over the world: on a
             // 57,762-tile globe that filter ran a path search per tile, about
             // ten seconds for every city founded.
@@ -2715,17 +2689,26 @@ impl Game {
                         )
                 }),
                 nearby.iter().any(|near| self.rules.is_volcano(near)),
-                nearby.iter().any(|near| self.tile_is_natural_wonder(near)),
+                nearby
+                    .iter()
+                    .filter(|near| self.tile_is_natural_wonder(near))
+                    .filter_map(|near| near.feature)
+                    .collect::<BTreeSet<Name>>(),
             )
         };
+        // The logged games pay these for the first city beside such a river,
+        // such a volcano and each Natural Wonder, and for none after it.
         if floodable_river {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER");
+            let first = "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER";
+            self.first_historic_moment(pid, "city_near_floodable_river", Some(first), None);
         }
         if volcano {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_VOLCANO");
+            let first = "MOMENT_CITY_BUILT_NEAR_VOLCANO";
+            self.first_historic_moment(pid, "city_near_volcano", Some(first), None);
         }
-        if natural_wonder {
-            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER");
+        for wonder in natural_wonders {
+            let first = "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER";
+            self.first_historic_moment(pid, &format!("city_near:{wonder}"), Some(first), None);
         }
         if self.cities.values().any(|other| {
             other.owner != pid
@@ -3154,6 +3137,7 @@ impl Game {
                 .collect();
             let origin = civs[self.rng.below(civs.len().max(1))].clone();
             self.grant_great_work(pid, "artifact", era, &origin);
+            self.break_promises_on_excavating(pid, improvement_position);
             self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
             if imp == "shipwreck_excavation" {
                 self.first_historic_moment(
@@ -4811,8 +4795,10 @@ impl Game {
             // `Game::saved_item_progress`).
             if !Self::same_item_work(&old_item, item) {
                 let old_key = Self::item_progress_key(&old_item);
-                city.production_progress.insert(old_key, city.production);
-                city.production = 0.0;
+                let leftover = Self::leftover_production(city);
+                let paid = city.production - leftover;
+                city.production_progress.insert(old_key, paid);
+                city.production = leftover;
             }
             city.production += Self::take_saved_item_progress(city, item);
         } else {
@@ -4824,7 +4810,7 @@ impl Game {
     }
 
     /// What a Delegation or an Embassy costs at this game's speed, in fives.
-    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+    pub(crate) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
         Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
@@ -6254,6 +6240,7 @@ impl Game {
                 Action::UpgradeUnit { unit }
                 | Action::DisbandUnit { unit }
                 | Action::CondemnHeretic { unit, .. }
+                | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
@@ -6706,31 +6693,6 @@ impl Game {
         self.same_team(first, second) || self.alliance_with(first, second).is_some()
     }
 
-    /// The expiry of an active, reciprocal Defensive Pact.  A typed Alliance
-    /// is a prerequisite to signing one; it is not itself an automatic call
-    /// to war.  Keeping the distinction here prevents every alliance from
-    /// behaving like an invisible defensive pact.
-    pub fn defensive_pact_until(&self, first: usize, second: usize) -> Option<u32> {
-        let until = self
-            .players
-            .get(first)?
-            .defensive_pacts
-            .get(&second)
-            .copied()?;
-        (until > self.turn
-            && self.are_allied(first, second)
-            && self
-                .players
-                .get(second)
-                .and_then(|player| player.defensive_pacts.get(&first))
-                .is_some_and(|other_until| *other_until > self.turn))
-        .then_some(until)
-    }
-
-    pub fn has_defensive_pact(&self, first: usize, second: usize) -> bool {
-        self.defensive_pact_until(first, second).is_some()
-    }
-
     /// An outgoing delegation/embassy has one visibility level.  The precise
     /// mission kind remains observable because an Embassy replaces, rather
     /// than stacks with, the earlier Delegation.
@@ -6872,7 +6834,7 @@ impl Game {
     pub(super) fn valid_promise_kind(kind: &str) -> bool {
         matches!(
             kind,
-            "no_settling" | "no_conversion" | "no_spying" | "no_city_state_attack"
+            "no_settling" | "no_conversion" | "no_spying" | "no_excavating"
         )
     }
 
@@ -6895,9 +6857,12 @@ impl Game {
             || !major(affected)
             || !major(offender)
             || !Self::valid_promise_kind(kind)
+            // None of 84 cities founded within 8 hexes of an enemy cost anything.
+            || self.is_at_war(affected, offender)
         {
             return;
         }
+        let refused_until = self.promise_refused_until(offender, affected, kind);
         self.players[affected]
             .diplomatic_incidents
             .entry(offender)
@@ -6909,8 +6874,31 @@ impl Game {
                     // A new incident is a fresh reason to Discuss, even if
                     // an older request was recently refused.
                     requestable_at: self.turn,
+                    refused_until,
                 },
             );
+        if refused_until > self.turn {
+            self.add_direct_grievances(
+                affected,
+                offender,
+                PROMISE_REFUSED_AND_CONTINUED_GRIEVANCES,
+            );
+        }
+    }
+
+    /// The turn `offender`'s refusal to promise `affected` this runs out, 0 if
+    /// it has not refused.
+    pub(super) fn promise_refused_until(
+        &self,
+        offender: usize,
+        affected: usize,
+        kind: &str,
+    ) -> u32 {
+        self.players[affected]
+            .diplomatic_incidents
+            .get(&offender)
+            .and_then(|incidents| incidents.get(kind))
+            .map_or(0, |incident| incident.refused_until)
     }
 
     pub(super) fn promise_request_incident_exists(
@@ -6939,6 +6927,7 @@ impl Game {
     ) -> bool {
         self.major_diplomatic_counterpart(requester, promisor)
             && !self.is_at_war(requester, promisor)
+            && self.players[requester].diplomatic_favor >= PROMISE_REQUEST_FAVOR
             && self.promise_request_incident_exists(requester, promisor, kind)
             && self.players[requester]
                 .diplomatic_incidents
@@ -6960,7 +6949,7 @@ impl Game {
         promisor: usize,
         kind: &str,
     ) {
-        let requestable_at = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+        let requestable_at = self.turn + PROMISE_TURNS;
         if let Some(incident) = self.players[requester]
             .diplomatic_incidents
             .get_mut(&promisor)
@@ -7048,9 +7037,11 @@ impl Game {
     }
 
     /// Book one ledger entry without spreading it to the rest of the world.
-    /// Explicit global consequences (eliminating a civilization or city-state)
-    /// use this boundary so their already-enumerated observers do not multiply
-    /// the same event a second time through relationship propagation.
+    /// Denouncements and promises are such: only what a war does is shared
+    /// (`SHARE_WAR_GRIEVANCES_*`). Explicit global consequences (eliminating a
+    /// civilization or city-state) use this boundary too, so their
+    /// already-enumerated observers do not multiply the same event a second
+    /// time through relationship propagation.
     pub(super) fn add_direct_grievances(&mut self, aggrieved: usize, offender: usize, amount: f64) {
         if aggrieved == offender
             || aggrieved >= self.players.len()
@@ -7140,32 +7131,8 @@ impl Game {
         }
     }
 
-    /// Requests begin at 25 grievances and grow by another 25 each time the
-    /// same counterpart repeats the conduct. Broken promises use the higher
-    /// 100-point first transgression, then the same 25-point escalation.
-    /// Counters are durable save state, which lets the escalation survive a
-    /// reload without widening the Player schema for an otherwise private
-    /// bookkeeping detail.
-    pub(super) fn escalating_grievance(
-        &mut self,
-        aggrieved: usize,
-        offender: usize,
-        category: &str,
-        first: f64,
-        repeated: f64,
-    ) -> f64 {
-        let key = format!("grievance_escalation:{category}:{offender}");
-        let previous = self.players[aggrieved]
-            .counters
-            .get(&key)
-            .copied()
-            .unwrap_or(0)
-            .max(0) as f64;
-        *self.players[aggrieved].counters.entry(key).or_insert(0) += 1;
-        first + repeated * previous
-    }
-
-    /// Add the direct grievance and the diplomatic spillover it causes.
+    /// Add the direct grievance of an act of war and the diplomatic spillover it
+    /// causes.
     ///
     /// Gathering Storm records grievances pair-by-pair, but a leader's allies
     /// and declared friends also take a fixed share when they know both sides.
@@ -7247,7 +7214,6 @@ impl Game {
         &mut self,
         from: usize,
         to: usize,
-        defensive_pact: bool,
         joint_war_target: Option<usize>,
         promise: Option<String>,
         demand_gold: Option<f64>,
@@ -7265,12 +7231,33 @@ impl Game {
             friendship: false,
             peace: false,
             alliance: None,
-            defensive_pact,
             joint_war_target,
             promise,
             demand: demand_gold.is_some(),
             expires: self.turn + self.standard_duration(10),
         });
+    }
+
+    /// Whether `pid` may send `other` a mission of `kind` by its civics and by
+    /// what the two make of each other. Diplomatic Service puts the Resident
+    /// Embassy in the Delegation's place (`InitiatorPrereqCivic` of the one,
+    /// `InitiatorObsoleteCivic` of the other), and `DiplomaticStateActions` has
+    /// neither while one of the two has denounced the other.
+    pub(super) fn diplomatic_mission_open(&self, pid: usize, other: usize, kind: &str) -> bool {
+        let service = self.players[pid]
+            .civics
+            .contains(&crate::name!("diplomatic_service"));
+        service == (kind == "embassy")
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
+    /// Diplomatic Service calls a civilization's own Delegations home. It is
+    /// without a mission there until it pays for an Embassy.
+    pub(super) fn recall_delegations(&mut self, pid: usize) {
+        self.players[pid]
+            .diplomatic_missions
+            .retain(|_, mission| mission.kind != "delegation");
     }
 
     pub(super) fn do_send_diplomatic_mission(
@@ -7282,18 +7269,13 @@ impl Game {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
-        let (cost, permitted) = match kind {
-            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
-            "embassy" => (
-                self.diplomatic_mission_gold(EMBASSY_GOLD),
-                self.players[pid]
-                    .civics
-                    .contains(&crate::name!("diplomatic_service")),
-            ),
+        let cost = match kind {
+            "delegation" => self.diplomatic_mission_gold(DELEGATION_GOLD),
+            "embassy" => self.diplomatic_mission_gold(EMBASSY_GOLD),
             _ => return Err("unknown diplomatic mission".into()),
         };
-        if !permitted {
-            return Err("Resident Embassies require Diplomatic Service".into());
+        if !self.diplomatic_mission_open(pid, other, kind) {
+            return Err("that diplomatic mission is not open now".into());
         }
         if self.players[pid].gold + f64::EPSILON < cost {
             return Err("not enough gold for that diplomatic mission".into());
@@ -7340,31 +7322,10 @@ impl Game {
         self.do_send_diplomatic_mission(pid, other, "embassy")
     }
 
-    pub(super) fn defensive_pact_available(&self, first: usize, second: usize) -> bool {
-        self.major_diplomatic_counterpart(first, second)
-            && !self.is_at_war(first, second)
-            && self.are_allied(first, second)
-            && self.players[first]
-                .civics
-                .contains(&crate::name!("mobilization"))
-            && self.players[second]
-                .civics
-                .contains(&crate::name!("mobilization"))
-            && !self.has_defensive_pact(first, second)
-    }
-
-    pub(super) fn do_propose_defensive_pact(
-        &mut self,
-        pid: usize,
-        other: usize,
-    ) -> Result<(), String> {
-        if !self.defensive_pact_available(pid, other) {
-            return Err("a Defensive Pact is unavailable".into());
-        }
-        self.queue_special_diplomatic_deal(pid, other, true, None, None, None);
-        Ok(())
-    }
-
+    /// Whether `first` and `second` may agree to fight `target`: a Joint War
+    /// when both are at peace with it, and `DIPLOACTION_THIRD_PARTY_WAR`, "Join
+    /// Ongoing War", when one of them is fighting it already. Neither has a row
+    /// in `DiplomaticStateActions` for a pair that is denounced or at war.
     pub(super) fn joint_war_available(&self, first: usize, second: usize, target: usize) -> bool {
         first != second
             && first != target
@@ -7378,8 +7339,10 @@ impl Game {
             && self.players[second]
                 .civics
                 .contains(&crate::name!("foreign_trade"))
-            && !self.is_at_war(first, target)
-            && !self.is_at_war(second, target)
+            && !self.is_at_war(first, second)
+            && !self.denounced_active(first, second)
+            && !self.denounced_active(second, first)
+            && !(self.is_at_war(first, target) && self.is_at_war(second, target))
             && !self.are_friends(first, target)
             && !self.are_friends(second, target)
             && !self.are_allied(first, target)
@@ -7399,7 +7362,7 @@ impl Game {
         if !self.joint_war_available(pid, partner, target) {
             return Err("a Joint War is unavailable".into());
         }
-        self.queue_special_diplomatic_deal(pid, partner, false, Some(target), None, None);
+        self.queue_special_diplomatic_deal(pid, partner, Some(target), None, None);
         Ok(())
     }
 
@@ -7413,14 +7376,8 @@ impl Game {
             return Err("that diplomatic promise is unavailable".into());
         }
         self.reserve_promise_request(pid, other, promise);
-        self.queue_special_diplomatic_deal(
-            pid,
-            other,
-            false,
-            None,
-            Some(promise.to_string()),
-            None,
-        );
+        self.players[pid].diplomatic_favor -= PROMISE_REQUEST_FAVOR;
+        self.queue_special_diplomatic_deal(pid, other, None, Some(promise.to_string()), None);
         Ok(())
     }
 
@@ -7437,7 +7394,7 @@ impl Game {
         {
             return Err("that demand is unavailable".into());
         }
-        self.queue_special_diplomatic_deal(pid, other, false, None, None, Some(gold));
+        self.queue_special_diplomatic_deal(pid, other, None, None, Some(gold));
         Ok(())
     }
 
@@ -7468,18 +7425,12 @@ impl Game {
         if empty {
             self.players[promisor].promises.remove(&requester);
         }
-        let retribution_until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+        // "Within the past 30 turns."
+        let retribution_until = self.turn + PROMISE_TURNS;
         self.players[promisor]
             .broken_promises_until
             .insert(requester, retribution_until);
-        let grievances = self.escalating_grievance(
-            requester,
-            promisor,
-            &format!("promise_broken:{kind}"),
-            PROMISE_BROKEN_FIRST_GRIEVANCES,
-            PROMISE_BROKEN_REPEAT_GRIEVANCES,
-        );
-        self.add_grievances(requester, promisor, grievances);
+        self.add_direct_grievances(requester, promisor, PROMISE_BROKEN_GRIEVANCES);
         let message = format!(
             "{} broke its promise of {} to {}",
             self.civ_name(promisor),
@@ -7502,9 +7453,9 @@ impl Game {
                     && self.has_met(player.id, founder)
             })
             .filter(|player| {
-                self.player_city_ids(player.id)
-                    .into_iter()
-                    .any(|city| self.wdist(self.cities[&city].pos, position) <= 9)
+                self.player_city_ids(player.id).into_iter().any(|city| {
+                    self.wdist(self.cities[&city].pos, position) <= SETTLING_INCURSION_DISTANCE
+                })
             })
             .map(|player| player.id)
             .collect();
@@ -7521,10 +7472,24 @@ impl Game {
         }
     }
 
+    /// A Spy caught or killed. Of 211 of ours in live games 117 drew a request
+    /// at once, and of 150 that got away 2 did.
     pub(super) fn break_promises_on_spying(&mut self, spy_owner: usize, city_owner: usize) {
         if spy_owner != city_owner {
             self.record_diplomatic_incident(city_owner, spy_owner, "no_spying");
             self.break_promise(spy_owner, city_owner, "no_spying");
+        }
+    }
+
+    /// `RequiresArchaeologyIntrusion`: an Artifact dug up on another's land.
+    pub(super) fn break_promises_on_excavating(&mut self, digger: usize, position: Pos) {
+        let landlord = self.map.tiles[&position]
+            .owner_city
+            .and_then(|cid| self.cities.get(&cid))
+            .map(|city| city.owner);
+        if let Some(landlord) = landlord.filter(|landlord| *landlord != digger) {
+            self.record_diplomatic_incident(landlord, digger, "no_excavating");
+            self.break_promise(digger, landlord, "no_excavating");
         }
     }
 
@@ -8756,7 +8721,7 @@ impl Game {
             .or_insert(0) += 1;
         if request.is_empty() {
             self.record_gift(from, to);
-            self.score_aid_gold_gift(from, to, offer.gold);
+            self.score_aid_gift(from, to, offer.gold);
         }
         Ok(())
     }
@@ -8767,19 +8732,6 @@ impl Game {
     pub(super) fn record_gift(&mut self, from: usize, to: usize) {
         bump(&mut self.players[from], "gifts_given");
         bump(&mut self.players[to], "gifts_received");
-    }
-
-    /// Score only a completed gift to the currently running request's target.
-    /// Sending an offer, paying for goods, and giving to an unrelated rival do
-    /// not satisfy the shipped FromGold source. Host scores remain host-owned.
-    fn score_aid_gold_gift(&mut self, from: usize, to: usize, gold: f64) {
-        if self
-            .competition
-            .as_ref()
-            .is_some_and(|running| running.target == Some(to))
-        {
-            self.score_native_competition(from, CompetitionScoreSource::GoldGift, gold);
-        }
     }
 
     /// Gold per turn this empire has already promised away in live contracts.

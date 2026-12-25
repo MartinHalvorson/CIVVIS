@@ -269,3 +269,44 @@ fn the_maori_harvest_no_resource() {
     assert!(harvests("Rome"));
     assert!(!harvests("Maori"));
 }
+
+#[test]
+fn the_ptolemaic_cleopatra_is_paid_for_resources_on_floodplains() {
+    let paid = |leader: Option<&str>, feature: Option<&str>, resource: Option<&str>| {
+        let (mut g, id, plot, _) = land_of("Egypt");
+        if let Some(leader) = leader {
+            Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
+        }
+        let tile = g.map.tiles.get_mut(&plot).unwrap();
+        tile.hills = false;
+        tile.feature = feature.map(Name::new);
+        tile.resource = resource.map(Name::new);
+        let alone = g.modeled_tile_yields(plot);
+        let tables = worked_yield_tables(&g.rules);
+        let (city, tile) = (&g.cities[&id], &g.map.tiles[&plot]);
+        let with_city =
+            g.compute_workable_tile_yields(city, plot, None, tile, tables, &mut None, None);
+        assert_eq!(alone, with_city);
+        (alone.food, alone.culture)
+    };
+    let hers = Some("LEADER_CLEOPATRA_ALT");
+    for feature in ["floodplains", "grassland_floodplains", "plains_floodplains"] {
+        let feature = Some(feature);
+        let (food, culture) = paid(None, feature, Some("wheat"));
+        assert_eq!(
+            paid(hers, feature, Some("wheat")),
+            (food + 1.0, culture + 1.0)
+        );
+        assert_eq!(
+            paid(Some("LEADER_RAMSES"), feature, Some("wheat")),
+            (food, culture)
+        );
+        assert_eq!(paid(hers, feature, None), paid(None, feature, None));
+        // Iron she cannot see yet pays nothing.
+        assert_eq!(paid(hers, feature, Some("iron")), paid(None, feature, None));
+    }
+    assert_eq!(
+        paid(hers, None, Some("wheat")),
+        paid(None, None, Some("wheat"))
+    );
+}

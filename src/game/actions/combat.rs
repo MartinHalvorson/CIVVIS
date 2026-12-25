@@ -175,21 +175,7 @@ impl Game {
         opponent: usize,
     ) -> f64 {
         let mut bonus = 0.0;
-        // `EMERGENCY_COMBATS_ADJUST_*_STRENGTH` takes from the target what a
-        // member's text calls its bonus: 2, or 3 in a Betrayal Emergency.
-        for emergency in &self.active_emergencies {
-            if emergency.ends > self.turn
-                && emergency.target == owner
-                && emergency.arms_its_members()
-                && emergency.members.contains(&opponent)
-            {
-                bonus -= if emergency.kind == "betrayal" {
-                    3.0
-                } else {
-                    2.0
-                };
-            }
-        }
+        bonus += self.betrayal_strength_against(owner, opponent);
         bonus += self.visibility_combat_bonus(owner, opponent);
         bonus += self.wars_of_religion_strength(owner, opponent);
         // Cyber Warfare: CYBER_WARFARE_INFO_FUTURE_BUFF, +10 against a
@@ -205,7 +191,8 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         let other = &self.rules.units[opponent.kind];
         let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind)
-            + self.matchup_bonus_against_player(u.owner, opponent.owner);
+            + self.matchup_bonus_against_player(u.owner, opponent.owner)
+            + self.emergency_strength_against_units(u.owner, opponent.owner);
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
         let mounted = (matches!(
@@ -235,6 +222,9 @@ impl Game {
         }
         bonus += self.leader_strength_against_unit(u.owner, opponent, attacking)
             + self.ability_matchup(u, opponent, attacking);
+        if attacking {
+            bonus += self.attack_card_strength(u);
+        }
         bonus -= self.enemy_beside_penalty(u);
         // These promotions name an opponent and no side
         // (`UnitPromotionModifiers`), so they count on defense too.
@@ -364,19 +354,6 @@ impl Game {
         } else {
             0.15
         }
-    }
-
-    pub(in crate::game) fn eagle_capture_chance(&self, uid: u32, opponent: &Unit) -> f64 {
-        let unit = &self.units[&uid];
-        if unit.kind != "eagle_warrior"
-            || self.players[opponent.owner].is_barbarian
-            || self.rules.units[opponent.kind].class != "military"
-        {
-            return 0.0;
-        }
-        let attacker = self.rules.units[unit.kind].strength;
-        let defender = self.rules.units[opponent.kind].strength;
-        (50.0 + (attacker - defender) * 2.5).clamp(0.0, 100.0)
     }
 
     /// Everything a defeated unit pays its killer.
@@ -591,19 +568,21 @@ impl Game {
 
     pub(in crate::game) fn pillage_encampment(&mut self, uid: u32, cid: u32, target: Pos) {
         let defender = self.cities[&cid].owner;
-        let garrison: Vec<u32> = self
+        // A levied garrison is its Suzerain's, and falls with the fort too.
+        let garrison: Vec<(u32, usize)> = self
             .unit_ids_at(target)
             .iter()
-            .filter(|id| {
-                self.units[id].owner == defender
-                    && self.rules.units[self.units[id].kind].class == "military"
+            .map(|id| (*id, &self.units[id]))
+            .filter(|(_, unit)| {
+                (unit.owner == defender || unit.levied_from == Some(defender))
+                    && self.rules.units[unit.kind].class == "military"
             })
-            .copied()
+            .map(|(id, unit)| (id, unit.owner))
             .collect();
-        for id in garrison {
+        for (id, owner) in garrison {
             self.tally_combat_death(self.units[&uid].owner, id);
             self.remove_unit(id);
-            self.on_unit_lost(defender);
+            self.on_unit_lost(owner);
         }
         let mut state = self.defending_district_state(cid, target).unwrap();
         state.hp = 0;
@@ -930,8 +909,10 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor that loses to a Winged Hussar is pushed off its tile,
-            // and pays for standing its ground when there is nowhere to go.
+            // A survivor that loses to a Winged Hussar is pushed off its tile.
+            // Cornered, it pays for the retreat it could not make. That can
+            // finish it, so the death is handled by the same path every other
+            // kill takes rather than a second copy of it here.
             if !d_dead
                 && !attacker_dead
                 && self.rules.units[attacker.kind]
@@ -940,23 +921,13 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0)
                     > 0.0
+                && !self.force_retreat(did, attacker.pos)
             {
-                match self.forced_retreat_tile(did, attacker.pos) {
-                    Some(to) => self.relocate(did, to),
-                    None => {
-                        // Cornered. Civilization VI charges the defender for the
-                        // retreat it could not make; this can finish it, so the
-                        // death is handled by the same path every other kill
-                        // takes rather than a second copy of it here.
-                        self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
-                    }
-                }
+                self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
             }
-            let capture_chance = self.eagle_capture_chance(uid, &d);
-            let captured_as_builder = d_dead
-                && !attacker_dead
-                && capture_chance > 0.0
-                && self.rng.uniform(0.0, 100.0) < capture_chance;
+            let prisoner = (d_dead && !attacker_dead)
+                .then(|| self.takes_prisoner(&attacker, &d))
+                .flatten();
             if d_dead {
                 self.note_underdog_kill(pid, &attacker, &d);
                 self.note_great_person_assisted_kill(pid, &attacker);
@@ -965,8 +936,8 @@ impl Game {
                 self.kill_rewards(&attacker, &d);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
-                if captured_as_builder {
-                    self.spawn_unit("builder", pid, target);
+                if let Some(kind) = prisoner {
+                    self.place_prisoner(pid, kind, target);
                 }
             }
             if attacker_dead {
@@ -1004,6 +975,7 @@ impl Game {
                 let defender = self.cities[&cid].owner;
                 self.record_war_unit_participation(&attacker, defender);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
+                self.record_emergency_attack_on_city(pid, defender);
                 let dmg_out = damage_to_city(att, cs, &mut self.rng);
                 let dmg_in = damage(cs, att, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
@@ -1055,6 +1027,14 @@ impl Game {
             .and_then(|unit| unit.linked_to)
             .filter(|_| self.is_linked_leader(uid));
         self.resolve_entered_units(uid, pos);
+        // A civilian taken here fills the place of one that came along. The
+        // winner goes in all the same: all 22 with a unit linked to them did in
+        // 598 live games. The other stays behind, and the link ends.
+        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
+            for unit in [uid, peer] {
+                self.units.get_mut(&unit).unwrap().linked_to = None;
+            }
+        }
         self.relocate(uid, pos);
         let linked = linked.filter(|peer| {
             self.units
@@ -1239,8 +1219,12 @@ impl Game {
                     }
                 }
                 let downer = self.units[&did].owner;
+                let prisoner = self.takes_prisoner(&attacker, &defender);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
+                if let Some(kind) = prisoner {
+                    self.place_prisoner(pid, kind, target);
+                }
             }
         } else if let Some(cid) = city_id {
             let starting_hp = self.cities[&cid].hp;
@@ -1248,6 +1232,7 @@ impl Game {
             let attacker = self.units[&uid].clone();
             self.record_war_unit_participation(&attacker, defender);
             self.record_war_city_garrison_participation(cid, attacker.owner);
+            self.record_emergency_attack_on_city(pid, defender);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
             let dmg = damage_to_city(att, cs, &mut self.rng);
             let mult = if spec.siege || self.gdr_full_wall_damage(&self.units[&uid]) {
@@ -1296,21 +1281,19 @@ impl Game {
             return None;
         }
         // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
-        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The native
-        // host requires the full cost before the action. T9's Crossbowman
-        // at 2 and Rocket Artillery at 2.5 were both refused.
+        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The game
+        // requires the full cost before the action: "3 Movement Points,
+        // or all your movement (if you have Movement Points of less than 3)"
+        // (Civilopedia_Concepts_Text.xml). So a Warrior pillages at 2 of 2,
+        // and Rocket Artillery at 2.5 of 3 is refused.
         let cost: f64 = if self.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0 {
             1.0
         } else {
             3.0
         };
-        if unit.owner != crate::game::MIRRORED_SEAT || self.host_observed.is_empty() {
-            // Preserve the standalone game's clamp. This compatibility
-            // correction is for proposals to the observed native host.
-            return Some(cost.min(unit.moves_left));
-        }
-        if unit.moves_left >= cost {
-            return Some(cost);
+        let due = cost.min(self.unit_max_moves(unit.id));
+        if unit.moves_left + 1e-9 >= due {
+            return Some(due.min(unit.moves_left));
         }
         // The model also uses this action to clear a camp already under the
         // unit. That is distinct from spending movement on a native pillage.
@@ -1601,6 +1584,7 @@ impl Game {
             if self.cities[&cid].owner != pid && self.is_at_war(pid, self.cities[&cid].owner) {
                 self.record_war_unit_participation(&attacker, self.cities[&cid].owner);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
+                self.record_emergency_attack_on_city(pid, self.cities[&cid].owner);
                 let dealt = damage_to_city(district_attack, self.city_strength(cid), &mut self.rng);
                 self.city_take_damage(pid, cid, dealt, if spec.siege { 1.0 } else { 0.5 }, false);
                 if self.cities[&cid].hp <= 0 {
@@ -2027,12 +2011,8 @@ impl Game {
                     aggrieved.insert(owner);
                 }
             }
-            self.detonate_tile(position, fallout_until, Some(pid));
         }
-        for owner in &aggrieved {
-            // The world does not forgive a nuclear strike quickly.
-            self.add_grievances(*owner, pid, 150.0);
-        }
+        self.detonate(&blast, fallout_until, Some(pid));
         // A detonation belongs in the account of the war it was used in — on
         // the city it hit where it hit one, and otherwise on the front whose
         // land took it.
@@ -2077,6 +2057,9 @@ impl Game {
             units_destroyed,
         };
         self.announce_nuclear_strike(&strike, &struck_names);
+        if !struck_names.is_empty() {
+            self.call_nuclear_emergency(pid);
+        }
         self.chronicle.nuclear_strikes_mut().push(strike);
         // A client animates the tail of this list and a log describes it; the
         // full history of a long nuclear war is not worth carrying in every

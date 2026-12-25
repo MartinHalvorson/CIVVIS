@@ -215,8 +215,8 @@ fn siege_progress_v3_requires_damage_and_spends_one_reset_per_city() {
 
 #[test]
 fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
-    // A city-state that follows its hostile Suzerain into war cannot take
-    // an Envoy until peace with that major lands. The live bridge should
+    // A host can refuse Envoys to a city-state that follows its hostile
+    // Suzerain into war until peace with that major lands. The bridge should
     // make that one tactical peace offer when its deliberately idle pool
     // can immediately flip the city-state, but never trade away an active
     // campaign or mistake a direct city-state war for a derived one.
@@ -237,10 +237,15 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
     game.at_war.insert((0, 1));
     assert_eq!(game.suzerain_of(city_state), Some(1));
     assert!(game.is_at_war(0, city_state));
-    assert!(
-        !game.can_send_envoy(0, city_state),
-        "a Suzerain-derived war makes the city-state Envoy-ineligible"
-    );
+    let observed = game.turn;
+    let permissions = |game: &mut Game, allowed| {
+        std::sync::Arc::make_mut(
+            &mut std::sync::Arc::make_mut(&mut game.host).host_envoy_permissions,
+        )
+        .insert((0, city_state), (observed, allowed));
+    };
+    permissions(&mut game, false);
+    assert!(!game.can_send_envoy(0, city_state), "the host's refusal");
 
     let nonobjective = StrategicPlan {
         strategy: GrandStrategy::Science,
@@ -263,6 +268,7 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
     // On the authoritative post-peace frame the normal Envoy pass spends
     // it and flips the city-state.
     live_game.at_war.remove(&(0, 1));
+    permissions(&mut live_game, true);
     live.advanced_envoys(&mut live_game, 0, GrandStrategy::Science, None);
     assert_eq!(live_game.envoys_at(0, city_state), 6);
     assert_eq!(live_game.suzerain_of(city_state), Some(0));
@@ -681,7 +687,6 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         friendship,
         peace,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
@@ -1521,6 +1526,14 @@ fn live_envoy_bank_spends_past_the_reserve_for_an_active_campaigns_suzerain() {
         "an active campaign cannot promise the peace required for this reclaim"
     );
 
+    // The Suzerain's war leaves the city-state open, so the pool takes it.
+    let mut open = game.clone();
+    live.advanced_envoys(&mut open, 0, GrandStrategy::Science, None);
+    assert_eq!(open.suzerain_of(hostile_minor), Some(0));
+    assert!(!open.is_at_war(0, hostile_minor));
+
+    // Closed by a war of its own, it leaves the pool to the other one.
+    game.at_war.insert((0, hostile_minor));
     live.advanced_envoys(&mut game, 0, GrandStrategy::Science, None);
     assert_eq!(
         game.players[0].envoys_free, BANKED_ENVOY_LIQUIDITY_RESERVE,
@@ -1750,6 +1763,7 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
             .unwrap();
         vote_game.found_city_for(player, vote_game.units[&settler].pos, None);
     }
+    vote_game.record_contact(0, 2);
     let objective = vote_game.player_city_ids(0)[0];
     vote_game.pending_emergencies = vec![crate::game::EmergencyProposal {
         id: 77,
@@ -1759,6 +1773,8 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         original_owner: 1,
         eligible: [2].into_iter().collect(),
         requested: vote_game.turn,
+        religion: None,
+        called_by: None,
     }];
     vote_game.congress = Some(crate::game::CongressSession {
         convened: vote_game.turn,
@@ -1821,6 +1837,8 @@ fn advanced_ai_votes_in_special_sessions_and_liberates_emergency_objectives() {
         contributions: BTreeMap::new(),
         started: conquest.turn,
         ends: conquest.turn + 30,
+        religion: None,
+        turns_held: 0,
     }];
     conquest.current = 2;
     let emergency_plan = ai.assess(&conquest, 2);
@@ -2624,7 +2642,6 @@ fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holdin
         friendship: false,
         peace: true,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,

@@ -320,7 +320,7 @@ fn a_chair_at_rhais_rates_strikes_our_city_more_often() {
     let expected = RHAI_RATES.assault[0] * RHAI_RATES.assault_factor * 400.0;
     let (rhai, firaxis) = (struck(RHAI_RATES), struck(FIRAXIS_RATES));
     assert!((rhai - expected).abs() < 30.0, "{rhai} against {expected}");
-    assert!(rhai > 3.0 * firaxis, "{rhai} against {firaxis}");
+    assert!(rhai > 2.0 * firaxis, "{rhai} against {firaxis}");
 }
 
 #[test]

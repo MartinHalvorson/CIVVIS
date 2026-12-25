@@ -153,7 +153,8 @@ impl Layer {
             | Action::BuyPlot { .. }
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
-            | Action::LiberateCity { .. } => Layer::Cities,
+            | Action::LiberateCity { .. }
+            | Action::RestoreCity { .. } => Layer::Cities,
             Action::Government { .. }
             | Action::SlotPolicy { .. }
             | Action::UnslotPolicy { .. }
@@ -182,6 +183,7 @@ impl Layer {
             | Action::RejectDeal { .. }
             | Action::Trade { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::SendEnvoy { .. }
             | Action::LevyMilitary { .. }
             | Action::AssignSpy { .. }

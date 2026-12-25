@@ -22,7 +22,6 @@ import signal
 import statistics
 import hashlib
 import json
-import math
 import os
 import re
 import subprocess
@@ -39,7 +38,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
+import ai_bonuses  # noqa: E402
 import civ6_env as env  # noqa: E402
+import civ6_give_up  # noqa: E402
 import civ6_switches  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
@@ -51,11 +52,9 @@ from civ6_control import (capture_budget, gamelock, host_health, launcher,
                           macos_capture, macos_input, macos_ocr, macos_window,
                           operator_retire, popup_clear, restart_handoff, vision,
                           watch)  # noqa: E402
-from civ6_control import live_pause, mirror_sync  # noqa: E402
+from civ6_control import live_pause, mirror_sync, operator_requests  # noqa: E402
 from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
-                                 request_retire, reset_orders_db,
-                                 set_operator_pace,
-                                 set_operator_pause)
+                                 request_retire, reset_orders_db)
 from civ6_control import create_game_stall  # noqa: E402
 # The mod's sentinel for a readback it could not resolve, imported rather than
 # repeated: this harness and the ledger have to agree on what "unreadable"
@@ -64,6 +63,7 @@ from civ6_ladder import UNREADABLE, with_diagnostic  # noqa: E402
 from civ6_control import game_speed  # noqa: E402
 import lane_force  # noqa: E402
 import live_screen  # noqa: E402
+from verification_policy import read_policy_value  # noqa: E402
 
 RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
 
@@ -431,7 +431,7 @@ GAME_PROCESS = popup_clear.GAME_PROCESS
 DESKTOP_RESCUE_BUDGET = capture_budget.CaptureBudget()
 
 
-class DesktopRescueQueue:
+class DesktopRescues:
     """Run desktop rescues on one worker so the event relay never waits on them.
 
     ★★★ THE RESCUE RAN INSIDE `record`, AND `record` IS THE RELAY. A desktop
@@ -452,7 +452,9 @@ class DesktopRescueQueue:
     wait for the worker first.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, run_dir: Path, state: dict) -> None:
+        self.run_dir = run_dir
+        self.state = state
         self._pool = ThreadPoolExecutor(max_workers=1,
                                         thread_name_prefix="desktop-rescue")
         self._lock = threading.Lock()
@@ -477,6 +479,13 @@ class DesktopRescueQueue:
         self._pool.submit(run)
         return True
 
+    def ask(self, kind: str, event: dict, turn: int) -> None:
+        """Queue the rescue one of the mod's `autoclose_*` events asks for."""
+        screen = event.get("screen")
+        if not self.submit(screen, lambda: self.rescue(kind, event, turn)):
+            print(f"[{kind}] {screen}: a desktop rescue is already queued; "
+                  "not queueing another")
+
     def drain(self, timeout_s: float) -> bool:
         """Wait until every queued rescue has run; False if ``timeout_s`` ran out."""
         try:
@@ -489,6 +498,133 @@ class DesktopRescueQueue:
         """Let a running rescue finish (bounded) and accept no more."""
         self.drain(timeout_s)
         self._pool.shutdown(wait=False)
+
+    def rescue(self, kind: str, event: dict, turn: int) -> None:
+        """One desktop rescue, on the queue's worker."""
+        # These shim requests can outlive their dialogue. On the live
+        # 20260909T150620Z run, t24 raised Civ VI over Chrome only to find
+        # an ordinary card. Defer optional requests before capture/budget
+        # work while the shared desktop is in use. The independent,
+        # confirmed-stall recovery below can still recover a blocked game.
+        # ★ The operator's Pause: a held game's screens are the operator's —
+        # they are looking around it — so nothing clicks or presses Escape.
+        # The mod's closer stands down too; this catches a request queued
+        # just before the hold.
+        if self.state.get("operator_held"):
+            print(f"[{kind}] the operator holds the game; leaving "
+                  f"{event.get('screen')} to them", flush=True)
+            return
+        if shared_desktop_in_use():
+            print(f"[{kind}] shared desktop in use; deferring optional "
+                  f"recovery for {event.get('screen')}")
+            return
+        # Every desktop request is pixel-classified before any click. A
+        # DiplomacyActionView context can remain technically visible while
+        # the ordinary map is in front; treating its counter alone as proof
+        # caused a live t68 fallback to sweep clicks across an uncovered map.
+        #
+        # `autoclose_stuck` means twenty close attempts failed. Photograph the
+        # exact variant before clicking: dialogue geometry has changed several
+        # times, and without the frame a miss cannot be repaired honestly.
+        #
+        # A leader conversation needs a dialogue option CHOSEN; everything
+        # else on this list just needs dismissing. Escape was tried for the
+        # conversation case and does nothing at all on it — verified by hand
+        # against a live stuck screen — so the two get different treatment.
+        screen = event.get("screen")
+        reason = (
+            "requested desktop help after"
+            if kind == "autoclose_desktop" else "gave up after"
+        )
+        # Capture availability is cheap to check. The visual rescue saves
+        # and classifies the same game-window frame: a separate diagnostic
+        # capture used to double the timeout cost on a degraded host.
+        #
+        # The budget still spends one real attempt per screen per minute so
+        # a genuinely stuck leader screen is rescued (see the module for why
+        # that path may never be removed); the asks in between cost 0.02 s.
+        #
+        # ⚠ ONLY THE PIXEL PATH IS RATIONED. `WorldCongressBetweenTurns`
+        # is dismissed by clicking its shipped close control at a computed
+        # rectangle and the rest by Escape; neither reads a frame, so
+        # neither may be delayed by a capture the host cannot take. Holding
+        # a blocking Congress screen for a minute over an unrelated capture
+        # service would be a new outage, not a saving.
+        needs_pixels = screen in ("DiplomacyActionView", "LeaderView",
+                                  "DiplomacyDealView")
+        try:
+            capture_state = popup_clear.capture_pause_reason()
+        except Exception as error:  # noqa: BLE001 - see below
+            # ⚠ AN EXCEPTION HERE WOULD LOSE THE RESCUE over a question that is
+            # only an optimisation. `capture_pause_reason` catches
+            # `CaptureUnavailable`, but `_native_binary()` beneath it can
+            # still raise `TimeoutExpired` if the Swift helper has to be
+            # recompiled. Unknown means "try it and find out", which is
+            # exactly the old behaviour.
+            capture_state = None
+            print(f"[{kind}] could not read capture availability ({error}); "
+                  "treating it as available", file=sys.stderr)
+        allowed, budget_note = DESKTOP_RESCUE_BUDGET.spend(screen, capture_state)
+        if needs_pixels and not allowed:
+            # The event is already in events.jsonl -- `record` writes it
+            # before this chain runs -- so returning here loses no history,
+            # only the capture.
+            print(f"[{kind}] {screen} {reason} {event.get('attempts')} "
+                  f"attempts; {budget_note}")
+            return
+        shot = self.run_dir / f"autoclose-stuck-turn-{turn}.png"
+        attempt_started = time.monotonic()
+        if allowed and not needs_pixels:
+            screenshot(shot)
+        print(f"[{kind}] {screen} {reason} "
+              f"{event.get('attempts')} attempts; "
+              + (f"diagnostic path {shot} ({budget_note})" if allowed
+                 else f"not photographed ({budget_note})"))
+        # ⚠⚠ ESCAPE WITH NOTHING TO CLOSE OPENS THE PAUSE MENU, AND THAT KILLS THE
+        # RUN. Photographed at the moment of a stall (run civvis-20260730T181327Z,
+        # turn 69, three healthy cities at loyalty 100): Civilization VI showing
+        # RETURN TO GAME / SAVE / OPTIONS / RETIRE / EXIT TO DESKTOP. A paused game
+        # advances no turns, so the harness then recorded its own keystroke as
+        # "stalled".
+        #
+        # The screens that had "given up" were TradeRouteChooser and
+        # TechCivicCompletedPopup, and the run had already reached turn 69 WITH them
+        # stuck — they were never blocking anything. The blind Escape was more
+        # dangerous than the screen it was aimed at.
+        #
+        # So the key is pressed only for screens known to hold the game. Everything
+        # else is reported and left alone, which is the honest response to "the shim
+        # gave up on a screen that is not stopping us".
+        BLOCKING = ("DiplomacyActionView", "LeaderView", "DiplomacyDealView",
+                    "WorldCongressBetweenTurns", "GreatWorkShowcase",
+                    "ChooseArtifact")
+        if screen in ("DiplomacyActionView", "LeaderView", "DiplomacyDealView"):
+            ok, how = dismiss_visually_confirmed_popup(diagnostic_path=shot)
+            # ★ THE PREFLIGHT IS A PREDICTION; THIS IS THE ANSWER.
+            # `capture_pause_reason()` says "systemstatusd is spinning"
+            # whenever that daemon is busy, and measured on this host the
+            # spin can be true while captures return in 0.07 s. Rationing a
+            # rescue that costs 70 ms saves nothing and delays the only
+            # thing that can dismiss a stuck leader screen, so an attempt
+            # that came back cheap -- or one whose click landed -- clears
+            # the schedule.
+            DESKTOP_RESCUE_BUDGET.record_attempt(
+                screen, time.monotonic() - attempt_started, dismissed=ok)
+        elif screen == "WorldCongressBetweenTurns":
+            ok = dismiss_world_congress_between_turns()
+            how = "World Congress close control"
+        elif screen in BLOCKING:
+            ok = press_escape()
+            how = "escape"
+        else:
+            ok = True
+            how = "left alone (not a blocking screen)"
+        safe_skip = not ok and how.startswith("no safe visible dialogue")
+        result = "sent" if ok else "skipped safely" if safe_skip else "FAILED"
+        print(f"[{kind}] {how} {result} for {screen}",
+              file=sys.stderr if not ok and not safe_skip else sys.stdout)
+
+
 # ★★★★★ THE LADDER'S OBJECTIVE, AND THE ONE PLACE IT IS STATED. Three
 # launchers forward `--victory` down one chain and each of them used to declare
 # its own default; `civ6_civvis_climb.py` and `civ6_brain.py` now import this
@@ -550,45 +686,6 @@ OPENING_TEMPO_TURN = 60
 def resolve_live_leader(requested: str | None) -> str:
     """Keep an explicit leader; omitted selections use the deterministic default."""
     return requested or ROMAN_LEADER
-
-# ★★★ FULL-GAME VERIFICATION POLICY. A score gap is evidence to preserve, not
-# a loss certificate. Every verification game is played through its in-game
-# outcome so late recoveries, rival victory paths, and the causes of losses
-# remain available to the next iteration of the agent.
-#
-# `below_leader_score_reading` remains below as a precise, retrospective
-# predicate for auditing older runs and asking what the former score rule would
-# have discarded. It must never end a live game. The legacy command-line flag
-# is still accepted so stale launchers keep working, but
-# `leader_score_stop_allowed` is the live policy boundary and deliberately
-# refuses it in every lane.
-#
-# "The leader" is the best-scoring rival the seat has met — `rival_best` in
-# the mod's turn record (`rivalBest` in CivvisControlAgent.lua walks the alive
-# majors the seat's diplomacy has met). A rival still unmet at turn 51 is
-# invisible to the retrospective reading, which errs toward playing on.
-LEADER_SCORE_MIN_TURN = 51
-DEFAULT_LEADER_SCORE_RATIO = 0.0
-
-
-def leader_score_stop_allowed(*, civvis_decides: bool,
-                              victory_target: str | None) -> bool:
-    """Automatic score retirement is disabled for every live verification run.
-
-    Keep this narrow policy seam, rather than relying only on a zero default:
-    old hosts can still forward a former positive ratio, and that must not cut
-    a game short.  An operator's explicit native ``retire`` remains separate.
-    """
-    del civvis_decides, victory_target
-    return False
-
-
-def _nonnegative_metric(value: object) -> float | int | None:
-    """A finite, readable game metric, or None for a bridge sentinel."""
-    if (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value) and value >= 0):
-        return value
-    return None
 
 
 def _retire_was_answered(run_tag: str) -> bool:
@@ -715,1217 +812,6 @@ def record_development(state: dict, event: dict) -> None:
     state["districts"] = districts
     state["buildings"] = buildings
     state["developed_cities"] = len(cities)
-
-
-def below_leader_score_reading(
-    _state: dict, event: dict, score_ratio_ceiling: float
-) -> dict | None:
-    """Return a retrospective post-turn-50 under-the-leader reading.
-
-    This function powers historical/counterfactual analysis only.  The live
-    harness gates it through :func:`leader_score_stop_allowed`, which is false
-    for every verification lane.  A positive ceiling can therefore identify
-    where the former rule *would* have fired without changing a live game.
-    """
-    if (not isinstance(score_ratio_ceiling, (int, float))
-            or isinstance(score_ratio_ceiling, bool)
-            or not 0 < score_ratio_ceiling <= 1):
-        return None
-    if event.get("kind") != "turn" or event.get("ctx") != "agent":
-        return None
-    turn = event.get("turn")
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or turn < LEADER_SCORE_MIN_TURN):
-        return None
-    score = _nonnegative_metric(event.get("score"))
-    rival_best = _nonnegative_metric(event.get("rival_best"))
-    if score is None or rival_best is None or rival_best <= 0:
-        return None
-    score_ratio = score / rival_best
-    if score_ratio >= score_ratio_ceiling:
-        return None
-    return {
-        "rule": "below_leader_score",
-        "turn": turn,
-        "score": score,
-        "rival_best": rival_best,
-        "score_ratio": round(score_ratio, 4),
-        "score_ratio_ceiling": score_ratio_ceiling,
-        "min_turn": LEADER_SCORE_MIN_TURN,
-    }
-
-# ★ OPERATOR 2026-10-08: "if not top 2 by prod by turn 150 can restart game".
-#
-# Unlike the retired score rule above, this one may end a live game, and only
-# when the host's policy file asks for it: CIVVIS_RESTART_BELOW_PRODUCTION_RANK
-# in ~/.civvis-verification-policy (0 or absent = off), read once at game
-# start so the long-lived supervisor's environment does not matter. The input
-# is the mod's `major_production` map on the agent's `turn` record -- every
-# alive major's summed city Production a turn, met or not, keyed by player id
-# -- and `local_player`. The reading is taken ONCE, at the first readable turn
-# record at or after turn 150: rank = 1 + the majors producing strictly more
-# than we do (a tie does not push us down), and a rank past the limit retires
-# the game so the supervisor starts the next one. A record without the map is
-# not evidence: it is noted once and the next turn is read instead.
-PRODUCTION_RANK_TURN = 150
-PRODUCTION_RANK_POLICY_KEY = "CIVVIS_RESTART_BELOW_PRODUCTION_RANK"
-
-
-def verification_policy_path() -> Path:
-    """The host's verification policy, as the supervisor and launcher read it."""
-    override = os.environ.get("CIVVIS_VERIFICATION_POLICY")
-    return Path(override) if override else Path.home() / ".civvis-verification-policy"
-
-
-def read_policy_value(key: str, path: Path | None = None) -> str | None:
-    """`key`'s value in the plain KEY=VALUE policy file, or None.
-
-    Parsed as data, exactly like `read_difficulty_policy` in
-    tools/ops/civvis-game-supervisor.sh: everything after `#` is a comment,
-    whitespace is dropped, the last assignment wins, and the file is never
-    sourced. A missing or unreadable file reads as unset.
-    """
-    path = verification_policy_path() if path is None else path
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    value = None
-    for raw in text.splitlines():
-        line = "".join(raw.split("#", 1)[0].split())
-        if "=" not in line:
-            continue
-        name, _, found = line.partition("=")
-        if name == key:
-            value = found
-    return value
-
-
-def production_rank_policy(path: Path | None = None) -> int:
-    """The policy's production-rank limit; 0 (off) when unset or invalid."""
-    value = read_policy_value(PRODUCTION_RANK_POLICY_KEY, path)
-    if value is None or value == "":
-        return 0
-    try:
-        limit = int(value)
-    except ValueError:
-        print(f"[policy] ignoring {PRODUCTION_RANK_POLICY_KEY}={value!r}: "
-              "not a whole number", flush=True)
-        return 0
-    return limit if limit > 0 else 0
-
-
-def production_rank_reading(event: dict, max_rank: int) -> dict | None:
-    """The turn-150 production standing, or None when this record is no reading.
-
-    Returns a dict with `rule: "production_rank"` for every READABLE turn
-    record at or after :data:`PRODUCTION_RANK_TURN` (`fires` says whether the
-    rank is past `max_rank`); `{"unreadable": True, ...}` for a qualifying
-    record without the data; None for anything else, including a limit of 0.
-    """
-    if (not isinstance(max_rank, int) or isinstance(max_rank, bool)
-            or max_rank <= 0):
-        return None
-    if event.get("kind") != "turn" or event.get("ctx") != "agent":
-        return None
-    turn = event.get("turn")
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or turn < PRODUCTION_RANK_TURN):
-        return None
-    production = event.get("major_production")
-    us = event.get("local_player")
-    readings: dict[str, float | int] = {}
-    if isinstance(production, dict):
-        for player, value in production.items():
-            metric = _nonnegative_metric(value)
-            if metric is not None:
-                readings[str(player)] = metric
-    ours = None
-    if isinstance(us, int) and not isinstance(us, bool):
-        ours = readings.get(str(us))
-    if ours is None:
-        return {"rule": "production_rank", "turn": turn, "unreadable": True}
-    others = {player: value for player, value in readings.items()
-              if player != str(us)}
-    rank = 1 + sum(1 for value in others.values() if value > ours)
-    return {
-        "rule": "production_rank",
-        "turn": turn,
-        "rank": rank,
-        "max_rank": max_rank,
-        "ours": ours,
-        "others": dict(sorted(others.items())),
-        "majors": len(others) + 1,
-        "fires": rank > max_rank,
-    }
-
-# ★ OPERATOR 2026-10-26: "lets auto restart if our prod is < 1/3 of the
-# leader".
-#
-# A second Production rule beside the rank one above, on the same turn-record
-# `major_production` map and the same retire path, turned on by
-# CIVVIS_RESTART_BELOW_LEADER_PRODUCTION in ~/.civvis-verification-policy (a
-# share of the leader such as `1/3` or `0.3333`; 0, absent, or anything not
-# strictly between 0 and 1 = off). The leader is the alive major, met or not,
-# producing the most besides us. Unlike the rank rule it is read EVERY turn
-# from :data:`PRODUCTION_SHARE_TURN`, and it fires only after
-# :data:`PRODUCTION_SHARE_TURNS` consecutive turns below the line, so a single
-# record taken while a city changes hands does not end a game. Replayed over
-# the 120 retained live games of 2026-10-22..26: from turn 50 with three turns
-# running it retires 53 of 60 Immortal games (median turn 52) and 38 of 60
-# Emperor games, and none of the best ones -- the Emperor domination win
-# civvis-20261025T145013Z and the Immortal near misses 213230Z (7 capitals),
-# 231506Z (10 cities taken) and 20261026T014409Z (3 of 4 capitals) never stood
-# three turns under a third of the leader from turn 50 on. Before turn 50 the
-# line is noise: at turn 30 it would have retired 95% of Immortal games,
-# 231506Z among them (one turn under, at 41).
-#
-# Operator 2026-10-26, later: "lets change the autorestart to 4x prod of the
-# leader, not 3x" and "applied only after turn 80 too" -- the first turn is
-# CIVVIS_RESTART_BELOW_LEADER_PRODUCTION_FROM_TURN in the same policy file
-# (unset or invalid = :data:`PRODUCTION_SHARE_TURN`).
-PRODUCTION_SHARE_TURN = 50
-PRODUCTION_SHARE_TURNS = 3
-PRODUCTION_SHARE_POLICY_KEY = "CIVVIS_RESTART_BELOW_LEADER_PRODUCTION"
-PRODUCTION_SHARE_FROM_POLICY_KEY = "CIVVIS_RESTART_BELOW_LEADER_PRODUCTION_FROM_TURN"
-
-# ★ Operator 2026-11-03: "we can scale the retire rule based on game speed." The
-# rule's turns, the policy's _FROM_TURN included, were all set while the lane
-# played Online. Standard charges twice as much for everything, so the same
-# point of a game comes at twice the turn: Online's turn 120 is Standard's 240.
-# `online_turns` moves an Online count to the game's speed by Civilization VI's
-# cost ratio (`GameSpeed::cost_percent` in src/setup.rs). Online is unchanged,
-# and so is a speed this table does not know.
-SPEED_COST_PERCENT = {
-    "GAMESPEED_ONLINE": 50,
-    "GAMESPEED_QUICK": 67,
-    "GAMESPEED_STANDARD": 100,
-    "GAMESPEED_EPIC": 150,
-    "GAMESPEED_MARATHON": 300,
-}
-
-
-def online_turns(turns: int, speed: str | None) -> int:
-    """`turns` counted at Online speed, moved to the same point of a game at `speed`."""
-    percent = SPEED_COST_PERCENT.get(speed or "", SPEED_COST_PERCENT["GAMESPEED_ONLINE"])
-    return max(1, round(turns * percent / SPEED_COST_PERCENT["GAMESPEED_ONLINE"]))
-
-
-def parse_production_share(value: str | None) -> float:
-    """A share of the leader's Production from `1/3`, `0.3333` or `.25`; 0 = off."""
-    if value is None or value == "":
-        return 0.0
-    try:
-        if "/" in value:
-            top, _, bottom = value.partition("/")
-            share = float(top) / float(bottom)
-        else:
-            share = float(value)
-    except (ValueError, ZeroDivisionError):
-        print(f"[policy] ignoring {PRODUCTION_SHARE_POLICY_KEY}={value!r}: "
-              "not a share such as 1/3 or 0.3333", flush=True)
-        return 0.0
-    if not 0.0 < share < 1.0:
-        if share != 0.0:
-            print(f"[policy] ignoring {PRODUCTION_SHARE_POLICY_KEY}={value!r}: "
-                  "a share must lie strictly between 0 and 1", flush=True)
-        return 0.0
-    return share
-
-
-def production_share_policy(path: Path | None = None) -> float:
-    """The policy's leader-Production share; 0 (off) when unset or invalid."""
-    return parse_production_share(read_policy_value(PRODUCTION_SHARE_POLICY_KEY, path))
-
-
-def parse_production_share_from_turn(value: str | None) -> int:
-    """The first turn the share rule reads, from `80`; default :data:`PRODUCTION_SHARE_TURN`."""
-    if value is None or value == "":
-        return PRODUCTION_SHARE_TURN
-    try:
-        turn = int(value)
-    except ValueError:
-        turn = 0
-    if turn < 1:
-        print(f"[policy] ignoring {PRODUCTION_SHARE_FROM_POLICY_KEY}={value!r}: "
-              f"not a turn number; the rule reads from turn {PRODUCTION_SHARE_TURN}",
-              flush=True)
-        return PRODUCTION_SHARE_TURN
-    return turn
-
-
-def production_share_from_turn_policy(path: Path | None = None) -> int:
-    """The policy's first turn for the share rule; :data:`PRODUCTION_SHARE_TURN` when unset."""
-    return parse_production_share_from_turn(
-        read_policy_value(PRODUCTION_SHARE_FROM_POLICY_KEY, path))
-
-
-def production_share_reading(event: dict, share: float,
-                             from_turn: int = PRODUCTION_SHARE_TURN) -> dict | None:
-    """Our Production as a share of the leader's, or None when this is no reading.
-
-    Returns a dict with `rule: "production_share"` for every READABLE agent
-    turn record at or after `from_turn` (`below` says whether
-    our share is under `share`); `{"unreadable": True, ...}` for a qualifying
-    record without our standing or any rival's; None for anything else,
-    including a share of 0. The run of turns below is the caller's: see the
-    live loop in `_play`.
-    """
-    if (not isinstance(share, (int, float)) or isinstance(share, bool)
-            or not 0.0 < share < 1.0):
-        return None
-    if event.get("kind") != "turn" or event.get("ctx") != "agent":
-        return None
-    turn = event.get("turn")
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or turn < from_turn):
-        return None
-    production = event.get("major_production")
-    us = event.get("local_player")
-    readings: dict[str, float | int] = {}
-    if isinstance(production, dict):
-        for player, value in production.items():
-            metric = _nonnegative_metric(value)
-            if metric is not None:
-                readings[str(player)] = metric
-    ours = None
-    if isinstance(us, int) and not isinstance(us, bool):
-        ours = readings.get(str(us))
-    others = {player: value for player, value in readings.items()
-              if player != str(us)}
-    if ours is None or not others:
-        return {"rule": "production_share", "turn": turn, "unreadable": True}
-    leader = max(sorted(others), key=lambda player: others[player])
-    best = others[leader]
-    ratio = ours / best if best > 0 else 1.0
-    return {
-        "rule": "production_share",
-        "turn": turn,
-        "ours": ours,
-        "leader": leader,
-        "leader_production": best,
-        "share": round(ratio, 4),
-        "line": round(share, 4),
-        "below": ratio < share,
-    }
-
-
-def production_share_run(state: dict, reading: dict) -> int:
-    """Count `reading` into the run of consecutive game turns below the line.
-
-    One count per game turn however many records the turn carries; a turn at
-    or above the line ends the run. Returns the run's length after `reading`.
-    """
-    if reading["turn"] == state.get("production_share_turn"):
-        return state.get("production_share_run", 0)
-    state["production_share_turn"] = reading["turn"]
-    run = state.get("production_share_run", 0) + 1 if reading["below"] else 0
-    state["production_share_run"] = run
-    return run
-
-
-# ★ OPERATOR 2026-11-04: "if we lose our capital or one of our first 3 cities
-# we should just restart the game".
-#
-# A third retire rule beside the two Production rules above, on the same
-# retire path, turned on by CIVVIS_RESTART_ON_EARLY_CITY_LOST in
-# ~/.civvis-verification-policy: the number of our first-founded cities it
-# guards (3 = the capital and the next two we found; 0, absent, or not a
-# whole number = off). It reads the `cities` list of every agent `state`
-# record. A city joins the guard when it first appears in that list founded by
-# us (`original_owner` is the owner of our original capital), in founding
-# order (city id), until the guard holds the count. A guarded city that is
-# missing from a later record -- captured, flipped by Loyalty, or razed -- is
-# a loss, and the game is retired once the loss has held across two game
-# turns, so one record taken while the export is partial does not end a game.
-# No turn floor and no race-lead spare: the operator asked to "just restart".
-EARLY_CITY_POLICY_KEY = "CIVVIS_RESTART_ON_EARLY_CITY_LOST"
-
-
-def parse_early_city_count(value: str | None) -> int:
-    """How many of our first-founded cities the rule guards, from `3`; 0 = off."""
-    if value is None or value == "":
-        return 0
-    try:
-        count = int(value)
-    except ValueError:
-        count = -1
-    if count < 0:
-        print(f"[policy] ignoring {EARLY_CITY_POLICY_KEY}={value!r}: "
-              "not a count of cities such as 3", flush=True)
-        return 0
-    return count
-
-
-def early_city_count_policy(path: Path | None = None) -> int:
-    """The policy's early-city guard size; 0 (off) when unset or invalid."""
-    return parse_early_city_count(read_policy_value(EARLY_CITY_POLICY_KEY, path))
-
-
-def _city_id(city: object) -> int | None:
-    if not isinstance(city, dict):
-        return None
-    ident = city.get("id")
-    if isinstance(ident, bool) or not isinstance(ident, int):
-        return None
-    return ident
-
-
-def _capital_founder(cities) -> int | None:
-    """Our player id: the founder of the city that is our capital and an original one.
-
-    An agent `state` record lists only our cities and names no player, so this
-    is how the record says who we are. None until such a city is in the list.
-    """
-    for city in cities:
-        if (isinstance(city, dict) and city.get("original_capital")
-                and city.get("capital")):
-            owner = city.get("original_owner")
-            if isinstance(owner, bool) or not isinstance(owner, int):
-                return None
-            return owner
-    return None
-
-
-def early_city_reading(state: dict, event: dict, count: int) -> dict | None:
-    """Fold one record into the early-city guard; a verdict once a loss holds.
-
-    `state` carries the guard between records (`early_cities`, the founder in
-    `early_city_owner`, a pending loss in `early_city_loss`). Returns None for
-    anything that is not a readable agent `state` record or calls nothing,
-    else `{"rule": "early_city_lost", "fires": True, ...}`.
-    """
-    if (not isinstance(count, int) or isinstance(count, bool) or count <= 0
-            or event.get("kind") != "state" or event.get("ctx") != "agent"):
-        return None
-    turn = event.get("turn")
-    cities = event.get("cities")
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or not isinstance(cities, list) or not cities):
-        return None
-    held = {ident: city for city in cities
-            if (ident := _city_id(city)) is not None}
-    if not held:
-        return None
-    owner = state.get("early_city_owner")
-    if owner is None:
-        owner = _capital_founder(held.values())
-        if owner is None:
-            return None
-        state["early_city_owner"] = owner
-    guard = state.setdefault("early_cities", [])
-    guarded = {entry["id"] for entry in guard}
-    if len(guard) < count:
-        for ident in sorted(held):
-            if len(guard) >= count:
-                break
-            city = held[ident]
-            if ident in guarded or city.get("original_owner") != owner:
-                continue
-            guard.append({"id": ident, "name": city.get("name"), "turn": turn,
-                          "capital": bool(city.get("original_capital"))})
-            guarded.add(ident)
-    lost = [entry for entry in guard if entry["id"] not in held]
-    if not lost:
-        state.pop("early_city_loss", None)
-        return None
-    pending = state.get("early_city_loss")
-    if not pending:
-        state["early_city_loss"] = {"turn": turn,
-                                    "ids": [entry["id"] for entry in lost]}
-        return None
-    if turn <= pending["turn"]:
-        return None
-    return {
-        "rule": "early_city_lost",
-        "turn": turn,
-        "lost_turn": pending["turn"],
-        "lost": [dict(entry) for entry in lost],
-        "guarded": count,
-        "held": len(held),
-        "fires": True,
-    }
-
-
-# ★ A GAME THAT HAS LOST HALF ITS CITIES IS PLAYED OUT SLOWLY AND LOST. Lane
-# rule of 2026-11-15, under the operator's goal of that day (more games is
-# more tests): live civvis-20261115T075925Z lost five of six cities to a
-# joint war on turns 112-123 and was still being played, one city left, at
-# turn 129 of 250.
-#
-# The rule: once our city count has fallen by at least N from the most we
-# have held this run AND stands at or below half of that peak, on records of
-# `CITY_COLLAPSE_TURNS` game turns running, the game is retired. N is
-# CIVVIS_RESTART_ON_CITY_COLLAPSE in ~/.civvis-verification-policy (3 = three
-# cities lost; 0, absent, or not a whole number = off, the default). It reads
-# the `cities` list of every agent `state` record, as the early-city rule
-# does; every city we hold counts, captured ones included, and a record with
-# an empty or unreadable list says nothing either way.
-#
-# Checked before it was built (per-turn city counts from the ledger branch):
-# - 45 of the ladder's 62 wins have a city series (the other 17 predate the
-#   branch). At N=3 the rule ends none of them: no winner ever stood below
-#   75% of its peak, 13 ever lost a city, one lost two, none lost three.
-#   Dropping N to 2, the share to two thirds or the run to two turns still
-#   ends none.
-# - 464 run segments of 2026-11-10..13 and 11-15 (one win among them): 80
-#   lost three or more cities from their peak, the rule fires on 52 (11%),
-#   at turn 129 in the median, and saves 1,022 turns (median 16, up to 96 a
-#   game) and 85 minutes, 2.1% of those games' time in turns. After it fired
-#   no game came back to within one city of its peak; four of the 52 ended
-#   with more cities than they had when it fired.
-CITY_COLLAPSE_POLICY_KEY = "CIVVIS_RESTART_ON_CITY_COLLAPSE"
-CITY_COLLAPSE_SHARE = 0.5
-CITY_COLLAPSE_TURNS = 3
-
-
-def parse_city_collapse(value: str | None) -> int:
-    """How many cities below its peak a game must be, from `3`; 0 = off."""
-    if value is None or value == "":
-        return 0
-    try:
-        lost = int(value)
-    except ValueError:
-        lost = -1
-    if lost < 0:
-        print(f"[policy] ignoring {CITY_COLLAPSE_POLICY_KEY}={value!r}: "
-              "not a count of cities such as 3", flush=True)
-        return 0
-    return lost
-
-
-def city_collapse_policy(path: Path | None = None) -> int:
-    """The policy's city-collapse size; 0 (off) when unset or invalid."""
-    return parse_city_collapse(read_policy_value(CITY_COLLAPSE_POLICY_KEY, path))
-
-
-def city_collapse_reading(state: dict, event: dict, lost: int) -> dict | None:
-    """Fold one record into the city-collapse watch; a verdict once it holds.
-
-    `state` carries the most cities held (`city_peak`) and the turn the
-    collapse was first read (`city_collapse_since`) between records. Returns
-    None for anything that is not a readable agent `state` record or calls
-    nothing, else `{"rule": "city_collapse", "fires": True, ...}`.
-    """
-    if (not isinstance(lost, int) or isinstance(lost, bool) or lost <= 0
-            or event.get("kind") != "state" or event.get("ctx") != "agent"):
-        return None
-    turn = event.get("turn")
-    cities = event.get("cities")
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or not isinstance(cities, list)):
-        return None
-    held = len({ident for city in cities if (ident := _city_id(city)) is not None})
-    if held == 0:
-        return None
-    peak = max(state.get("city_peak") or 0, held)
-    state["city_peak"] = peak
-    if peak - held < lost or held > CITY_COLLAPSE_SHARE * peak:
-        state.pop("city_collapse_since", None)
-        return None
-    since = state.setdefault("city_collapse_since", turn)
-    if turn - since + 1 < CITY_COLLAPSE_TURNS:
-        return None
-    return {
-        "rule": "city_collapse",
-        "turn": turn,
-        "since": since,
-        "peak": peak,
-        "held": held,
-        "lost": peak - held,
-        "line": lost,
-        "fires": True,
-    }
-
-
-# ★ OPERATOR 2026-11-09: "if we are targeting a religious victory, we should
-# also restart if we lose our own religion as a religious victory will not
-# happen then."
-#
-# Our religion is lost when no city anywhere follows it. The host's count covers
-# foreign cities too (`cities_following_religion`, GetNumCitiesFollowingReligion),
-# and with no following city we cannot buy another Missionary or Apostle of it.
-# It only counts as lost after we have seen a follower, so the founding turn
-# cannot trip it, and only after three game turns running, so one city flipping
-# back and forth cannot. Applies to a seat whose target is the religious victory.
-# On with CIVVIS_RESTART_ON_RELIGION_LOST=1 in the verification policy.
-#
-# ★ 2026-11-18: A RELIGION WITH SPREADERS IN THE FIELD IS NOT LOST YET. Russia
-# civvis-20261118T092027Z was retired at turn 62, three turns after a rival's
-# Missionaries took its three cities by a tie or one follower each (Tver 3
-# against 3), with two Missionaries of its own faith holding four charges one
-# and two tiles from Tver. The same game had read zero at turn 58 and had Tver
-# back at 59. The rule is about a religion that cannot come back, and the one
-# way back from zero is a charge already on the board: Faith is not one, because
-# a city sells only its own majority's units. Before the rule existed, two games
-# stayed at zero for 41 and 116 turns with 580 to 2,596 Faith banked and never
-# had a follower again (civvis-20261109T073552Z, whose last two spreaders were
-# gone within 25 turns, and 142418Z, which had none). Of the 18 games the rule
-# has retired, the last board of five survives: three had no spreader left and
-# two had spreaders (201821Z four units, 092027Z two with four charges).
-#
-# So the three-turn retire holds off while a Missionary or an Apostle of our
-# religion still carries a spread charge, up to
-# CIVVIS_RELIGION_LOST_WAIT_TURNS game turns at zero in all. The key's default
-# is the same three turns, which is the rule as it was: a host that does not set
-# it changes nothing. A game with no charge left still retires at three turns,
-# and one whose last charge goes during the wait retires on that reading.
-RELIGION_LOST_POLICY_KEY = "CIVVIS_RESTART_ON_RELIGION_LOST"
-RELIGION_LOST_TURNS = 3
-RELIGION_LOST_WAIT_POLICY_KEY = "CIVVIS_RELIGION_LOST_WAIT_TURNS"
-RELIGION_SPREADER_KINDS = ("UNIT_MISSIONARY", "UNIT_APOSTLE")
-
-
-def religion_lost_policy(path: Path | None = None) -> bool:
-    """Whether the policy turns the lost-religion restart on."""
-    return read_policy_value(RELIGION_LOST_POLICY_KEY, path) == "1"
-
-
-def parse_religion_lost_wait(value: str | None) -> int:
-    """Game turns at zero the retire may wait for a spreader, from `12`.
-
-    Never under `RELIGION_LOST_TURNS`, which is also what unset or invalid reads.
-    """
-    if value is None or value == "":
-        return RELIGION_LOST_TURNS
-    try:
-        turns = int(value)
-    except ValueError:
-        turns = -1
-    if turns < RELIGION_LOST_TURNS:
-        print(f"[policy] ignoring {RELIGION_LOST_WAIT_POLICY_KEY}={value!r}: not a "
-              f"count of turns of {RELIGION_LOST_TURNS} or more such as 12", flush=True)
-        return RELIGION_LOST_TURNS
-    return turns
-
-
-def religion_lost_wait_policy(path: Path | None = None) -> int:
-    """The policy's wait for a spreader; `RELIGION_LOST_TURNS` when unset or invalid."""
-    return parse_religion_lost_wait(read_policy_value(RELIGION_LOST_WAIT_POLICY_KEY, path))
-
-
-def religion_spread_charges(event: dict, religion: str) -> int:
-    """Spread charges our Missionaries and Apostles of `religion` hold in this record.
-
-    A unit bought in a city another faith has taken carries that faith and is
-    not counted. A unit whose record names no religion (an export older than
-    the field) is counted: the wait errs toward not retiring.
-    """
-    units = event.get("units")
-    if not isinstance(units, list):
-        return 0
-    charges = 0
-    for unit in units:
-        if not isinstance(unit, dict) or unit.get("kind") not in RELIGION_SPREADER_KINDS:
-            continue
-        if unit.get("religion") not in (None, "", religion):
-            continue
-        held = unit.get("spread_charges")
-        if isinstance(held, int) and not isinstance(held, bool) and held > 0:
-            charges += held
-    return charges
-
-
-def religion_lost_reading(state: dict, event: dict,
-                          wait_turns: int = RELIGION_LOST_TURNS) -> dict | None:
-    """Fold one record into the religion watch; a verdict once the loss holds.
-
-    `wait_turns` is how long at zero the retire waits while a spreader of ours
-    still holds a charge. The record that starts such a wait returns one
-    non-firing note (`fires` False, `waiting` True) so the caller can say so.
-    """
-    if event.get("kind") != "state" or event.get("ctx") != "agent":
-        return None
-    turn = event.get("turn")
-    religion = event.get("founded_religion")
-    followers = event.get("cities_following_religion")
-    if (not isinstance(turn, int) or isinstance(turn, bool) or not religion
-            or not isinstance(followers, int) or isinstance(followers, bool)):
-        return None
-    if followers > 0:
-        state["religion_followed"] = True
-        state.pop("religion_lost_since", None)
-        state.pop("religion_lost_waiting", None)
-        return None
-    if not state.get("religion_followed"):
-        return None
-    since = state.setdefault("religion_lost_since", turn)
-    held = turn - since + 1
-    if held < RELIGION_LOST_TURNS:
-        return None
-    charges = religion_spread_charges(event, religion)
-    reading = {
-        "rule": "religion_lost",
-        "turn": turn,
-        "lost_turn": since,
-        "religion": religion,
-        "spread_charges": charges,
-        "fires": True,
-    }
-    if charges > 0 and held < wait_turns:
-        if state.get("religion_lost_waiting"):
-            return None
-        state["religion_lost_waiting"] = True
-        return {**reading, "fires": False, "waiting": True,
-                "wait_until": since + wait_turns - 1}
-    return reading
-
-
-# ★ OPERATOR 2026-11-09: "if we are targeting a religious victory and don't
-# found a religion, we should restart too". Same switch as the lost religion.
-#
-# We can no longer found one once the host reports the Prophet class exhausted
-# and no Prophet of ours is pending. The class can read exhausted while a
-# Prophet we already earned walks to its Holy Site (founded two turns later in
-# civvis-20261109T022744Z), which is what `prophet_pending` covers; a record
-# without that field says nothing. Held for the same three turns running.
-PROPHET_CLASS = "GREAT_PERSON_CLASS_PROPHET"
-
-
-def religion_never_founded_reading(state: dict, event: dict) -> dict | None:
-    """Fold one record into the founding watch; a verdict once founding is closed."""
-    if event.get("kind") != "state" or event.get("ctx") != "agent":
-        return None
-    turn = event.get("turn")
-    exhausted = event.get("great_person_exhausted")
-    # `founded_religion` is absent until we found one; `founded_religions`, the
-    # whole world's list, is what shows the record carries religion data at all.
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or not isinstance(event.get("founded_religions"), list)
-            or not isinstance(exhausted, list)):
-        return None
-    if (event.get("founded_religion") or event.get("prophet_pending") is not False
-            or PROPHET_CLASS not in exhausted):
-        state.pop("no_religion_since", None)
-        return None
-    since = state.setdefault("no_religion_since", turn)
-    if turn - since + 1 < RELIGION_LOST_TURNS:
-        return None
-    return {
-        "rule": "religion_never_founded",
-        "turn": turn,
-        "lost_turn": since,
-        "fires": True,
-    }
-
-
-# ★ OPERATOR 2026-11-09: "we should restart if we ever have 8 or more less
-# cities than someone".
-#
-# Each agent `state` record carries our `public_stats.city_count` and each met
-# rival's, which is that rival's whole empire, seen or not. A civilization we
-# have not met is not in `rivals`, so it cannot trigger this. "Ever" is why one
-# reading fires: no turn floor, no run of turns, no race-lead spare. A failed
-# read is -1 and says nothing. On with CIVVIS_RESTART_CITY_DEFICIT=8 in the
-# verification policy; 0 or absent is off.
-#
-# Replayed on the 74 games retained on 2026-11-09: it fires in 38, at a median
-# of turn 138. None of the 74 was a win, so the replay cannot say what the rule
-# would have done to a winning game.
-CITY_DEFICIT_POLICY_KEY = "CIVVIS_RESTART_CITY_DEFICIT"
-
-
-def parse_city_deficit(value: str | None) -> int:
-    """How many cities behind a rival retires the game, from `8`; 0 = off."""
-    if value is None or value == "":
-        return 0
-    try:
-        deficit = int(value)
-    except ValueError:
-        deficit = -1
-    if deficit < 0:
-        print(f"[policy] ignoring {CITY_DEFICIT_POLICY_KEY}={value!r}: "
-              "not a count of cities such as 8", flush=True)
-        return 0
-    return deficit
-
-
-def city_deficit_policy(path: Path | None = None) -> int:
-    """The policy's city deficit; 0 (off) when unset or invalid."""
-    return parse_city_deficit(read_policy_value(CITY_DEFICIT_POLICY_KEY, path))
-
-
-def _city_count(record: object) -> float | int | None:
-    """The `public_stats.city_count` of a state record or rival; None when unread."""
-    stats = record.get("public_stats") if isinstance(record, dict) else None
-    return _nonnegative_metric(stats.get("city_count")) if isinstance(stats, dict) else None
-
-
-def city_deficit_reading(event: dict, deficit: int) -> dict | None:
-    """The verdict when this agent `state` record has a met rival `deficit` cities ahead."""
-    if deficit <= 0 or event.get("kind") != "state" or event.get("ctx") != "agent":
-        return None
-    turn = event.get("turn")
-    ours = _city_count(event)
-    rivals = event.get("rivals")
-    if (not isinstance(turn, int) or isinstance(turn, bool) or ours is None
-            or not isinstance(rivals, list)):
-        return None
-    readable = [rival for rival in rivals if _city_count(rival) is not None]
-    if not readable:
-        return None
-    leader = max(readable, key=_city_count)
-    most = _city_count(leader)
-    if most - ours < deficit:
-        return None
-    return {
-        "rule": "city_deficit",
-        "turn": turn,
-        "ours": ours,
-        "leader": leader.get("civ"),
-        "leader_cities": most,
-        "deficit": most - ours,
-        "fires": True,
-    }
-
-
-# ★ OPERATOR 2026-11-10: "restart when we know we are not going to win; play
-# games out until then", on the Domination-only Deity seat.
-#
-# A Domination win takes every rival major's ORIGINAL capital, and a rival's
-# Science victory lands around Online turn 175-195. A game that holds none of
-# those capitals by Online turn ~100 has not started the conquest it must finish
-# by then, yet it played on to about turn 185. The agent `state` record lists
-# only our cities; one with `original_capital` (`IsOriginalCapital`) founded by
-# another player (`original_owner`, `GetOriginalOwner`) is a capital we took. We
-# are the founder of our own capital (`_capital_founder`, as in
-# `early_city_reading`), and a founder seen in `minors` is a city-state, whose
-# capital does not count toward Domination (as in `civ6_ladder.conquest_marks`).
-# From the policy's turn -- an Online turn, scaled to the game's speed by
-# `online_turns` -- three readable game turns running with none held retire the
-# game. A record without the city fields is not evidence either way, and holding
-# a rival capital again clears the count. Applies to a seat whose target is the
-# domination victory. On with CIVVIS_RESTART_DOMINATION_NO_CAPITAL_FROM_TURN=100
-# in the verification policy; 0 or absent is off.
-#
-# ⚠ The turn is the operator's Deity call, not a law of the game. In the ledger
-# on 2026-11-10, 8 of the 9 Conquest wins (King and Emperor, Online, won at
-# t181-t255) took their first rival capital after turn 100 (t104-t177; the
-# other at t87). The 11 Deity Domination-lane games that reached turn 100 held
-# none by then and won none.
-#
-# ★ A game that is level on techs is not retired. Live Deity Gran Colombia
-# civvis-20261112T002140Z (four players, Pangaea, Online) was retired at turn
-# 152 holding 51 techs against the best rival's 54, 11 cities against 9, 6 and
-# 5, and 0.9 times the power of the rival it was fighting: the strongest seat
-# of some fifty games that day. CIVVIS_RESTART_DOMINATION_NO_CAPITAL_LEVEL_TECHS
-# is the share of the best rival's tech count at which the game plays on (0.85
-# spares that game; the usual retired game stood at 0.55); 0 or absent keeps
-# the rule unconditional. A record without the tech counts is not level.
-DOMINATION_NO_CAPITAL_POLICY_KEY = "CIVVIS_RESTART_DOMINATION_NO_CAPITAL_FROM_TURN"
-DOMINATION_NO_CAPITAL_LEVEL_KEY = "CIVVIS_RESTART_DOMINATION_NO_CAPITAL_LEVEL_TECHS"
-DOMINATION_NO_CAPITAL_TURNS = 3
-
-
-def parse_domination_no_capital_from_turn(value: str | None) -> int:
-    """The Online turn the no-capital rule reads from, from `100`; 0 = off."""
-    if value is None or value == "":
-        return 0
-    try:
-        turn = int(value)
-    except ValueError:
-        turn = -1
-    if turn < 0:
-        print(f"[policy] ignoring {DOMINATION_NO_CAPITAL_POLICY_KEY}={value!r}: "
-              "not a turn number such as 100", flush=True)
-        return 0
-    return turn
-
-
-def parse_domination_no_capital_level(value: str | None) -> float:
-    """The tech share that spares a level game, from `0.85`; 0 = no exemption."""
-    if value is None or value == "":
-        return 0.0
-    try:
-        share = float(value)
-    except ValueError:
-        share = -1.0
-    if not 0.0 <= share <= 2.0:
-        print(f"[policy] ignoring {DOMINATION_NO_CAPITAL_LEVEL_KEY}={value!r}: "
-              "not a share such as 0.85", flush=True)
-        return 0.0
-    return share
-
-
-def domination_no_capital_level_policy(path: Path | None = None) -> float:
-    """The policy's level-game tech share for the no-capital rule; 0 when unset."""
-    return parse_domination_no_capital_level(
-        read_policy_value(DOMINATION_NO_CAPITAL_LEVEL_KEY, path))
-
-
-def tech_standing(event: dict) -> tuple[int, int] | None:
-    """Our tech count and the best met rival's in one `state` record; None if unreadable.
-
-    `rivals` lists the majors we have met, so with none met, or none whose
-    `techs` count reads above 0, there is no standing to speak of.
-    """
-    ours = event.get("techs")
-    rivals = event.get("rivals")
-    if not isinstance(ours, list) or not isinstance(rivals, list):
-        return None
-    counts = [rival.get("techs") for rival in rivals if isinstance(rival, dict)]
-    counts = [count for count in counts
-              if isinstance(count, int) and not isinstance(count, bool) and count > 0]
-    if not counts:
-        return None
-    return len(ours), max(counts)
-
-
-def domination_tech_share(event: dict) -> float | None:
-    """Our tech count over the best rival's in one `state` record; None if unreadable."""
-    standing = tech_standing(event)
-    return None if standing is None else standing[0] / standing[1]
-
-
-def domination_no_capital_policy(path: Path | None = None) -> int:
-    """The policy's first Online turn for the no-capital rule; 0 (off) when unset."""
-    return parse_domination_no_capital_from_turn(
-        read_policy_value(DOMINATION_NO_CAPITAL_POLICY_KEY, path))
-
-
-def domination_no_capital_turn(args: argparse.Namespace) -> int:
-    """The turn at this game's speed the no-capital rule reads from; 0 = off.
-
-    Off unless the seat targets the domination victory. The resolved policy
-    value is an Online turn, scaled here when `_play` starts, not where `play`
-    stores it, so a second `_play` on the same args cannot scale it twice.
-    """
-    from_turn = getattr(args, "restart_domination_no_capital_from_turn", None) or 0
-    if (not isinstance(from_turn, int) or isinstance(from_turn, bool) or from_turn <= 0
-            or getattr(args, "civvis_victory", None) != "domination"):
-        return 0
-    return online_turns(from_turn, getattr(args, "speed", None))
-
-
-def domination_no_capital_reading(state: dict, event: dict,
-                                  from_turn: int, level_techs: float = 0.0) -> dict | None:
-    """Fold one record into the no-capital watch; a verdict once the run holds.
-
-    `level_techs` above 0 spares a game whose tech count is at least that share
-    of the best rival's (`domination_tech_share`): the run of turns is cleared.
-
-    `from_turn` is already at the game's speed (see `online_turns`); 0 is off.
-    `state` carries our player (`domination_owner`), the city-states seen
-    (`domination_minors`) and the run of game turns with no rival capital held
-    (`domination_no_capital`). Returns None for anything that is not a readable
-    agent `state` record or calls nothing, else
-    `{"rule": "domination_no_capital", "fires": True, ...}`.
-    """
-    if (not isinstance(from_turn, int) or isinstance(from_turn, bool) or from_turn <= 0
-            or event.get("kind") != "state" or event.get("ctx") != "agent"):
-        return None
-    turn = event.get("turn")
-    cities = event.get("cities")
-    if (not isinstance(turn, int) or isinstance(turn, bool)
-            or not isinstance(cities, list) or not cities):
-        return None
-    minors = state.setdefault("domination_minors", [])
-    for minor in event.get("minors") or []:
-        player = minor.get("player") if isinstance(minor, dict) else None
-        if isinstance(player, int) and not isinstance(player, bool) and player not in minors:
-            minors.append(player)
-    founders = []
-    for city in cities:
-        if not isinstance(city, dict) or not isinstance(city.get("original_capital"), bool):
-            return None
-        if city["original_capital"]:
-            founder = city.get("original_owner")
-            if isinstance(founder, bool) or not isinstance(founder, int):
-                return None
-            founders.append(founder)
-    owner = state.get("domination_owner")
-    if owner is None:
-        owner = _capital_founder(cities)
-        if owner is not None:
-            state["domination_owner"] = owner
-    if owner is None and founders:
-        return None  # our own capital cannot be told from one we took
-    held = [founder for founder in founders if founder != owner and founder not in minors]
-    if held:
-        state.pop("domination_no_capital", None)
-        return None
-    if turn < from_turn:
-        return None
-    if isinstance(level_techs, (int, float)) and not isinstance(level_techs, bool) \
-            and level_techs > 0:
-        share = domination_tech_share(event)
-        if share is not None and share >= level_techs:
-            state.pop("domination_no_capital", None)
-            return None
-    run = state.get("domination_no_capital")
-    if run is None:
-        run = state["domination_no_capital"] = {"since": turn, "last": turn, "turns": 1}
-    elif turn > run["last"]:
-        run["last"] = turn
-        run["turns"] += 1
-    if run["turns"] < DOMINATION_NO_CAPITAL_TURNS:
-        return None
-    return {
-        "rule": "domination_no_capital",
-        "turn": turn,
-        "since": run["since"],
-        "from_turn": from_turn,
-        "turns": run["turns"],
-        "cities": len(cities),
-        "fires": True,
-    }
-
-
-# ★ A SCIENCE-LANE GAME THIS FAR BEHIND ON TECHS IS OUT OF REACH. Lane rule of
-# 2026-11-17, under the operator's rule of 2026-11-10 ("restart when we know
-# we are not going to win; play games out until then"), for the seat whose
-# target is the science victory.
-#
-# The reading is `tech_standing`, the one the Domination rule's level-game
-# exemption already takes from every agent `state` record: the length of our
-# `techs` list over the highest `techs` count among `rivals`, the majors we
-# have met. From the policy's turn -- an Online turn, default
-# :data:`SCIENCE_BEHIND_FROM_TURN`, scaled to the game's speed by
-# `online_turns` -- :data:`SCIENCE_BEHIND_TURNS` readable game turns running
-# with that share under the policy's line retire the game. A record at or
-# above the line clears the count. One with no met rival, no rival count above
-# 0 or no `techs` list is not evidence either way, so a seat that has met
-# nobody is never retired by this rule.
-#
-# The line is CIVVIS_RESTART_SCIENCE_BEHIND_TECHS in
-# ~/.civvis-verification-policy (a share strictly between 0 and 1 such as
-# 0.70; 0, absent or anything else = off, the default), and the first turn is
-# CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN (unset or invalid =
-# :data:`SCIENCE_BEHIND_FROM_TURN`). Both are read from the file at game
-# start, like every retire key here; no launcher forwards them.
-SCIENCE_BEHIND_POLICY_KEY = "CIVVIS_RESTART_SCIENCE_BEHIND_TECHS"
-SCIENCE_BEHIND_FROM_POLICY_KEY = "CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN"
-#: Diplomatic Victory points at or above which the rule waits (0, unset or not
-#: a whole number = never). A Science seat racing the Congress
-#: (`science-seat-races-the-congress`) has a second road, and the rule read
-#: only techs. Live Deity 2026-11-18 (session -7f's read of 83 games): the eight
-#: seats it retired held 5-12 points at turn 150, three of them 10-12; the six
-#: Diplomatic winners held 7-12, and every Science seat that reached turn 150
-#: on 11-12 points and was not retired won Diplomatic (Russia t172, Rome t154,
-#: Korea t174, Arabia t196). Seats on 10+ at turn 150, any lane: 5 wins, 10
-#: losses, 4 retired, against about 1 in 7 overall.
-SCIENCE_BEHIND_SPARE_DVP_POLICY_KEY = "CIVVIS_RESTART_SCIENCE_BEHIND_SPARE_DVP"
-SCIENCE_BEHIND_FROM_TURN = 150
-SCIENCE_BEHIND_TURNS = 3
-#: The start-of-game line's few words of evidence; the counts and where they
-#: were read are in `science_out_of_reach_reading`.
-SCIENCE_BEHIND_EVIDENCE = ("on 2026-11-17 all 16 wins by Science victory in the ledger "
-                           "had held 82% or more from turn 150")
-
-
-def parse_science_behind_share(value: str | None) -> float:
-    """The tech share under which a Science-lane game is retired, from `0.70`; 0 = off."""
-    if value is None or value == "":
-        return 0.0
-    try:
-        share = float(value)
-    except ValueError:
-        share = -1.0
-    if share == 0.0:
-        return 0.0
-    if not 0.0 < share < 1.0:  # also what `nan` reads as
-        print(f"[policy] ignoring {SCIENCE_BEHIND_POLICY_KEY}={value!r}: "
-              "not a share strictly between 0 and 1 such as 0.70", flush=True)
-        return 0.0
-    return share
-
-
-def science_behind_policy(path: Path | None = None) -> float:
-    """The policy's Science-lane tech share; 0 (off) when unset or invalid."""
-    return parse_science_behind_share(read_policy_value(SCIENCE_BEHIND_POLICY_KEY, path))
-
-
-def parse_science_behind_from_turn(value: str | None) -> int:
-    """The Online turn the Science-lane rule reads from; default 150."""
-    if value is None or value == "":
-        return SCIENCE_BEHIND_FROM_TURN
-    try:
-        turn = int(value)
-    except ValueError:
-        turn = 0
-    if turn < 1:
-        print(f"[policy] ignoring {SCIENCE_BEHIND_FROM_POLICY_KEY}={value!r}: "
-              f"not a turn number; the rule reads from turn {SCIENCE_BEHIND_FROM_TURN}",
-              flush=True)
-        return SCIENCE_BEHIND_FROM_TURN
-    return turn
-
-
-def science_behind_from_turn_policy(path: Path | None = None) -> int:
-    """The policy's first Online turn for the Science-lane rule; 150 when unset."""
-    return parse_science_behind_from_turn(
-        read_policy_value(SCIENCE_BEHIND_FROM_POLICY_KEY, path))
-
-
-def parse_science_behind_spare_dvp(value: str | None) -> int:
-    """Diplomatic points from which the Science-lane rule waits; 0 = never."""
-    if value is None or value == "":
-        return 0
-    try:
-        points = int(value)
-    except ValueError:
-        points = -1
-    if points < 0:
-        print(f"[policy] ignoring {SCIENCE_BEHIND_SPARE_DVP_POLICY_KEY}={value!r}: "
-              "not a count of Diplomatic Victory points such as 10", flush=True)
-        return 0
-    return points
-
-
-def science_behind_spare_dvp_policy(path: Path | None = None) -> int:
-    """The policy's Diplomatic-point spare for the Science-lane rule; 0 when unset."""
-    return parse_science_behind_spare_dvp(
-        read_policy_value(SCIENCE_BEHIND_SPARE_DVP_POLICY_KEY, path))
-
-
-def science_out_of_reach_line(args: argparse.Namespace) -> tuple[float, int]:
-    """The rule's share and its first turn at this game's speed; `(0.0, 0)` = off.
-
-    Off unless the seat targets the science victory and the policy names a
-    share. The resolved first turn is an Online turn, scaled here when `_play`
-    starts, not where `play` stores it, so a second `_play` on the same args
-    cannot scale it twice.
-    """
-    share = getattr(args, "restart_science_behind_techs", None) or 0.0
-    from_turn = getattr(args, "restart_science_behind_from_turn", None)
-    if from_turn is None:
-        from_turn = SCIENCE_BEHIND_FROM_TURN
-    if (not isinstance(share, float) or not 0.0 < share < 1.0
-            or not isinstance(from_turn, int) or isinstance(from_turn, bool) or from_turn <= 0
-            or getattr(args, "civvis_victory", None) != "science"):
-        return 0.0, 0
-    return share, online_turns(from_turn, getattr(args, "speed", None))
-
-
-def science_out_of_reach_notice(share: float, from_turn: int, speed: str | None) -> str:
-    """The start-of-game `[policy]` line for a Science seat; `from_turn` is the Online turn."""
-    return (f"[policy] a science game holding under {share * 100:g}% of the best met "
-            f"rival's techs for {SCIENCE_BEHIND_TURNS} turns running from turn "
-            f"{online_turns(from_turn, speed)} is retired (lane rule 2026-11-17: "
-            f"{SCIENCE_BEHIND_EVIDENCE}; from turn {from_turn} at Online, scaled to {speed})")
-
-
-def science_out_of_reach_reading(state: dict, event: dict,
-                                 share: float, from_turn: int,
-                                 spare_dvp: int = 0) -> dict | None:
-    """Fold one record into the Science-lane tech watch; a verdict once the run holds.
-
-    `share` is the policy's line (0 is off) and `from_turn` is already at the
-    game's speed (see `science_out_of_reach_line`). `state` carries the run of
-    game turns under the line (`science_out_of_reach`). Returns None for
-    anything that is not a readable agent `state` record or calls nothing, else
-    `{"rule": "science_out_of_reach", "fires": True, ...}` with the turn, our
-    tech count, the best met rival's and the share.
-
-    Where a line of 0.70 comes from. Read on 2026-11-17 from the 4,958 rows of
-    ~/civvis-civ6-runs/civvis_ladder.jsonl (`tech_marks`: the first `state`
-    frame at or after turn 150), then replayed through this function over each
-    game's events on the ledger branch. Every game counted is Online speed.
-    - All 16 wins by Science victory (9 King, 2 Emperor, 2 Immortal, 3 Deity;
-      15 on six-player maps, one on a four-player map) held 0.82 or more at
-      turn 150, and none opened a later turn under 0.82 before it won. The
-      three Deity wins read 0.84, 0.84 and 0.95 at turn 150. The eight wins of
-      any kind on the Science lane that have a reading held 0.83 or more.
-      Replayed, the rule ends none of these games at any line up to 0.82.
-    - Of 257 Deity and Immortal Science-lane losses, 175 reached turn 150
-      with a reading: median 0.69, 91 (52%) under 0.70, 39 (22%) under 0.60.
-      Replayed at 0.70 over the 174 with events, the rule ends 97 (56%), 84
-      of them at turn 152, and saves 2,860 turns: 30 a retired game in the
-      median, up to 64, 9% of all the turns those 174 games played.
-    Sixteen wins are few, so 0.70 sits 0.12 under the lowest of them rather
-    than at it.
-
-    `spare_dvp` (policy `CIVVIS_RESTART_SCIENCE_BEHIND_SPARE_DVP`, 0 = never):
-    a record whose `dvp` is at or above it clears the run and calls nothing,
-    so a seat still on its Congress road plays it out; see
-    :data:`SCIENCE_BEHIND_SPARE_DVP_POLICY_KEY`.
-    """
-    if (not isinstance(share, float) or not 0.0 < share < 1.0
-            or not isinstance(from_turn, int) or isinstance(from_turn, bool) or from_turn <= 0
-            or event.get("kind") != "state" or event.get("ctx") != "agent"):
-        return None
-    turn = event.get("turn")
-    if not isinstance(turn, int) or isinstance(turn, bool) or turn < from_turn:
-        return None
-    standing = tech_standing(event)
-    if standing is None:
-        return None
-    ours, best = standing
-    dvp = event.get("dvp")
-    on_the_congress_road = (isinstance(spare_dvp, int) and not isinstance(spare_dvp, bool)
-                            and spare_dvp > 0 and isinstance(dvp, int)
-                            and not isinstance(dvp, bool) and dvp >= spare_dvp)
-    if ours / best >= share or on_the_congress_road:
-        state.pop("science_out_of_reach", None)
-        return None
-    run = state.get("science_out_of_reach")
-    if run is None:
-        run = state["science_out_of_reach"] = {"since": turn, "last": turn, "turns": 1}
-    elif turn > run["last"]:
-        run["last"] = turn
-        run["turns"] += 1
-    if run["turns"] < SCIENCE_BEHIND_TURNS:
-        return None
-    return {
-        "rule": "science_out_of_reach",
-        "turn": turn,
-        "since": run["since"],
-        "from_turn": from_turn,
-        "turns": run["turns"],
-        "techs": ours,
-        "rival_techs": best,
-        "share": round(ours / best, 4),
-        "line": share,
-        "fires": True,
-    }
-
-
-# ★ A seat that leads a victory race is not retired on Production. Live 10-31
-# (6p Continents, Diplomatic lane): civvis-20261031T015208Z-cont2 was retired
-# at turn 187 on 19 Diplomatic Victory points against the best rival's 11
-# (share 0.239), civvis-20261031T024232Z at turn 178 on 18 against 11 (share
-# 0.228), each one Congress from the win. The share rule exists to end games
-# we cannot win, and once a race is ours raw Production no longer says that.
-# The lead is re-read from every `state` record, so a lead that lapses lets
-# the running count retire the game on its next turn below the line.
-RACE_LEAD_DVP = 10
-
-
-def _race_points(record: object, key: str) -> float | None:
-    if not isinstance(record, dict):
-        return None
-    return _nonnegative_metric(record.get(key))
-
-
-def victory_race_lead(event: dict) -> dict | None:
-    """The victory race this agent `state` record shows us leading, or None.
-
-    Diplomatic: our Diplomatic Victory points are at least
-    :data:`RACE_LEAD_DVP` and no met rival's are higher. Science: we hold at
-    least half the science victory points we need and no met rival holds
-    more. A record without our points, or without a readable rival, leads
-    nothing, so an unreadable record never spares a game.
-    """
-    if event.get("kind") != "state" or event.get("ctx") != "agent":
-        return None
-    rivals = event.get("rivals")
-    if not isinstance(rivals, list) or not rivals:
-        return None
-    turn = event.get("turn")
-    for race, key, floor in (
-        ("diplomatic", "dvp", RACE_LEAD_DVP),
-        ("science", "science_victory_points",
-         (_race_points(event, "science_victory_points_needed") or 0) / 2),
-    ):
-        ours = _race_points(event, key)
-        theirs = [points for points in (_race_points(rival, key) for rival in rivals)
-                  if points is not None]
-        if ours is None or not theirs or floor <= 0 or ours < floor:
-            continue
-        best = max(theirs)
-        if ours >= best:
-            return {"race": race, "turn": turn, "ours": ours, "best_rival": best}
-    return None
 
 
 DEFAULT_CIVVIS_STRATEGY = ""
@@ -2523,6 +1409,7 @@ def build_config(args: argparse.Namespace) -> dict:
     deal_sessions = getattr(args, "deal_sessions", None)
     if deal_sessions is None:
         deal_sessions = False
+    bonuses = ai_bonuses.config(args, requested_players(args) or 0)
     config = {
         "RunTag": args.tag,
         "AutoStart": True,
@@ -2559,6 +1446,8 @@ def build_config(args: argparse.Namespace) -> dict:
         # `--rival-mods civvis-ai-fix-trial` puts this checkout's build there.
         "AiFixId": rival_mods.OWN_MOD_ID,
         **own_mod_config(args),
+        # `--cheat-level`, `--rival-cheat-level`: no key at all in any other game.
+        **bonuses,
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -2660,7 +1549,8 @@ def build_config(args: argparse.Namespace) -> dict:
         "GarrisonPerCity": args.garrison_per_city,
         # Mirror the board into the log once a turn so CIVVIS can be the engine
         # that decides. Off by default: it is the largest emit in the mod.
-        "ExportState": state_export_enabled(args),
+        # The board export also relays the gameplay script's seat_bonus events.
+        "ExportState": state_export_enabled(args) or bool(bonuses),
         "ActionTransitions": getattr(args, "action_transitions", False),
         "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
         # Ask every candidate inbound API what it holds, once a turn, and emit the
@@ -7084,8 +5974,12 @@ def bootstrap_saved_game(tail: watch.LogTail, on_event, run_dir: Path,
         def press(count: int) -> None:
             if count > 1:
                 print(f"[load] the Load Game panel is still up {LOAD_PRESS_SETTLE_S:.0f}s "
-                      f"after press {count - 1} ({panel_reads['what']}); pressing "
-                      "its button again", flush=True)
+                      f"after press {count - 1} ({panel_reads['what']}); selecting "
+                      "the save and pressing its button again", flush=True)
+                # The click on the row can be the one that was dropped: "No file currently
+                # selected" beside three good presses (bonus-reload-20261225T063611Z).
+                click_at(*save_target)
+                time.sleep(1.5)
             click_at(*action)
 
         def look(count: int) -> str:
@@ -7201,7 +6095,6 @@ ABANDON_RETIRE_WAIT_S = 12.0
 #: How often the abandon path re-reads Automation.log for that answer.
 ABANDON_RETIRE_POLL_S = 0.25
 
-OPERATOR_RETIRE_RETRY_S = 15.0
 OPERATOR_RETIRE_SETTLE_S = 0.8
 
 
@@ -7318,93 +6211,9 @@ def play(args: argparse.Namespace) -> int:
         print("[policy] ignoring --restart-below-leader-ratio="
               f"{legacy_score_ratio}: verification games always play to an "
               "in-game outcome", flush=True)
-    # Operator 2026-10-08: see `production_rank_reading`. The flag wins over
-    # the host policy file; neither set is off.
-    production_rank_limit = getattr(args, "restart_below_production_rank", None)
-    if production_rank_limit is None:
-        production_rank_limit = production_rank_policy()
-    # `_play` reads the resolved limit from `args`: its turn-record predicate
-    # is a closure there, not in this frame (a NameError at the first turn
-    # record killed live G362, civvis-20261008T073740Z, at turn 8).
-    args.restart_below_production_rank = production_rank_limit
-    if production_rank_limit > 0:
-        print(f"[policy] a game not top {production_rank_limit} by Production at "
-              f"turn {PRODUCTION_RANK_TURN} is retired (operator 2026-10-08)",
-              flush=True)
-    # Operator 2026-10-26: see `production_share_reading`. Resolved the same
-    # way and for the same reason: `_play`'s closure reads it from `args`.
-    production_share = getattr(args, "restart_below_leader_production", None)
-    production_share = (production_share_policy() if production_share is None
-                        else parse_production_share(str(production_share)))
-    args.restart_below_leader_production = production_share
-    production_share_from = getattr(args, "restart_below_leader_production_from_turn", None)
-    production_share_from = (production_share_from_turn_policy()
-                             if production_share_from is None
-                             else parse_production_share_from_turn(str(production_share_from)))
-    args.restart_below_leader_production_from_turn = production_share_from
-    # Operator 2026-11-04: see `early_city_reading`. Same resolution as the
-    # Production rules: the flag wins over the host policy file.
-    early_city_count = getattr(args, "restart_on_early_city_lost", None)
-    early_city_count = (early_city_count_policy() if early_city_count is None
-                        else parse_early_city_count(str(early_city_count)))
-    args.restart_on_early_city_lost = early_city_count
-    if early_city_count > 0:
-        print(f"[policy] a game that loses its capital or one of the first "
-              f"{early_city_count} cities it founded is retired "
-              "(operator 2026-11-04)", flush=True)
-    # Lane rule 2026-11-15: see `city_collapse_reading`. Off unless the flag
-    # or the host policy file names a count.
-    city_collapse = getattr(args, "restart_on_city_collapse", None)
-    city_collapse = (city_collapse_policy() if city_collapse is None
-                     else parse_city_collapse(str(city_collapse)))
-    args.restart_on_city_collapse = city_collapse
-    if city_collapse > 0:
-        print(f"[policy] a game that has lost {city_collapse} or more cities from "
-              f"its peak and holds {CITY_COLLAPSE_SHARE:.0%} of that peak or fewer, "
-              f"for {CITY_COLLAPSE_TURNS} turns running, is retired "
-              "(lane rule 2026-11-15)", flush=True)
-    # Operator 2026-11-09: see `city_deficit_reading`.
-    city_deficit = getattr(args, "restart_on_city_deficit", None)
-    city_deficit = (city_deficit_policy() if city_deficit is None
-                    else parse_city_deficit(str(city_deficit)))
-    args.restart_on_city_deficit = city_deficit
-    if city_deficit > 0:
-        print(f"[policy] a game {city_deficit} or more cities behind any rival we "
-              "have met is retired (operator 2026-11-09)", flush=True)
-    # Operator 2026-11-09: see `religion_lost_reading`.
-    religion_lost = getattr(args, "restart_on_religion_lost", None)
-    religion_lost = religion_lost_policy() if religion_lost is None else bool(religion_lost)
-    args.restart_on_religion_lost = religion_lost
-    religion_wait = getattr(args, "religion_lost_wait_turns", None)
-    religion_wait = (religion_lost_wait_policy() if religion_wait is None
-                     else parse_religion_lost_wait(str(religion_wait)))
-    args.religion_lost_wait_turns = religion_wait
-    if religion_lost and getattr(args, "civvis_victory", None) == "religious":
-        print(f"[policy] a religious-victory game that cannot found a religion, or "
-              f"whose religion has no followers, for {RELIGION_LOST_TURNS} turns "
-              "running is retired (operator 2026-11-09)", flush=True)
-        if religion_wait > RELIGION_LOST_TURNS:
-            print(f"[policy] a lost religion with a Missionary or an Apostle of ours "
-                  f"still holding a charge is given up to {religion_wait} turns at "
-                  "zero before that retire (2026-11-18)", flush=True)
-    # Operator 2026-11-10: see `domination_no_capital_reading`.
-    no_capital_from = getattr(args, "restart_domination_no_capital_from_turn", None)
-    no_capital_from = (domination_no_capital_policy() if no_capital_from is None
-                       else parse_domination_no_capital_from_turn(str(no_capital_from)))
-    args.restart_domination_no_capital_from_turn = no_capital_from
-    no_capital_level = domination_no_capital_level_policy()
-    args.restart_domination_no_capital_level_techs = no_capital_level
-    if no_capital_from > 0 and getattr(args, "civvis_victory", None) == "domination":
-        speed = getattr(args, "speed", None)
-        print(f"[policy] a domination game holding no rival original capital for "
-              f"{DOMINATION_NO_CAPITAL_TURNS} turns running from turn "
-              f"{online_turns(no_capital_from, speed)} is retired (operator 2026-11-10; "
-              f"from turn {no_capital_from} at Online, scaled to {speed})", flush=True)
-        if no_capital_level > 0:
-            print(f"[policy] ... unless it holds {no_capital_level:.0%} of the best "
-                  "rival's techs or more: a level game plays on", flush=True)
-    # Lane rule 2026-11-17: see `science_out_of_reach_reading`. Off unless the
-    # host policy file names a share; `_play` reads both from `args`.
+    rules = civ6_give_up.GiveUpRules.for_run(args)
+    for announcement in rules.announcements():
+        print(f"[policy] {announcement}", flush=True)
     passed_victories = getattr(args, "victories_off", None) is not None
     args.victories_off = requested_victories_off(args)
     if args.victories_off:
@@ -7412,24 +6221,6 @@ def play(args: argparse.Namespace) -> int:
               + (" (as the climb read them when this attempt launched)"
                  if passed_victories else ""),
               flush=True)
-    science_behind = science_behind_policy()
-    science_behind_from = science_behind_from_turn_policy()
-    args.restart_science_behind_techs = science_behind
-    args.restart_science_behind_from_turn = science_behind_from
-    args.restart_science_behind_spare_dvp = science_behind_spare_dvp_policy()
-    if science_behind > 0 and getattr(args, "civvis_victory", None) == "science":
-        print(science_out_of_reach_notice(science_behind, science_behind_from,
-                                          getattr(args, "speed", None)), flush=True)
-        if args.restart_science_behind_spare_dvp > 0:
-            print(f"[policy] ... unless it holds {args.restart_science_behind_spare_dvp} "
-                  "Diplomatic Victory points or more: its Congress road plays out", flush=True)
-    if production_share > 0:
-        speed = getattr(args, "speed", None)
-        print(f"[policy] a game whose Production stays under {production_share:.0%} "
-              f"of the leader's for {online_turns(PRODUCTION_SHARE_TURNS, speed)} turns "
-              f"from turn {online_turns(production_share_from, speed)} is retired "
-              f"(operator 2026-10-26; {PRODUCTION_SHARE_TURNS} from turn "
-              f"{production_share_from} at Online, scaled to {speed})", flush=True)
     # A saved game can be alive and waiting for its SQLite decision worker even
     # when the interactive capture path is temporarily unavailable (for example
     # while the operator is recording).  Attaching that worker must never run
@@ -7465,6 +6256,13 @@ def play(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    # A launch we cannot make must not take the lock, install a controller
+    # or enter the cleanup that quits a game. Attaching uses the path above.
+    blocker = launcher.launch_blocker()
+    if blocker:
+        reason = gamelock.operator_halt_description() or blocker
+        print(f"game start blocked: {reason}", file=sys.stderr)
+        return 6
     hold_macos_awake()
     wait_for_unlocked_session()
     if not gamelock.acquire(args.tag, wait_s=args.lock_wait,
@@ -7478,7 +6276,7 @@ def play(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 6
     try:
-        return _play(args)
+        return _play(args, rules)
     finally:
         # The installation is exclusively ours while this lock is held. An
         # interrupt or unexpected exception must not leave the game advancing
@@ -7530,6 +6328,14 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
+    # The running mod owns the levels even when the attaching command omits them.
+    for key in ("HandicapSinglePlayer", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
+                "AiFixBonuses"):
+        if key in installed:
+            config[key] = installed[key]
+        else:
+            config.pop(key, None)
+    ai_bonuses.mark(run_dir, config)
     config.pop("AiFixTrial", None)
     config.update(own_mod_config(args))
 
@@ -7559,6 +6365,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
         "outcome": None,
         "seat": None,
         "configured": False,
+        # What the bonus script said it did (`seat_bonus`, ai_bonuses.py).
+        "bonuses": [],
         "modes": None,
         "mode_mismatch": False,
         "ruleset": None,
@@ -7577,8 +6385,6 @@ def _attach_running_game(args: argparse.Namespace) -> int:
         "operator_retired": None,
     }
     terminal = False
-    pending_identity = None
-    last_retire_attempt = 0.0
 
     def observe(event: dict) -> None:
         nonlocal terminal
@@ -7594,7 +6400,10 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                 state["turn"] = max(state["turn"], turn)
         if kind == "state":
             record_development(state, event)
-        if kind == "seat":
+            ai_bonuses.observe_cities(state, event)
+        elif kind == "seat_bonus":
+            state["bonuses"].append(event)
+        elif kind == "seat":
             state["seat"] = event
             configured, modes_match, ruleset_match = seat_matches_requested(event, args)
             state["configured"] = configured
@@ -7701,40 +6510,12 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                 brain.wait(timeout=5)
         brain = None
 
-    def process_operator_retirement() -> None:
-        nonlocal pending_identity, last_retire_attempt
-        request = operator_retire.read_pending_request(run_dir, args.tag)
-        if request is None:
-            return
-        identity = (request.get("tag"), request.get("requested_utc"))
-        now = time.monotonic()
-        if (identity == pending_identity
-                and now - last_retire_attempt < OPERATOR_RETIRE_RETRY_S):
-            return
-        pending_identity = identity
-        last_retire_attempt = now
-        if state["turn"] < 0:
-            detail = "no current game turn is available for the native retire request"
-            sent = False
-        else:
-            sent = request_retire(
-                orders_db, args.tag, state["turn"],
-                str(request.get("reason") or "operator"),
-            )
-            detail = ("wrote native retire order; awaiting control-mod acknowledgement"
-                      if sent else "could not write the native retire order")
-        try:
-            operator_retire.record_attempt(run_dir, request, detail)
-        except OSError as error:
-            print(f"[attach] could not record retirement state: {error}",
-                  file=sys.stderr, flush=True)
-        print(f"[attach] {'requested' if sent else 'waiting'}: {detail}",
-              flush=True)
-
     # A brain's normal deadline is a maintenance boundary, not an in-game
     # outcome.  Restart it while the game is still alive so a long validation
     # session never loses its decision channel merely because a timer elapsed.
     brain = start_brain()
+    retirement = operator_requests.RetireRelay(run_dir, args.tag, orders_db,
+                                               speaker="attach", can_restart=False)
     last_heartbeat = 0.0
     last_focus = 0.0
     core_missing_since: float | None = None
@@ -7747,7 +6528,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             copied = bridge.pump()
             if copied:
                 process_new_events()
-            process_operator_retirement()
+            retirement.pass_on(state["turn"])
             if brain.poll() is not None:
                 code = brain.returncode
                 print(f"[attach] decision worker exited ({code}); restarting "
@@ -8235,138 +7016,150 @@ def summary_reason(state: dict, reason: str) -> str:
     return reason
 
 
-def attached_summary(args: argparse.Namespace, config: dict, state: dict,
-                     run_dir: Path, reason: str) -> dict:
-    """Build the durable summary for a capture-free attach completion.
+def run_summary(args: argparse.Namespace, config: dict, state: dict,
+                run_dir: Path, reason: str) -> dict:
+    """What a run was asked for, what the game said it was, and how it ended.
 
-    Attach mode deliberately skips the visual bootstrap, but it still owns a
-    complete Civ VI run.  Keeping its summary shape close to the normal player
-    summary lets the ladder use the same outcome/configuration gates.
+    Every run that watched its game end writes this: one that launched the game
+    (`_play` adds what only it knows) and one attached to a loaded save. Both go
+    through the ladder's same gates.
     """
-    outcome = state.get("outcome") or None
-    summary = {
+    decides = getattr(args, "civvis_decides", False)
+    founds = sorted(state.get("founds") or [])
+    bonuses = ai_bonuses.readback(state.get("bonuses", ()), config,
+                                  founded=len(state["bonus_cities"]) if "bonus_cities" in state else None)
+    if bonuses and not bonuses["took"]:
+        print(f"⚠ [bonuses] asked for {bonuses['asked']} by seat, the game gave "
+              f"{bonuses['given']}: {bonuses.get('problems') or 'incomplete readback'}",
+              file=sys.stderr, flush=True)
+    return {
         "tag": args.tag,
+        **({"ai_bonuses": bonuses} if bonuses else {}),
         "finished_utc": utc_stamp(),
         "difficulty": config["Difficulty"],
         "map_size": config["MapSize"],
         "speed": config["GameSpeed"],
+        # A normal real-Civ6 run has no seed value: the control setup has no
+        # working world-generation channel. Keep a probe request distinct from
+        # a game-world seed so downstream reports cannot mistake it for one.
         "seed_probe": getattr(args, "seed_probe", False),
         "seed_request": config.get("MapSeed"),
         "max_turns": config["MaxTurns"],
+        # A run stopped because the game had the wrong modes or the wrong
+        # ruleset never played the game being measured; it is a refusal, not a
+        # result. An UNREADABLE ruleset is neither -- see `summary_reason`.
         "reason": summary_reason(state, reason),
+        # Whether the game actually played was the one this run asked for.
+        # A summary that reports the requested difficulty without this is a
+        # claim about the command line, not about the game.
         "configured": bool(state.get("configured")),
+        # Which game this actually was. A run whose modes are not `[]` was not
+        # playing the ruleset any CIVVIS comparison assumes, and the summary is
+        # the artefact those comparisons are read from.
         "modes": state.get("modes"),
         "modes_requested": sorted(getattr(args, "game_mode", []) or []),
+        # Which rules this game was actually played under, read back from inside
+        # it rather than echoed from the command line.
         "ruleset": state.get("ruleset"),
         "ruleset_requested": args.ruleset,
         "last_turn": state.get("turn"),
         "last_score": state.get("score"),
         "seat": seat_with_opening_roster(state.get("seat"), args.tag),
         "victories_off": config.get("VictoriesOff") or [],
-        # The rivals' AI mods asked for, and the ones the game said were active.
+        # The rivals' AI mods asked for ([] is Firaxis' own AI), and the ones the
+        # game itself said were active (`rival_mods_drift` read them off the
+        # seat; None when the seat did not report them).
         "rival_mods": config.get("RivalMods") or [],
         "rival_mods_active": state.get("rival_mods"),
-        # What the rival AI mod chose for each major (`rival_ai_summary`).
+        # What the rival AI mod chose for each major, read from inside the game
+        # (`rival_ai_summary`); None in a game whose turns never reported one.
         "rival_ai": rival_ai_summary(state.get("rival_ai")),
-        "outcome": outcome,
+        "outcome": state.get("outcome") or None,
+        # This is a native in-game acknowledgement, not an inferred loss:
+        # ``operator-retire.json`` is written after the control mod reports
+        # that it issued Civilization VI's own ACTION_RETIRE request. Preserve
+        # the event in the summary too if flushing that sidecar ever fails.
         "operator_retire": (state.get("operator_retired")
-                             or state.get("operator_retire_event")),
-        "victory_target": (args.civvis_victory
-                            if getattr(args, "civvis_decides", False)
-                            else None),
-        "withheld": (sorted(getattr(args, "civvis_without", []) or [])
-                      if getattr(args, "civvis_decides", False) else None),
-        "forced": (sorted(run_forced(args))
-                    if getattr(args, "civvis_decides", False) else None),
-        # The assigned lane's genes `apply_lane_force` added beside `forced`.
+                            or state.get("operator_retire_event")),
+        # WHICH VICTORY THIS RUN WAS PLAYING FOR. Rows can differ in objective,
+        # and a record that cannot separate them cannot say which lane wins.
+        #
+        # ⚠ This is what was ASKED FOR, not what the agent did. `civvis` means
+        # no target was pinned and the agent chose; it is not a seventh victory
+        # condition. The victory a game actually ended on is `outcome.victory`.
+        "victory_target": args.civvis_victory if decides else None,
+        # WHICH ARM THIS ROW IS. A control arm that does not say so in the
+        # record is a control arm nobody can trust afterwards. An empty list
+        # means the full shipped bundle played.
+        "withheld": sorted(getattr(args, "civvis_without", []) or []) if decides else None,
+        # `--civvis-with` is deliberately narrower than a general opt-in: it
+        # can restore only a live treatment the ledger otherwise withholds.
+        # Keep the exact named arm with the summary even if no binary event was
+        # retained, so a force-on run never resembles deployment afterwards.
+        "forced": sorted(run_forced(args)) if decides else None,
+        # AND THE WORDS ITS LANE ADDED. A seat whose assigned lane has a file in
+        # `deploy/lane-force-on/` plays those genes on top of `forced`
+        # (`apply_lane_force`); they are kept apart so `forced` still says what
+        # the host asked for. The words that reached the decider are the two
+        # lists together.
         "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
-                         if getattr(args, "civvis_decides", False) else None),
+                        if decides else None),
+        # THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say what
+        # words reached the decider; they cannot say that an unarmed run was the
+        # default arm of a screened gene rather than an ordinary deployment row.
+        # `screen_arms` names every gene and the arm the tag dealt it
+        # (`civ6_civvis_climb.screen_arm`), so the ledger can split a screen's
+        # games without a rota to consult.
         **screen_record(args),
+        # And the MOD side of the same question. The fallback ladder decides a
+        # real share of production, so an arm is only fully described when both
+        # halves are recorded.
         "mod_arms": mod_arms(args),
-        "city_two_turn": (sorted(state.get("founds") or [])[1]
-                          if len(state.get("founds") or []) >= 2 else None),
+        # The opening tempo, recorded per run so the ladder's strongest
+        # correlate is watched instead of reconstructed. `None` on a run that
+        # never reached the turn or never founded twice.
+        "city_two_turn": founds[1] if len(founds) >= 2 else None,
         "cities_at_60": state.get("cities_at_60"),
-        "districts": state.get("districts"),
-        "buildings": state.get("buildings"),
-        "developed_cities": state.get("developed_cities"),
+        **facts_of_run(args, run_dir),
     }
+
+
+def facts_of_run(args: argparse.Namespace, run_dir: Path) -> dict:
+    """What the run's logs say of it (`civ6_ladder.run_facts`), beside the strategy asked for."""
     try:
         import civ6_ladder
-        order_accounting = civ6_ladder.orders_ledger(run_dir / "events.jsonl")
-        if order_accounting is not None:
-            summary.update(order_accounting)
-        by_kind = civ6_ladder.orders_by_kind(run_dir / "events.jsonl")
-        if by_kind:
-            summary["orders"] = by_kind
-        autonomy = civ6_ladder.seat_autonomy(run_dir / "events.jsonl")
-        if autonomy:
-            summary["seat_autonomy"] = autonomy
-        standing = civ6_ladder.final_standing(run_dir / "events.jsonl")
-        if standing:
-            summary["rival_best"] = standing[1]
-        deals = civ6_ladder.deal_totals(run_dir / "events.jsonl")
-        if deals:
-            summary["deals"] = deals
-        combat = civ6_ladder.combat_totals(run_dir / "events.jsonl")
-        if combat:
-            summary["combat"] = combat
-        boosts = civ6_ladder.boost_totals(run_dir / "events.jsonl")
-        if boosts:
-            summary["boosts"] = boosts
-        marks = civ6_ladder.tech_marks(run_dir / "events.jsonl")
-        if marks:
-            summary["tech_marks"] = marks
-        # And the culture clock beside it: the leading rival's share of the
-        # culture victory and the staycationer bar we set against it, from the
-        # same frame. The Emperor record's rival victories are majority culture
-        # and land ~30 turns earlier than the science ones. Absent when the run
-        # never reached t100 or predates the tourism export.
-        culture = civ6_ladder.culture_marks(run_dir / "events.jsonl")
-        if culture:
-            summary["culture_marks"] = culture
-        # And the space race to the run's last board: first Spaceport turn,
-        # launches completed of four, and the turn of the latest one. Emperor
-        # games that reach t200 get 1–3 launches in before a rival wins at
-        # t213–228, and the row could not say so. Absent when the mod predates
-        # the `science_projects` export.
-        launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
-        if launches:
-            summary["launch_marks"] = launches
-        # Whether we got the space race's Great People, and the bank we held
-        # when each came on offer. Absent when the export predates the offers.
-        space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
-        if space_people:
-            summary["space_person_marks"] = space_people
-        # And what a change can be graded on when wins are too rare to: the
-        # economy against the best rival, the religious race, and conquest.
-        summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
-        revisions = civ6_ladder.decider_revisions(run_dir / "runtime_updates.jsonl")
-        if revisions:
-            summary["decider_revisions"] = revisions
-        binaries = civ6_ladder.decider_binaries(run_dir / "runtime_updates.jsonl")
-        if binaries:
-            summary["decider_binaries"] = binaries
-        genome = civ6_ladder.decider_genome(run_dir / "why.log")
-        if genome is not None:
-            summary["genome_treatments"] = {
-                key: genome.pop(key, None)
-                for key in ("treatments", "production_on", "ledger_withheld", "forced")
-            }
-            summary["genome"] = genome
-            summary["strategy_requested"] = (
-                getattr(args, "civvis_strategy", "") or None)
+        facts = civ6_ladder.run_facts(run_dir)
     except Exception as exc:  # noqa: BLE001 - reporting must not lose the run
-        print(f"[attach] bridge-health totals unavailable: {exc}",
-              file=sys.stderr, flush=True)
-    return summary
+        print(f"what the run's logs say is unavailable: {exc}", file=sys.stderr, flush=True)
+        return {}
+    if "genome" not in facts:
+        return facts
+    # `--civvis-strategy` is forwarded to `civvis_orders --strategy` by name. New
+    # deciders accept an unambiguous league display label as well as the immutable
+    # internal name, but old ones treated the supervisor's `WildCard9` label as
+    # unknown and fell back to stock. Both halves go on the record so asked and
+    # played can be compared on the ledger instead of in a log excavation.
+    requested = (getattr(args, "civvis_strategy", "") or "").strip()
+    genome = facts["genome"]
+    if (requested.lower() not in ("", "auto", "stock", "none")
+            and genome.get("strategy") == "stock"):
+        print(f"⚠ --civvis-strategy {requested!r} did not resolve in the "
+              f"decider's league snapshot; this run played the STOCK "
+              f"genome ({genome.get('source')}). The ledger row records "
+              f"both.", file=sys.stderr)
+    return {**facts, "strategy_requested": requested or None}
 
 
 def write_attached_summary(args: argparse.Namespace, config: dict, state: dict,
                            run_dir: Path, reason: str) -> None:
     """Write and index one completed capture-free attach run."""
     path = run_dir / "summary.json"
-    summary = attached_summary(args, config, state, run_dir, reason)
-    summary = with_diagnostic(summary, path)
+    summary = with_diagnostic({
+        **run_summary(args, config, state, run_dir, reason),
+        "districts": state.get("districts"),
+        "buildings": state.get("buildings"),
+        "developed_cities": state.get("developed_cities"),
+    }, path)
     path.write_text(json.dumps(summary, indent=2, sort_keys=True))
     try:
         import civ6_ladder
@@ -8383,27 +7176,272 @@ def write_attached_summary(args: argparse.Namespace, config: dict, state: dict,
     print(f"[attach] wrote summary.json for {args.tag}", flush=True)
 
 
-def _play(args: argparse.Namespace) -> int:
-    production_rank_limit = getattr(args, "restart_below_production_rank", None) or 0
-    production_share = getattr(args, "restart_below_leader_production", None) or 0.0
-    production_share_from = (getattr(args, "restart_below_leader_production_from_turn", None)
-                             or PRODUCTION_SHARE_TURN)
-    # The policy's turns are Online turns; see `online_turns`. Scaled here, not
-    # where `play` stores them, so a second `_play` on the same args cannot
-    # scale them twice.
-    production_share_from = online_turns(production_share_from, getattr(args, "speed", None))
-    production_share_turns = online_turns(PRODUCTION_SHARE_TURNS, getattr(args, "speed", None))
-    early_city_count = getattr(args, "restart_on_early_city_lost", None) or 0
-    city_collapse = getattr(args, "restart_on_city_collapse", None) or 0
-    city_deficit = getattr(args, "restart_on_city_deficit", None) or 0
-    religion_lost_rule = (bool(getattr(args, "restart_on_religion_lost", None))
-                          and getattr(args, "civvis_victory", None) == "religious")
-    religion_lost_wait = getattr(args, "religion_lost_wait_turns", None)
-    if (not isinstance(religion_lost_wait, int) or isinstance(religion_lost_wait, bool)
-            or religion_lost_wait < RELIGION_LOST_TURNS):
-        religion_lost_wait = RELIGION_LOST_TURNS
-    no_capital_from = domination_no_capital_turn(args)
-    science_behind, science_behind_from = science_out_of_reach_line(args)
+def write_stopped_summary(args: argparse.Namespace, config: dict, state: dict,
+                          run_dir: Path, self_play: dict | None = None) -> None:
+    """Leave a summary of a run that is ending without one.
+
+    The summary is otherwise written once, at the end of `_play`, and that is
+    not the only way a run dies. Before this, 53 of the 64 runs of 2026-08-29/30
+    had no summary, most of them parked cores the wedge watchdog had killed: the
+    record was blind to the failure it most needed to show.
+
+    The watchdog signals `civ6_play` with INT and the supervisor's teardown
+    sends TERM, and `_terminate` turns TERM into SystemExit, so both unwind
+    through `atexit`, where `_play` registers this. It writes what the run had
+    reached, only if nothing better exists. `partial` marks it so a consumer can
+    tell a run that was stopped from one that finished; the wedge watchdog's log
+    says which hand stopped it.
+
+    Nothing here may fail a shutdown, so evidence that cannot be had is left out.
+    """
+    path = run_dir / "summary.json"
+    if path.exists():
+        return
+    partial = with_diagnostic(partial_summary(args.tag, config, state), path)
+    if self_play is not None:
+        # A stopped self-play run still says how far it got, and when.
+        try:
+            partial["firaxis_self_play"] = firaxis_self_play_summary(
+                self_play, load_start=self_play["load_start"], load_end=host_load(),
+                run_seconds=(partial.get("timing") or {}).get("seconds"))
+        except Exception:  # noqa: BLE001 - best-effort evidence at exit
+            pass
+    # A KILLED RUN STILL MEASURED ITS RESEARCH. `killed` and `operator_retired`
+    # end most Emperor games (61% in September), so marks written only by the
+    # finished path would miss the majority of the record.
+    try:
+        import civ6_ladder
+        partial.update(civ6_ladder.game_marks(run_dir / "events.jsonl"))
+    except Exception:  # noqa: BLE001 - best-effort evidence at exit
+        pass
+    try:
+        path.write_text(json.dumps(partial, indent=2, sort_keys=True))
+    except OSError:
+        pass  # evidence is best effort; it must never fail a shutdown
+
+
+class GameWatch:
+    """A live game between its events: the host's upkeep, the operator's
+    requests, and the rescue of a game that went silent.
+
+    `watch.follow` owns the loop and its clocks; this is what it calls on every
+    pass, and what happens when it reports a stall.
+    """
+
+    def __init__(self, args: argparse.Namespace, run_dir: Path, state: dict,
+                 tail: watch.LogTail, *, record, finished, rescues: DesktopRescues,
+                 dead_deals) -> None:
+        self.args = args
+        self.run_dir = run_dir
+        self.state = state
+        self.tail = tail
+        self.record = record
+        self.finished = finished
+        self.rescues = rescues
+        self.dead_deals = dead_deals
+        orders_db = orders_db_path(run_dir, args.orders_db)
+        self.retirement = operator_requests.RetireRelay(run_dir, args.tag, orders_db)
+        self.hold = operator_requests.HoldRelay(args.tag, orders_db)
+        self.last_focus = 0.0
+        self.session_was_locked = False
+        self.load_noted = 0.0
+        self.began_wall = time.time()
+
+    # Unattended upkeep is optional on a shared desktop. Keep processing
+    # retirement and game events even when periodic GUI upkeep is disabled.
+    def upkeep(self) -> None:
+        self.pass_on_retirement()
+        self.note_host_load()
+        self.last_focus = maintain_game_focus(
+            self.args.focus_every, self.last_focus, place=True,
+        )
+
+    def pass_on_retirement(self) -> None:
+        request = self.retirement.pass_on(self.state.get("turn"))
+        if request is not None:
+            self.state["operator_retire_request"] = request
+
+    def note_host_load(self) -> None:
+        """The host's load, about every `HOST_LOAD_EVERY_S` while the game is
+        talking, in the game's own stream: a game that crashes or hangs can
+        then be set against the games that did not (see `native_crash_row`)."""
+        now = time.monotonic()
+        row = host_load_row(self.run_dir / "events.jsonl", now - self.load_noted)
+        if row is not None:
+            self.load_noted = now
+            RUN_CLOCK["loads"].append(row["load"][0])
+            nice = game_nice()
+            if nice is not None:
+                row["game_nice"] = nice
+            self.record(row)
+
+    def console_locked(self) -> bool:
+        locked = screen_locked()
+        if locked and not self.session_was_locked:
+            print("[session] macOS locked; GUI upkeep paused while the live "
+                  "event/decision loop continues", flush=True)
+        elif not locked and self.session_was_locked:
+            print("[session] macOS unlocked; refocusing Firaxis and continuing",
+                  flush=True)
+            self.last_focus = 0.0
+        self.session_was_locked = locked
+        return locked
+
+    # Once the mod SAYS it holds (`operator_paused`, relayed by `record`),
+    # `watch.follow` refunds every clock exactly as it does for a locked
+    # screen: a held game is not a wedged one.
+    #
+    # ⚠ Held, not merely requested. `each_poll` — the focus keeper — does not
+    # run while paused, and the press that asked for the pause just put Chrome
+    # in front. Standing the keeper down at the request would leave the rest of
+    # the current turn crawling in a throttled background app; standing it
+    # down while the request is still up after a resume would do the same to
+    # the mod that has to notice the resume. So the keeper is off exactly while
+    # the game is held AND still meant to be.
+    #
+    # `each_poll` also carries the retire request, so it is honoured from here
+    # while held: the mod polls for a retire before it checks the hold, and a
+    # paused game can still be retired.
+    def held_or_locked(self) -> bool:
+        held = self.hold.pass_on(self.state.get("turn")) and bool(self.state.get("operator_held"))
+        if held:
+            self.pass_on_retirement()
+        return self.console_locked() or held
+
+    # ⚠ THE POLL INTERVAL IS THE OUTBOUND LEG OF THE DECISION LOOP. With CIVVIS
+    # deciding, the mod holds its turn open until orders arrive, and orders cannot
+    # be computed until the board reaches `events.jsonl` through this tail. At the
+    # 2 s default the round trip lost the race against the mod's tick budget on 6
+    # of 10 turns of run `smoke-20260730T105241Z` — the brain had written every one
+    # of them in 0.00 s. Polling is cheap; a stalled decision loop is not.
+    def poll_seconds(self) -> tuple[float, float | None]:
+        """How often a pass does its upkeep, and how often it relays events."""
+        if self.state.get("firaxis_self_play") is not None:
+            # No decider waits on this relay, but the run's receipt stamps are
+            # read the way a lane game's are, so it relays at the lane's pace.
+            return 0.25, 0.05
+        if not self.args.civvis_decides:
+            return 2.0, None
+        # The board itself is relayed every 50 ms in between (`watch.follow`'s
+        # `read_s`): the upkeep above runs `ps` and `ioreg` and the focus keeper,
+        # which stretched each 0.25 s pass to 0.32 s of board-to-brain latency.
+        # `poll-20ms` (arm): 20 ms here and for the agent's orders peek. G104
+        # (2026-10-05, 699 frames) waited a median 0.095 s between the brain's
+        # orders being ready and the agent applying them -- pure polling, these two
+        # 50 ms waits -- 1.75 min of a 15.9 min game.
+        return 0.25, 0.02 if getattr(self.args, "poll_20ms", False) else 0.05
+
+    # ⚠ A STALLED RUN IS DEAD, AND WAITING TEN MINUTES FOR IT COSTS A WHOLE ATTEMPT.
+    # Run civvis-20260730T140023Z wedged at turn 87 and burned the full 600 s before the
+    # ladder could start the next game. The mod emits at least one event per turn and a
+    # turn takes a few seconds, so silence for a couple of minutes already means wedged.
+    # Shorter is only wrong if the machine is so loaded that turns take minutes — see
+    # the contention note — so it is a flag, not a constant.
+    # ⚠ THE WALL CLOCK ONLY EVER KILLS A HEALTHY RUN. `stall_s` and `frozen_s`
+    # between them catch every way a run dies -- silence, and a turn that stops
+    # moving while events keep arriving -- so anything still alive at `--timeout`
+    # is alive and merely SLOW. Three such runs died in the day to 2026-08-11 at
+    # turns 209, 197 and 189 of 250, on a host at load 53, and each wrote its
+    # partial score into the ladder as if it were a result. `finish_turn` lets
+    # the budget ask "can this still get there?" instead of "is the clock up?".
+    def follow(self) -> str:
+        """Follow the game until it ends or stalls; `watch.follow`'s reason."""
+        args = self.args
+        poll_s, read_s = self.poll_seconds()
+        return watch.follow(
+            self.tail, args.timeout, self.record, stop_when=self.finished,
+            each_poll=self.upkeep, poll_s=poll_s,
+            read_s=read_s,
+            stall_s=args.stall_seconds,
+            frozen_s=args.frozen_seconds,
+            pause_when=self.held_or_locked,
+            finish_turn=args.max_turns,
+            ceiling_s=(args.timeout_ceiling if args.timeout_ceiling is not None
+                       else args.timeout * 1.5),
+            ai_stall_s=args.ai_stall_seconds or None,
+            ai_stall_window=self.dead_deals)
+
+    # ★★★ PHOTOGRAPH A STALL BEFORE KILLING IT. Stalls are now the dominant way runs
+    # end — t87, t95, t106, t184 — and the event stream goes silent by definition, so
+    # it cannot say what is on screen. One screen (`DiplomacyDealView`) was already
+    # found and fixed this way; the rest are invisible without a picture. Every large
+    # bug in this project was found in the event stream or in a screenshot.
+    # ★★★★★ A STALL IS RECOVERABLE, AND GIVING UP ON THE FIRST ONE THROWS RUNS AWAY.
+    #
+    # `autoclose_stuck` fires ONCE per screen: the shim calls ClearUpdate and never
+    # retries. So the harness's dialogue-click rescue runs once too — and it WORKS,
+    # measured on run civvis-20260730T185710Z, where turns 112 and 113 followed
+    # immediately after "dialogue clicks sent". When the same leader screen returns
+    # later, nothing dismisses it, nobody reports it, and the run dies at turn 120 with
+    # three healthy cities.
+    #
+    # So on a stall: photograph it, try the rescue that already works, and keep
+    # watching. Bounded, because a rescue that never rescues must not loop forever.
+    # ⚠⚠ THE BUDGET IS CONSECUTIVE FAILURES, NOT RESCUES EVER. This counter used to
+    # run for the life of the game, so a rescue that WORKED at turn 60 still spent
+    # one of three, and an unrelated leader screen ninety turns later found the budget
+    # already gone. Both long runs of 2026-07-31 died that way with the game perfectly
+    # healthy: `civvis-20260731T040858Z` at t199 and `civvis-20260731T055749Z` at t179,
+    # each after three rescues spread across the whole game. stalled-3.png of the
+    # second is Hammurabi asking about barbarians with a single Goodbye button — a
+    # screen the column sweep covers and would have cleared, on the fourth try it was
+    # not allowed to make.
+    #
+    # `--stall-rescues` reads "times to try dismissing a blocking screen before giving
+    # up", and that is what it now means: give up on a screen the sweep cannot clear,
+    # not on a game that has been rescued before. The sign that a rescue worked is
+    # a new turn: `follow` only returns when the game ends or stalls again, so
+    # until 2026-12-25, when the count started over only for a game that had
+    # ended, it never did, and six recorded games were given up as before.
+    def to_the_end(self) -> str:
+        """Follow the game to its end, rescuing it from stalls; the reason."""
+        reason = self.follow()
+        consecutive = rescues = 0
+        while reason.startswith("stalled") and consecutive < self.args.stall_rescues:
+            consecutive += 1
+            rescues += 1
+            shot = self.run_dir / f"stalled-{rescues}.png"
+            screenshot(shot)
+            print(f"stalled — photographed to {shot}; rescue attempt {consecutive} "
+                  f"of {self.args.stall_rescues} on this screen ({rescues} this run)",
+                  flush=True)
+            if stall_screen_is_main_menu(shot, game_window()):
+                print("stalled at Civilization VI's main menu: the game session is "
+                      "gone and no dialogue rescue can recover it; ending the "
+                      "attempt so the climb restarts or reloads it", flush=True)
+                return "stalled: main menu"
+            # A rival's turn hung in the game core has no screen to dismiss, and
+            # the sweep's clicks would land on a live map. See `ai_stall_s` in
+            # `watch.follow`.
+            if reason.startswith(watch.AI_PHASE_STALL_REASON):
+                self.hand_over_hung_rival(reason)
+                return reason
+            # A queued desktop rescue may be driving the same screen right now.
+            self.rescues.drain(30.0)
+            dismiss_leader_dialogue()
+            stalled_at = self.state.get("turn")
+            reason = self.follow()
+            if not reason.startswith("stalled") or self.state.get("turn") != stalled_at:
+                print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
+                consecutive = 0
+        return reason
+
+    def hand_over_hung_rival(self, reason: str) -> None:
+        """Leave the climb a written word that this game is to be reloaded."""
+        print("a rival's turn is hung in the game core: there is no "
+              "screen to dismiss, so the attempt ends here and the climb "
+              "reloads an autosave", flush=True)
+        # The climb reads an exit this soon after the last turn as a
+        # finished game unless the run says otherwise in writing.
+        try:
+            watch.write_stall_handoff(self.run_dir, self.args.tag, self.state.get("turn"), reason)
+        except OSError as error:
+            print(f"could not write the reload handoff ({error}); the climb "
+                  "has only its stale-turn clock", file=sys.stderr, flush=True)
+
+
+def _play(args: argparse.Namespace,
+          rules: civ6_give_up.GiveUpRules = civ6_give_up.GiveUpRules()) -> int:
     # A Firaxis self-play run (`FIRAXIS_SELF_PLAY_PREFIX`): its own folder, and
     # what its summary is built from. `None` for every game of ours.
     self_play = {"load_start": host_load()} if firaxis_self_play(args) else None
@@ -8425,6 +7463,8 @@ def _play(args: argparse.Namespace) -> int:
     orders_db = orders_db_path(run_dir, args.orders_db)
     args.orders_db = str(orders_db)
     config = build_config(args)
+    if marked := ai_bonuses.mark(run_dir, config):
+        print(f"[bonuses] {marked['label']}; this game is off the record", flush=True)
     events_path = run_dir / "events.jsonl"
     events = events_path.open("a")
     # A GUI launch agent can drive an already installed game but lacks the
@@ -8617,6 +7657,8 @@ def _play(args: argparse.Namespace) -> int:
         "hosted": False, "seat": None, "turn": -1, "score": -1,
         "outcome": None, "last_progress": time.monotonic(), "configured": False,
         "modes": None, "mode_mismatch": False,
+        # What the bonus script said it did (`seat_bonus`, ai_bonuses.py).
+        "bonuses": [],
         # Three-way: True agreed, False disagreed, None never read back.
         "ruleset": None, "ruleset_match": None,
         # The host-side `civvis-games retire` request and the control mod's
@@ -8645,196 +7687,10 @@ def _play(args: argparse.Namespace) -> int:
         # else of this function's.
         state["firaxis_self_play"] = self_play
 
-    # ⚠⚠⚠ A KILLED RUN LEFT NO RECORD AT ALL, AND THAT IS MOST OF THEM.
-    #
-    # `summary.json` is written near the end of `main`. A run stopped by a
-    # signal never reaches it, so it leaves an events file and nothing else —
-    # and the ledger, every "how our games end" tally, and every win rate are
-    # computed over the survivors only.
-    #
-    # Measured 2026-08-30 over the 08-29/30 runs: **53 of 64 runs had no
-    # summary**, 17% coverage. The missing 83% are precisely the interesting
-    # ones — the parked cores the wedge watchdog kills, which are the dominant
-    # way a run dies. So the record was systematically blind to the failure it
-    # most needed to show, and biased toward games that ended cleanly.
-    #
-    # The watchdog signals `civ6_play` with INT and the supervisor's teardown
-    # sends TERM, and `_terminate` turns TERM into SystemExit, so both unwind
-    # through `atexit`. This writes what the run had reached, once, and only if
-    # nothing better exists. `partial` marks it so a consumer can tell a run
-    # that was stopped from one that finished; the wedge watchdog's log says
-    # which hand stopped it.
-    def _partial_summary_if_stopped() -> None:
-        path = run_dir / "summary.json"
-        if path.exists():
-            return
-        partial = with_diagnostic(partial_summary(args.tag, config, state), path)
-        if self_play is not None:
-            # A stopped self-play run still says how far it got, and when.
-            try:
-                partial["firaxis_self_play"] = firaxis_self_play_summary(
-                    self_play, load_start=self_play["load_start"], load_end=host_load(),
-                    run_seconds=(partial.get("timing") or {}).get("seconds"))
-            except Exception:  # noqa: BLE001 - best-effort evidence at exit
-                pass
-        # ⭐ A KILLED RUN STILL MEASURED ITS RESEARCH. `killed` and
-        # `operator_retired` end most Emperor games (61% in September), so a
-        # tech-gap column written only by the finished path would miss the
-        # majority of the record. The marks come from events.jsonl, which is
-        # on disk before this runs; anything that goes wrong reading it is
-        # swallowed, because this is a shutdown hook.
-        try:
-            import civ6_ladder
-            marks = civ6_ladder.tech_marks(run_dir / "events.jsonl")
-            if marks:
-                partial["tech_marks"] = marks
-            culture = civ6_ladder.culture_marks(run_dir / "events.jsonl")
-            if culture:
-                partial["culture_marks"] = culture
-            launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
-            if launches:
-                partial["launch_marks"] = launches
-            space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
-            if space_people:
-                partial["space_person_marks"] = space_people
-            partial.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
-        except Exception:  # noqa: BLE001 - best-effort evidence at exit
-            pass
-        try:
-            path.write_text(json.dumps(partial, indent=2, sort_keys=True))
-        except OSError:
-            pass  # evidence is best effort; it must never fail a shutdown
+    # A run stopped before it finished still leaves its record.
+    atexit.register(write_stopped_summary, args, config, state, run_dir, self_play)
 
-    atexit.register(_partial_summary_if_stopped)
-
-    desktop_rescues = DesktopRescueQueue()
-
-    def desktop_rescue(kind: str, event: dict, turn: int) -> None:
-        """One desktop rescue, on `desktop_rescues`' worker (see that class)."""
-        # These shim requests can outlive their dialogue. On the live
-        # 20260909T150620Z run, t24 raised Civ VI over Chrome only to find
-        # an ordinary card. Defer optional requests before capture/budget
-        # work while the shared desktop is in use. The independent,
-        # confirmed-stall recovery below can still recover a blocked game.
-        # ★ The operator's Pause: a held game's screens are the operator's —
-        # they are looking around it — so nothing clicks or presses Escape.
-        # The mod's closer stands down too; this catches a request queued
-        # just before the hold.
-        if state.get("operator_held"):
-            print(f"[{kind}] the operator holds the game; leaving "
-                  f"{event.get('screen')} to them", flush=True)
-            return
-        if shared_desktop_in_use():
-            print(f"[{kind}] shared desktop in use; deferring optional "
-                  f"recovery for {event.get('screen')}")
-            return
-        # Every desktop request is pixel-classified before any click. A
-        # DiplomacyActionView context can remain technically visible while
-        # the ordinary map is in front; treating its counter alone as proof
-        # caused a live t68 fallback to sweep clicks across an uncovered map.
-        #
-        # `autoclose_stuck` means twenty close attempts failed. Photograph the
-        # exact variant before clicking: dialogue geometry has changed several
-        # times, and without the frame a miss cannot be repaired honestly.
-        #
-        # A leader conversation needs a dialogue option CHOSEN; everything
-        # else on this list just needs dismissing. Escape was tried for the
-        # conversation case and does nothing at all on it — verified by hand
-        # against a live stuck screen — so the two get different treatment.
-        screen = event.get("screen")
-        reason = (
-            "requested desktop help after"
-            if kind == "autoclose_desktop" else "gave up after"
-        )
-        # Capture availability is cheap to check. The visual rescue saves
-        # and classifies the same game-window frame: a separate diagnostic
-        # capture used to double the timeout cost on a degraded host.
-        #
-        # The budget still spends one real attempt per screen per minute so
-        # a genuinely stuck leader screen is rescued (see the module for why
-        # that path may never be removed); the asks in between cost 0.02 s.
-        #
-        # ⚠ ONLY THE PIXEL PATH IS RATIONED. `WorldCongressBetweenTurns`
-        # is dismissed by clicking its shipped close control at a computed
-        # rectangle and the rest by Escape; neither reads a frame, so
-        # neither may be delayed by a capture the host cannot take. Holding
-        # a blocking Congress screen for a minute over an unrelated capture
-        # service would be a new outage, not a saving.
-        needs_pixels = screen in ("DiplomacyActionView", "LeaderView",
-                                  "DiplomacyDealView")
-        try:
-            capture_state = popup_clear.capture_pause_reason()
-        except Exception as error:  # noqa: BLE001 - see below
-            # ⚠ THIS RUNS INSIDE `record`, WHICH DRIVES THE WHOLE GAME. An
-            # exception here would end the run over a question that is only
-            # an optimisation. `capture_pause_reason` catches
-            # `CaptureUnavailable`, but `_native_binary()` beneath it can
-            # still raise `TimeoutExpired` if the Swift helper has to be
-            # recompiled. Unknown means "try it and find out", which is
-            # exactly the old behaviour.
-            capture_state = None
-            print(f"[{kind}] could not read capture availability ({error}); "
-                  "treating it as available", file=sys.stderr)
-        allowed, budget_note = DESKTOP_RESCUE_BUDGET.spend(screen, capture_state)
-        if needs_pixels and not allowed:
-            # The event is already in events.jsonl -- `record` writes it
-            # before this chain runs -- so returning here loses no history,
-            # only the capture.
-            print(f"[{kind}] {screen} {reason} {event.get('attempts')} "
-                  f"attempts; {budget_note}")
-            return
-        shot = run_dir / f"autoclose-stuck-turn-{turn}.png"
-        attempt_started = time.monotonic()
-        if allowed and not needs_pixels:
-            screenshot(shot)
-        print(f"[{kind}] {screen} {reason} "
-              f"{event.get('attempts')} attempts; "
-              + (f"diagnostic path {shot} ({budget_note})" if allowed
-                 else f"not photographed ({budget_note})"))
-        # ⚠⚠ ESCAPE WITH NOTHING TO CLOSE OPENS THE PAUSE MENU, AND THAT KILLS THE
-        # RUN. Photographed at the moment of a stall (run civvis-20260730T181327Z,
-        # turn 69, three healthy cities at loyalty 100): Civilization VI showing
-        # RETURN TO GAME / SAVE / OPTIONS / RETIRE / EXIT TO DESKTOP. A paused game
-        # advances no turns, so the harness then recorded its own keystroke as
-        # "stalled".
-        #
-        # The screens that had "given up" were TradeRouteChooser and
-        # TechCivicCompletedPopup, and the run had already reached turn 69 WITH them
-        # stuck — they were never blocking anything. The blind Escape was more
-        # dangerous than the screen it was aimed at.
-        #
-        # So the key is pressed only for screens known to hold the game. Everything
-        # else is reported and left alone, which is the honest response to "the shim
-        # gave up on a screen that is not stopping us".
-        BLOCKING = ("DiplomacyActionView", "LeaderView", "DiplomacyDealView",
-                    "WorldCongressBetweenTurns", "GreatWorkShowcase",
-                    "ChooseArtifact")
-        if screen in ("DiplomacyActionView", "LeaderView", "DiplomacyDealView"):
-            ok, how = dismiss_visually_confirmed_popup(diagnostic_path=shot)
-            # ★ THE PREFLIGHT IS A PREDICTION; THIS IS THE ANSWER.
-            # `capture_pause_reason()` says "systemstatusd is spinning"
-            # whenever that daemon is busy, and measured on this host the
-            # spin can be true while captures return in 0.07 s. Rationing a
-            # rescue that costs 70 ms saves nothing and delays the only
-            # thing that can dismiss a stuck leader screen, so an attempt
-            # that came back cheap -- or one whose click landed -- clears
-            # the schedule.
-            DESKTOP_RESCUE_BUDGET.record_attempt(
-                screen, time.monotonic() - attempt_started, dismissed=ok)
-        elif screen == "WorldCongressBetweenTurns":
-            ok = dismiss_world_congress_between_turns()
-            how = "World Congress close control"
-        elif screen in BLOCKING:
-            ok = press_escape()
-            how = "escape"
-        else:
-            ok = True
-            how = "left alone (not a blocking screen)"
-        safe_skip = not ok and how.startswith("no safe visible dialogue")
-        result = "sent" if ok else "skipped safely" if safe_skip else "FAILED"
-        print(f"[{kind}] {how} {result} for {screen}",
-              file=sys.stderr if not ok and not safe_skip else sys.stdout)
-
+    desktop_rescues = DesktopRescues(run_dir, state)
     hung_rivals = watch.HungRivalSessions()
 
     def record(event: dict) -> None:
@@ -8874,7 +7730,8 @@ def _play(args: argparse.Namespace) -> int:
                   f"{event.get('held_s')}s", flush=True)
         if kind == "state" and event.get("ctx") == "agent":
             # Re-read every turn: see `victory_race_lead`.
-            state["race_lead"] = victory_race_lead(event)
+            ai_bonuses.observe_cities(state, event)
+            state["race_lead"] = civ6_give_up.victory_race_lead(event)
         if kind == "host":
             state["hosted"] = bool(event.get("started"))
             print(f"[setup] host started={event.get('started')}")
@@ -8884,6 +7741,9 @@ def _play(args: argparse.Namespace) -> int:
                   f"size={event.get('size')} speed={event.get('speed')} "
                   f"max_turns={event.get('max_turns')} humans={event.get('humans')} "
                   f"configured={event.get('configured')} {event.get('error') or ''}")
+        elif kind == "seat_bonus":
+            state["bonuses"].append(event)
+            print(f"[bonuses] {ai_bonuses.said(event)}", flush=True)
         elif kind == "turn_limit":
             print(f"[agent] turn limit asked={event.get('asked')} "
                   f"config={event.get('config')} game={event.get('game')}")
@@ -8991,13 +7851,8 @@ def _play(args: argparse.Namespace) -> int:
         elif kind in ("autoclose_desktop", "autoclose_stuck"):
             # Queued, never run here: this function is the event relay, and a
             # rescue can spend 12 s on a capture the host cannot take
-            # (`DesktopRescueQueue`).
-            screen = event.get("screen")
-            turn = state["turn"]
-            if not desktop_rescues.submit(
-                    screen, lambda: desktop_rescue(kind, event, turn)):
-                print(f"[{kind}] {screen}: a desktop rescue is already queued; "
-                      "not queueing another")
+            # (`DesktopRescues`).
+            desktop_rescues.ask(kind, event, state["turn"])
         elif kind == "retired":
             request = state.get("operator_retire_request")
             if request is None:
@@ -9036,9 +7891,7 @@ def _play(args: argparse.Namespace) -> int:
     def abandon_with_retire(verdict: dict) -> bool:
         """Retire the game the verdict has called, and say whether the mod did.
 
-        Shared by every rule that may end a live game (today the operator's
-        turn-150 production rank and leader Production share; the legacy
-        score branch below is gated off in every lane).
+        The rules are `civ6_give_up.GiveUpRules`.
         """
         state["abandoned"] = verdict
         # ⚠⚠ RETIRE RATHER THAN JUST STOP, so the loss is a RESULT.
@@ -9124,165 +7977,8 @@ def _play(args: argparse.Namespace) -> int:
             # This is the exact control-mod acknowledgement for the durable
             # host request, not an inferred game exit or a generic stop.
             return True
-        # Score gaps are retained in the turn record for post-game learning,
-        # but never end a live verification game.  The guarded legacy branch
-        # remains so the exact former predicate can be audited against old
-        # runs; `leader_score_stop_allowed` is false for every live lane.
-        # ★ OPERATOR 2026-10-08: "if not top 2 by prod by turn 150 can
-        # restart game" -- read once, at the first readable turn record at or
-        # after turn 150. See `production_rank_reading`.
-        if production_rank_limit > 0 and "production_rank" not in state:
-            reading = production_rank_reading(event, production_rank_limit)
-            if reading is not None and reading.get("unreadable"):
-                if not state.get("production_rank_unreadable"):
-                    state["production_rank_unreadable"] = reading["turn"]
-                    print(f"[policy] turn {reading['turn']}: the turn record has no "
-                          "production standing; reading the next one", flush=True)
-            elif reading is not None:
-                state["production_rank"] = reading
-                print(f"[policy] turn {reading['turn']}: our Production "
-                      f"{reading['ours']} ranks {reading['rank']} of "
-                      f"{reading['majors']} majors (others {reading['others']}); "
-                      f"the restart line is top {production_rank_limit}", flush=True)
-                if reading["fires"]:
-                    print(f"[abandon] turn {reading['turn']}: not top "
-                          f"{production_rank_limit} by Production (rank "
-                          f"{reading['rank']} of {reading['majors']}) — retiring so "
-                          "the next game starts (operator 2026-10-08)", flush=True)
-                    return abandon_with_retire(reading)
-        # ★ OPERATOR 2026-10-26: "lets auto restart if our prod is < 1/3 of
-        # the leader" -- every turn from turn 50 (or the policy's
-        # _FROM_TURN), retired after three turns running below the line, both
-        # counted at Online and scaled to the game's speed. See
-        # `production_share_reading` and `online_turns`.
-        if production_share > 0:
-            reading = production_share_reading(event, production_share,
-                                               production_share_from)
-            if reading is not None and reading.get("unreadable"):
-                if not state.get("production_share_unreadable"):
-                    state["production_share_unreadable"] = reading["turn"]
-                    print(f"[policy] turn {reading['turn']}: the turn record has no "
-                          "production standing; reading the next one", flush=True)
-            elif reading is not None:
-                run = production_share_run(state, reading)
-                lead = state.get("race_lead")
-                if run >= production_share_turns and lead:
-                    # See `victory_race_lead`: the count runs on, so the
-                    # game retires on the first turn below once it lapses.
-                    spared = state.setdefault("race_lead_spared", {
-                        "first_turn": reading["turn"], "turns": 0})
-                    if spared.get("last_turn") != reading["turn"]:
-                        spared.update(last_turn=reading["turn"],
-                                      turns=spared["turns"] + 1, **lead,
-                                      share=reading["share"])
-                        print(f"[policy] turn {reading['turn']}: our Production is "
-                              f"{reading['share']:.0%} of the leader's, under "
-                              f"{reading['line']:.0%} for {run} turns, but we lead the "
-                              f"{lead['race']} race ({lead['ours']:g} against the best "
-                              f"rival's {lead['best_rival']:g}) — not retiring",
-                              flush=True)
-                elif run >= production_share_turns:
-                    reading["turns_below"] = run
-                    print(f"[abandon] turn {reading['turn']}: our Production "
-                          f"{reading['ours']} is {reading['share']:.0%} of the leader's "
-                          f"{reading['leader_production']} (player {reading['leader']}), "
-                          f"under {reading['line']:.0%} for {run} turns running — "
-                          "retiring so the next game starts (operator 2026-10-26)",
-                          flush=True)
-                    return abandon_with_retire(reading)
-        # ★ OPERATOR 2026-11-04: "if we lose our capital or one of our first
-        # 3 cities we should just restart the game". See `early_city_reading`.
-        if early_city_count > 0:
-            reading = early_city_reading(state, event, early_city_count)
-            if reading is not None and reading.get("fires"):
-                names = ", ".join(str(entry.get("name") or entry["id"])
-                                  for entry in reading["lost"])
-                print(f"[abandon] turn {reading['turn']}: lost {names} (one of our "
-                      f"first {early_city_count} cities, held lost since turn "
-                      f"{reading['lost_turn']}) — retiring so the next game starts "
-                      "(operator 2026-11-04)", flush=True)
-                return abandon_with_retire(reading)
-        # Lane rule 2026-11-15: half the cities gone and staying gone. See
-        # `city_collapse_reading`.
-        if city_collapse > 0:
-            reading = city_collapse_reading(state, event, city_collapse)
-            if reading is not None and reading.get("fires"):
-                print(f"[abandon] turn {reading['turn']}: {reading['held']} cities "
-                      f"held of a peak of {reading['peak']} ({reading['lost']} lost, "
-                      f"at or below half since turn {reading['since']}) — retiring "
-                      "so the next game starts (lane rule 2026-11-15)", flush=True)
-                return abandon_with_retire(reading)
-        # ★ OPERATOR 2026-11-09: a religious win cannot happen without our
-        # religion. See `religion_lost_reading`.
-        if religion_lost_rule:
-            reading = religion_lost_reading(state, event, religion_lost_wait)
-            if reading is not None and reading.get("waiting"):
-                print(f"[hold] turn {reading['turn']}: no city has followed "
-                      f"{reading['religion']} since turn {reading['lost_turn']}, but "
-                      f"{reading['spread_charges']} spread charge(s) of it are still "
-                      f"on the board — the retire waits until turn "
-                      f"{reading['wait_until']} (2026-11-18)", flush=True)
-            if reading is not None and reading.get("fires"):
-                print(f"[abandon] turn {reading['turn']}: no city has followed "
-                      f"{reading['religion']} since turn {reading['lost_turn']} — "
-                      "retiring so the next game starts (operator 2026-11-09)",
-                      flush=True)
-                return abandon_with_retire(reading)
-            # Arabia's Last Prophet arrives after the class closes.
-            if not str(args.leader or "").startswith("LEADER_SALADIN"):
-                reading = religion_never_founded_reading(state, event)
-                if reading is not None and reading.get("fires"):
-                    print(f"[abandon] turn {reading['turn']}: no religion founded and "
-                          f"no Great Prophet left since turn {reading['lost_turn']} — "
-                          "retiring so the next game starts (operator 2026-11-09)",
-                          flush=True)
-                    return abandon_with_retire(reading)
-        # ★ OPERATOR 2026-11-09: see `city_deficit_reading`.
-        if city_deficit > 0:
-            reading = city_deficit_reading(event, city_deficit)
-            if reading is not None:
-                print(f"[abandon] turn {reading['turn']}: {reading['ours']} cities against "
-                      f"{reading['leader_cities']} for {reading['leader']}, "
-                      f"{reading['deficit']} behind — retiring so the next game starts "
-                      "(operator 2026-11-09)", flush=True)
-                return abandon_with_retire(reading)
-        # ★ OPERATOR 2026-11-10: a Domination game with no rival original
-        # capital by the policy's turn. See `domination_no_capital_reading`.
-        if no_capital_from > 0:
-            reading = domination_no_capital_reading(
-                state, event, no_capital_from,
-                getattr(args, "restart_domination_no_capital_level_techs", 0.0) or 0.0)
-            if reading is not None and reading.get("fires"):
-                print(f"[abandon] turn {reading['turn']}: no rival original capital held "
-                      f"since turn {reading['since']} ({reading['turns']} turns running "
-                      f"from turn {reading['from_turn']}) — retiring so the next game "
-                      "starts (operator 2026-11-10)", flush=True)
-                return abandon_with_retire(reading)
-        # Lane rule 2026-11-17: a Science-lane game far behind the best met
-        # rival's techs. See `science_out_of_reach_reading`.
-        if science_behind > 0:
-            reading = science_out_of_reach_reading(
-                state, event, science_behind, science_behind_from,
-                getattr(args, "restart_science_behind_spare_dvp", 0) or 0)
-            if reading is not None and reading.get("fires"):
-                print(f"[abandon] turn {reading['turn']}: {reading['techs']} techs "
-                      f"against the best met rival's {reading['rival_techs']} "
-                      f"({reading['share']:.0%}, under {reading['line'] * 100:g}% since "
-                      f"turn {reading['since']}) — retiring so the next game starts "
-                      "(lane rule 2026-11-17)", flush=True)
-                return abandon_with_retire(reading)
-        verdict = below_leader_score_reading(
-            state, event, args.restart_below_leader_ratio
-        ) if leader_score_stop_allowed(
-            civvis_decides=args.civvis_decides,
-            victory_target=args.civvis_victory,
-        ) else None
+        verdict = rules.verdict(state, event)
         if verdict is not None:
-            print(f"[abandon] turn {verdict['turn']}: score {verdict['score']} "
-                  f"is {verdict['score_ratio']:.1%} of the leader's "
-                  f"{verdict['rival_best']}, under the "
-                  f"{verdict['score_ratio_ceiling']:.0%} line "
-                  "— stopping the game rather than playing it out", flush=True)
             return abandon_with_retire(verdict)
         # A game with an optional mode on is not the game CIVVIS is compared
         # against, and 250 turns of it is 250 turns of nothing. Stop at the
@@ -9397,275 +8093,14 @@ def _play(args: argparse.Namespace) -> int:
     if self_play is not None and (self_play.get("autoplay") or {}).get("lineup_error"):
         refused_at_seat = True
 
-    # Unattended upkeep is optional on a shared desktop. Keep processing
-    # retirement and game events even when periodic GUI upkeep is disabled.
-    last_focus = [0.0]
-    session_was_locked = [False]
-    retire_flow = {
-        "request": None,
-        "last_attempt": 0.0,
-    }
-
-    def console_locked() -> bool:
-        locked = screen_locked()
-        if locked and not session_was_locked[0]:
-            print("[session] macOS locked; GUI upkeep paused while the live "
-                  "event/decision loop continues", flush=True)
-        elif not locked and session_was_locked[0]:
-            print("[session] macOS unlocked; refocusing Firaxis and continuing",
-                  flush=True)
-            last_focus[0] = 0.0
-        session_was_locked[0] = locked
-        return locked
-
-    def process_operator_retirement() -> None:
-        """Turn one durable host request into the control mod's native action."""
-        request = operator_retire.read_pending_request(run_dir, args.tag)
-        if request is None:
-            return
-        state["operator_retire_request"] = request
-        identity = (request.get("tag"), request.get("requested_utc"))
-        if retire_flow["request"] != identity:
-            retire_flow.update({
-                "request": identity,
-                "last_attempt": 0.0,
-            })
-        now = time.monotonic()
-        if now - float(retire_flow["last_attempt"]) < OPERATOR_RETIRE_RETRY_S:
-            return
-        retire_flow["last_attempt"] = now
-        turn = state.get("turn")
-        if not isinstance(turn, int) or turn < 0:
-            sent = False
-            detail = "no in-run turn is available for the native retire request"
-        else:
-            sent = request_retire(
-                orders_db_path(run_dir, args.orders_db), args.tag, turn,
-                str(request.get("reason") or "operator"),
-                # Parked only while a restart mode is on; else the old retire.
-                restart=(bool(request.get("restart"))
-                         and restart_handoff.restart_mode() != restart_handoff.MODE_OFF),
-            )
-            detail = ("wrote native retire order; awaiting control-mod acknowledgement"
-                      if sent else "could not write the native retire order")
-        try:
-            operator_retire.record_attempt(run_dir, request, detail)
-        except OSError as error:
-            # The retirement request remains present, so a transient full disk
-            # or filesystem failure can be retried without falsely claiming an
-            # outcome. Never let reporting itself take a healthy game down.
-            print(f"[retire] could not record retirement state: {error}",
-                  file=sys.stderr, flush=True)
-        print(f"[retire] {'requested' if sent else 'waiting'}: {detail}", flush=True)
-
-    # The host's load, about every `HOST_LOAD_EVERY_S` while the game is
-    # talking, in the game's own stream: a game that crashes or hangs can
-    # then be set against the games that did not (see `native_crash_row`).
-    load_noted = [0.0]
-    watch_began_wall = time.time()
-
-    def note_host_load() -> None:
-        now = time.monotonic()
-        row = host_load_row(events_path, now - load_noted[0])
-        if row is not None:
-            load_noted[0] = now
-            RUN_CLOCK["loads"].append(row["load"][0])
-            nice = game_nice()
-            if nice is not None:
-                row["game_nice"] = nice
-            record(row)
-
-    def keep_foreground() -> None:
-        process_operator_retirement()
-        note_host_load()
-        last_focus[0] = maintain_game_focus(
-            args.focus_every, last_focus[0], place=True,
-        )
-
-    # ★ THE OPERATOR'S PAUSE — the CIVVIS page's Pause button, or
-    # `python3 -m civ6_control.live_pause pause`. The request is one host file;
-    # the mod hears it as a `pause` row in this run's orders channel and stops
-    # playing on the next tick of our turn (or at the next opening, if this
-    # turn's end is already sent), so Civilization VI itself waits on us. Once the mod SAYS it holds (`operator_paused`, relayed by
-    # `record`), `watch.follow` refunds every clock exactly as it does for a
-    # locked screen: a held game is not a wedged one.
-    #
-    # ⚠ Held, not merely requested. `each_poll` — the focus keeper — does not
-    # run while paused, and the press that asked for the pause just put Chrome
-    # in front. Standing the keeper down at the request would leave the rest of
-    # the current turn crawling in a throttled background app; standing it
-    # down while the request is still up after a resume would do the same to
-    # the mod that has to notice the resume. So the keeper is off exactly while
-    # the game is held AND still meant to be.
-    #
-    # `each_poll` also carries the retire request, so it is honoured from here
-    # while held: the mod polls for a retire before it checks the hold, and a
-    # paused game can still be retired.
-    pause_flow = {"synced": None, "attempt_at": 0.0}
-    # ★ THE WATCH PACE rides the same poll: the page's pace on the live mirror
-    # (`live_pause.requested_pace_ms`) becomes a `pace` row the mod holds each
-    # turn's opening to. Absent or Lightning is no row and no wait.
-    pace_flow = {"synced": None, "attempt_at": 0.0}
-
-    def sync_operator_pace(now: float) -> None:
-        pace = live_pause.requested_pace_ms()
-        if pace == pace_flow["synced"] or now - pace_flow["attempt_at"] < 1.0:
-            return
-        pace_flow["attempt_at"] = now
-        if set_operator_pace(orders_db_path(run_dir, args.orders_db), args.tag, pace):
-            if pace or pace_flow["synced"] is not None:
-                print(f"[pace] watch pace {pace} ms per turn" if pace
-                      else "[pace] watch pace lifted; the game plays at full speed",
-                      flush=True)
-            pace_flow["synced"] = pace
-
-    def operator_pause_requested() -> bool:
-        wanted = live_pause.requested()
-        now = time.monotonic()
-        sync_operator_pace(now)
-        if wanted != pause_flow["synced"] and now - pause_flow["attempt_at"] >= 1.0:
-            pause_flow["attempt_at"] = now
-            turn = state.get("turn")
-            if set_operator_pause(orders_db_path(run_dir, args.orders_db), args.tag,
-                                  turn if isinstance(turn, int) and turn >= 0 else None,
-                                  wanted):
-                if wanted or pause_flow["synced"] is not None:
-                    print("[pause] operator " + (
-                        "asked for a pause; the seat holds on its next tick of "
-                        "our turn" if wanted else "lifted the pause"), flush=True)
-                pause_flow["synced"] = wanted
-        return wanted
-
-    def held_or_locked() -> bool:
-        held = operator_pause_requested() and bool(state.get("operator_held"))
-        if held:
-            process_operator_retirement()
-        return console_locked() or held
-
-    # ⚠ THE POLL INTERVAL IS THE OUTBOUND LEG OF THE DECISION LOOP. With CIVVIS
-    # deciding, the mod holds its turn open until orders arrive, and orders cannot
-    # be computed until the board reaches `events.jsonl` through this tail. At the
-    # 2 s default the round trip lost the race against the mod's tick budget on 6
-    # of 10 turns of run `smoke-20260730T105241Z` — the brain had written every one
-    # of them in 0.00 s. Polling is cheap; a stalled decision loop is not.
-    poll_s = 0.25 if args.civvis_decides else 2.0
-    # The board itself is relayed every 50 ms in between (`watch.follow`'s
-    # `read_s`): the upkeep above runs `ps` and `ioreg` and the focus keeper,
-    # which stretched each 0.25 s pass to 0.32 s of board-to-brain latency.
-    # `poll-20ms` (arm): 20 ms here and for the agent's orders peek. G104
-    # (2026-10-05, 699 frames) waited a median 0.095 s between the brain's
-    # orders being ready and the agent applying them -- pure polling, these two
-    # 50 ms waits -- 1.75 min of a 15.9 min game.
-    read_s = (0.02 if getattr(args, "poll_20ms", False) else 0.05) if args.civvis_decides else None
-    if self_play is not None:
-        # No decider waits on this relay, but the run's receipt stamps are
-        # read the way a lane game's are, so it relays at the lane's pace.
-        poll_s, read_s = 0.25, 0.05
-    # ⚠ A STALLED RUN IS DEAD, AND WAITING TEN MINUTES FOR IT COSTS A WHOLE ATTEMPT.
-    # Run civvis-20260730T140023Z wedged at turn 87 and burned the full 600 s before the
-    # ladder could start the next game. The mod emits at least one event per turn and a
-    # turn takes a few seconds, so silence for a couple of minutes already means wedged.
-    # Shorter is only wrong if the machine is so loaded that turns take minutes — see
-    # the contention note — so it is a flag, not a constant.
-    # ⚠ THE WALL CLOCK ONLY EVER KILLS A HEALTHY RUN. `stall_s` and `frozen_s`
-    # between them catch every way a run dies -- silence, and a turn that stops
-    # moving while events keep arriving -- so anything still alive at `--timeout`
-    # is alive and merely SLOW. Three such runs died in the day to 2026-08-11 at
-    # turns 209, 197 and 189 of 250, on a host at load 53, and each wrote its
-    # partial score into the ladder as if it were a result. `finish_turn` lets
-    # the budget ask "can this still get there?" instead of "is the clock up?".
-    ceiling_s = (args.timeout_ceiling if args.timeout_ceiling is not None
-                 else args.timeout * 1.5)
+    game_watch = GameWatch(args, run_dir, state, tail, record=record, finished=finished,
+                           rescues=desktop_rescues, dead_deals=hung_rivals.window)
     if refused_at_seat:
         stop_mirror_sync()
-    reason = "stopped" if refused_at_seat else watch.follow(
-        tail, args.timeout, record, stop_when=finished,
-        each_poll=keep_foreground, poll_s=poll_s,
-        read_s=read_s,
-        stall_s=args.stall_seconds,
-        frozen_s=args.frozen_seconds,
-        pause_when=held_or_locked,
-        finish_turn=args.max_turns, ceiling_s=ceiling_s,
-        ai_stall_s=args.ai_stall_seconds or None,
-        ai_stall_window=hung_rivals.window)
-    # ★★★ PHOTOGRAPH A STALL BEFORE KILLING IT. Stalls are now the dominant way runs
-    # end — t87, t95, t106, t184 — and the event stream goes silent by definition, so
-    # it cannot say what is on screen. One screen (`DiplomacyDealView`) was already
-    # found and fixed this way; the rest are invisible without a picture. Every large
-    # bug in this project was found in the event stream or in a screenshot.
-    # ★★★★★ A STALL IS RECOVERABLE, AND GIVING UP ON THE FIRST ONE THROWS RUNS AWAY.
-    #
-    # `autoclose_stuck` fires ONCE per screen: the shim calls ClearUpdate and never
-    # retries. So the harness's dialogue-click rescue runs once too — and it WORKS,
-    # measured on run civvis-20260730T185710Z, where turns 112 and 113 followed
-    # immediately after "dialogue clicks sent". When the same leader screen returns
-    # later, nothing dismisses it, nobody reports it, and the run dies at turn 120 with
-    # three healthy cities.
-    #
-    # So on a stall: photograph it, try the rescue that already works, and keep
-    # watching. Bounded, because a rescue that never rescues must not loop forever.
-    # ⚠⚠ THE BUDGET IS CONSECUTIVE FAILURES, NOT RESCUES EVER. This counter used to
-    # run for the life of the game, so a rescue that WORKED at turn 60 still spent
-    # one of three, and an unrelated leader screen ninety turns later found the budget
-    # already gone. Both long runs of 2026-07-31 died that way with the game perfectly
-    # healthy: `civvis-20260731T040858Z` at t199 and `civvis-20260731T055749Z` at t179,
-    # each after three rescues spread across the whole game. stalled-3.png of the
-    # second is Hammurabi asking about barbarians with a single Goodbye button — a
-    # screen the column sweep covers and would have cleared, on the fourth try it was
-    # not allowed to make.
-    #
-    # `--stall-rescues` reads "times to try dismissing a blocking screen before giving
-    # up", and that is what it now means: give up on a screen the sweep cannot clear,
-    # not on a game that has been rescued before.
-    consecutive = 0
-    rescues = 0
-    while reason.startswith("stalled") and consecutive < args.stall_rescues:
-        consecutive += 1
-        rescues += 1
-        shot = run_dir / f"stalled-{rescues}.png"
-        screenshot(shot)
-        print(f"stalled — photographed to {shot}; rescue attempt {consecutive} "
-              f"of {args.stall_rescues} on this screen ({rescues} this run)",
-              flush=True)
-        if stall_screen_is_main_menu(shot, game_window()):
-            print("stalled at Civilization VI's main menu: the game session is "
-                  "gone and no dialogue rescue can recover it; ending the "
-                  "attempt so the climb restarts or reloads it", flush=True)
-            reason = "stalled: main menu"
-            break
-        # A rival's turn hung in the game core has no screen to dismiss, and
-        # the sweep's clicks would land on a live map. See `ai_stall_s` in
-        # `watch.follow`.
-        if reason.startswith(watch.AI_PHASE_STALL_REASON):
-            print("a rival's turn is hung in the game core: there is no "
-                  "screen to dismiss, so the attempt ends here and the climb "
-                  "reloads an autosave", flush=True)
-            # The climb reads an exit this soon after the last turn as a
-            # finished game unless the run says otherwise in writing.
-            try:
-                watch.write_stall_handoff(run_dir, args.tag, state.get("turn"), reason)
-            except OSError as error:
-                print(f"could not write the reload handoff ({error}); the climb "
-                      "has only its stale-turn clock", file=sys.stderr, flush=True)
-            break
-        # A queued desktop rescue may be driving the same screen right now.
-        desktop_rescues.drain(30.0)
-        dismiss_leader_dialogue()
-        reason = watch.follow(tail, args.timeout, record, stop_when=finished,
-                              each_poll=keep_foreground, poll_s=poll_s,
-                              read_s=read_s,
-                              stall_s=args.stall_seconds,
-                              frozen_s=args.frozen_seconds,
-                              pause_when=held_or_locked,
-                              finish_turn=args.max_turns, ceiling_s=ceiling_s,
-                              ai_stall_s=args.ai_stall_seconds or None,
-                              ai_stall_window=hung_rivals.window)
-        if not reason.startswith("stalled"):
-            print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
-            consecutive = 0
+    reason = "stopped" if refused_at_seat else game_watch.to_the_end()
     stop_mirror_sync()
     if reason == "game exited":
-        crash = native_crash_row(events_path, watch_began_wall)
+        crash = native_crash_row(events_path, game_watch.began_wall)
         if crash is None:
             print(f"[crash] the game exited and macOS filed no crash report for it "
                   f"within {CRASH_REPORT_WAIT_S:.0f}s", flush=True)
@@ -9727,7 +8162,7 @@ def _play(args: argparse.Namespace) -> int:
     # before it, the first win to reach that code (civvis-20261110T065910Z)
     # raised `I/O operation on closed file` and lost both.
     events.close()
-    # No rescue may click into a game that is being quit (`DesktopRescueQueue`).
+    # No rescue may click into a game that is being quit (`DesktopRescues`).
     desktop_rescues.close(30.0)
     game_stopped = False
     if state.get("restart_parked") and env.game_pids():
@@ -9760,250 +8195,22 @@ def _play(args: argparse.Namespace) -> int:
 
     outcome = state["outcome"] or {}
     summary = {
-        "tag": args.tag,
-        "finished_utc": utc_stamp(),
+        **run_summary(args, config, state, run_dir, reason),
         # ★ THE BENCHMARK: how long this run took end to end, by the harness's
         # own clock, and its three parts (setup, play, the ending). The
         # CIVVIS Performance page charts it game by game; see `RUN_CLOCK`.
         "started_utc": RUN_CLOCK["started_utc"],
         "timing": run_timing(),
-        "difficulty": config["Difficulty"],
-        "map_size": config["MapSize"],
-        "speed": config["GameSpeed"],
-        # A normal real-Civ6 run has no seed value: the control setup has no
-        # working world-generation channel. Keep a probe request distinct from
-        # a game-world seed so downstream reports cannot mistake it for one.
-        "seed_probe": args.seed_probe,
-        "seed_request": config["MapSeed"],
-        "max_turns": config["MaxTurns"],
-        # A run stopped because the game had the wrong modes never played; it
-        # is a refusal, not a result. Recording it as `stopped` would file it
-        # beside games that were played and lost.
-        # A run on the wrong ruleset is a refusal, not a result, exactly as a
-        # run with the wrong modes is: it never played the game being measured.
-        # An UNREADABLE ruleset is neither -- see `summary_reason`.
-        "reason": summary_reason(state, reason),
-        "victories_off": config["VictoriesOff"],
-        # The rivals' AI mods (`--rival-mods`); [] is Firaxis' own AI.
-        "rival_mods": config.get("RivalMods") or [],
-        # Historical rows can carry a former score-cutoff verdict. New
-        # verification runs never set this: a score gap is telemetry, not an
-        # automatic retirement reason.
+        # The rule that gave the game up (`civ6_give_up`), whether the native
+        # retire was asked for, and whether the mod answered.
         "abandoned": state.get("abandoned"),
-        # Turns the Production-share rule would have retired a seat that led
-        # a victory race; see `victory_race_lead`.
-        "race_lead_spared": state.get("race_lead_spared"),
-        # Preserve these historical diagnostics for old rows. New automatic
-        # score retirements are disabled; operator-requested native retirement
-        # is recorded separately as `operator_retire` below.
         "retire_requested": state.get("retire_requested"),
         "retire_confirmed": state.get("retire_confirmed"),
-        # Whether the game actually played was the one this run asked for.
-        # A summary that reports the requested difficulty without this is a
-        # claim about the command line, not about the game.
-        "configured": state["configured"],
-        # Which game this actually was. A run whose modes are not `[]` was not
-        # playing the ruleset any CIVVIS comparison assumes, and the summary is
-        # the artefact those comparisons are read from.
-        "modes": state["modes"],
-        "modes_requested": sorted(args.game_mode),
-        # Which rules this game was actually played under, read back from inside
-        # it rather than echoed from the command line.
-        "ruleset": state["ruleset"],
-        "ruleset_requested": args.ruleset,
-        "last_turn": state["turn"],
-        "last_score": state["score"],
-        "seat": seat_with_opening_roster(state["seat"], args.tag),
-        # The rival AI mods the game itself said were active (`rival_mods_drift`
-        # read them off the seat); None when the seat did not report them.
-        "rival_mods_active": state.get("rival_mods"),
-        # Whether that mod was choosing strategies, read from inside the game
-        # (`rival_ai_summary`); None in a game whose turns never reported one.
-        "rival_ai": rival_ai_summary(state.get("rival_ai")),
-        "outcome": outcome or None,
+        # Turns the Production-share rule would have retired a seat that led
+        # a victory race; see `civ6_give_up.victory_race_lead`.
+        "race_lead_spared": state.get("race_lead_spared"),
         "game_stopped": game_stopped,
-        # This is a native in-game acknowledgement, not an inferred loss:
-        # ``operator-retire.json`` is written after the control mod reports
-        # that it issued Civilization VI's own ACTION_RETIRE request. Preserve
-        # the event in the summary too if flushing that sidecar ever fails.
-        "operator_retire": (state.get("operator_retired")
-                            or state.get("operator_retire_event")),
-        # ★★★★★ WHICH VICTORY THIS RUN WAS PLAYING FOR.
-        #
-        # The summary is the artefact the ladder is built from, and until now it
-        # recorded every setting of the game — difficulty, size, speed, modes,
-        # max turns — and not the one setting that says what the AGENT was
-        # trying to do. `civ6_civvis_climb.py` stamps `victory_target` on its own
-        # JSONL row, but that is a different file from this one and the published
-        # ladder is built from this one, so `docs/civ6_ladder.json` has 307 rows
-        # and no lane on any of them.
-        #
-        # That was survivable while the launchers offered one workable lane. It
-        # is not survivable now: #1871 made all six of `VictoryTarget`'s variants
-        # selectable, so rows from here on can differ in objective, and a record
-        # that cannot separate them cannot answer the only question anyone asks
-        # of it — which lane wins. Every comment in this tree about rows being
-        # "NOT comparable" across a configuration change is describing exactly
-        # this failure, and this is the column that ends it.
-        #
-        # ⚠ This is what was ASKED FOR, not what the agent did. `civvis` means
-        # no target was pinned and the agent chose; it is not a seventh victory
-        # condition. The victory a game actually ended on is `outcome.victory`.
-        "victory_target": args.civvis_victory if args.civvis_decides else None,
-        # ★★★ WHICH ARM THIS ROW IS. A control arm that does not say so in the
-        # record is a control arm nobody can trust afterwards, and until the
-        # flag above existed no live row could say it at all — so two pinned
-        # batches would have been unattributable even once they were run.
-        # Empty list means the full shipped bundle played.
-        "withheld": sorted(args.civvis_without) if args.civvis_decides else None,
-        # `--civvis-with` is deliberately narrower than a general opt-in: it
-        # can restore only a live treatment the ledger otherwise withholds.
-        # Keep the exact named arm with the summary even if no binary event was
-        # retained, so a force-on run never resembles deployment afterwards.
-        "forced": sorted(run_forced(args)) if args.civvis_decides else None,
-        # ★★ AND THE WORDS ITS LANE ADDED. A seat whose assigned lane has a
-        # file in `deploy/lane-force-on/` plays those genes on top of
-        # `forced` (`apply_lane_force`); they are kept apart here so `forced`
-        # still says what the host asked for, as it did before lanes had
-        # files. The words that reached the decider are the two lists together.
-        "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
-                        if args.civvis_decides else None),
-        # ★★★ THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say
-        # what words reached the decider; they cannot say that an unarmed run
-        # was the default arm of a screened gene rather than an ordinary
-        # deployment row. `screen_arms` names every gene and the arm the tag
-        # dealt it (`civ6_civvis_climb.screen_arm`), so the ledger can split a
-        # screen's games without a rota to consult.
-        **screen_record(args),
-        # And the MOD side of the same question. The fallback ladder decides a
-        # real share of production, so an arm is only fully described when both
-        # halves are recorded.
-        "mod_arms": mod_arms(args),
-        # See `state["founds"]`: the opening tempo, recorded per run so the
-        # ladder's strongest correlate is watched instead of reconstructed.
-        # `None` on a run that never reached the turn or never founded twice.
-        "city_two_turn": (sorted(state["founds"])[1]
-                          if len(state["founds"]) >= 2 else None),
-        "cities_at_60": state["cities_at_60"],
     }
-    # Bridge health rides in the summary: how much of what CIVVIS said the
-    # engine actually did. Summed from this run's own turn events so the
-    # number describes the run being recorded, not a tool's later reading of
-    # it; `civ6_ladder.py check --min-applied` floors it on the ledger.
-    try:
-        import civ6_ladder
-        order_accounting = civ6_ladder.orders_ledger(run_dir / "events.jsonl")
-        if order_accounting is not None:
-            summary.update(order_accounting)
-        # And the same per order kind, with each kind's refusal reasons, so
-        # "which kind is refused and why" is a column `live_actuation.py`
-        # can floor instead of an excavation over events.jsonl.
-        by_kind = civ6_ladder.orders_by_kind(run_dir / "events.jsonl")
-        if by_kind:
-            summary["orders"] = by_kind
-        # Who drove unit movement. Current mods hold unmentioned units and
-        # emit `explored: 0`; `seat_autonomy` retains the historical field so
-        # old runs with host-selected routes remain distinguishable.
-        autonomy = civ6_ladder.seat_autonomy(run_dir / "events.jsonl")
-        if autonomy:
-            summary["seat_autonomy"] = autonomy
-        # The score gap to the best rival is the climb's primary progress
-        # metric: our own score doubling means nothing while rival_best
-        # holds a four-hundred-point lead at the cap.
-        standing = civ6_ladder.final_standing(run_dir / "events.jsonl")
-        if standing:
-            summary["rival_best"] = standing[1]
-        # The deal lane, on the ledger: sessions asked and answered, deals
-        # closed, and what the peace offers got. Absent when the run wrote
-        # no deal event, so an old mod reads as silence rather than zeros.
-        deals = civ6_ladder.deal_totals(run_dir / "events.jsonl")
-        if deals:
-            summary["deals"] = deals
-        # How the army fought: kills, losses, damage both ways, and the
-        # cities that changed hands. Absent when the run's mod predates the
-        # tactical ledger, so an old run reads as silence rather than a
-        # seat that never fought.
-        combat = civ6_ladder.combat_totals(run_dir / "events.jsonl")
-        if combat:
-            summary["combat"] = combat
-        # How much of the tree was researched with a boost in hand: the
-        # Eureka and Inspiration share, from the state frames. Absent when
-        # the run exported no state, so an old run reads as silence.
-        boosts = civ6_ladder.boost_totals(run_dir / "events.jsonl")
-        if boosts:
-            summary["boosts"] = boosts
-        # The research gap at t100 and t150: our completed techs against the
-        # best rival's, from the first state frame of each mark. The deep-game
-        # reviews kept finding 12–33 techs behind the leader and the row could
-        # not show it. Absent when the run never reached t100 or exported no
-        # state, so an old run reads as silence.
-        marks = civ6_ladder.tech_marks(run_dir / "events.jsonl")
-        if marks:
-            summary["tech_marks"] = marks
-        # And the culture clock beside it: the leading rival's share of the
-        # culture victory and the staycationer bar we set against it, from the
-        # same frame. The Emperor record's rival victories are majority culture
-        # and land ~30 turns earlier than the science ones. Absent when the run
-        # never reached t100 or predates the tourism export.
-        culture = civ6_ladder.culture_marks(run_dir / "events.jsonl")
-        if culture:
-            summary["culture_marks"] = culture
-        # And the space race to the run's last board: first Spaceport turn,
-        # launches completed of four, and the turn of the latest one. Emperor
-        # games that reach t200 get 1–3 launches in before a rival wins at
-        # t213–228, and the row could not say so. Absent when the mod predates
-        # the `science_projects` export.
-        launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
-        if launches:
-            summary["launch_marks"] = launches
-        # Whether we got the space race's Great People, and the bank we held
-        # when each came on offer. Absent when the export predates the offers.
-        space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
-        if space_people:
-            summary["space_person_marks"] = space_people
-        # And what a change can be graded on when wins are too rare to: the
-        # economy against the best rival, the religious race, and conquest.
-        summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
-        # Which code actually decided this run: the brain's start row plus
-        # every mid-game origin/main handoff. On the ledger, so "was the
-        # verification game testing the latest code" is a column, not a log
-        # excavation.
-        revisions = civ6_ladder.decider_revisions(
-            run_dir / "runtime_updates.jsonl")
-        if revisions:
-            summary["decider_revisions"] = revisions
-        binaries = civ6_ladder.decider_binaries(
-            run_dir / "runtime_updates.jsonl")
-        if binaries:
-            summary["decider_binaries"] = binaries
-        # And which GENOME decided it. `--civvis-strategy` is forwarded to
-        # `civvis_orders --strategy` by name. New deciders accept an unambiguous
-        # league display label as well as the immutable internal name, but old
-        # ones treated the supervisor's `WildCard9` label as unknown and fell
-        # back to stock. Both halves go on the record so asked and played can
-        # be compared on the ledger instead of in a log excavation.
-        genome = civ6_ladder.decider_genome(run_dir / "why.log")
-        if genome is not None:
-            # The played genome: `treatments` is what the ledger left on plus
-            # any forced row, `ledger_withheld` what it held off. `why.log`
-            # never reaches the ledger branch, so without this the pulled
-            # cache can only say what was ASKED (`withheld`/`forced`), never
-            # what PLAYED — and a stale binary plays a shorter list.
-            summary["genome_treatments"] = {
-                key: genome.pop(key, None)
-                for key in ("treatments", "production_on", "ledger_withheld", "forced")
-            }
-            summary["genome"] = genome
-            requested = (args.civvis_strategy or "").strip()
-            summary["strategy_requested"] = requested or None
-            if (requested and requested.lower() not in ("", "auto", "stock", "none")
-                    and genome.get("strategy") == "stock"):
-                print(f"⚠ --civvis-strategy {requested!r} did not resolve in the "
-                      f"decider's league snapshot; this run played the STOCK "
-                      f"genome ({genome.get('source')}). The ledger row records "
-                      f"both.", file=sys.stderr)
-    except Exception as exc:  # noqa: BLE001 — health must not fail the run
-        print(f"bridge-health totals unavailable: {exc}", file=sys.stderr)
     if self_play is not None:
         # The whole run is the run clock's reading (`RUN_CLOCK`, `timing`
         # above): launch to this summary, as for a game of ours.
@@ -10392,6 +8599,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
         ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
                  f"for {args.map_size} (MapSizes.xml MaxPlayers)")
+    try:
+        bonuses = ai_bonuses.config(args, requested_players(args) or 0)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if bonuses and firaxis_self_play(args):
+        ap.error("--cheat-level and --rival-cheat-level are for a game of ours, not a "
+                 "--firaxis-self-play one")
     global GAME_SIDE, GAME_FRACTION, GAME_VFRACTION
     GAME_SIDE, GAME_FRACTION = args.window_side, args.window_frac
     GAME_VFRACTION = args.window_vfrac
@@ -10455,6 +8669,19 @@ def build_parser() -> argparse.ArgumentParser:
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
                          f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
                          f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
+    ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+                    help="the AI bonuses our own seat plays with: 1 King ... 4 Deity, 5 and 6 the "
+                         "two steps past it, or `match` for the highest opposing bonus level "
+                         "including explicit raises and RHAI's estimated step, capped at 6 "
+                         "(docs/CHEAT_SCALE.md). Such a game is off the record")
+    ap.add_argument("--rival-cheat-level", type=ai_bonuses.read_levels, default=None,
+                    metavar="0-6[,0-6...]",
+                    help="raise the computer players past the bonuses their difficulty gives them, "
+                         "whoever plays them (Civ VI, a mod, or CIVVIS with --solo-seats): one level "
+                         "for all or one each in seat order, 0 to leave one. Off the record too")
+    ap.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1), default=None,
+                    help=f"with --rival-mods {ai_bonuses.OWN_MOD}: that mod's own \"CIVVIS bonuses\" "
+                         "setting, picked on the setup screen as a player would. Off the record")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "
@@ -10468,7 +8695,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "make the real-Civ6 world reproducible")
     ap.add_argument("--max-turns", type=int, default=150)
     ap.add_argument("--restart-below-leader-ratio", type=float,
-                    default=DEFAULT_LEADER_SCORE_RATIO,
+                    default=0.0,
                     help="deprecated compatibility option; automatic score-based "
                         "retirement is disabled and every verification game plays "
                         "to an in-game outcome (the supplied value is ignored)")
@@ -10480,49 +8707,49 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--restart-below-leader-production", default=None,
                     help="retire a game whose Production stays under this share "
                          "of the leading major's (1/3 or 0.3333; 0 = off) for "
-                         f"{PRODUCTION_SHARE_TURNS} turns running from turn "
-                         f"{PRODUCTION_SHARE_TURN}; unset reads "
-                         f"{PRODUCTION_SHARE_POLICY_KEY} from the host's "
+                         f"{civ6_give_up.PRODUCTION_SHARE_TURNS} turns running from turn "
+                         f"{civ6_give_up.PRODUCTION_SHARE_TURN}; unset reads "
+                         f"{civ6_give_up.PRODUCTION_SHARE.key} from the host's "
                          "verification policy file (operator 2026-10-26)")
     ap.add_argument("--restart-below-leader-production-from-turn", type=int, default=None,
                     help="the first turn --restart-below-leader-production reads "
-                         f"(default {PRODUCTION_SHARE_TURN}); unset reads "
-                         f"{PRODUCTION_SHARE_FROM_POLICY_KEY} from the host's "
+                         f"(default {civ6_give_up.PRODUCTION_SHARE_TURN}); unset reads "
+                         f"{civ6_give_up.PRODUCTION_SHARE_FROM.key} from the host's "
                          "verification policy file (operator 2026-10-26). Both "
                          "turn counts are Online turns, scaled to --speed")
     ap.add_argument("--restart-on-early-city-lost", type=int, default=None,
                     help="retire a game that loses its capital or one of the "
                          "first N cities it founded (0 = off); unset reads "
-                         f"{EARLY_CITY_POLICY_KEY} from the host's verification "
+                         f"{civ6_give_up.EARLY_CITIES.key} from the host's verification "
                          "policy file (operator 2026-11-04)")
     ap.add_argument("--restart-on-city-collapse", type=int, default=None,
                     help="retire a game that has lost N or more cities from its "
                          "peak and holds half that peak or fewer, three turns "
                          "running (0 = off); unset reads "
-                         f"{CITY_COLLAPSE_POLICY_KEY} from the host's verification "
+                         f"{civ6_give_up.CITY_COLLAPSE.key} from the host's verification "
                          "policy file, where absent is off (lane rule 2026-11-15)")
     ap.add_argument("--restart-on-city-deficit", type=int, default=None,
                     help="retire a game N or more cities behind any rival it has "
                          "met (0 = off); unset reads "
-                         f"{CITY_DEFICIT_POLICY_KEY} from the host's verification "
+                         f"{civ6_give_up.CITY_DEFICIT.key} from the host's verification "
                          "policy file (operator 2026-11-09)")
     ap.add_argument("--restart-on-religion-lost", type=int, default=None,
                     help="retire a religious-victory game once it cannot found a "
                          "religion or no city follows the one it founded "
                          "(1 = on, 0 = off); unset reads "
-                         f"{RELIGION_LOST_POLICY_KEY} from the host's verification "
+                         f"{civ6_give_up.RELIGION_LOST_KEY} from the host's verification "
                          "policy file (operator 2026-11-09)")
     ap.add_argument("--religion-lost-wait-turns", type=int, default=None,
                     help="game turns at zero followers the lost-religion retire "
                          "waits while a Missionary or an Apostle of ours still holds "
-                         f"a charge (never under {RELIGION_LOST_TURNS}, which is also "
-                         f"the default); unset reads {RELIGION_LOST_WAIT_POLICY_KEY} "
+                         f"a charge (never under {civ6_give_up.RELIGION_LOST_TURNS}, which is also "
+                         f"the default); unset reads {civ6_give_up.RELIGION_LOST_WAIT.key} "
                          "from the host's verification policy file (2026-11-18)")
     ap.add_argument("--restart-domination-no-capital-from-turn", type=int, default=None,
                     help="retire a domination-victory game that holds no rival "
-                         f"original capital for {DOMINATION_NO_CAPITAL_TURNS} turns "
+                         f"original capital for {civ6_give_up.DOMINATION_NO_CAPITAL_TURNS} turns "
                          "running from this Online turn, scaled to --speed (0 = off); "
-                         f"unset reads {DOMINATION_NO_CAPITAL_POLICY_KEY} from the "
+                         f"unset reads {civ6_give_up.DOMINATION_NO_CAPITAL_FROM.key} from the "
                          "host's verification policy file (operator 2026-11-10)")
     ap.add_argument("--city-target", type=int, default=6)
     ap.add_argument("--leader", default=ROMAN_LEADER,
@@ -10635,7 +8862,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "damage. Pass a large value to restore that behaviour "
                          "and withhold the fix.")
     ap.add_argument("--stall-rescues", type=int, default=3,
-                    help="times to try dismissing a blocking screen before giving up")
+                    help="times to try dismissing a blocking screen before giving up; "
+                         "a new turn starts the count over")
     # ⚠ A FALSE STALL IS NOT FREE. The rescue SWEEPS CLICKS across the game window,
     # which is safe only because a stall means a leader screen is up; on a live map a
     # click selects a unit and the next one orders it to move. Overnight on 2026-07-31

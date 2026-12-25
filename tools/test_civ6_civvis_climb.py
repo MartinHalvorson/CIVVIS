@@ -12,6 +12,8 @@ spend a rung of the budget. Everything below is that sentence from a different a
 from pathlib import Path
 import argparse
 import collections
+import contextlib
+import io
 import json
 import os
 import re
@@ -413,10 +415,18 @@ class RestartInPlaceHandoffTests(unittest.TestCase):
         with mock.patch.object(climb.env, "game_pids", return_value=[456]), \
              mock.patch.object(climb.restart_handoff, "standing", return_value=None):
             self.assertFalse(climb.parked_for_restart("456"))
-        source = Path(climb.__file__).read_text(encoding="utf-8")
-        self.assertIn("    holder = busy()\n    if holder and not parked_for_restart(holder):\n"
-                      "        print(\"something already holds the game; refusing to stop "
-                      "an unowned run\",", source)
+        batch = batch_of()
+        for parked in (True, False):
+            with mock.patch.object(climb, "busy", return_value="456"), \
+                 mock.patch.object(climb, "parked_for_restart", return_value=parked), \
+                 contextlib.redirect_stdout(io.StringIO()) as said:
+                if parked:
+                    batch.check_the_seat_is_free()
+                    continue
+                with self.assertRaises(climb.BatchOver) as over:
+                    batch.check_the_seat_is_free()
+        self.assertEqual(over.exception.code, 3)
+        self.assertIn("something already holds the game", said.getvalue())
 
 
 class ExitConfirmationRecoveryTests(unittest.TestCase):
@@ -605,6 +615,12 @@ class ExitConfirmationRecoveryTests(unittest.TestCase):
         click.assert_called_once_with(140, 126, hold_s=0.12, check=True)
 
 
+def batch_of(*argv: str) -> "climb.Batch":
+    """A batch of the command line `argv`, before anything of it has run."""
+    args = climb.build_parser().parse_args(["--orders-bin", __file__, "--no-war-from-plan", *argv])
+    return climb.Batch(args, args.victory)
+
+
 class _NoWait:
     """The `time` module with `sleep` removed, and nothing else changed."""
 
@@ -690,6 +706,10 @@ class _Harness:
         climb.time = _NoWait(climb.time)
 
         self.steam = True
+        # Model the desktop separately from the Steam process. Never read the test host's console.
+        console = mock.patch.object(climb.launcher, "desktop_unavailable", return_value=False)
+        self.no_desktop = console.start()
+        self.addCleanup(console.stop)
         self.saved_steam = climb.launcher.steam_running
         self.saved_binary = climb.launcher.game_binary
         climb.launcher.steam_running = lambda: self.steam
@@ -1352,6 +1372,21 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(code, 3, "a batch with no games played is not a loss")
         self.assertEqual(rows, [], "a game that never started is not a ledger row")
         self.assertTrue(self.woke, "it should try to bring Steam back")
+
+    def test_missing_desktop_does_not_wake_steam_or_consume_an_attempt(self):
+        self.no_desktop.return_value = True
+        self.steam = False
+        code, rows = self.climb_with([], attempts=3)
+        self.assertEqual((code, rows), (3, []))
+        self.assertFalse(self.woke)
+        self.assertEqual(list(self.logs.iterdir()), [])
+
+    def test_the_first_game_after_desktop_recovery_is_attempt_one(self):
+        self.no_desktop.side_effect = [True, False]
+        code, rows = self.climb_with([{"last_turn": 178}], attempts=1)
+        self.assertEqual(code, 1)
+        self.assertEqual([row["attempt"] for row in rows], [1])
+        self.assertFalse(self.woke)
 
     def test_a_busy_host_spends_no_attempts(self):
         self.busy_host = "this host is too busy to play: its load is 90"
@@ -2140,19 +2175,13 @@ class BatchPinStalenessTests(unittest.TestCase):
         self.assertNotIn("sys.exit", code)
 
     def test_the_pin_line_carries_the_staleness(self) -> None:
-        source = (Path(__file__).resolve().parent
-                  / "civ6_civvis_climb.py").read_text(encoding="utf-8")
-        # ⚠ Assert on the PRINT EXPRESSION, not the neighbourhood. The first version
-        # of this test read 700 characters either side, so it passed unchanged when
-        # the staleness was computed and then never concatenated — which is exactly
-        # the bug it exists to catch.
-        start = source.index('print(f"batch pinned to {pinned}"')
-        statement = source[start:source.index("flush=True)", start)]
-        self.assertIn("staleness", statement,
-                      f"the computed staleness must reach the printed line: {statement}")
-        before = source[start - 700:start]
-        self.assertIn("commits_behind_main()", before)
-        self.assertIn("behind origin/main", before)
+        for behind, said_of_it in ((0, ""), (3, "  (3 behind origin/main)"),
+                                   (9, "  ⚠ 9 commits behind origin/main")):
+            with mock.patch.object(climb, "commits_behind_main", return_value=behind), \
+                 mock.patch.object(climb, "code_state", return_value="1000a13"), \
+                 contextlib.redirect_stdout(io.StringIO()) as said:
+                batch_of().pin()
+            self.assertEqual(said.getvalue().splitlines()[0], f"batch pinned to 1000a13{said_of_it}")
 
 
 class OneDeciderTests(_Harness, unittest.TestCase):
@@ -3809,12 +3838,19 @@ class TheWedgeWatchdogGetsThisBatchsBuildToo(unittest.TestCase):
         self.assertNotIn("Popen", body)
 
     def test_the_batch_retires_it_beside_the_other_helpers(self):
-        source = (Path(__file__).resolve().parent
-                  / "civ6_civvis_climb.py").read_text(encoding="utf-8")
-        self.assertIn("ensure_popup_clear()\n"
-                      "    # The host restarts this one; see "
-                      "`retire_stale_wedge_watchdog`.\n"
-                      "    retire_stale_wedge_watchdog()", source)
+        calls = mock.Mock()
+        batch = batch_of()
+        with tempfile.TemporaryDirectory() as logs, contextlib.ExitStack() as patches:
+            batch.logs = Path(logs)
+            for name in ("ensure_mirror", "ensure_popup_clear", "retire_stale_wedge_watchdog",
+                         "start_ladder_backfill"):
+                patches.enter_context(mock.patch.object(climb, name, getattr(calls, name)))
+            for name in ("check_the_seat_is_free", "preflight", "pin"):
+                patches.enter_context(mock.patch.object(batch, name, getattr(calls, name)))
+            batch.prepare(patches)
+        self.assertEqual([call[0] for call in calls.mock_calls],
+                         ["check_the_seat_is_free", "start_ladder_backfill", "preflight", "ensure_mirror",
+                          "ensure_popup_clear", "retire_stale_wedge_watchdog", "pin"])
 
 
 class ExitWhileStaleIsFrozen(unittest.TestCase):
@@ -4744,7 +4780,6 @@ class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
     between games without burning `blocked_streak` or failing the batch."""
 
     def test_wait_returns_zero_when_absent_or_expired_and_waits_until_clear(self):
-        import io
         from contextlib import redirect_stdout
         import self_play_hold
 

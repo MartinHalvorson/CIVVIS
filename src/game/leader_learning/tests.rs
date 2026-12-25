@@ -108,7 +108,7 @@ fn alexanders_army_heals_in_a_wonder_city_and_never_tires() {
 
     let tired = |civ: &str| {
         let (mut g, _) = board(civ, None);
-        g.add_war_weariness(0, 900.0);
+        g.add_war_weariness(0, 1, 900.0);
         g.war_weariness_amenity_loss(0)
     };
     assert_eq!(tired("Macedon"), 0);

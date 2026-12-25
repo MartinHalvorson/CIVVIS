@@ -69,13 +69,19 @@
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The light at the top of a page has a box of its own. On `body` it was
+     painted over the whole page, 8,000 px of it on Tournaments, for the 340
+     it shows in, and all of it again whenever the page's height changed. */
+  body::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; pointer-events: none;
     background:
       radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
       radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
       linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
-    font: 15px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
   ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
@@ -2263,6 +2269,45 @@
     }
     document.getElementById("rnd-empty").hidden = any;
   })();
+  // ⭐ What stands far below the first screen: most of what the page's
+  // scripts do. Drawn before the page showed it kept the page back 0.4 s on
+  // a processor slowed six times (2026-12-24), so the first time each chart
+  // is a task of its own once it shows, and `html` is `drawing` until the
+  // last. They are drawn at once (`now`) on a press, and where the page
+  // opens on a place whose height they make: a link to a section, a reload,
+  // a step back.
+  window.rndBelow = (() => {
+    const root = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+    const waits = !location.hash && document.readyState === "loading" && (!came || came.type === "navigate");
+    let undrawn = [];
+    const next = () => {
+      const draw = undrawn.shift();
+      if (!draw) return;
+      // Whatever becomes of one, the rest are drawn: a task each, and in a
+      // hidden tab, whose timers run about once a second, in one. There a
+      // task each took 14 seconds.
+      if (!undrawn.length) root.classList.remove("drawing");
+      else if (document.hidden) queueMicrotask(next);
+      else setTimeout(next);
+      draw();
+    };
+    // After the page's first picture, which a timer alone does not wait for.
+    if (waits) addEventListener("DOMContentLoaded", () => {
+      if (document.hidden) setTimeout(next); else requestAnimationFrame(() => setTimeout(next));
+    });
+    const now = (draws) => {
+      undrawn = undrawn.filter((draw) => !draws.includes(draw));
+      if (!undrawn.length) root.classList.remove("drawing");
+      for (const draw of draws) draw();
+    };
+    // Asked while the page is read, before the first of them is drawn.
+    const later = (draws) => {
+      if (!waits || document.readyState !== "loading") { now(draws); return; }
+      undrawn.push(...draws);
+      root.classList.add("drawing");
+    };
+    return { later, now };
+  })();
   // A table is as wide as its columns want, and its box as wide as the
   // window allows: until 2026-12-22 a phone had up to 1,197 px of seventeen
   // tables off its edge, and a desktop up to 499 px of five. One that does
@@ -2680,16 +2725,23 @@
     // string, a field to each "|", a character a game and one more for each
     // "~" the field leads with: digits of 88, the highest place of every game
     // first, of the figure and one.
-    const unpackRows = (rows) => (typeof rows !== "string" ? rows : !rows ? []
-      : ((columns) => columns[0].map((_, game) => columns.map((figures) => figures[game])))(
-        rows.replace(/[ !}]/g, (mark) => ({ " ": "<", "!": "\\", "}": "@" })[mark]).split("|").map((field) => {
-          const more = field.lastIndexOf("~") + 1, games = (field.length - more) / (more + 1);
-          return Array.from({ length: games }, (_, game) => {
-            let figure = 0;
-            for (let at = more + game; at < field.length; at += games) figure = figure * 88 + field.charCodeAt(at) - 35;
-            return figure - 1;
-          });
-        })));
+    const unpackRows = (rows) => {
+      if (typeof rows !== "string") return rows;
+      // Plain loops: a call for each figure took five times as long, and the
+      // page is not shown until they are read.
+      const games = [], fields = rows ? rows.split("|") : [], stood = { 32: 60, 33: 92, 125: 64 };
+      const digits = Array.from({ length: 128 }, (_, code) => (stood[code] || code) - 35);
+      fields.forEach((field, place) => {
+        const more = field.lastIndexOf("~") + 1, many = (field.length - more) / (more + 1);
+        for (let game = 0; game < many; game++) {
+          let figure = 0;
+          for (let at = more + game; at < field.length; at += many) figure = figure * 88 + digits[field.charCodeAt(at)];
+          if (!place) games.push(new Array(fields.length));
+          games[game][place] = figure - 1;
+        }
+      });
+      return games;
+    };
     if (data.games) data.games.rows = unpackRows(data.games.rows);
     const GAMES = data.games && Array.isArray(data.games.rows) && data.games.rows.length ? data.games : null;
     if (!GAMES) return;
@@ -3774,9 +3826,11 @@
       table.append(thead, body);
       document.getElementById("civ-leaders-figures").replaceChildren(table);
       document.getElementById("civ-leaders").hidden = false;
-      place();
-      if (typeof ResizeObserver === "function") new ResizeObserver(place).observe(plot);
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+      rndBelow.later([() => {
+        place();
+        if (typeof ResizeObserver === "function") new ResizeObserver(place).observe(plot);
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+      }]);
     }
 
     // Which leaders win: the ten that win most and the five that win least,
@@ -6105,33 +6159,8 @@
     let lostMods = false;
     const BOXES = [["rnd-civ-f-rivals", "rivals"], ["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
     let changedKey = "";
-    // ⭐ The sections under that row, far below the first screen: three
-    // quarters of what the page's script does. Drawn before the page showed
-    // they kept it back 0.4 s on a processor slowed six times (2026-12-24),
-    // so the first time each is a task of its own once it shows, and `html`
-    // is `drawing` until the last. They are drawn at once on a press, and
-    // where the page opens on a place whose height they make: a link to a
-    // section, a reload, a step back.
+    // The sections under that row (`rndBelow`, in the first script).
     const BELOW = [leads, marks, spent, gap, statue, faith, space, makeup, research, army, raids, volume, ends, cities, road, districts, screens];
-    let undrawn = [];
-    const drawBelow = (opening) => {
-      const root = document.documentElement, came = performance.getEntriesByType("navigation")[0];
-      undrawn = opening && !location.hash && document.readyState === "loading" && (!came || came.type === "navigate") ? BELOW.slice() : [];
-      root.classList.toggle("drawing", undrawn.length > 0);
-      if (!undrawn.length) { for (const draw of BELOW) draw(); return; }
-      const next = () => {
-        const draw = undrawn.shift();
-        if (!draw) return;
-        // Whatever becomes of one, the rest are drawn: a task each, and in a
-        // hidden tab, whose timers run about once a second, in one. There a
-        // task each took 14 seconds.
-        if (!undrawn.length) root.classList.remove("drawing");
-        else if (document.hidden) queueMicrotask(next);
-        else setTimeout(next);
-        draw();
-      };
-      addEventListener("DOMContentLoaded", () => setTimeout(next));
-    };
     const render = () => {
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -6148,7 +6177,7 @@
       list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
       // Only `#civ-victories` above depends on `pick.days`: the sections
       // below ignore it, so a press of `Days` leaves their charts be.
-      if (changedKey !== "days") drawBelow(!changedKey);
+      if (!changedKey) rndBelow.later(BELOW); else if (changedKey !== "days") rndBelow.now(BELOW);
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");
@@ -6727,7 +6756,7 @@
         + "The small charts leave out turns by which under one win in 200 had come; the table of spans holds every one.";
     };
 
-    const render = () => { notes(); drawTiming(); drawTables(); };
+    const render = () => { notes(); rndBelow.now([drawTiming, drawTables]); };
 
     const choose = (groupId, attr, apply) => {
       const group = document.getElementById(groupId);
@@ -6786,7 +6815,8 @@
     window.addEventListener("scroll", hideTip, { passive: true });
 
     record.hidden = false;
-    render();
+    notes();
+    rndBelow.later([drawTiming, drawTables]);
   })();
   </script>
   <script>
@@ -6845,9 +6875,11 @@
     const watched = (plot, draw) => {
       let width = 0;
       const again = () => { const now = plot.clientWidth; if (now && now !== width) { width = now; draw(now); } };
-      if (typeof ResizeObserver === "function") new ResizeObserver(again).observe(plot);
-      else window.addEventListener("resize", again);
-      again();
+      rndBelow.later([() => {
+        if (typeof ResizeObserver === "function") new ResizeObserver(again).observe(plot);
+        else window.addEventListener("resize", again);
+        again();
+      }]);
     };
 
     // One tooltip for the three charts, fixed to the window: it is placed by
@@ -7338,8 +7370,7 @@
       // Each part is shown before it is drawn, so its plot has its width.
       document.getElementById("rnd-perf-spans").hidden = false;
       document.getElementById("perf-batches").hidden = false;
-      drawCounted();
-      drawBatchTable();
+      rndBelow.later([drawCounted, drawBatchTable]);
       watched(document.getElementById("perf-spans-plot"), drawSpans);
       watched(document.getElementById("perf-batches-plot"), drawBatches);
     }

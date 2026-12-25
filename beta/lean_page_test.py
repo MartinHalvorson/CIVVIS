@@ -850,6 +850,7 @@ console.log(JSON.stringify({after1, after2, afterAtlasFlip}));
         end = setup_src.index("// ── deferred cross-file init")
         plate_block = setup_src[start:end]
         stand_in = """
+const HEALTH_FIGURE_FONT = "";
 const window = {CIVVIS_LEAN_FX: "memory"};
 const shade = c => c;
 let sheetTextDraws = 0, mapStamps = 0;
@@ -899,6 +900,7 @@ console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejecte
 
     def test_a_zoom_makes_a_few_plates_a_picture_and_stretches_the_others(self):
         said = node("""
+const HEALTH_FIGURE_FONT = "";
 const window = {CIVVIS_LEAN_FX: "memory"}, shade = c => c, stamps = [];
 let made = 0, clock = 1000, cameraZoom = null, gpuNeedsSettledPaint = false, viewChanging = false, state = {turn: 1};
 const performance = {now: () => clock}, handOnCamera = () => false;   // a picture longer than a hand is remembered
@@ -936,28 +938,6 @@ console.log(JSON.stringify({first, again, zoom, next, fresh, rest, still, stampe
         plate = function("app.js", "drawCityNameplate")
         self.assertIn("if (shell === null) { cx.restore(); return; }", plate)
         self.assertIn('  cx.restore();\n  if (typeof cityPlateDrawn === "function") cityPlateDrawn(began);', plate)
-
-    def test_the_signs_on_a_plate_are_looked_for_one_idle_moment_at_a_time(self):
-        signs = cut("app_setup.js", "const CITY_SIGN_FONT = ", "// ── a nameplate's glow")
-        said = node("""
-const idle = [], waits = [], looked = [];
-const setTimeout = (run, ms) => waits.push([run, ms]), requestIdleCallback = run => idle.push(run);
-const document = {createElement: () => ({getContext: () => ({measureText(sign) { looked.push([this.font, sign]); }})})};
-""" + signs + """
-const atOnce = idle.length + looked.length; waits[0][0](); const steps = [];
-while (idle.length) { idle.shift()(); steps.push(looked.length); }
-console.log(JSON.stringify({atOnce, wait: waits[0][1], steps, looked}));
-""")
-        self.assertEqual((said["atOnce"], said["wait"], said["steps"]), (0, 3000, [1, 2, 3, 4]))
-        plate = function("app.js", "drawCityNameplate")
-        self.assertIn('(c.is_capital ? "★ " : "") + c.name', plate)
-        self.assertIn("`${minorPlate ? 700 : 800} ${minorPlate ? 10 : 12}px Georgia, serif`", plate)
-        self.assertIn("px ${CITY_SIGN_FONT}`", plate)
-        glyphs = function("app.js", "prodGlyph")
-        for font, sign in said["looked"]:
-            self.assertTrue(sign == "★" and font == "800 12px Georgia, serif" or sign in glyphs and font.startswith("12px 'Segoe UI Symbol'"), (font, sign))
-        # A browser without idle moments looks when it comes to it, as before.
-        self.assertEqual(node("const waits = [], setTimeout = run => waits.push(run);" + signs + "waits[0](); console.log(CITY_SIGNS.length);"), 4)
 
 
 class RenderPaintsANewWorldOnce(unittest.TestCase):

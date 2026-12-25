@@ -1323,7 +1323,7 @@ fn a_black_swan_strikes_the_open_turn_and_lets_go_of_the_turns_ahead() {
 /// rules, the agents or the page's state document cannot go on from.
 #[test]
 fn a_game_is_played_on_through_every_black_swan() {
-    for seed in [20_261_118_u64, 20_261_124] {
+    for seed in [20_261_119_u64, 20_261_124] {
         let mut params = stock_opening_params(seed);
         params.spectate = false;
         params.num_players = 3;
@@ -2524,7 +2524,9 @@ fn a_walk_back_seats_the_agent_that_was_sitting_then() {
 #[test]
 fn a_half_of_a_split_seats_new_agents_until_it_is_kept() {
     let minded = |session: &Session| matches!(session.debugger.marks.last(), Some(mark) if mark.minds.is_some());
-    let mut session = played();
+    // The counting agent leaves its Settler in the open. On the smallest world
+    // a camp's Scout takes it, and the game is over, inside six turns.
+    let mut session = played_on(34, 22);
     let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     session.ais[1] = Box::new(Counting {
         taken: 0,

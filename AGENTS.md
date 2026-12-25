@@ -215,10 +215,15 @@ green; something simply asserts a fact that nothing verifies.
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
-  `python3 tools/compare_deciders.py OLD NEW`: both decide the same recorded
-  live turns, and every reply must be the same byte for byte. It takes about a
-  minute on a fleet Mac. Name what the changed code writes in the note with
-  `--reach`, or a turn that never got there passes for proof.
+  `python3 tools/compare_deciders.py OLD NEW`, then again with
+  `--whole-games`: both decide the same recorded live turns, first each from
+  scratch, then a game at a time with the memory a live game has. Every reply
+  and reason must be the same byte for byte. It takes about a minute on a fleet
+  Mac. Name what the changed code writes in the note with `--reach`, or a turn
+  that never got there passes for proof.
+  After the merge `live-decisions` replays fourteen recorded Deity games on
+  `main` and puts the count of changed orders on the commit. A note from it on
+  your pull request means live play moved: check that you meant it to.
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s
@@ -242,8 +247,9 @@ green; something simply asserts a fact that nothing verifies.
   where the whole harness is about ten minutes and one compiler
   process of 10.6 GB (`docs/VERSION_CONTROL.md`, "Before marking the PR
   ready"). A machine that cannot hold the whole build can hold this one.
-- Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
-  and record the results in the PR. Bringing the branch up to the latest
+- Before a PR becomes ready, run the checks its `## Validation` list names and
+  record the results there. The list does not ask for the whole Rust suite:
+  the gate runs that on every PR. Bringing the branch up to the latest
   `origin/main` is `ship`'s step, not yours: it merges `main` and starts the
   gate again, unless the head you pushed already has a gate run that is still
   fresh, which it then keeps (`docs/VERSION_CONTROL.md`, "Update and

@@ -1359,10 +1359,7 @@ impl Game {
                                 };
                                 if target_unlocked
                                     && row.upgrade_target_resource.is_none_or(|resource| {
-                                        self.stock_pays_full_price(
-                                            self.strategic_stockpile(pid, resource),
-                                            target,
-                                        )
+                                        self.player_affords_unit(pid, target, resource)
                                     })
                                 {
                                     continue;
@@ -1377,10 +1374,7 @@ impl Game {
                                     &target_spec.civic,
                                 )
                                 && target_spec.requires_resource.is_none_or(|resource| {
-                                    self.stock_pays_full_price(
-                                        self.strategic_stockpile(pid, resource),
-                                        target,
-                                    )
+                                    self.player_affords_unit(pid, target, resource)
                                 })
                             {
                                 continue;
@@ -2230,7 +2224,7 @@ impl Game {
                 );
             }
         }
-        if !prefilter.blocked_purchases_empty {
+        if !prefilter.blocked_purchases_empty || self.city_has_fallout(city) {
             purchases.retain(|action| !self.purchase_action_is_blocked(action));
             empire.retain(|action| !self.purchase_action_is_blocked(action));
         }
@@ -2550,6 +2544,9 @@ impl Game {
         if self.is_finished() || self.current != pid {
             return vec![];
         }
+        if !self.players[pid].alive {
+            return vec![Action::EndTurn];
+        }
         // Enumerating what a civilization may do asks the same questions of
         // the same cities many times over — what each produces, what each is
         // worth, how content each is. One memo scope over the whole
@@ -2574,13 +2571,14 @@ impl Game {
         };
         let p = &self.players[pid];
         let want_core = families.has(ActionFamilies::CORE);
+        let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
             self.legal_unit_upgrade_actions(pid)
         } else {
             Vec::new()
         };
-        let needs_visibility = want_core || want_units;
+        let needs_visibility = want_strikes || want_units;
         let current_visibility = if needs_visibility {
             self.player_vision_frame(pid)
         } else {
@@ -2694,7 +2692,10 @@ impl Game {
         };
         self.push_city_purchase_actions(pid, purchase_city_ids, &mut acts);
         if want_core {
-            self.push_core_actions(pid, p, &current_visibility, &visibility_viewers, &mut acts);
+            self.push_core_actions(pid, p, &mut acts);
+        }
+        if want_strikes {
+            self.push_strike_actions(pid, &current_visibility, &visibility_viewers, &mut acts);
         }
         if families.has(ActionFamilies::EMPIRE) && !p.is_minor {
             self.push_empire_actions(pid, p, &mut acts);
@@ -2706,7 +2707,7 @@ impl Game {
             self.push_diplomacy_actions(pid, p, &mut acts);
         }
         acts.push(Action::EndTurn);
-        if !self.blocked_purchases.is_empty()
+        if (!self.blocked_purchases.is_empty() || self.map_max_fallout_until() > self.turn)
             && (families.has(ActionFamilies::PURCHASES) || families.has(ActionFamilies::EMPIRE))
         {
             acts.retain(|action| !self.purchase_action_is_blocked(action));
@@ -2981,6 +2982,9 @@ impl Game {
                     }
                 }
             }
+            if self.can_plunder_trade_route(pid, u) {
+                acts.push(Action::PlunderTradeRoute { unit: uid });
+            }
             self.push_religious_special_actions(pid, p, uid, u, acts);
             if u.kind == "apostle"
                 && u.moves_left > 0.0
@@ -3049,14 +3053,7 @@ impl Game {
 
     /// The rest of `CORE`: city-state actions, the research and civic choices,
     /// and what `pid`'s units and cities can do besides move.
-    fn push_core_actions(
-        &self,
-        pid: usize,
-        p: &Player,
-        current_visibility: &Arc<TileBits>,
-        visibility_viewers: &BTreeSet<usize>,
-        acts: &mut Vec<Action>,
-    ) {
+    fn push_core_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
         for city_state in self.players.iter().filter(|player| {
             player.is_city_state() && player.alive && self.suzerain_of(player.id) == Some(pid)
         }) {
@@ -3097,6 +3094,16 @@ impl Game {
                 acts.push(Action::Fortify { unit: uid });
             }
         }
+    }
+
+    /// The shots `pid`'s walled city centers and defending districts have.
+    fn push_strike_actions(
+        &self,
+        pid: usize,
+        current_visibility: &Arc<TileBits>,
+        visibility_viewers: &BTreeSet<usize>,
+        acts: &mut Vec<Action>,
+    ) {
         for cid in self.player_city_ids(pid) {
             if self.city_can_strike(&self.cities[&cid]) {
                 let cpos = self.cities[&cid].pos;
@@ -3528,7 +3535,7 @@ impl Game {
             let settleable = !deal.peace
                 || (self.is_at_war(deal.from, deal.to)
                     && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable {
+            if settleable && self.alliance_still_open(deal) {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });
@@ -3545,6 +3552,11 @@ impl Game {
                 dedication: Name::new(&dedication),
             });
         }
+        acts.extend(self.requests_open_to(pid).into_iter().map(|request| {
+            Action::CallSpecialSession {
+                request: request.id,
+            }
+        }));
         if let Some(congress) = self
             .congress
             .as_ref()
@@ -3556,13 +3568,11 @@ impl Game {
                     continue;
                 }
                 for choice in &resolution.choices {
+                    if !self.congress_choice_open_to(pid, &resolution.id, choice) {
+                        continue;
+                    }
                     if let Some(proposal) = self.emergency_proposal_for_resolution(&resolution.id) {
-                        let (outcome, target) = Self::congress_choice_parts(choice);
-                        let allowed = (proposal.eligible.contains(&pid)
-                            && ((outcome, target) == ("A", "support")
-                                || (outcome, target) == ("B", "oppose")))
-                            || (proposal.target == pid && (outcome, target) == ("B", "oppose"));
-                        if !allowed {
+                        if !self.emergency_vote_open_to(pid, proposal, choice) {
                             continue;
                         }
                     }
@@ -3638,12 +3648,13 @@ impl Game {
                         acts.push(Action::Denounce { player: o.id });
                     }
                     if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
+                        && self.diplomatic_mission_open(pid, o.id, "delegation")
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
                     if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
-                        && p.civics.contains(&crate::name!("diplomatic_service"))
+                        && self.diplomatic_mission_open(pid, o.id, "embassy")
                         && !self
                             .diplomatic_mission_to(pid, o.id)
                             .is_some_and(|mission| mission.kind == "embassy")
@@ -3656,12 +3667,7 @@ impl Game {
                             gold: o.gold.min(25.0),
                         });
                     }
-                    for promise in [
-                        "no_settling",
-                        "no_conversion",
-                        "no_spying",
-                        "no_city_state_attack",
-                    ] {
+                    for promise in ["no_settling", "no_conversion", "no_spying", "no_excavating"] {
                         if self.promise_request_available(pid, o.id, promise) {
                             acts.push(Action::RequestPromise {
                                 player: o.id,
@@ -3694,9 +3700,6 @@ impl Game {
                                 alliance: Some(kind.to_string()),
                             });
                         }
-                    }
-                    if self.defensive_pact_available(pid, o.id) {
-                        acts.push(Action::ProposeDefensivePact { player: o.id });
                     }
                     for target in self.players.iter().filter(|target| {
                         target.id != pid && target.id != o.id && target.alive && target.is_major()

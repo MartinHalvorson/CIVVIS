@@ -333,12 +333,22 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
         .unwrap()
         .promotions
         .remove("emissary");
+    let mut freed = [with_emissary.clone(), without_emissary.clone()].map(|mut game| {
+        game.cities.get_mut(&target).unwrap().freed_by = Some(0);
+        game
+    });
     with_emissary.process_loyalty(1);
     without_emissary.process_loyalty(1);
     assert_eq!(
         with_emissary.cities[&target].loyalty - without_emissary.cities[&target].loyalty,
         -2.0
     );
+    // Not on a city her own civilization gave back.
+    let [with, without] = freed.each_mut().map(|game| {
+        game.process_loyalty(1);
+        game.cities[&target].loyalty
+    });
+    assert_eq!(with, without);
 }
 
 #[test]
@@ -781,8 +791,9 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         .promotions
         .remove("grand_inquisitor");
     assert_eq!(
-        game.theological_strength(&game.units[&inquisitor])
-            - without_inquisitor.theological_strength(&without_inquisitor.units[&inquisitor]),
+        game.theological_strength(&game.units[&inquisitor], center)
+            - without_inquisitor
+                .theological_strength(&without_inquisitor.units[&inquisitor], center),
         10.0
     );
     let warrior = game.spawn_test_unit("warrior", 0, center);
@@ -1143,7 +1154,7 @@ fn the_chariot_line_rolls_faster_on_clear_ground() {
 
 #[test]
 fn rationalism_pays_in_halves_not_a_flat_double() {
-    let mut game = Game::new_full(1, 24, 16, 91_989, 200, 0, false);
+    let mut game = Game::new_full(1, 24, 16, 91_990, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let site = game.cities[&city]
         .owned_tiles

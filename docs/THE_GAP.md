@@ -93,8 +93,8 @@ shipped `Modifiers` rows (#2375):
 
 | shipped modifier | CIVVIS |
 |---|---|
-| `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING`, +8/rung off Prince | `ai_yield_pct` 8/16/24/32 ✅ |
-| `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING`, +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
+| `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING`, +8/rung | `ai_yield_pct` 8/16/24/32/40, Prince to Deity: one rung more than the row reads, from real games ([readings](fidelity/native-difficulty-yields-2026-12-24.json)) |
+| `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING`, +20/rung | `ai_yield_pct` 20/40/60/80/100, likewise |
 | `HIGH_DIFFICULTY_COMBAT_SCALING`, base −1 then +1/rung in XML | `ai_combat_strength` 1/2/3/4, from native previews |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING`, +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, defined but attached to nobody in Gathering Storm | none ✅ since 2026-12-23 (was `ai_era_boosts` 1/2/3/4) |
@@ -181,9 +181,8 @@ treatment can give it one. Two things have changed since that was written:
 So the native diplomatic lane is **short by roughly a third, not unreachable**,
 and the honest reading of the remaining gap is that it is about *pursuit* — the
 screen's field does not chase a diplomatic victory the way Firaxis' AI does —
-rather than about a missing points source. `native_competitions` ships **off**:
-switching it on would re-price every recorded native number to buy a third of a
-point and no measurable change in endings.
+rather than about a missing points source. The counts above are from before
+2026-12-24, when every game came to hold its competitions, as Civilization VI's do.
 
 Domination is 0% at every map and every clock — **one** game out of 1,513
 headless ones, on a board that did not exist when the first zero was measured,

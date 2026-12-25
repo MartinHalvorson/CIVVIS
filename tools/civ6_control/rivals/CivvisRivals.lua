@@ -43,17 +43,28 @@ local function getSettings()
             limit = row.MaxWorldInstances
         end
     end
-    local seats, order = 0, {}
-    local majors = PlayerManager.GetAliveMajors()
-    for _, p in ipairs(majors) do
-        if inLineup(p) then order[#order+1] = p:GetID() end
+    local seats, order, duel = 0, {}
+    if mode == "strong" and (enabled.moonshot or enabled.tourist) then
+        -- The app can hand back a game after a rival has fallen. Count
+        -- its place in the Science and Culture rotation, as the app did.
+        local roster = originalMajors()
+        duel = #roster == 2
+        for _, p in ipairs(roster) do
+            local id = p:GetID()
+            if civvisSeat(id) and inTest(id) then order[#order+1] = id end
+        end
+    else
+        duel = duelTable()
+        for _, p in ipairs(PlayerManager.GetAliveMajors()) do
+            if inLineup(p) then order[#order+1] = p:GetID() end
+        end
     end
     table.sort(order)
     local seat = {}
     for _, id in ipairs(order) do seat[id], seats = seats, seats + 1 end
     local config = {
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
-        duel = duelTable(), seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
+        duel = duel, seed = tonumber(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")) or 0,
         speed = speed and speed.CostMultiplier or 100,
         goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
     }

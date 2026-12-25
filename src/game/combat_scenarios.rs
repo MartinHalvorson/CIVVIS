@@ -3459,7 +3459,16 @@ fn pillaged_airbases_force_aircraft_to_scatter() {
     assert!(game.legal_actions(1).contains(&enter));
     game.apply(1, &enter).unwrap();
     assert_eq!(game.units[&aircraft].pos, aerodrome);
-    game.apply(1, &Action::Pillage { unit: raider }).unwrap();
+    // The step in left the Warrior 1 of its 2 Movement; a pillage takes both.
+    let pillage = Action::Pillage { unit: raider };
+    assert!(!game.legal_actions(1).contains(&pillage));
+    assert_eq!(
+        game.apply(1, &pillage),
+        Err("unit cannot pillage".to_string())
+    );
+    assert!(!game.map.tiles[&aerodrome].pillaged);
+    game.units.get_mut(&raider).unwrap().moves_left = 2.0;
+    game.apply(1, &pillage).unwrap();
     assert!(game.map.tiles[&aerodrome].pillaged);
     let raider_party = game.wars[&pair(0, 1)]
         .participants
@@ -3587,20 +3596,6 @@ fn bombers_air_pillage_without_spoils_and_superfortress_ignores_health_gate() {
     assert!(promoted.legal_actions(0).contains(&mission));
     promoted.apply(0, &mission).unwrap();
     assert!(promoted.map.tiles[&target].pillaged);
-}
-
-#[test]
-fn eagle_warrior_conversion_uses_base_strength_probability() {
-    let (mut g, target, ring) = controlled_game(3144);
-    let eagle = g.spawn_unit("eagle_warrior", 0, ring[0]);
-    let warrior = g.spawn_unit("warrior", 1, target);
-    let scout = g.spawn_unit("scout", 1, ring[1]);
-    let horse = g.spawn_unit("horseman", 1, ring[2]);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 70.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&scout]), 95.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&horse]), 30.0);
-    g.players[1].is_barbarian = true;
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 0.0);
 }
 
 #[test]
@@ -5544,6 +5539,37 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
         g.unit_ids_at(defender_now).contains(&defender),
         "the occupancy index moves with it, or `units_at` hands out a stale id"
     );
+}
+
+/// A linked pair is pushed back as one. Where no tile takes both, the soldier
+/// goes and the link ends with it.
+#[test]
+fn a_winged_hussar_pushes_a_linked_pair_back_together() {
+    for room in [true, false] {
+        let (mut g, target, ring) = controlled_game(5101);
+        let hussar = g.spawn_unit("winged_hussar", 0, ring[0]);
+        let defender = g.spawn_unit("musketman", 1, target);
+        let tower = g.spawn_unit("siege_tower", 1, target);
+        g.do_link_units(1, defender, tower).unwrap();
+        if !room {
+            for pos in ring.iter().skip(1) {
+                g.spawn_unit("battering_ram", 1, *pos);
+            }
+        }
+
+        g.do_attack(0, hussar, target).expect("the attack resolves");
+
+        let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
+        assert_ne!(soldier.pos, target);
+        if room {
+            assert_eq!(support.pos, soldier.pos);
+            assert_eq!(support.linked_to, Some(defender));
+        } else {
+            assert_eq!(support.pos, target);
+            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
+        }
+        assert!(g.unit_ids_at(support.pos).contains(&tower));
+    }
 }
 
 /// The same attack by the unit the Hussar replaces must not move anything, so

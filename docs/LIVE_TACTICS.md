@@ -1213,8 +1213,7 @@ not) replaces the clustering and the ladder with a board written once a turn:
    kind, the forces, the units that changed row and the rows left short;
    `StrategyCensus` counts the same four; `AdvancedAi::requisitions()`
    publishes the shortfall per row (kind, units short, by which turn, at
-   which city) for a production consumer — the next change; nothing reads it
-   yet.
+   which city), which `war_policy.rs` reads (§26).
 
 Ten deterministic tests hold the claims: the gene ships off and is
 registered; off, the board is never written and the shipped group is built;
@@ -1307,6 +1306,48 @@ requirement and is the Reserve's anchor only; a Relieve row's need is the
 Defend's less what stands within six, read once a turn; sea forces exist
 for the three sea rows and take the shipped sea mover unchanged. The
 `victory_planning` gate does not apply: the board runs for every major seat.
+
+**The army is short, not restless** (live runs of 2026-09-10/11). Of every
+FORTIFY that read `not_fortified` (n = 2,507), 64.6 % were units the decider
+moved again on the next turn, 29.2 % fortified on a later frame and 6.2 %
+neither; about 1 % was a host refusal (`LaterFrames` in
+`src/bin/civvis_orders/verification.rs`). Civilization VI pays fortification +3 after one
+turn and +6 after two, and a unit that moves loses it, so the bonus is almost
+never collected. The moves are a shuffle: of 2,008 such units with a position
+two turns later, 14.1 % stood on the tile they started from and about seven
+in ten of the rest within two tiles of the post they were told to dig into,
+across every military kind.
+
+That looks like `settler-target-hysteresis`' defect on soldiers, and the
+obvious gene keeps a reassigned force on its old row for a few turns. The
+board's own census argues against it. Over 6,165 `Board:` lines of the same
+runs:
+
+| | median | mean |
+|---|---:|---:|
+| rows | 8 | 8.1 |
+| forces | 2 | 2.1 |
+| units reassigned | 1 | 1.71 (56 % of assessments move someone) |
+| rows short | 1 | 1.9 |
+
+A fifth of the army changes row at every assessment and about two rows stay
+short regardless: the units are pulled around by rows that cannot all be
+filled. `HYSTERESIS_GAIN` already asks 25 % more before a unit leaves a
+served force; raising it, or adding a cooldown, would mostly keep the short
+rows short while making the churn read better. **Price a hysteresis gene
+against `rows short`, not against the reassignments.**
+
+And the army does not grow. Our military units on the board, by turn:
+
+| turns | 0-39 | 40-79 | 80-119 | 120-159 | 160-199 | 200-239 | 240-279 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| median | 2 | 5 | 8 | 8 | 8 | 8 | 6 |
+
+About a third of what the empire produced was military, and the combat ledger
+records 601 of our units lost, at roughly one kill per loss (188 against 199,
+counting only fights we are in between real units). We trade evenly and still
+cannot accumulate, which points at what a unit costs us rather than at how it
+fights.
 
 ## 25. Requisitions: the board's shortfall reaches production and the treasury (2026-09-02, opt-in gene `requisitions`)
 

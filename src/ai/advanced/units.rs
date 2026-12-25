@@ -27,6 +27,8 @@ use native_wartime_trade::TraderDeparture;
 #[path = "coastal_capital_garrison.rs"]
 mod coastal_capital_garrison;
 mod native_apostle_foothold;
+#[path = "war_pillage.rs"]
+mod war_pillage;
 
 impl AdvancedAi {
     pub(super) fn guard_is_bound_to_any_settler(&self, guard: u32) -> bool {
@@ -1346,6 +1348,13 @@ impl AdvancedAi {
         if let Some(acted) = self.raid_prize_step(g, pid, uid, plan, decline_settlers) {
             self.ordering(OrderStep::RaidPrize);
             return acted;
+        }
+        if !holding_threatened_city
+            && !self.siege_needs_the_unit(g, pid, uid)
+            && self.base.plunder_step(g, pid, uid)
+        {
+            self.ordering(OrderStep::RaidPrize);
+            return true;
         }
         if matches!(doctrine, UnitDoctrine::AirDefense | UnitDoctrine::AirStrike) {
             self.ordering(OrderStep::Air);
@@ -2901,6 +2910,13 @@ impl AdvancedAi {
                 ai.hold_the_cities(g, pid, &claimed)
             });
         }
+        // Safe wartime pillaging and naval coastal raiding across all lanes,
+        // after battle-planner kills/positions, city captures, air assaults,
+        // and threatened-city holds. See `advanced/war_pillage.rs`.
+        let war_pillagers = self.owned_pass(g, OrderStep::Raids, |ai, g| {
+            ai.plan_war_pillaging(g, pid, plan, &air_assault_units)
+        });
+        air_assault_units.extend(war_pillagers);
         let mut ids = g.player_unit_ids(pid);
         ids.retain(|uid| {
             !settled_first.contains(uid)

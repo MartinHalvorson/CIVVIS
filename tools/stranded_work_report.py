@@ -9,8 +9,8 @@ none of them is visible from any single machine:
   2026-08-05 two of them (#1250, #1252) triggered a full cross-machine
   forensic sweep that a one-line closing comment would have made unnecessary.
 - **Idle task branches.** A branch whose last real commit is more than a day
-  old, with no open PR, is work only one disk plus GitHub remembers — and
-  nothing routinely asks whether it was meant to land.
+  old, and which no PR settled, is work only one disk plus GitHub remembers —
+  and nothing routinely asks whether it was meant to land.
 - **Rescue snapshots.** `civvis_worktree_audit.py --rescue` preserves dirty
   worktrees under `refs/civvis/wip/*` precisely so bytes survive a dead
   session. Preservation without review is a graveyard, not a rescue.
@@ -49,6 +49,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Sequence
 from urllib.parse import quote
 import urllib.request
 
@@ -64,6 +65,11 @@ IDLE_HOURS = 24
 # longest `timeout-minutes` in this repository is 90. A run still non-terminal
 # past a day is therefore one that cannot finish on its own.
 STUCK_RUN_HOURS = 24
+#: How many branches one question to GitHub names (`pulls_of`).
+BRANCHES_A_QUESTION = 50
+#: Rescue snapshots listed, newest first; the older ones are counted. An issue
+#: holds 262,144 characters and this one had reached 189,483 on 2026-12-24.
+RESCUE_ROWS = 40
 
 
 def github_url(kind: str, value: str) -> str:
@@ -91,36 +97,83 @@ def api(path: str, method: str = "GET", data: dict | None = None):
         return json.load(response)
 
 
+def graphql(query: str) -> dict:
+    """One question to GitHub's GraphQL API; an answer with errors is none."""
+    answer = api("/graphql", "POST", {"query": query})
+    if answer.get("errors") or not answer.get("data"):
+        raise RuntimeError(f"GitHub did not answer: {answer.get('errors')}")
+    return answer["data"]
+
+
+def pulls_of(branches: Sequence[str]) -> dict[str, list[dict]]:
+    """Every pull request of each of these branches.
+
+    ⚠ Asked by branch, never by walking the closed pull requests. The walk
+    stopped at the newest thousand, which was weeks of them in August and four
+    days of them in December: by 2026-12-24 it called 290 snapshots of merged
+    work stranded, in a list of 851. This costs one request for
+    `BRANCHES_A_QUESTION` branches however long the repository's history is.
+    """
+    owner, name = REPOSITORY.split("/")
+    found: dict[str, list[dict]] = {}
+    for start in range(0, len(branches), BRANCHES_A_QUESTION):
+        some = branches[start:start + BRANCHES_A_QUESTION]
+        fields = " ".join(
+            f"b{at}: pullRequests(headRefName: {json.dumps(branch)}, first: 10) "
+            "{ nodes { number state comments { totalCount } } }"
+            for at, branch in enumerate(some))
+        answer = graphql(f"{{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) "
+                         f"{{ {fields} }} }}")["repository"]
+        for at, branch in enumerate(some):
+            found[branch] = answer[f"b{at}"]["nodes"]
+    return found
+
+
+def settled(pulls: Sequence[dict]) -> str | None:
+    """How a branch's pull requests settled its work, or None if none did.
+
+    A pull request closed with a comment is a decision, the same rule
+    `commentless_closes` reads by, so its branch is kept and not stranded.
+    """
+    if any(pull["state"] == "MERGED" for pull in pulls):
+        return "merged"
+    if any(pull["state"] == "OPEN" for pull in pulls):
+        return "open"
+    if any(pull["comments"]["totalCount"] for pull in pulls):
+        return "closed with a reason"
+    return None
+
+
 def commentless_closes(now: datetime.datetime) -> list[str]:
-    """Closed-unmerged PRs from the window whose thread holds no comment."""
+    """Closed-unmerged PRs from the window whose thread holds no comment.
+
+    ⚠ GitHub is asked for exactly these. Reading the newest hundred closed
+    pull requests and looking for them there covered a week in August and half
+    a day in December: on 2026-12-24 it found none, and four had been closed
+    the day before.
+    """
     since = now - datetime.timedelta(days=CLOSE_WINDOW_DAYS)
-    rows = []
-    pulls = api(f"/repos/{REPOSITORY}/pulls?state=closed&sort=updated"
-                f"&direction=desc&per_page=100")
-    for pull in pulls:
-        if pull.get("merged_at") or not pull.get("closed_at"):
-            continue
-        closed = datetime.datetime.fromisoformat(pull["closed_at"].rstrip("Z"))
-        if closed < since:
-            continue
-        if api(f"/repos/{REPOSITORY}/issues/{pull['number']}/comments?per_page=1"):
-            continue
-        rows.append(
-            f"- [#{pull['number']}]({github_url('pull', str(pull['number']))}) "
-            f"{pull['head']['ref']} closed "
-            f"{pull['closed_at'][:16]} with no stated reason — "
-            f"{pull['title'][:80]}"
-        )
+    query = (f"repo:{REPOSITORY} is:pr is:closed is:unmerged comments:0 "
+             f"closed:>={since.isoformat(timespec='seconds')}Z")
+    found = graphql(f"{{ search(query: {json.dumps(query)}, type: ISSUE, first: 100) "
+                    "{ issueCount nodes { ... on PullRequest "
+                    "{ number title closedAt headRefName } } } }")["search"]
+    rows = [
+        f"- [#{pull['number']}]({github_url('pull', str(pull['number']))}) "
+        f"{pull['headRefName']} closed "
+        f"{pull['closedAt'][:16]} with no stated reason — "
+        f"{pull['title'][:80]}"
+        for pull in found["nodes"]
+    ]
+    if found["issueCount"] > len(rows):
+        rows.append(f"\n_{found['issueCount'] - len(rows)} more are not listed._")
     return rows
 
 
 def idle_branches(now: datetime.datetime) -> list[str]:
-    """agent/* branches whose tip is real work, aging, and not in an open PR."""
-    open_refs = {
-        pull["head"]["ref"]
-        for pull in api(f"/repos/{REPOSITORY}/pulls?state=open&per_page=100")
-    }
-    rows = []
+    """agent/* branches whose tip is real work, aging, and which no pull
+    request settled (`settled`)."""
+    idle = []
     git("fetch", "--prune", "--no-tags", "origin", "+refs/heads/agent/*:refs/remotes/origin/agent/*",
         "+refs/heads/main:refs/remotes/origin/main")
     for line in git(
@@ -129,7 +182,7 @@ def idle_branches(now: datetime.datetime) -> list[str]:
     ).splitlines():
         name, stamp, subject = line.split("\t", 2)
         branch = name.removeprefix("origin/")
-        if branch in open_refs or subject.startswith("claim:"):
+        if subject.startswith("claim:"):
             continue
         age_hours = (now.timestamp() - int(stamp)) / 3600
         if age_hours < IDLE_HOURS:
@@ -137,12 +190,23 @@ def idle_branches(now: datetime.datetime) -> list[str]:
         ahead = git("rev-list", "--count", f"origin/main..{name}").strip()
         if ahead in ("", "0"):
             continue
+        idle.append((branch, name, age_hours, ahead, subject))
+    pulls = pulls_of([branch for branch, *_ in idle])
+    rows, kept = [], 0
+    for branch, name, age_hours, ahead, subject in idle:
+        how = settled(pulls[branch])
+        if how:
+            kept += how != "open"
+            continue
         stat = git("diff", "--shortstat", f"origin/main...{name}").strip()
         rows.append(
             f"- [{branch}]({github_url('tree', branch)}) idle "
             f"{age_hours / 24:.1f}d, {ahead} commits ahead "
             f"({stat or 'no diff'}) — {subject[:70]}"
         )
+    if rows and kept:
+        rows.append(f"\n_{kept} more idle branch(es) are kept: their pull request "
+                    "merged, or was closed with the reason in it._")
     return rows
 
 
@@ -151,39 +215,18 @@ def branch_of(ref: str) -> str:
     return ref.removeprefix("refs/civvis/wip/")
 
 
-def merged_branches() -> set[str]:
-    """Branches whose pull request merged, so their snapshot is history.
-
-    One paged listing rather than a call per snapshot: at 151 snapshots the
-    per-branch form is 151 requests, which is both slow and the kind of thing
-    that quietly eats a rate limit on a scheduled job.
-    """
-    merged: set[str] = set()
-    page = 1
-    while page <= 10:
-        pulls = api(f"/repos/{REPOSITORY}/pulls?state=closed&sort=updated"
-                    f"&direction=desc&per_page=100&page={page}")
-        if not pulls:
-            break
-        for pull in pulls:
-            if pull.get("merged_at"):
-                merged.add((pull.get("head") or {}).get("ref") or "")
-        page += 1
-    merged.discard("")
-    return merged
-
-
 def rescue_refs() -> list[str]:
-    """Snapshots whose work never landed, and a count of the ones that did.
+    """Snapshots whose work nobody settled, newest first, and a count of the rest.
 
     ⚠ A LIST OF 151 IS NOT A TO-DO LIST. This reported every snapshot the audit
     had ever preserved, in one undifferentiated wall, and the wall is why the
     section was never drained: the overwhelming majority are the preserved
     history of work that DID land, and nothing distinguished them from the few
-    that hold something nobody ever merged.
+    that hold something nobody ever merged. By 2026-12-24 it was 851 again.
 
-    A snapshot whose branch merged is finished business. What is left after
-    removing those is the actual queue, and it is short enough to read.
+    A snapshot whose branch merged, or whose pull request was closed with a
+    reason, is finished business. Of what is left the newest `RESCUE_ROWS` are
+    listed and the older ones counted, so the list stays one a person reads.
 
     Note a snapshot is NOT judged by diffing it against `main`. The fleet
     squash-merges, so a snapshot of work that landed still shows its whole diff
@@ -192,29 +235,36 @@ def rescue_refs() -> list[str]:
     nothing stranded.
     """
     git("fetch", "origin", "+refs/civvis/wip/*:refs/civvis/wip/*")
-    try:
-        merged = merged_branches()
-    except Exception:  # noqa: BLE001 - a report that cannot reach GitHub still reports
-        merged = set()
-
-    rows, landed = [], 0
-    for line in git(
-        "for-each-ref", "refs/civvis/wip/",
+    snapshots = [line.split("\t", 2) for line in git(
+        "for-each-ref", "refs/civvis/wip/", "--sort=-committerdate",
         "--format=%(refname)\t%(committerdate:iso-strict)\t%(contents:subject)",
-    ).splitlines():
-        ref, date, subject = line.split("\t", 2)
-        branch = branch_of(ref)
-        if branch in merged:
-            landed += 1
-            continue
+    ).splitlines()]
+    notes = []
+    try:
+        pulls = pulls_of([branch_of(ref) for ref, _, _ in snapshots])
+    except Exception:  # noqa: BLE001 - a report that cannot reach GitHub still reports
+        pulls = {}
+        notes.append("GitHub did not say which of these branches merged, so merged work is among them.")
+    left = []
+    counts = {"merged": 0, "closed with a reason": 0}
+    for ref, date, subject in snapshots:
+        how = settled(pulls.get(branch_of(ref), []))
+        if how in counts:
+            counts[how] += 1
+        else:
+            left.append((ref, date, subject))
+    rows = []
+    for ref, date, subject in left[:RESCUE_ROWS]:
         stat = git("diff", "--shortstat", f"{ref}^", ref).strip()
-        rows.append(f"- `{branch}` ({date[:16]}, {stat or 'empty'}) — {subject[:70]}")
-    if landed:
-        rows.append(
-            f"\n_{landed} further snapshot(s) belong to branches whose pull "
-            f"request merged. That work is in `main`; the snapshots are "
-            f"preserved history and are not listed._")
-    return rows
+        rows.append(f"- `{branch_of(ref)}` ({date[:16]}, {stat or 'empty'}) — {subject[:70]}")
+    if len(left) > RESCUE_ROWS:
+        notes.append(f"{len(left) - RESCUE_ROWS} older snapshot(s) are not listed: "
+                     "`git ls-remote origin 'refs/civvis/wip/*'` names them all.")
+    if any(counts.values()):
+        notes.append(f"{sum(counts.values())} further snapshot(s) are preserved history: the pull "
+                     f"request merged ({counts['merged']}) or was closed with a reason "
+                     f"({counts['closed with a reason']}).")
+    return rows + [f"\n_{note}_" for note in notes]
 
 
 def stuck_runs(now: datetime.datetime) -> list[str]:

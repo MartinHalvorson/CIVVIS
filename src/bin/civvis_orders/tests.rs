@@ -348,9 +348,7 @@ fn every_named_lane_builds_the_agent_it_names() {
         super::victory_lane("civvis").and_then(|ai| ai.victory_target()),
         None
     );
-    // And a name that is not a lane stays an error rather than quietly
-    // becoming Domination, which is what the `--fresh-ai` copy of this match
-    // used to do.
+    // And a name that is not a lane is an error, never quietly Domination.
     assert!(super::victory_lane("religous").is_none());
 }
 
@@ -1221,21 +1219,13 @@ fn direct_city_state_reclaim_crosses_the_host_boundary_as_peace_only() {
     };
     let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 3, 1, 250, 0);
     let mut ai = civvis::ai::AdvancedAi::new();
-    let mut ours = std::collections::BTreeMap::new();
     let reply: serde_json::Value = serde_json::from_str(&decide(
         &mut mirror,
         &mut ai,
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut ours,
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .expect("the decision is JSON");
     let orders = reply["orders"].as_array().expect("orders are an array");
@@ -1267,21 +1257,13 @@ fn direct_city_state_reclaim_crosses_the_host_boundary_as_peace_only() {
     let mut confirmed_mirror =
         civvis::mirror::LiveMirror::new(&snapshot, &confirmed_state, 3, 1, 250, 0);
     let mut confirmed_ai = civvis::ai::AdvancedAi::new();
-    let mut confirmed_ours = std::collections::BTreeMap::new();
     let confirmed: serde_json::Value = serde_json::from_str(&decide(
         &mut confirmed_mirror,
         &mut confirmed_ai,
         &snapshot,
         &confirmed_state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut confirmed_ours,
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .expect("the confirmed decision is JSON");
     let envoys = confirmed["orders"]
@@ -3125,11 +3107,19 @@ fn finishing_survival_policy_keeps_a_safe_reserve() {
 fn finishing_survival_policy_prices_the_whole_volley_after_its_kill() {
     let (snapshot, mut state) = local_barbarian_defense_board();
     state.units[0].hp = 30.0;
-    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 14, 250, 0);
-    let mut old = mirror.game.clone();
-    let old_volley = finish_live_war_units(&mut old, 0, &mirror.civ6_of);
-    assert!(old_volley.actions.len() > 1);
-    assert_eq!(old_volley.reserves, 1);
+    // Blows land at their mean here, so the defender's health decides how many
+    // the kill takes: the first health that two blows end on their mean and
+    // might survive on their lowest rolls holds a third back.
+    let (mirror, old_volley) = (30..100)
+        .map(|hp| {
+            state.hostiles[0].hp = f64::from(hp);
+            let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+            let mut old = mirror.game.clone();
+            let volley = finish_live_war_units(&mut old, 0, &mirror.civ6_of);
+            (mirror, volley)
+        })
+        .find(|(_, volley)| volley.reserves == 1 && volley.actions.len() > 2)
+        .expect("one of seventy defenders needs a reserve");
     let primary = &old_volley.actions[..old_volley.actions.len() - old_volley.reserves];
     let mut ai = civvis::ai::AdvancedAi::new();
     ai.enable_doomed_blow_veto_2();
@@ -3169,7 +3159,6 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
         } else {
             Vec::new()
         };
-        let mut continuation = air_assault_continuation::Continuation::default();
         let reply: serde_json::Value = serde_json::from_str(&decide(
             &mut mirror,
             &mut ai,
@@ -3180,14 +3169,7 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
                 forced_on: &[],
                 withheld: &withheld,
             },
-            DecisionMemory {
-                ours: &mut std::collections::BTreeMap::new(),
-                host_peace_retries: &mut HostPeaceRetries::default(),
-                host_move_refusals: &mut HostMoveRefusals::default(),
-                host_order_refusals: &mut HostOrderRefusals::default(),
-                air_assault_continuation: &mut continuation,
-                governor_exchange: &mut governor_exchange::Continuation::default(),
-            },
+            &mut DecisionMemory::default(),
         ))
         .unwrap();
         reply["orders"]
@@ -3272,14 +3254,7 @@ fn finishing_survival_policy_does_not_restore_the_unsafe_wounded_followup() {
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut std::collections::BTreeMap::new(),
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .unwrap();
     assert_eq!(
@@ -3407,7 +3382,6 @@ fn dying_barbarian_gets_a_direct_attack_and_a_reserve_before_any_movement() {
     state.hostiles[0].hp = 8.0;
     let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
     let mut ai = civvis::ai::AdvancedAi::new();
-    let mut ours = std::collections::BTreeMap::new();
 
     let reply: serde_json::Value = serde_json::from_str(&decide(
         &mut mirror,
@@ -3415,14 +3389,7 @@ fn dying_barbarian_gets_a_direct_attack_and_a_reserve_before_any_movement() {
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut ours,
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .unwrap();
     let attacks = reply["orders"]
@@ -3476,21 +3443,13 @@ fn dying_war_enemy_gets_a_direct_attack_and_a_reserve_before_any_movement() {
     );
 
     let mut ai = civvis::ai::AdvancedAi::new();
-    let mut ours = std::collections::BTreeMap::new();
     let reply: serde_json::Value = serde_json::from_str(&decide(
         &mut mirror,
         &mut ai,
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut ours,
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .unwrap();
     let (x, y) = civvis::hex::axial_to_offset(target_pos.0, target_pos.1);
@@ -3736,14 +3695,14 @@ fn condemn_verification_requires_the_native_target_removal() {
         pos: None,
     };
     let verdict = |after: &civvis::mirror::StateSnapshot, evidence: &[serde_json::Value]| {
-        verify_unit_order(
+        verify_order_later(
             &order,
             30,
             &before,
             after,
             &tiles,
             evidence,
-            LaterFrames::default(),
+            Later::default(),
         )
     };
     assert!(EVIDENCE_KINDS.contains(&"condemn_removed"));
@@ -3797,15 +3756,7 @@ fn a_great_work_proves_the_activation_that_made_it() {
         pos: None,
     };
     let verdict = |before: &StateSnapshot, after: &StateSnapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, before, after, &tiles, &[], Later::default())
     };
     let with_work_by = |creator: &str| {
         let mut after = before.clone();
@@ -3851,14 +3802,14 @@ fn a_refused_strike_verifies_with_the_hosts_reason() {
             verb: Some(verb.to_string()),
             pos: Some((5, 4)),
         };
-        verify_unit_order(
+        verify_order_later(
             &order,
             30,
             &before,
             &after,
             &tiles,
             evidence,
-            LaterFrames::default(),
+            Later::default(),
         )
     };
     let event = |json: &str| serde_json::from_str::<serde_json::Value>(json).unwrap();
@@ -3903,26 +3854,26 @@ fn a_refused_strike_verifies_with_the_hosts_reason() {
         pos: Some((5, 4)),
     };
     assert!(matches!(
-        verify_unit_order(
+        verify_order_later(
             &collateral_order,
             30,
             &before,
             &collateral,
             &tiles,
             std::slice::from_ref(&collateral_combat),
-            LaterFrames::default(),
+            Later::default(),
         ),
         Verdict::Failed(reason) if reason == "attacker_unproven"
     ));
     assert!(matches!(
-        verify_unit_order(
+        verify_order_later(
             &collateral_order,
             30,
             &before,
             &collateral,
             &tiles,
             &[wordless.clone(), collateral_combat],
-            LaterFrames::default(),
+            Later::default(),
         ),
         Verdict::Failed(reason) if reason == "host_refused_strike"
     ));
@@ -4038,15 +3989,7 @@ fn a_pillage_is_verified_on_the_plot_the_unit_ends_on() {
     raider.x = 7;
     raider.y = 5;
     let verdict = |tiles: &Snapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            &walked,
-            tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, &before, &walked, tiles, &[], Later::default())
     };
     assert!(matches!(verdict(&board(Some((7, 5)))), Verdict::Verified));
     assert!(matches!(verdict(&board(Some((5, 5)))), Verdict::Verified));
@@ -4081,36 +4024,20 @@ fn a_capture_is_verified_by_arrival_or_by_the_civilian_gone() {
     warrior.x = 5;
     warrior.y = 4;
     assert!(matches!(
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            &arrived,
-            &tiles,
-            &[],
-            LaterFrames::default()
-        ),
+        verify_order_later(&order, 30, &before, &arrived, &tiles, &[], Later::default()),
         Verdict::Verified
     ));
 
     let mut gone = before.clone();
     gone.hostiles.clear();
     assert!(matches!(
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            &gone,
-            &tiles,
-            &[],
-            LaterFrames::default()
-        ),
+        verify_order_later(&order, 30, &before, &gone, &tiles, &[], Later::default()),
         Verdict::Verified
     ));
 
     let stood = before.clone();
     assert!(matches!(
-        verify_unit_order(&order, 30, &before, &stood, &tiles, &[], LaterFrames::default()),
+        verify_order_later(&order, 30, &before, &stood, &tiles, &[], Later::default()),
         Verdict::Failed(reason) if reason == "not_captured"
     ));
 }
@@ -4258,15 +4185,7 @@ fn a_swap_is_verified_by_either_unit_standing_on_the_others_tile() {
         pos: Some((4, 5)),
     };
     let verdict = |after: &StateSnapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, &before, after, &tiles, &[], Later::default())
     };
 
     let mut swapped = before.clone();
@@ -4378,15 +4297,7 @@ fn an_air_attack_is_verified_by_the_harmed_target() {
         pos: Some((5, 4)),
     };
     let verdict = |after: &StateSnapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, &before, after, &tiles, &[], Later::default())
     };
     let mut harmed = before.clone();
     harmed.hostiles[0].hp = 30.0;
@@ -4414,15 +4325,7 @@ fn a_rebase_is_verified_on_the_base_plot_and_a_patrol_is_unverifiable() {
         pos: Some((4, 4)),
     };
     let verdict = |order: &IssuedOrder, after: &StateSnapshot| {
-        verify_unit_order(
-            order,
-            30,
-            &before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(order, 30, &before, after, &tiles, &[], Later::default())
     };
     let mut rebased = before.clone();
     let aircraft = rebased.units.iter_mut().find(|u| u.id == 100).unwrap();
@@ -6450,6 +6353,7 @@ fn a_captured_citys_disposition_crosses_as_keep_raze_or_liberate() {
         (Action::KeepCity { city: rome }, "KEEP"),
         (Action::RazeCity { city: rome }, "RAZE"),
         (Action::LiberateCity { city: rome }, "LIBERATE"),
+        (Action::RestoreCity { city: rome }, "RESTORE"),
     ] {
         let order = translate(&action, &mirror, &state).expect("the disposition crosses");
         assert_eq!(
@@ -9919,7 +9823,6 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         })
         .map(str::to_string)
         .collect();
-    let mut ours = std::collections::BTreeMap::new();
     let reply: serde_json::Value = serde_json::from_str(&decide(
         &mut capped,
         &mut bounded_ai,
@@ -9930,14 +9833,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
             forced_on: &[],
             withheld: &withheld,
         },
-        DecisionMemory {
-            ours: &mut ours,
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .expect("bounded decision is JSON");
     assert_eq!(
@@ -10025,21 +9921,13 @@ fn banked_secure_envoys_do_not_cross_the_live_order_boundary() {
 
     let mut ai = civvis::ai::AdvancedAi::new();
     ai.enable_bank_envoys();
-    let mut ours = std::collections::BTreeMap::new();
     let reply: serde_json::Value = serde_json::from_str(&decide(
         &mut mirror,
         &mut ai,
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut ours,
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .expect("the decision is JSON");
 
@@ -10086,7 +9974,7 @@ fn a_levy_needs_a_new_native_lease_from_the_requested_city_state() {
     let tiles = Snapshot::from_chunks(&[]);
     let receipt = |frame: u32, target: i64| serde_json::json!({"kind":"levy","source":"civvis","target":target,"turn":102,"frame":frame});
     let check = |before: &StateSnapshot, after: &StateSnapshot, evidence: &[serde_json::Value]| {
-        verification::verify_order(&order, 102, before, after, &tiles, evidence)
+        super::verify_order(&order, 102, before, after, &tiles, evidence)
     };
     assert_eq!(check(&before, &after, &[receipt(0, 2)]), Verdict::Verified);
     assert_eq!(check(&before, &after, &[]), Verdict::Unverifiable);
@@ -10119,18 +10007,14 @@ fn a_levy_needs_a_new_native_lease_from_the_requested_city_state() {
     };
     let observed_then_lost = [after.clone()];
     let check_later = |states: &[StateSnapshot], evidence: &[serde_json::Value]| {
-        verify_orders_with_later_fortifications(
+        judge_alone(
             &pending,
             &next_turn,
             &tiles,
             evidence,
             &[],
-            LaterOrderEvidence {
-                states,
-                fortified: &Default::default(),
-                moved: &Default::default(),
-                policy_deck: false,
-            },
+            states,
+            LaterFrames::default(),
         )[0]
         .verdict
         .clone()
@@ -10312,14 +10196,7 @@ fn exact_spent_firaxis_titles_suppress_duplicate_governor_orders() {
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut Default::default(),
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .expect("the decision is JSON");
 
@@ -10558,7 +10435,11 @@ fn a_host_accepted_edge_replays_from_its_reported_source() {
     };
 
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, false),
+        audit_host_move(
+            &civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0),
+            &observed,
+            false
+        ),
         HostMoveAuditVerdict::ModelAllowed,
         "the host source, not the old state position, is replayed"
     );
@@ -10572,12 +10453,20 @@ fn a_host_accepted_edge_replays_from_its_reported_source() {
         ..StateUnit::default()
     });
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, false),
+        audit_host_move(
+            &civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0),
+            &observed,
+            false
+        ),
         HostMoveAuditVerdict::ModelRefused("own_unit".to_string()),
         "a host-accepted edge exposes a model stacking disagreement"
     );
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &observed, true),
+        audit_host_move(
+            &civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0),
+            &observed,
+            true
+        ),
         HostMoveAuditVerdict::ModelAllowed,
         "a unit that walked on only crossed its friend's tile"
     );
@@ -10653,7 +10542,11 @@ fn successive_host_moves_do_not_leave_vacated_units_as_audit_blockers() {
         to: (3, 3),
     };
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &first, false),
+        audit_host_move(
+            &civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0),
+            &first,
+            false
+        ),
         HostMoveAuditVerdict::ModelAllowed
     );
     assert!(advance_observed_host_position(&mut state, &first));
@@ -10665,7 +10558,11 @@ fn successive_host_moves_do_not_leave_vacated_units_as_audit_blockers() {
         to: (2, 3),
     };
     assert_eq!(
-        audit_host_move(&snapshot, &state, 2, 250, 0, &second, false),
+        audit_host_move(
+            &civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0),
+            &second,
+            false
+        ),
         HostMoveAuditVerdict::ModelAllowed,
         "the first mover has already vacated this destination in the shadow"
     );
@@ -10799,14 +10696,7 @@ fn deciding_does_not_mutate_the_authoritative_live_mirror() {
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut Default::default(),
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     );
 
     assert!(reply.contains("\"turn\":4"));
@@ -10879,14 +10769,7 @@ fn converted_holy_site_never_emits_a_rival_missionary_purchase() {
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut Default::default(),
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     ))
     .expect("the decision is JSON");
 
@@ -10960,14 +10843,7 @@ fn fresh_mirror_translates_a_zero_movement_trader_to_a_trade_route() {
         &snapshot,
         &state,
         default_decision_arm(),
-        DecisionMemory {
-            ours: &mut Default::default(),
-            host_peace_retries: &mut HostPeaceRetries::default(),
-            host_move_refusals: &mut HostMoveRefusals::default(),
-            host_order_refusals: &mut HostOrderRefusals::default(),
-            air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-            governor_exchange: &mut governor_exchange::Continuation::default(),
-        },
+        &mut DecisionMemory::default(),
     );
 
     assert!(

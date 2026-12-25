@@ -169,7 +169,6 @@ struct CityYieldNames {
     fishing_boats: Name,
     fishery: Name,
     lake: Name,
-    oasis: Name,
     preserve: Name,
     encampment: Name,
     capital_gold: Name,
@@ -335,7 +334,6 @@ impl CityYieldNames {
             fishing_boats: Name::new("fishing_boats"),
             fishery: Name::new("fishery"),
             lake: Name::new("lake"),
-            oasis: Name::new("oasis"),
             preserve: Name::new("preserve"),
             encampment: Name::new("encampment"),
             capital_gold: Name::new("capital_gold"),
@@ -593,6 +591,7 @@ struct FeatureYieldInfo {
     yields: Yields,
     adjacent_yields: Yields,
     natural_wonder: bool,
+    doubles_adjacent_ground: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1126,7 +1125,7 @@ impl WorkedYieldTables {
                 || adj.science != 0.0
                 || adj.culture != 0.0
                 || adj.faith != 0.0;
-            feature_has_adj[id] = has_adj;
+            feature_has_adj[id] = has_adj || spec.doubles_adjacent_ground;
             let mut flags = 0u8;
             let s = name.as_str();
             if matches!(
@@ -1158,6 +1157,7 @@ impl WorkedYieldTables {
                         yields: spec.yields,
                         adjacent_yields: adj,
                         natural_wonder: spec.natural_wonder,
+                        doubles_adjacent_ground: spec.doubles_adjacent_ground,
                     });
                 }
             }
@@ -2011,6 +2011,25 @@ impl WorkedYieldTables {
     fn is_cereal(&self, res: Option<Name>) -> bool {
         res.and_then(|r| self.resource_cereal.get(r.id() as usize).copied())
             .unwrap_or(false)
+    }
+
+    /// What the bare ground of `t` pays: its terrain and its Hills. A Natural
+    /// Wonder has none of its own under it.
+    fn ground_yields(&self, rules: &crate::rules::Rules, t: &crate::world::Tile) -> Yields {
+        let wonder = t.feature.is_some_and(|feature| {
+            self.feature_info_ref(feature)
+                .is_some_and(|info| info.natural_wonder)
+        });
+        if wonder {
+            return Yields::default();
+        }
+        let mut ground = self
+            .terrain_yield(t.terrain)
+            .unwrap_or_else(|| rules.terrains[t.terrain].yields);
+        if t.hills {
+            ground.production += 1.0;
+        }
+        ground
     }
 
     #[inline]
@@ -2867,12 +2886,15 @@ impl Game {
         mut visit: impl FnMut(&crate::world::Tile),
     ) -> Yields {
         let mut yields = tables.worked_tile_yields(&self.rules, tile);
+        self.add_age_wonder_yields(tile, &mut yields);
+        let mut ground_doubled = false;
         let mut adjacent = |neighbor: &crate::world::Tile| {
             if let Some(feature) = neighbor.feature {
                 let id = feature.id() as usize;
                 if tables.feature_has_adj.get(id).copied().unwrap_or(false) {
                     if let Some(info) = tables.feature_info_ref(feature) {
                         yields.add(info.adjacent_yields);
+                        ground_doubled |= info.doubles_adjacent_ground;
                     }
                 }
             }
@@ -2903,6 +2925,9 @@ impl Game {
             for neighbor in self.nbrs(pos) {
                 adjacent(&self.map.tiles[&neighbor]);
             }
+        }
+        if ground_doubled {
+            yields.add(tables.ground_yields(&self.rules, tile));
         }
         yields.faith += tile.disaster_faith;
         // What a storm's silt left behind. Gathering Storm's disasters are a
@@ -3320,6 +3345,7 @@ impl Game {
                                     == 0))
                     {
                         let mut yields = tables.worked_tile_yields(&self.rules, tile);
+                        self.add_age_wonder_yields(tile, &mut yields);
                         yields.faith += tile.disaster_faith;
                         yields.food += tile.disaster_food;
                         yields.production += tile.disaster_production;
@@ -3638,7 +3664,6 @@ impl Game {
         let seastead_name = names.seastead;
         let fishery_name = names.fishery;
         let lake_name = names.lake;
-        let oasis_name = names.oasis;
         let preserve_name = names.preserve;
 
         let imp_kind = tile.improvement.map(|imp| tables.imp_kind(imp));
@@ -3777,7 +3802,7 @@ impl Game {
                     }
                     if need_fresh_water
                         && !adjacent_fresh_water
-                        && (neighbor.terrain == lake_name || neighbor.feature == Some(oasis_name))
+                        && self.rules.is_fresh_water_source(neighbor)
                     {
                         adjacent_fresh_water = true;
                     }
@@ -4179,7 +4204,7 @@ impl Game {
                 yields.add(self.leader_land_plot(land, pos, tile.resource, imp));
             }
             if let Some(land) = ctx.leader_land {
-                yields.production += Self::standing_wood_production(land, tile);
+                yields.add(Self::leader_ground_yields(land, tile));
             }
             if ctx.great_mountains {
                 self.add_great_mountains_plot(pos, tile, &mut yields);
@@ -4217,7 +4242,7 @@ impl Game {
             yields.add(self.leader_land_yields(pid, pos, tile.resource, imp));
         }
         if let Some(land) = self.leader_land(pid) {
-            yields.production += Self::standing_wood_production(land, tile);
+            yields.add(Self::leader_ground_yields(land, tile));
         }
         if self.has_great_mountains(pid) {
             self.add_great_mountains_plot(pos, tile, &mut yields);
@@ -4321,8 +4346,6 @@ impl Game {
         let hacienda_name = names.hacienda;
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
-        let lake_name = names.lake;
-        let oasis_name = names.oasis;
         match imp_kind {
             ImpYieldKind::Seastead => {
                 let effects = &self.rules.improvements["seastead"].effects;
@@ -5104,10 +5127,10 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                 } else if tile.has_river()
-                    || self.nbrs(pos).iter().any(|neighbor| {
-                        self.map.tiles[neighbor].terrain == lake_name
-                            || self.map.tiles[neighbor].feature == Some(oasis_name)
-                    })
+                    || self
+                        .nbrs(pos)
+                        .iter()
+                        .any(|neighbor| self.rules.is_fresh_water_source(&self.map.tiles[neighbor]))
                 {
                     yields.production += effects
                         .get("fresh_water_production")
@@ -7832,7 +7855,7 @@ impl Game {
         cs_mask: u16,
         pct: &mut Yields,
     ) {
-        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_any_civilization(city.owner) {
+        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
             pct.science += 15.0;
         }
         if !player.great_people.is_empty() && (cs_mask & CS_BONUS_ANTANANARIVO) != 0 {
@@ -9415,12 +9438,20 @@ impl Game {
     /// COST_PROGRESSION_GAME_PROGRESS and district scaling both use the
     /// civilization's farther-advanced tree, truncated to a whole percent.
     pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
-        let researched_techs = self.players[pid]
+        self.player_fast_progress(pid)
+            .unwrap_or_else(|| self.count_progress(&self.players[pid]))
+    }
+
+    /// [`Self::game_progress_ratio`], counted. Every plot price and district
+    /// cost asks for it, so it is kept with what else is read off a seat's
+    /// technologies and civics.
+    pub(super) fn count_progress(&self, player: &Player) -> f64 {
+        let researched_techs = player
             .techs
             .iter()
             .filter(|technology| self.rules.techs.contains_name(**technology))
             .count();
-        let researched_civics = self.players[pid]
+        let researched_civics = player
             .civics
             .iter()
             .filter(|civic| self.rules.civics.contains_name(**civic))
@@ -9624,56 +9655,6 @@ impl Game {
                 .is_none_or(|entry| entry.era < era)
         };
         known(&spec.tech, &self.rules.techs) && known(&spec.civic, &self.rules.civics)
-    }
-
-    /// Seat Gathering Storm's targeted aid request at its native trigger.
-    /// Unlike congress competitions the affected empire receives aid and
-    /// cannot score in its own request.
-    pub(super) fn open_native_aid_request(
-        &mut self,
-        target: usize,
-        trigger: NativeCompetitionTrigger,
-    ) {
-        if !self.native_competitions || self.competition.is_some() || !self.victory_eligible(target)
-        {
-            return;
-        }
-        // A request is a special session of the World Congress, which first
-        // sits in the Medieval era (`process_congress`). The earliest of 126
-        // live requests opened on turn 55 (189 games on Online, 2026-12-12 to
-        // 12-23); without this gate over a third of ours opened before that.
-        if self.world_era < 2 {
-            return;
-        }
-        let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {
-            competition.trigger == trigger
-                // No aid request carries a civilization requirement today, so
-                // this changes nothing now. It is here because the gate belongs
-                // to the spec rather than to the congress path: a trait-gated
-                // competition added on another trigger must not slip past it.
-                && self.game_meets_competition_trait(competition)
-                && self
-                    .competition_lockout_until
-                    .get(competition.kind)
-                    .is_none_or(|until| self.turn >= *until)
-        }) else {
-            return;
-        };
-        let any_member_can_score = self
-            .players
-            .iter()
-            .filter(|player| player.id != target && self.victory_eligible(player.id))
-            .any(|player| self.can_score_competition(player.id, competition.kind));
-        if !any_member_can_score {
-            return;
-        }
-        self.competition = Some(Competition {
-            kind: competition.kind.to_string(),
-            ends: self.turn + self.standard_duration(competition.duration),
-            target: Some(target),
-            scores: BTreeMap::new(),
-        });
-        self.query_memo.producible.borrow_mut().clear();
     }
 
     /// Replace the host's menus (see [`Game::host_buildable`]). Mirror input
@@ -9887,7 +9868,7 @@ mod adj_yield_mask_tests {
 
     #[test]
     fn city_yields_follow_a_factory_mexico_city_stretches() {
-        let mut game = Game::new_full(2, 28, 20, 780, 250, 2, false);
+        let mut game = Game::new_full(2, 28, 20, 781, 250, 2, false);
         let settler = *game
             .units
             .keys()

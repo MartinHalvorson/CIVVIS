@@ -17,6 +17,12 @@ existing CLI (`--deployment-genome`, `--live-genome`, `--genes`, `--trace`,
 the gene ledger (`docs/gene_ledger.json`) or `GENE_HEURISTIC_RANKING.md`, and
 never launches Civilization VI.
 
+**The measured seat plays what a live seat plays:** the default genes and
+`deploy/live-force-on.txt`, about 630 in all. `--baseline-genome live-science`
+(or another lane) adds that lane's list, and `defaults` leaves the live list out.
+Until 2026-12-25 the default was `defaults`, 469 genes, so a snapshot below that
+does not name its genome played those. A report now says which it was.
+
 ## Named Evaluation Profiles
 
 Run `python3 tools/deity_gene_screen.py profiles` to print the current profile
@@ -24,7 +30,8 @@ definitions and flags.
 
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
-| `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 525 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
+| `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-luxury-sales 60 --rival-late-science 55 --rival-space-floor 62 --rival-victory-pace 800 --rival-lanes culture:2,science:98 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -32,6 +39,14 @@ Note on `rhai-5-live`: refitted on 2026-12-24 (war rate 800 and level, was 1200
 with an opening rush). A report says how its baseline compares with 36 live games
 under "Field v live games", and warns when the two part. See
 [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md), "rivals that fight as hard as the live ones".
+
+Since later on 2026-12-24 (PR #9542) its chairs vote on World Leader one by one,
+as RHAI v5 does (`src/ai/advanced/diplomacy/host_world_leader.rs`). Before, they
+turned on a seat with 15 points together, in nearly every session; live, RHAI v5
+voted such a seat down in 1 of 15. The faithful chairs of the other profiles
+turn in 62% to 80% of sessions, now drawn afresh in each game: until then the
+draw was the same in all of them. Do not pool wins with the Diplomatic victory
+on from before and after.
 
 Note on `deity-no-diplo-religion`: refitted on 2026-12-23, and its rivals'
 Culture race on 2026-12-24 (every chair plays Science and draws the visitors a
@@ -43,8 +58,30 @@ See [`docs/GENE_SCREEN.md`](GENE_SCREEN.md), "Rivals on the real economy".
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80
 and turn-100 survival and cities lost) at roughly half the compute cost of full
-250-turn games. Pass `--turns 250` whenever measuring late-game win rates or
-avoiding proportional phase-clock shifts (`docs/GENE_SCREEN.md`).
+250-turn games. ⚠ Do not add `--turns 250` to it to read wins: nothing in it
+slows the rivals after turn 120. They win by Science at a median turn 130 (53 of
+60 games), where live ones do at 173, and a seat on the live rules wins 12% there
+against 39% on `rhai-5-live-whole`. The tool warns.
+
+Note on `rhai-5-live-whole` (2026-12-25): this is the profile for win rates. Its
+early game is `rhai-5-live`; from turn 100 the rivals are held to the finish of
+29 live Deity games that RHAI v5 won by Science (2026-12-12 to 12-24: mean turn
+174, spread 15). Seats on the live rules, every victory open:
+
+| Settings (100 games each, seeds 98900000+, after the refit of #9610) | Our wins | Rivals' Science wins, mean | Rivals win by |
+|---|---:|---:|---|
+| late science 35, floor 66, pace 1000 | 42% | turn 184 | Diplomacy 29, Science 21, Culture 8 |
+| late science 45, floor 64, pace 1000 | 42% | turn 178 | Science 26, Diplomacy 25, Culture 7 |
+| **late science 55, floor 62, pace 800 (the profile)** | **39%** | **turn 170** | Science 42, Diplomacy 12, Culture 7 |
+| live, Deity six-player since 12-21, all opponents (41 games) | 39% | turn 165 | Science 10, Culture 2 |
+
+What it does not get right: simulated rivals win by Diplomacy in 12 of 100 games,
+and none of 84 live RHAI games ended so (most had that victory off). The later the
+rivals' Science, the more of them do. Our seat also meets 4.5 rivals by turn 100
+against 3.7 live, and 2.6 of them open war on it by then against 2.0. At war by
+turn 45 (45% against 42%) and alive at turn 100 (78% against 67% of 36 games)
+agree within the noise. Read a win effect here as a comparison of two seats on
+the same maps, never as a forecast of the live rate.
 
 ## Screening Modes
 
@@ -140,6 +177,12 @@ python3 tools/deity_gene_screen.py run \
   --work-dir /tmp/deity_rhai_screen --resume \
   --json /tmp/deity_rhai_screen/report.json \
   --markdown /tmp/deity_rhai_screen/report.md
+
+# The same kind of test with its games on GitHub's runners, for this checkout's pushed commit
+# (docs/VERSION_CONTROL.md, "A strategy test's games on idle runners")
+python3 tools/deity_gene_screen.py run --hosted \
+  --profile rhai-5-live --mode paired --genes settle-sooner \
+  --games 300 --start-seed 93500000 --work-dir ~/deity_settle
 
 # Single-gene paired counterfactuals against shared baseline on Deity (no Diplo/Religion)
 python3 tools/deity_gene_screen.py run \
