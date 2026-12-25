@@ -74,6 +74,7 @@ fn a_golden_monumentality_takes_a_tenth_off_a_league_builder() {
         let (mut game, city) = capital(league);
         // A Settler takes a Citizen along.
         game.cities.get_mut(&city).unwrap().pop = 3;
+        game.players[0].civics.insert(crate::name!("foreign_trade"));
         game.players[0]
             .dedications
             .insert("monumentality".to_string());
