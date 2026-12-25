@@ -88,9 +88,9 @@ fitted to them.
 at two, three, four, six and eight majors, Prince to Deity. Then 798 more,
 753 of them duels at every difficulty and speed and 45 at three majors
 (`fit.py --conquest`); and 2,070 after those, 120 at three majors and 1,950
-duels with a setup of the player's own; and 3,360 for the study of the
+duels with a setup of the player's own; and 3,480 for the study of the
 fits by size: 450 at three majors, 570 duels far from the dealt setup, and
-2340 at three majors at other difficulties and speeds and with a setup of the player's own. The games
+2460 at three majors at other difficulties and speeds and with a setup of the player's own. The games
 with a setup are fitted on, each read by a fit made without its fifth.
 
 **The table's age.** The 360 games played after the last refit, on main at
@@ -1430,7 +1430,7 @@ So the Domination regime has fits, for the games it is won in
   on, what it takes off the two headline means together is above zero by
   the whole 95% interval and it puts neither further out by the whole
   interval. Both are kept: the two together +41.0 to +71.5 turns closer at
-  two seats, +1.9 to +24.7 at three.
+  two seats, +1.8 to +24.8 at three.
 - **The fitted clock stands in for the forecaster's conquest clock, and
   nowhere else.** A seat the forecaster reads no conquest for is given none.
   In the duels the seat that goes on to conquer has the forecaster's clock
@@ -1482,23 +1482,23 @@ At a table of two, 616 games set aside at Online speed (115 as dealt):
 | 0.2 | 34.7 | 7.5 | 23.5 | 19.3 | 20.5 | yes | -1.1 | 0.4 |
 | 0.5 | 41.3 | 12.6 | 20.6 | 29.0 | 20.3 | no |  |  |
 
-At a table of three, 562 games set aside at Online speed (222 as dealt):
+At a table of three, 585 games set aside at Online speed (222 as dealt):
 
 | A seat that did not conquer counts | Loss | As dealt: winner's own clock | soonest clock | A setup of the player's own: winner's own clock | soonest clock | Closer than the forecaster on every mean by a standard error | Against the weight of least loss: closer by | standard error |
 |---|---|---|---|---|---|---|---|---|
-| **The forecaster** |  | 26.6 | 6.0 | 33.7 | 6.7 |  |  |  |
-| 0.01 | 22.5 | 13.1 | 10.2 | 13.2 | 8.8 | no |  |  |
-| 0.02 | 22.2 | 13.2 | 9.2 | 13.9 | 8.3 | no |  |  |
-| 0.05 | 21.7 | 14.0 | 7.3 | 14.3 | 7.6 | no |  |  |
-| 0.1 | 22.6 | 15.8 | 5.9 | 16.3 | 7.0 | no |  |  |
-| **0.2, chosen** | 26.6 | 21.1 | 4.9 | 20.7 | 6.3 | yes | least loss |  |
-| 0.5 | 32.1 | 27.1 | 4.5 | 26.5 | 5.9 | no |  |  |
+| **The forecaster** |  | 26.6 | 6.0 | 33.7 | 6.3 |  |  |  |
+| 0.01 | 22.1 | 12.8 | 10.1 | 12.8 | 8.7 | no |  |  |
+| 0.02 | 22.0 | 13.2 | 9.2 | 13.5 | 8.2 | no |  |  |
+| 0.05 | 21.4 | 14.0 | 7.4 | 14.1 | 7.3 | no |  |  |
+| 0.1 | 22.3 | 15.8 | 5.9 | 16.2 | 6.6 | no |  |  |
+| **0.2, chosen** | 25.3 | 19.8 | 5.0 | 19.5 | 6.0 | yes | least loss |  |
+| 0.5 | 31.8 | 27.1 | 4.5 | 26.4 | 5.5 | no |  |  |
 
 Where no weight reads the games as dealt and the games with a setup both
 closer on every mean, the games as dealt choose: they are the ones the fit
 is published for whatever else it is carried to, and a value of a setup is
 carried or not by its own games (below). That was so here on the first 360
-games with a setup; on 1,665 one weight reads both groups closer.
+games with a setup; on 1,785 one weight reads both groups closer.
 
 A table of three is taken less often (18% of its games against 41%),
 and a seat that did not conquer has to count for more there before the
@@ -1550,22 +1550,22 @@ of its own and the same rule:
 
 | Three majors only conquest can win, each read without its fifth | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off | Carried |
 |---|---|---|---|---|---|---|---|---|---|
-| Every one the weight was not chosen on | 1038 | 181 | 82.7 | 77.5 | -3.9 to +15.0 | 50.2 | 42.6 | +4.0 to +11.7 | kept |
-| Every one | 1302 | 228 | 80.9 | 76.0 | -4.6 to +13.7 | 51.8 | 44.4 | +4.2 to +11.1 |  |
-| Online speed | 1122 | 151 | 27.6 | 21.3 | +4.6 to +8.2 | 6.6 | 5.6 | +0.8 to +1.2 | yes |
-| Quick speed | 45 | 10 | 46.5 | 39.6 | none | 13.1 | 12.7 | -0.8 to +1.4 | yes |
-| Standard speed | 45 | 12 | 53.8 | 48.6 | -1.7 to +13.8 | 38.0 | 27.8 | +7.2 to +13.0 | yes |
-| Epic speed | 45 | 27 | 84.8 | 89.8 | -22.1 to +11.4 | 108.0 | 99.3 | +2.4 to +14.7 | yes |
-| Marathon speed | 45 | 28 | 166.6 | 159.0 | -22.4 to +33.0 | 271.6 | 230.7 | +19.5 to +60.8 | yes |
-| Settler | 45 | 8 | 33.4 | 24.0 | none | 7.4 | 6.7 | +0.1 to +1.4 | yes |
-| Chieftain | 180 | 20 | 25.1 | 17.5 | +2.0 to +13.2 | 4.9 | 4.9 | -0.5 to +0.6 | yes |
-| Warlord | 45 | 6 | 29.3 | 20.4 | none | 5.2 | 5.2 | -0.9 to +0.9 | yes |
-| Prince | 705 | 164 | 95.5 | 90.3 | -6.1 to +15.9 | 78.8 | 67.8 | +5.9 to +16.3 | yes |
-| King | 45 | 10 | 32.1 | 24.5 | none | 9.4 | 8.5 | +0.2 to +1.6 | yes |
-| Emperor | 57 | 6 | 11.8 | 11.5 | -2.6 to +3.5 | 7.6 | 6.1 | +0.7 to +2.3 | yes |
-| Immortal | 180 | 12 | 37.2 | 39.7 | -10.0 to +5.5 | 7.6 | 4.5 | +2.5 to +3.6 | yes |
-| Deity | 45 | 2 | 26.2 | 29.4 | none | 7.4 | 3.4 | +3.0 to +5.2 | yes |
-| Pangaea map | 1302 | 228 | 80.9 | 76.0 | -4.6 to +13.7 | 51.8 | 44.4 | +4.2 to +11.1 |  |
+| Every one the weight was not chosen on | 1038 | 181 | 82.7 | 77.5 | -4.1 to +15.2 | 50.2 | 42.6 | +4.1 to +11.7 | kept |
+| Every one | 1302 | 228 | 80.9 | 75.8 | -4.4 to +13.9 | 51.8 | 44.4 | +4.2 to +11.1 |  |
+| Online speed | 1122 | 151 | 27.6 | 21.2 | +4.6 to +8.3 | 6.6 | 5.6 | +0.8 to +1.2 | yes |
+| Quick speed | 45 | 10 | 46.5 | 39.3 | none | 13.1 | 12.7 | -0.8 to +1.5 | yes |
+| Standard speed | 45 | 12 | 53.8 | 48.3 | -1.4 to +14.1 | 38.0 | 27.8 | +7.3 to +13.1 | yes |
+| Epic speed | 45 | 27 | 84.8 | 90.0 | -21.8 to +10.3 | 108.0 | 99.4 | +2.4 to +14.5 | yes |
+| Marathon speed | 45 | 28 | 166.6 | 158.5 | -21.9 to +33.8 | 271.6 | 230.5 | +19.9 to +60.8 | yes |
+| Settler | 45 | 8 | 33.4 | 23.7 | none | 7.4 | 6.7 | +0.1 to +1.5 | yes |
+| Chieftain | 180 | 20 | 25.1 | 17.4 | +2.1 to +13.3 | 4.9 | 4.9 | -0.5 to +0.6 | yes |
+| Warlord | 45 | 6 | 29.3 | 20.3 | none | 5.2 | 5.2 | -0.9 to +0.9 | yes |
+| Prince | 705 | 164 | 95.5 | 90.1 | -6.0 to +16.1 | 78.8 | 67.7 | +6.0 to +16.3 | yes |
+| King | 45 | 10 | 32.1 | 24.4 | none | 9.4 | 8.5 | +0.1 to +1.6 | yes |
+| Emperor | 57 | 6 | 11.8 | 11.5 | -2.6 to +3.5 | 7.6 | 6.2 | +0.6 to +2.3 | yes |
+| Immortal | 180 | 12 | 37.2 | 39.6 | -9.9 to +5.7 | 7.6 | 4.6 | +2.4 to +3.6 | yes |
+| Deity | 45 | 2 | 26.2 | 29.2 | none | 7.4 | 3.4 | +3.0 to +5.1 | yes |
+| Pangaea map | 1302 | 228 | 80.9 | 75.8 | -4.4 to +13.9 | 51.8 | 44.4 | +4.2 to +11.1 |  |
 
 Kept, and carried to Online, Quick, Standard, Epic and Marathon speeds and to Settler, Chieftain, Warlord, Prince, King, Emperor, Immortal and Deity: 40 tables of three.
 The seat that wins reads 82.7 turns out by the forecaster and 77.5 by the fit;
@@ -1576,11 +1576,11 @@ clock already sits.
 | Each size by its own fit and by the other's | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off |
 |---|---|---|---|---|---|---|---|---|
 | Duels, by the fit of duels (each game without its fifth) | 777 | 321 | 69.9 | 38.6 | +21.3 to +42.1 | 112.5 | 87.8 | +19.6 to +30.1 |
-| Duels, by the fit of three, which saw none | 777 | 321 | 69.9 | 54.1 | +5.2 to +27.2 | 112.5 | 83.3 | +22.5 to +36.3 |
-| Three majors, by the fit of three (each game without its fifth) | 1302 | 228 | 80.9 | 76.0 | -4.6 to +13.7 | 51.8 | 44.4 | +4.2 to +11.1 |
+| Duels, by the fit of three, which saw none | 777 | 321 | 69.9 | 54.2 | +5.2 to +27.2 | 112.5 | 83.4 | +22.4 to +36.3 |
+| Three majors, by the fit of three (each game without its fifth) | 1302 | 228 | 80.9 | 75.8 | -4.4 to +13.9 | 51.8 | 44.4 | +4.2 to +11.1 |
 | Three majors, by the fit of duels, which saw none | 1302 | 228 | 80.9 | 90.2 | -24.4 to +6.1 | 51.8 | 45.1 | +2.7 to +11.1 |
 
-Each size is read closer by its own fit than by the other's: the two means together 126.4 against 137.4 for the duels, 120.4 against 135.3 at three majors.
+Each size is read closer by its own fit than by the other's: the two means together 126.4 against 137.5 for the duels, 120.2 against 135.3 at three majors.
 
 | Never fitted on, read by the fit of the duels | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off |
 |---|---|---|---|---|---|---|---|---|
@@ -1691,34 +1691,34 @@ Then every combination of the four kinds, each thing no further than that:
 
 Every combination reads closer: the fit speaks for all four at once.
 
-**Three majors with a setup of the player's own**, 1,665 games, forty-five
+**Three majors with a setup of the player's own**, 1,785 games, forty-five
 a value with one thing set, by the fit of three, which is made on them too
 and reads each without its fifth:
 
 | Three majors only conquest can win, one thing set, each read without its fifth | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off | Closer |
 |---|---|---|---|---|---|---|---|---|---|
-| Starts 1 era later | 45 | 6 | 25.3 | 21.8 | none | 6.5 | 7.7 | -2.6 to +0.2 | yes |
-| Starts 2 eras later | 45 | 10 | 32.6 | 20.7 | +4.5 to +21.3 | 9.7 | 8.4 | +0.1 to +2.5 | yes |
-| Starts 3 eras later | 45 | 14 | 33.4 | 21.3 | +5.7 to +19.1 | 14.0 | 14.8 | -3.0 to +1.4 | yes |
-| Starts 4 eras later | 45 | 13 | 26.7 | 15.7 | +5.7 to +17.0 | 11.1 | 11.4 | -1.9 to +1.3 | yes |
-| Starts 5 eras later | 45 | 9 | 39.1 | 24.4 | none | 9.2 | 9.3 | -1.2 to +1.1 | yes |
-| Starts 6 eras later | 45 | 15 | 29.0 | 20.6 | +3.8 to +13.4 | 13.3 | 13.4 | -1.3 to +1.2 | yes |
-| Starts 7 eras later | 45 | 8 | 36.4 | 13.4 | none | 10.1 | 10.7 | -2.3 to +1.0 | yes |
-| Starts 8 eras later | 135 | 7 | 25.1 | 18.7 | none | 3.7 | 4.9 | -1.9 to -0.6 | no |
-| Turn limit 1 tenth short | 45 | 6 | 21.0 | 14.3 | none | 3.0 | 2.9 | -0.3 to +0.5 | yes |
-| Turn limit 2 tenths short | 45 | 2 | 6.9 | 6.2 | none | 0.4 | 0.3 | +0.0 to +0.1 | yes |
+| Starts 1 era later | 45 | 6 | 25.3 | 21.8 | none | 6.5 | 7.6 | -2.5 to +0.3 | yes |
+| Starts 2 eras later | 45 | 10 | 32.6 | 20.6 | +4.4 to +21.4 | 9.7 | 8.3 | +0.2 to +2.6 | yes |
+| Starts 3 eras later | 45 | 14 | 33.4 | 21.4 | +5.6 to +18.9 | 14.0 | 14.8 | -3.0 to +1.4 | yes |
+| Starts 4 eras later | 45 | 13 | 26.7 | 15.8 | +5.7 to +16.9 | 11.1 | 11.4 | -1.9 to +1.4 | yes |
+| Starts 5 eras later | 45 | 9 | 39.1 | 24.5 | none | 9.2 | 9.3 | -1.3 to +1.1 | yes |
+| Starts 6 eras later | 45 | 15 | 29.0 | 20.9 | +3.4 to +13.1 | 13.3 | 13.4 | -1.3 to +1.1 | yes |
+| Starts 7 eras later | 45 | 8 | 36.4 | 13.2 | none | 10.1 | 10.7 | -2.3 to +1.1 | yes |
+| Starts 8 eras later | 135 | 7 | 25.1 | 18.5 | none | 3.7 | 5.0 | -2.0 to -0.6 | no |
+| Turn limit 1 tenth short | 45 | 6 | 21.0 | 14.2 | none | 3.0 | 2.9 | -0.3 to +0.5 | yes |
+| Turn limit 2 tenths short | 45 | 2 | 6.9 | 6.6 | none | 0.4 | 0.3 | +0.0 to +0.1 | yes |
 | Turn limit 3 tenths short | 45 | 0 | none | none | none | 0.0 | 0.1 | -0.2 to +0.0 | no |
 | Turn limit 4 tenths short | 45 | 0 | none | none | none | 0.0 | 0.0 | +0.0 to +0.0 | no |
 | Turn limit 5 tenths short | 45 | 0 | none | none | none | 0.0 | 0.0 | +0.0 to +0.0 | no |
 | Turn limit 6 tenths short | 45 | 0 | none | none | none | 0.0 | 0.0 | +0.0 to +0.0 | no |
-| Map 1 size larger | 135 | 10 | 28.6 | 26.0 | none | 3.5 | 3.1 | +0.0 to +0.7 | yes |
-| Map 2 sizes larger | 45 | 4 | 21.2 | 18.6 | none | 2.5 | 2.1 | +0.1 to +0.7 | yes |
+| Map 1 size larger | 135 | 10 | 28.6 | 25.9 | none | 3.5 | 3.1 | +0.0 to +0.7 | yes |
+| Map 2 sizes larger | 45 | 4 | 21.2 | 18.5 | none | 2.5 | 2.2 | +0.1 to +0.7 | yes |
 | Map 3 sizes larger | 45 | 0 | none | none | none | 0.1 | 0.0 | +0.0 to +0.1 | yes |
 | The Mercy Rule | 45 | 0 | none | none | none | 39.9 | 39.8 | -0.5 to +0.9 | yes |
 
 The fit of three is carried to a start up to seven eras later, a turn
 limit up to two tenths short, a map up to three sizes larger and the Mercy
-Rule, each alone; not to a start eight eras later (3.7 to 4.9 on the
+Rule, each alone; not to a start eight eras later (3.7 to 5.0 on the
 soonest clock: the soonest clock reads further out by the whole interval)
 and a turn limit three tenths short (0.0 to 0.1 on the soonest clock: the
 two means together read no closer). A value is carried as far as every
@@ -1726,41 +1726,54 @@ value before it is, as at a table of two.
 
 | Three majors only conquest can win, several things set, each no further than the fit is carried to it alone | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off | Closer |
 |---|---|---|---|---|---|---|---|---|---|
-| Starts 1 era later, beside something else | 195 | 15 | 27.8 | 18.7 | +3.1 to +16.9 | 10.7 | 10.3 | +0.1 to +0.8 | yes |
-| Starts 2 eras later, beside something else | 75 | 12 | 26.6 | 21.6 | -2.5 to +13.1 | 5.2 | 4.6 | -0.0 to +1.2 | yes |
-| Starts 3 eras later, beside something else | 45 | 13 | 34.3 | 17.8 | +9.3 to +24.2 | 10.1 | 8.6 | +0.5 to +2.7 | yes |
-| Starts 4 eras later, beside something else | 45 | 9 | 26.1 | 14.7 | none | 5.7 | 5.5 | -1.0 to +1.1 | yes |
-| Starts 5 eras later, beside something else | 45 | 13 | 24.4 | 13.9 | +5.4 to +16.7 | 7.3 | 6.5 | +0.1 to +1.6 | yes |
-| Starts 6 eras later, beside something else | 45 | 10 | 34.2 | 20.1 | +7.6 to +22.6 | 8.7 | 8.6 | -1.1 to +1.3 | yes |
-| Starts 7 eras later, beside something else | 45 | 5 | 31.7 | 21.5 | none | 3.7 | 3.8 | -1.0 to +0.8 | yes |
-| Turn limit 1 tenth short, beside something else | 390 | 60 | 28.1 | 17.0 | +7.9 to +14.7 | 9.2 | 8.8 | +0.1 to +0.7 | yes |
-| Turn limit 2 tenths short, beside something else | 180 | 16 | 28.4 | 18.6 | +6.0 to +14.5 | 5.8 | 5.5 | +0.0 to +0.4 | yes |
-| Map 1 size larger, beside something else | 240 | 13 | 31.6 | 26.3 | -3.0 to +15.2 | 8.4 | 8.1 | +0.1 to +0.6 | yes |
-| The Mercy Rule, beside something else | 180 | 0 | none | none | none | 23.1 | 23.1 | -0.3 to +0.3 | no |
+| Starts 1 era later, beside something else | 255 | 17 | 28.7 | 20.0 | +3.5 to +15.4 | 8.6 | 8.0 | +0.3 to +0.9 | yes |
+| Starts 2 eras later, beside something else | 75 | 12 | 26.6 | 21.6 | -2.1 to +12.9 | 5.2 | 4.6 | -0.0 to +1.2 | yes |
+| Starts 3 eras later, beside something else | 45 | 13 | 34.3 | 17.8 | +9.3 to +24.1 | 10.1 | 8.5 | +0.5 to +2.7 | yes |
+| Starts 4 eras later, beside something else | 45 | 9 | 26.1 | 14.9 | none | 5.7 | 5.5 | -1.0 to +1.1 | yes |
+| Starts 5 eras later, beside something else | 45 | 13 | 24.4 | 14.0 | +5.2 to +16.7 | 7.3 | 6.5 | +0.1 to +1.6 | yes |
+| Starts 6 eras later, beside something else | 45 | 10 | 34.2 | 20.0 | +7.5 to +22.9 | 8.7 | 8.6 | -1.1 to +1.4 | yes |
+| Starts 7 eras later, beside something else | 45 | 5 | 31.7 | 21.6 | none | 3.7 | 3.8 | -1.0 to +0.8 | yes |
+| Turn limit 1 tenth short, beside something else | 450 | 62 | 27.4 | 16.7 | +7.6 to +14.2 | 7.9 | 7.6 | +0.1 to +0.6 | yes |
+| Turn limit 2 tenths short, beside something else | 180 | 16 | 28.4 | 18.7 | +6.0 to +14.2 | 5.8 | 5.5 | +0.0 to +0.4 | yes |
+| Map 1 size larger, beside something else | 240 | 13 | 31.6 | 25.9 | -2.0 to +15.2 | 8.4 | 8.1 | +0.1 to +0.6 | yes |
+| Map 2 sizes larger, beside something else | 60 | 4 | 21.6 | 18.4 | none | 2.3 | 1.7 | +0.3 to +1.1 | yes |
+| Map 3 sizes larger, beside something else | 60 | 0 | none | none | none | 0.6 | 0.2 | +0.1 to +0.8 | yes |
+| The Mercy Rule, beside something else | 180 | 0 | none | none | none | 23.1 | 23.1 | -0.3 to +0.3 | yes |
 
 Beside something else the fit of three reads a start up to seven eras
-later, a turn limit up to two tenths short and a map one size larger
-closer; not the Mercy Rule (23.1 to 23.1 on the soonest clock over 180
-games, none of them ended by conquest).
+later, a turn limit up to two tenths short, a map up to three sizes larger
+and the Mercy Rule closer.
 
 | Three majors only conquest can win, by what is set together | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off | Closer |
 |---|---|---|---|---|---|---|---|---|---|
-| A larger map, a shorter turn limit | 60 | 5 | 23.8 | 20.7 | none | 1.8 | 1.8 | -0.1 to +0.2 | yes |
-| A larger map, a later start | 60 | 6 | 34.7 | 33.4 | none | 5.9 | 4.8 | +0.3 to +1.9 | yes |
-| A shorter turn limit, a later start | 315 | 69 | 28.1 | 17.0 | +8.2 to +14.2 | 6.7 | 6.1 | +0.2 to +0.9 | yes |
-| A larger map, a shorter turn limit, a later start | 60 | 2 | 41.9 | 17.5 | none | 1.5 | 1.5 | -0.5 to +0.5 | yes |
+| A larger map, the Mercy Rule | 15 | 0 | none | none | none | 37.6 | 37.9 | -0.8 to +0.0 | no |
+| A larger map, a shorter turn limit | 120 | 7 | 18.7 | 16.5 | none | 1.1 | 1.0 | -0.0 to +0.2 | yes |
+| A larger map, a later start | 120 | 8 | 34.6 | 31.3 | none | 4.2 | 3.1 | +0.6 to +1.5 | yes |
+| The Mercy Rule, a shorter turn limit | 90 | 0 | none | none | none | 18.8 | 18.7 | -0.0 to +0.3 | yes |
+| The Mercy Rule, a later start | 15 | 0 | none | none | none | 41.9 | 42.5 | -3.2 to +2.2 | no |
+| A shorter turn limit, a later start | 315 | 69 | 28.1 | 17.1 | +8.1 to +14.1 | 6.7 | 6.1 | +0.2 to +0.9 | yes |
+| A larger map, the Mercy Rule, a shorter turn limit | 15 | 0 | none | none | none | 19.1 | 18.7 | +0.0 to +1.2 | no |
+| A larger map, the Mercy Rule, a later start | 15 | 0 | none | none | none | 32.8 | 32.8 | -1.3 to +1.2 | no |
+| A larger map, a shorter turn limit, a later start | 60 | 2 | 41.9 | 18.0 | none | 1.5 | 1.5 | -0.5 to +0.5 | yes |
+| The Mercy Rule, a shorter turn limit, a later start | 15 | 0 | none | none | none | 20.0 | 20.4 | -1.5 to +0.3 | no |
+| A larger map, the Mercy Rule, a shorter turn limit, a later start | 15 | 0 | none | none | none | 12.5 | 12.1 | +0.0 to +1.0 | no |
 
 The pairs say which kinds the fit of three speaks for beside one another:
 kinds whose every pair read closer, and of such sets the one whose pairs
 hold the most games. Here that is a larger map with a shorter turn limit
-(60 games), a larger map with a later start (60 games) and a shorter turn
-limit with a later start (315 games). The fit of three speaks for three at
-once, each as far as it is carried beside others. There is no further kind
-among them to set. The rule before spoke for as many at once as every
-combination played read closer, so a pair with too few games held back
-every other pair, a later start with a shorter limit among them. The pairs
-and the three with a larger map were then played to sixty games each. The
-duels, where every pair reads closer, are read as they were.
+(120 games), a larger map with a later start (120 games) and a shorter
+turn limit with a later start (315 games). Kept apart: a larger map with
+the Mercy Rule (15 games, fewer than the forty the rule asks); the Mercy
+Rule with a shorter turn limit (90 games, closer); the Mercy Rule with a
+later start (15 games, fewer than the forty the rule asks). A pair that
+reads closer among those shares a kind with a pair that does not, and of
+the two sets the one with the more games is kept. The fit of three speaks
+for three at once, each as far as it is carried beside others. There is no
+further kind among them to set. The rule before spoke for as many at once
+as every combination played read closer, so a pair with too few games held
+back every other pair, a later start with a shorter limit among them. The
+pairs and the three with a larger map were then played to sixty games
+each. The duels, where every pair reads closer, are read as they were.
 
 Nor is there anything to take away where another road is open. The
 forecaster's own conquest clock is on 1.0% of seat readings in those 3,922
@@ -2079,11 +2092,15 @@ games' spread allows for chance.
     whole interval (eight eras late on 135 games, the soonest clock 25.7 to 27.6 (-2.9 to -0.9)).
   - *Three majors only conquest can win, with a setup the fit of three is
     not carried to.* Each by its own games, read by a fit made without their
-    fifth: a start eight eras late (the seat that wins 25.1 to 18.7, the
-    soonest clock 3.7 to 4.9 (-1.9 to -0.6)); a turn limit three tenths
+    fifth: a start eight eras late (the seat that wins 25.1 to 18.5, the
+    soonest clock 3.7 to 5.0 (-2.0 to -0.6)); a turn limit three tenths
     short or more (every game runs to its limit, where the forecaster's
     clock, held to it, reads the turn); the Mercy Rule beside something else
-    (the soonest clock 23.1 to 23.1 over 180 games, none ended by conquest).
+    (a kind is spoken for beside others where every pair of it reads closer:
+    a larger map with the Mercy Rule, 15 games, fewer than the forty the
+    rule asks; the Mercy Rule with a shorter turn limit, 90 games, closer;
+    the Mercy Rule with a later start, 15 games, fewer than the forty the
+    rule asks).
   - *Score.* The last turn's rule reads it (above).
 - **Domination has a fitted clock where only conquest can win, at a table
   of two and at a table of three** (`Fit::Conquest`,
@@ -2106,7 +2123,7 @@ games' spread allows for chance.
 - **A fit of conquests is made on the games with a setup of the player's
   own as well, the setup among its readings,** and speaks for a duel so set
   up as far as duels played so read closer by it, each read without its
-  fifth: a start up to seven eras later, a turn limit up to six tenths short, a map up to three sizes larger and the Mercy Rule, and all four together. At three majors: a start up to seven eras later, a turn limit up to two tenths short, a map up to three sizes larger and the Mercy Rule, and three at once of a start up to seven eras later, a turn limit up to two tenths short and a map one size larger.
+  fifth: a start up to seven eras later, a turn limit up to six tenths short, a map up to three sizes larger and the Mercy Rule, and all four together. At three majors: a start up to seven eras later, a turn limit up to two tenths short, a map up to three sizes larger and the Mercy Rule, and three at once of a start up to seven eras later, a turn limit up to two tenths short and a map up to three sizes larger.
 - **A recorded game's own turn limit is read by the mirror's fit** at the
   tables that fit is published at, where the limit is one the fit of the
   engine's own games reads alone (`MIRROR_OWN_LIMITS`): on the 6 recorded
@@ -2236,6 +2253,6 @@ Judgements, and what each rests on:
   duels: a map two or three sizes larger and a start seven or eight eras
   late, ninety more games each, and each beside a later start, a shorter
   limit, the Mercy Rule and all three), and 20270114000000 to
-  20270114142029 (2340 games at three majors, forty-five a set, a thousand
-  seeds apart: Settler, Chieftain, Emperor, Immortal, Deity, Quick speed, Standard speed, Epic speed and Marathon speed, eighteen things of the player's own one at a time (a start one to eight eras late, a turn limit one to six tenths short, a map one to three sizes larger, the Mercy Rule), and 555 games with several at once, fifteen or thirty a set: every combination of the four at their nearest values, two of the next, a shorter limit under the Mercy Rule to forty-five games at one tenth and at two, and a start one to seven eras late with a limit one or two tenths short, forty-five games a start; then 450 more of the kinds the fit of three was not carried to on forty-five games: 135 at Immortal, 135 at Chieftain, 90 with a start eight eras late and 90 on a map one size larger; and 120 with a map one size larger beside a later start, a shorter limit and both).
+  20270114153029 (2460 games at three majors, forty-five a set, a thousand
+  seeds apart: Settler, Chieftain, Emperor, Immortal, Deity, Quick speed, Standard speed, Epic speed and Marathon speed, eighteen things of the player's own one at a time (a start one to eight eras late, a turn limit one to six tenths short, a map one to three sizes larger, the Mercy Rule), and 555 games with several at once, fifteen or thirty a set: every combination of the four at their nearest values, two of the next, a shorter limit under the Mercy Rule to forty-five games at one tenth and at two, and a start one to seven eras late with a limit one or two tenths short, forty-five games a start; then 450 more of the kinds the fit of three was not carried to on forty-five games: 135 at Immortal, 135 at Chieftain, 90 with a start eight eras late and 90 on a map one size larger; and 120 with a map one size larger beside a later start, a shorter limit and both; and 120 with a map two and three sizes larger beside a later start and beside a shorter limit).
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).

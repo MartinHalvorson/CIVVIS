@@ -11,7 +11,11 @@
 //!
 //! Usage: audit [--games N] [--start-seed N] [--players N] [--turns N]
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
-//!              [--genome deployment|stock] [--quiet]
+//!              [--genome deployment|stock] [--roster-order] [--quiet]
+//!
+//! Each seed draws its own civilizations, so a batch plays all of them.
+//! `--roster-order` seats the first ones of the roster in every game, as this
+//! binary did until 2026-12-25; the older numbers below come from those.
 //!
 //! ## ⚠⚠ WHICH AGENT THIS AUDITS, AND WHY THE DEFAULT CHANGED
 //!
@@ -1311,6 +1315,7 @@ fn main() {
     });
     let turns = number(&args, "--turns", i64::from(speed_turns.turns)).max(1) as u32;
     let quiet = args.iter().any(|arg| arg == "--quiet");
+    let roster_order = args.iter().any(|arg| arg == "--roster-order");
     // ⚠⚠ WHICH AGENT IS BEING AUDITED. `AdvancedAi::fleet` is
     // `AdvancedAi::new()` per seat -- the STOCK controller, with no repair
     // bundle and no ledger. That is not what ships: the native deployment
@@ -1334,6 +1339,9 @@ fn main() {
             city_states,
         );
         options.speed = speed.clone();
+        // The roster's own order seats the same few civilizations in every game,
+        // and the rules of all the others go unplayed.
+        options.randomize_civs = !roster_order;
         let mut g = Game::new_with(options);
         let mut ais = AdvancedAi::fleet(&g);
         if genome != "stock" {

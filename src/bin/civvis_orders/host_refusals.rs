@@ -1020,7 +1020,7 @@ impl HostOrderRefusals {
         }
         let legal = board
             .game
-            .legal_actions_within(0, civvis::game::ActionFamilies::CORE);
+            .legal_actions_within(0, civvis::game::ActionFamilies::STRIKES);
         let mut count = 0;
         for i in 0..orders.len() {
             let order = &orders[i];
