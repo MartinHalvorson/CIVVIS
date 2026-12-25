@@ -3,7 +3,8 @@
 -- they order must be allowed, or it is a problem. The pace is invented: an order is
 -- done on the next turn, or in every other game after what it costs. In every third game the
 -- rival's own AI takes a city back the turn after an order, as in Civ VI. Wars, sieges, launches,
--- religions and debts come and go by seed.
+-- religions and debts come and go by seed. Builders walk and improve the land, some of them on
+-- the orders of the rival's own AI.
 local tables, options = ...
 local problems, counts, turn = {}, {}, 0
 local said = {}
@@ -107,10 +108,20 @@ local function group(list)
             for _, member in ipairs(list) do if member.id == id then return member end end
         end}
 end
-local function newUnit(name, x, y)
+local born = 0
+local function newUnit(name, x, y, owner)
     local row = tables.Units.names[name]
-    return {GetType = constant(row.Index), GetUnitType = constant(row.Index), GetBuildCharges = constant(3),
-        GetX = constant(x), GetY = constant(y), GetID = constant(x), GetOwner = constant(0)}
+    born = born + 1
+    local unit = {id = born, x = x, y = y, builder = name == "UNIT_BUILDER", charges = row.BuildCharges or 0, moves = 2, shown = 2, kept = {}}
+    unit.GetType, unit.GetUnitType, unit.GetID, unit.GetOwner = constant(row.Index), constant(row.Index), constant(born), constant(owner)
+    function unit:GetX() return self.x end
+    function unit:GetY() return self.y end
+    function unit:GetBuildCharges() return self.charges end
+    function unit:GetMovesRemaining() return self.moves end
+    function unit:HasMovedIntoZOC() return now.near and self.id % 5 == 0 end
+    function unit:GetProperty(key) if self.kept[key] ~= nil then return self.kept[key] end end
+    function unit:SetProperty(key, value) self.kept[key] = value end
+    return unit
 end
 
 local players = {}
@@ -124,7 +135,10 @@ local function newPlayer(id, seat)
     me.GetTreasury, me.GetDiplomacy = constant(treasury), constant(diplomacy)
     me.GetCities, me.GetUnits = constant(group(me.cities)), constant(group(me.units))
     me.GetEra = function() return math.min(7, math.floor(turn / 15)) end
-    me.GetFavor = constant(30)
+    me.GetFavor, me.IsBarbarian = constant(30), constant(false)
+    me.GetResources = constant({IsResourceVisible = function(_, index)
+        return byIndex("Resources", index, "IsResourceVisible").PrereqTech == nil
+    end})
     me.GetInfluence = constant({GetTokensToGive = constant(0)})
     me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
     me.GetReligion = constant({GetFaithYield = constant(5),
@@ -291,6 +305,11 @@ local function newPlayer(id, seat)
     return me
 end
 
+-- Civ VI has one Builder a tile.
+local function builderAt(me, x, y)
+    for _, unit in ipairs(me.units) do if unit.builder and unit.x == x and unit.y == y then return unit end end
+end
+
 local operation = {BUILD = 1, PARAM_BUILDING_TYPE = "building", PARAM_DISTRICT_TYPE = "district",
     PARAM_PROJECT_TYPE = "project", PARAM_UNIT_TYPE = "unit", PARAM_INSERT_MODE = "mode", VALUE_REPLACE_AT = "replace",
     PARAM_QUEUE_DESTINATION_LOCATION = "place", PARAM_X = "x", PARAM_Y = "y"}
@@ -338,6 +357,13 @@ local function newCity(me)
     end})
     function city:GetPopulation() return self.people end
     function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
+    -- Room for four and for two more with each of some buildings, and now and then too few amenities.
+    city.GetGrowth = constant({GetHousing = function()
+            local room = 4
+            for name in pairs(city.buildings) do room = room + 2 * (tables.Buildings.names[name].Housing or 0) end
+            return room
+        end, GetFoodSurplus = function() return 3 - id % 3 end, GetAmenities = constant(1),
+        GetAmenitiesNeeded = function() return math.floor(city.people / 3) end})
     -- The yield buttons of the city panel. One pressed for nothing is a mistake too.
     local favored = {}
     city.GetCitizens = constant({
@@ -427,7 +453,9 @@ local function newCity(me)
             self.people = self.people - 1
             newCity(me)
         elseif unit then
-            me.units[#me.units+1] = newUnit(unit.UnitType, city:GetX() + 5, city:GetY())
+            local x = city:GetX()
+            while unit.UnitType == "UNIT_BUILDER" and builderAt(me, x, city:GetY()) do x = x + 1 end
+            me.units[#me.units+1] = newUnit(unit.UnitType, x, city:GetY(), me.id)
         end
     end
     -- The game's own AI fills a queue the rival left empty, with whatever it may start.
@@ -452,16 +480,25 @@ newCity(players[0])
 for i, seat in ipairs(options.seats) do
     local me = newPlayer(i, seat)
     newCity(me)
-    me.units[1] = newUnit("UNIT_WARRIOR", 20, 10 * i + 10)
+    me.units[1] = newUnit("UNIT_WARRIOR", 20, 10 * i + 10, i)
 end
 local majors = {players[0], players[1], players[2]}
 
+-- What Builders made, by plot. Woods, hills and resources lie where the numbers of a plot say so.
+local improved = {}
+local resources = {}
+for row in tables.Resources() do
+    if row.ResourceClassType ~= "RESOURCECLASS_ARTIFACT" then resources[#resources+1] = row.Index end
+end
 local function newPlot(x, y)
-    return {GetX = constant(x), GetY = constant(y), GetIndex = constant(100 * y + x), IsWater = constant(false),
+    local index = 100 * y + x
+    return {GetX = constant(x), GetY = constant(y), GetIndex = constant(index), IsWater = constant(false),
         IsCoastalLand = constant(x % 2 == 0), IsImpassable = constant(false), IsFreshWater = constant(true),
-        GetOwner = constant((x + y) % 5 == 0 and -1 or math.floor(y / 10) - 1), GetWorkerCount = constant(1),
-        GetTerrainType = constant(tables.Terrains.names.TERRAIN_PLAINS.Index), GetFeatureType = constant(-1),
-        GetResourceType = constant(-1), GetDistrictType = constant(-1), GetImprovementType = constant(-1),
+        GetOwner = constant((x + y) % 5 == 0 and -1 or math.floor(y / 10) - 1), GetWorkerCount = constant((x + y + turn) % 4 > 0 and 1 or 0),
+        GetTerrainType = constant(tables.Terrains.names[x % 3 == 0 and "TERRAIN_PLAINS_HILLS" or "TERRAIN_PLAINS"].Index),
+        GetFeatureType = constant(index % 7 == 0 and tables.Features.names.FEATURE_FOREST.Index or -1),
+        GetResourceType = constant(index % 4 == 1 and resources[(index + options.seed) % #resources + 1] or -1),
+        GetDistrictType = constant(-1), GetImprovementType = function() return improved[index] or -1 end,
         GetAdjacencyYield = function(_, _, _, district, yield)
             byIndex("Districts", district, "GetAdjacencyYield")
             byIndex("Yields", yield, "GetAdjacencyYield")
@@ -469,6 +506,97 @@ local function newPlot(x, y)
         end}
 end
 local function near(city, step) return 100 * city:GetY() + city:GetX() + step end
+local function unitsAt(x, y)
+    local found = {}
+    for id = 0, 2 do
+        for _, unit in ipairs(players[id].units) do if unit.x == x and unit.y == y then found[#found+1] = unit end end
+    end
+    -- The only computer unit a rival ever sees nearby: a Warrior of the human player.
+    if now.near and (x + 3 * y + turn) % 9 == 0 then found[#found+1] = newUnit("UNIT_WARRIOR", x, y, 0) end
+    return found
+end
+-- Improvements the rules allow on a plot, for the unit panel.
+local fits
+local function improvementsFor(me, plot)
+    if not fits then
+        fits = {}
+        for kind, column in pairs({Improvement_ValidTerrains = "TerrainType", Improvement_ValidFeatures = "FeatureType",
+                Improvement_ValidResources = "ResourceType"}) do
+            for row in tables[kind]() do fits[row[column]] = fits[row[column]] or {} table.insert(fits[row[column]], row) end
+        end
+    end
+    local resource, feature = tables.Resources.rows[plot:GetResourceType()], tables.Features.rows[plot:GetFeatureType()]
+    if resource and not me:GetResources():IsResourceVisible(resource.Index) then resource = nil end
+    local list, terrain = {}, tables.Terrains.rows[plot:GetTerrainType()]
+    for _, row in ipairs(fits[resource and resource.ResourceType or feature and feature.FeatureType or terrain.TerrainType] or {}) do
+        local made = tables.Improvements.names[row.ImprovementType]
+        if made.Buildable and not made.TraitType and me.reached(made) and me.reached(row) and not (row.MustRemoveFeature and feature) then
+            list[#list+1] = made.Index
+        end
+    end
+    return list
+end
+local function atWork(unit)
+    if not unit.builder or unit:GetOwner() ~= playing then error("an order for a unit that is not its Builder", 0) end
+    return players[playing]
+end
+-- The calls for units that each side of the scripts has. The interface looks and does nothing.
+local unitOperation = {BUILD_IMPROVEMENT = 11, PARAM_X = "x", PARAM_Y = "y", PARAM_IMPROVEMENT_TYPE = "improvement"}
+local unitCalls = {
+    CivvisReport = {
+        CanStartOperation = function(unit, kind, _, ask, all)
+            assert(kind == unitOperation.BUILD_IMPROVEMENT and ask.x == unit.x and ask.y == unit.y, "the panel of another tile")
+            local me, plot = atWork(unit), newPlot(unit.x, unit.y)
+            if unit:GetMovesRemaining() <= 0 or plot:GetOwner() ~= playing or plot:GetImprovementType() >= 0 then return false end
+            local list = improvementsFor(me, plot)
+            -- For "no advice" the game gives a number that is no improvement.
+            if all then return #list > 0, {list = list, best = plot:GetIndex() % 2 == 0 and list[1] or -559038737} end
+            for _, index in ipairs(list) do if tables.Improvements.rows[index].Hash == ask.improvement then return true end end
+            return false
+        end,
+        GetMoveToPathEx = function(unit, goal)
+            atWork(unit)
+            local x, y, toX, toY = unit.x, unit.y, goal % 100, math.floor(goal / 100)
+            local plots = {100 * y + x}
+            while (x ~= toX or y ~= toY) and #plots < 30 do
+                x = x + (toX > x and 1 or toX < x and -1 or 0)
+                y = y + (toY > y and 1 or toY < y and -1 or 0)
+                plots[#plots+1] = 100 * y + x
+            end
+            return {plots = plots}
+        end,
+        GetReachableMovement = function(unit)
+            local far, list = atWork(unit) and unit.moves, {}
+            for dx = -far, far do for dy = -far, far do list[#list+1] = 100 * (unit.y + dy) + unit.x + dx end end
+            return list
+        end},
+    CivvisRivals = {
+        MoveUnit = function(unit, x, y)
+            atWork(unit)
+            if unit.moves <= 0 or math.max(math.abs(x - unit.x), math.abs(y - unit.y)) ~= 1 or builderAt(players[playing], x, y) then
+                error("a step the unit cannot make", 0)
+            end
+            unit.x, unit.y, unit.moves = x, y, unit.moves - 1
+            count("walk", unit.id .. " to " .. x .. "," .. y)
+        end,
+        FinishMoves = function(unit) atWork(unit) unit.moves = 0 end,
+        Kill = function(unit)
+            local me = atWork(unit)
+            if (unit.used or 0) < unit.charges then error("a Builder sent away with work left in it", 0) end
+            for i = #me.units, 1, -1 do if me.units[i] == unit then table.remove(me.units, i) end end
+        end}}
+local improvementBuilder = {SetImprovementType = function(plot, index, id)
+    local row, worker = byIndex("Improvements", index, "SetImprovementType"), builderAt(players[id], plot:GetX(), plot:GetY())
+    if id ~= playing or not worker or worker.moves <= 0 or (worker.used or 0) >= worker.charges then
+        error("an improvement without a Builder for it", 0)
+    end
+    if plot:GetOwner() ~= id or plot:GetImprovementType() >= 0 then error("an improvement where none can be", 0) end
+    local allowed = false
+    for _, may in ipairs(improvementsFor(players[id], plot)) do allowed = allowed or may == index end
+    if not allowed then error("an improvement the rules refuse: " .. row.ImprovementType, 0) end
+    improved[plot:GetIndex()], worker.used = index, (worker.used or 0) + 1
+    count("improve", row.ImprovementType .. " at " .. plot:GetIndex())
+end}
 local function event()
     local handlers = {}
     return setmetatable({Add = function(handler) handlers[#handlers+1] = handler end}, {__call = function(_, ...)
@@ -533,11 +661,15 @@ local game = setmetatable({
         GetMapSize = constant(tables.Maps.names.MAPSIZE_SMALL.Hash), GetGridSize = constant(74),
         GetAdjacentPlot = function(x, y, direction) return newPlot(x + 1 + direction % 3, y) end,
         GetPlotDistance = function(x1, y1, x2, y2) return math.max(math.abs(x1 - x2), math.abs(y1 - y2)) end,
-        GetCityPlots = constant({GetPurchasedPlots = function(_, city) return {near(city, 1), near(city, 2)} end})},
-    -- The only computer unit a rival ever sees nearby: a Warrior of the human player.
-    Units = {GetUnitsInPlot = function()
-        return now.near and chance(4) == 0 and {newUnit("UNIT_WARRIOR", 1, 1)} or {}
-    end},
+        GetPlotXYWithRangeCheck = function(x, y, dx, dy) return newPlot(x + dx, y + dy) end,
+        GetCityPlots = constant({GetPurchasedPlots = function(_, city)
+            local list = {}
+            for step = 1, 4 do list[#list+1], list[#list+2] = near(city, step), near(city, step) + 100 end
+            return list
+        end})},
+    Units = {GetUnitsInPlot = function() return now.near and chance(4) == 0 and {newUnit("UNIT_WARRIOR", 1, 1, 0)} or {} end,
+        GetUnitsInPlotLayerID = function(x, y, layer) assert(layer == -1, "units of another layer") return unitsAt(x, y) end},
+    MapLayers = {ANY = -1}, UnitOperationTypes = unitOperation, UnitOperationResults = {IMPROVEMENTS = "list", BEST_IMPROVEMENT = "best"},
     CityManager = {
         GetOperationTargets = function(city, kind)
             assert(kind == operation.BUILD, "targets of another operation")
@@ -595,8 +727,20 @@ local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
     for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
-        local context = setmetatable({}, {__index = game})
+        local context = setmetatable({UnitManager = unitCalls[name]}, {__index = game})
+        if name == "CivvisRivals" then context.ImprovementBuilder = improvementBuilder end
         if name == "CivvisReport" then
+            -- The interface does not see yet that a new turn gave the units their moves back.
+            context.Players = setmetatable({}, {__index = function(_, id)
+                local me = players[id]
+                return me and setmetatable({GetUnits = function()
+                    local seen = {}
+                    for i, unit in ipairs(me.units) do
+                        seen[i] = setmetatable({GetMovesRemaining = function() return unit.shown end}, {__index = unit})
+                    end
+                    return group(seen)
+                end}, {__index = me})
+            end})
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
         end
@@ -644,6 +788,7 @@ for current = 1, options.turns do
             if city.making ~= 0 and city:works() then city:finish() end
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
+        for _, unit in ipairs(me.units) do unit.shown, unit.moves = unit.moves, 2 end
         if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
         playing = i
         local wants
@@ -669,6 +814,17 @@ for current = 1, options.turns do
             end
             if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
+        end
+        -- Its AI uses a Builder now and then: one step, or a charge for an improvement of its own.
+        for n = #me.units, 1, -1 do
+            local unit = me.units[n]
+            if unit.builder and unit.moves > 0 and (unit.id + turn) % 6 == 0 then
+                local x = unit.x + 1 - 2 * (turn % 2)
+                if unit.id % 2 == 1 then unit.charges = unit.charges - 1
+                elseif not builderAt(me, x, unit.y) then unit.x = x end
+                unit.moves = 0
+                if unit.charges <= 0 then table.remove(me.units, n) end
+            end
         end
         if (opened[i] or "nothing") ~= "nothing" and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
         for key, reason in pairs(me.kept) do

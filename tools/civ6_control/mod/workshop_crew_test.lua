@@ -134,6 +134,7 @@ local function match(line, tiles, units)
                 return found[1] and found or nil
             end,
             MoveUnit = function(unit, x, y)
+                for _, other in ipairs(at(x)) do assert(other:GetType() ~= BUILDER, "two Builders on one tile") end
                 assert(y == 0 and math.abs(x - unit.x) == 1 and unit.moves > 0, "one step")
                 assert(unit.moves >= h.plots[x].cost or unit.moves == unit.full, "a step the unit cannot make")
                 if h.wall ~= x then unit.x, unit.moves = x, math.max(0, unit.moves - h.plots[x].cost) end

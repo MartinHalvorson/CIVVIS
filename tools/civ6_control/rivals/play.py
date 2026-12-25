@@ -39,12 +39,13 @@ PLAIN = [("LEADER_TRAJAN", "CIVILIZATION_ROME"), ("LEADER_CLEOPATRA", "CIVILIZAT
 TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Government_SlotCounts GovernmentSlots
     Policies ObsoletePolicies Buildings BuildingReplaces BuildingPrereqs MutuallyExclusiveBuildings
     Building_YieldChanges Districts DistrictReplaces Projects ProjectPrereqs Units Improvements
-    Improvement_ValidTerrains Improvement_ValidFeatures Terrains Features Yields Religions Victories Modifiers
+    Improvement_ValidTerrains Improvement_ValidFeatures Improvement_ValidResources Terrains Features Yields Religions Victories Modifiers
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
     GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
 # Each of these must have happened in some game, or the check proves nothing. "taken" is a city
 # the rival's own AI took back after an order.
-ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch", "reload", "quiet", "taken")
+ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch", "reload", "quiet", "taken",
+          "walk", "improve")
 
 
 def _find(path: Path) -> Path | None:

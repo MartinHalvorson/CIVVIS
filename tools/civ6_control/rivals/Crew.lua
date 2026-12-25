@@ -97,15 +97,15 @@ local function occupied(id, plot)
 end
 
 -- The tiles of the way there that the unit enters this turn, up to the first where it should
--- not be. nil: it cannot leave, or the first one is such a tile.
-local function stepsTo(player, unit, goal)
+-- not be or another Builder will stand. nil: it cannot leave, or the first one is such a tile.
+local function stepsTo(player, unit, goal, busy)
     if unit:HasMovedIntoZOC() then return nil end
     local route, reach, steps = UnitManager.GetMoveToPathEx(unit, goal), {}, {}
     for _, index in ipairs(route and route.plots and UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
     for i = 2, #(route and route.plots or {}) do
         local index = route.plots[i]
         local plot = reach[index] and Map.GetPlotByIndex(index)
-        if not plot or plot:IsWater() or plot:GetOwner() ~= player:GetID() and plot:GetOwner() ~= -1
+        if not plot or busy[index] or plot:IsWater() or plot:GetOwner() ~= player:GetID() and plot:GetOwner() ~= -1
             or occupied(player:GetID(), plot) or enemyNear(player, plot) then break end
         steps[#steps+1] = index
     end
@@ -179,14 +179,14 @@ local function crewOrders(id, idle)
         if a.site.index ~= b.site.index then return a.site.index < b.site.index end
         return a.unit:GetID() < b.unit:GetID()
     end)
-    local tried = {}
+    local tried, busy = {}, {}
     for _, way in ipairs(ways) do
         local uid = way.unit:GetID()
         if not way.site.taken and (tried[uid] or 0) < 3 then
-            local steps = stepsTo(player, way.unit, way.site.index)
+            local steps = stepsTo(player, way.unit, way.site.index, busy)
             tried[uid] = steps and 3 or (tried[uid] or 0) + 1
             if steps then
-                way.site.taken = true
+                way.site.taken, busy[steps[#steps]] = true, true
                 orders[#orders+1] = {unit = uid, steps = steps}
             end
         end
