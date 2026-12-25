@@ -310,12 +310,32 @@ fn science_accounts_for_project_work_and_banked_production() {
 fn science_research_prerequisites_are_counted_once_and_current_progress_is_used() {
     let mut g = world();
     let goal = crate::name!("rocketry");
-    let work = AdvancedAi::tech_work(&g, 0, goal);
+    let owed = |g: &Game, goals: &[Name]| {
+        let mut research = ResearchOwed::read(g, 0);
+        goals.iter().for_each(|goal| research.toward(*goal));
+        research.total()
+    };
+    let work = owed(&g, &[goal]);
+    let path = &g.rules.tech_paths[g.rules.techs.position_of(goal).unwrap()];
+    let costs = g.rules.techs.keys().enumerate();
+    let sum: f64 = costs
+        .filter(|(at, _)| {
+            path.iter()
+                .any(|on_the_way| usize::from(*on_the_way) == *at)
+        })
+        .map(|(_, tech)| g.tech_cost(tech))
+        .sum();
+    assert!(work > 0.0 && (work - sum).abs() < 1e-6);
+    // A goal passed on the way, or named twice, adds nothing.
+    let flight = crate::name!("flight");
+    let both = owed(&g, &[flight, goal]);
+    assert_eq!(owed(&g, &[goal, flight, goal]), both);
+    assert!(both <= work + owed(&g, &[flight]));
     g.players[0].research = Some("rocketry".into());
     g.players[0].research_progress = 50.0;
-    assert!((AdvancedAi::tech_work(&g, 0, goal) - (work - 50.0)).abs() < 1e-6);
+    assert!((owed(&g, &[goal]) - (work - 50.0)).abs() < 1e-6);
     g.players[0].techs = g.rules.techs.keys().cloned().collect();
-    assert_eq!(AdvancedAi::tech_work(&g, 0, goal), 0.0);
+    assert_eq!(owed(&g, &[goal]), 0.0);
 }
 
 #[test]

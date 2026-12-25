@@ -347,16 +347,16 @@ fn a_military_emergency_asks_those_with_a_city_on_its_continent() {
     assert_eq!(called[0].eligible, BTreeSet::from([1, 3]));
 }
 
-/// Players 0 and 1 have each lost a citizen to a disaster.
+/// A disaster has cost players 0 and 1 four citizens each.
 fn two_ask_for_aid() -> Game {
     let mut game = world(4, 91_306);
     game.native_competitions = true;
     for pid in [0, 1] {
         let city = game.player_city_ids(pid)[0];
-        game.cities.get_mut(&city).unwrap().pop = 9;
-        game.disaster_population_loss(city, 1);
+        game.cities.get_mut(&city).unwrap().pop = 20;
+        game.one_disaster_kills(city, 4);
         // A second loss is the same request.
-        game.disaster_population_loss(city, 1);
+        game.one_disaster_kills(city, 4);
     }
     game
 }
@@ -413,7 +413,8 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
     assert_eq!(scores[1], BTreeMap::from([(2, 300.0), (3, 200.0)]));
     // Its target asks for no more while it runs.
     let city = game.player_city_ids(0)[0];
-    game.disaster_population_loss(city, 1);
+    game.cities.get_mut(&city).unwrap().pop = 20;
+    game.one_disaster_kills(city, 4);
     assert!(game.pending_emergencies.is_empty());
     let points = |game: &Game| [2, 3].map(|pid| game.players[pid].dvp);
     let before = points(&game);
@@ -422,13 +423,13 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
     game.close_native_competition();
     assert!(game.aid_requests.is_empty());
     assert_eq!(points(&game), [before[0] + 2, before[1] + 2]);
-    game.disaster_population_loss(city, 1);
+    game.one_disaster_kills(city, 4);
     assert!(
         game.pending_emergencies.is_empty(),
         "locked out for 30 turns"
     );
     game.turn = opened + 30;
-    game.disaster_population_loss(city, 1);
+    game.one_disaster_kills(city, 4);
     assert_eq!(game.pending_emergencies.len(), 1);
 }
 
