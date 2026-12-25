@@ -122,6 +122,17 @@ class ScreensTest(unittest.TestCase):
             self.assertIn("different", mixed.body)
             self.assertNotIn("Checking", mixed.body)
 
+    def test_the_foot_names_the_add_on_of_the_game_that_is_played(self):
+        """Windows, 2026-12-25: "CIVVIS mod not added yet" stood there through ten turns
+        that CIVVIS played, because it asked for the Hot Seat mod."""
+        found = dict(install=Path("Civ VI"), steam=True, mod_installed=False)
+        playing = window.Snapshot(**found, single={"phase": "playing", "turn": 10})
+        self.assertIn("added for Single Player", window.checks_text(playing, True))
+        for snapshot in (playing, window.Snapshot(**found)):
+            self.assertNotIn("not added", window.checks_text(snapshot, True))
+            self.assertIn("mod not added yet", window.checks_text(snapshot, False))
+        self.assertEqual(window.checks_text(window.Snapshot(), True), "")
+
     def test_the_lobby_steps_are_the_harness_own(self):
         """The window's four steps are the terminal's (`MANUAL_STEPS`), which
         the live runs were set up from: the same menu path and the same limit."""

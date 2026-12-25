@@ -647,9 +647,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // rows, eruptions leave Science and Culture, and the worst reach a second ring.
     // 2026-12-25: each Great Person retires where their own row says: eight Merchants
     // at a Commercial Hub, Magellan at a Harbor, al-Zahrawi anywhere.
+    // 2026-12-25: `Units.ParkCharges`: a Mountie founds two National Parks.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6bc2a8c93bf7d60a"
+        "fnv1a64:5977ae51f5025e75"
     );
 }
 

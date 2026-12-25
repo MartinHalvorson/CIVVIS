@@ -885,7 +885,8 @@
   "mountie": {
     "class": "military", "cost": 290, "maintenance": 3, "moves": 5, "strength": 62, "sight": 4,
     "civic": "conservation", "unique_to": "Canada", "cavalry": true,
-    "promotion_class": "light_cavalry", "zone_of_control": true
+    "promotion_class": "light_cavalry", "zone_of_control": true,
+    "charges": 2, "builds": ["national_park"]
   },
   "okihtcitaw": {
     "class": "military", "cost": 40, "maintenance": 0, "moves": 3, "strength": 20,
