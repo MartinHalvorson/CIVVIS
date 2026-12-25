@@ -78,8 +78,23 @@ impl Emergency {
     }
 }
 
+/// `LockoutTime` 10 of the Religious Emergency, from its end and against the
+/// same target. Live ones that passed came back after 22 turns at the soonest,
+/// refused ones after 17. The other three wait one turn.
+const RELIGIOUS_LOCKOUT: u32 = 10;
+
+fn religious_lockout_key(target: usize) -> String {
+    format!("religious:{target}")
+}
+
+/// Whether it asks for Gold rather than for action against its target.
+pub(crate) fn emergency_is_aid(kind: &str) -> bool {
+    matches!(kind, "send_aid" | "send_military_aid")
+}
+
+/// Whether passing it sends its members to war.
 pub(crate) fn emergency_is_a_war(kind: &str) -> bool {
-    kind != "religious"
+    kind != "religious" && !emergency_is_aid(kind)
 }
 
 /// `EmergencyAlliances.Duration`, at Standard speed.
@@ -96,6 +111,8 @@ pub(super) fn emergency_title(kind: &str) -> &'static str {
         "religious" => "Religious Emergency",
         "nuclear" => "Nuclear Emergency",
         "betrayal" => "Betrayal Emergency",
+        "send_aid" => "Aid Request",
+        "send_military_aid" => "Military Aid Request",
         _ => "Military Emergency",
     }
 }
@@ -223,7 +240,11 @@ impl Game {
                     .as_deref()
                     .is_some_and(|theirs| theirs != religion)
         });
-        if desecrated {
+        let locked = self
+            .competition_lockout_until
+            .get(&religious_lockout_key(converter))
+            .is_some_and(|until| self.turn < *until);
+        if desecrated && !locked {
             self.call_emergency("religious", converter, city, Some(religion.to_string()));
         }
     }
@@ -255,15 +276,50 @@ impl Game {
         }
     }
 
+    /// `VotingBlockers`: the target of a hostile request may only vote against
+    /// it, the one that asks for aid only for it, and nobody votes who was not
+    /// asked or has not met the target.
+    pub(super) fn emergency_vote_open_to(
+        &self,
+        pid: usize,
+        proposal: &EmergencyProposal,
+        choice: &str,
+    ) -> bool {
+        let choice = Self::congress_choice_parts(choice);
+        let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
+        if pid == proposal.target {
+            return if emergency_is_aid(&proposal.kind) {
+                support
+            } else {
+                oppose
+            };
+        }
+        (support || oppose)
+            && proposal.eligible.contains(&pid)
+            && self.has_met(pid, proposal.target)
+    }
+
     /// Whether what called the Emergency still stands: the city follows the
     /// new faith, or the target holds it.
     pub(super) fn emergency_still_stands(&self, proposal: &EmergencyProposal) -> bool {
+        if emergency_is_aid(&proposal.kind) {
+            return true;
+        }
         self.cities
             .get(&proposal.city)
             .is_some_and(|city| match &proposal.religion {
                 Some(religion) => self.city_religion(city) == Some(religion.as_str()),
                 None => city.owner == proposal.target,
             })
+    }
+
+    pub(super) fn lock_out_emergency(&mut self, emergency: &Emergency) {
+        if emergency.kind == "religious" {
+            self.competition_lockout_until.insert(
+                religious_lockout_key(emergency.target),
+                self.turn + RELIGIOUS_LOCKOUT,
+            );
+        }
     }
 
     /// Count the turn for each Religious Emergency whose city is off the new

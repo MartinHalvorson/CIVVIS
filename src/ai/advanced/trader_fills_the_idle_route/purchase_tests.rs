@@ -70,6 +70,66 @@ fn a_threatened_city_keeps_the_bank() {
     assert_eq!(traders(&game), 0);
 }
 
+fn trader_due_in_one_turn() -> (Game, u32) {
+    let (mut g, _) = two_city_trade_empire().expect("two safe origins");
+    g.players[0].gold = 215.0;
+    let last = *g.player_city_ids(0).last().unwrap();
+    let trader = Item::Unit {
+        unit: crate::name!("trader"),
+    };
+    let key = Game::production_block_key(&trader);
+    let city = g.cities.get_mut(&last).unwrap();
+    city.queue = vec![trader];
+    city.production = 40.0;
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(last)
+        .or_default()
+        .insert(
+            key,
+            crate::game::HostMenuEntry {
+                cost: Some(42.0),
+                turns: Some(1.0),
+            },
+        );
+    (g, last)
+}
+
+#[test]
+fn the_last_slot_waits_for_the_paid_trader_even_with_another_seller() {
+    let (mut g, last) = trader_due_in_one_turn();
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    let before = g.cities[&last].queue.clone();
+    assert_eq!(g.trade_capacity(0), 1);
+    assert!(!ai.idle_trader_purchase(&mut g, 0, &plan));
+    assert_eq!(traders(&g), 0);
+    assert_eq!(g.players[0].gold, 215.0);
+    assert_eq!(g.cities[&last].queue, before);
+    assert_eq!(g.cities[&last].production, 40.0);
+}
+
+#[test]
+fn a_later_finish_an_unpaid_head_or_another_slot_still_allows_a_purchase() {
+    let (g, last) = trader_due_in_one_turn();
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    let mut later = g.clone();
+    let key = Game::production_block_key(&g.cities[&last].queue[0]);
+    std::sync::Arc::make_mut(&mut later.host_buildable)
+        .get_mut(&last)
+        .unwrap()
+        .get_mut(&key)
+        .unwrap()
+        .turns = Some(2.0);
+    assert!(ai.idle_trader_purchase(&mut later, 0, &plan));
+    let mut unpaid = g.clone();
+    unpaid.cities.get_mut(&last).unwrap().production = 0.0;
+    assert!(ai.idle_trader_purchase(&mut unpaid, 0, &plan));
+    let mut extra = g;
+    std::sync::Arc::make_mut(&mut extra.observed_trade_capacity).insert(0, 2);
+    assert!(ai.idle_trader_purchase(&mut extra, 0, &plan));
+}
+
 #[test]
 fn a_city_training_a_trader_is_where_it_is_bought() {
     let Some((mut game, _)) = two_city_trade_empire() else {

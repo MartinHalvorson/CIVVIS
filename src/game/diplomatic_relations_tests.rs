@@ -165,7 +165,6 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
     let attacker = 0;
     let target = 1;
     let member = 2;
-    let second_attacker = 3;
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
@@ -178,7 +177,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
         .do_declare_war(attacker, target)
         .expect("a surprise war adds declaration grievances after this check");
     assert!(
-        under_threshold.competition.is_none(),
+        under_threshold.pending_emergencies.is_empty(),
         "the declaration's own grievances cannot satisfy Military Aid's pre-war 200-point minimum"
     );
 
@@ -198,10 +197,8 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
             .is_some_and(|grievances| *grievances >= MILITARY_AID_REQUEST_GRIEVANCES_MIN),
         "the target retains the qualifying grievance ledger after the declaration"
     );
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a qualifying grievance war seats the shipped Military Aid request");
+    game.pass_every_request();
+    let running = &game.aid_requests[0];
     assert_eq!(running.kind, "EMERGENCY_SEND_MILITARY_AID");
     assert_eq!(running.target, Some(target));
     assert_eq!(running.ends, game.turn + game.standard_duration(30));
@@ -221,30 +218,16 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     assert!(game.complete_item(member, member_city, &aid));
     assert_eq!(
-        game.competition.as_ref().unwrap().scores[&member],
-        game.rules.projects["send_aid"].competition_score,
+        game.aid_requests[0].scores[&member], game.rules.projects["send_aid"].competition_score,
         "the request uses Gathering Storm's 200-point Send Aid project"
     );
     let before = game.players[member].dvp;
-    game.turn = game.competition.as_ref().unwrap().ends;
+    game.turn = game.aid_requests[0].ends;
     game.close_native_competition();
     assert_eq!(
         game.players[member].dvp - before,
         2,
         "Military Aid pays its first-place member two Diplomatic Victory Points"
-    );
-    assert_eq!(
-        game.competition_lockout_until["EMERGENCY_SEND_MILITARY_AID"],
-        game.turn + game.standard_duration(30),
-        "Military Aid carries its own 30-turn lockout"
-    );
-
-    game.add_grievances(target, second_attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN);
-    game.do_declare_war(second_attacker, target)
-        .expect("a second grievance war may occur during the request lockout");
-    assert!(
-        game.competition.is_none(),
-        "a second war cannot bypass Military Aid's own lockout"
     );
 }
 

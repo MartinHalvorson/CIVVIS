@@ -3032,7 +3032,7 @@ const sheet = name => {
 const document = {createElement: () => sheet("sheet" + ++made)};
 const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
 let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
-let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set();
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set(), cameraZoom = null, cameraFlight = null, touchGesture = null;
 const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;

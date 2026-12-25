@@ -582,7 +582,7 @@ impl Game {
         }
         self.sync_war_log();
         if military_aid_request {
-            self.open_native_aid_request(other, NativeCompetitionTrigger::WarWithGrievances);
+            self.ask_for_aid(other, NativeCompetitionTrigger::WarWithGrievances);
         }
         Ok(())
     }
@@ -963,7 +963,7 @@ impl Game {
         }
         if Self::diplomatic_deal_is_gift(&deal) {
             self.record_gift(deal.from, deal.to);
-            self.score_aid_gold_gift(deal.from, deal.to, deal.give_gold);
+            self.score_aid_gift(deal.from, deal.to, deal.give_gold);
         }
         if deal.peace {
             self.conclude_peace(deal.from, deal.to, peace_terms);
