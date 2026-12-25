@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""The Workshop upload (`civ6_control/workshop_upload.py`), with a stand-in for Steam.
+
+Every upload reaches players within minutes, so what must hold is what stops one:
+other files than the tested build, an item of another account, a second sending.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from civ6_control import rivals, workshop, workshop_upload as up  # noqa: E402
+
+
+class FakeSteam:
+    me = 7
+
+    def __init__(self, live: dict[str, str]) -> None:
+        self.live, self.sent, self.downloads = live, [], 0
+        self.text, self.copy = "the old page", None
+        self.answer = SimpleNamespace(item=up.ITEM, agreement=False)
+        self.row = {"owner": 7, "visibility": 0, "banned": False, "title": rivals.NAME.encode(),
+                    "item": up.ITEM, "app": up.APP, "updated": 1}
+
+    def details(self):
+        return SimpleNamespace(**self.row, description=self.text.replace("\n", "\r\n").encode(),
+                               bytes=sum(len(body.encode()) for body in self.live.values()))
+
+    def state(self) -> int:
+        return 5
+
+    def update(self, content, description, note):
+        self.sent.append(note)
+        self.live, self.text = up.contents(content), description
+        return self.answer
+
+    def download(self) -> None:
+        self.downloads += 1
+
+    def until(self, done, seconds, message) -> None:
+        for name, body in self.live.items():
+            (self.copy / name).write_text(body, encoding="utf-8")
+        up.require(done(), message)
+
+
+class UploadTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.build = rivals.files()
+        cls.number = up.version(cls.build)
+        manifest = cls.build[rivals.MANIFEST]
+        cls.old = {**cls.build, rivals.MANIFEST: manifest.replace(f'version="{cls.number}"', 'version="1"', 1)}
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name).resolve()
+        self.stage, self.copy = self.tmp / "stage", self.tmp / "copy"
+        self.copy.mkdir()
+        for name, body in self.old.items():
+            (self.copy / name).write_text(body, encoding="utf-8")
+        self.package(f"Version {self.number}. Better.")
+        self.steam = FakeSteam(dict(self.old))
+        self.steam.copy = self.copy
+
+    def package(self, note: str) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            workshop.main(["vdf", str(self.stage), "--item", rivals.PUBLIC_ITEM, "--public-beta", "--note", note])
+
+    def candidate(self, build: str | None = None) -> dict:
+        return up.candidate(self.stage, build)
+
+    def refused(self, words: str, function, *args, **kwargs) -> None:
+        with self.assertRaises(up.Refused) as caught:
+            function(*args, **kwargs)
+        self.assertIn(words, str(caught.exception))
+
+    def test_a_tested_build_goes_up_once(self) -> None:
+        new = self.candidate(rivals.build_id(self.build))
+        result = up.upload(self.steam, new, live_copy=self.copy)
+        self.assertEqual(self.steam.sent, [f"Version {self.number}. Better."])
+        self.assertTrue(result["live"]["size_is_new"] and result["live"]["text_is_new"])
+        kept = json.loads(up.receipt(new).read_text())
+        self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
+        self.assertIn("finished", kept)
+
+        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        self.steam.live = dict(self.old)
+        self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertEqual(len(self.steam.sent), 1)
+
+    def test_a_session_that_ends_without_an_answer_still_counts_as_sent(self) -> None:
+        new = self.candidate()
+        with mock.patch.object(self.steam, "update", side_effect=up.Refused("no answer")):
+            self.refused("no answer", up.upload, self.steam, new, live_copy=self.copy)
+        self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
+
+    def test_only_the_tested_files_of_this_item_are_taken(self) -> None:
+        self.refused("not the tested", self.candidate, "0" * 12)
+        self.package("Better.")
+        self.refused("must begin with", self.candidate)
+        self.package(f"Version {self.number}. See {Path.home()}/notes")
+        self.refused("names a folder of this computer", self.candidate)
+        self.package(f"Version {self.number}. " + "x" * 8000)
+        self.refused("longer than Steam takes", self.candidate)
+        page = self.stage / "workshop_item.vdf"
+        page.write_text(page.read_text().replace(rivals.PUBLIC_ITEM, "12345"))
+        self.refused("is not for item", self.candidate)
+
+    def test_the_item_must_be_ours_and_public(self) -> None:
+        new = self.candidate()
+        for field, value, words in (("owner", 8, "does not own"), ("visibility", 2, "not public"),
+                                    ("banned", True, "not public"), ("title", b"Other", "another title")):
+            with self.subTest(field), mock.patch.dict(self.steam.row, {field: value}):
+                self.refused(words, up.upload, self.steam, new, live_copy=self.copy)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_only_a_newer_version_over_the_live_one(self) -> None:
+        new = self.candidate()
+        self.steam.live["extra"] = "changed on Steam since"
+        self.refused("not the live one", up.upload, self.steam, new, live_copy=self.copy)
+        (self.copy / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST])
+        self.refused("is not newer", up.upload, self.steam, new, live_copy=self.copy)
+        (self.stage / "content" / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST] + "\n")
+        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        self.steam.live = dict(self.old)
+        self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_steams_copy_is_compared_file_by_file(self) -> None:
+        new = self.candidate()
+        self.refused("does not have this version", up.fetch, self.steam, new, copy=self.copy)
+        self.steam.live, self.steam.text = dict(self.build), new["description"]
+        self.assertTrue(up.fetch(self.steam, new, copy=self.copy)["delivered"])
+        self.assertTrue(up.fetch(self.steam, new, copy=self.copy)["delivered"])
+        self.assertEqual(self.steam.downloads, 1)
+
+    def test_no_session_while_somebody_plays(self) -> None:
+        def never(_library):
+            self.fail("Steam was asked")
+
+        with self.assertRaises(up.Refused), up.session(self.tmp, steam=never, game_pids=lambda: [1]):
+            pass
+        with mock.patch.object(up.gamelock, "acquire", return_value=False), \
+                self.assertRaises(up.Refused), up.session(self.tmp, steam=never, game_pids=lambda: []):
+            pass
+
+    def test_a_session_names_the_game_and_gives_everything_back(self) -> None:
+        seen, here = [], os.getcwd()
+
+        class Client:
+            def __init__(self, library) -> None:
+                seen.append(Path("steam_appid.txt").read_text().strip())
+
+            def close(self) -> None:
+                seen.append("closed")
+
+        with mock.patch.object(up.gamelock, "acquire", return_value=True), \
+                mock.patch.object(up.gamelock, "release", lambda: seen.append("released")):
+            with self.assertRaises(ValueError), up.session(self.tmp, steam=Client, game_pids=lambda: []):
+                raise ValueError
+        self.assertEqual(seen, [str(up.APP), "closed", "released"])
+        self.assertEqual(os.getcwd(), here)
+
+    def test_an_upload_must_name_the_tested_build(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            up.main(["upload", str(self.stage)])
+        self.assertIn("needs --build", said.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

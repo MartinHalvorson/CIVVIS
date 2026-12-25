@@ -7803,7 +7803,7 @@
           <button type="button" data-preset-players="4" data-preset-map="mirror_planet" data-preset-shape="planet" title="Start a new game on a Mirror Planet for 4 civilizations: a globe in four identical quarters, evenly spaced, every border a mirror drawn as mountains or sea with a few crossings. The other selected settings stay as they are"><span class="lbl">4P Mirror Planet</span> <span class="sub">New Game</span></button>
           <button type="button" data-preset-players="6" data-preset-map="continents" title="Start a new game on Continents for 6 civilizations (a Small world), with the other selected settings"><span class="lbl">6P Continents</span> <span class="sub">New Game</span></button>
           <button type="button" data-preset-players="4" data-preset-map="tetrahedron" data-preset-shape="tetrahedron" title="Start a new game on a Tetrahedron for 4 civilizations: a four-sided world with flat faces and sharp edges, every face the same board, the edges drawn as mountains or as sea with a few crossings, with the other selected settings"><span class="lbl">4P Tetrahedron</span> <span class="sub">New Game</span></button>
-          <button type="button" id="league-game" title="Start a new game in the league's 4v4 lobby: eight civilizations in two teams on a flat Standard map from the league's pool, Online speed, Balanced starts, a New world, no Barbarians and disasters at 0. Your leader and the rivals' strategy stay as they are"><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
+          <button type="button" id="league-game" title="Start a new game in the league's 4v4 lobby: eight civilizations in two teams on a flat Standard map from the league's pool, Online speed, Balanced starts, a New world, no Barbarians, disasters at 0 and the numbers of Better Balanced Game. Your leader and the rivals' strategy stay as they are"><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
           <button class="primary" id="specpause">⏸ Pause</button>
@@ -8201,15 +8201,15 @@
           <div class="advanced-settings-body" id="game-advanced-settings-body"></div>
         </details>
         <details class="advanced-settings civ6-hidden" id="game-mod-settings" data-advanced-settings="mods">
-          <summary><span class="advanced-settings-summary">Mods<small id="game-mod-summary">4 of 8 selected</small></span></summary>
+          <summary><span class="advanced-settings-summary">Mods<small id="game-mod-summary">3 of 8 selected</small></span></summary>
           <div class="advanced-settings-body">
             <div class="mod-options" role="group" aria-labelledby="mod-options-title">
               <h2 id="mod-options-title">Game mods</h2>
-              <div class="small mod-help">Tournament defaults are preselected. These choices are saved for the upcoming per-game mod loader; the active server ruleset is unchanged for now.</div>
+              <div class="small mod-help">Better Balanced Game plays the next game with that mod's numbers: costs, strengths, yields and Amenities. Its abilities and policy cards are not in yet. The other choices are only saved for now.</div>
               <div class="mod-tier">
                 <div class="mod-tier-title">Civ 6 tournament defaults</div>
                 <div class="mod-option-grid">
-                  <label class="mod-option"><input type="checkbox" data-game-mod="bbg" checked><span>Better Balanced Game<small>BBG · balance rules</small></span></label>
+                  <label class="mod-option"><input type="checkbox" id="bbgmod"><span>Better Balanced Game<small>BBG · balance rules</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="bbm" checked><span>Better Balanced Maps<small>BBM · fair starts</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="mph" checked><span>Multiplayer Helper<small>MPH · lobby tools</small></span></label>
                   <label class="mod-option"><input type="checkbox" data-game-mod="bsm" checked><span>Better Spectator Mod<small>BSM · observer tools</small></span></label>

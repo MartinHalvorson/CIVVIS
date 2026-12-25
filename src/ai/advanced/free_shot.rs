@@ -206,6 +206,99 @@ impl AdvancedAi {
         best
     }
 
+    /// Break ties among mandatory withdrawals only. Never trade a better
+    /// heal, a shorter walk or a turn of rest for an extra shot.
+    pub(super) fn retreat_with_line_of_fire(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        safe: &[(i32, i32, crate::Pos)],
+    ) -> Option<crate::Pos> {
+        let (rate, distance, first) = *safe.first()?;
+        let u = g.units.get(&uid)?;
+        let spec = &g.rules.units[u.kind];
+        if first == u.pos
+            || u.attacks_left <= 0
+            || u.linked_to.is_some()
+            || g.is_embarked(u)
+            || (spec.sets_up() && !g.siege_may_attack_after_moving(u))
+            || safe
+                .get(1)
+                .is_none_or(|&(r, d, _)| (r, d) != (rate, distance))
+        {
+            return None;
+        }
+        let range = g.unit_attack_range(uid);
+        let arrivals = g.approach_arrivals(uid);
+        let visible = self.battlefront_visibility(g, pid);
+        safe.iter()
+            .take_while(|&&(r, d, _)| (r, d) == (rate, distance))
+            .map(|&(_, _, tile)| tile)
+            .find(|&tile| {
+                arrivals.iter().any(|&(at, left)| at == tile && left > 0.0)
+                    && g.map.get(tile).is_some_and(|t| !g.rules.is_water(t))
+                    && g.wdisk(tile, range).into_iter().any(|at| {
+                        g.sees(&visible, at)
+                            && g.city_at(at).is_none()
+                            && !g.strike_blocked(uid, at)
+                            && Self::at_war_units_at(g, pid, at).any(|id| {
+                                let enemy = &g.units[&id];
+                                let kind = &g.rules.units[enemy.kind];
+                                kind.class == "military"
+                                    && kind.domain.as_deref() != Some("air")
+                                    && self.battlefront_unit_visible(g, pid, id)
+                            })
+                            && g.unit_has_line_of_sight_from(uid, tile, at)
+                    })
+            })
+    }
+
+    /// A shooter that has already walked to safety cannot rest this turn.
+    /// Spend its remaining shot before the rotation claims its orders.
+    pub(super) fn fire_after_rotation(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        under_fire: bool,
+    ) -> bool {
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let spec = &g.rules.units[unit.kind];
+        if !self.free_shot_is_taken
+            || !unit.moved
+            || !unit.acted
+            || unit.attacks_left <= 0
+            || unit.moves_left <= 0.0
+            || !spec.has_ranged_attack()
+            || spec.domain.as_deref() == Some("air")
+            || g.is_embarked(unit)
+            || unit.linked_to.is_some()
+        {
+            return false;
+        }
+        let shots = Self::free_shots_on_offer(g, pid, uid);
+        if shots.is_empty() {
+            return false;
+        }
+        let Some(shot) = Self::best_free_shot(g, pid, shots) else {
+            return false;
+        };
+        if (under_fire && shot.kills == 0)
+            || !self.finisher_survives_reach(&shot.after, pid, uid)
+            || g.apply(pid, &shot.action).is_err()
+        {
+            return false;
+        }
+        think!(self.journal(), Military, Decision,
+            "Unit {uid} fires from cover after withdrawing";
+            "it already moved to recover and still has a legal shot worth {} damage", shot.damage;
+            shot.target);
+        true
+    }
+
     /// `free-shot-is-taken`, before one ladder pass of `uid`. `None` with the
     /// gene off, for a unit with no shot on offer, and whenever the ladder is
     /// to play the pass itself.

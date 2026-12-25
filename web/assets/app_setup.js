@@ -460,6 +460,9 @@ function selectedSimulationSummary(settings = null) {
     .find(option => option.value && !option.disabled)?.value;
   const future = futureEra && futureEra !== stockFuture
     ? chosenText("futureera", futureEra) : "";
+  const baseRuleset = settings ? settings.base_ruleset : readSetting("baseruleset");
+  const ruleset = baseRuleset && baseRuleset !== "civ6"
+    ? chosenText("baseruleset", baseRuleset) : "";
   // Free-for-all is what you get by choosing nothing, so only a real division
   // is worth a clause — and it is named by its split, which is the part that
   // depends on a size this line has already reported.
@@ -469,7 +472,7 @@ function selectedSimulationSummary(settings = null) {
     ? teamRuleFromArray(settings.teams)
     : document.getElementById("teams")?.value;
   const teams = teamRule && teamRule !== "ffa" ? teamPhrase(players, teamRule) : "";
-  return [mode, arena, size, map, speed, era, future, teams].filter(Boolean).join(" · ");
+  return [mode, arena, size, map, speed, ruleset, era, future, teams].filter(Boolean).join(" · ");
 }
 function simulationSettingsKey(settings) {
   return JSON.stringify(settings);
@@ -516,6 +519,7 @@ function applyQueuedSimulationSettings(settings) {
   syncLeaderPool();
   syncCustomLeaderSelection();
   document.getElementById("baseruleset").value = settings.base_ruleset || "civ6";
+  syncModSummary();
   if (settings.start_era) document.getElementById("startera").value = settings.start_era;
   if (settings.future_era) document.getElementById("futureera").value = settings.future_era;
   const victories = new Set(settings.victories || []);
@@ -1404,6 +1408,9 @@ async function startNewSimulation(restartSource = "manual") {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(payload) });
     if (next.error) throw new Error(next.error);
+    // Another ruleset's costs come before the picture: nothing would draw them
+    // again until a person ends the first turn. The same ruleset's can follow.
+    if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);
     render(next);
     setPace({paused: wasPaused});
     reportSpecStatus();
@@ -1491,6 +1498,7 @@ const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "pr
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
+  baseruleset: "bbg",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
@@ -1502,6 +1510,7 @@ function startLeagueGame() {
     if (id === "np") syncTeams();
   }
   for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncModSummary();
   syncCustomLeaderSelection();
   startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
 }
