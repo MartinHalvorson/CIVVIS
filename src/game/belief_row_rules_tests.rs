@@ -197,7 +197,7 @@ fn a_tied_score_goes_to_the_side_with_more_buildings() {
         let city = game.cities.get_mut(&city).unwrap();
         (city.pop, city.buildings) = (1, vec![crate::name!("palace")]);
     }
-    for player in &mut game.players {
+    for player in game.players.iter_mut() {
         player.civics.clear();
         player.era_score = 0;
     }

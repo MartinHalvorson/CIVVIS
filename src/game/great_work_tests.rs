@@ -166,7 +166,7 @@ fn a_museum_supports_one_archaeologist_while_it_has_room() {
     assert!(offered(&game));
 
     let pillaged = &mut game.cities.get_mut(&city).unwrap().pillaged_buildings;
-    pillaged.push(museum);
+    pillaged.insert(museum);
     assert!(!offered(&game), "a pillaged museum");
     let pillaged = &mut game.cities.get_mut(&city).unwrap().pillaged_buildings;
     pillaged.clear();
