@@ -7,6 +7,7 @@ local cfg = { ReplanFrames = 2, CivvisDecides = true, OrderQueueGraceTicks = 3 }
 local turn, owner = 89, 0
 local units, events, exports, clock, newly_revealed, sweeps
 local allow, throwing, sync, foreign, unreadable
+local marks
 local function complete(actor, partner, tier)
     units[actor].tier, units[actor].moves, units[partner] = tier, 0, nil
 end
@@ -41,6 +42,7 @@ local env = setmetatable({
         end,
     },
     CivvisQueue = { pendingCount = function() return 0 end },
+    CivvisLedger = { expectChange = function(id, cause) marks[id] = cause end },
     CivvisTiles = { sweep = function(_, _, _, frame)
         sweeps[#sweeps + 1] = frame
         local found = newly_revealed; newly_revealed = 0; return found
@@ -74,7 +76,7 @@ local function reset()
     env.awaiting = { turn = turn, done = true }
     cfg.Hotseat, cfg.ReplanFrames, cfg.CivvisDecides = false, 2, true
     units = { [11] = unit(11, 0), [12] = unit(12, 0), [21] = unit(21, 1), [22] = unit(22, 0) }
-    events, exports, clock, newly_revealed, sweeps = {}, {}, 10, 0, {}
+    events, exports, clock, newly_revealed, sweeps, marks = {}, {}, 10, 0, {}, {}
     allow, throwing, sync, foreign, unreadable = true, false, false, nil, nil
 end
 local function issue(actor, partner, verb, pid)
@@ -103,6 +105,8 @@ end
 reset(); newly_revealed = 4
 check("async Corps dispatch retains existing result", issue(), true)
 check("async Army dispatch retains existing result", issue(21, 22, "FORM_ARMY"), true)
+check("the partner is expected to leave the map", marks[12], "joined_formation")
+check("the unit that takes it in is not", marks[11], nil)
 check("a revealed frame keeps the turn open", settle(), false)
 check("acceptance does not export the stale board", #exports, 0)
 check("blocked frame is not charged", frames.current, 0)
@@ -131,7 +135,7 @@ reset(); sync = true; issue(); newly_revealed = 4; settle()
 check("synchronous formation does not wait", select(2, event("formation_frame_wait")), 0)
 reset(); allow = false; check("illegal command stays refused", issue(), false); newly_revealed = 2; settle()
 check("refusal opens immediately", #exports, 1)
-reset(); throwing = true; check("throwing command stays refused", issue(), false); newly_revealed = 2; settle()
+reset(); throwing = true; check("throwing command stays refused", issue(), false); check("a refused partner is not expected to leave", marks[12], nil); newly_revealed = 2; settle()
 check("throw adds no hold", #exports, 1)
 reset(); cfg.Hotseat = true; issue(); newly_revealed = 2; settle()
 check("Hotseat does not wait for the native fence", #exports, 1)

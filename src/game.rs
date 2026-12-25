@@ -1295,18 +1295,9 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
 /// tiles apart, so a region that already has one is done.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
-/// Shipped `BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING`: every turn the world is
-/// under its camp target it rolls one in this many to seat one more. It is a
-/// per-turn roll, not a schedule — the first camps a civilization has not seen
-/// yet appear over the opening handful of turns, not once a decade.
-const BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING: usize = 2;
 /// Shipped `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`: one in six eligible coastal
 /// camps is a naval outpost. The classification persists for the camp's life.
 const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
-/// How many plots of the whole map one try for a new camp draws. Fitted to the
-/// new camps the live seat sees near its cities, not shipped data: see
-/// `Game::spawn_camp`.
-const BARBARIAN_CAMP_PLOT_DRAWS: usize = 6;
 /// A camp without a Scout raises one, one turn in this many. Fitted to the
 /// Scouts the live seat meets, not shipped data.
 const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
@@ -1354,14 +1345,20 @@ pub fn blow_centre(att: f64, def: f64) -> f64 {
     BLOW_MEAN * blow_scale(att, def)
 }
 
-/// One roll of the blow's die.
+/// One roll of the blow's die, or its mean on a board that only plans
+/// ([`Rng::with_mean_blows`]).
 #[inline]
 fn blow_roll(rng: &mut Rng) -> f64 {
-    BLOW_LOW
+    let face = BLOW_LOW
         + rng
             .uniform(0.0, f64::from(BLOW_FACES))
             .floor()
-            .min(BLOW_HIGH - BLOW_LOW)
+            .min(BLOW_HIGH - BLOW_LOW);
+    if rng.mean_blows() {
+        BLOW_MEAN
+    } else {
+        face
+    }
 }
 
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
@@ -12436,6 +12433,9 @@ pub struct Game {
     /// The turn each camp next raises a unit of its own accord
     /// (`BarbarianTribes.TurnsToWarriorSpawn`).
     pub barb_next_recruit: CowMap<Pos, u32>,
+    /// Every plot a camp has been seated on, cleared camps included: a new one
+    /// goes as far from all of them as it can.
+    pub barb_camp_sites: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
@@ -12901,6 +12901,8 @@ struct GameSer {
     barb_boldness: Vec<(Pos, i32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_next_recruit: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_camp_sites: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default)]
@@ -13101,6 +13103,7 @@ impl From<GameSer> for Game {
             barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
             routes: s.routes,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
@@ -13489,6 +13492,7 @@ impl From<Game> for GameSer {
             barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
             barb_boldness: g.barb_boldness.into_iter().collect(),
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
             routes: g.routes,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
@@ -13981,6 +13985,7 @@ impl Game {
             barb_raid_stages: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
+            barb_camp_sites: CowMap::new(),
             routes: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
@@ -14279,8 +14284,8 @@ impl Game {
             // one of them lands in the dark beyond the starting positions —
             // nothing has moved yet, so the world's sight is worked out once
             // and the whole opening is placed against it.
-            let opening = g.barbarian_camp_target() * 33 / 100;
-            let watched = g.watched_by_the_living();
+            let watched = g.watched_by_the_majors();
+            let opening = g.barbarian_camps_wanted(&watched) * 33 / 100;
             for _ in 0..opening.max(1) {
                 g.spawn_camp_unwatched(&watched);
             }
