@@ -26552,7 +26552,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
   let standOwed = !stood && restless !== null;
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
-  if (mapLens !== "empire" && !stood) drawUnitMovementTails(unitAlpha);
+  if (!stood) if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
   const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
   const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
