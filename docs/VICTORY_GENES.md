@@ -1101,8 +1101,18 @@ Deity as it is now it makes no difference: 47 of 236 against 49 of 260. A first,
 smaller set at Emperor, Immortal and Deity, also from before, read like the table
 (40 of 265 against 65 of 293). In its games with Diplomacy closed the seat left
 for Science and won no more, so there it stays. Five and eight players were not
-played above Prince. Seats in duels, in teams and on a live Civilization VI board
-still play the race out.
+played above Prince. Seats in teams and on a live Civilization VI board still play
+the race out.
+
+**A duel at Prince or below is left for Diplomacy**, when that is open (later the
+same day). Duels on Pangaea with every victory open, wins of assigned seats:
+
+| Difficulty | Stays | May leave for Culture | May leave for Diplomacy |
+|---|---:|---:|---:|
+| Prince | 34 of 119 | 51 of 132 | **100 of 151** |
+| Immortal | 65 of 127 | 55 of 132 | 69 of 134 |
+
+Above Prince and with Diplomacy closed such a seat still plays the race out.
 
 ### The order again, once votes stay where they are cast (2026-12-24)
 
