@@ -3254,12 +3254,11 @@ impl DisasterDamage {
 
 /// One Gathering Storm random-disaster class.
 ///
-/// The shipped `Expansion2_RandomEvents.xml` rates are not published outside an
-/// installation, so the tuning lives here as data rather than in the engine:
-/// `per_game` is the expected number of occurrences over a full Standard-speed
-/// game at Moderate disaster intensity, and every per-severity list is indexed
-/// by severity tier minus one. Civ VI rolls three tiers for floods, droughts and
-/// eruptions and two for storms.
+/// The numbers are the shipped `Expansion2_RandomEvents.xml` rows; how the engine
+/// counts them is `Game::disaster_wheel`. `per_game` is for a ruleset without
+/// those rows. Every per-severity list is indexed by severity tier minus one.
+/// Civ VI rolls three tiers for floods and eruptions and two for droughts and
+/// storms.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct DisasterSpec {
     pub per_game: f64,

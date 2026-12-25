@@ -2395,6 +2395,60 @@ only one that may change the climate of the ground or shrink a wonder.
 Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
 and nothing in the logs shows the ground before the wonder was laid.
 
+## Closed: one disaster roll a turn, by river and by volcano
+
+Civ VI logs its disasters (`Game_RandomEvents.csv`) and every random roll
+(`RandCalls.csv`). Six games of 2026-12-24, all on Small maps at Moderate, give
+the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
+
+- **One "Random Event Roll" a turn**, so at most one new disaster a turn. It is
+  drawn from ten times the game's turns: 2,500 at Online, 5,000 at Standard.
+- Each disaster has a slice, ten to an occurrence of its
+  `RandomEvent_Frequencies` row, and the slices lie in the table's order.
+- **A flood's row counts for every known river and an eruption's for every
+  active volcano**, not for the map. Both are 30% wider at a place until that
+  severity first strikes there (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`).
+- Storms, droughts, meteors and fires go by the map's tiles: 0.75 of the row on
+  these 3,404, which is their share of a Standard map's 4,536.
+- `ChanceIncreasePerDegree` widens a slice by that percentage for each degree,
+  and a degree is two climate points of CO2. When the slices outgrow the wheel,
+  the wheel grows with them.
+- On a turn that gains a climate point the roll is out of 1 and nothing strikes.
+- The mild tornado has a slice and never happens: none in eleven games.
+
+With no number fitted, the roll alone names 242 of the 265 disasters before the
+first climate point, and the other 23 all fell in the slice next to the right
+one. It gives none, or one the game can fail to place, on 206 of the 207 turns
+without a disaster. The 74 turns with only a forest fire are left out: the log
+does not tell a new fire from one that spread.
+
+CIVVIS read the rows as budgets for the whole map and rolled each class apart.
+Real games had 183 floods in 522 logged disasters, 24 simulated ones 60 in
+2,250.
+
+**Volcanoes** all start asleep. A roll of 0 in `turns / 2 / volcanoes` wakes one
+that a civilization has seen, or puts one to sleep when more than
+`PercentVolcanoesActive` of them are awake. The game sometimes halves that
+range, for a reason these logs do not show; CIVVIS never does. The three
+volcanic Natural Wonders have rows of their own and are always awake.
+
+**Storms** last three turns. On the second and third each spends its `Movement`
+of 8, one at sea and two on land, and strikes its `Hexes` at every step. Of 74
+hurricane turns 41 covered eight tiles; a storm on land mostly covers four. The way is
+the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
+between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
+pole (to the equator past the sixtieth), and the third. All 930 logged steps away
+from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
+turn on a heading drawn at random.
+
+**A flood covers its river's whole floodplain**, so the map now keeps which
+floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
+rivers made eight patches of touching floodplain.
+
+Not modelled: `Spacing` 15, the plots a drought may start on (1 to 18 on a whole
+map, so half of the droughts rolled never come), and meteors, which still have a
+roll of their own.
+
 ## Closed: one floodplain to a river
 
 `FeatureGenerator.lua:96` calls `TerrainBuilder.GenerateFloodplains` with a
@@ -4288,18 +4342,9 @@ droughts hold their tiles for a span set by severity and game speed.
 
 Two honest boundaries around it:
 
-- **The rates are calibrated, not shipped — except the fertility table,
-  which is now read.** Occurrences per game, severity weights and
-  per-severity damage are not published outside an installation, and the
-  only figures that are public are the band a volcano's activity sits in
-  (45%–95% across the five intensities) and the fact that intensities 3
-  and 4 widen an eruption to two rings. Both of those are exact here. The
-  rest lives in `data/disasters.json` precisely so it is visible, tunable
-  and moddable rather than buried in Rust: the per-class `per_game`
-  budgets, the intensity ladder, and the climate scaling are CIVVIS
-  numbers chosen to land in the documented range, and a pinned tournament
-  ruleset can replace the file wholesale. `validate` checks the file's
-  shape, and a test asserts a full game lands near the rates it asks for.
+- **The rates are the shipped ones since 2026-12-24.** See "Closed: one
+  disaster roll a turn". `per_game` and the intensity ladder remain for a
+  ruleset without the shipped rows.
 - **Fertilisation is the shipped `RandomEvent_Yields` table.** This bullet
   used to read "flood fertilisation stays off … until the shipped table
   can be read", and the table was on disk the whole time

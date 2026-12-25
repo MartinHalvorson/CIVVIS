@@ -3,6 +3,7 @@
 //! warming world makes all of them more frequent and more severe.
 use super::{Drought, Game, Item, Pos, Storm, DEFAULT_DISASTER_INTENSITY};
 use crate::name::Name;
+use std::collections::BTreeMap;
 
 fn quiet_game() -> Game {
     // Disasters roll against a per-turn probability derived from `max_turns`,

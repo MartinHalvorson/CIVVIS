@@ -612,9 +612,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     // 2026-12-24: Torres del Paine doubles the ground beside it, and no longer
     // pays 1 Food and 1 Production for each of its tiles.
+    // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
+    // `Hexes`, and the three volcanic Natural Wonders their own rows.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9f042196cf1b4a54"
+        "fnv1a64:b978219c403e4b1e"
     );
 }
 

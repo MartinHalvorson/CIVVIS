@@ -115,6 +115,8 @@
 "difficulty": "setup",
 "disaster_frequency": "setup",
 "disaster_intensity": "setup",
+"disaster_sites.awake": "core",
+"disaster_sites.struck": "core",
 "droughts[*].ends": "core",
 "droughts[*].severity": "presumed core",
 "droughts[*].tiles": "core",
