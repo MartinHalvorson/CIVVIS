@@ -1334,6 +1334,21 @@ impl Game {
         plots
     }
 
+    /// The buildings on [`Self::legal_purchase_actions`] that Faith buys, in the order it
+    /// lists them. Few cities sell one, and nothing else on the list is priced to find out.
+    pub(crate) fn legal_faith_building_purchases(&self, pid: usize) -> Vec<Action> {
+        let mut buildings = Vec::new();
+        if self.players[pid].is_minor {
+            return buildings;
+        }
+        let _memo = self.query_memo();
+        for cid in self.purchase_action_city_ids(pid) {
+            self.push_faith_building_purchases(pid, cid, &mut buildings);
+        }
+        buildings.retain(|action| !self.purchase_action_is_blocked(action));
+        buildings
+    }
+
     pub(crate) fn legal_purchase_actions(&self, pid: usize) -> Vec<Action> {
         let city_ids = self.purchase_action_city_ids(pid);
         if city_ids.is_empty() {
