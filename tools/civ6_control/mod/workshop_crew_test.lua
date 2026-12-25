@@ -185,6 +185,9 @@ h.units[1].x = 2
 assert(h:go().units[1].x == 2)
 assert(match("P", nil, {{x = 1, moves = 0}}):go(3).plots[1].improvement == -1)
 
+-- One that is on no tile does not keep the others from their work.
+assert(match("P", nil, {{x = -9999}, {x = 1}}):go(2).plots[1].improvement == FARM)
+
 -- Otherwise it walks to the best tile near, as far as its moves go: a short way counts, and a luxury more than a field.
 h = match("ddddP", nil, {{x = 1}}):go(2)
 assert(h.units[1].x == 3 and h:go().units[1].x == 5 and h.plots[5].improvement == -1)

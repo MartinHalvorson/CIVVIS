@@ -144,8 +144,9 @@ local function crewOrders(id, idle)
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
         local uid = unit:GetID()
-        if idle[uid] then
-            local plot = Map.GetPlot(unit:GetX(), unit:GetY())
+        -- A unit can be on no tile at all: seen with one in a test game.
+        local plot = idle[uid] and Map.GetPlot(unit:GetX(), unit:GetY())
+        if plot then
             local index = plot:GetIndex()
             local work = open(index) and siteWorth(player, plot) > 0
             local made = work and offered(unit) or nil
