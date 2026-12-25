@@ -386,13 +386,10 @@ fn minus_one() -> i32 {
 /// 2 Medieval, 3 Industrial, 4 Modern, 5 Railroad (`world.rs`). A route the
 /// host names and this ladder does not know reads as the Ancient road — the
 /// honest floor for "there is a road here".
-pub fn route_level(name: Option<&str>, pillaged: bool) -> u8 {
+pub fn route_level(name: Option<&str>) -> u8 {
     let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
         return 0;
     };
-    if pillaged {
-        return 0;
-    }
     match name {
         "ROUTE_ANCIENT_ROAD" => 1,
         "ROUTE_MEDIEVAL_ROAD" => 2,

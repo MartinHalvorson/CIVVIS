@@ -7758,6 +7758,36 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## A blast and the sea pillage roads (2026-12-25)
+
+`Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
+`flood_lowland_band`. Nothing here could harm a road. A nuclear strike left every road and
+Railroad under it whole (`WMDs.AffectRoutes` is 1 for both devices), and so did the rising
+sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:
+
+| What happened | Roads | |
+|---|---|---|
+| the sea floods a Coastal Lowland tile | 381 | every one pillaged |
+| the tile goes under for good | 24 | every road gone |
+| a nuclear strike | 1,084 | in 190 places with two roads or more, 189 of them no wider than a blast; Railroads and City Centers too |
+| one road alone | 40 | not told apart |
+| an improvement pillaged by anything but the sea, on a road | 835 | 660 roads stayed whole; most of the other 175 lie in blasts |
+
+None was pillaged before turn 111, though storms, floods and raiders come from the start. So
+those leave a road alone.
+
+**A pillaged road is no road.** Of 93 steps of our own units onto or off one, none was
+cheaper for it. Here `road` is 0 and `pillaged_road` keeps the level, so all that reads a
+road finds none.
+
+**It stays so.** Traders walked over one 8 times and mended none, and here they lay none
+there. 1,202 were still pillaged when the log ended, after 12 turns in the middle case and 20
+or more in 437. A Military Engineer's new Railroad is whole again.
+
+**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
+pillage a road and another repair it. The rows name neither the units nor a price, and no
+log shows a repair for certain.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
