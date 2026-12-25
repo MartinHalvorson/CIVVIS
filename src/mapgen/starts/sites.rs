@@ -181,7 +181,7 @@ impl<'a> SiteTests<'a> {
     /// zero and refuses `y <= min` and `y > height - max`.
     pub(super) fn clear_of_the_poles(&self, pos: Pos) -> bool {
         let rows = self.rows.count(self.wm);
-        let polar = if self.rows.from_the_pole(pos).is_some() {
+        let polar = if self.rows.plots_to_pole(pos).is_some() {
             0
         } else {
             (rows * POLAR_ROWS_PERCENT + 99) / 100

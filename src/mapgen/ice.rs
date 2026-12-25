@@ -89,7 +89,7 @@ pub(super) fn add_ice_round_the_pole(wm: &mut WorldMap, rows: Rows, rng: &mut Rn
     let permanent = target * (100.0 - ICE_LOSS[ICE_LOSS.len() - 1]) / 100.0;
     let percent = 25.0 * permanent / f64::from(RADIUS * RADIUS);
     for pos in rows.west_to_east(wm) {
-        let near = rows.from_the_pole(pos).is_some_and(|plots| plots <= RADIUS);
+        let near = rows.plots_to_pole(pos).is_some_and(|plots| plots <= RADIUS);
         if near && can_freeze(&wm.tiles[&pos]) && rng.below(65) as f64 <= percent {
             freeze(wm, pos);
         }

@@ -3355,7 +3355,7 @@ fn add_features(
         }
         // A world with its pole in the middle of the map has its equator on a
         // ring round it.
-        let from_pole = rows.from_the_pole(pos);
+        let from_pole = rows.plots_to_pole(pos);
         let from_equator = (from_pole.unwrap_or_else(|| rows.row(wm, pos)) - equator).abs();
 
         if !land.contains(&pos) {

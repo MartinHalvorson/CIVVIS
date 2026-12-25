@@ -45,7 +45,7 @@ impl Rows {
 
     /// How many plots a tile stands from the pole in the middle of the map,
     /// on a world that has one there.
-    pub fn from_the_pole(self, pos: Pos) -> Option<i32> {
+    pub fn plots_to_pole(self, pos: Pos) -> Option<i32> {
         self.pole
             .map(|(column, row)| hex::distance(pos, hex::offset_to_axial(column, row)))
     }
