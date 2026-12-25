@@ -739,10 +739,13 @@ impl Game {
             cul += self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
         }
         // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is the Research tier's twin of the
-        // Cultural one above, at the same Level 3 and the same 10 percent.
+        // Cultural one above, at the same Level 3 and the same 10 percent, but
+        // only on turns when the two can help each other.
         if has_alliances {
             if let Some(partner) = self.alliance_partner(pid, "research", 3) {
-                sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
+                if self.allies_share_a_study(pid, partner) {
+                    sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
+                }
             }
         }
         // An arena is granted its economy rather than earning it. Both sides

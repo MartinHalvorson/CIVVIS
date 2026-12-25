@@ -289,6 +289,93 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     );
 }
 
+/// `InitiatorObsoleteCivic` of the Delegation is the Embassy's
+/// `InitiatorPrereqCivic`: 336 logged Delegations of ours ended on the reading
+/// that first showed Diplomatic Service, and none was sent after it.
+#[test]
+fn diplomatic_service_ends_our_delegations_and_only_ours() {
+    let mut game = game_with_contacts(3, 91_101);
+    for pid in 0..3 {
+        game.players[pid].gold = 500.0;
+    }
+    game.current = 0;
+    game.apply(0, &Action::SendDelegation { player: 1 })
+        .unwrap();
+    game.current = 1;
+    game.apply(1, &Action::SendDelegation { player: 0 })
+        .unwrap();
+
+    game.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    game.apply_tree_completion(0, false, "diplomatic_service", true);
+    assert!(game.diplomatic_mission_to(0, 1).is_none());
+    assert!(game.diplomatic_mission_to(1, 0).is_some());
+
+    game.current = 0;
+    let offers = game.legal_actions(0);
+    assert!(!offers
+        .iter()
+        .any(|offer| matches!(offer, Action::SendDelegation { .. })));
+    assert!(offers.contains(&Action::SendEmbassy { player: 1 }));
+    assert!(game
+        .apply(0, &Action::SendDelegation { player: 2 })
+        .is_err());
+    game.apply(0, &Action::SendEmbassy { player: 1 }).unwrap();
+}
+
+/// `DiplomaticStateActions` lists both missions under every relationship but
+/// Denounced and War.
+#[test]
+fn a_denouncement_either_way_closes_both_missions() {
+    let mut start = game_with_contacts(2, 91_101);
+    start.players[0].gold = 500.0;
+    for (denouncer, denounced) in [(0, 1), (1, 0)] {
+        for (civic, order) in [
+            (None, Action::SendDelegation { player: 1 }),
+            (
+                Some(crate::name!("diplomatic_service")),
+                Action::SendEmbassy { player: 1 },
+            ),
+        ] {
+            let mut game = start.clone();
+            game.players[0].civics.extend(civic);
+            game.current = 0;
+            assert!(game.legal_actions(0).contains(&order));
+            let until = game.turn + 30;
+            game.players[denouncer]
+                .denounced_until
+                .insert(denounced, until);
+            assert!(!game.legal_actions(0).contains(&order));
+            assert!(game.apply(0, &order).is_err());
+        }
+    }
+}
+
+/// Five `Visibilities` rows: none and four levels above it.
+#[test]
+fn visibility_stops_at_top_secret() {
+    let mut game = game_with_contacts(2, 91_101);
+    let none = game.diplomatic_visibility(0, 1);
+    install_alliance(&mut game, 0, 1);
+    assert_eq!(game.diplomatic_visibility(0, 1), none + 1.0);
+    game.players[0].techs.insert(crate::name!("printing"));
+    game.players[0].diplomatic_missions.insert(
+        1,
+        DiplomaticMission {
+            kind: "delegation".to_string(),
+            sent: 1,
+        },
+    );
+    let known = game.diplomatic_visibility(0, 1);
+    assert_eq!(known, none + 3.0);
+    *game.players[0]
+        .counters
+        .entry("great_person:diplomatic_visibility".to_string())
+        .or_insert(0) += 3;
+    assert_eq!(game.diplomatic_visibility(0, 1), 4.0);
+}
+
 #[test]
 fn grievance_spillover_is_pairwise_and_never_cascades() {
     let mut game = game_with_contacts(4, 91_102);
@@ -537,35 +624,79 @@ fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
     }
 }
 
+/// "Allies automatically form a Defensive Pact", and it is one hop: the ally of
+/// an ally stays out, and so does the attacker's. In the logged games the ally
+/// of a civilization that was struck was at war with the attacker at once, or on
+/// the next reading, unless the two were friends.
 #[test]
-fn an_alliance_never_auto_joins_but_a_defensive_pact_joins_once() {
-    let mut game = game_with_contacts(4, 91_103);
+fn an_ally_of_the_one_who_is_struck_joins_and_nobody_else_does() {
+    let mut game = game_with_contacts(5, 91_103);
     install_alliance(&mut game, 1, 2);
     install_alliance(&mut game, 2, 3);
+    install_alliance(&mut game, 0, 4);
+    let mut friends = game.clone();
+    let mut started_by_the_ally = game.clone();
 
-    let mut alliance_only = game.clone();
-    alliance_only
-        .do_declare_war(0, 1)
-        .expect("the principal declaration is legal");
-    assert!(
-        !alliance_only.is_at_war(0, 2),
-        "an Alliance itself is not an invisible Defensive Pact"
-    );
-
-    for (first, second) in [(1, 2), (2, 3)] {
-        game.players[first]
-            .defensive_pacts
-            .insert(second, game.turn + 30);
-        game.players[second]
-            .defensive_pacts
-            .insert(first, game.turn + 30);
-    }
     game.do_declare_war(0, 1).unwrap();
-    assert!(game.is_at_war(0, 2), "the named pact responds");
+    assert!(game.is_at_war(0, 2), "the ally answers");
+    assert!(!game.is_at_war(0, 3), "the ally's own ally does not");
+    assert!(!game.is_at_war(4, 1) && !game.is_at_war(4, 2));
+
+    friends.players[0].friends_until.insert(2, 500);
+    friends.players[2].friends_until.insert(0, 500);
+    friends.do_declare_war(0, 1).unwrap();
+    assert!(friends.is_at_war(0, 1));
     assert!(
-        !game.is_at_war(0, 3),
-        "a defender's Defensive Pact does not chain into a second pact"
+        !friends.is_at_war(0, 2),
+        "a friend of the attacker stays out"
     );
+    assert!(friends.are_friends(0, 2) && friends.are_allied(1, 2));
+
+    started_by_the_ally.do_declare_war(1, 0).unwrap();
+    assert!(
+        !started_by_the_ally.is_at_war(0, 2),
+        "a war the ally starts is its own"
+    );
+    assert!(
+        started_by_the_ally.is_at_war(1, 4),
+        "and the other side's ally answers"
+    );
+}
+
+/// `DiplomaticStateActions` has the Alliance only among declared friends. The
+/// friendship and the Alliance may be agreed on one turn, so one offer may ask
+/// for both. No Defensive Pact is signed beside it.
+#[test]
+fn an_alliance_is_offered_to_a_declared_friend() {
+    let mut game = game_with_contacts(2, 91_103);
+    for seat in [0, 1] {
+        game.players[seat]
+            .civics
+            .insert(crate::name!("civil_service"));
+    }
+    let offer = |friendship: bool| Action::ProposeDeal {
+        player: 1,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship,
+        peace: false,
+        alliance: Some("military".to_string()),
+    };
+    assert!(game.apply(0, &offer(false)).is_err());
+    game.clone().apply(0, &offer(true)).unwrap();
+    for (seat, other) in [(0, 1), (1, 0)] {
+        game.players[seat].friends_until.insert(other, 500);
+    }
+    game.apply(0, &offer(false)).unwrap();
+    let deal = game.pending_deals.last().unwrap().id;
+    game.current = 1;
+    game.apply(1, &Action::AcceptDeal { deal }).unwrap();
+    assert!(game.are_allied(0, 1));
+    assert!(game
+        .apply(1, &Action::ProposeDefensivePact { player: 0 })
+        .is_err());
 }
 
 #[test]

@@ -1082,8 +1082,8 @@ const GOD_OF_WAR_HOLY_SITE_RANGE: i32 = 8;
 const STANDARD_DEAL_TURNS: u32 = 30;
 /// `DiplomaticActions.Cost` of `DIPLOACTION_DIPLOMATIC_DELEGATION` and
 /// `_RESIDENT_EMBASSY`, at Standard speed ([`Game::diplomatic_mission_gold`]).
-const DELEGATION_GOLD: f64 = 25.0;
-const EMBASSY_GOLD: f64 = 50.0;
+pub(crate) const DELEGATION_GOLD: f64 = 25.0;
+pub(crate) const EMBASSY_GOLD: f64 = 50.0;
 /// Civ VI's published grievance caps and one-off values. City occupation and
 /// razing begin from a population-scaled share of the capture cap; the
 /// casus-belli profile below applies the published proportional modifiers.
@@ -8023,10 +8023,6 @@ pub struct DiplomaticDeal {
     pub friendship: bool,
     pub peace: bool,
     pub alliance: Option<String>,
-    /// A Mobilization-era defensive pact proposal.  It uses the ordinary
-    /// proposal/accept/reject lifecycle so neither party is silently bound.
-    #[serde(default)]
-    pub defensive_pact: bool,
     /// The third party a Foreign Trade joint-war offer would immediately
     /// declare against when the invited partner accepts.
     #[serde(default)]
@@ -9848,10 +9844,6 @@ pub struct Player {
     /// received them.
     #[serde(default)]
     pub diplomatic_missions: CowMap<usize, DiplomaticMission>,
-    /// Bilateral Defensive Pact expiry turns.  The same state is written on
-    /// both signatories so save/load and unilateral expiry stay deterministic.
-    #[serde(default)]
-    pub defensive_pacts: CowMap<usize, u32>,
     /// Promises this civilization made, grouped by the civilization that
     /// asked for them and then by promise kind.
     #[serde(default)]
@@ -10078,7 +10070,6 @@ impl Player {
             open_borders_until: CowMap::new(),
             alliances: CowMap::new(),
             diplomatic_missions: CowMap::new(),
-            defensive_pacts: CowMap::new(),
             promises: CowMap::new(),
             diplomatic_incidents: CowMap::new(),
             broken_promises_until: CowMap::new(),
@@ -10290,7 +10281,9 @@ pub enum Action {
     SendEmbassy {
         player: usize,
     },
-    /// Ask an existing ally to sign the Mobilization-era Defensive Pact.
+    /// Always refused: Gathering Storm deletes `DIPLOACTION_DEFENSIVE_PACT`, for
+    /// an Alliance is one. Saved games hold every order given, and those of
+    /// before 2026-12-24 can hold this one.
     ProposeDefensivePact {
         player: usize,
     },
@@ -18753,20 +18746,27 @@ impl Game {
             if self.do_move_step(pid, uid, step, index == last).is_err() {
                 break; // out of MP or stopped by ZOC mid-path
             }
-            if self.can_stop(uid, step) {
+            if self.pair_can_stop(uid, step) {
                 anchor = step;
             }
         }
         if let Some(at) = self.units.get(&uid).map(|unit| unit.pos) {
-            if at != anchor && !self.can_stop(uid, at) {
-                self.relocate(uid, anchor);
-                self.units.update_in_place(&uid, |unit| {
-                    // It spent this turn's movement on the attempt either way,
-                    // and a walk that reaches here has already paid for the
-                    // tiles it crossed. Zero rather than restored, so no
-                    // truncated crossing can hand movement back.
-                    unit.moves_left = 0.0;
-                });
+            if at != anchor && !self.pair_can_stop(uid, at) {
+                // All of them go back: a balloon left behind stood on another
+                // unit, still linked to cavalry that was a tile away.
+                for member in self.company_of(uid) {
+                    self.relocate(member, anchor);
+                }
+                let peer = self.units[&uid].linked_to;
+                for walker in std::iter::once(uid).chain(peer) {
+                    self.units.update_in_place(&walker, |unit| {
+                        // It spent this turn's movement on the attempt either way,
+                        // and a walk that reaches here has already paid for the
+                        // tiles it crossed. Zero rather than restored, so no
+                        // truncated crossing can hand movement back.
+                        unit.moves_left = 0.0;
+                    });
+                }
             }
         }
         Ok(())
@@ -19997,6 +19997,7 @@ impl Game {
         // closing snapshots. Refresh after every civilization has completed
         // its actions so the next observation sees the latest total and peak.
         self.sync_war_log();
+        self.recall_routes_to_enemies();
         let ending = self.current;
         let n = self.players.len();
         let mut nxt = None;
@@ -20150,6 +20151,7 @@ impl Game {
             // Production, healing, levies, policy effects, and governors can
             // alter a live total at the beginning of the next seat's turn.
             self.sync_war_log();
+            self.recall_routes_to_enemies();
         }
     }
 

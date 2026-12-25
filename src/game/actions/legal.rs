@@ -3638,12 +3638,13 @@ impl Game {
                         acts.push(Action::Denounce { player: o.id });
                     }
                     if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
+                        && self.diplomatic_mission_open(pid, o.id, "delegation")
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
                     if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
-                        && p.civics.contains(&crate::name!("diplomatic_service"))
+                        && self.diplomatic_mission_open(pid, o.id, "embassy")
                         && !self
                             .diplomatic_mission_to(pid, o.id)
                             .is_some_and(|mission| mission.kind == "embassy")
@@ -3689,9 +3690,6 @@ impl Game {
                                 alliance: Some(kind.to_string()),
                             });
                         }
-                    }
-                    if self.defensive_pact_available(pid, o.id) {
-                        acts.push(Action::ProposeDefensivePact { player: o.id });
                     }
                     for target in self.players.iter().filter(|target| {
                         target.id != pid && target.id != o.id && target.alive && target.is_major()

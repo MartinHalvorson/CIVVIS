@@ -753,7 +753,7 @@ impl Game {
                             let Some(destination) = self.cities.get(&route.dest) else {
                                 return true;
                             };
-                            origin.owner != destination.owner
+                            self.trade_ban_covers(origin.owner, destination.owner)
                                 && (origin.owner == target || destination.owner == target)
                         })
                         .cloned()
@@ -1257,9 +1257,9 @@ impl Game {
         let coalition_leader = *members.iter().next().unwrap();
         for member in members {
             // Emergency wars sever every bilateral relationship, including
-            // the newer mission, pact, and promise ledgers. Keep this on the
+            // the newer mission and promise ledgers. Keep this on the
             // same boundary as an ordinary declaration so a Congress result
-            // cannot leave an Embassy or Defensive Pact active across war.
+            // cannot leave an Embassy or an Alliance active across war.
             self.end_bilateral_relations_for_war(*member, target);
             // A congress that names a target names it to everyone it enlists.
             self.record_contact(*member, target);

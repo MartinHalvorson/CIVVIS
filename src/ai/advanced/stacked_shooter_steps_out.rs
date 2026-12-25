@@ -62,7 +62,9 @@
 //!    tile and [`STEP_OUT_NEAR_ENEMY`] for each two tiles away, plus the
 //!    tile's defence (hills, woods and rainforest +3: "hide behind a river,
 //!    hills, woods/jungle"), plus [`STEP_OUT_OWN_GROUND`] on our own land;
-//!    the lowest tile on a tie. When the engine refuses the step (zone of
+//!    the lowest tile on a tie. On the live board, a land soldier leaving
+//!    a city under fire can take a lower-scored exit to survive the volley.
+//!    See `safer_steps`. When the engine refuses the step (zone of
 //!    control, a cost it cannot pay), the next tile is tried. With no tile it
 //!    can take (a coastal centre ringed by our own soldiers: Lisbon t56) the
 //!    stack stands and a Detail line says so.
@@ -79,6 +81,8 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+
+mod safer_steps;
 
 /// How near a centre an enemy soldier must stand for the stack to break: one
 /// turn's march of a two-move soldier from a shooter's two-tile reach of the
@@ -259,6 +263,7 @@ impl AdvancedAi {
             })
             .collect();
         tiles.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        safer_steps::prefer_surviving_exit(g, pid, uid, centre, enemies, &mut tiles);
         tiles
     }
 

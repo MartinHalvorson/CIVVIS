@@ -38,12 +38,22 @@ pub(super) struct Before {
     /// leave lapses, after the player has moved.
     land: BTreeMap<Pos, usize>,
     open: BTreeSet<usize>,
+    /// A player that was a city-state's Suzerain for part of the turn may have
+    /// moved in then.
+    suzerains: BTreeMap<usize, Option<usize>>,
     stockpile: BTreeMap<Name, f64>,
     techs: BTreeSet<Name>,
     civics: BTreeSet<Name>,
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,
+}
+
+fn suzerains(g: &Game) -> BTreeMap<usize, Option<usize>> {
+    let city_states = g.players.iter().filter(|player| player.is_city_state());
+    city_states
+        .map(|player| (player.id, g.suzerain_of(player.id)))
+        .collect()
 }
 
 fn enemies(g: &Game, pid: usize) -> BTreeSet<usize> {
@@ -90,6 +100,7 @@ impl Before {
             open: (0..g.players.len())
                 .filter(|host| g.has_open_borders(pid, *host))
                 .collect(),
+            suzerains: suzerains(g),
             stockpile: g.players[pid].strategic_resources.clone(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
@@ -235,6 +246,7 @@ pub(super) fn audit_player_turn(
 /// Where the player's own units ended up.
 fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
+    let now = suzerains(g);
     for id in g.player_unit_ids(pid) {
         let unit = &g.units[&id];
         let Some(was) = before.units.get(&id).filter(|was| was.owner == pid) else {
@@ -265,6 +277,7 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
             || g.is_at_war(pid, host)
             || before.open.contains(&host)
             || g.has_open_borders(pid, host)
+            || before.suzerains.get(&host) != now.get(&host)
             || before.land.get(&unit.pos) != Some(&host)
             || before
                 .units
@@ -494,7 +507,22 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                     ("two of one player's units in one layer of a tile", !trader)
                 } else {
                     let faith = is_religious(g, one.kind) != is_religious(g, two.kind);
-                    ("two players' units share a tile", !trader && !faith)
+                    // Judged when it forms, not each turn after. A levied unit
+                    // stays where it stood, be it on a Builder of its
+                    // city-state's, as a live levy showed, and it goes back
+                    // where it stands.
+                    let stood = |id: &u32, unit: &Unit| {
+                        before.units.get(id).is_some_and(|was| {
+                            was.pos == pos
+                                && (was.owner == unit.owner
+                                    || is_levy(g, unit.kind, was.owner, unit.owner))
+                        })
+                    };
+                    let formed = !stood(a, one) || !stood(b, two);
+                    (
+                        "two players' units share a tile",
+                        !trader && !faith && formed,
+                    )
                 };
                 let layered = one.owner != two.owner || g.units_share_stacking_layer(*a, *b);
                 if clash && layered && !is_air(g, one) && !is_air(g, two) {
@@ -684,6 +712,29 @@ mod tests {
     fn a_quiet_turn_breaks_no_rule() {
         let (g, _) = board();
         assert!(violations(&g, &Before::read(&g, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_levied_unit_may_share_a_tile_with_its_city_states_units() {
+        let shared = "two players' units share a tile".to_string();
+        let (mut g, theirs) = board();
+        let mut units = g.player_unit_ids(0).into_iter();
+        let ours = units
+            .find(|id| g.units[id].kind == "warrior")
+            .expect("a Warrior to begin with");
+        let pos = g.units[&theirs].pos;
+        // Walking onto a Settler of another player's is an error.
+        let before = Before::read(&g, 0);
+        g.units.get_mut(&ours).unwrap().pos = pos;
+        assert!(violations(&g, &before).contains(&shared));
+        // The Warrior its city-state had there may be levied, and go back.
+        g.players[1].is_minor = true;
+        for (from, to) in [(1, 0), (0, 1)] {
+            g.units.get_mut(&ours).unwrap().owner = from;
+            let before = Before::read(&g, 0);
+            g.units.get_mut(&ours).unwrap().owner = to;
+            assert!(!violations(&g, &before).contains(&shared));
+        }
     }
 
     #[test]
