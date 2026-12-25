@@ -181,15 +181,24 @@ END_JS = """(async () => {
   const box = part => { const at = part.getBoundingClientRect(); return [at.left, at.top, at.right, at.bottom].map(Math.round); };
   const card = document.getElementById('winner'), table = card.querySelector('.final-standings');
   const closest = shows(card.querySelector('thead .final-closest'), table);
+  // The longest a road's name and its turns come to, beside a score of four digits.
+  const whole = [...table.querySelectorAll('tbody tr')].map((row, at) => {
+    const words = row.querySelector('td.final-closest'), score = row.lastElementChild, range = document.createRange();
+    words.textContent = ['Domination -113', 'Diplomatic -213'][at % 2];
+    score.querySelector('b').textContent = '1096';
+    range.selectNodeContents(words);
+    return [range, score];
+  }).map(([range, score]) => Math.round(score.getBoundingClientRect().left - range.getBoundingClientRect().right));
   // A long game's figures run to five digits, and scroll the table at every size.
   for (const figure of table.querySelectorAll('.final-stat b')) figure.textContent = '12345';
   const rows = [...table.querySelectorAll('tbody tr')], heads = [...table.querySelectorAll('thead th')];
-  function shows(part, whole) { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2]; }
+  function shows(part, whole, past = 0) { const at = box(part), over = box(whole); return part.offsetWidth > 0 && at[0] >= over[0] && at[2] <= over[2] + past; }
   const out = {civs: majors.length, card: box(card), map: box(document.getElementById('maparea')), scrolls: card.scrollHeight > card.clientHeight,
-    down: table.scrollHeight - table.clientHeight, across: table.scrollWidth - table.clientWidth, closest};
+    down: table.scrollHeight - table.clientHeight, across: table.scrollWidth - table.clientWidth, closest, whole};
   // The same at either end of the table's own scroll.
+  // (The held score stands a pixel past the edge, so nothing shows beside it.)
   out.ends = [0, 9999].map(to => { table.scrollLeft = to;
-    return {score: heads.at(-1).textContent === 'Score' && rows.every(row => shows(row.lastElementChild, table)),
+    return {score: heads.at(-1).textContent === 'Score' && rows.every(row => shows(row.lastElementChild, table, 1)),
             civ: rows.every(row => shows(row.querySelector('.final-jersey'), table)),
             player: rows.every(row => [...row.querySelectorAll('.final-player, .final-name')].filter(name => name.offsetWidth).length === 1)}; });
   render(before);
@@ -341,6 +350,9 @@ class OnAPhone(first_frame.Drawn):
         self.assertEqual(end["ends"], [{"score": True, "civ": True, "player": True}] * 2, end)
         if self.wide >= 390:
             self.assertTrue(end["closest"], f"the closest victory's heading is cut: {end}")
+        # Until 2026-12-25 the held score covered the end of "Diplomatic -13",
+        # which read "Diplomatic -1".
+        self.assertGreaterEqual(min(end["whole"]), 0, f"a closest victory is cut by the score: {end}")
         self.assertGreaterEqual(end["card"][1], end["map"][1], "the card starts on the screen")
         self.assertLessEqual(end["card"][3], end["map"][3], "and ends on it")
         self.assertLessEqual(end["down"], 1, "one thing to scroll down, not two")
