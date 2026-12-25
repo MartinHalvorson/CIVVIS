@@ -7795,6 +7795,14 @@ pub struct City {
     /// The civilization that gave this city back to its present owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freed_by: Option<usize>,
+    /// Loyalty brought this city to its owner, who has not said yet whether to
+    /// keep it. Ending the turn keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks_to_join: bool,
+    /// The civilizations that refused this city when it asked to join them. It
+    /// does not ask them again, and theirs do not press on its Loyalty.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub refused_by: BTreeSet<usize>,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -10609,6 +10617,10 @@ pub enum Action {
     RestoreCity {
         city: u32,
     },
+    /// Turn away a city that Loyalty brought here: it stays a Free City.
+    RefuseCity {
+        city: u32,
+    },
     EndTurn,
 }
 
@@ -11705,6 +11717,11 @@ pub struct HostMirror {
     /// resolution. Empty everywhere else: nothing changes. Not carried in a
     /// save.
     pub congress_host_joiners: BTreeSet<usize>,
+    /// Seats that sign no friendship and no alliance with each other, as the
+    /// CIVVIS seats of a filmed Hot Seat table never do (`gene_screen
+    /// --no-measured-pacts`). Empty everywhere else: nothing changes. Not
+    /// carried in a save.
+    pub seats_without_pacts: BTreeSet<usize>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
@@ -19205,6 +19222,7 @@ impl Game {
         self.sync_war_log();
         self.recall_routes_to_enemies();
         let ending = self.current;
+        self.welcome_the_cities_that_asked(ending);
         self.traders_step(ending);
         let n = self.players.len();
         let mut nxt = None;
