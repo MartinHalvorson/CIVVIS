@@ -23820,6 +23820,28 @@ impl AdvancedAi {
                 line += &format!(" {cid}:{}:{foe}:{:.0}:{head}", city.pop, g.city_yields(cid).production);
             }
             crate::scratch::note(0, line);
+            for uid in g.player_unit_ids(pid) {
+                let unit = &g.units[&uid];
+                if unit.kind != "settler" {
+                    continue;
+                }
+                let near = |to: Pos| foes.iter().map(|&f| g.wdist(f, to)).min().unwrap_or(99);
+                let raider = g
+                    .units
+                    .values()
+                    .filter(|u| u.owner != pid && g.players[u.owner].is_barbarian && g.unit_kind_is_military(u.kind))
+                    .map(|u| g.wdist(u.pos, unit.pos))
+                    .min()
+                    .unwrap_or(99);
+                let goal = self.settler_targets.get(&uid).copied();
+                let home = g.cities.values().any(|c| c.pos == unit.pos && c.owner == pid);
+                let guard = g.units.values().any(|u| u.owner == pid && u.pos == unit.pos && g.unit_kind_is_military(u.kind));
+                crate::scratch::note(0, format!(
+                    "SETL t{} {uid} at{},{} home{} guard{} moves{:.0} foe{} raid{raider} goal{} left{} goalfoe{}",
+                    g.turn, unit.pos.0, unit.pos.1, u8::from(home), u8::from(guard), unit.moves_left, near(unit.pos),
+                    u8::from(goal.is_some()), goal.map_or(99, |to| g.wdist(to, unit.pos)), goal.map_or(99, near)
+                ));
+            }
         }
         if crate::scratch::wave('f') && !g.players[pid].civics.contains(&crate::name!("feudalism")) {
             // Refused until Defensive Tactics is known.

@@ -693,11 +693,22 @@ impl Game {
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
-        if between_majors
-            && self.turn < crate::scratch::hide()
-            && (self.is_handicap_exempt(first) || self.is_handicap_exempt(second))
-        {
-            return;
+        let (hidden, tiles) = crate::scratch::hide();
+        if between_majors && (self.is_handicap_exempt(first) || self.is_handicap_exempt(second)) {
+            let (us, them) = if self.is_handicap_exempt(first) { (first, second) } else { (second, first) };
+            let near = |reach: i32| {
+                let close = |pos: Pos| {
+                    self.cities.values().any(|city| city.owner == us && self.wdist(city.pos, pos) <= reach)
+                };
+                self.units.values().any(|unit| unit.owner == them && close(unit.pos))
+                    || self.cities.values().any(|city| city.owner == them && close(city.pos))
+            };
+            if self.turn < hidden && (tiles == 0 || !near(tiles)) {
+                return;
+            }
+            if !self.has_met(us, them) && self.planning_role == PlanningRole::Off {
+                crate::scratch::note(self.seed, format!("MEET t{} {them} near{} near9 {}", self.turn, u8::from(near(6)), u8::from(near(9))));
+            }
         }
         for (observer, subject) in [(first, second), (second, first)] {
             if self.has_met(observer, subject) {

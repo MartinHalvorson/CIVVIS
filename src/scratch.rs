@@ -114,10 +114,17 @@ pub fn lux() -> Option<(i64, f64, u64)> {
     })
 }
 
-/// `CIVVIS_HIDE=turn`: no major meets the measured seat before that raw turn.
-pub fn hide() -> u32 {
-    static ON: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("CIVVIS_HIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+/// `CIVVIS_HIDE=turn[:tiles]`: no major meets the measured seat before that raw
+/// turn; with `tiles`, save where one of its units or cities stands that near
+/// one of ours: the meetings we did not cause.
+pub fn hide() -> (u32, i32) {
+    static ON: std::sync::OnceLock<(u32, i32)> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_HIDE").unwrap_or_default();
+        let mut bits = word.split(':');
+        let mut next = || bits.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        (next(), next() as i32)
+    })
 }
 
 /// `CIVVIS_WARSET=tiles`: a war stops only the Settlers of the cities with an
