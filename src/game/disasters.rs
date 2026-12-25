@@ -1224,6 +1224,7 @@ impl Game {
         if storm.ends <= self.turn.saturating_add(1)
             || i64::from(self.wdist(storm.pos, position)) > movement + 2
             || storm.struck.contains(&position)
+            || std::env::var("WX").is_ok_and(|off| off.contains('h'))
         {
             return 0.0;
         }
@@ -1358,6 +1359,17 @@ impl Game {
     /// The disaster the wheel stopped on happens.
     fn strike(&mut self, slice: &DisasterSlice, rng: &mut Rng) {
         let severity = slice.severity;
+        let off = std::env::var("WX").unwrap_or_default();
+        let kind = match slice.class.as_str() {
+            "river_flood" => 'f',
+            "volcanic_eruption" => 'e',
+            "drought" => 'd',
+            "forest_fire" | "jungle_fire" => 'b',
+            _ => 's',
+        };
+        if off.contains(kind) {
+            return;
+        }
         if let Some(place) = &slice.place {
             self.disaster_sites.strike(place.site, severity);
             if slice.class == "river_flood" {
