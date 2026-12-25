@@ -17,7 +17,6 @@
 use super::BasicAi;
 use crate::game::{City, Game, Unit};
 use crate::think;
-use crate::Pos;
 
 /// The farthest an idle soldier walks to garrison a short city.
 pub(crate) const RETAINERS_GARRISON_RANGE: i32 = 6;
