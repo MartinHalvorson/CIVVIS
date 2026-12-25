@@ -1558,6 +1558,9 @@ fn targeted_tourism_only_pressures_its_intended_rival_and_survives_saves() {
     game.record_contact(0, 2);
     game.players[0].tourism_lifetime = 2_000.0;
     game.players[0].targeted_tourism.insert(1, 1_000.0);
+    // A rival can send abroad only the tourists its Culture has made.
+    game.players[1].culture_lifetime = 1_000.0;
+    game.players[2].culture_lifetime = 1_000.0;
     assert_eq!(game.foreign_tourists(0), 4);
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();

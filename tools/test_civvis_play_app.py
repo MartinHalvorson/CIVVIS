@@ -1405,6 +1405,45 @@ class SessionTest(unittest.TestCase):
         self.take(harness_installed=True, single={"phase": "ready"})
         self.assertIsNotNone(self.session.want.launched_at)
 
+    def test_a_second_start_goes_past_a_steam_that_started_nothing(self):
+        said, here = [], ["direct"]
+        self.session.start_game = lambda run_dir: said.append("steam") or "steam"
+        self.session.start_here = lambda: said.append("here") or here[0]
+
+        def press() -> None:
+            before = len(said)
+            self.session.launch()
+            deadline = time.monotonic() + 10
+            while len(said) == before and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)
+
+        press()
+        self.assertEqual(said, ["steam"], "Play asks Steam")
+        press()
+        self.assertEqual(said, ["steam", "here"])
+        press()
+        self.assertEqual(said, ["steam", "here", "steam"], "nor did that: Steam again")
+        here[0] = None
+        press()
+        self.assertEqual(said[3:], ["here", "steam"], "where it cannot, Steam is asked")
+
+    def test_only_windows_starts_the_games_own_program_past_steam(self):
+        with mock.patch.object(window.sys, "platform", "darwin"):
+            self.assertIsNone(window.start_here())
+        started = []
+        env = mock.Mock()
+        env.windows_game_exe.return_value = Path("CivilizationVI.exe")
+        env.start_windows_game.side_effect = started.append
+        env.game_pids.return_value = []
+        with mock.patch.object(window.sys, "platform", "win32"), \
+                mock.patch.object(window, "backend", return_value=(env, None, None, None)), \
+                mock.patch.object(window, "_windows_steam_running", side_effect=lambda env: steam):
+            for steam, running, expected in ((True, [], "direct"), (False, [], None), (True, [7], None)):
+                env.game_pids.return_value = running
+                self.assertEqual(window.start_here(), expected)
+        self.assertEqual(started, [Path("CivilizationVI.exe")])
+
     def test_an_engine_that_started_with_the_game_is_not_called_another_window(self):
         said = self.reading(other_harness="single-20261224T190000Z")
         view = window.derive(said, window.Want())

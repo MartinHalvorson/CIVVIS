@@ -303,6 +303,20 @@ class GameTest(unittest.TestCase):
         self.assertEqual(ai_bonuses.asked(all_seats), {0: -3, 1: -3, 2: -3})
         self.assertNotIn("AiFixStockBonuses", all_seats)
 
+    def test_unattended_first_meet_with_quick_deals(self):
+        # QuickDeals.modinfo gives qd_diplomacyactionview order 99999. In a
+        # mixed game a Firaxis rival can meet seat 0 during its own turn.
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            install._write_mod(target, play.build_config(game("--solo-seats", "1,2,3")))
+            doc = ElementTree.parse(target / "CivvisControl.modinfo")
+            screens = doc.findall("InGameActions/ReplaceUIScript/Properties")
+            leader, = [row for row in screens if row.findtext("LuaContext") == "DiplomacyActionView"]
+            self.assertEqual(leader.findtext("LuaReplace"), "CivvisControlAutoClose.lua")
+            self.assertGreater(int(leader.findtext("LoadOrder", "0")), 99999)
+            # The closer wraps the installed Quick Deals screen.
+            self.assertIn('include("diplomacyactionview_qd")', (target / "CivvisControlAutoClose.lua").read_text())
+
     def test_idle_workshop_install_cannot_clear_an_engine_seat(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder)
