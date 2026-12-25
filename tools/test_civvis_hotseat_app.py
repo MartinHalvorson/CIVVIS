@@ -474,9 +474,11 @@ class SelfcheckTest(unittest.TestCase):
             decider.write_text(FAKE_DECIDER)
             decider.chmod(decider.stat().st_mode | stat.S_IXUSR)
             scratch = base / "scratch"
+            outside = base / "players-mods"
             done = run_app("selfcheck", "--orders-bin", str(decider), "--dir", str(scratch),
-                           "--timeout", "60")
+                           "--timeout", "60", env={"CIV6_USER_MODS": str(outside)})
             output = done.stdout + done.stderr
+            self.assertFalse(outside.exists(), "selfcheck must ignore an inherited Mods folder")
             self.assertEqual(done.returncode, 0, output)
             self.assertIn("12 of 12 checks passed", output)
             self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "

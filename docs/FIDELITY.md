@@ -783,9 +783,7 @@ Depth is worth more than per-individual completeness *because* of the Faith
 conversion above: an individual who delivers half their kit still keeps the
 class earning Great People, while a missing one turns the whole class's output
 into Faith. Where only part of a kit is modelled, the missing part is a row in
-the triage table below — Ferdinand Magellan pays his 300 Gold but not the
-luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
-his 100 Great Person points.
+the triage table below.
 
 ### Four Merchants with a luxury of their own
 
@@ -974,8 +972,7 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
-Tourism and the Medici Bank's Great Work slots.
+are not modelled.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1046,6 +1043,21 @@ here they are recruited and **wait**: each of the owner's turns asks again
 what the other conditions do, would hold up a whole class: no second Classical
 General for anybody while Boudica had no Barbarian. Since a person here has no
 unit, the two who go with the army act beside any of its land troops.
+
+Six more had only part of their action until 2026-12-25. The logs are 330 games:
+
+| individual | the missing part | in the logs |
+|---|---|---|
+| Abu al-Qasim al-Zahrawi (sci) | 5 more HP a turn for every wounded land unit | units that stood still healed 20, 15 or 10 before, and 20, 25, 15 or 10 after |
+| Colaeus (mer), Ferdinand Magellan (adm) | one copy of the luxury they retire on, for the Capital | the turn after, that luxury's count is one higher in 16 games of 18, two higher in one and the same in one, for a reason not found |
+| Raja Todar Mal (mer) | half a Gold on a domestic route for each specialty district at its destination | 66 of 70 routes gained exactly that, no route abroad gained any |
+| Giovanni de' Medici (mer) | two Great Works of any kind in the Bank he builds | 29 of the 37 games that used him kept works in a Bank, never more than two: Writing, Religious, Portrait and Landscape |
+| Mary Leakey (sci) | Artifacts at 300% Tourism | 8 Artifacts, Heritage Tourism in a slot and 25% on all Tourism: 60 more, so 6 each. The two add up to 400% |
+
+Colaeus and Magellan retire here on the nearest luxury their owner has seen and
+lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
+beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a
+Medic does. A person here has no unit, so ours does not.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro

@@ -709,6 +709,66 @@ class NativeLists(unittest.TestCase):
             for table in ("Strategy_Priorities", "AiListTypes"):
                 self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
 
+    def test_helper_stands_down_when_steam_updates_before_the_next_app_launch(self):
+        item = rivals.files()
+        info = ET.fromstring(item[rivals.MANIFEST])
+        for supplement in (True, False):
+            with self.subTest(supplement=supplement), tempfile.TemporaryDirectory() as tmp:
+                root = solo.build(Path(tmp), supplement=supplement)
+                helper = ET.parse(root / solo.MANIFEST)
+                files = {node.text for node in helper.findall("Files/File")}
+                self.assertTrue(files.isdisjoint(item))
+                self.assertEqual(files, {p.name for p in root.iterdir()} - {solo.MANIFEST})
+                self.assertIn("NotificationPanel_CivvisCompanion.lua", files)
+                self.assertIn("CivvisCompanionSoloBody.lua", files)
+                self.assertEqual((root / "CivvisCompanionSoloBody.lua").read_text(encoding="utf-8"), solo.body())
+                ids = {a.get("id") for a in helper.findall("InGameActions/*")}
+                self.assertTrue(ids.isdisjoint(a.get("id") for a in info.findall("InGameActions/*")))
+                criteria = {c.get("id") for c in helper.findall("ActionCriteria/Criteria")}
+                for action in helper.findall("InGameActions/*"):
+                    if action.get("criteria"):
+                        self.assertIn(action.get("criteria"), criteria)
+                    for node in action.findall("File"):
+                        self.assertIn(node.text, files)
+                        if node.text.endswith(".xml"):
+                            self.assertIn(node.text[:-4] + ".lua", files)
+                for name in files:
+                    if not name.endswith(".lua") or name.endswith("SoloBody.lua"):
+                        continue
+                    script = (root / name).read_text(encoding="utf-8")
+                    self.assertIn("CIVVIS_COMPANION_SEATS", script.splitlines()[0])
+                    if "SoloAgent" in name:
+                        self.assertIn('include("CivvisCompanionSoloBody")', script)
+                    if LuaRuntime:
+                        # No host objects. A stale helper must return before even
+                        # reading its settings or registering an event.
+                        LuaRuntime().execute("GlobalParameters = {}\n" + script)
+                        if name == "CivvisCompanionBonuses.lua":
+                            LuaRuntime().execute("GlobalParameters = {CIVVIS_COMPANION_SEATS=1, "
+                                                 "CIVVIS_CONTROL_BONUSES=1}\n" + script)
+
+                def order(mod, name):
+                    action, = [a for a in mod.findall("InGameActions/UpdateDatabase") if a.findtext("File") == name]
+                    return int(action.findtext("Properties/LoadOrder"))
+
+                name = "CivvisCompanionSolo.sql"
+                self.assertGreater(order(helper, name), order(info, "CivvisSolo.sql"))
+                for updated in (False, True):
+                    with closing(sqlite3.connect(":memory:")) as db:
+                        db.executescript(self.TABLES + "CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value);")
+                        db.executescript(priorities.sql())
+                        if updated:
+                            db.executescript(item["CivvisSolo.sql"])
+                        before = db.total_changes
+                        db.executescript((root / name).read_text(encoding="utf-8"))
+                        if updated:
+                            self.assertEqual(db.total_changes, before)
+                        self.assertEqual(db.execute("SELECT Value FROM GlobalParameters WHERE Name="
+                                                    "'CIVVIS_COMPANION_SEATS'").fetchall(),
+                                         [] if updated else [("1",)])
+                        self.assertEqual(db.execute("SELECT count(*) FROM StrategyConditions WHERE "
+                                                    "StringValue='CivvisSoloPlays'").fetchone(), (1,))
+
     def test_no_plans_for_a_seat_the_engine_plays(self):
         """`CivvisSolo.sql`: what a player may have is the sum of its lists, a playbook's included."""
         with closing(sqlite3.connect(":memory:")) as db:

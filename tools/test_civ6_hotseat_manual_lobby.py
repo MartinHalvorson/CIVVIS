@@ -1086,6 +1086,7 @@ CHILD = textwrap.dedent(r"""
     # The user Mods folder the game scans, as on a Mac (a person's game installs
     # there, outside the app); "dlc" is the host with none, as on Windows.
     env.scanned_user_mods_dir = lambda: None if scenario == "dlc" else tmp / "Mods"
+    env.windows_fallback_mods_dir = lambda: None
     index_drops = []
     install._drop_mod_index = lambda: index_drops.append(1)
     install.check_syntax = lambda path: None
@@ -1419,6 +1420,7 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
                     patch.object(player_mods, "subscribed_workshop_mod_ids", return_value=set()), \
                     patch.object(hotseat.modinstall.env, "assets_dir", return_value=base / "Assets"), \
                     patch.object(hotseat.modinstall.env, "scanned_user_mods_dir", return_value=mods_dir), \
+                    patch.object(hotseat.modinstall.env, "windows_fallback_mods_dir", return_value=None), \
                     patch.object(hotseat.modinstall, "check_syntax", lambda _p: None):
                 target = hotseat.modinstall.install({**cfg, "PlayerMods": ["bbs"]}, drop_index=False)
                 self.assertEqual(target, mods_dir / "CivvisControl")
