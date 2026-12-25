@@ -560,7 +560,9 @@ check("with our own ask pending beside it", field(last("deal_answer"), "pending_
 check("ours is not withdrawn in the same frame", logged("send:CLOSED"), 0)
 check("one accept to an AI a turn", order("deal", 4, "ACCEPT"), "deal_ai_accepted_this_turn")
 -- A later frame: their deal is gone, so it landed, and our own ask goes.
+trade.pending[4] = { turn = turn - 1, direction = "buy" }
 trade.aiDealCheck(2, turn)
+check("the ask it answered waits for nothing more", trade.pending[4], nil)
 check("their deal gone: landed", field(last("deal_ai_accept"), "phase"), "landed")
 check("for the deal accepted", field(last("deal_ai_accept"), "id"), tostring(aiId))
 check("our own ask withdrawn once theirs landed", logged("send:CLOSED:2>4"), 1)
@@ -573,9 +575,12 @@ turn = turn + 1
 aiId = aiDeal({ { kind = DealItemTypes.GOLD, from = 4, amount = 11, duration = 0, id = 1 } })
 check("a deal changed since the board read it is not accepted", order("deal", 4, "ACCEPT", aiId + 1), "deal_changed")
 check("Gold for nothing is taken", order("deal", 4, "ACCEPT", aiId), "deal_accepted")
+trade.pending[4] = { turn = turn, direction = "buy" }
 trade.aiDealCheck(2, turn)
 check("landed", field(last("deal_ai_accept"), "phase"), "landed")
 check("nothing of ours to withdraw", logged("send:CLOSED"), 0)
+check("this turn's own ask still waits", trade.pending[4] ~= nil, true)
+trade.pending[4] = nil
 
 -- An accept the engine does not take: still pending as the same deal a turn
 -- on. That AI's deals go back to the sell/buy lane for the match.
