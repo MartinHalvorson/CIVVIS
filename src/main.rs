@@ -2073,6 +2073,8 @@ fn play_command(args: Vec<String>) {
             map_poles,
             start_position: play_options.start_position,
             world_age: play_options.world_age,
+            disaster_intensity: play_options.disaster_intensity,
+            barbarians: play_options.barbarians,
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),
