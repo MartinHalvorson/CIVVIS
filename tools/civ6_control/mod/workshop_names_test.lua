@@ -98,4 +98,15 @@ for name, text in pairs(scripts) do
 end
 table.sort(wrong)
 assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
-print("every name in " .. count .. " scripts exists")
+
+-- Civ VI drops a script without a word when its main function holds too many local variables: with 194 one ran, with 196 it
+-- did not (2026-12-25), though Lua 5.1 takes 200. Every script keeps room for ten more.
+local function room(source, label) return loadstring(source .. "\n" .. ("local spare\n"):rep(10), "=" .. label) ~= nil end
+assert(room(("local a\n"):rep(190), "x") and not room(("local a\n"):rep(191), "x"))
+local full = {}
+for name, text in pairs(scripts) do
+    if not room(text, name) then full[#full+1] = name end
+end
+table.sort(full)
+assert(#full == 0, "too many local variables, give a part its own do ... end: " .. table.concat(full, ", "))
+print("every name in " .. count .. " scripts exists, and Civ VI takes them all")

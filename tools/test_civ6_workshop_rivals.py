@@ -75,7 +75,8 @@ class RivalsBuild(unittest.TestCase):
         # technologies, civics, boosts) stays out, but for the work of its
         # own Builders, below.
         self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID",
-                                        "SetFavoredYield", "SetImprovementType", "FinishMoves", "Kill"})
+                                        "SetFavoredYield", "SetImprovementType", "FinishMoves", "Kill",
+                                        "ChangeMovesRemaining"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
         self.assertEqual(changes.count("SetProgressingCivic"), 1)
         # And the yield buttons of its own cities' panel, on and off (Focus.lua).
@@ -90,7 +91,12 @@ class RivalsBuild(unittest.TestCase):
                                    r"                local used = \(unit:GetProperty\(workKey\) or 0\) \+ 1\n"
                                    r"                unit:SetProperty\(workKey, used\)\n"
                                    r"                if unit:GetBuildCharges\(\) > used then UnitManager\.FinishMoves\(unit\)\n")
-        self.assertEqual([changes.count(name) for name in ("SetImprovementType", "FinishMoves", "Kill")], [1, 1, 2])
+        self.assertEqual([changes.count(name) for name in ("SetImprovementType", "FinishMoves", "Kill")], [1, 2, 2])
+        # `MoveUnit` goes one tile and takes all the moves. A unit gets back what
+        # the tile does not cost, so it never has more than a player's would.
+        self.assertRegex(gameplay, r"local due = math\.max\(0, had - cost\) - unit:GetMovesRemaining\(\)\n"
+                                   r"        if due ~= 0 and [^\n]+ then unit:ChangeMovesRemaining\(due\) end\n")
+        self.assertEqual(changes.count("ChangeMovesRemaining"), 1)
         # Its own opinion of a leader about to win, and no other modifier: the
         # rows it names (test_ruleset_filter...) change nothing but that opinion.
         self.assertEqual(changes.count("AttachModifierByID"), 1)

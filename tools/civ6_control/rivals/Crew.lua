@@ -101,19 +101,23 @@ local function occupied(id, plot)
     return false
 end
 
--- The tiles of the way there that the unit enters this turn, up to the first where it should
--- not be or another Builder will stand. nil: it cannot leave, or the first one is such a tile.
+-- The tiles of the way there that the unit enters this turn, up to the last one where it may stop. It passes our own
+-- people, but does not stop where another civilian stands or will stand, and goes no farther than the first tile where
+-- it should not be. nil: it cannot leave, or there is no such tile.
 local function stepsTo(player, unit, goal, busy)
     if unit:HasMovedIntoZOC() then return nil end
-    local route, reach, steps = UnitManager.GetMoveToPathEx(unit, goal), {}, {}
+    local id, route, reach, steps, last = player:GetID(), UnitManager.GetMoveToPathEx(unit, goal), {}, {}, 0
     for _, index in ipairs(route and route.plots and UnitManager.GetReachableMovement(unit) or {}) do reach[index] = true end
     for i = 2, #(route and route.plots or {}) do
         local index = route.plots[i]
-        local plot = reach[index] and Map.GetPlotByIndex(index)
-        if not plot or busy[index] or plot:IsWater() or plot:GetOwner() ~= player:GetID() and plot:GetOwner() ~= -1
-            or occupied(player:GetID(), plot) or enemyNear(player, plot) then break end
+        local plot = Map.GetPlotByIndex(index)
+        if plot:IsWater() or plot:GetOwner() ~= id and plot:GetOwner() ~= -1 or enemyNear(player, plot) then break end
         steps[#steps+1] = index
+        if reach[index] and not busy[index] and not occupied(id, plot) then last = #steps end
+        -- No unit of a rival goes farther in a turn.
+        if #steps == 8 then break end
     end
+    for i = #steps, last + 1, -1 do steps[i] = nil end
     return steps[1] and steps or nil
 end
 
@@ -140,12 +144,13 @@ end
 
 -- `idle` are the Builders that did nothing since the last turn. Returns what each is to do:
 -- improve the tile it stands on (`build`), or walk toward the best one that is near (`steps`).
-local refused, waits = {}, {}
+local refused, waits, aims = {}, {}, {}
 local function crewOrders(id, idle)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
     if not eligible(player) then return orders end
     local closed, waited = refused[id] or {}, waits[id] or {}
-    refused[id], waits[id] = closed, {}
+    local aimed, aim = aims[id] or {}, {}
+    refused[id], waits[id], aims[id] = closed, {}, aim
     local function open(index) return turn >= (closed[index] or 0) end
     for _, unit in player:GetUnits():Members() do
         local uid = unit:GetID()
@@ -177,7 +182,7 @@ local function crewOrders(id, idle)
     for _, unit in ipairs(crew) do
         for _, site in ipairs(sites) do
             local far = Map.GetPlotDistance(unit:GetX(), unit:GetY(), site.plot:GetX(), site.plot:GetY())
-            if far > 0 and far <= 8 then ways[#ways+1] = {unit = unit, site = site, rate = site.worth / (far + 2)} end
+            if far > 0 and far <= 8 then ways[#ways+1] = {unit = unit, site = site, rate = site.worth / (far + 2) * (aimed[unit:GetID()] == site.index and 1.6 or 1)} end
         end
     end
     table.sort(ways, function(a, b)
@@ -192,7 +197,7 @@ local function crewOrders(id, idle)
             local steps = stepsTo(player, way.unit, way.site.index, busy)
             tried[uid] = steps and 3 or (tried[uid] or 0) + 1
             if steps then
-                way.site.taken, busy[steps[#steps]] = true, true
+                way.site.taken, busy[steps[#steps]], aim[uid] = true, true, way.site.index
                 orders[#orders+1] = {unit = uid, steps = steps}
             end
         end

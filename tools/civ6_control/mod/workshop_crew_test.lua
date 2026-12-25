@@ -8,7 +8,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
 local picks = assert(report:match("(local improvements\nlocal function improvable.-local function crewOrders%(id, idle%).-\nend\n)"))
-local does = assert(script:match('(local workKey = "[%w]+"\nlocal rested = {}\nlocal function putToWork%(player%).-\nend\n)'))
+local does = assert(script:match('(local function stepCost%(from, to%).-\nlocal workKey = "[%w]+"\nlocal rested = {}\nlocal function putToWork%(player%).-\nend\n)'))
 assert(report:find("ExposedMembers.CivvisRivalsCrew = crewOrders", 1, true))
 assert(script:find('order(player, turn, "put Builders to work", putToWork, player)', 1, true))
 assert(report:find('"GetProperty", nil, ' .. does:match('workKey = ("[%w]+")'), 1, true), "both halves count under one name")
@@ -52,12 +52,14 @@ local info = {
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FOREST", Removable = true}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}, {TechnologyType = "TECH_IRRIGATION"}}),
     Civics = {},
+    Routes = rows("RouteType", {{RouteType = "ROUTE_ANCIENT_ROAD", MovementCost = 1, SupportsBridges = false},
+        {RouteType = "ROUTE_MODERN_ROAD", MovementCost = 0.5, SupportsBridges = true}}),
 }
 local BUILDER, FARM, MINE, PLANTATION, WELL = 1, 1, 2, 4, 5
 
 -- Seat 1's land, one tile a step: P plains, H hills, D desert, W water, F forest. In small letters nobody works it.
 -- Hills and forest take two moves. `tiles` adds to single tiles: resource, owner, district, improved, hidden,
--- offers (what the unit panel lists), best.
+-- offers (what the unit panel lists), best, road, pillaged (the road), river (between this tile and the one before it).
 local function match(line, tiles, units)
     local h = {turn = 40, plots = {}, units = {}, asked = 0, eligible = true}
     for x = 1, #line do
@@ -74,6 +76,12 @@ local function match(line, tiles, units)
         plot.GetImprovementType = function(self) return self.improvement end
         plot.offers = more.offers or ({P = {FARM}, H = {FARM, MINE}, F = {3}})[kind] or {}
         plot.cost = (kind == "H" or kind == "F") and 2 or 1
+        plot.GetMovementCost, plot.GetRouteType = constant(plot.cost), constant(more.road or -1)
+        plot.IsRoutePillaged = constant(more.pillaged == true)
+        plot.IsRiverCrossingToPlot = function(_, other)
+            local later = other:GetX() > x and other or plot
+            return math.abs(other:GetX() - x) == 1 and later.more.river == true
+        end
         h.plots[x] = plot
     end
     for id, spec in ipairs(units) do
@@ -85,6 +93,11 @@ local function match(line, tiles, units)
         unit.GetY = constant(0)
         function unit:GetBuildCharges() return self.charges end
         function unit:GetMovesRemaining() return self.moves end
+        function unit:GetMaxMoves() return self.full end
+        function unit:ChangeMovesRemaining(change)
+            self.moves = self.moves + change
+            assert(self.moves >= 0 and self.moves <= self.full, "no more moves than it had")
+        end
         function unit:HasMovedIntoZOC() return spec.held == true end
         -- Civ VI returns nothing at all, not nil, for a property nobody has set.
         function unit:GetProperty() if self.used ~= nil then return self.used end end
@@ -107,11 +120,21 @@ local function match(line, tiles, units)
     local interface = setmetatable({GetUnits = function() return {Members = own(seen)} end}, {__index = player})
     function player:GetUnits() return {Members = own(), FindID = function(_, id) return assert(h.units[id]) end} end
     local function at(x) local list = {} for _, unit in pairs(h.units) do if unit.x == x then list[#list+1] = unit end end return list end
+    -- A road helps between two tiles that have one, a river costs two moves more without a bridge.
+    local function price(x, step)
+        local from, to = h.plots[x], h.plots[x + step]
+        local one, two = info.Routes[from:GetRouteType()], info.Routes[to:GetRouteType()]
+        local road = one and two and not from:IsRoutePillaged() and not to:IsRoutePillaged()
+        local cost = road and math.min(to.cost, math.max(one.MovementCost, two.MovementCost)) or to.cost
+        return cost + (from:IsRiverCrossingToPlot(to) and not (road and one.SupportsBridges and two.SupportsBridges) and 2 or 0)
+    end
     local env = setmetatable({GameInfo = info, ExposedMembers = {},
         Players = {[1] = interface, [2] = {IsBarbarian = constant(false)}, [3] = {IsBarbarian = constant(false)}, [63] = {IsBarbarian = constant(true)}},
         eligible = function() return h.eligible end, Game = {GetCurrentGameTurn = function() return h.turn end},
         PlayersVisibility = {[1] = {IsVisible = function(_, x) return not h.plots[x].more.hidden end, IsUnitVisible = constant(true)}},
-        MapLayers = {ANY = -1}, Units = {GetUnitsInPlotLayerID = function(x, _, layer) assert(layer == -1) return at(x) end},
+        GlobalParameters = {MOVEMENT_RIVER_COST = 2},
+        MapLayers = {ANY = -1}, Units = {GetUnitsInPlotLayerID = function(x, _, layer) assert(layer == -1) return at(x) end,
+            GetUnitsInPlot = function(plot) return at(plot:GetX()) end},
         UnitOperationTypes = {PARAM_X = "x", PARAM_Y = "y", PARAM_IMPROVEMENT_TYPE = "kind", BUILD_IMPROVEMENT = "improve"},
         UnitOperationResults = {IMPROVEMENTS = "list", BEST_IMPROVEMENT = "best"},
         Map = {GetPlot = function(x, y) assert(y == 0) return h.plots[x] end, GetPlotByIndex = function(index) return h.plots[index] end,
@@ -138,17 +161,23 @@ local function match(line, tiles, units)
                 local found = {}
                 for step = -1, 1, 2 do
                     local x, left = unit.x + step, unit.moves
-                    while h.plots[x] and left > 0 and (left >= h.plots[x].cost or left == unit.full) do
-                        found[#found+1], left, x = x, left - h.plots[x].cost, x + step
+                    while h.plots[x] and left > 0 and (left >= price(x - step, step) or left == unit.full) do
+                        found[#found+1], left, x = x, left - price(x - step, step), x + step
                     end
                 end
                 return found[1] and found or nil
             end,
+            -- Civ VI goes a single tile, whatever the goal, and takes all the moves the unit has left. It does not go where
+            -- another civilian stands.
             MoveUnit = function(unit, x, y)
-                for _, other in ipairs(at(x)) do assert(other:GetType() ~= BUILDER, "two Builders on one tile") end
                 assert(y == 0 and math.abs(x - unit.x) == 1 and unit.moves > 0, "one step")
-                assert(unit.moves >= h.plots[x].cost or unit.moves == unit.full, "a step the unit cannot make")
-                if h.wall ~= x then unit.x, unit.moves = x, math.max(0, unit.moves - h.plots[x].cost) end
+                assert(unit.moves >= price(unit.x, x - unit.x) or unit.moves == unit.full, "a step the unit cannot make")
+                for _, other in ipairs(at(x)) do if other:GetType() == BUILDER then return end end
+                if h.wall ~= x then unit.x, unit.moves = x, 0 end
+            end,
+            PlaceUnit = function(unit, x, y)
+                assert(y == 0 and #at(x) == 0, "two units on one tile")
+                unit.x = x
             end,
             FinishMoves = function(unit) unit.moves = 0 end,
             Kill = function(unit) h.units[unit:GetID()] = nil end},
@@ -204,11 +233,26 @@ h = match("ddddP", nil, {{x = 1}}):go(2)
 assert(h.units[1].x == 3 and h:go().units[1].x == 5 and h.plots[5].improvement == -1)
 -- It came on its last move, and the interface shows it without any: it waits there instead of leaving again.
 assert(h:go().units[1].x == 5 and h.plots[5].improvement == -1 and h:go().plots[5].improvement == FARM)
+-- With a move to spare too: Civ VI's AI must not take it elsewhere with what is left.
 h = match("dP", nil, {{x = 1}}):go(2)
-assert(h.units[1].x == 2 and h:go().plots[2].improvement == FARM, "it came with a move to spare")
+assert(h.units[1].x == 2 and h.units[1].moves == 0 and h:go(2).plots[2].improvement == FARM)
 h = match("dhhP", nil, {{x = 1}}):go(2)
 assert(h.units[1].x == 2 and h.units[1].moves == 0, "one tile of hills a turn")
 assert(h:go(6).plots[4].improvement == FARM)
+-- A road takes it as far as the road does, a river costs what it costs, and a tile where another of our own Builders
+-- stands is passed, not stopped on.
+h = match("ddddddP", {{road = 2}, {road = 2}, {road = 2}, {road = 2}, {road = 2}, {road = 2}, {road = 2}}, {{x = 1}}):go(2)
+assert(h.units[1].x == 5, "four tiles of a good road in a turn")
+h = match("ddddddP", {{road = 2}, {road = 2}, {road = 2, pillaged = true}, {road = 2}, {road = 2}, {road = 2}, {road = 2}}, {{x = 1}}):go(2)
+assert(h.units[1].x == 3, "none where it is broken")
+h = match("dddP", {[3] = {river = true}}, {{x = 1}}):go(2)
+assert(h.units[1].x == 2 and h.units[1].moves == 0, "the river takes more than it has left")
+assert(h:go().units[1].x == 3 and h.units[1].moves == 0 and h:go().units[1].x == 4)
+h = match("dddddP", {[2] = {owner = -1}}, {{x = 1, moves = 4}, {x = 3, moves = 0}}):go(2)
+assert(h.units[1].x == 5 and h.units[2].x == 3, "past the other one")
+-- Never past somebody else's.
+h = match("dddddP", nil, {{x = 1, moves = 4}, {x = 3, owner = 3}}):go(2)
+assert(h.units[1].x == 2)
 -- Something in the way that the interface did not see: it stops there.
 h = match("ddddP", nil, {{x = 1}})
 h.wall = 3
@@ -241,7 +285,7 @@ for what, case in pairs({
     ["a barbarian in sight"] = {"dddPd", nil, {{x = 1}, {x = 5, owner = 63, soldier = true}}},
     ["foreign land"] = {"ddP", {[2] = {owner = 3}}, {{x = 1}}},
     ["water"] = {"dwP", nil, {{x = 1}}},
-    ["another civilian"] = {"ddP", nil, {{x = 1}, {x = 2, moves = 0}}},
+    ["another civilian, too far to pass"] = {"dhP", nil, {{x = 1}, {x = 2, moves = 0}}},
     ["held by an enemy"] = {"ddP", nil, {{x = 1, held = true}}},
 }) do assert(match(unpack(case)):go(3).units[1].x == 1, what) end
 assert(match("dddPd", nil, {{x = 1}, {x = 5, owner = 3, soldier = true}}):go(2).units[1].x == 3, "a neutral soldier")
