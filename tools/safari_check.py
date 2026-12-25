@@ -60,8 +60,8 @@ VIEWS = (
     View("edge-of-tomorrow", 1440, 900),
 )
 #: Seconds to wait before each question. The turn number gains a digit at turn
-#: 10 and at turn 100, and a game is past turn 100 after about 15 s.
-WAITS = (8, 5, 6, 8)
+#: 10 and at turn 100; GitHub's Mac was at turn 80 after 32 s.
+WAITS = (8, 8, 12, 16)
 
 #: What moves by itself is left out: an animation starts again when its element
 #: comes back, and the clocks count. The rest is asked in one go, so no turn is
@@ -71,10 +71,8 @@ QUESTION = """(() => {
   const all = [...document.querySelectorAll("body *")].filter(e =>
     !(e.closest("svg") && e.tagName !== "svg") && !e.closest("[data-live-time], .live-fraction"));
   const boxes = () => all.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
-  const scrolled = all.filter(e => e.scrollTop || e.scrollLeft).map(e => [e, e.scrollTop, e.scrollLeft]);
   const moving = animated(), before = boxes(), body = document.body, shown = body.style.display;
   body.style.display = "none"; body.offsetWidth; body.style.display = shown;
-  for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; }
   const after = boxes(), moved = [];
   for (const e of animated()) moving.add(e);
   const byItself = e => { for (; e; e = e.parentElement) if (moving.has(e)) return true; return false; };
