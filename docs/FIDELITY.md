@@ -7832,14 +7832,14 @@ here and so raised Warriors after it knew Iron Working. It now trains, upgrades
 and fuels its units without them (`Game::units_need_no_resource`).
 
 City-states our seat has met, Deity against RHAI v5: 65 live games, 60 simulated
-maps each way.
+maps each way (city strength as on the banner).
 
 | Turn | City strength: live | Before | After | Walls: live | Before | After |
 |---|---:|---:|---:|---:|---:|---:|
-| 60 | 45 | 29 | 50 | 100 | 100 | 100 |
-| 100 | 66 | 38 | 63 | 200 | 100 | 171 |
-| 120 | 80 | 41 | 69 | 300 | 100 | 198 |
-| 150 | 99 | 49 | 90 | 400 | 116 | 400 |
+| 60 | 45 | 28 | 49 | 100 | 100 | 100 |
+| 100 | 66 | 37 | 62 | 200 | 100 | 171 |
+| 120 | 80 | 40 | 69 | 300 | 100 | 198 |
+| 150 | 99 | 48 | 89 | 400 | 116 | 400 |
 
 Their armies fit too. A city-state we lead, whose units the log lists in full,
 has 5.8 soldiers at turn 60, 3.0 at turn 100 and 2.3 at turn 120, mostly
