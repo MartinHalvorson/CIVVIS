@@ -15,9 +15,12 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 mod items;
+pub(super) mod training;
 
 #[cfg(test)]
 mod excluded_work_tests;
+#[cfg(test)]
+mod training_tests;
 #[cfg(test)]
 mod unit_class_tests;
 
@@ -578,6 +581,8 @@ impl Game {
         }
     }
 
+    /// Put a new unit at `pos`, or beside it if somebody is in its way. A ship given to a
+    /// coastal or a Harbor city lies where that city launches its own.
     pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
@@ -603,34 +608,14 @@ impl Game {
             }
             return None;
         }
-        let want_sea = spec.domain.as_deref() == Some("sea");
-        let mut cands = vec![pos];
-        cands.extend(self.nbrs(pos));
-        for cand in cands {
-            let t = match self.map.get(cand) {
-                Some(t) => t,
-                None => continue,
-            };
-            if !self.rules.is_passable(t) || self.rules.is_water(t) != want_sea {
-                continue;
-            }
-            let mut occupied = false;
-            for oid in self.unit_ids_at(cand) {
-                let o = &self.units[oid];
-                if o.owner != owner || self.rules.units[o.kind].class == spec.class {
-                    occupied = true;
-                    break;
-                }
-            }
-            if let Some(ccid) = self.city_at(cand) {
-                if self.cities[&ccid].owner != owner {
-                    occupied = true;
-                }
-            }
-            if !occupied {
-                return Some(self.spawn_unit(kind, owner, cand));
+        if spec.domain.as_deref() == Some("sea") {
+            if let Some(city) = self
+                .city_at(pos)
+                .filter(|city| self.cities[city].owner == owner)
+            {
+                return self.place_city_unit(city, Name::new(kind));
             }
         }
-        None
+        self.start_near(Name::new(kind), owner, &[pos])
     }
 }

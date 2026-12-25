@@ -22,7 +22,7 @@
 //!
 //! The defender buyers could not answer. Civilization VI refuses a
 //! land-combat purchase while one of our land soldiers holds the City
-//! Center or one heads the queue (`Game::land_combat_purchase_slot_open`).
+//! Center and no free Encampment stands beside it (`Game::purchase_slot_open`).
 //! On all 112 of those siege turns the capital's host menu sold no land
 //! soldier. So the peacetime buyers, and the baseline buyer's civil and
 //! building branches, took the treasury the turn it mattered. Civilians

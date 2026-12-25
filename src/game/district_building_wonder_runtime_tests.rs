@@ -67,7 +67,7 @@ fn military_infrastructure_builds_discounted_formations_with_real_strength() {
 }
 
 #[test]
-fn land_combat_purchase_requires_an_unreserved_city_center_combat_layer() {
+fn a_soldier_is_bought_into_a_city_with_room_for_one() {
     let (mut game, city, _) = one_city(774_405);
     let center = game.cities[&city].pos;
     let open_land = game
@@ -83,23 +83,20 @@ fn land_combat_purchase_requires_an_unreserved_city_center_combat_layer() {
         game.relocate(unit, open_land);
     }
 
-    // Live Firaxis evidence: Rome offered a Scout purchase with an empty
-    // center while a Warrior was completing, but refused it with the
-    // explicit same-class placement reason. A Settler queue did not
-    // reserve the combat layer and the next military purchase succeeded.
-    game.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("warrior"),
-    }];
-    assert_eq!(game.unit_purchase_cost(0, city, "scout", "gold"), None);
-    game.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("settler"),
-    }];
-    assert_eq!(
-        game.unit_purchase_cost(0, city, "scout", "gold"),
-        Some(120.0)
-    );
+    // What the city is working on takes no room: 200 logged games offer a
+    // soldier on 4,977 of 5,056 turns with a free Center and a soldier in
+    // the making.
+    for making in ["warrior", "settler"] {
+        game.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+            unit: Name::new(making),
+        }];
+        assert_eq!(
+            game.unit_purchase_cost(0, city, "scout", "gold"),
+            Some(120.0),
+            "while making a {making}"
+        );
+    }
 
-    game.cities.get_mut(&city).unwrap().queue.clear();
     let blocker = game.spawn_unit("warrior", 0, center);
     assert_eq!(game.unit_purchase_cost(0, city, "scout", "gold"), None);
     game.relocate(blocker, open_land);
@@ -1172,6 +1169,7 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
     let (mut game, city, position) = one_city(crate::rng::fixture_seed("ROCKBAND", 774_407));
     game.players[0].civics.insert(crate::name!("cold_war"));
     game.players[0].faith = 2_000.0;
+    empty_the_center(&mut game, city);
     let item = Item::Unit {
         unit: crate::name!("rock_band"),
     };
@@ -1205,7 +1203,10 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
     .unwrap();
     assert_eq!(game.units[&band].level, 1);
     assert_eq!(game.units[&band].xp, 0);
-    game.units.get_mut(&band).unwrap().moves_left = 4.0;
+    // Its next turn.
+    let rested = game.units.get_mut(&band).unwrap();
+    rested.moves_left = 4.0;
+    rested.attacks_left = 1;
 
     let rival = game.players.len();
     game.players
@@ -1262,11 +1263,11 @@ fn flower_power_keeps_the_rock_band_price_and_doubles_every_other_unit() {
     // Faith quote kept its +50 step (450, 500, 550, 600, 650) while every
     // concert under the card was worth +50%.
     let (mut game, city, _) = one_city(crate::rng::fixture_seed("FLOWERPOWER", 515_231));
+    empty_the_center(&mut game, city);
     game.players[0].civics.insert(crate::name!("cold_war"));
     let band = game
         .unit_purchase_cost(0, city, "rock_band", "faith")
         .unwrap();
-    // A civilian: the starting Warrior holds the city's land-combat slot.
     let builder = game.unit_purchase_cost(0, city, "builder", "gold").unwrap();
     assert!(band > 0.0 && builder > 0.0);
     game.players[0]
@@ -1445,6 +1446,11 @@ fn naturalists_are_escalating_faith_purchases_that_establish_four_tile_parks() {
     assert!(game.do_buy(0, city, "naturalist", "gold").is_err());
     game.players[0].faith = 2_200.0;
     assert_eq!(game.naturalist_purchase_cost(0), 600.0);
+    assert!(
+        game.do_buy(0, city, "naturalist", "faith").is_err(),
+        "a civilian stands in the city"
+    );
+    empty_the_center(&mut game, city);
     game.do_buy(0, city, "naturalist", "faith").unwrap();
     assert_eq!(game.players[0].faith, 1_600.0);
     assert_eq!(game.naturalist_purchase_cost(0), 700.0);

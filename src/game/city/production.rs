@@ -2123,7 +2123,7 @@ impl Game {
         t: &ProductionRuleTables,
         check_obsolete: bool,
         resource_credit: f64,
-        coastal_hint: Option<bool>,
+        ships_hint: Option<bool>,
         bits_hint: Option<Option<(u128, u128)>>,
     ) -> bool {
         if (m.flags & (U_BUILDABLE | U_RELIGIOUS | U_ROCK_OR_NAT)) != U_BUILDABLE {
@@ -2199,9 +2199,12 @@ impl Game {
         {
             return false;
         }
+        if city.center_pillaged && !self.has_training_place(city, unit) {
+            return false;
+        }
         if (m.flags & U_SEA) != 0 {
-            let coastal = coastal_hint.unwrap_or_else(|| self.city_is_coastal(city));
-            if !coastal {
+            let launches = ships_hint.unwrap_or_else(|| self.city_launches_ships(city));
+            if !launches {
                 return false;
             }
         }
@@ -2452,7 +2455,7 @@ impl Game {
         spec: &crate::rules::UnitSpec,
         check_obsolete: bool,
         resource_credit: f64,
-        coastal_hint: Option<bool>,
+        ships_hint: Option<bool>,
     ) -> bool {
         let bits = self.player_tech_civic_bits(pid);
         self.can_produce_unit_spec_with_bits(
@@ -2463,7 +2466,7 @@ impl Game {
             spec,
             check_obsolete,
             resource_credit,
-            coastal_hint,
+            ships_hint,
             bits,
         )
     }
@@ -2478,7 +2481,7 @@ impl Game {
         spec: &crate::rules::UnitSpec,
         check_obsolete: bool,
         resource_credit: f64,
-        coastal_hint: Option<bool>,
+        ships_hint: Option<bool>,
         tech_civic_bits: Option<(u128, u128)>,
     ) -> bool {
         let names = ProductionNames::get();
@@ -2547,9 +2550,12 @@ impl Game {
                 || spec.domain.as_deref() == Some("sea"),
                 |m| (m.flags & U_SEA) != 0,
             );
+            if city.center_pillaged && !self.has_training_place(city, unit) {
+                return false;
+            }
             if is_sea {
-                let coastal = coastal_hint.unwrap_or_else(|| self.city_is_coastal(city));
-                if !coastal {
+                let launches = ships_hint.unwrap_or_else(|| self.city_launches_ships(city));
+                if !launches {
                     return false;
                 }
             }
@@ -5158,6 +5164,9 @@ impl Game {
         let mut coastal_cache: Option<bool> = None;
         let mut is_coastal =
             || -> bool { *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city)) };
+        let mut ships_cache: Option<bool> = None;
+        let mut launches_ships =
+            || -> bool { *ships_cache.get_or_insert_with(|| self.city_launches_ships(city)) };
 
         let civ_idx_opt = if minor_or_barb {
             None
@@ -5428,7 +5437,8 @@ impl Game {
                         && !(city.pop < 2 && self.unit_needs_two_citizens(name))
                         && (!is_arena || self.arena_allows_production(&unit_item))
                         && (!has_host_gate || host_allows(&unit_item))
-                        && !((flags & U_SEA) != 0 && !is_coastal())
+                        && !((flags & U_SEA) != 0 && !launches_ships())
+                        && !(city.center_pillaged && !self.has_training_place(city, name))
                         && !meta.requires_building.is_some_and(|b| {
                             (built_families_mask & (1u64 << (b.id() & 63))) == 0
                                 || !built_families.contains(&b)
@@ -5651,7 +5661,8 @@ impl Game {
                         && !(city.pop < 2 && self.unit_needs_two_citizens(name))
                         && (!is_arena || self.arena_allows_production(&unit_item))
                         && (!has_host_gate || host_allows(&unit_item))
-                        && !(spec.domain.as_deref() == Some("sea") && !is_coastal())
+                        && !(spec.domain.as_deref() == Some("sea") && !launches_ships())
+                        && !(city.center_pillaged && !self.has_training_place(city, name))
                         && !spec
                             .requires_building
                             .is_some_and(|b| !built_families.contains(&b))

@@ -469,6 +469,15 @@ pub(crate) fn install_test_district(game: &mut Game, city: u32, district: &str) 
     position
 }
 
+/// Take every unit out of the City Center, where one keeps the city from buying another
+/// of its kind.
+#[cfg(test)]
+pub(crate) fn empty_the_center(game: &mut Game, city: u32) {
+    for unit in game.units_at(game.cities[&city].pos) {
+        game.remove_unit(unit);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn vacate_land_combat_purchase_slot(game: &mut Game, player: usize, city: u32) {
     let center = game.cities[&city].pos;
@@ -2825,11 +2834,10 @@ pub struct QueryCache {
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
     // same sweep, none of the asks sharing an answer. The price reads live
-    // unit occupancy (`land_combat_purchase_slot_open`) and the production
-    // queue head, both of which a caller can change without going through
-    // `Game::apply` — `relocate` and a direct queue edit are `pub(crate)`,
-    // and `land_combat_purchase_requires_an_unreserved_city_center_combat_layer`
-    // exercises exactly that from a test. So this is scoped like `appeal` and
+    // unit occupancy (`purchase_slot_open`), which a caller can change without
+    // going through `Game::apply` — `relocate` is `pub(crate)`, and
+    // `a_soldier_is_bought_into_a_city_with_room_for_one` exercises exactly
+    // that from a test. So this is scoped like `appeal` and
     // `movement`, not like `producible`: cached only for the life of one
     // `QueryMemo` guard, which is also the only span the codebase already
     // guarantees nothing mutates the world out from under a `&self` query.
@@ -18782,8 +18790,7 @@ impl Game {
             return Err("a linked unit cannot swap".into());
         }
         let (mover_kind, peer_kind) = (self.units[&uid].kind, self.units[&other].kind);
-        if !self.shares_stacking_layer(&self.rules.units[mover_kind], &self.rules.units[peer_kind])
-        {
+        if !self.shares_stacking_layer(mover_kind, peer_kind) {
             // Nothing to exchange: units on different layers already share a
             // tile, so the mover may simply move.
             return Err("those units do not share a stacking layer".into());

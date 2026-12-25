@@ -4104,6 +4104,7 @@ fn settlers_and_builders_scale_and_settlers_consume_population() {
 
     g.cities.get_mut(&cid).unwrap().pop = 2;
     g.players[0].gold = 1_000.0;
+    empty_the_center(&mut g, cid);
     g.do_buy(0, cid, "settler", "gold").unwrap();
     assert_eq!(g.cities[&cid].pop, 1);
     assert_eq!(g.players[0].gold, 560.0);
