@@ -535,16 +535,24 @@ fn halves_say_up_to_which_turn_they_hold_the_same_world() {
         .find(|unit| {
             unit["owner"].as_u64() == Some(seat) && unit["hp"].as_f64().is_none_or(|hp| hp >= 100.0)
         })
-        .and_then(|unit| unit["id"].as_u64())
-        .expect("B holds a healthy unit");
-    let disbanded = asked_of(
-        &mut panes,
-        &main,
-        "b-x",
-        "POST",
-        "/action",
-        &json!({"action": {"type": "disband_unit", "unit": soldier}}),
-    );
+        .and_then(|unit| unit["id"].as_u64());
+    let parting = if let Some(soldier) = soldier {
+        json!({"action": {"type": "disband_unit", "unit": soldier}})
+    } else {
+        // Under some default genomes the opening unit has already taken damage
+        // by turn 5 and cannot be disbanded; picking a different opening tech
+        // from A's seat parts the two worlds just as cleanly.
+        let a_now = asked_of(&mut panes, &main, "a-x", "GET", "/state", &none);
+        let a_tech = a_now["me"]["research"]
+            .as_str()
+            .or_else(|| a_now["players"][seat as usize]["research"].as_str());
+        let other = ["pottery", "animal_husbandry", "mining"]
+            .into_iter()
+            .find(|tech| Some(*tech) != a_tech)
+            .expect("an alternate opening tech");
+        json!({"action": {"type": "research", "tech": other}})
+    };
+    let disbanded = asked_of(&mut panes, &main, "b-x", "POST", "/action", &parting);
     assert!(disbanded["error"].is_null(), "{}", disbanded["error"]);
     asked_of(&mut panes, &main, "b-x", "POST", "/action", &ended);
     for pane in ["a-x", "b-x"] {
@@ -672,4 +680,48 @@ fn a_half_asked_something_of_its_own_is_answered_alone() {
     let mut main = main;
     assert_eq!(panes.adopt("b-z", &mut main), Ok(()));
     assert_eq!(main.game.turn, 2);
+}
+
+#[test]
+fn halves_part_on_a_research_change_too() {
+    let main = small_table();
+    let mut panes = super::Panes::default();
+    let none = Value::Null;
+    let step = json!({"op": "step"});
+    let ended = json!({"action": {"type": "end_turn"}});
+    asked_of(&mut panes, &main, "a-r", "GET", "/state", &none);
+    asked_of(&mut panes, &main, "b-r", "GET", "/state", &none);
+    for pane in ["a-r", "b-r"] {
+        asked_of(&mut panes, &main, pane, "POST", "/debug", &step);
+    }
+    let together = prints_of(&mut panes, &main, "a-r");
+    assert_eq!(together, prints_of(&mut panes, &main, "b-r"));
+
+    asked_of(&mut panes, &main, "a-r", "POST", "/debug", &step);
+    let a_now = asked_of(&mut panes, &main, "a-r", "GET", "/state", &none);
+    let seat = a_now["player"].as_u64().expect("A plays a seat");
+    let a_tech = a_now["me"]["research"]
+        .as_str()
+        .or_else(|| a_now["players"][seat as usize]["research"].as_str());
+    let other = ["pottery", "animal_husbandry", "mining"]
+        .into_iter()
+        .find(|tech| Some(*tech) != a_tech)
+        .expect("an alternate opening tech");
+    let switched = asked_of(
+        &mut panes,
+        &main,
+        "b-r",
+        "POST",
+        "/action",
+        &json!({"action": {"type": "research", "tech": other}}),
+    );
+    assert!(switched["error"].is_null(), "{}", switched["error"]);
+    asked_of(&mut panes, &main, "b-r", "POST", "/action", &ended);
+    let (a, b) = (
+        prints_of(&mut panes, &main, "a-r"),
+        prints_of(&mut panes, &main, "b-r"),
+    );
+    assert_eq!(a[..2], together[..]);
+    assert_eq!(b[..2], together[..]);
+    assert_ne!(a[2].1, b[2].1, "research change parts turn 3");
 }

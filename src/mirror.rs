@@ -3343,6 +3343,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "great_person_exhausted",
         "great_person_costs",
         "great_person_offers",
+        "great_person_rival_points",
         "governor_points",
         "governor_points_spent",
         // The age. `the_schema_allowlists_cover_every_declared_field` fails if a
