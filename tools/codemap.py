@@ -25,6 +25,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -361,8 +362,10 @@ def _body_of(text: str, name: str) -> tuple[int, str]:
     raise SystemExit(f"codemap: unbalanced braces after {name!r}")
 
 
-@dataclass
-class Step:
+class Step(NamedTuple):
+    """One step of a turn. New fields go last: `beta/interpretability_page.py`
+    reads the first three, here and in the older trees it is published from."""
+
     line: int
     name: str
     home: str
