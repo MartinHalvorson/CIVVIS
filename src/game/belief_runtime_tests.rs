@@ -119,8 +119,12 @@ fn a_lost_scout_is_replaced() {
             .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
             .collect::<Vec<_>>()
     };
-    for scout in scouts(&game) {
-        game.remove_unit(scout);
+    // Its guard stays. A Scout of a camp taken away would still look round.
+    let guard = game.barb_camp_guards.get(&camp).copied();
+    for unit in game.player_unit_ids(barbarian) {
+        if Some(unit) != guard {
+            game.remove_unit(unit);
+        }
     }
     let mut waited = 0;
     while scouts(&game).is_empty() {
