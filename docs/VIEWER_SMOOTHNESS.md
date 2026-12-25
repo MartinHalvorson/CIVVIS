@@ -2820,9 +2820,9 @@ every turn. In a world of Doctor Strange that was a third of a drawing.
 Most of those tiles are alike. The 600 to 940 marked tiles of a large world there are of 170 to 250
 kinds, and the 64 commonest kinds cover about four tiles of five (on a watched flat world 94 of a
 hundred). So a kind is painted once on a sheet, at 1.75 times the size it is shown, and stamped wherever it stands
-(`flatMarkStamper`, `web/assets/app_setup.js`). What makes a kind is the key of the globe's own marks. A
-kind seen for the first time is inked on the page and painted on the sheet after that drawing, 24 at most,
-the commonest first. A map nearer than half a pixel a unit, or a turned one, is inked as before.
+(`flatMarkStamper`, `web/assets/app_setup.js`). What makes a kind is the key of the globe's own marks. The
+kinds that a drawing finds missing are painted on the sheet before it stamps any, the commonest first. A map
+nearer than half a pixel a unit is inked as before, and so is one that is being turned.
 
 A watched flat world with full effects, 1366x768, turns 30 to 100, both arms at the same moment, medians
 of 5 rounds, before / after:
@@ -2840,6 +2840,11 @@ is 21 to 25% cheaper (four pairs, at 1/2 and 1/4 speed). At 1/2 speed that is 0.
 a second in the busiest twelve seconds (more in all eight windows compared), and at 1/4 speed it does not
 show: its worlds change so fast that some eight kinds are new in every drawing.
 
+- At first a turned map was inked whole, and a new kind on the page before it had a picture. But a world of
+  Doctor Strange is turned by 60 degrees until its empire has found north, somewhere from turn 30 to 110:
+  63 of 77 drawings in four of them. A sheet is of one bearing now, and only a map with another one in each
+  drawing is inked (2026-12-25): landmarks there went from 64 to 18 ms a second at 1/4 speed, and the page
+  shows 2% more turns (12 rounds). The first drawing after a sheet is dropped went from 76 to 61 ms.
 - The picture is the same one, smoothed differently: 0.6 to 3.6% of the pixels of a world differ by more
   than 16 of 255. Enlarged side by side, what shows is that the edge of a wonder is no longer speckled.
 - Pictures made at 1.5 to 2 times the size they are shown differ least from the inked map; at once and at
@@ -2891,7 +2896,39 @@ come only a little sooner. Globes and Doctor Strange are as they were: their gro
   250), and those were the smoothed rim of a line, where a new border met the ring round a natural wonder.
 - The picture lies on whole pixels, as a sheet does. Between two pixels it would go soft and sharp again as
   the camera drifts. Units and nameplates over it are where the camera has them, up to half a pixel off.
-- Two canvases of the world's size, 2.5 views at most. They go when a globe takes the map's place, or a zoom.
+- Two canvases of the world's size, 2.5 views at most. They go when a globe takes the map's place, or a zoom
+  that ends nearer than that.
+
+### A zoom drew the world anew for every picture, in view or not (2026-12-25)
+
+Each frame of a zoom has a scale of its own, and none was worth a picture of the ground, so every frame
+painted all of it. A large flat world was zoomed at 10 to 16 pictures a second at 1/4 speed. A zoom is now
+shown the picture there is, up to twice as large or as small as it was painted, and turns are painted into
+that one meanwhile. When the camera rests it is painted for where it stopped.
+
+What stands on the ground cost still more, four fifths of a frame. Cities, units and the trails behind them
+were drawn wherever in the world they were: zoomed in to 0.39 it was 72 nameplates with 34 in view, and 304
+units with 176. What has all of its ink past an edge of the map is left out (`flatUnseenTest`,
+`flatPathUnseenTest`).
+
+The world of 74 by 46 tiles with full effects, 1366x768, both arms at the same moment, medians of 4 rounds,
+before / after:
+
+| | pictures a second | longest wait, ms | what stands on the ground, ms a drawing | page's thread, ms a turn |
+| --- | --- | --- | --- | --- |
+| four zooms, 1/4 speed | 13.9 / 21.5 (more in 4 of 4) | 160 / 138 | | |
+| the same, 1/2 speed | 35.3 / 48.5 (4 of 4) | 79 / 63 | | |
+| playing, zoomed in to 0.77, 1/4 speed | 26.5 / 34.0 (4 of 4) | 83 / 67 | 13.3 / 6.3 | 123 / 99 |
+| the same, 1/2 speed | 57.5 / 59.8 (4 of 4) | 33 / 33 | 7.0 / 3.4 | 78 / 60 |
+
+- A turn has a drawing of its own, which comes between two frames of a zoom at the scale of the first. It was
+  taken for a camera at rest, and the ground painted whole on every turn of a zoom. The zoom itself is asked
+  now (`cameraZoom`); a pinch has nothing to ask, so there it is how lately the scale changed.
+- A walking unit is left out only if all its way is out of view, and where it has got to is still written down.
+- 192 drawings of played worlds, at any zoom and place, were drawn cut and whole at one moment. At first one
+  in five differed, by up to 560 pixels, and nothing was missing from any: the outlines of numbers took their
+  corners, sharp or round, from whichever city or unit had been drawn before them. Each sets its own now, and
+  no pixel differs by more than 8 of 255.
 
 ## The flat map's ground was painted again on every frame (2026-12-22)
 
