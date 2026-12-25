@@ -111,10 +111,14 @@ python3 tools/civ6_hotseat.py --players 6 --civvis-seats 2 \
     --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5
 ```
 
-The real-game side is covered by offline tests of the modifier amounts and
-the script's logic. Neither flag's effect has yet been measured in a live
-game, so check the harness's read-back line and an early yield or combat
-preview before relying on a Lv 9 or Lv 10 table.
+A Single Player game takes the same levels: `civ6_play.py --cheat-level` for our own
+seat (`match` for as much as the computer players get) and `--rival-cheat-level` for
+theirs ([In a Single Player game](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)).
+
+Lv 9 and Lv 10 were read back from real games on 2026-12-24, for our own seat and for
+computer players: the yields and Combat Strength in the game's own breakdowns, and the
+units as they arrived
+([Seen in the real game](CIV6_HOTSEAT_HANDICAP.md#seen-in-the-real-game-2026-12-24)).
 
 ## On the site
 
@@ -330,6 +334,9 @@ host's tactics, as live RHAI does (it took our capital in 10 of 20 games and
 accepted 9% of our peace offers, against Firaxis's 28%).
 
 ### `--rival-mod rhai-5-live`: rivals that fight as hard as the live ones
+
+For whole games use the profile `rhai-5-live-whole` ([`docs/DEITY_GENE_SCREEN.md`](DEITY_GENE_SCREEN.md)):
+the field below is fitted to turn 120, and its rivals finish some 40 turns early.
 
 **Use this field for anything about survival** (2026-12-22). The one above opens
 as many wars as live RHAI and matches it to about turn 60, but its armies do not

@@ -142,6 +142,18 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 -- player AI is evaluating our lists. Only a true strategy callback counts.
 local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
+-- "CIVVIS bonuses" (Bonuses.lua), read back from the opponents who got them: nobody
+-- plays against them without being told here.
+local bonusLevels = {"Lv 5 (King)", "Lv 6 (Emperor)", "Lv 7 (Immortal)", "Lv 8 (Deity)", "Lv 9 (Deity+1)", "Lv 10 (Deity+2)"}
+local function showBonuses()
+    local top
+    for _, player in ipairs(PlayerManager.GetAliveMajors()) do
+        local level = player:GetID() ~= Game.GetLocalPlayer() and tonumber(read(player, "GetProperty", nil, "CivvisHandicapLevel"))
+        if level and level > (top or 0) then top = level end
+    end
+    Controls.Bonuses:SetText(top and "Bonuses: " .. (bonusLevels[top] or top) or "")
+end
+
 local function connection()
     local badge = Controls.Connection
     local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
@@ -272,6 +284,7 @@ local function collect()
 end
 
 local function display(direction)
+    showBonuses()
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
     Controls.Title:SetText(page[1])

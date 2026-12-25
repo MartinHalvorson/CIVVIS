@@ -206,6 +206,30 @@ impl AdvancedAi {
         )
     }
 
+    /// Seat `force_modernization` or `professional_army` before the mid-turn
+    /// upgrade pass (`modernize_before_the_purchase_pass`, after
+    /// `strategic_government` has already run) spends Gold when the policy deck
+    /// is open (free civic swap). Domination seats already handle this in
+    /// `fund_domination_upgrades`.
+    fn seat_upgrade_discount_if_open(&self, g: &mut Game, pid: usize) {
+        if !self.victory_planning
+            || !g.players[pid].is_major()
+            || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            || g.policy_deck_closed(pid)
+        {
+            return;
+        }
+        if let Some(card) = self.all_lane_upgrade_policy(g, pid) {
+            if !g.players[pid].policies.contains(&Name::new(card)) {
+                let strategy = self
+                    .plan
+                    .as_ref()
+                    .map_or(GrandStrategy::Science, |plan| self.policy_lane(plan));
+                self.strategic_policies(g, pid, strategy);
+            }
+        }
+    }
+
     pub(super) fn modernize_army_preserving_air_wing(
         &self,
         g: &mut Game,
@@ -213,6 +237,9 @@ impl AdvancedAi {
         floor: f64,
         veteran_weight: f64,
     ) -> usize {
+        if veteran_weight > 0.0 {
+            self.seat_upgrade_discount_if_open(g, pid);
+        }
         let held = self.native_capital_crossbow_reserve(g, pid);
         BasicAi::modernize_army_with_filter(
             g,

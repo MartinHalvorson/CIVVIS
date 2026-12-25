@@ -435,10 +435,7 @@ impl Game {
                 player.co2_emissions -= 1_000.0 * effect("co2_recaptured");
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
-            "launch_earth_satellite" => {
-                let whole_map = self.map.tiles.keys().copied();
-                self.players[pid].explored.extend(whole_map);
-            }
+            "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {
                 // The best planet known on the day. A later survey does not turn the ship.

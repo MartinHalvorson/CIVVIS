@@ -7630,6 +7630,39 @@ city on each new continent (43 of 43).
 had it. That is too few to prove, and it follows the river's rule here. No game
 founded a city beside two Natural Wonders at once; here both pay.
 
+## Ground shown all at once (2026-12-25)
+
+`src/game/visibility.rs`, `show_ground`. Two things show a player ground that no
+unit of theirs has seen. Both find its Natural Wonders, meet the owners of its
+land and leave nothing in sight afterwards.
+
+**An Earth Satellite** "reveals the geography of any unexplored corner of the
+world". CIVVIS uncovered the tiles and stopped there. In 33 logged launches the
+player had found every Natural Wonder of the map once the satellite was up, and 22
+of them were paid for finding the last ones. The launch introduced rivals not yet
+met in 2 games and city-states in 17. It is no voyage around the world: where the
+launch uncovered the last columns of the map no `WORLD_CIRCUMNAVIGATED` came, then
+or later (0 of 9), and in every other game that saw all columns it did (158 of
+158).
+
+**A new Suzerain** gets the city-state's map, all it has ever explored. CIVVIS
+showed only what the city-state sees now. New tiles in the turn, in games logged
+from the start:
+
+| Turn | Turns | Median | Most | 150 or more |
+|---|---:|---:|---:|---:|
+| becomes Suzerain of a city-state for the first time | 512 | 57 | 969 | 9.4% |
+| becomes its Suzerain again | 990 | 4 | 431 | 0.9% |
+| any other, from turn 30 | 26,059 | 2 | 1,105 | under 0.05% |
+
+Most city-states never leave home, so most maps are small. The large ones are far
+more than a city-state's land and units can have in sight. That they are its
+explored map is our reading, as the log does not hold that map. They are not its
+last Suzerain's, or nearly all that had one would be large, and 84% are not. They
+pay for Wonders and complete a voyage around the world as any other ground does.
+A city-state first met at war shares no sight ("What is in sight"), and here it
+keeps its map too, which no log settles.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

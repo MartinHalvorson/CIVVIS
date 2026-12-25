@@ -389,12 +389,24 @@ impl AdvancedAi {
     /// purchase-slot rule: the reserve is for the city that will be
     /// attacked, not the one whose garrison stands on the centre today.
     pub(super) fn emergency_defender_price(&self, g: &Game, pid: usize) -> Option<f64> {
+        let player = &g.players[pid];
         let mut defenders: Vec<(bool, f64, Item)> = g
             .rules
             .units
             .iter()
             .filter(|(_, spec)| {
                 spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            })
+            // No city can build what the empire has not unlocked or has
+            // outgrown, so those are neither priced nor asked about.
+            .filter(|(_, spec)| {
+                spec.tech.is_none_or(|tech| player.techs.contains(&tech))
+                    && spec
+                        .civic
+                        .is_none_or(|civic| player.civics.contains(&civic))
+                    && spec
+                        .obsolete_tech
+                        .is_none_or(|tech| !player.techs.contains(&tech))
             })
             .map(|(name, spec)| {
                 let item = Item::Unit { unit: *name };

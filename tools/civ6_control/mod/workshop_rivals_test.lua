@@ -1470,6 +1470,15 @@ local function screen()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
     assert(controls.Page.text=="1  /  6" and controls.Title.text=="Victory pace","no spoilers by default")
     assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
+    -- Bonuses past the difficulty's own are said on every page, and only where there are any.
+    assert(controls.Bonuses.text=="", "an ordinary game says nothing of bonuses")
+    local given=row.players[1].GetProperty
+    row.players[1].GetProperty=function(self,key) if key=="CivvisHandicapLevel" then return 5 end return given(self,key) end
+    buttons.Next()
+    assert(controls.Bonuses.text=="Bonuses: Lv 9 (Deity+1)", controls.Bonuses.text)
+    row.players[1].GetProperty=given
+    buttons.Previous()
+    assert(controls.Bonuses.text=="" and controls.Title.text=="Victory pace")
     assert(not row:active(0,"STAGE") and not row:active(1,"CAMPUS"))
     buttons.Close()
     assert(ctx.hidden and controls.Report.hidden)

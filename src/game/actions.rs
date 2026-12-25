@@ -2360,15 +2360,8 @@ impl Game {
         {
             return;
         }
-        let can_capture = mover_spec.domain.as_deref() == Some("sea")
-            || !self
-                .map
-                .get(pos)
-                .map(|tile| {
-                    self.rules.is_water(tile)
-                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
-                })
-                .unwrap_or(false);
+        // An embarked unit takes nobody. A Giant Death Robot never embarks.
+        let can_capture = !self.unit_is_embarked_at(unit, pos);
         if !can_capture {
             return;
         }
