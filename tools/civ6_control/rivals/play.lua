@@ -287,6 +287,9 @@ local function newPlayer(id, seat)
         now.war[other] = true
         count("war", other .. " by " .. kind)
     end
+    for _, object in ipairs({me, culture, techs, stats, treasury, diplomacy}) do
+        for name in pairs(options.lacks) do object[name] = nil end
+    end
     players[id] = me
     return me
 end
