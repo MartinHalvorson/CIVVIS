@@ -122,15 +122,22 @@ fn dandara_brings_a_warrior_monk_for_each_of_two_charges() {
 }
 
 #[test]
-fn an_admirals_ship_appears_at_a_harbor() {
-    assert!(blocker("yi_sun_sin", &[]).unwrap().contains("Harbor"));
+fn an_admirals_ship_appears_beside_a_coastal_city() {
+    let (mut inland, city) = offer("yi_sun_sin", &[]);
+    for pos in inland.nbrs(inland.cities[&city].pos) {
+        let tile = inland.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let why = inland.great_person_blocker(0, "admiral").unwrap();
+    assert!(why.contains("coastal"), "{why}");
     for (id, kind) in [
         ("yi_sun_sin", "ironclad"),
         ("franz_von_hipper", "battleship"),
         ("chester_nimitz", "submarine"),
         ("hanno_the_navigator", "galley"),
     ] {
-        let (mut game, city) = offer(id, &["harbor"]);
+        let (mut game, city) = offer(id, &[]);
         let shore = game.cities[&city].pos;
         for pos in game.nbrs(shore) {
             let tile = game.map.tiles.get_mut(&pos).unwrap();
@@ -938,7 +945,7 @@ fn a_live_board_is_told_what_the_new_people_left() {
 /// and 25, 20 or 15 after, in 18 logged games.
 #[test]
 fn al_zahrawi_heals_every_land_unit_five_more() {
-    let (mut game, city) = offer("abu_al_qasim_al_zahrawi", &["campus"]);
+    let (mut game, city) = offer("abu_al_qasim_al_zahrawi", &[]);
     let pos = game.cities[&city].pos;
     let units = ["warrior", "builder", "galley"].map(|kind| game.spawn_unit(kind, 0, pos));
     let rates = |game: &Game| units.map(|unit| game.unit_heal_rate_at(unit, pos));
@@ -946,6 +953,34 @@ fn al_zahrawi_heals_every_land_unit_five_more() {
     retire(&mut game, "abu_al_qasim_al_zahrawi");
     let after = rates(&game);
     assert_eq!([0, 1, 2].map(|i| after[i] - before[i]), [5, 5, 0]);
+}
+
+/// `ActionRequiresCompletedDistrictType`, and Joan of Arc's
+/// `ActionRequiresPlayerRelicSlot`.
+#[test]
+fn each_person_retires_where_their_row_says() {
+    for (id, district) in [
+        ("piero_de_bardi", "commercial_hub"),
+        ("ibn_fadlan", "commercial_hub"),
+        ("raja_todar_mal", "commercial_hub"),
+        ("jakob_fugger", "commercial_hub"),
+        ("adam_smith", "commercial_hub"),
+        ("john_jacob_astor", "commercial_hub"),
+        ("john_rockefeller", "commercial_hub"),
+        ("melitta_bentz", "commercial_hub"),
+        ("ferdinand_magellan", "harbor"),
+    ] {
+        let why = blocker(id, &["campus"]).expect(id).to_lowercase();
+        assert!(why.contains(&district.replace('_', " ")), "{id}: {why}");
+        assert_eq!(blocker(id, &[district]), None, "{id}");
+    }
+
+    assert_eq!(blocker("joan_of_arc", &[]), None, "the Palace has a slot");
+    let (mut game, _) = offer("joan_of_arc", &[]);
+    let held = &mut game.players[0].counters;
+    held.insert("great_work:relic".to_string(), 1);
+    let why = game.great_person_blocker(0, "general").unwrap();
+    assert!(why.contains("relic"), "{why}");
 }
 
 /// The count of the luxury rose by one the turn after in 16 logged games of 18.
