@@ -32,7 +32,10 @@
 //! and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60; with
 //! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
 //! assigned Diplomacy 13 and 60. Against RHAI v5 it keeps the old order: there
-//! the Religion opening won 2 of 25 games at King and the Science one 10.
+//! the Religion opening won 2 of 25 games at King and the Science one 10. With
+//! Religion and Diplomacy both closed it opens on Culture, not Science: on the
+//! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
+//! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
 //!
 //! In a **duel** there is nobody to split with, and Diplomacy opens it. Religion
 //! did until both sides defended against it (`table_guards_its_faith`): from
@@ -254,12 +257,18 @@ impl AdvancedAi {
     /// players and split nothing with us, so take the race that wins most
     /// often for one seat: Religion with up to four civilizations on level
     /// terms and Culture with more; against a difficulty bonus Religion
-    /// ([`Self::strangers_at_a_bonus`]), then Diplomacy, then Science.
+    /// ([`Self::strangers_at_a_bonus`]), Culture with both Religion and
+    /// Diplomacy closed, then Diplomacy, then Science.
     fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
-        use VictoryTarget::{Diplomacy, Religion, Science};
+        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
-        if Self::strangers_at_a_bonus(g, pid, majors) && Self::may_found(g, pid, majors) {
-            return Some(Religion);
+        if Self::strangers_at_a_bonus(g, pid, majors) {
+            if Self::may_found(g, pid, majors) {
+                return Some(Religion);
+            }
+            if rules.culture && !rules.religious && !rules.diplomatic {
+                return Some(Culture);
+            }
         }
         let builder = Self::opening_beside_religion(g, majors);
         let crusade = if Self::on_level_terms(g) {
