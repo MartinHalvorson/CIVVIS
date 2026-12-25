@@ -1772,6 +1772,33 @@ are the list of turn limits a mirrored game is read with
 the tables the mirror's fit is published at, the ones their own few games
 carry among them (`the_tables_published_to_are_the_records`).
 
+**A build against its record.** A build of main at `bef6c7c0d7`, the
+commit that carries the fit of three to a setup, played 90 games only
+conquest can win (seeds 20270115000000 on): three majors as dealt, at
+Chieftain, at Immortal and at Quick speed, with a start three and eight
+eras late, a limit two and three tenths short, a map one size larger, the
+Mercy Rule, a later start with a shorter limit (one, two and five eras
+late), a later start under the Mercy Rule, and duels as dealt and with two
+things set. It
+shows 328 fitted conquest clocks, each the record's arithmetic on the
+build's own readings to 0.005 of a turn, 263 of them at a table of three;
+the forecaster's own 27 times where the record keeps it (Immortal, a
+start eight eras late, a larger map, a later start under the Mercy Rule);
+1,227 clocks held to the game's last turn; none wrong. A later start with
+a shorter limit at three majors, which no build read by a fit before,
+shows 79 fitted clocks over the eighteen games with a start two eras late
+and a limit one tenth short.
+
+The same build replayed 38 recorded games of Civilization VI, every
+recorded Immortal and Emperor game at six majors among them: 12,280 fitted readings are
+the record's arithmetic to 0.005 of a turn, and it shows 7,363 fitted
+clocks, 421 of the forecaster's and 1,279 held to the last turn, none
+wrong. The nine Immortal games as recorded show the mirror's fit (2,691
+clocks) where they showed the forecaster's, and so do the five with a
+turn limit of their own that the fit reads (2,235); the three cut at turn
+120 are held to that turn, and Emperor and the mirrored duels show the
+forecaster's as the record says.
+
 ### The stock table's age
 
 On the 360 games played after the last refit the stock table's winner's clock
