@@ -173,7 +173,7 @@ class InPlace(unittest.TestCase):
         folder, changed = solo.mod_in_place(said.append)
         self.assertEqual((folder.name, changed), ("CivvisSinglePlayer", True))
         self.assertEqual(solo.mod_in_place(said.append), (folder, False))
-        (folder / "CivvisSolo.lua").write_text("-- an older version")
+        (folder / "CivvisCompanionSolo.lua").write_text("-- an older version")
         self.assertEqual(solo.mod_in_place(said.append), (folder, True))
 
     def test_an_ai_fix_that_carries_them_plays_alone(self) -> None:
@@ -207,7 +207,8 @@ class InPlace(unittest.TestCase):
                          {f.text for f in info.findall("Files/File")})
         self.assertEqual(info.findtext("FrontEndActions/UpdateDatabase/File"), solo.solo.OPTIONS)
         for name, text in rivals.bonuses().items():
-            self.assertEqual((helper / name).read_text(encoding="utf-8"), text)
+            script = helper / name.replace("Civvis", "CivvisCompanion", 1)
+            self.assertTrue(script.read_text(encoding="utf-8").endswith(text))
         for key in rivals.BONUS_LEVELS:
             self.assertTrue(any(c.findtext("Value") == key for c in info.iter("ConfigurationValueMatches")))
         options = (helper / solo.solo.OPTIONS).read_text(encoding="utf-8")
