@@ -1483,10 +1483,10 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(own["mercy_rule"], own["carried"].get("mercy_rule") == 1)
         self.assertEqual(own["reads"], [[kind, value] for kind in ("map_size_larger", "start_era", "shorter_turn_limit")
                                         for value in range(1, own["carried"].get(kind, 0) + 1)])
-        # Several things set at once, each no further than the fit is carried to it: every
-        # combination of kinds was played, two, three and all four at once, and the fit
-        # speaks for as many at once as every combination of that many, and of fewer, was
-        # closer by the same rule.
+        # Several things set at once, each no further than the fit is carried to it: the
+        # pairs say which kinds the fit speaks for beside one another, and it speaks for as
+        # many of those at once as every combination of that many among them, and of
+        # fewer, was closer by the same rule.
 
         is_closer = self.reads_closer
 
@@ -1519,14 +1519,34 @@ class RecordTest(unittest.TestCase):
             while closer.get(far + 1):
                 far += 1
             self.assertEqual(beside["carried"][kind], far, kind)
+        together = own["together"]
+        # The kinds spoken for beside one another: kinds whose every pair read closer, and
+        # of such sets the one whose pairs hold the most games. A pair that did not read
+        # closer keeps its two kinds apart and takes no other pair with it.
+        pairs = together.get("2", {}).get("combinations", {})
+        kinds, most = [], 0
+        every = sorted({kind for name in pairs for kind in name.split(" with ")})
+        for width in range(2, len(every) + 1):
+            for some in itertools.combinations(every, width):
+                names = [" with ".join(pair) for pair in itertools.combinations(some, 2)]
+                if all(pairs.get(name, {}).get("closer") for name in names):
+                    games = sum(pairs[name]["games"] for name in names)
+                    if games > most:
+                        kinds, most = list(some), games
+        self.assertEqual(beside["kinds"], kinds)
+        self.assertLessEqual(set(kinds), {kind for kind, far in beside["carried"].items() if far})
+        if size == 2:
+            # Every pair of the four read closer at a table of two.
+            self.assertEqual(kinds, sorted(own["carried"]))
         # What it reads beside others is the engine's only where it speaks for more than
-        # one thing at once.
+        # one thing at once, and only of those kinds.
         several = own["at_once"] > 1
-        self.assertEqual(beside["mercy_rule"], several and bool(beside["carried"].get("mercy_rule")))
+        self.assertEqual(beside["mercy_rule"],
+                         several and "mercy_rule" in kinds and bool(beside["carried"].get("mercy_rule")))
         self.assertEqual(beside["reads"],
                          [[kind, value] for kind in ("map_size_larger", "start_era", "shorter_turn_limit")
-                          for value in range(1, beside["carried"].get(kind, 0) + 1)] if several else [])
-        together = own["together"]
+                          if kind in kinds for value in range(1, beside["carried"].get(kind, 0) + 1)]
+                         if several else [])
         if size == 2:
             self.assertEqual({count: len(told["combinations"]) for count, told in together.items()},
                              {"2": 6, "3": 4, "4": 1})
@@ -1535,7 +1555,9 @@ class RecordTest(unittest.TestCase):
             for name, scores in told["combinations"].items():
                 self.assertEqual(len(name.split(" with ")), int(count), name)
                 self.assertEqual(scores["closer"], is_closer(scores), name)
-            self.assertEqual(told["closer"], all(scores["closer"] for scores in told["combinations"].values()))
+            among = [scores["closer"] for name, scores in told["combinations"].items()
+                     if set(name.split(" with ")) <= set(kinds)]
+            self.assertEqual(told["closer"], bool(among) and all(among), count)
         at_once = 1
         while together.get(str(at_once + 1), {}).get("closer"):
             at_once += 1

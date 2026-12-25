@@ -25,15 +25,18 @@ pub(super) struct DecisionArm<'a> {
     pub(super) withheld: &'a [String],
 }
 
-/// Per-run state the decider carries between host turns.
-pub(super) struct DecisionMemory<'a> {
-    pub(super) ours: &'a mut BTreeMap<i64, String>,
-    pub(super) host_peace_retries: &'a mut HostPeaceRetries,
-    pub(super) host_move_refusals: &'a mut HostMoveRefusals,
+/// What the decider carries from one turn of a game to the next.
+#[derive(Default)]
+pub(super) struct DecisionMemory {
+    /// What each city was last asked to build, by the host's id. It tells our own plan
+    /// from a queue the host's ladder filled. See `release_foreign_production`.
+    pub(super) ours: BTreeMap<i64, String>,
+    pub(super) host_peace_retries: HostPeaceRetries,
+    pub(super) host_move_refusals: HostMoveRefusals,
     /// The actuation contract's memory: orders the host has provably refused.
-    pub(super) host_order_refusals: &'a mut HostOrderRefusals,
-    pub(super) air_assault_continuation: &'a mut air_assault_continuation::Continuation,
-    pub(super) governor_exchange: &'a mut governor_exchange::Continuation,
+    pub(super) host_order_refusals: HostOrderRefusals,
+    pub(super) air_assault_continuation: air_assault_continuation::Continuation,
+    pub(super) governor_exchange: governor_exchange::Continuation,
 }
 
 pub(super) fn decide(
@@ -42,7 +45,7 @@ pub(super) fn decide(
     snapshot: &Snapshot,
     state: &StateSnapshot,
     arm: DecisionArm<'_>,
-    memory: DecisionMemory<'_>,
+    memory: &mut DecisionMemory,
 ) -> String {
     // Every live-bridge adapter and repair, in one place, so that the headless
     // measurement arms play the controller the bridge deploys. The names were
@@ -102,7 +105,7 @@ struct Turn<'a> {
     snapshot: &'a Snapshot,
     state: &'a StateSnapshot,
     ai: &'a mut AdvancedAi,
-    memory: DecisionMemory<'a>,
+    memory: &'a mut DecisionMemory,
     /// The board the plan was made on, a throwaway.
     planned: Game,
     /// The attacks that finish a war, made before the ordinary plan.
@@ -177,10 +180,10 @@ impl<'a> Turn<'a> {
         ai: &'a mut AdvancedAi,
         snapshot: &'a Snapshot,
         state: &'a StateSnapshot,
-        memory: DecisionMemory<'a>,
+        memory: &'a mut DecisionMemory,
     ) -> Self {
         let game = &mirror.game;
-        let ours = &mut *memory.ours;
+        let ours = &mut memory.ours;
         let walls_adopted = adopt_emergency_wall_production(ours, state);
         let (hints_consumed, hints_expired) = settle_deferred_production_hints(ours, state);
         let late_pads = ai.native_first_pad_past_flight(game, 0);
@@ -226,7 +229,7 @@ impl<'a> Turn<'a> {
         // Settler stepping afterwards must still price them, for the host has left
         // such kills alive. See `AdvancedAi::observe_turn_start_hostiles`.
         ai.observe_confirmed_host_deaths(&planned, state);
-        let refusals = &mut *memory.host_order_refusals;
+        let refusals = &mut memory.host_order_refusals;
         let builder_operations_held =
             tell_refusals(ai, mirror, snapshot, state, refusals, &mut planned);
         let (finishers, planned_from, air_assault_resumed) = memory
@@ -474,7 +477,7 @@ impl Turn<'_> {
             self.state,
             &self.planned,
             self.planned_from,
-            self.memory.ours,
+            &mut self.memory.ours,
             &mut positions,
             &mut self.orders,
             &mut self.notes,
@@ -501,7 +504,7 @@ impl Turn<'_> {
     /// What each city builds after its present work, and the work that goes first.
     fn cross_the_queues(&mut self) {
         let (mirror, state) = (self.mirror, self.state);
-        let ours = &mut *self.memory.ours;
+        let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
         let hints =
             append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours);
@@ -548,7 +551,7 @@ impl Turn<'_> {
 
         let ai = &*self.ai;
         let (orders, notes) = (&mut self.orders, &mut self.notes);
-        let refusals = &mut *self.memory.host_order_refusals;
+        let refusals = &mut self.memory.host_order_refusals;
         resource_asks::gun_resource(ai, mirror, state, refusals, orders, notes);
         // Coal for a laser station the seat has paid for, ahead of the optional fuel
         // for its research buildings.
@@ -848,7 +851,7 @@ impl Turn<'_> {
         );
         self.note("culture_trade_origin_transfers", relocated);
         self.note("trader_routes_wait_for_movement", held);
-        if rear_trade_route::apply(self.ai, mirror, &mut self.orders, self.memory.ours) {
+        if rear_trade_route::apply(self.ai, mirror, &mut self.orders, &mut self.memory.ours) {
             self.notes.push("rear_second_trade_slot=1".to_owned());
         }
         let held = spy_travel_posts::hold_spent_departures(&mut self.orders, self.state);
@@ -949,11 +952,11 @@ impl Turn<'_> {
         notes.push_count("native_district_high_ground", moved);
         let moved = wonder_ground::retarget(ai, mirror, orders);
         notes.push_count("wonder_ground", moved);
-        let refusals = &mut *memory.host_order_refusals;
+        let refusals = &mut memory.host_order_refusals;
         let saved = worked_improvement::retarget(ai, mirror, refusals, self.state.turn, orders);
         notes.push_count("worked_improvements_saved", saved);
         if let Some(pads) = &self.opening.first_pads {
-            let ours = &mut *memory.ours;
+            let ours = &mut memory.ours;
             let held = keep_observed_first_pad_floor(orders, &pads.allowed, &pads.asked, ours);
             notes.push_count("observed_first_pad_held", held);
         }
@@ -968,14 +971,15 @@ impl Turn<'_> {
     fn drop_replays(&mut self) {
         let state = self.state;
         let detours = native_settler_detour::continue_route(
-            self.memory.host_order_refusals,
+            &self.memory.host_order_refusals,
             self.snapshot,
             state,
             &mut self.orders,
         );
         self.note("settler_detour", detours);
-        let moves = &mut *self.memory.host_move_refusals;
-        let replays = moves.suppress_same_turn_replays(&mut self.orders, state, self.memory.ours);
+        let moves = &mut self.memory.host_move_refusals;
+        let replays =
+            moves.suppress_same_turn_replays(&mut self.orders, state, &mut self.memory.ours);
         let resent = moves.resend_cleared_chained_moves(&mut self.orders, state);
         self.note("same_turn_replays", replays);
         self.note("chained_moves_resent", resent);
@@ -1007,7 +1011,7 @@ impl Turn<'_> {
     /// have gone, and before `record_moves`, which writes down what was sent.
     fn withhold_refused(&mut self) {
         let (mirror, state) = (self.mirror, self.state);
-        let refusals = &mut *self.memory.host_order_refusals;
+        let refusals = &mut self.memory.host_order_refusals;
         let (orders, notes) = (&mut self.orders, &mut self.notes);
         // `tribute-and-friendship-land`: a friendship ask goes alone, without a
         // delegation or an embassy to the same rival, and is never withheld here. Its
@@ -1019,7 +1023,7 @@ impl Turn<'_> {
             notes.push_count("mission_held_for_friendship", held);
         }
         if mirror.game.victory_conditions.science {
-            let retries = &mut *self.memory.host_peace_retries;
+            let retries = &mut self.memory.host_peace_retries;
             retries.observe(state);
             if let Some((target, cap)) =
                 native_launch_peace::price_retry(orders, state, retries, refusals)
@@ -1077,9 +1081,9 @@ impl Turn<'_> {
     fn record_moves(&mut self, walks: &Walks) {
         let state = self.state;
         let assault = self.ai.planned_air_city_assault();
-        let air = &mut *self.memory.air_assault_continuation;
+        let air = &mut self.memory.air_assault_continuation;
         air.record(state, assault, &self.orders);
-        let moves = &mut *self.memory.host_move_refusals;
+        let moves = &mut self.memory.host_move_refusals;
         moves.record(&self.orders, state, &walks.first_unknown_steps);
         self.notes.push_count("host_dead_plots", moves.dead.len());
         self.notes
@@ -1104,7 +1108,7 @@ impl Turn<'_> {
         // Only now: an offer held back before a sortie was never made, so it may not
         // start the retry clock, nor reserve Envoys for a peace that did not happen.
         let (orders, peace_waits) =
-            defer_host_peace_retries(orders, state, self.memory.host_peace_retries);
+            defer_host_peace_retries(orders, state, &mut self.memory.host_peace_retries);
         self.orders = orders;
         let first = peace_priority::prioritize(state, &mut self.orders, |a, b| game.wdist(a, b));
         if let Some(rival) = first {
@@ -1189,7 +1193,7 @@ impl Turn<'_> {
                 })
             }));
         let target = self.ai.victory_target();
-        let refusals = &*self.memory.host_order_refusals;
+        let refusals = &self.memory.host_order_refusals;
         let mut deals = Vec::new();
         if answers {
             let (orders, notes) = hotseat_deals::answer_orders(state, target);
@@ -1324,7 +1328,7 @@ impl Turn<'_> {
         repeated_orders::drop_repeated_orders(
             self.ai,
             state,
-            self.memory.host_move_refusals,
+            &mut self.memory.host_move_refusals,
             &mut self.orders,
             &mut self.notes,
         );

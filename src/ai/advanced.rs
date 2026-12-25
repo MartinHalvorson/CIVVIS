@@ -11516,6 +11516,8 @@ impl AdvancedAi {
         // The same gate for the barbarian religious hunt (2026-08-24): on in
         // every current controller, off on the anchor.
         ai.base.barbarian_heretic_hunt = false;
+        // And for the raids on Trade Routes (2026-12-24).
+        ai.base.plunders_trade_routes = false;
         // Nor does it ask whether a city can train the Settler it is due
         // (2026-12-24): the same gate, off on the anchor.
         ai.base.settler_due_asks_the_city = false;
@@ -17418,7 +17420,7 @@ impl AdvancedAi {
     /// hold the city during the turns it takes to complete.
     fn active_queue_is_defensive(g: &Game, item: &Item) -> bool {
         match item {
-            Item::Repair { .. } => true,
+            Item::Repair { repair, .. } => !g.rules.wonders.contains_key(repair),
             Item::Project { project } => matches!(
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
@@ -18955,6 +18957,11 @@ impl AdvancedAi {
                                     self.coordinated_settler_site(g, pid, cid).is_some()
                                 }
                                 Item::Unit { .. } => true,
+                                Item::Repair { repair, .. }
+                                    if g.rules.wonders.contains_key(repair) =>
+                                {
+                                    false
+                                }
                                 Item::Building { .. }
                                 | Item::District { .. }
                                 | Item::Repair { .. }
@@ -21325,6 +21332,10 @@ impl AdvancedAi {
             }
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
+            }
+            // It costs what the Wonder cost, and gives back what it gave.
+            Item::Repair { repair, .. } if g.rules.wonders.contains_key(repair) => {
+                self.wonder_production_value(&frame, repair)
             }
             Item::Repair { repair, .. } => {
                 if Self::repairs_the_city_center(g, cid, item) {

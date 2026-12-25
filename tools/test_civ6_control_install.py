@@ -2788,9 +2788,10 @@ class SwapVerbIsWiredTest(unittest.TestCase):
 
         source = self._agent_source()
         bridge = Path(__file__).resolve().parents[1] / "src/bin"
+        modules = [bridge / "civvis_orders.rs", *(bridge / "civvis_orders").rglob("*.rs")]
         literals = re.findall(
             r'kind: "unit",\s*subject: [^\n]*\s*verb: Some\("([A-Z_]+)"\.to_string\(\)\)',
-            (bridge / "civvis_orders.rs").read_text(encoding="utf-8"),
+            "".join(module.read_text(encoding="utf-8") for module in modules),
         )
         # The translation table: `bridge.act(*unit, "FOUND_CITY")`.
         calls = re.findall(

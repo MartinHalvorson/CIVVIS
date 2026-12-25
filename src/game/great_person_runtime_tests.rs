@@ -1208,6 +1208,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "naval_raider_production_pct",
         "naval_ranged_production_pct",
         "naval_sight",
+        "naval_trade_plunder_pct",
         "naval_unit_formation",
         "naval_unit_promotion_level",
         "oil_per_turn",

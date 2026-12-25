@@ -1,10 +1,11 @@
-//! The board a live decision plans on lands every blow at its mean.
+//! The board a live decision plans on takes nothing from the world the simulator
+//! made for it: blows land at their mean, and units get the same numbers.
 
 use super::*;
 use crate::game::{damage, damage_to_city, Game, BLOW_MEAN};
 use crate::rng::Rng;
 
-fn planning_board(seed: u64) -> Game {
+fn open_ground() -> Snapshot {
     let plots = (0..12)
         .flat_map(|x| (0..12).map(move |y| (x, y)))
         .map(|(x, y)| {
@@ -14,14 +15,17 @@ fn planning_board(seed: u64) -> Game {
             .expect("a plot")
         })
         .collect();
-    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+    Snapshot::from_chunks(&[TilesChunk {
         turn: 9,
         width: 12,
         height: 12,
         chunk: 1,
         plots,
-    }]);
-    rebuild_game(&snapshot, 2, seed)
+    }])
+}
+
+fn planning_board(seed: u64) -> Game {
+    rebuild_game(&open_ground(), 2, seed)
 }
 
 /// Before this every decision of every live game rolled 25 for our blow and 34
@@ -78,4 +82,35 @@ fn the_mark_survives_a_save_and_an_old_save_still_loads() {
         serde_json::from_str::<Rng>(&text).expect("new save"),
         marked
     );
+}
+
+/// An idle soldier's first patrol post follows from its number, so the number
+/// must not follow from the units the simulator dealt the board before the
+/// export replaced them: more players or another map deal more or fewer.
+#[test]
+fn the_dealt_units_do_not_number_the_exported_ones() {
+    let snapshot = open_ground();
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({
+        "turn": 9,
+        "cities": [{"id": 7, "name": "Rome", "x": 4, "y": 4, "pop": 2}],
+        "units": [
+            {"id": 100, "kind": "UNIT_WARRIOR", "x": 5, "y": 5, "hp": 100, "moves": 2},
+            {"id": 101, "kind": "UNIT_SLINGER", "x": 4, "y": 5, "hp": 100, "moves": 2}
+        ]
+    }))
+    .expect("a state");
+    let numbers = |players, seed, minors| {
+        let board = LiveMirror::new(&snapshot, &state, players, seed, 250, minors);
+        assert_eq!(board.civ6_of.len(), 2);
+        board.civ6_of
+    };
+    let duel = numbers(2, 1, 0);
+    assert!(duel.keys().all(|id| *id >= FIRST_LIVE_ID), "{duel:?}");
+    for (players, seed, minors) in [(2, 7, 0), (4, 1, 0), (6, 1, 9), (6, 7, 9), (12, 3, 18)] {
+        assert_eq!(
+            numbers(players, seed, minors),
+            duel,
+            "{players} players, seed {seed}, {minors} city-states"
+        );
+    }
 }

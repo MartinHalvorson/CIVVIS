@@ -85,7 +85,7 @@ impl Playback {
         raw: &str,
         end: usize,
         turn: u32,
-        fallback: (usize, u32, u32),
+        recording: &Recording,
     ) -> Option<civvis::mirror::LiveMirror> {
         use std::io::Write as _;
         std::fs::OpenOptions::new()
@@ -96,10 +96,7 @@ impl Playback {
         self.written = end;
         let snapshot = civvis::mirror::snapshot_from_events_at(&self.path, Some(turn)).ok()?;
         let state = civvis::mirror::state_from_events(&self.path, Some(turn))?;
-        let (players, turns) = mirror_setup(&state, fallback.0, fallback.1);
-        Some(civvis::mirror::LiveMirror::new(
-            &snapshot, &state, players, 1, turns, fallback.2,
-        ))
+        Some(recording.board(&snapshot, &state))
     }
 }
 
@@ -131,12 +128,8 @@ fn ground(game: &civvis::game::Game, at: civvis::Pos) -> serde_json::Value {
 }
 
 /// Compare every `preview` of a recorded run with the board it was asked on.
-pub(super) fn audit_previews(
-    events: &Path,
-    fallback_players: usize,
-    fallback_turns: u32,
-    frontier: u32,
-) {
+pub(super) fn audit_previews(recording: &Recording) {
+    let events = &recording.events;
     let Ok(raw) = std::fs::read_to_string(events) else {
         eprintln!("civvis-orders: cannot read {}", events.display());
         return;
@@ -181,8 +174,7 @@ pub(super) fn audit_previews(
             state_end,
             event.get("turn").and_then(|turn| turn.as_u64()),
         ) {
-            let fallback = (fallback_players, fallback_turns, frontier);
-            board = playback.board(&raw, end, turn as u32, fallback);
+            board = playback.board(&raw, end, turn as u32, recording);
         }
         let number = |value: &serde_json::Value, key: &str| value.get(key).and_then(|v| v.as_f64());
         let read = || -> Result<_, &'static str> {
