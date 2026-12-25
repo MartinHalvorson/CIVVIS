@@ -796,21 +796,26 @@ fn a_future_played_a_turn_at_a_time_is_the_one_played_in_one_go() {
 /// came, and the game went on to turn 166.
 #[test]
 fn a_game_played_ahead_to_its_end_comes_to_that_end() {
-    let mut params = stock_opening_params(20_261_305);
-    params.spectate = false;
-    params.num_players = 2;
-    params.num_city_states = 1;
-    params.width = 20;
-    params.height = 14;
-    params.map_topology = MapTopology::Flat;
-    params.map_script = MapScript::Pangaea;
-    params.game_speed = GameSpeed::Online;
-    let mut session = Session::new(params);
-    step_as(&mut session, "holy");
-    let (mut half, mut run) = (session.fork(), session.fork());
-    while run.debug_step() {}
-    assert!(run.game.is_finished());
-    assert_ne!(run.game.current, 0, "it ends in the middle of a round");
+    // The first of these games to end inside a round, whoever ends it.
+    let (mut half, run) = (0..16)
+        .find_map(|seed| {
+            let mut params = stock_opening_params(20_261_300 + seed);
+            params.spectate = false;
+            params.num_players = 2;
+            params.num_city_states = 1;
+            params.width = 20;
+            params.height = 14;
+            params.map_topology = MapTopology::Flat;
+            params.map_script = MapScript::Pangaea;
+            params.game_speed = GameSpeed::Online;
+            let mut session = Session::new(params);
+            step_as(&mut session, "holy");
+            let mut run = session.fork();
+            while run.game.turn < 100 && run.debug_step() {}
+            let over = run.game.is_finished() && !run.debugger_turn_stands();
+            over.then(|| (session.fork(), run))
+        })
+        .expect("a game that ends inside a round");
     let end = run.game.turn;
 
     let ahead = json!({"op": "ahead", "turns": 8, "strategy": "holy", "lean": true});
