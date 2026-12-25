@@ -12142,6 +12142,10 @@ function frontsPolitics(st, records) {
     if (player.met) pair.met = true;
     if (player.at_war_with_me) pair.war = true;
   }
+  // A civilization wiped out is at war with nobody. Its last wars stay on its
+  // own record, so its seat is still told of them.
+  const alive = new Set(frontsMajors(st).filter(player => player.alive !== false).map(player => player.id));
+  for (const pair of out.values()) if (!alive.has(pair.a) || !alive.has(pair.b)) { pair.gone = true; pair.war = false; }
   return out;
 }
 
@@ -12357,7 +12361,7 @@ function frontsRead() {
     if (turn - lapse.turn < FRONTS_LAPSE_TURNS) continue;
     fronts.lapses.delete(pair);
     const now = politics.get(pair);
-    if (!now || now.bond || now.war) continue;
+    if (!now || now.bond || now.war || now.gone) continue;
     frontsSay({turn: lapse.turn, a: now.a, b: now.b, kind: "bond",
       text: `${lapse.bond === "friendship" ? "The friendship" : `The ${lapse.bond.toLowerCase()}`} between ${frontsName(now.a)} and ${frontsName(now.b)} has run out.`});
   }
@@ -12460,7 +12464,7 @@ function frontsDraw() {
     const gone = rival.alive === false;
     const war = !gone && !!pair?.war;
     const moodOf = pair ? pair.mood[pair.a === id ? 0 : 1] : undefined;
-    const status = gone ? "Wiped out" : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turns` : "now"}`
+    const status = gone ? "Wiped out" : pair?.gone ? `${me?.civ || "This civilization"} is out` : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turns` : "now"}`
       : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not met" : FRONTS_MOODS[moodOf] ? `Peace · ${FRONTS_MOODS[moodOf]}` : "Peace";
     let tally = "";
     if (record) {
@@ -12471,7 +12475,7 @@ function frontsDraw() {
       tally = `<div class="fr-tally">${when}${sides.length ? `: ${sides.join(", ")}` : ""}</div>`;
     }
     const mine = typeof me?.military === "number" ? me.military : null, theirs = typeof rival.military === "number" ? rival.military : null;
-    const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone
+    const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone && !pair?.gone
       ? `<div class="fr-arms"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
         `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
     const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);
