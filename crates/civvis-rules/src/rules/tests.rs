@@ -661,9 +661,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // to the row for 10 Citizens.
     // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
     // counts from beside the border too, the second on friendly land only.
+    // 2026-12-25: Tegh, a Nihang's promotion, is for a Nihang that is flanked and
+    // not for one that flanks.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3bf98d4cf367674d"
+        "fnv1a64:fba6a65edb2ae56b"
     );
 }
 
