@@ -172,29 +172,16 @@ impl Game {
         }
         self.apply_wonder_granted_promotions(pid, spec);
 
-        let free_canals = effect("free_adjacent_canals") as usize;
-        if free_canals > 0 {
-            let legal: BTreeSet<Pos> = self
-                .district_sites(cid, crate::name!("canal"))
-                .into_iter()
-                .collect();
-            let mut sites: Vec<Pos> = self
-                .nbrs(position)
-                .into_iter()
-                .filter(|site| legal.contains(site))
-                .collect();
-            sites.sort();
-            for site in sites.into_iter().take(free_canals) {
-                let keeps_feature = self.feature_stays_under_districts(site);
+        if effect("free_adjacent_canals") > 0.0 {
+            for site in self.panama_canal_cuts(pid, position) {
+                // Its own Canals leave the Woods, Rainforest or Marsh they cross.
+                self.clear_for_building(site, true);
                 let tile = self.map.tiles.get_mut(&site).unwrap();
                 tile.district = Some(crate::name!("canal"));
-                tile.improvement = None;
-                if !keeps_feature {
-                    tile.feature = None;
-                }
-                tile.pillaged = false;
+                // The tile may be another city's of the same empire.
+                let holder = tile.owner_city.unwrap_or(cid);
                 self.cities
-                    .get_mut(&cid)
+                    .get_mut(&holder)
                     .unwrap()
                     .districts
                     .insert(crate::name!("canal"), site);
