@@ -111,3 +111,36 @@ fn waived_upkeep_and_a_build_only_resource_still_heal() {
     assert!(game.unit_heal_rate(gifted) > 0);
     assert!(game.unit_heal_rate(knight) > 0);
 }
+
+#[test]
+fn twilight_valor_heals_nobody_outside_our_own_land() {
+    let (mut game, home) = fuel_game();
+    let rival = game.cities[&game.player_city_ids(1)[0]].pos;
+    let wild = game
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, tile)| {
+            tile.owner_city.is_none()
+                && game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.unit_ids_at(**pos).is_empty()
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    let abroad = game
+        .nbrs(rival)
+        .into_iter()
+        .find(|pos| game.healing_location(0, *pos) == HealingLocation::EnemyTerritory)
+        .unwrap();
+    let soldier = wounded(&mut game, "warrior", home);
+    let rates = |game: &Game| [home, wild, abroad].map(|pos| game.unit_heal_rate_at(soldier, pos));
+    let before = rates(&game);
+    assert!(before.iter().all(|rate| *rate > 0), "{before:?}");
+
+    game.players[0].age = "dark".to_string();
+    game.players[0]
+        .policies
+        .insert(crate::name!("twilight_valor"));
+    assert_eq!(rates(&game), [before[0], 0, 0]);
+}

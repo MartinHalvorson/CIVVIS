@@ -12133,6 +12133,24 @@ impl AdvancedAi {
         })
     }
 
+    /// The spare project that feeds the victory this seat plays for.
+    ///
+    /// District projects cost the same, so the default governor took the first
+    /// by name, `campus_research_grants`, for every goal. A Festival pays
+    /// Culture and Great Writers, Artists and Musicians; Prayers pay the Faith
+    /// that buys Apostles. For Science the name already picks the right one,
+    /// and no district project earns Diplomatic points.
+    fn goal_project(&self, g: &Game) -> Option<&'static str> {
+        if self.lane_lost {
+            return None;
+        }
+        match self.active_victory_target(g)? {
+            VictoryTarget::Culture => Some("theater_square_festival"),
+            VictoryTarget::Religion => Some("holy_site_prayers"),
+            _ => None,
+        }
+    }
+
     /// An assigned victory can be off in the lobby. Checking only the
     /// active target still leaves the stored assignment in the way of
     /// adaptive choices, e.g. a Diplomatic seat still refuses fossil power.
@@ -13711,6 +13729,9 @@ impl AdvancedAi {
         // `culture-digs-every-site`: lent the same way; zero with it off.
         let restore_dig_museums_wanted = self.base.dig_museums_wanted;
         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
+        // What an idle city runs. Lent the same way; see `goal_project`.
+        let restore_goal_project = self.base.goal_project;
+        self.base.goal_project = self.goal_project(g);
         // The delegated governor's own Gold pass keeps the upgrade bills
         // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;
@@ -13746,6 +13767,7 @@ impl AdvancedAi {
             self.base.exclude_space_race = restore_space_race;
             self.base.digs_one_museum = restore_dig_museum;
             self.base.dig_museums_wanted = restore_dig_museums_wanted;
+            self.base.goal_project = restore_goal_project;
             self.base.w.mil_per_city = restore_military;
             self.base.w.faith_builder = restore_faith_builder;
             self.base.lent_military_floor_base = None;
@@ -13790,6 +13812,7 @@ impl AdvancedAi {
         self.base.exclude_space_race = restore_space_race;
         self.base.digs_one_museum = restore_dig_museum;
         self.base.dig_museums_wanted = restore_dig_museums_wanted;
+        self.base.goal_project = restore_goal_project;
         self.base.w.city_target = restore_target;
         self.base.w.settler_stop_turn = restore_stop;
         self.base.w.builder_per_city = restore_builders;

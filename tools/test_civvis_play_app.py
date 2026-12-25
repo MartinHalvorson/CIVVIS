@@ -1300,6 +1300,39 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(said.phase, "stopped")
         self.assertIn("was closed", said.body)
 
+    def test_a_game_that_was_open_before_play_stays_closed_once_it_is_quit(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up)
+        self.take(**up, single={"phase": "playing", "seats": [1], "turn": 7})
+        # Its program looks for the game every few seconds: this window sees it gone first.
+        gone = dict(harness_installed=True, single={"phase": "playing", "seats": [1], "turn": 9})
+        self.assertEqual(self.take(**gone), "closed")
+        self.assertEqual(self.take(**gone), "closed")
+        self.assertIsNone(self.session.want.launched_at, "they quit it")
+        self.child.exit = 0
+        self.assertEqual(self.take(harness_installed=True, ended_reason="Civ VI closed"), "stopped")
+
+    def test_a_game_that_must_start_again_does_though_its_program_was_first_to_see_it_go(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up, single={"phase": "restart"})
+        self.take(**up, single={"phase": "ready"})  # the game went during this reading
+        self.take(harness_installed=True, single={"phase": "ready"})
+        self.assertIsNotNone(self.session.want.launched_at)
+
+    def test_an_engine_that_started_with_the_game_is_not_called_another_window(self):
+        said = self.reading(other_harness="single-20261224T190000Z")
+        view = window.derive(said, window.Want())
+        self.assertEqual((view.phase, view.secondary[1]), ("other", "stop_other"))
+        self.assertNotIn("another window", view.body)
+        self.assertIn("another window", window.derive(
+            self.reading(other_harness="hotseat-1"), window.Want()).body)
+
     def test_stopping_a_single_player_game_says_who_plays_on(self):
         self.session.options = window.Options(setup=window.SINGLE_SETUP)
         self.session.play()
