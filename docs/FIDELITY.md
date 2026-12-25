@@ -6696,6 +6696,10 @@ Still missing: more than one request in a Special Session, and the 30 Favor it
 costs to call one. The Religious, Nuclear and Betrayal Emergencies are in "The
 three other Emergencies".
 
+
+
+
+
 ## Promises and refusals (2026-12-24)
 
 `DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
@@ -6727,6 +6731,7 @@ them for promises the rival had made to us. They are what it asked of us, and ou
 controller answers every request with a refusal. `src/mirror/rivals.rs` now books
 them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
 them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
 
 
 ## The three other Emergencies (2026-12-24)
