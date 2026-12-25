@@ -1335,9 +1335,6 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
 /// tiles apart, so a region that already has one is done.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
-/// Shipped `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`: one in six eligible coastal
-/// camps is a naval outpost. The classification persists for the camp's life.
-const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
 /// A camp without a Scout raises one, one turn in this many. Fitted to the
 /// Scouts the live seat meets, not shipped data.
 const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
@@ -12547,10 +12544,13 @@ pub struct Game {
     pub chronicle: Chronicle,
     pub barb_pid: Option<usize>,
     pub barb_camps: CowMap<Pos, u32>,
-    /// Coastal camps are naval outposts; the set is persisted so a camp does
-    /// not change type merely because a save was loaded on another turn.
+    /// The camps of the Naval tribe. A camp's tribe is settled the turn it is
+    /// founded (`Game::founding_tribe`).
     #[serde(default)]
     pub barb_naval_camps: CowSet<Pos>,
+    /// The camps founded on foot beside Horses that all had an owner.
+    #[serde(default)]
+    pub barb_foot_camps: CowSet<Pos>,
     /// The fortified anti-cavalry unit initially assigned to each camp.
     /// Keeping its id lets camp cleanup remove stale ownership cleanly.
     #[serde(default)]
@@ -13042,6 +13042,8 @@ struct GameSer {
     barb_camps: Vec<(Pos, u32)>,
     #[serde(default)]
     barb_naval_camps: Vec<Pos>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_foot_camps: Vec<Pos>,
     #[serde(default)]
     barb_camp_guards: Vec<(Pos, u32)>,
     #[serde(default)]
@@ -13253,6 +13255,7 @@ impl From<GameSer> for Game {
             barb_pid: s.barb_pid,
             barb_camps: s.barb_camps.into_iter().collect(),
             barb_naval_camps: s.barb_naval_camps.into_iter().collect(),
+            barb_foot_camps: s.barb_foot_camps.into_iter().collect(),
             barb_camp_guards: s.barb_camp_guards.into_iter().collect(),
             barb_scout_homes: s.barb_scout_homes.into(),
             barb_raider_homes: s.barb_raider_homes.into(),
@@ -13604,6 +13607,7 @@ impl From<Game> for GameSer {
             barb_pid: g.barb_pid,
             barb_camps: g.barb_camps.into_iter().collect(),
             barb_naval_camps: g.barb_naval_camps.into_iter().collect(),
+            barb_foot_camps: g.barb_foot_camps.into_iter().collect(),
             barb_camp_guards: g.barb_camp_guards.into_iter().collect(),
             barb_scout_homes: g.barb_scout_homes.into_inner(),
             barb_raider_homes: g.barb_raider_homes.into_inner(),

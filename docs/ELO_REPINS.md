@@ -3825,3 +3825,17 @@ The engine before this change measures **16,707 decisions /
 `0x9be8_c74e_ac89_5cd3`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v135 (2026-12-25) — a Barbarian camp's tribe follows from its ground
+
+Whether a camp is naval, mounted or on foot is read from the land it is founded on,
+as the game's own library does it, where the engine rolled one in six for a camp
+beside water and counted Horses that had an owner. The rows and the 831 logged camps
+are in `FIDELITY.md`, "Barbarian camps belong to their tribes". No die is rolled for
+it, so every later roll of the shared stream moves, and the two reference players
+meet other Barbarians.
+
+The engine before this change measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The corrected engine measures **MEASURED**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
