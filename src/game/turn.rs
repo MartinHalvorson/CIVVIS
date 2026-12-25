@@ -841,7 +841,79 @@ impl Game {
         }
     }
 
+    /// SCRATCH: `CIVVIS_VIC`: where Victor should stand: a city struck in the last
+    /// three turns or with the most enemies within four tiles, else the one nearest
+    /// a met rival. The first number is 0 when nothing threatens it.
+    pub(crate) fn scratch_victor_post(&self, pid: usize) -> Option<(i32, u32)> {
+        let foes: Vec<Pos> = self
+            .cities
+            .values()
+            .filter(|city| city.owner != pid && self.players[city.owner].is_major() && self.has_met(pid, city.owner))
+            .map(|city| city.pos)
+            .collect();
+        self.player_city_ids(pid)
+            .into_iter()
+            .map(|cid| {
+                let city = &self.cities[&cid];
+                let near = self
+                    .units
+                    .values()
+                    .filter(|unit| {
+                        self.players[unit.owner].is_major()
+                            && self.is_at_war(pid, unit.owner)
+                            && self.rules.units[&unit.kind].strength > 0.0
+                            && self.wdist(unit.pos, city.pos) <= 4
+                    })
+                    .count() as i32;
+                let struck = city.last_attacked > 0 && self.turn.saturating_sub(city.last_attacked) <= 3;
+                let danger = near.min(9) + if struck { 10 } else { 0 };
+                let far = foes.iter().map(|&foe| self.wdist(city.pos, foe)).min().unwrap_or(99);
+                (danger, -far, std::cmp::Reverse(cid))
+            })
+            .max()
+            .map(|(danger, _, cid)| (danger, cid.0))
+    }
+
+    /// SCRATCH: `CIVVIS_VIC`: gives him in the free arm; moves him to the danger in both.
+    fn scratch_victor(&mut self, pid: usize) {
+        let Some((free, from)) = crate::scratch::vic() else { return };
+        if self.turn < from
+            || self.planning_role != PlanningRole::Off
+            || !self.handicap_exempt.contains(&pid)
+            || !self.players[pid].alive
+        {
+            return;
+        }
+        let Some((danger, post)) = self.scratch_victor_post(pid) else { return };
+        let name = crate::name!("victor");
+        let Some(state) = self.players[pid].governor_roster.get(&name).cloned() else {
+            if free {
+                let state = GovernorState {
+                    city: Some(post),
+                    assigned_turn: self.turn,
+                    disabled_until: 0,
+                    promotions: ["garrison_commander".to_string()].into_iter().collect(),
+                };
+                self.players[pid].governor_roster.insert(name.to_string(), state);
+                crate::scratch::note(self.seed, format!("VIC t{} given city {post} danger {danger}", self.turn));
+            }
+            return;
+        };
+        if state.city == Some(post) || state.disabled_until > self.turn {
+            return;
+        }
+        let quiet = state.city.is_none_or(|at| {
+            self.cities.get(&at).is_none_or(|city| {
+                city.owner != pid || self.turn.saturating_sub(city.last_attacked) > 3 || city.last_attacked == 0
+            })
+        });
+        if quiet && (danger > 0 || state.city.is_none()) && self.do_reassign_governor(pid, "victor", post).is_ok() {
+            crate::scratch::note(self.seed, format!("VIC t{} moved to {post} danger {danger}", self.turn));
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_victor(pid);
         self.scratch_camp(pid);
         self.scratch_meetpal(pid);
         self.scratch_pal(pid);

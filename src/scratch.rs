@@ -173,3 +173,16 @@ pub fn camp() -> Option<(u32, usize)> {
         Some((from.parse().ok()?, count.parse().ok()?))
     })
 }
+
+/// `CIVVIS_VIC=paid|free:from`: Victor stands where the danger is. `paid`: he and
+/// Garrison Commander take our seat's first two titles from that turn; `free`: he
+/// comes for nothing on that turn, with Garrison Commander.
+pub fn vic() -> Option<(bool, u32)> {
+    static ON: std::sync::OnceLock<Option<(bool, u32)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_VIC").ok()?;
+        let (kind, from) = word.split_once(':')?;
+        assert!(kind == "paid" || kind == "free", "CIVVIS_VIC");
+        Some((kind == "free", from.parse().ok()?))
+    })
+}

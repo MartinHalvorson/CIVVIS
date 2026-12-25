@@ -655,6 +655,11 @@ impl AdvancedAi {
                     .filter(|city| !occupied.contains(city)),
             );
         }
+        if governor == "victor" && crate::scratch::vic().is_some() && g.handicap_exempt.contains(&pid) {
+            if let Some((_, post)) = g.scratch_victor_post(pid).filter(|(_, post)| candidates.contains(post)) {
+                return Some(post);
+            }
+        }
         // `max_by` re-evaluates both sides of every comparison, so each city's
         // yields would otherwise be recomputed a logarithmic number of times.
         let _memo = g.query_memo();
@@ -741,7 +746,15 @@ impl AdvancedAi {
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
-            let priority = Self::governor_priority(strategy);
+            let founded = |state: &crate::game::GovernorState| !state.promotions.is_empty();
+            let victor_first = crate::scratch::vic().is_some_and(|(free, from)| !free && g.turn >= from)
+                && g.handicap_exempt.contains(&pid)
+                && !g.players[pid].governor_roster.get("victor").is_some_and(founded);
+            let priority = if victor_first {
+                Self::governor_priority(GrandStrategy::Conquest)
+            } else {
+                Self::governor_priority(strategy)
+            };
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise
@@ -752,7 +765,9 @@ impl AdvancedAi {
                 // `domination-seat-appoints-pingala-first`: Researcher
                 // completes Pingala's foundation on a Domination seat.
                 .filter(|(name, state)| {
-                    state.promotions.len() < 2
+                    !victor_first
+                        && !(crate::scratch::vic().is_some() && name.as_str() == "victor")
+                        && state.promotions.len() < 2
                         && !self.domination_pingala_founded(g, pid, name.as_str(), plan.strategy)
                 })
                 .min_by_key(|(name, state)| (state.assigned_turn, name.as_str()))
