@@ -171,7 +171,7 @@ civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --map lakes --speed online \
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
 manifest gives, compares the result with the stock game table by table, and
-writes 736 changed numbers. It then reads the overlay back through the rules
+writes 759 changed numbers. It then reads the overlay back through the rules
 audit, which must agree with the modded database on every field it compares
 except the ones below.
 
@@ -181,11 +181,11 @@ except the ones below.
 | Costs and prerequisites of technologies, districts, buildings, wonders and projects | 14 new policy cards |
 | Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
 | Eurekas and Inspirations, tribal villages, disasters, government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
-| | Constants of the engine: fixed combat damage (30, where the game draws 24 to 36), a free Amenity in every city, the Amenity bonuses, the ten turns before peace, experience per fight, pressure from Trade Routes |
+| The game's constants, from `data/parameters.json`: every blow between equals does 30 (the game draws 24 to 35), a free Amenity in every city and one less from the Palace, Amenity levels and their rates, one turn of peace instead of ten, fortifying, what a held capital pays, technologies ahead of the world | A level over Ecstatic, from 8 Amenities, that two abilities ask for. Its rates are Ecstatic's |
 
-The Palace gives one Amenity less under BBG because every city gets one free, so
-it keeps its second Amenity here until the free one is in. The mod's options
-(victory speed, City Center yields, settler capture) are at their defaults.
+The mod's options (victory speed, City Center yields, settler capture) are at
+their defaults. The computer players still weigh a fight by the game's own die,
+whose mean is 29.5 where BBG's blow is 30, and by its two steps of fortifying.
 
 The setup page does not load the overlay: its "Better Balanced Game" box is saved
 for a later loader.

@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 mod future_technology;
+mod parameters;
+pub use parameters::{HappinessBand, Parameters};
 
 fn default_true() -> bool {
     true
@@ -2542,6 +2544,8 @@ pub struct Rules {
     /// fields mean anything on them.
     pub cheat_scale: SpecMap<DifficultySpec>,
     pub speeds: SpecMap<SpeedSpec>,
+    /// Constants of the game that a rules mod may change.
+    pub parameters: Parameters,
     /// Tribal village reward tables, the shipped seven categories.
     pub goody_huts: SpecMap<BTreeMap<String, GoodyRewardSpec>>,
     /// Per-era constants from the shipped Eras table, keyed by ERA_NAMES.
@@ -2618,7 +2622,6 @@ pub struct Rules {
     pub policy_catalog: DerivedAnyCache,
     pub belief_effect_table: DerivedAnyCache,
     pub tourism_rule_tables: DerivedAnyCache,
-    pub purchase_rule_tables: DerivedAnyCache,
     pub building_district_lookup: DerivedAnyCache,
     pub production_rule_tables: DerivedAnyCache,
     pub imp_fortification_table: DerivedAnyCache,
@@ -3674,7 +3677,7 @@ pub struct CityStateRoster {
 /// `wasm32` build embeds whitespace-minified copies from `build.rs` whose
 /// parsed values and `source_fingerprint()` are identical.
 #[cfg(not(target_arch = "wasm32"))]
-pub const DATA_FILES: [(&str, &str); 31] = [
+pub const DATA_FILES: [(&str, &str); 32] = [
     ("terrains", include_str!("../../../data/terrains.json")),
     ("features", include_str!("../../../data/features.json")),
     ("resources", include_str!("../../../data/resources.json")),
@@ -3733,10 +3736,11 @@ pub const DATA_FILES: [(&str, &str); 31] = [
         "city_states",
         include_str!("../../../data/city_states.json"),
     ),
+    ("parameters", include_str!("../../../data/parameters.json")),
 ];
 
 #[cfg(target_arch = "wasm32")]
-pub const DATA_FILES: [(&str, &str); 31] = [
+pub const DATA_FILES: [(&str, &str); 32] = [
     (
         "terrains",
         include_str!(concat!(env!("OUT_DIR"), "/data/terrains.json")),
@@ -3860,6 +3864,10 @@ pub const DATA_FILES: [(&str, &str); 31] = [
     (
         "city_states",
         include_str!(concat!(env!("OUT_DIR"), "/data/city_states.json")),
+    ),
+    (
+        "parameters",
+        include_str!(concat!(env!("OUT_DIR"), "/data/parameters.json")),
     ),
 ];
 
@@ -4330,6 +4338,7 @@ impl Rules {
                 SpecMap::default()
             },
             speeds: take(&mut files, "speeds")?,
+            parameters: take(&mut files, "parameters")?,
             goody_huts: take(&mut files, "goody_huts")?,
             eras: take(&mut files, "eras")?,
             wmds: take(&mut files, "wmds")?,
@@ -4363,7 +4372,6 @@ impl Rules {
             policy_catalog: DerivedAnyCache::default(),
             belief_effect_table: DerivedAnyCache::default(),
             tourism_rule_tables: DerivedAnyCache::default(),
-            purchase_rule_tables: DerivedAnyCache::default(),
             building_district_lookup: DerivedAnyCache::default(),
             production_rule_tables: DerivedAnyCache::default(),
             imp_fortification_table: DerivedAnyCache::default(),

@@ -166,6 +166,9 @@ fn bread_and_circuses_projects_pressure_from_either_entertainment_district() {
         .find(|position| game.city_at(*position).is_none())
         .unwrap();
     let target = game.found_city_for(1, target_pos, Some("Pressure Target".to_string()));
+    // Only a civilization that has met a city's owner presses on it.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
     let district = game.cities[&source]
         .owned_tiles
         .iter()

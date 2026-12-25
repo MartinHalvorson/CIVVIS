@@ -90,7 +90,11 @@ impl Game {
         if surplus > 0.0 {
             let headroom = housing - city.pop as f64;
             let hf = Self::housing_growth_mult(headroom);
-            let af = Self::amenity_growth_mult(amenities);
+            let af = self
+                .rules
+                .parameters
+                .happiness_at(amenities)
+                .growth_multiplier();
             let lf = Self::loyalty_growth_mult(city.loyalty);
             // The host adds Happiness and city bonuses in 1/256 steps.
             // At -15% with Fertility Rites, GetOverallGrowthModifier

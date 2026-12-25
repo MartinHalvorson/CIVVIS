@@ -1534,7 +1534,7 @@ pub struct BasicAi {
     ///
     /// That is not a small omission, because Amenities are not a yield — they
     /// are a band that multiplies every yield the city makes.
-    /// `Game::amenity_yield_mult_for`: `0` → 1.00, `-3` → **0.80**, `-6` →
+    /// `Parameters::happiness_at`: `0` → 1.00, `-3` → **0.80**, `-6` →
     /// **0.70**. Host-exported figures from run `civvis-20260803T082856Z` at
     /// turn 251, seven cities:
     ///
