@@ -1092,8 +1092,21 @@ Each seat drew the rule at random (wins of seats, Prince, Religion open):
 The rule began at five players. With four it made no difference (50 of 195
 against 56 of 210) while the other seats let a crusade through. Since #9506 they
 defend their cities against conversion, a seat that stays wins far less, and the
-three- and four-player rows were played after that. Seats in duels, in teams,
-above Prince and on a live Civilization VI board still play the race out.
+three- and four-player rows were played after that.
+
+Above Prince it takes five civilizations, and Culture and Diplomacy both open. Six
+players, every victory open:
+
+| Difficulty | Stays | May leave |
+|---|---:|---:|
+| Immortal | 15 of 359 | **39 of 340** |
+| Deity | 29 of 317 | **49 of 338** |
+
+A first, smaller set at Emperor, Immortal and Deity read the same way (40 of 265
+against 65 of 293). In its games with Diplomacy closed the seat left for Science
+and won no more, so there it stays. Five and eight players were not played above
+Prince. Seats in duels, in teams and on a live Civilization VI board still play
+the race out.
 
 ### The order again, once votes stay where they are cast (2026-12-24)
 

@@ -3339,7 +3339,20 @@ The engine before this change measures **17,308 decisions /
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
-## v101 (2026-12-24) — worlds drawn by the shipped map scripts
+## v101 (2026-12-24) — war weariness is counted enemy by enemy
+
+A rules correction. Weariness from a fight counts against the enemy it was
+fought with and is halved or cleared enemy by enemy, as the game's own
+`Player_WarWeariness.csv` shows; the counts are in `docs/FIDELITY.md`. A few of
+the anchor's cities have another Amenity on some turns of war.
+
+The engine before this change measures **17,212 decisions /
+`0xc2e2_e121_32aa_c5a6`**. The corrected engine measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v102 (2026-12-24) — worlds drawn by the shipped map scripts
 
 `docs/FIDELITY.md`, the sections on natural wonder sites, start positions, start
 biases and floodplains. Natural wonders stand where `NaturalWonderGenerator.lua`
@@ -3347,9 +3360,8 @@ puts them, starts are drawn by the ground they stand on and dealt by bias, and
 floodplains follow their rivers. The same seed now draws another world, so the
 anchor's games are other games.
 
-The engine before this change measures **17,212 decisions /
-`0xc2e2_e121_32aa_c5a6`**. The corrected engine measures
-**15,832 decisions /
-`0xbd09_e58a_4845_8951`**. The legacy planning configuration
+The engine before this change measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The corrected engine measures
+**MEASURED**. The legacy planning configuration
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.

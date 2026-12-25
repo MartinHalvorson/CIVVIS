@@ -599,6 +599,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // one charge, and Sky and Stars scores Aerodrome buildings.
     // 2026-12-24: the notes of France and Canada say what Catherine and the Four
     // Faces of Peace give, and Catherine's Spy place is hers alone.
+    // 2026-12-24: the yields a computer player is paid went up one step at every
+    // level from Prince, as real games pay them.
     // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
     // gives fresh water give it here, and the ones its script lays out in a
     // shape of their own name that shape.
@@ -606,7 +608,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:8c11dec7940be959"
+        "fnv1a64:698fb01ed513bd81"
     );
 }
 

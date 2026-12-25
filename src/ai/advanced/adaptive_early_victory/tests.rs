@@ -327,7 +327,7 @@ fn a_contested_live_duel_is_left_for_culture_at_any_difficulty() {
 }
 
 #[test]
-fn an_assigned_crusade_is_left_for_culture_at_level_tables_of_three_or_more() {
+fn an_assigned_crusade_is_left_for_culture_among_several() {
     let table = |players: usize, difficulty: &str| {
         let mut g = opening(players);
         g.difficulty = difficulty.to_string();
@@ -347,8 +347,13 @@ fn an_assigned_crusade_is_left_for_culture_at_level_tables_of_three_or_more() {
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         g.turn = 49;
         assert_eq!(after(&g), VictoryTarget::Religion, "too early");
+        // Against a bonus only at the larger tables, and with Diplomacy open too.
         for rung in ["king", "deity"] {
-            assert_eq!(after(&table(players, rung)), VictoryTarget::Religion);
+            let mut g = table(players, rung);
+            let left = [VictoryTarget::Religion, VictoryTarget::Culture][usize::from(players > 4)];
+            assert_eq!(after(&g), left, "{players} players at {rung}");
+            g.victory_conditions.diplomatic = false;
+            assert_eq!(after(&g), VictoryTarget::Religion, "Diplomacy is closed");
         }
         // Never a second seat in the race for Diplomatic points.
         let mut g = table(players, "prince");

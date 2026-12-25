@@ -17988,6 +17988,7 @@ fn install_surprise_war(game: &mut Game, attacker: usize, defender: usize, start
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: Vec::new(),
             theater: Vec::new(),
         },

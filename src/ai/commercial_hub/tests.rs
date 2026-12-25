@@ -75,6 +75,8 @@ pub(crate) fn emperor_empire(tag: &str, seed: u64) -> (Game, Vec<u32>) {
     game.game_speed = GameSpeed::Online;
     game.turn = 70;
     game.difficulty = "emperor".to_string();
+    // The +16% and +40% the board was built with, King's since 2026-12-24.
+    game.ai_yield_rung = Some("king".to_string());
     game.players[0].gold = 500.0;
     game.players[0].gold_per_turn = 5.0;
     for tech in [

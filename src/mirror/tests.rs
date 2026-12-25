@@ -6292,7 +6292,11 @@ fn host_resolutions_translate_into_the_models_congress_vocabulary() {
     );
     assert_eq!(
         map("WC_RES_HERITAGE_ORG", 2, "GREATWORKOBJECT_SCULPTURE"),
-        Some(("heritage_organization".into(), "B".into(), "art".into()))
+        Some((
+            "heritage_organization".into(),
+            "B".into(),
+            "sculpture".into()
+        ))
     );
     assert_eq!(
         map("WC_RES_MILITARY_ADVISORY", 1, "PROMOTION_CLASS_APOSTLE"),

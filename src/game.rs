@@ -609,6 +609,9 @@ pub use combat_ledger::{
 /// Completion: finishing a city's item, wonder effects, and placing new
 /// units. See `game/completion.rs`.
 mod completion;
+/// The surcharge on the world's CO2 for the forest it has lost. See
+/// `game/deforestation.rs`.
+mod deforestation;
 /// Disasters and climate: natural disasters and their damage, climate
 /// change and sea level, reactor accidents. See `game/disasters.rs`.
 mod disasters;
@@ -1081,7 +1084,22 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
-const CITY_STATE_RAZE_GRIEVANCES: f64 = 100.0;
+/// Turns from one Special Session to the next, at every speed.
+/// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
+/// `GameSpeed_Durations`. It runs from the results, the turn after the session,
+/// and the next request takes a turn to convene: 956 pairs of sessions in 1,500
+/// live Online games are exactly 17 turns apart, and none are closer.
+const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
+/// Measured: 8 of 8 razed in live games cost exactly this with every major
+/// that had met the city-state.
+const CITY_STATE_RAZE_GRIEVANCES: f64 = 140.0;
+/// `WARMONGER_FINAL_MAJOR_CITY_MULTIPLIER`: a kept last city counts double.
+const LAST_CITY_MULTIPLIER: f64 = 200.0 / 100.0;
+/// `WARMONGER_REDUCTION_IF_AT_WAR`: what is left of the last city's charge for
+/// a leader itself at war with the fallen one.
+const LAST_CITY_LEFT_AT_WAR: f64 = 1.0 - 40.0 / 100.0;
+/// `WARMONGER_REDUCTION_IF_DENOUNCED`: and for one that had denounced it.
+const LAST_CITY_LEFT_DENOUNCED: f64 = 1.0 - 20.0 / 100.0;
 const REQUEST_REFUSAL_FIRST_GRIEVANCES: f64 = 25.0;
 const REQUEST_REFUSAL_REPEAT_GRIEVANCES: f64 = 25.0;
 const PROMISE_BROKEN_FIRST_GRIEVANCES: f64 = 100.0;
@@ -2598,7 +2616,6 @@ pub(crate) struct UnitPowerTable {
     defend_promo_rows: Vec<[f64; 4]>,
     era_embarked_strength: [f64; 9],
     fascism_combat_strength: f64,
-    prince_yield_pct: Option<Yields>,
     deity_yield_pct: Option<Yields>,
 }
 
@@ -2670,10 +2687,6 @@ impl UnitPowerTable {
             .governments
             .get("fascism")
             .map_or(0.0, |spec| spec.effects.combat_strength);
-        let prince_yield_pct = rules
-            .difficulties
-            .get("prince")
-            .map(|spec| spec.ai_yield_pct);
         let deity_yield_pct = rules
             .difficulties
             .get("deity")
@@ -2688,7 +2701,6 @@ impl UnitPowerTable {
             defend_promo_rows,
             era_embarked_strength,
             fascism_combat_strength,
-            prince_yield_pct,
             deity_yield_pct,
         }
     }
@@ -7709,6 +7721,10 @@ pub struct City {
     /// Older saves predate the split accounting and safely omit this value.
     #[serde(default)]
     pub occupation_grievance: Option<f64>,
+    /// The owner took this city in war and has held it since, treaty or not.
+    /// A city won over by Loyalty, traded or freed is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub won_in_war: bool,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -8699,6 +8715,9 @@ pub struct WarRecord {
     pub participants: Vec<WarParticipation>,
     #[serde(default)]
     pub peace_terms: Vec<WarPeace>,
+    /// What peace gives back for captured cities their captor has not kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capture_refunds: Vec<CaptureRefund>,
     pub highlights: Vec<WarHighlight>,
     /// Recent places where this front saw action, oldest first.  The bounded
     /// tail describes the current theater while a war is active and becomes a
@@ -8706,6 +8725,18 @@ pub struct WarRecord {
     #[serde(default)]
     pub theater: Vec<WarTheaterSite>,
 }
+
+/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT`: Grievances `former` holds
+/// against `captor` for a city `captor` took and then lost.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+pub struct CaptureRefund {
+    pub former: usize,
+    pub captor: usize,
+    pub amount: f64,
+}
+
+// `WarRecord` is `Eq`, and a charge is never NaN.
+impl Eq for CaptureRefund {}
 
 /// Metadata shared by every front opened from one declaration.
 struct WarDeclaration {
@@ -8740,6 +8771,7 @@ impl WarRecord {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: declared_front
                 .then(|| WarHighlight {
                     turn,
@@ -9790,11 +9822,11 @@ pub struct Player {
     /// seat that has simply spent everything (`From<GameSer> for Game`).
     #[serde(default = "favor_absent_from_save")]
     pub diplomatic_favor: f64,
-    /// Accumulated War Weariness points. Every
-    /// `WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS` (400) of them costs one
-    /// Amenity in *every* city this civilization owns.
+    /// War Weariness points this civilization holds against each enemy
+    /// civilization (`game/war_weariness.rs`). A save from before they were
+    /// kept apart loads with none.
     #[serde(default)]
-    pub war_weariness: f64,
+    pub war_weariness_by_enemy: CowMap<usize, f64>,
     /// Ages already lived through. `THRESHOLD_SHIFT_PER_PAST_DARK_AGE` is -5
     /// and `_PER_PAST_GOLDEN_AGE` is +5, so a civilization that has struggled
     /// finds the next Normal Age easier to reach and one that has prospered
@@ -9999,7 +10031,7 @@ impl Player {
             diplomatic_incidents: CowMap::new(),
             broken_promises_until: CowMap::new(),
             diplomatic_favor: 0.0,
-            war_weariness: 0.0,
+            war_weariness_by_enemy: CowMap::new(),
             past_dark_ages: 0,
             past_golden_ages: 0,
             dvp: 0,
@@ -12353,6 +12385,13 @@ pub struct Game {
     pub world_era_countdown_end: Option<u32>,
     /// Irreversible Gathering Storm climate phase, from 0 (pre-warming) to 7.
     pub climate_phase: u8,
+    /// Tiles of Woods, Rainforest and Marsh the world began with
+    /// (`deforestation.rs`). Zero in a save from before they were counted.
+    pub forest_at_start: u32,
+    /// The points given so far for the forest lost, and the turns they were
+    /// given on.
+    pub deforestation_points: i32,
+    pub deforestation_turns: u32,
     /// Meteor showers landed so far - the Apocalypse pack budgets a fixed
     /// number per game.
     #[serde(default)]
@@ -12813,6 +12852,12 @@ struct GameSer {
     #[serde(default)]
     climate_phase: u8,
     #[serde(default)]
+    forest_at_start: u32,
+    #[serde(default)]
+    deforestation_points: i32,
+    #[serde(default)]
+    deforestation_turns: u32,
+    #[serde(default)]
     meteor_strikes: u32,
     #[serde(default = "default_disaster_intensity")]
     disaster_intensity: u8,
@@ -12999,6 +13044,9 @@ impl From<GameSer> for Game {
             world_era_since: s.world_era_since,
             world_era_countdown_end: s.world_era_countdown_end,
             climate_phase: s.climate_phase,
+            forest_at_start: s.forest_at_start,
+            deforestation_points: s.deforestation_points,
+            deforestation_turns: s.deforestation_turns,
             meteor_strikes: s.meteor_strikes,
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
@@ -13383,6 +13431,9 @@ impl From<Game> for GameSer {
             world_era_since: g.world_era_since,
             world_era_countdown_end: g.world_era_countdown_end,
             climate_phase: g.climate_phase,
+            forest_at_start: g.forest_at_start,
+            deforestation_points: g.deforestation_points,
+            deforestation_turns: g.deforestation_turns,
             meteor_strikes: g.meteor_strikes,
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
@@ -13871,6 +13922,9 @@ impl Game {
             world_era_since: 0,
             world_era_countdown_end: None,
             climate_phase: 0,
+            forest_at_start: 0,
+            deforestation_points: 0,
+            deforestation_turns: 0,
             meteor_strikes: 0,
             disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
@@ -13991,6 +14045,7 @@ impl Game {
                 host_gate: None,
             }),
         };
+        g.forest_at_start = g.forest_tiles();
         // Civilization VI decides *which* start a civilization is given from
         // its shipped StartBias rows. Reorder the major sites to honour them
         // before any seat is handed one; True Start Earth is already ordered
@@ -14561,10 +14616,11 @@ impl Game {
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
     /// (`Rules::cheat_rung`; level 0 is `None`), whoever plays it. Any other
-    /// major reads the game's rung (Prince's, which hands out nothing, at a
-    /// Prince table) unless a person holds it or it is exempt.
+    /// major reads the game's rung (at a Prince table Prince's, which makes no
+    /// discrete grant) unless a person holds it or it is exempt.
     /// The yield percentage is `handicap_yield_pct`'s to say, because an
-    /// undealt seat's may sit on another rung (`ai_yield_rung`).
+    /// undealt seat's may sit on another rung (`ai_yield_rung`) and a Prince
+    /// table with nobody outside the bargain pays none (`rung_yield_pct`).
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
             return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
@@ -14859,6 +14915,26 @@ impl Game {
             .is_some_and(|player| !player.is_minor && !player.is_barbarian)
     }
 
+    /// The percentage the game's rung adds to an undealt AI seat's yields,
+    /// before the calibration knobs of [`Game::handicap_yield_pct`].
+    ///
+    /// Prince pays Civilization VI's AI one step (+8% Science, Culture and
+    /// Faith, +20% Production and Gold) and its human nothing. A Prince table
+    /// with no person and no exempt seat is this project's base-rules table:
+    /// every chair stands for a CIVVIS seat, which the game pays nothing, so
+    /// nobody is paid there. From King up such a table asks for the rung's
+    /// bonuses and gets them.
+    pub fn rung_yield_pct(&self) -> Yields {
+        if self.difficulty == "prince"
+            && self.ai_yield_rung.is_none()
+            && self.human_seats.is_empty()
+            && self.handicap_exempt.is_empty()
+        {
+            return Yields::default();
+        }
+        self.handicap_yield_spec().ai_yield_pct
+    }
+
     /// Percentage added to each of this seat's city yields. Food is never
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
@@ -14877,16 +14953,13 @@ impl Game {
         let mut pct = if self.ai_yield_rung.is_none() {
             let power = UnitPowerTable::get(&self.rules);
             match self.difficulty.as_str() {
-                "prince" => power
-                    .prince_yield_pct
-                    .unwrap_or_else(|| self.handicap_yield_spec().ai_yield_pct),
                 "deity" => power
                     .deity_yield_pct
                     .unwrap_or_else(|| self.handicap_yield_spec().ai_yield_pct),
-                _ => self.handicap_yield_spec().ai_yield_pct,
+                _ => self.rung_yield_pct(),
             }
         } else {
-            self.handicap_yield_spec().ai_yield_pct
+            self.rung_yield_pct()
         };
         // `GameOptions::ai_late_science_pct`: from the late mark the rival's
         // Science, bonus included, is that share of what it was.
@@ -17179,12 +17252,6 @@ impl Game {
         yields
     }
 
-    fn at_war_with_any_civilization(&self, pid: usize) -> bool {
-        self.players.iter().any(|other| {
-            other.id != pid && other.alive && !other.is_barbarian && self.is_at_war(pid, other.id)
-        })
-    }
-
     fn highest_active_alliance_level(&self, pid: usize) -> i32 {
         self.players[pid]
             .alliances
@@ -18094,7 +18161,8 @@ impl Game {
     }
 
     /// Gathering Storm scoring, per the Civilopedia Score/Time rules:
-    /// 3/civic, 5/city, 2/district (4 if unique), 1/building, 1/Citizen,
+    /// 3/civic, 5/city, 2/district that takes a population slot (4 if unique,
+    /// `city_district_score`), 1/building with wonders among them, 1/Citizen,
     /// 5/Great Person, 10 for founding a religion + 2 per foreign city
     /// following it, 2/technology, 15/wonder, plus Era Score. Units and
     /// population multipliers are deliberately absent — they score nothing
@@ -19044,13 +19112,11 @@ impl Game {
     }
 
     /// Seat the oldest still-valid queued Emergency, if a Special Session is
-    /// allowed to open at all. Shipped
-    /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, so Sessions
-    /// cannot chain: a queued proposal simply waits its turn rather than
-    /// being dropped, because the crisis has not gone away.
+    /// allowed to open at all. A queued proposal simply waits its turn rather
+    /// than being dropped, because the crisis has not gone away.
     fn convene_pending_emergency(&mut self) {
         if self.last_special_session > 0
-            && self.turn < self.last_special_session + self.standard_duration(15)
+            && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
         {
             return;
         }
@@ -19884,6 +19950,7 @@ impl Game {
             }
             self.turn += 1;
             self.follow_live_yields();
+            self.process_deforestation();
             self.process_climate();
             self.process_disasters();
             self.process_meteors();

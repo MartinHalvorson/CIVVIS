@@ -8,9 +8,6 @@
 //! `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `TRADE_ROUTE_WATER_RANGE_REFUEL` 30.
 //! `docs/FIDELITY.md`, "How far a Trade Route reaches", has the live counts.
 
-use std::collections::BinaryHeap;
-use std::sync::Arc;
-
 use super::super::*;
 
 /// `TRADE_ROUTE_BASE_RANGE` and `TRADE_ROUTE_LAND_RANGE_REFUEL`.
@@ -29,15 +26,26 @@ struct TraderRange {
     posts: Vec<u32>,
 }
 
-/// What one origin reaches, and the range it was worked out for.
-type KeptReach = (TraderRange, Arc<BTreeSet<Pos>>);
+// What a route finds on a tile, all that its search reads of the map.
+/// A City Center stands here.
+const CITY: u8 = 1;
+/// The way across is by water.
+const WATER: u8 = 2;
+/// Land and water meet: a City Center, a Harbor or a shore of ours.
+const MEETS: u8 = 4;
+/// Neither a mountain nor ice.
+const OPEN: u8 = 8;
 
-/// The cities each origin reaches, and the tile grid's epoch they were found
-/// at. A tile written anywhere drops them all.
+/// The cities each origin reaches, kept until the ground a route crosses is
+/// another. Tiles are written on nearly every order, and hardly ever so.
 #[derive(Default)]
 pub(in crate::game) struct TradeReaches {
-    epoch: u64,
-    kept: crate::fast_map::FastMap<(usize, Pos), KeptReach>,
+    /// `TileGrid::state_id` when `ground` was last brought up to date.
+    state: u64,
+    /// By tile index, the bits above.
+    ground: Vec<u8>,
+    /// By player and origin: the range it was worked out for, and the cities.
+    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, BTreeSet<Pos>)>,
 }
 
 impl Game {
@@ -49,26 +57,61 @@ impl Game {
         if range.posts.is_empty() && self.wdist(origin, dest) > i32::from(longest) {
             return false;
         }
-        let epoch = self.map.tiles.epoch();
-        {
-            let reaches = self.query_memo.trade_reaches.borrow();
-            if reaches.epoch == epoch {
-                if let Some((of, cities)) = reaches.kept.get(&(pid, origin)) {
-                    if *of == range {
-                        return cities.contains(&dest);
-                    }
+        let mut reaches = self.query_memo.trade_reaches.borrow_mut();
+        self.read_trade_ground(&mut reaches);
+        let TradeReaches { ground, kept, .. } = &mut *reaches;
+        if let Some((of, cities)) = kept.get(&(pid, origin)) {
+            if *of == range {
+                return cities.contains(&dest);
+            }
+        }
+        let cities = self.cities_a_trader_reaches(ground, origin, &range);
+        let reached = cities.contains(&dest);
+        kept.insert((pid, origin), (range, cities));
+        reached
+    }
+
+    /// Read again the tiles written since the last look, and forget every
+    /// reach if a route finds something else on one of them.
+    fn read_trade_ground(&self, reaches: &mut TradeReaches) {
+        let tiles = &self.map.tiles;
+        let TradeReaches {
+            state,
+            ground,
+            kept,
+        } = reaches;
+        let mut read = |index: usize, ground: &mut Vec<u8>| {
+            let found = self.trade_ground(index);
+            if ground[index] != found {
+                ground[index] = found;
+                kept.clear();
+            }
+        };
+        match tiles.single_writes_since_state(*state) {
+            Some(written) if ground.len() == tiles.len() => {
+                for index in written.iter().filter_map(|&(_, _, at)| tiles.index_of(at?)) {
+                    read(index, ground);
+                }
+            }
+            _ => {
+                ground.clear();
+                ground.resize(tiles.len(), u8::MAX);
+                for index in 0..tiles.len() {
+                    read(index, ground);
                 }
             }
         }
-        let cities = Arc::new(self.cities_a_trader_reaches(origin, &range));
-        let reached = cities.contains(&dest);
-        let mut reaches = self.query_memo.trade_reaches.borrow_mut();
-        if reaches.epoch != epoch {
-            reaches.kept.clear();
-            reaches.epoch = epoch;
-        }
-        reaches.kept.insert((pid, origin), (range, cities));
-        reached
+        *state = tiles.state_id();
+    }
+
+    fn trade_ground(&self, index: usize) -> u8 {
+        let tile = &self.map.tiles.values().as_slice()[index];
+        let is_city = self.city_by_pos.get_index(index).is_some();
+        let bit = |holds: bool, bit: u8| if holds { bit } else { 0 };
+        bit(is_city, CITY)
+            | bit(self.rules.terrains[tile.terrain].water, WATER)
+            | bit(is_city || self.embarkation_facility_at(tile.pos), MEETS)
+            | bit(self.rules.is_passable(tile), OPEN)
     }
 
     fn trader_range(&self, pid: usize) -> TraderRange {
@@ -101,65 +144,104 @@ impl Game {
         }
     }
 
-    /// Every city within the range of a route from `origin`, by the most tiles
-    /// a Trader can still have left on reaching each tile by land and by water.
-    fn cities_a_trader_reaches(&self, origin: Pos, range: &TraderRange) -> BTreeSet<Pos> {
-        const LAND: usize = 0;
-        const WATER: usize = 1;
-        let posts: BTreeSet<Pos> = range.posts.iter().map(|id| self.cities[id].pos).collect();
-        let mut left: crate::fast_map::FastMap<(Pos, usize), u8> = Default::default();
-        let mut open: BinaryHeap<(u8, Pos, usize)> = BinaryHeap::new();
+    /// Every city within the range of a route from `origin`.
+    fn cities_a_trader_reaches(
+        &self,
+        ground: &[u8],
+        origin: Pos,
+        range: &TraderRange,
+    ) -> BTreeSet<Pos> {
+        let tiles = &self.map.tiles;
+        let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
+        let posts: Vec<usize> = range
+            .posts
+            .iter()
+            .map(|id| index_of(self.cities[id].pos))
+            .collect();
+        let origin = index_of(origin);
+        let mut walk = Walk::new(range, tiles.len());
         let mut cities = BTreeSet::new();
-        let mut reach = |tiles: u8, pos: Pos, by: usize, open: &mut BinaryHeap<_>| {
-            let most = left.entry((pos, by)).or_insert(0);
-            if tiles > *most {
-                *most = tiles;
-                open.push((tiles, pos, by));
-            }
-            *most
-        };
-        reach(LAND_RANGE, origin, LAND, &mut open);
-        if let Some(water) = range.water {
-            reach(water, origin, WATER, &mut open);
-        }
-        while let Some((tiles, pos, by)) = open.pop() {
-            if reach(tiles, pos, by, &mut open) > tiles {
-                continue;
-            }
-            for next in self.nbrs(pos) {
-                let Some(tile) = self.map.get(next) else {
-                    continue;
-                };
-                let is_city = self.city_at(next).is_some();
-                let is_water = self.rules.terrains[tile.terrain].water;
+        walk.set_out(origin);
+        while let Some((left, at, by)) = walk.furthest() {
+            for &next in self.map.neighbor_indices(at).as_slice() {
+                let next = next as usize;
+                let found = ground[next];
                 // Both ways meet at a City Center or a Harbor.
-                let changes = is_city || self.embarkation_facility_at(next);
-                if !changes && (is_water != (by == WATER) || !self.rules.is_passable(tile)) {
+                let meets = found & MEETS != 0;
+                let is_water = found & WATER != 0;
+                if !meets && (is_water != (by == BY_WATER) || found & OPEN == 0) {
                     continue;
                 }
-                let tiles = tiles - 1;
-                if is_city {
-                    cities.insert(next);
+                if found & CITY != 0 && next != origin {
+                    cities.insert(tiles.values().as_slice()[next].pos);
                 }
                 if posts.contains(&next) {
-                    reach(LAND_RANGE, next, LAND, &mut open);
-                    if let Some(water) = range.water {
-                        reach(water, next, WATER, &mut open);
-                    }
+                    walk.set_out(next);
                     continue;
                 }
-                reach(tiles, next, by, &mut open);
-                if changes && range.water.is_some() {
-                    let other = if by == WATER {
-                        tiles.min(LAND_RANGE)
-                    } else {
-                        tiles
-                    };
-                    reach(other, next, 1 - by, &mut open);
+                let left = left - 1;
+                walk.reach(left, next, by);
+                if meets && range.water.is_some() {
+                    let ashore = if by == BY_WATER { LAND_RANGE } else { u8::MAX };
+                    walk.reach(left.min(ashore), next, 1 - by);
                 }
             }
         }
-        cities.remove(&origin);
         cities
+    }
+}
+
+const BY_LAND: usize = 0;
+const BY_WATER: usize = 1;
+
+/// A search by the most tiles a Trader can still have left on reaching each
+/// tile by land and by water.
+struct Walk {
+    water: Option<u8>,
+    most: Vec<[u8; 2]>,
+    /// Where to go on from, by the tiles left there.
+    open: Vec<Vec<(usize, usize)>>,
+    /// No tile in `open` has more left than this.
+    top: usize,
+}
+
+impl Walk {
+    fn new(range: &TraderRange, tiles: usize) -> Self {
+        let longest = usize::from(range.water.unwrap_or(0).max(LAND_RANGE));
+        Self {
+            water: range.water,
+            most: vec![[0; 2]; tiles],
+            open: vec![Vec::new(); longest + 1],
+            top: 0,
+        }
+    }
+
+    /// Leave a city with a full range.
+    fn set_out(&mut self, at: usize) {
+        self.reach(LAND_RANGE, at, BY_LAND);
+        if let Some(water) = self.water {
+            self.reach(water, at, BY_WATER);
+        }
+    }
+
+    fn reach(&mut self, left: u8, at: usize, by: usize) {
+        if left > self.most[at][by] {
+            self.most[at][by] = left;
+            self.open[usize::from(left)].push((at, by));
+            self.top = self.top.max(usize::from(left));
+        }
+    }
+
+    /// The place with the most tiles left that was not gone on from yet.
+    fn furthest(&mut self) -> Option<(u8, usize, usize)> {
+        while self.top > 0 {
+            match self.open[self.top].pop() {
+                // Passed since with more left.
+                Some((at, by)) if usize::from(self.most[at][by]) > self.top => {}
+                Some((at, by)) => return Some((self.top as u8, at, by)),
+                None => self.top -= 1,
+            }
+        }
+        None
     }
 }
