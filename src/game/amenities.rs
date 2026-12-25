@@ -3404,11 +3404,9 @@ impl Game {
             _ if !tracing_policies && self.players[pid].policies.is_empty() => Some(0.0),
             _ => None,
         };
-        if garrison_bonus != Some(0.0) {
-            if self.garrison_formation(city).is_some() {
-                supply += garrison_bonus
-                    .unwrap_or_else(|| self.policy_effect(pid, names.garrison_amenity));
-            }
+        if garrison_bonus != Some(0.0) && self.garrison_formation(city).is_some() {
+            supply +=
+                garrison_bonus.unwrap_or_else(|| self.policy_effect(pid, names.garrison_amenity));
         }
         if specialty_districts >= 2 {
             supply += match ctx {
