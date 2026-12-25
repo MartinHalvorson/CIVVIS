@@ -1557,8 +1557,22 @@ civilizations), wins of the seats assigned Science, all from turn 75:
 the rule. With only Diplomacy closed the seat stays: Science and conquest won it
 half of those duels. With Religion closed a lead in science at turn 75 won little,
 and leaving whatever the standing won most. It was not taken, for the reason above:
-it leaves no strategy that plays Science there. Against a difficulty bonus and with
-three civilizations nothing changes.
+it leaves no strategy that plays Science there. With three civilizations nothing
+changes.
+
+**Above Prince it leaves a duel for Culture when Religion is closed** (the same day).
+The same duels, Religion closed:
+
+| Difficulty | Stays | Culture unless it leads | Diplomacy unless it leads | Always Culture |
+|---|---:|---:|---:|---:|
+| King | 2 of 55 | **23 of 41** | 4 of 45 | 32 of 47 |
+| Emperor | 3 of 47 | **22 of 50** | 10 of 57 | 29 of 45 |
+| Immortal | 7 of 67 | **26 of 57** | 13 of 69 | 37 of 70 |
+| Deity | 7 of 54 | **23 of 43** | 6 of 57 | 25 of 46 |
+
+In half of the games at King, Emperor and Deity Diplomacy was closed as well, and it
+made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
+staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 
