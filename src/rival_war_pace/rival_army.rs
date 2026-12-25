@@ -68,14 +68,50 @@ const LIVE_SOLDIERS: [(u32, f64); 8] = [
     (150, 32.0),
 ];
 
-/// [`LIVE_ARMY`] on raw `turn`.
-pub fn live_army(turn: u32) -> f64 {
-    on_the_line(&LIVE_ARMY, turn)
+/// [`LIVE_ARMY`] at Prince: 39 filmed six-player Hot Seat games of
+/// 2026-12-17..24 with three CIVVIS seats each. 42 to 75 rivals a point from
+/// turn 50, 12 at turn 20; the first point is extrapolated.
+const LIVE_ARMY_PRINCE: [(u32, f64); 9] = [
+    (1, 40.0),
+    (20, 64.0),
+    (30, 89.0),
+    (50, 213.0),
+    (80, 460.0),
+    (100, 557.0),
+    (125, 709.0),
+    (150, 895.0),
+    (175, 1084.0),
+];
+
+/// [`LIVE_SOLDIERS`] at Prince: the rivals' own public count of military units
+/// in the same games. For our seats that count is 3% over their true number.
+/// The first point is extrapolated.
+const LIVE_SOLDIERS_PRINCE: [(u32, f64); 8] = [
+    (1, 4.0),
+    (30, 6.1),
+    (40, 8.7),
+    (50, 10.0),
+    (80, 14.8),
+    (100, 15.8),
+    (125, 17.7),
+    (175, 18.5),
+];
+
+/// The live army on raw `turn` at `order` on the ladder (Prince 3, Deity 7).
+pub fn live_army(order: usize, turn: u32) -> f64 {
+    at_level(order, &LIVE_ARMY_PRINCE, &LIVE_ARMY, turn)
 }
 
-/// [`LIVE_SOLDIERS`] on raw `turn`, whole soldiers.
-fn live_soldiers(turn: u32) -> usize {
-    on_the_line(&LIVE_SOLDIERS, turn).round() as usize
+/// The live number of soldiers at `order` on raw `turn`, whole soldiers.
+fn live_soldiers(order: usize, turn: u32) -> usize {
+    at_level(order, &LIVE_SOLDIERS_PRINCE, &LIVE_SOLDIERS, turn).round() as usize
+}
+
+/// No live RHAI has been read between Prince and Deity: a level there is as far
+/// between the two as it is on the ladder, and one below Prince plays Prince's.
+fn at_level(order: usize, prince: &[(u32, f64)], deity: &[(u32, f64)], turn: u32) -> f64 {
+    let (low, high) = (on_the_line(prince, turn), on_the_line(deity, turn));
+    low + (high - low) * (order.clamp(3, 7) - 3) as f64 / 4.0
 }
 
 /// `points` on raw `turn`, straight between them and level outside.
@@ -99,10 +135,11 @@ pub fn army(g: &Game, pid: usize) -> f64 {
 /// Bring chair `pid` toward [`live_army`] and hold it to [`live_soldiers`]. See
 /// the module.
 pub fn keep(g: &mut Game, pid: usize, seed: u64) {
-    if hold_to(g, pid, live_soldiers(g.turn)) {
+    let order = g.difficulty_spec().order;
+    if hold_to(g, pid, live_soldiers(order, g.turn)) {
         upgrade_the_oldest(g, pid);
     } else {
-        raise_to(g, pid, seed, live_army(g.turn));
+        raise_to(g, pid, seed, live_army(order, g.turn));
     }
 }
 
@@ -216,6 +253,8 @@ mod tests {
 
     fn chair_with_a_city(turn: u32) -> Game {
         let mut g = Game::new_full(2, 40, 30, 44_800_000, 250, 0, false);
+        // The numbers these tests count on are Deity's.
+        g.difficulty = "deity".into();
         g.current = 1;
         let settler = g
             .player_unit_ids(1)
@@ -246,12 +285,25 @@ mod tests {
     #[test]
     fn the_curve_reads_its_points_and_runs_straight_between_them() {
         for (turn, army) in LIVE_ARMY {
-            assert_eq!(live_army(turn), army);
+            assert_eq!(live_army(7, turn), army);
         }
-        assert_eq!(live_army(0), 100.0);
-        assert_eq!(live_army(45), (456.0 + 637.0) / 2.0);
-        assert_eq!(live_army(400), 2364.0);
-        assert_eq!(live_soldiers(50), 24);
+        assert_eq!(live_army(7, 0), 100.0);
+        assert_eq!(live_army(7, 45), (456.0 + 637.0) / 2.0);
+        assert_eq!(live_army(7, 400), 2364.0);
+        assert_eq!(live_soldiers(7, 50), 24);
+    }
+
+    #[test]
+    fn a_harder_level_arms_more_and_below_prince_is_prince() {
+        for (turn, army) in LIVE_ARMY_PRINCE {
+            assert_eq!(live_army(3, turn), army);
+            assert_eq!(live_army(0, turn), army);
+            let armies = [3, 4, 5, 6, 7].map(|order| live_army(order, turn));
+            assert!(armies.windows(2).all(|two| two[0] < two[1]), "{armies:?}");
+            assert!(live_soldiers(3, turn) < live_soldiers(7, turn));
+        }
+        assert_eq!(live_army(5, 100), (557.0 + 1265.0) / 2.0);
+        assert_eq!((live_soldiers(3, 100), live_soldiers(7, 100)), (16, 27));
     }
 
     #[test]

@@ -7640,10 +7640,10 @@ land and leave nothing in sight afterwards.
 world". CIVVIS uncovered the tiles and stopped there. In 33 logged launches the
 player had found every Natural Wonder of the map once the satellite was up, and 22
 of them were paid for finding the last ones. The launch introduced rivals not yet
-met in 2 games and city-states in 17. It is no voyage
-around the world: where the launch uncovered the last columns of the map no
-`WORLD_CIRCUMNAVIGATED` came, then or later (0 of 9), and in every other game that
-saw all columns it did (158 of 158).
+met in 2 games and city-states in 17. It is no voyage around the world: where the
+launch uncovered the last columns of the map no `WORLD_CIRCUMNAVIGATED` came, then
+or later (0 of 9), and in every other game that saw all columns it did (158 of
+158).
 
 **A new Suzerain** gets the city-state's map, all it has ever explored. CIVVIS
 showed only what the city-state sees now. New tiles in the turn, in games logged
