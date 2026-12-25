@@ -45,6 +45,7 @@ const U_SEA: u8 = 1 << 3;
 const U_AIR: u8 = 1 << 4;
 const U_MILITARY: u8 = 1 << 5;
 const U_CAN_FORMATIONS: u8 = 1 << 6;
+const U_MAJOR_CIV_ONLY: u8 = 1 << 7;
 
 const P_IS_REPAIR: u8 = 1 << 0;
 const P_REPEATABLE: u8 = 1 << 1;
@@ -444,6 +445,9 @@ impl ProductionRuleTables {
             }
             if spec.can_formations {
                 flags |= U_CAN_FORMATIONS;
+            }
+            if spec.major_civ_only {
+                flags |= U_MAJOR_CIV_ONLY;
             }
             let meta = UnitFastMeta {
                 name: uname,

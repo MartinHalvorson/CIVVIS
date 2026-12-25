@@ -647,10 +647,14 @@ pub struct ImprovementSpec {
     pub unbuildable: bool,
     #[serde(default = "default_true")]
     pub builder_buildable: bool,
-    /// Some improvements (Great Walls, Corporations, and National Parks) may
-    /// be damaged by disasters but cannot be pillaged by units.
+    /// False for what "cannot be pillaged": a Ski Resort and the mountain
+    /// portals. A Fort can be, though it pays no plunder.
     #[serde(default = "default_true")]
     pub unit_pillageable: bool,
+    /// Shipped `Improvements_XP2.DisasterResistant`: a disaster may pillage
+    /// it and never destroys it.
+    #[serde(default)]
+    pub disaster_resistant: bool,
     /// Ability-keyed extra spoils, currently Harald's improvement bonuses.
     #[serde(default)]
     pub bonus_pillage: BTreeMap<String, PillageReward>,
@@ -673,6 +677,9 @@ pub struct UnitSpec {
     /// Army/Armada, including the Giant Death Robot.
     #[serde(default = "default_true")]
     pub can_formations: bool,
+    /// Shipped `Units_XP2.MajorCivOnly`: no city-state builds or buys it.
+    #[serde(default)]
+    pub major_civ_only: bool,
     /// Whether two copies may be combined in the field. Aircraft Carriers are
     /// the Civ VI exception: formations can be trained or purchased directly,
     /// but existing carriers cannot merge.
@@ -1409,6 +1416,9 @@ pub struct TechSpec {
     /// no civic tree, so their first column keeps every leaf.
     #[serde(default)]
     pub random_tree_root: bool,
+    /// Shipped `Technologies.BarbarianFree`: the Barbarians know it from the start.
+    #[serde(default)]
+    pub barbarian_free: bool,
     #[serde(default)]
     pub boost: Option<BoostSpec>,
     /// Indexed from the reverse gates in the rules catalog at load time.
@@ -3312,6 +3322,10 @@ pub struct DisasterSpec {
     /// shipped `RandomEvent_Damages` rows. See [`DisasterDamage`].
     #[serde(default)]
     pub damage: Vec<DisasterDamage>,
+    /// The only improvements it harms (`RandomEvent_PillagedImprovements`),
+    /// which is a drought's list. Empty for the classes that harm any.
+    #[serde(default)]
+    pub improvements: Vec<Name>,
     /// Chance an affected tile gains a permanent point of FOOD fertility.
     ///
     /// Taken from `RandomEvent_Yields` in `Expansion2_RandomEvents.xml`, whose
