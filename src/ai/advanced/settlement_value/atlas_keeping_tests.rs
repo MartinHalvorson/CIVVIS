@@ -86,7 +86,8 @@ fn no_site_reads_ground_beyond_its_reach() {
     ai.nusantara_settles_the_shore = true;
     game.players[0].explored = game.map.tiles.keys().copied().collect();
     let city = *game.cities.keys().next().unwrap();
-    let changes: [(&str, &dyn Fn(&mut Tile)); 13] = [
+    type Change<'a> = (&'a str, &'a dyn Fn(&mut Tile));
+    let changes: [Change; 13] = [
         ("coast", &|t| t.terrain = crate::name!("coast")),
         ("mountain", &|t| t.terrain = crate::name!("mountain")),
         ("hills", &|t| t.hills = !t.hills),
