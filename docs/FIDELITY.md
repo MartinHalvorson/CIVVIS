@@ -783,9 +783,7 @@ Depth is worth more than per-individual completeness *because* of the Faith
 conversion above: an individual who delivers half their kit still keeps the
 class earning Great People, while a missing one turns the whole class's output
 into Faith. Where only part of a kit is modelled, the missing part is a row in
-the triage table below — Ferdinand Magellan pays his 300 Gold but not the
-luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
-his 100 Great Person points.
+the triage table below.
 
 ### Four Merchants with a luxury of their own
 
@@ -974,8 +972,7 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
-Tourism and the Medici Bank's Great Work slots.
+are not modelled.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1046,6 +1043,21 @@ here they are recruited and **wait**: each of the owner's turns asks again
 what the other conditions do, would hold up a whole class: no second Classical
 General for anybody while Boudica had no Barbarian. Since a person here has no
 unit, the two who go with the army act beside any of its land troops.
+
+Six more had only part of their action until 2026-12-25. The logs are 330 games:
+
+| individual | the missing part | in the logs |
+|---|---|---|
+| Abu al-Qasim al-Zahrawi (sci) | 5 more HP a turn for every wounded land unit | units that stood still healed 20, 15 or 10 before, and 20, 25, 15 or 10 after |
+| Colaeus (mer), Ferdinand Magellan (adm) | one copy of the luxury they retire on, for the Capital | the turn after, that luxury's count is one higher in 16 games of 18, two higher in one and the same in one, for a reason not found |
+| Raja Todar Mal (mer) | half a Gold on a domestic route for each specialty district at its destination | 66 of 70 routes gained exactly that, no route abroad gained any |
+| Giovanni de' Medici (mer) | two Great Works of any kind in the Bank he builds | 29 of the 37 games that used him kept works in a Bank, never more than two: Writing, Religious, Portrait and Landscape |
+| Mary Leakey (sci) | Artifacts at 300% Tourism | 8 Artifacts, Heritage Tourism in a slot and 25% on all Tourism: 60 more, so 6 each. The two add up to 400% |
+
+Colaeus and Magellan retire here on the nearest luxury their owner has seen and
+lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
+beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a
+Medic does. A person here has no unit, so ours does not.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
@@ -2783,6 +2795,53 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## Seven Seas, Continents & Islands and Primordial (2026-12-25)
+
+Three more of the game's map types, each of them in the league's pool
+([COMPETITIVE.md](COMPETITIVE.md#the-leagues-maps)), drawn by their own scripts
+from `DLC/Expansion2/Maps` on the same port (`src/mapgen/shipped`).
+
+| Script | Land | After it |
+|---|---|---|
+| `Seven_Seas.lua` | a grain-3 fractal at 56%, land where the field lies *under* the cut, then an island layer at 85% | as Small Continents |
+| `Continents_Islands.lua` | Continents' own land, rift and all, then island layers at 82%, 87% and 95% | relief one step younger than the World Age asked for |
+| `Primordial.lua` | a rifted fractal at 72% with lone peaks and hills in its sea, then island layers at 72%, 81%, 90% and 99% | its own World Age numbers, climate, volcanoes, lowlands and features |
+
+Primordial changes what the shared passes do, and those changes are ported too:
+
+| | Shared | Primordial |
+|---|---|---|
+| Land plots for each volcano, at New, Standard, Old | 150, 250, 300 | 25, 37.5, 50 |
+| Marsh, of land; Rainforest, of the tropics; ice, of the map | 3%, 40%, 15% | 9%, 60%, 10% |
+| Snow, Tundra and all-Grass latitudes; Plains | 0.8, 0.65, 0.1; 50% | 0.85, 0.75, 0.05; 56% |
+| Coastal lowlands | 45% of the flat coast; none beside a lake | 68%, and a lake's shore counts and is preferred |
+
+What they come to at Small and Standard World Age, over 20 worlds each, flat then
+globe. Continents is there to compare with:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes a world |
+|---|---:|---:|---:|---:|
+| Seven Seas | 60%, 58% | 30%, 30% | 11%, 12% | 10, 9 |
+| Continents & Islands | 45%, 46% | 31%, 30% | 8%, 9% | 8, 8 |
+| Primordial | 47%, 46% | 39%, 39% | 8%, 9% | 28, 25 |
+| Continents | 34%, 39% | 26%, 27% | 8%, 9% | 6, 7 |
+
+A flat Seven Seas world has 5 to 13 separate seas.
+
+Two things the scripts do not say. Seven Seas asks for its layer of tiny islands
+at `95 + water_percent`, where Small Continents adds a modifier of the same name;
+that is the 151st percentile, so the layer never lays an island. Primordial adds
+its High sea level modifier at Standard and leaves it out at High. Both are ported
+as they run.
+
+The shipped Lua drew 324 further worlds of all nine scripts, over four sizes and
+the three World Ages, and the port drew each of them plot for plot
+(`tools/civ6_map_script_golden.py sweep`). The committed fixtures now hold every
+script at New and Old as well.
+
+On a globe the polar caps of all three are open sea. Seven Seas is the one where
+that is a choice: two plots in five of its first and last rows are land.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2791,7 +2850,8 @@ new|standard|old` now gives each script the number its own file gives it:
 | | New | Standard | Old |
 |---|---:|---:|---:|
 | Island Plates | 3 | 2 | 1 |
-| Continents, Pangaea, Small Continents, Inland Sea, Lakes | 5 | 3 | 2 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands | 5 | 3 | 2 |
+| Primordial | 7 | 5 | 3 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
 middle column. It widens the two bands of the hills field and lowers the cuts for
@@ -7699,6 +7759,17 @@ our City Centers were ruined 311 times:
 The Eiffel Tower and St. Basil's wait for the City Center itself. A Wonder that asks
 for no neighbour never waits.
 
+**The City Center's own buildings are pillaged with it** (2026-12-25). In 314
+strikes on our City Centers 1,296 of the 1,301 buildings there were pillaged that
+turn, the other five one each of the Granaries, Monuments, Sewers, Walls and
+Medieval Walls. The engine pillaged the Palace alone. Nothing else
+does it to a city that stays ours, in 272,557 city-turns; storms and floods pass
+the City Center by, as they do here.
+
+Pillaged Walls keep their room for Outer Defenses. `REPAIR_OUTER_DEFENSES` was
+offered and filled the pool while the Walls themselves stayed pillaged (four
+cities, 2026-12-24).
+
 **A ruined Palace stays ruined.** Its repair was on the menu in none of 1,242
 readings. One city, Pella, did repair its City Center: from the next turn it was
 offered its Monument, Granary, Walls and Water Mill and not its Palace, which was
@@ -8067,6 +8138,42 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## The luxuries a live board holds, and Buenos Aires (2026-12-25)
+
+A live board counted the Luxuries on our own plots, in the city-states we lead and
+from Great Merchants. It has no deals on it, so a Luxury we had bought was missing and
+one we had sold was still there: `live_divergence` now lists the copies of each
+(`board_luxury_copies`), and in 40 logged games 9,571 of 23,070 were wrong. 4,887
+readings had a Luxury the board did not know at all. The log has the game's own count
+(`luxury_counts`, `GetResourceAmount`), and it explains the Luxury Amenities of the
+whole empire on 4,501 of 5,175 turns; most of the others are the World Congress's
+Luxury Policy and Buenos Aires.
+
+- **The board takes the game's count** (`Game::observe_luxuries`), kept as the
+  difference from its own, so a Plantation planned here still adds a copy. Who is asked
+  what a Luxury is worth, which one is improved or researched first, and which city it
+  serves now start from what we hold.
+- **War weariness and bankruptcy are on the board too**
+  (`Game::observe_war_weariness`): the game reports what they take from each city, and
+  the Luxuries go to whoever that leaves short. The report does not say which war it
+  comes from.
+- **A bonus resource of Buenos Aires' Suzerain gives one Amenity, in one city.** The
+  modifier is `MODIFIER_PLAYER_OWNED_BONUS_RESOURCE_EXTRA_AMENITIES`, `Amount` 1.
+  CIVVIS dealt each kind to four cities like a Luxury, and counted it as one for
+  Montezuma's Strength and in trades. In the four games where we led Buenos Aires,
+  197 turns, the empire had one Amenity more for each kind improved on its own land;
+  those of the city-states it led did not count. Dealt after the Luxuries, to the
+  neediest city, that gives the whole split on 152 of the turns; dealt before them,
+  on 99.
+
+| Same 40 games, wrong of 37,603 city readings | Before | After |
+|---|---|---|
+| Amenities | 16,672 (44%) | 4,020 (11%) |
+| Loyalty a turn | 14,692 (39%) | 7,575 (20%) |
+
+What is left of the Amenities is mostly one Luxury at the other of two cities that need
+it as much: which one goes by the turns before, and a board has one turn.
 
 ## A blast and the sea pillage roads (2026-12-25)
 
@@ -9033,9 +9140,9 @@ What is left is in the reading, or known:
 - **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
   prices its Gold from 32.5. We charge the 32.5.
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
-  bankruptcy.** The live board does not know the last two, nor the luxuries we have by
-  deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. The live game's own totals correct
+  bankruptcy.** The live board did not know the last two, nor the luxuries we have by
+  deals: 2,092 of the 8,991 kinds held on a turn are not on our land. It does since
+  ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
 
@@ -9146,6 +9253,18 @@ upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gol
 more on the other two.
 
 The one City Center seen flooded was founded on ground already under water.
+
+## What does not pillage a Flood Barrier, and who hurries one (2026-12-25)
+
+| rule | shipped | the engine before |
+|---|---|---|
+| a captured city's Flood Barrier | whole: `Buildings_XP2.Pillage="false"`, "Will not be pillaged if the city is captured" | pillaged with the rest of the City Center |
+| a Military Engineer in the City Center | adds 20% for a charge: `Building_BuildChargeProductions` | Aqueducts, Canals and Dams alone |
+| a nuclear strike | pillages it all the same: the only one struck in 330 logged games | spared it, and the Dar-e Mehr, the other row with that column |
+
+No log shows a city captured with a Flood Barrier, or an Engineer at work on one:
+those two follow the shipped rows and texts. 🟡 A live board does not send the
+Engineer's order yet (`UNITCOMMAND_BUILDING_PRODUCTION`).
 
 ## What a pillage costs a unit (2026-12-24)
 

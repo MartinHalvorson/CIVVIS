@@ -5,17 +5,20 @@ use crate::game::{Action, Game, GameOptions};
 use crate::setup::MapSize;
 
 /// Every map Portals can be filled with.
-const MAPS: [MapScript; 13] = [
+const MAPS: [MapScript; 16] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
+    MapScript::SevenSeas,
     MapScript::TeninsBall,
     MapScript::GrandCanals,
     MapScript::GrandCanalsTwo,
     MapScript::Pangaea,
     MapScript::Earth,
     MapScript::Continents,
+    MapScript::ContinentsIslands,
     MapScript::SmallContinents,
+    MapScript::Primordial,
     MapScript::Fjords,
     MapScript::Islands,
     MapScript::WaterWorld,

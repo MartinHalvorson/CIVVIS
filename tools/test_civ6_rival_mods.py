@@ -333,6 +333,7 @@ class InstallTest(unittest.TestCase):
                 patch.dict(rival_mods.REGISTRY, {"fake-ai": fake_mod(digest)}),
                 patch.dict("os.environ", {rival_mods.HOME_ENV: str(self.root / "home")}),
                 patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "windows_fallback_mods_dir", return_value=None),
                 patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
                 patch.object(install, "_write_mod", side_effect=write),
                 patch.object(install, "_drop_mod_index", self.drops)):
@@ -436,7 +437,16 @@ class SubscriptionBonusTest(unittest.TestCase):
         self.assertFalse((self.root / rival_mods.installed_folder(rival_mods.OWN_NAME)).exists())
         manifest = ET.parse(self.target / "CivvisControl.modinfo")
         for name, text in rivals.bonuses().items():
-            self.assertEqual((self.target / name).read_text(encoding="utf-8"), text)
+            contents = (self.target / name).read_text(encoding="utf-8")
+            if name == "CivvisBonuses.sql":
+                self.assertTrue(contents.startswith(text))
+                with contextlib.closing(sqlite3.connect(":memory:")) as db:
+                    db.execute("CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value)")
+                    db.executescript(contents[len(text):])
+                    self.assertEqual(db.execute("SELECT * FROM GlobalParameters").fetchall(),
+                                     [("CIVVIS_CONTROL_BONUSES", "1")])
+            else:
+                self.assertEqual(contents, text)
             self.assertEqual([f.text for f in manifest.findall("Files/File")].count(name), 1)
             self.assertEqual([f.text for f in manifest.findall("InGameActions/*/File")].count(name), 1)
         self.assertEqual(len(manifest.findall("ActionCriteria/Criteria")), 2)
