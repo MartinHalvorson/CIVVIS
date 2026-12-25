@@ -25758,7 +25758,7 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
   cx.globalAlpha = alpha;
-  cx.lineCap = "round";
+  cx.lineCap = "round"; cx.lineJoin = "round";
   cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
@@ -25860,6 +25860,7 @@ function drawUnitMovementTails(unitAlpha) {
   if (UNIT_TAIL_TURNS <= 0) return;
   const trails = state.unit_move_trails;
   if (!Array.isArray(trails) || !trails.length) return;
+  const unseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const trail of trails) {
     const age = state.turn - trail.turn;
     if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
@@ -25873,6 +25874,7 @@ function drawUnitMovementTails(unitAlpha) {
       nearX = point.x; nearY = point.y;
       return mapPointToView(point);
     });
+    if (unseen?.(points)) continue;
     strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),
                         unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS));
   }
@@ -26171,6 +26173,7 @@ function drawFlatGround(now0) {
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
   const marks = flatMarkStamper(cityTiles, campSet, districtBuildings);
+  marks?.ready(onscreen);
   for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
@@ -26189,9 +26192,8 @@ function drawFlatGround(now0) {
       }
       continue;
     }
-    if (!marks?.stamp(t, k, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
+    if (!marks?.stamp(t, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
   }
-  marks?.made();
   for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
   // geometry and controls alone. Empire goes first because Settler's site
@@ -26368,6 +26370,7 @@ function drawFlatOverGround(ground, now0) {
     const y = yy - (ct ? elev(ct) : 0)
               - (ct?.hills ? HILL_SEATED_SYMBOL_LIFT : 0);
     if (cityHidden?.(x, y)) continue;
+    cx.lineJoin = "miter";  // not whatever the city before it left
     const cityState = ownerIsCityState(c.owner);
     if (cityState) {
       cx.save();
@@ -26408,7 +26411,7 @@ function drawFlatOverGround(ground, now0) {
       cx.globalAlpha = 1;
       cx.font = "700 " + (11 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 3;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 3; cx.lineJoin = "round";
       // below the ring, not above it: above is where the nameplate lives and
       // the number simply vanished behind it
       // an amenity deficit reads as a negative number, loyalty as a bare one,
@@ -26492,7 +26495,7 @@ function drawFlatOverGround(ground, now0) {
     if (left > 0) {
       cx.font = "700 " + (10 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6; cx.lineJoin = "round";
       cx.strokeText(left + "t", bx, by + 11 * k);
       cx.fillStyle = "#e6dfcd"; cx.fillText(left + "t", bx, by + 11 * k);
     }
@@ -26506,10 +26509,12 @@ function drawFlatOverGround(ground, now0) {
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
-  const unitHidden = typeof flatCoverTest === "function" ? flatCoverTest(FLAT_COVER_TILE * S) : null;
+  const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
+  const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
     const [tileX, tileY] = worldXY(u.pos);
     if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
+    cx.lineJoin = "miter";
     let x = tileX, y = tileY;
     let moving = false;
     let moveSample = null, trailPoints = null;
@@ -26525,6 +26530,7 @@ function drawFlatOverGround(ground, now0) {
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
       mv.e = moveSample.e;
       moving = true;
+      if (pathUnseen?.(trailPoints) && anim.strike?.id !== u.id) continue;
     }
     // A comet tail behind anything on the move. Watching a turn resolve, the
     // eye can otherwise only catch whichever unit it happened to be pointed
@@ -26633,7 +26639,7 @@ function drawFlatOverGround(ground, now0) {
     cx.stroke();
     cx.globalAlpha = 1;
   }
-  cx.font = "bold 13px sans-serif"; cx.textAlign = "center";
+  cx.font = "bold 13px sans-serif"; cx.textAlign = "center"; cx.lineJoin = "round";
   for (let i = anim.floats.length - 1; i >= 0; i--) {
     const f = anim.floats[i];
     const e = (now - f.t0) / 700;
