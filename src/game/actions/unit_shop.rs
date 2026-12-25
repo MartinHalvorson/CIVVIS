@@ -272,6 +272,8 @@ impl<'a, 'b> UnitShop<'a, 'b> {
         (currency == Currency::Gold || self.takes_faith_for(unit, spec))
             && self.menu.offers(&item)
             && game.purchase_slot_open(self.city, unit)
+            // The menu lets a paused formation finish without asking for its citizen.
+            && !(self.city.pop < 2 && game.unit_needs_two_citizens(unit))
     }
 
     /// Whether the city can call a unit that Faith alone buys.
