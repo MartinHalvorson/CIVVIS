@@ -90,6 +90,38 @@ class ScreensTest(unittest.TestCase):
         self.assertIn("Turn 12, opponent 2 of 2", screens["civvis_turn"].body)
         self.assertEqual(screens["lobby"].steps, window.LOBBY_STEPS)
 
+    def test_single_player_explains_the_default_override_and_saved_choice(self):
+        for phrase in ("Play", "Gathering Storm", "game difficulty", "CIVVIS bonuses"):
+            self.assertIn(phrase, window.SINGLE_NOTE)
+        steps = " ".join(window.SINGLE_STEPS)
+        for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
+                       "Match game difficulty", "Saves keep"):
+            self.assertIn(phrase, steps)
+
+    def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
+        def show(levels, requested=8, **extra):
+            state = dict(phase="playing", turn=40, seats=[1, 3], requested=requested,
+                         levels=levels, **extra)
+            return window.single_screen(window.Snapshot(civ_running=True, single=state),
+                                        window.Want(), ("Stop", "stop"))
+
+        for level, name in enumerate(window.ai_bonuses.PICKER_NAMES, 1):
+            self.assertIn("Checking " + name, show({"1": level}, level).body)
+            self.assertIn("confirmed at " + name,
+                          show({"1": level, "3": level, "5": 2}, level).body)
+        self.assertNotIn("Checking", show({}, None).body)
+        for flagged in (False, True):
+            different = show({"1": 1, "3": 1}, bonus_error=flagged)
+            self.assertEqual(different.tone, "warn")
+            self.assertIn("Lv 8 (Deity)", different.body)
+            self.assertIn("Lv 1 (Settler)", different.body)
+            self.assertNotIn("confirmed", different.body)
+        for requested in (8, None):
+            mixed = show({"1": 1, "3": 8}, requested)
+            self.assertEqual(mixed.tone, "warn")
+            self.assertIn("different", mixed.body)
+            self.assertNotIn("Checking", mixed.body)
+
     def test_the_lobby_steps_are_the_harness_own(self):
         """The window's four steps are the terminal's (`MANUAL_STEPS`), which
         the live runs were set up from: the same menu path and the same limit."""
@@ -808,10 +840,10 @@ class SeatPickerTest(unittest.TestCase):
         self.assertEqual(choices[-1], (window.FIRAXIS, "Firaxis, at the game's level"))
         self.assertEqual(sorted(window.FIRAXIS_CROWDED_LABELS.values()), ["Lv 4 (Prince) Firaxis", "Lv 8 (Deity) Firaxis"])
         self.assertEqual(len(choices), len(window.AGENTS) + 1)
-        # A computer rival of a Single Player game keeps the bonuses of the
-        # difficulty chosen in Civ VI, whoever plays it.
+        # The Single Player level is chosen in Civ VI, possibly separately
+        # from the game difficulty.
         self.assertEqual(window.seat_text(choices[0][1], window.SINGLE_SETUP),
-                         "CIVVIS HolyRoller · religion · Elo 1559, at the game's level")
+                         "CIVVIS HolyRoller · religion · Elo 1559, level set in Civ VI")
         for setup in [key for key, *_ in window.SETUPS if key != window.SINGLE_SETUP]:
             self.assertEqual(window.seat_text(choices[0][1], setup), choices[0][1])
         self.assertEqual(window.seat_text(choices[-1][1], window.SINGLE_SETUP), choices[-1][1])
@@ -1292,8 +1324,7 @@ class SessionTest(unittest.TestCase):
         said = self.session.view()
         self.assertEqual(said.phase, "single_playing")
         self.assertIn("Turn 7. CIVVIS plays your 3 computer rivals", said.body)
-        for levels, shown in (({"1": 8}, False), ({"1": 8, "2": 1, "3": 8}, False),
-                              ({"1": 8, "2": 8, "3": 8}, True)):
+        for levels, shown in (({"1": 8}, False), ({"1": 8, "2": 8, "3": 8}, True)):
             current = dict(phase="playing", seats=[1, 2, 3], turn=7, levels=levels, requested=8)
             self.session.take(self.reading(**up, single=current))
             self.assertEqual("confirmed at Lv 8 (Deity)" in self.session.view().body, shown)
