@@ -394,6 +394,9 @@ fn city_with_hidden_loyalty_pressure() -> (Game, u32, u32) {
     g.found_city_for(1, hidden, None);
     let rival = g.city_at(hidden).unwrap();
     g.cities.get_mut(&rival).unwrap().pop = 40;
+    // Only a civilization that has met us presses on our cities.
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     assert!(!g.player_can_see(0, hidden));
     (g, own, rival)
 }

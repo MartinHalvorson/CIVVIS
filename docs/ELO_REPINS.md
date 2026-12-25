@@ -3812,7 +3812,21 @@ The engine before this change measures **16,657 decisions /
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v134 (2026-12-25) — a Barbarian camp's tribe follows from its ground
+## v134 (2026-12-25) — who presses on a city, and how hard
+
+Citizens of a civilization a city's owner has not met no longer press on its Loyalty,
+those of a culturally dominant one press a quarter harder, and the balance of the two
+sides loses the half that was added to the lesser. The numbers are in `FIDELITY.md`,
+"Who presses on a city, and how hard". The two reference players find other sites safe
+to settle, and play on from there.
+
+The engine before this change measures **16,707 decisions /
+`0xdc27_a079_da6a_6e2c`**. The corrected engine measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v135 (2026-12-25) — a Barbarian camp's tribe follows from its ground
 
 Whether a camp is naval, mounted or on foot is read from the land it is founded on,
 as the game's own library does it, where the engine rolled one in six for a camp
@@ -3821,8 +3835,7 @@ are in `FIDELITY.md`, "Barbarian camps belong to their tribes". No die is rolled
 it, so every later roll of the shared stream moves, and the two reference players
 meet other Barbarians.
 
-The engine before this change measures **16,707 decisions /
-`0xdc27_a079_da6a_6e2c`**. The corrected engine measures **17,045 decisions /
-`0xe2d9_1bc8_9dba_882d`**. The legacy
+The engine before this change measures **16,637 decisions /
+`0x9be8_c74e_ac89_5cd3`**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.

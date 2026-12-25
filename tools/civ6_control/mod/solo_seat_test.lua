@@ -154,7 +154,9 @@ local function game(refuse, set, X0)
 		GetWorkingDeal = function(_, a, b)
 			local items = g.table(a, b)
 			return { Items = function() local n = 0; return function() n = n + 1; return items[n] end end,
-				GetItemCount = function() return #items end, Validate = function() end, IsValid = function() return true end,
+				GetItemCount = function() return #items end, Validate = function()
+					if g.validate then g.validate(items) end
+				end, IsValid = function() return true end,
 				AddItemOfType = function(_, kind, from)
 					local item = { from = from, kind = kind, amount = 0, duration = 0 }
 					function item:GetFromPlayerID() return self.from end
@@ -604,6 +606,10 @@ assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
 
 -- An agent puts something to another player inside a session, and hears at once that it
 -- went out; the agent's own table is used for the next price straight after.
+local function resource(side, owner)
+	local item = side:AddItemOfType("resource", owner)
+	item:SetAmount(1); item:SetValueType(27); item:SetSubType(1); item:SetDuration(30)
+end
 local function put(g, a, from, to, action, amount, goods)
 	local heard = {}
 	a.CivvisTrade = { sessions = { [to] = {} },
@@ -616,7 +622,7 @@ local function put(g, a, from, to, action, amount, goods)
 	if amount then
 		a.DealManager.ClearWorkingDeal("out", from, to)
 		a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("gold", from):SetAmount(amount)
-		if goods and to ~= 0 then a.DealManager.GetWorkingDeal("out", from, to):AddItemOfType("resource", to):SetAmount(1) end
+		if goods and to ~= 0 then resource(a.DealManager.GetWorkingDeal("out", from, to), to) end
 	end
 	local talks, closed = #g.talks, #g.closed
 	a.DiplomacyManager.RequestSession(from, to, "MAKE_DEAL")
@@ -627,6 +633,9 @@ local function put(g, a, from, to, action, amount, goods)
 	end
 end
 local function offers(g, to) put(g, g.agent, 1, to, "proposed", 50, true) end
+local function price(turn)
+	return { turn = turn or 7, items = { { from = 1, kind = "gold", amount = 50, duration = 0 } } }
+end
 local function reads(a, from, to)
 	if not a.DealManager.HasPendingDeal(from, to) then return nil end
 	local deal = a.DealManager.GetWorkingDeal("out", from, to)
@@ -647,22 +656,90 @@ offers(g, 2); second(g)
 assert(#g.deals == 0 and #g.talks == 0)
 assert(g.agent.DealManager.HasPendingDeal(1, 2) and not g.agent.DealManager.HasPendingDeal(2, 1))
 assert(reads(two, 1, 2) == "1x50/2nil", "seat 2 reads the terms as they were put")
--- It takes them: then, and only then, the deal is made, at those terms.
+-- Accepting just the Gold would take it for nothing. The offer included a resource.
+two.DealManager.GetWorkingDeal("out", 2, 1):AddItemOfType("gold", 1):SetAmount(50)
+put(g, two, 2, 1, "accepted")
+frames(g, 12)
+assert(#g.deals == 0 and #g.talks == 0, "never settle one side of a two-sided bargain")
+-- Both sides agreed. The order of items on the two tables need not match.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+offers(g, 2); second(g)
+resource(two.DealManager.GetWorkingDeal("out", 2, 1), 2)
 two.DealManager.GetWorkingDeal("out", 2, 1):AddItemOfType("gold", 1):SetAmount(50)
 put(g, two, 2, 1, "accepted")
 two.DealManager.ClearWorkingDeal("out", 2, 1)
 assert(#g.deals == 0 and not two.DealManager.HasPendingDeal(1, 2))
 two.UI.RequestAction("end"); frames(g, 4); assert(#g.sent == 0, "End Turn waits for the deal")
 frames(g, 10)
-assert(g.talks[1] == "2>1 MAKE_DEAL" and table.concat(g.deals, ",") == "2>1 accepted 1x50 marked", table.concat(g.deals, ","))
+assert(g.talks[1] == "2>1 MAKE_DEAL" and table.concat(g.deals, ",") == "2>1 accepted 2x1+1x50 marked", table.concat(g.deals, ","))
 assert(#g.closed == 1 and g.slot[2] == 3 and #g.sent >= 1 and table.concat(g.log):find("sent=true made=2:1", 1, true))
+-- Both promises in a peace agreement have an amount of zero.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+for _, seat in ipairs({ 1, 2 }) do
+	local agent = seat == 1 and g.agent or two
+	local side = agent.DealManager.GetWorkingDeal("out", seat, 3 - seat)
+	for _, from in ipairs({ seat, 3 - seat }) do
+		local peace = side:AddItemOfType("agreement", from)
+		peace:SetSubType(4); peace:SetDuration(10)
+	end
+	put(g, agent, seat, 3 - seat, seat == 1 and "proposed" or "accepted")
+	if seat == 1 then second(g) end
+end
+frames(g, 12)
+assert(g.deals[1] == "2>1 accepted 2x0+1x0 marked" and #g.closed == 1)
+-- Same length, different terms, including a second copy of just one item.
+-- Check both when the engine replies and after Civ VI validates the table.
+for _, change in ipairs({
+	function(items) items[1].amount = 51 end,
+	function(items) items[1].from = 2 end,
+	function(items) items[1].kind = "favor" end,
+	function(items) items[1].duration = 30 end,
+	function(items) items[2].value = 23 end,
+	function(items) items[2].sub = 7 end,
+	function(items) items[2] = items[1] end,
+	function(items) table.remove(items, 2) end,
+	function(items) items[3] = items[1] end,
+	function(items) items[2].GetValueType = function() error("no longer readable") end end,
+}) do
+	for _, late in ipairs({ false, true }) do
+		g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
+		offers(g, 2); second(g)
+		local side = two.DealManager.GetWorkingDeal("out", 2, 1)
+		side:AddItemOfType("gold", 1):SetAmount(50)
+		resource(side, 2)
+		if late then g.validate = change else change(g.table(2, 1)) end
+		put(g, two, 2, 1, "accepted")
+		two.UI.RequestAction("end"); frames(g, 24)
+		assert(#g.deals == 0 and g.over == true, "no transfer, and the turn continues")
+		assert(#g.talks == (late and 1 or 0) and #g.talks == #g.closed, "close any session we opened")
+	end
+end
+-- A failed native validation still leaves us responsible for closing the session.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = price()
+g.validate = function() error("the deal is no longer available") end
+put(g, g.agent, 1, 2, "accepted", 50); g.agent.UI.RequestAction("end"); frames(g, 24)
+assert(#g.deals == 0 and #g.closed == 1 and g.over == true)
+-- The app also installed the seat scripts for the Firaxis half of a split game.
+g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 2); assert(not g.agent.DealManager.HasPendingDeal(1, 2))
+g.X.CivvisSoloMail["2:1"] = price()
+put(g, g.agent, 1, 2, "accepted", 50); frames(g, 12)
+assert(#g.talks == 0 and #g.deals == 0, "no direct settlement with a Firaxis player")
+-- Bypass the initial pending check. Acceptance must still check the offer's age.
+for _, turn in ipairs({ 3, 8 }) do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.X.CivvisSoloMail["2:1"] = price(turn)
+	put(g, g.agent, 1, 2, "accepted", 50); frames(g, 12)
+	assert(#g.deals == 0 and #g.talks == 0)
+end
 -- The game is still moving its army: the seat stays marked until the deal is made and
 -- its session closed, or the rest of its turn is lost (solo-20261224T082256Z t55, t58).
 -- The same when it answers after its own End Turn.
 for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	g = game(i > 3 and 1000 or 0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 	if i > 3 then g.agent.UI.RequestAction("end"); g.frame(0.01) end
-	g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
+	g.X.CivvisSoloMail["2:1"] = price()
 	put(g, g.agent, 1, 2, "accepted", 50); g.busy = busy
 	local shut = false; g.hooks.shut[#g.hooks.shut + 1] = function() shut = true end
 	for _ = 1, 800 do
@@ -677,7 +754,7 @@ end
 -- Or it gets busy between the two.
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01)
-g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; put(g, g.agent, 1, 2, "accepted", 50)
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
 g.hooks.enacted[#g.hooks.enacted + 1] = function() g.busy = 2 end
 g.hooks.shut[#g.hooks.shut + 1] = function() assert(#g.sent == 0, "End Turn waits for it") end
 frames(g, 60, 0.05); assert(#g.closed == 1 and g.slot[1] == 3 and not g.over)
@@ -700,7 +777,7 @@ offers(g, 5); frames(g, 10); assert(not g.agent.DealManager.HasPendingDeal(1, 5)
 -- Gold for nothing is not offered: it warms a leader Civ VI plays, not another engine.
 put(g, g.agent, 1, 2, "proposed", 50); assert(not g.agent.DealManager.HasPendingDeal(1, 2))
 -- Agreed, but the Gold is spent since: no deal at other terms.
-g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; g.purse = 1000
+g.X.CivvisSoloMail["2:1"] = price(); g.purse = 1000
 put(g, g.agent, 1, 2, "accepted", 50); g.purse = 20; frames(g, 12)
 assert(#g.deals == 0 and #g.closed == 1 and g.slot[1] == 3)
 -- Its engine cannot even lay them: the offer is off the table, not tried again.
@@ -712,7 +789,7 @@ g.agent.DiplomacyManager.RequestSession(1, 2, "MAKE_DEAL")
 assert(not g.agent.DealManager.HasPendingDeal(2, 1) and g.agent.DealManager.HasPendingDeal(4, 1))
 -- The turn ended under it: nothing is left behind.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
+g.X.CivvisSoloMail["2:1"] = price()
 put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] == 92)
 g.close(1); g.open(2); g.frame(0.01)
 assert(g.sessions["1>2"] == nil)
@@ -772,6 +849,9 @@ g.close(0); g.turn = 14; from(1, 13); g.open(0); assert(#g.deals == 2)
 -- Nor one that can no longer be paid.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.purse = 20; theirs(g); assert(#g.deals == 0)
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 0); g.validate = function(items) items[1].duration = 30 end
+theirs(g); assert(#g.deals == 0, "a lump sum must not reach the person as Gold per turn")
 -- A denouncement always goes out, and before an offer.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
