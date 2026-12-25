@@ -212,10 +212,10 @@ tile of it. The shipped Civilopedia (`LOC_PEDIA_CONCEPTS_PAGE_NUKES_2`):
 "units occupying the affected tiles are destroyed". The Giant Death Robot is
 the exception, by its shipped `GDR_WMD_RESISTANCE` (`Blast` 50, `Fallout` 100):
 it takes half the blast and nothing from fallout. Improvements, districts and
-their non-immune buildings inside the radius are pillaged. A City Center in it
-loses half its population, its Outer Defenses and all its health, and is
-ruined: it heals nothing until its center is repaired, so the next melee unit
-to enter takes the city. That is what 80 of our cities lost in live games
+all their buildings inside the radius are pillaged, and the citizens at work
+there die. A City Center in it loses its Outer Defenses and all its health, has
+every building pillaged, and is ruined: it heals nothing until its center is
+repaired, so the next melee unit to enter takes the city. That is what 80 of our cities lost in live games
 (`docs/FIDELITY.md`, "A ruined City Center"). Every tile in the radius carries fallout for the device's shipped duration.
 
 Fallout is not decoration. A tile under it yields nothing, and any unit
