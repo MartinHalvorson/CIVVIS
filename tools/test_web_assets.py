@@ -2793,6 +2793,64 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
         self.assertIn("closest victory checks passed", done.stdout)
 
 
+PLAYER_SCREEN_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const escapeAttr = text => String(text), empireGroup = (...parts) => parts.join("\n");
+const empireGrid = (cards, none) => cards.length ? cards.join("\n") : none;
+const empireCard = card => JSON.stringify(card), empireAct = () => "";
+const state = {me: {great_works: {}}, view_player: 0, players: [{id: 0}],
+  cities: [{owner: 0, name: "Susa", is_capital: true, buildings: ["amphitheater"], wonders: {apadana: [3, 4]}}]};
+const RULES = __RULES__;
+__CODE__
+// A wonder stands in an object by its tile; reading it as a list drew nothing.
+assert.match(empireGreatWorks(), /2 Writing/);
+assert.match(empireGreatWorks(), /"title":"Susa"/);
+assert.match(empireGreatWorks(), /3 for any kind/);
+state.players[0].civ = "Kongo";
+assert.match(empireGreatWorks(), /7 for any kind/);
+// The game's own name first, else the id in words.
+assert.equal(titleCase("code_of_laws"), "Code of Laws");
+assert.equal(titleCase("bronze_working"), "Bronze Working");
+assert.equal(titleCase("constructor"), "Constructor");
+assert.equal(studyName("civics", "digital_democracy"), "Distributed Sovereignty");
+assert.equal(titleCase("digital_democracy"), "Digital Democracy");
+// Every Governor effect in the ruleset has its words.
+for (const governor of Object.values(RULES.governors))
+  for (const spec of [governor, ...Object.values(governor.promotions)])
+    for (const effect of Object.keys(spec.effects)) assert.ok(GOVERNOR_EFFECTS[effect], effect);
+assert.deepEqual(governorEffects({harvest_pct: 50}), ["+50% yields from harvests and removed features"]);
+console.log("player screen checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class PlayerScreens(unittest.TestCase):
+    """The empire screens draw, and say what the game says (2026-12-25)."""
+
+    def test_the_works_the_names_and_the_governors(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def block(start):
+            text = source[source.index(start):]
+            return text[:text.index("\n}\n") + 3]
+
+        def rules(table):
+            return json.loads((REPO / "data" / (table + ".json")).read_text(encoding="utf-8"))
+
+        catalog = {table: rules(table) for table in ("buildings", "wonders", "governors")}
+        catalog["names"] = {"code_of_laws": "Code of Laws",
+                            "civics/digital_democracy": "Distributed Sovereignty"}
+        title_case = next(line for line in source.splitlines() if line.startswith("function titleCase("))
+        effects = source[source.index("const GOVERNOR_EFFECTS = {"):]
+        code = "\n".join([title_case, block("function studyName("), effects[:effects.index("\n};\n") + 4],
+                          block("function governorEffects("), block("function empireGreatWorks(")])
+        script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
+                  .replace("__CODE__", code))
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("player screen checks passed", done.stdout)
+
+
 CULTURE_RANK_SCENARIOS = r"""
 __FIGURES__
 __COMPACT__

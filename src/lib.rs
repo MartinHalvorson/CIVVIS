@@ -53,7 +53,8 @@ pub use civvis_foundation::{
 pub(crate) use civvis_foundation::{fast_map, small_list};
 pub use civvis_mapgen::{historical_terrain, mapgen, trafalgar};
 pub use civvis_rules::{
-    city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, validate,
+    city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, shown_names,
+    validate,
 };
 pub use civvis_world::world;
 

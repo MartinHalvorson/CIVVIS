@@ -663,9 +663,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // counts from beside the border too, the second on friendly land only.
     // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
     // the engine's code, at the same values.
+    // 2026-12-25: words only: the notes a player reads on policy cards and
+    // civilizations lose their code names, which move to `source`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f528487372909fd4"
+        "fnv1a64:2f7d6ef7df5497c4"
     );
 }
 
