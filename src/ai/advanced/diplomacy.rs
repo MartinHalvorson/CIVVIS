@@ -284,6 +284,36 @@ impl AdvancedAi {
         value - grievance * 0.8
     }
 
+    /// Whether this seat would accept a Declaration of Friendship from `from`, by the same
+    /// judgement that answers one in our own game (`incoming_deal_value`). In a person's
+    /// Single Player game two engines cannot send each other one, so each says beforehand
+    /// whose it would take (`hotseat_deals::pact_welcome`).
+    pub fn welcomes_a_pact(&self, g: &Game, pid: usize, from: usize) -> bool {
+        let Some(plan) = self.plan.as_ref() else {
+            return false;
+        };
+        let offer = DiplomaticDeal {
+            id: 0,
+            from,
+            to: pid,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            open_borders: false,
+            friendship: true,
+            peace: false,
+            alliance: None,
+            defensive_pact: false,
+            joint_war_target: None,
+            promise: None,
+            demand: false,
+            expires: g.turn,
+        };
+        !g.is_at_war(pid, from)
+            && self.incoming_deal_value(g, pid, &offer, plan) >= 0.0
+            && !self.edge_rush_refuses_deal(g, from, true, false)
+    }
+
     pub(super) fn strategic_bilateral_trade(
         &self,
         g: &mut Game,

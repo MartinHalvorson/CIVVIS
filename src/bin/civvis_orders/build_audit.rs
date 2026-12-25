@@ -213,12 +213,8 @@ fn states(raw: &str) -> impl Iterator<Item = (u32, serde_json::Value, usize)> + 
 }
 
 /// Compare every build of a recorded run with the board it was read on.
-pub(super) fn audit_builds(
-    events: &Path,
-    fallback_players: usize,
-    fallback_turns: u32,
-    frontier: u32,
-) {
+pub(super) fn audit_builds(recording: &Recording) {
+    let events = &recording.events;
     let Ok(raw) = std::fs::read_to_string(events) else {
         eprintln!("civvis-orders: cannot read {}", events.display());
         return;
@@ -271,8 +267,7 @@ pub(super) fn audit_builds(
             continue;
         }
         before = (turn, BTreeMap::new());
-        let fallback = (fallback_players, fallback_turns, frontier);
-        let Some(board) = playback.board(&raw, end, turn, fallback) else {
+        let Some(board) = playback.board(&raw, end, turn, recording) else {
             continue;
         };
         let game = &board.game;

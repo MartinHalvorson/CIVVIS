@@ -20,18 +20,13 @@ fn strategy(args: &[String]) -> Result<GrandStrategy, &'static str> {
 }
 
 pub(super) fn explain(
-    args: &[String],
+    options: &Options,
     ai: &AdvancedAi,
-    players: usize,
-    max_turns: u32,
-    frontier: u32,
-    load: &impl Fn(Option<u32>) -> Option<(mirror::Snapshot, mirror::StateSnapshot)>,
 ) -> Result<serde_json::Value, &'static str> {
-    let strategy = strategy(args)?;
-    let want = arg_text(args, "--turn").and_then(|v| v.parse().ok());
-    let (snapshot, state) = load(want).ok_or("no revealed terrain or no state yet")?;
-    let (players, turns) = mirror_setup(&state, players, max_turns);
-    let live = mirror::LiveMirror::new(&snapshot, &state, players, 1, turns, frontier);
+    let strategy = strategy(&options.args)?;
+    let read = options.recording.load(options.turn);
+    let (snapshot, state) = read.ok_or("no revealed terrain or no state yet")?;
+    let live = options.recording.board(&snapshot, &state);
     let builders: Vec<_> = live
         .civ6_of
         .iter()
