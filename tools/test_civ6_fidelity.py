@@ -385,6 +385,30 @@ class TheVolcanoFlagIsAudited(unittest.TestCase):
         )
         self.assertFalse(projected["forest"]["volcano"])
 
+    def test_nothing_is_built_on_a_feature_that_neither_comes_off_nor_stays(self):
+        database = database_with({
+            "Features": [
+                {"FeatureType": "FEATURE_FOREST", "Removable": "true"},
+                {"FeatureType": "FEATURE_FLOODPLAINS"},
+                {"FeatureType": "FEATURE_ICE", "Impassable": "true"},
+                {"FeatureType": "FEATURE_VESUVIUS", "NaturalWonder": "true"},
+                {"FeatureType": "FEATURE_OASIS"},
+                {"FeatureType": "FEATURE_GEOTHERMAL_FISSURE"},
+            ],
+            "Features_XP2": [
+                {"FeatureType": "FEATURE_FLOODPLAINS", "ValidDistrictPlacement": "true"},
+            ],
+        })
+
+        projected = civ6_fidelity.project_features(database)
+        for column, names in (
+            ("blocks_district", ["geothermal_fissure", "oasis"]),
+            ("stays_under_districts", ["floodplains"]),
+        ):
+            self.assertEqual(
+                sorted(name for name, entry in projected.items() if entry[column]), names
+            )
+
     def test_a_reference_without_the_side_table_flags_nothing(self):
         database = database_with({"Features": [{"FeatureType": "FEATURE_VOLCANO"}]})
 
