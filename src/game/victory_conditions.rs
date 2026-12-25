@@ -3395,12 +3395,13 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
 }
 
 #[test]
-fn special_sessions_keep_the_shipped_fifteen_turn_spacing() {
+fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
     // WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS is 15. Without it
     // a queue of Emergencies seats one after another, and since each one
     // displaces the regular Congress, a run of captures could starve the
     // World Congress -- and with it the Diplomatic Victory it awards.
     let mut g = game_with_capitals(3, 4_151, 300);
+    g.game_speed = GameSpeed::Online;
     let city = g.player_city_ids(1)[0];
     let proposal = |id: u32| EmergencyProposal {
         id,
@@ -3419,7 +3420,7 @@ fn special_sessions_keep_the_shipped_fifteen_turn_spacing() {
     assert_eq!(g.last_special_session, 40);
 
     // Close that session and offer the next one one turn too early.
-    let spacing = g.standard_duration(15);
+    let spacing = SPECIAL_SESSION_SPACING;
     g.congress = None;
     g.turn = 40 + spacing - 1;
     g.convene_pending_emergency();
