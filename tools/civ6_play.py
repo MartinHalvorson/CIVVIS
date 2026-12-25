@@ -8121,7 +8121,7 @@ def _play(args: argparse.Namespace,
     # before it, the first win to reach that code (civvis-20261110T065910Z)
     # raised `I/O operation on closed file` and lost both.
     events.close()
-    # No rescue may click into a game that is being quit (`DesktopRescueQueue`).
+    # No rescue may click into a game that is being quit (`DesktopRescues`).
     desktop_rescues.close(30.0)
     game_stopped = False
     if state.get("restart_parked") and env.game_pids():
