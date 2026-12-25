@@ -412,7 +412,7 @@ again later.
 needs for its names and its ratings is measured on the table itself
 (`syncRatedPlayerFloors`). The first one was therefore built with two columns
 too many, measured, and built again, on every visit and at each window size
-tried (1024 to 1920 pixels wide). The two widths come out the same every time,
+tried (1280 to 1920 pixels wide). The two widths came out the same in each,
 137 and 48 pixels, so the first table opens on them (`openRatedPlayerFloors`).
 They are still measured, and a table whose names are wider, in another system's
 typeface for one, is built again as before.
