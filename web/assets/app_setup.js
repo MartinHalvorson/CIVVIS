@@ -2959,14 +2959,13 @@ function planetGpuOverlayFlush() {
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
 //
-// Two things on the page are paid for again on every frame the map under them
-// moves: the grain over the whole window (`body::after`, one blend of every
-// pixel at 3.5%) and the blur behind a panel (`backdrop-filter`, a second
-// drawing of whatever is under a panel that is nine tenths opaque itself; the
-// panels that always stand over the map no longer have one).
-// On a fast graphics processor neither is noticed. On a slow one they are
-// half of a frame (index.html has the measurement), and the page cannot see
-// it: its own work is done in a few milliseconds and the rest is the
+// The blur behind a panel (`backdrop-filter`) is paid for again on every frame
+// the map under it moves: a second drawing of whatever is under a panel that is
+// nine tenths opaque itself. What always stands over the map no longer has one,
+// and the grain that lay over the whole window is gone from every page.
+// On a fast graphics processor it is not noticed. On a slow one such passes
+// were half of a frame (index.html has the measurement), and the page cannot
+// see it: its own work is done in a few milliseconds and the rest is the
 // browser's, in another process.
 //
 // So the page reads the one thing it can, how often it is given a frame. A
@@ -2975,7 +2974,7 @@ function planetGpuOverlayFlush() {
 // when `LEAN_FX_LATE_SHARE` of them are: a page at 36 to 50 pictures a second,
 // which stayed as it was while a slower computer went lean and passed it. Slow
 // stretches running that come to `LEAN_FX_SLOW_ENOUGH` put `lean-fx` on the
-// page (index.html has the two rules) and write the day down, so the visits
+// page (index.html has the rules) and write the day down, so the visits
 // of the next week open lean (the head script reads it). A long frame now and
 // then does not count. A stretch with the tab hidden in it, or with a frame
 // over a second (a sleeping computer, a stopped debugger), is not a
