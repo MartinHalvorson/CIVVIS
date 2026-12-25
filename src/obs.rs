@@ -1274,6 +1274,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "active_congress_effects": g.active_congress_effects,
         "pending_emergencies": g.pending_emergencies,
         "active_emergencies": g.active_emergencies,
+        "competitions": g.running_competitions().collect::<Vec<_>>(),
         "barbarian_alerts": g.barb_alerted_until.iter()
             .filter(|(camp, _)| {
                 if omniscient {
