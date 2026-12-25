@@ -13,6 +13,7 @@ fn museum_with_a_site() -> (BasicAi, Game, Vec<u32>, Pos) {
         crate::ai::industrial_zones::tests::producer_empire("CULTUREMUSEUMDIGGER", 475_201, 2);
     g.players[0].techs = g.rules.techs.keys().copied().collect();
     g.players[0].civics = g.rules.civics.keys().copied().collect();
+    crate::game::install_test_district(&mut g, cities[0], "theater_square");
     g.cities
         .get_mut(&cities[0])
         .unwrap()

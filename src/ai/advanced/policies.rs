@@ -645,14 +645,14 @@ impl AdvancedAi {
             .filter(|city| !occupied.contains(city))
             .collect();
         if governor == "amani" {
+            // Those she may be sent to: met, revealed and at peace with us.
             candidates.extend(
                 g.players
                     .iter()
-                    .filter(|player| {
-                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
-                    })
+                    .filter(|player| player.alive && player.is_city_state())
                     .flat_map(|player| g.player_city_ids(player.id))
-                    .filter(|city| !occupied.contains(city)),
+                    .filter(|city| !occupied.contains(city))
+                    .filter(|city| g.may_post_governor(pid, Name::new(governor), *city)),
             );
         }
         // `max_by` re-evaluates both sides of every comparison, so each city's

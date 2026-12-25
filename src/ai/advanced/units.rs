@@ -1118,7 +1118,9 @@ impl AdvancedAi {
                     self.score_seat_founds_early_step(g, pid, uid)
                         .unwrap_or_else(|| self.advanced_settler_step(g, pid, uid))
                 }
-                "builder" => self.advanced_builder_step(g, pid, uid, plan.strategy),
+                "builder" => self
+                    .final_war_builder_step(g, pid, uid)
+                    .unwrap_or_else(|| self.advanced_builder_step(g, pid, uid, plan.strategy)),
                 "military_engineer" => self
                     .clean_the_city_center_step(g, pid, uid)
                     .or_else(|| self.final_war_engineer_step(g, pid, uid))
@@ -1666,6 +1668,10 @@ impl AdvancedAi {
         // A final war walks into every city standing open. Nothing outside
         // one. See `last_civ_standing/takers.rs`.
         if last_civ_standing::fights_the_final_war(g, pid) {
+            let bombing = self.owned_pass(g, OrderStep::Air, |ai, g| {
+                ai.final_war_bombing(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(bombing);
             let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });

@@ -43,8 +43,9 @@ impl Game {
         let inspirations = holds(crate::name!("holy_site")) + holds(crate::name!("theater_square"));
         let wonder = !city.wonders.is_empty();
         if !self.players[former].is_free_city {
-            self.grant_random_boosts(pid, eurekas, true);
-            self.grant_random_boosts(pid, inspirations, false);
+            // `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT`, as in a village.
+            self.grant_earliest_boosts(pid, eurekas, true);
+            self.grant_earliest_boosts(pid, inspirations, false);
         }
         if wonder {
             for uid in self.player_unit_ids(pid) {

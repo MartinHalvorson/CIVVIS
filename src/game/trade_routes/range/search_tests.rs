@@ -48,7 +48,7 @@ fn plain_search(
             let steps = way_back(&trail, stood);
             let pos = |&at: &u32| tiles.values().as_slice()[at as usize].pos;
             let way = Way {
-                share: share_of(trader.score, steps.len() as u32),
+                share: share_of(trader.score, steps.len() as u32, WHOLE),
                 tiles: steps.iter().rev().map(pos).collect(),
             };
             cities.entry(pos(&trader.at)).or_insert(way);

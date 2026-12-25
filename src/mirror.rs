@@ -2828,6 +2828,7 @@ pub fn civvis_civ_name(civ6: &str) -> Option<&'static str> {
 
 const GOVERNOR_TYPES: &[(&str, &str)] = &[
     ("amani", "GOVERNOR_THE_AMBASSADOR"),
+    ("ibrahim", "GOVERNOR_IBRAHIM"),
     ("liang", "GOVERNOR_THE_BUILDER"),
     ("moksha", "GOVERNOR_THE_CARDINAL"),
     ("victor", "GOVERNOR_THE_DEFENDER"),
@@ -2893,6 +2894,11 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
     ("connoisseur", "GOVERNOR_PROMOTION_EDUCATOR_CONNOISSEUR"),
     ("researcher", "GOVERNOR_PROMOTION_EDUCATOR_RESEARCHER"),
     ("grants", "GOVERNOR_PROMOTION_EDUCATOR_GRANTS"),
+    ("head_falconer", "GOVERNOR_PROMOTION_HEAD_FALCONER"),
+    ("serasker", "GOVERNOR_PROMOTION_SERASKER"),
+    ("khass_oda_bashi", "GOVERNOR_PROMOTION_KHASS_ODA_BASHI"),
+    ("capou_agha", "GOVERNOR_PROMOTION_CAPOU_AGHA"),
+    ("grand_vizier", "GOVERNOR_PROMOTION_GRAND_VISIER"),
     (
         "space_initiative",
         "GOVERNOR_PROMOTION_EDUCATOR_SPACE_INITIATIVE",
@@ -2933,6 +2939,7 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
 
 const GOVERNOR_BASE_PROMOTION_TYPES: &[(&str, &str)] = &[
     ("amani", "GOVERNOR_PROMOTION_AMBASSADOR_MESSENGER"),
+    ("ibrahim", "GOVERNOR_PROMOTION_PASHA"),
     ("liang", "GOVERNOR_PROMOTION_BUILDER_GUILDMASTER"),
     ("moksha", "GOVERNOR_PROMOTION_CARDINAL_BISHOP"),
     ("victor", "GOVERNOR_PROMOTION_REDOUBT"),
@@ -3242,6 +3249,9 @@ const RIVAL_KEYS: &[&str] = &[
     "cities_following_religion",
     "religion",
     "tourists_visiting_us",
+    // The tooltip of that count: a record for checking the rules, read by no
+    // decision.
+    "tourists_sources",
     "era_score",
     "trade_routes",
     "tradeable_luxuries",
@@ -6192,7 +6202,7 @@ fn host_envoy_report(state: &StateSnapshot) -> String {
 /// ★★★★★ This line has compared science, culture and production for the whole
 /// project and never once carried the term that multiplies all three. CIVVIS bands
 /// its own derived amenity surplus into a factor on every non-food yield
-/// ([`Game::amenity_yield_mult_for`]: `-4` → 0.80, `-6` → 0.70) and its model puts
+/// (`Parameters::happiness_at`: `-4` → 0.80, `-6` → 0.70) and its model puts
 /// the live empires at `-4/-5`. If that is real it is the largest single multiplier
 /// on the board — a **25-30% standing tax on culture and science alike**. If it is
 /// not, CIVVIS has been planning against an invented penalty.

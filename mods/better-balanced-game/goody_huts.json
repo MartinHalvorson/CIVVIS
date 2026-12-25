@@ -1,0 +1,28 @@
+{
+  "culture": {
+    "one_relic": {
+      "min_turn": 30
+    }
+  },
+  "diplomacy": {
+    "governor_title": {
+      "min_turn": 50
+    }
+  },
+  "meteor_goodies": {
+    "meteor_grant_goodies": {
+      "min_turn": 30,
+      "weight": 99
+    }
+  },
+  "science": {
+    "one_tech": {
+      "min_turn": 62
+    }
+  },
+  "survivors": {
+    "add_pop": {
+      "min_turn": 20
+    }
+  }
+}

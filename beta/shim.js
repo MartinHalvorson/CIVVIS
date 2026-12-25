@@ -112,7 +112,7 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
-  // One more turn left Always on: a result's count ends in the same world.
+  // Last civ standing left Always on: a result's count ends in the same world.
   let alwaysPlayOn = false;
   // A paused page asks for its next turn over and over, and every answer is
   // the turn it already has, which it draws again in full: map, chart,
@@ -463,7 +463,9 @@
     if (PANE !== null) return Promise.resolve(null);
     if (OPENING_PRESET === null) return Promise.resolve(null);
     if (openingPresetStarted === null) {
-      openingPresetStarted = ask("POST", "/new", JSON.stringify(OPENING_PRESET))
+      // Only whether it was refused is read, so the engine answers no more
+      // than that (`state`, src/wasm.rs): the world is the page's next read.
+      openingPresetStarted = ask("POST", "/new", JSON.stringify({ ...OPENING_PRESET, state: false }))
         .then((answer) => {
           if (answer && answer.error) report.presetError = String(answer.error);
           return null;
@@ -480,9 +482,9 @@
       // world so: the engine is told whose before any read of the page's
       // reaches it, which is where `bake_openings.mjs` told its own. The
       // page finds the view it would have asked for already taken and asks
-      // for none. The answer is a whole state nobody reads.
+      // for none.
       if (baked && baked.view !== null) {
-        ask("POST", "/view", JSON.stringify({ player: baked.view }), true).catch(() => {});
+        ask("POST", "/view", JSON.stringify({ player: baked.view, state: false }), true).catch(() => {});
       }
     }
     return openingPresetStarted;
@@ -1463,7 +1465,7 @@
       return state;
     }
     finaleEndsAt = null;
-    // Always on: the count ends in One more turn. The engine refuses it for a
+    // Always on: the count ends in Last civ standing. The engine refuses it for a
     // draw and for a world already down to one civilization, and for one the
     // viewer has just played on by hand; those go the ordinary way below.
     if (alwaysPlayOn) {
@@ -1471,7 +1473,7 @@
       if (live && !live.error) return live;
     }
     const successor = await installedSuccessorBuild();
-    // That check crossed the network, and One more turn or a pause can land
+    // That check crossed the network, and Last civ standing or a pause can land
     // while it is out. The world as it stands now decides, never the answer
     // this count began from: only a result still on the table is replaced.
     const current = await ask("GET", "/status", "");

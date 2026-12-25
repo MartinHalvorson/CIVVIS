@@ -1,0 +1,217 @@
+//! The constants of the game a rules mod may change: rows of the shipped
+//! `GlobalParameters`, each under its own name, and the `Happinesses` table.
+//!
+//! Most of `GlobalParameters` is still a constant beside the code that reads
+//! it, and `tools/civ6_fidelity.py` holds those to the game's own. A row moves
+//! here when a ruleset CIVVIS plays needs another value: these are the ones
+//! Better Balanced Game, the league's rules mod, changes.
+
+use super::*;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Parameters {
+    /// Amenities every city has for nothing.
+    pub city_amenities_for_free: f64,
+    /// The lowest blow between equals. See [`Self::blow_low`].
+    pub combat_base_damage: u32,
+    /// How many whole numbers from there up are as likely; 0 is no die at all.
+    pub combat_max_extra_damage: u32,
+    /// Era Score that ends an era in a Normal Age, before every shift.
+    pub dark_age_score_base_threshold: u32,
+    /// Turns a peace treaty holds, at Standard speed.
+    pub diplomacy_peace_min_turns: u32,
+    pub experience_maximum_one_combat: i64,
+    /// The most Diplomatic Favor a turn that Grievances cost, below zero.
+    pub favor_grievances_minimum: f64,
+    /// Diplomatic Favor a turn for each other civilization's capital held.
+    pub favor_per_owned_original_capital: f64,
+    pub fortify_bonus_per_turn: f64,
+    pub fortify_turn_max: i32,
+    /// Best first. In the file, by name.
+    #[serde(deserialize_with = "bands")]
+    pub happiness: Vec<HappinessBand>,
+    /// Loyalty of a city taken back by the player it was last taken from.
+    pub loyalty_after_transferred_by_combat_owner_before_occupation: f64,
+    pub religion_spread_trade_route_pressure_for_destination: f64,
+    pub religion_spread_trade_route_pressure_for_origin: f64,
+    /// Pressure a religion loses around a unit of its own that is condemned.
+    pub religion_spread_unit_capture: f64,
+    /// Percent on a technology from an era the world has not reached.
+    pub tech_cost_percent_change_after_game_era: f64,
+    /// The most a paved way adds to a Trade Route's Gold, as a share.
+    pub trade_route_transportation_efficiency_max_ratio: f64,
+}
+
+/// One row of `Happinesses` and `Happinesses_XP1`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HappinessBand {
+    #[serde(skip, default = "unnamed")]
+    pub name: Name,
+    /// The fewest Amenities over the need; the worst band has no floor.
+    #[serde(default)]
+    pub from: Option<i64>,
+    /// Percent on the growth of a city.
+    pub growth: f64,
+    /// Percent on every yield but Food.
+    pub yields: f64,
+    /// Loyalty a turn.
+    pub loyalty: f64,
+}
+
+impl HappinessBand {
+    pub fn growth_multiplier(&self) -> f64 {
+        (100.0 + self.growth) / 100.0
+    }
+
+    pub fn yield_multiplier(&self) -> f64 {
+        (100.0 + self.yields) / 100.0
+    }
+}
+
+/// The table keys a band by its name, which [`bands`] writes in.
+fn unnamed() -> Name {
+    crate::name!("")
+}
+
+fn bands<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<HappinessBand>, D::Error> {
+    use serde::de::Error;
+    let mut bands: Vec<HappinessBand> = BTreeMap::<Name, HappinessBand>::deserialize(from)?
+        .into_iter()
+        .map(|(name, band)| HappinessBand { name, ..band })
+        .collect();
+    bands.sort_by_key_shared(|band| std::cmp::Reverse(band.from));
+    match bands.last() {
+        Some(worst) if worst.from.is_none() => {}
+        _ => return Err(D::Error::custom("happiness needs a band without a floor")),
+    }
+    if let Some(pair) = bands.windows(2).find(|pair| pair[0].from == pair[1].from) {
+        return Err(D::Error::custom(format!(
+            "happiness bands {} and {} begin at the same Amenities",
+            pair[0].name, pair[1].name
+        )));
+    }
+    Ok(bands)
+}
+
+impl Parameters {
+    /// The lowest blow a die gives between equals.
+    #[inline]
+    pub fn blow_low(&self) -> f64 {
+        f64::from(self.combat_base_damage)
+    }
+
+    /// How many faces the die has.
+    #[inline]
+    pub fn blow_faces(&self) -> u32 {
+        self.combat_max_extra_damage.max(1)
+    }
+
+    #[inline]
+    pub fn blow_high(&self) -> f64 {
+        self.blow_low() + f64::from(self.blow_faces() - 1)
+    }
+
+    #[inline]
+    pub fn blow_mean(&self) -> f64 {
+        (self.blow_low() + self.blow_high()) / 2.0
+    }
+
+    /// The band of a city with this many Amenities over its need.
+    #[inline]
+    pub fn happiness_at(&self, surplus: i64) -> &HappinessBand {
+        self.happiness
+            .iter()
+            .find(|band| band.from.is_none_or(|from| surplus >= from))
+            .expect("the worst band has no floor")
+    }
+
+    /// Combat Strength of a unit that has stood fortified for this long.
+    #[inline]
+    pub fn fortification(&self, turns: i32) -> f64 {
+        self.fortify_bonus_per_turn * f64::from(turns.clamp(0, self.fortify_turn_max))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stock_game_rolls_twenty_four_to_thirty_five() {
+        let stock = &Rules::shipped().parameters;
+        assert_eq!((stock.blow_low(), stock.blow_high()), (24.0, 35.0));
+        assert_eq!((stock.blow_faces(), stock.blow_mean()), (12, 29.5));
+        let level = Parameters {
+            combat_base_damage: 30,
+            combat_max_extra_damage: 0,
+            ..stock.clone()
+        };
+        assert_eq!((level.blow_low(), level.blow_high()), (30.0, 30.0));
+        assert_eq!((level.blow_faces(), level.blow_mean()), (1, 30.0));
+    }
+
+    #[test]
+    fn every_surplus_has_a_band() {
+        let stock = &Rules::shipped().parameters;
+        let name = |surplus| stock.happiness_at(surplus).name.as_str();
+        assert_eq!(
+            [
+                i64::MIN,
+                -7,
+                -6,
+                -5,
+                -4,
+                -3,
+                -2,
+                -1,
+                0,
+                2,
+                3,
+                4,
+                5,
+                i64::MAX
+            ]
+            .map(name),
+            [
+                "revolt",
+                "revolt",
+                "unrest",
+                "unrest",
+                "unhappy",
+                "unhappy",
+                "displeased",
+                "displeased",
+                "content",
+                "content",
+                "happy",
+                "happy",
+                "ecstatic",
+                "ecstatic",
+            ]
+        );
+        assert_eq!(stock.happiness_at(5).yield_multiplier(), 1.20);
+        assert_eq!(stock.happiness_at(-1).growth_multiplier(), 0.85);
+        assert_eq!(stock.happiness_at(-9).yield_multiplier(), 0.60);
+    }
+
+    #[test]
+    fn a_table_with_a_hole_or_a_tie_is_refused() {
+        let read = |text: &str| {
+            let mut value: serde_json::Value =
+                serde_json::from_str(include_str!("../../../../data/parameters.json")).unwrap();
+            value["happiness"] = serde_json::from_str(text).unwrap();
+            serde_json::from_value::<Parameters>(value).map_err(|error| error.to_string())
+        };
+        let band = r#""growth": 0, "yields": 0, "loyalty": 0"#;
+        assert!(read(&format!(r#"{{"content": {{"from": 0, {band}}}}}"#))
+            .unwrap_err()
+            .contains("without a floor"));
+        assert!(read(&format!(
+            r#"{{"a": {{"from": 0, {band}}}, "b": {{"from": 0, {band}}}, "c": {{{band}}}}}"#
+        ))
+        .unwrap_err()
+        .contains("a and b begin at the same Amenities"));
+    }
+}

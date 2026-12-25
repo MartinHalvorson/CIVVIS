@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 1764.1,
-      "games": 60,
-      "margin95": 90.0,
-      "sd": 45.9,
-      "wins": 20
+      "elo": 1925.6,
+      "games": 120,
+      "margin95": 65.0,
+      "sd": 33.2,
+      "wins": 47
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1449.6,
-      "games": 60,
-      "margin95": 169.0,
-      "sd": 86.0,
-      "wins": 4
+      "elo": 1552.6,
+      "games": 120,
+      "margin95": 120.0,
+      "sd": 61.1,
+      "wins": 8
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 1586.6,
-      "games": 60,
-      "margin95": 120.0,
-      "sd": 61.2,
-      "wins": 9
+      "elo": 1753.9,
+      "games": 120,
+      "margin95": 76.0,
+      "sd": 38.7,
+      "wins": 23
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1694.7,
-      "games": 178,
-      "margin95": 65.0,
-      "sd": 33.3,
-      "wins": 44
+      "elo": 1815.5,
+      "games": 357,
+      "margin95": 37.0,
+      "sd": 19.1,
+      "wins": 91
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1554.8,
-      "games": 181,
-      "margin95": 74.0,
-      "sd": 37.6,
-      "wins": 22
+      "elo": 1652.2,
+      "games": 356,
+      "margin95": 54.0,
+      "sd": 27.8,
+      "wins": 39
     },
     "holy": {
       "bound": "lower",
-      "elo": 1695.5,
-      "games": 177,
-      "margin95": 56.0,
-      "sd": 28.3,
-      "wins": 44
+      "elo": 1791.6,
+      "games": 359,
+      "margin95": 39.0,
+      "sd": 19.8,
+      "wins": 80
     },
     "jack": {
       "bound": "lower",
-      "elo": 1700.6,
-      "games": 180,
-      "margin95": 51.0,
-      "sd": 26.0,
-      "wins": 47
+      "elo": 1816.7,
+      "games": 370,
+      "margin95": 39.0,
+      "sd": 19.8,
+      "wins": 96
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1694.4,
-      "games": 182,
-      "margin95": 59.0,
-      "sd": 30.1,
-      "wins": 45
+      "elo": 1804.7,
+      "games": 366,
+      "margin95": 38.0,
+      "sd": 19.3,
+      "wins": 89
     },
     "oldguard": {
       "bound": "upper",
       "elo": 995.3,
-      "games": 181,
-      "margin95": 22.0,
-      "sd": 11.2,
+      "games": 366,
+      "margin95": 15.0,
+      "sd": 7.9,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1698.1,
-      "games": 180,
-      "margin95": 63.0,
-      "sd": 31.9,
-      "wins": 45
+      "elo": 1818.6,
+      "games": 358,
+      "margin95": 41.0,
+      "sd": 21.0,
+      "wins": 92
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1663.1,
-      "games": 184,
-      "margin95": 62.0,
-      "sd": 31.6,
-      "wins": 39
+      "elo": 1768.9,
+      "games": 362,
+      "margin95": 43.0,
+      "sd": 21.8,
+      "wins": 74
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1672.3,
-      "games": 181,
-      "margin95": 60.0,
-      "sd": 30.5,
-      "wins": 41
+      "elo": 1791.3,
+      "games": 358,
+      "margin95": 40.0,
+      "sd": 20.3,
+      "wins": 81
     },
     "wheels": {
       "bound": "upper",
-      "elo": 995.8,
-      "games": 180,
-      "margin95": 22.0,
-      "sd": 11.1,
+      "elo": 1000.2,
+      "games": 355,
+      "margin95": 17.0,
+      "sd": 8.6,
       "wins": 0
     }
   },
@@ -132,14 +132,18 @@
     {
       "run": "2026-12-25-c93012f",
       "tables": 360
+    },
+    {
+      "run": "2026-12-25-1a55947",
+      "tables": 360
     }
   ],
   "setup": "continents6-culture",
   "speed": "online",
-  "tables": 360,
+  "tables": 720,
   "turns": 250,
   "victories": {
-    "culture": 360
+    "culture": 720
   },
   "victory_conditions": [
     "culture"

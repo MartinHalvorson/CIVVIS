@@ -97,6 +97,15 @@ fn a_village_offers_only_gifts_of_use() {
     let sub = |game: &Game, finder: Option<u32>, kind: &str| {
         out_of(&game.village_rewards(0, finder, kind))
     };
+    // `StrategicResources`: 20 less while the player has none revealed, and
+    // then borders have nothing military to find.
+    game.players[0].techs.clear();
+    assert_eq!(sub(&game, Some(finder), "military"), 55);
+    assert_eq!(sub(&game, None, "military"), 0);
+    game.players[0]
+        .techs
+        .insert(crate::name!("animal_husbandry"));
+
     // "Choosing a Sub Type" out of 75 for a healthy finder, 20 for borders.
     assert_eq!(sub(&game, Some(finder), "military"), 75);
     assert_eq!(sub(&game, None, "military"), 20);

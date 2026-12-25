@@ -25,9 +25,9 @@ my-mod/
 
 Overlay files must be named exactly like the ones in `data/` — `units.json`,
 `techs.json`, `civs.json`, `agendas.json`, `speeds.json`, `cheat_scale.json`
-(the two steps of AI bonus past Deity, [CHEAT_SCALE.md](CHEAT_SCALE.md)), and
-so on. A file
-with any other name is an error rather than a silent no-op, because a
+(the two steps of AI bonus past Deity, [CHEAT_SCALE.md](CHEAT_SCALE.md)),
+`parameters.json` (constants of the game: the die of a blow, Amenity levels, how
+long a treaty holds), and so on. A file with any other name is an error rather than a silent no-op, because a
 misspelled `unit.json` that quietly does nothing is the worst possible
 outcome.
 
@@ -105,6 +105,12 @@ effect. Lifting that ceiling is what
 `mods/swift-legions/` in this repository is a complete mod — `mod.json` plus
 its `units.json` and `speeds.json` overlays — and the tests in `src/mods.rs`
 are the specification for everything above.
+
+`mods/better-balanced-game/` is the largest one: the numbers of the rules mod
+the Civilization Players League plays on, written by
+`tools/civ6_bbg_overlay.py` and not by hand. It runs the mod's own SQL on a copy
+of the game's database and writes what changed. See
+[COMPETITIVE.md](COMPETITIVE.md#better-balanced-game).
 
 `mods/modified-future-era/` is the other kind of example: a mod the engine also
 ships as a lobby setting. Its two overlay files put ore on the Moon and add the

@@ -34,18 +34,24 @@ pub struct CombatForecast {
 
 impl CombatForecast {
     /// The lowest and highest a centre can roll, as `damage` rounds them.
-    pub fn roll_range(mean: f64) -> (i32, i32) {
+    pub fn roll_range(mean: f64, parameters: &Parameters) -> (i32, i32) {
         if mean <= 0.0 {
             return (0, 0);
         }
+        let centre = parameters.blow_mean();
         (
-            ((mean * BLOW_LOW_SHARE).round() as i32).clamp(1, 100),
-            ((mean * BLOW_HIGH_SHARE).round() as i32).clamp(1, 100),
+            ((mean * (parameters.blow_low() / centre)).round() as i32).clamp(1, 100),
+            ((mean * (parameters.blow_high() / centre)).round() as i32).clamp(1, 100),
         )
     }
 }
 
 impl Game {
+    /// [`expected_damage`] with the die of this game's own rules.
+    fn mean_damage(&self, att: f64, def: f64) -> f64 {
+        (self.rules.parameters.blow_mean() * blow_scale(att, def)).clamp(1.0, 100.0)
+    }
+
     pub fn combat_forecast(
         &self,
         pid: usize,
@@ -97,11 +103,11 @@ impl Game {
             defender_is_city: false,
             defender_hp: defender.hp,
             defender_walls: 0,
-            damage_dealt: expected_damage(attacker_strength, defender_strength),
+            damage_dealt: self.mean_damage(attacker_strength, defender_strength),
             damage_taken: if ranged {
                 0.0
             } else {
-                expected_damage(defender_strength, attacker_strength)
+                self.mean_damage(defender_strength, attacker_strength)
             },
         })
     }
@@ -121,11 +127,11 @@ impl Game {
             defender_is_city: true,
             defender_hp: city.hp,
             defender_walls: city.wall_hp,
-            damage_dealt: expected_damage(attacker_strength, defender_strength),
+            damage_dealt: self.mean_damage(attacker_strength, defender_strength),
             damage_taken: if ranged {
                 0.0
             } else {
-                expected_damage(defender_strength, attacker_strength)
+                self.mean_damage(defender_strength, attacker_strength)
             },
         })
     }
