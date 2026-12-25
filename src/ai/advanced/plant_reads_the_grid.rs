@@ -73,7 +73,7 @@ fn fuel_each_turn(g: &Game, pid: usize, fuel: &str) -> f64 {
 }
 
 /// The Power `city` still needs after its renewables.
-fn power_short(g: &Game, city: &City) -> f64 {
+pub(super) fn power_short(g: &Game, city: &City) -> f64 {
     (g.city_power_demand(city) - g.city_power_supply(city)).max(0.0)
 }
 

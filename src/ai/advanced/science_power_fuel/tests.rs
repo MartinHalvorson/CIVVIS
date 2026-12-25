@@ -252,3 +252,33 @@ fn a_stocked_or_connected_coal_source_releases_the_want() {
     assert!(g.strategic_resource_rate(0, "coal") > 0.0);
     assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
 }
+
+#[test]
+fn an_income_the_plant_outburns_still_buys_coal() {
+    let (mut g, ai) = board();
+    g.players[0].techs.remove(&crate::name!("refining"));
+    let ids = g.player_city_ids(0);
+    let mine = g.cities[&ids[0]]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| g.map.tiles[pos].district.is_none() && *pos != g.cities[&ids[0]].pos)
+        .unwrap();
+    let tile = g.map.tiles.get_mut(&mine).unwrap();
+    tile.resource = Some(crate::name!("coal"));
+    tile.improvement = Some(crate::name!("mine"));
+    let income = g.strategic_resource_rate(0, "coal");
+    assert!(income > 0.0);
+    // No plant burns it yet: the income serves the one we could build.
+    assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
+    let first = g.cities.get_mut(&ids[0]).unwrap();
+    first.buildings.push(crate::name!("coal_power_plant"));
+    // A Lab and a Factory take two Coal, the other Lab one.
+    assert_eq!(coal_burn(&g, 0), 3.0);
+    let wants = ai.science_power_fuel_wants(&g, 0);
+    assert_eq!(income < 3.0, wants.len() == 1, "income {income}: {wants:?}");
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 10.0);
+    assert!(ai.science_power_fuel_wants(&g, 0).is_empty());
+}
