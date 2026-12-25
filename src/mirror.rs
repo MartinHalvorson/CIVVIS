@@ -2828,6 +2828,7 @@ pub fn civvis_civ_name(civ6: &str) -> Option<&'static str> {
 
 const GOVERNOR_TYPES: &[(&str, &str)] = &[
     ("amani", "GOVERNOR_THE_AMBASSADOR"),
+    ("ibrahim", "GOVERNOR_IBRAHIM"),
     ("liang", "GOVERNOR_THE_BUILDER"),
     ("moksha", "GOVERNOR_THE_CARDINAL"),
     ("victor", "GOVERNOR_THE_DEFENDER"),
@@ -2893,6 +2894,11 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
     ("connoisseur", "GOVERNOR_PROMOTION_EDUCATOR_CONNOISSEUR"),
     ("researcher", "GOVERNOR_PROMOTION_EDUCATOR_RESEARCHER"),
     ("grants", "GOVERNOR_PROMOTION_EDUCATOR_GRANTS"),
+    ("head_falconer", "GOVERNOR_PROMOTION_HEAD_FALCONER"),
+    ("serasker", "GOVERNOR_PROMOTION_SERASKER"),
+    ("khass_oda_bashi", "GOVERNOR_PROMOTION_KHASS_ODA_BASHI"),
+    ("capou_agha", "GOVERNOR_PROMOTION_CAPOU_AGHA"),
+    ("grand_vizier", "GOVERNOR_PROMOTION_GRAND_VISIER"),
     (
         "space_initiative",
         "GOVERNOR_PROMOTION_EDUCATOR_SPACE_INITIATIVE",
@@ -2933,6 +2939,7 @@ const GOVERNOR_PROMOTION_TYPES: &[(&str, &str)] = &[
 
 const GOVERNOR_BASE_PROMOTION_TYPES: &[(&str, &str)] = &[
     ("amani", "GOVERNOR_PROMOTION_AMBASSADOR_MESSENGER"),
+    ("ibrahim", "GOVERNOR_PROMOTION_PASHA"),
     ("liang", "GOVERNOR_PROMOTION_BUILDER_GUILDMASTER"),
     ("moksha", "GOVERNOR_PROMOTION_CARDINAL_BISHOP"),
     ("victor", "GOVERNOR_PROMOTION_REDOUBT"),
