@@ -1921,3 +1921,108 @@ fn only_the_first_fully_promoted_governor_earns_the_moment() {
         Some(&1)
     );
 }
+
+/// How often `pid` was awarded `moment`.
+fn awards(game: &Game, pid: usize, moment: &str) -> i64 {
+    let key = format!("historic_moment_awards:{moment}");
+    game.players[pid].counters.get(&key).copied().unwrap_or(0)
+}
+
+/// Two players on one grassland continent, 60 by 26 tiles, nobody on it yet
+/// and nothing seen.
+fn unseen_grassland() -> Game {
+    let mut game = Game::new_full(2, 60, 26, 7_110, 300, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("grassland");
+        tile.continent = Some(0);
+    }
+    game.map.clear_rivers();
+    for pid in 0..2 {
+        let player = &mut game.players[pid];
+        player.explored.clear();
+        player.counters = Default::default();
+        player.era_score = 0;
+    }
+    game
+}
+
+fn at(col: i32, row: i32) -> crate::Pos {
+    crate::hex::offset_to_axial(col, row)
+}
+
+#[test]
+fn a_floodable_river_a_volcano_and_each_natural_wonder_pay_one_city() {
+    let mut game = unseen_grassland();
+    let river = at(10, 5);
+    assert!(game.map.set_river_edge(river, at(11, 5), true));
+    for (tile, feature) in [
+        (river, "grassland_floodplains"),
+        (at(10, 7), "volcano"),
+        (at(12, 6), "uluru"),
+        (at(30, 6), "crater_lake"),
+    ] {
+        game.map.tiles.get_mut(&tile).unwrap().feature = Some(Name::new(feature));
+    }
+    let river = "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER";
+    let volcano = "MOMENT_CITY_BUILT_NEAR_VOLCANO";
+    let wonder = "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER";
+    let counts = |game: &Game, pid| [river, volcano, wonder].map(|of| awards(game, pid, of));
+    game.place_city(0, at(11, 6), None);
+    assert_eq!(counts(&game, 0), [1, 1, 1]);
+    game.place_city(0, at(9, 6), None);
+    game.place_city(0, at(13, 6), None);
+    assert_eq!(counts(&game, 0), [1, 1, 1], "beside the same three");
+    game.place_city(0, at(31, 6), None);
+    assert_eq!(counts(&game, 0), [1, 1, 2], "another Natural Wonder");
+    // Each player has their own first.
+    game.place_city(1, at(10, 6), None);
+    assert_eq!(counts(&game, 1), [1, 1, 1]);
+}
+
+#[test]
+fn a_homeland_is_nobodys_find_and_another_continent_pays_who_sees_it_first() {
+    let find = "MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD";
+    let mut game = unseen_grassland();
+    for tile in game.map.tiles.values_mut() {
+        let col = crate::hex::axial_to_offset(tile.pos.0, tile.pos.1).0;
+        tile.continent = Some(match col {
+            0..=19 => 0,
+            20..=39 => 1,
+            _ => 2,
+        });
+    }
+    // The second player's people start across the border, in sight of ours.
+    game.place_new_unit("settler", 1, at(28, 13)).unwrap();
+    game.place_new_unit("settler", 0, at(8, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!([awards(&game, 0, find), awards(&game, 1, find)], [0, 0]);
+
+    // Their homeland is no find of ours, the empty continent is.
+    game.place_new_unit("scout", 0, at(22, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!(awards(&game, 0, find), 0, "somebody's home");
+    game.place_new_unit("scout", 0, at(42, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!(awards(&game, 0, find), 1);
+    game.place_new_unit("scout", 1, at(44, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!(awards(&game, 1, find), 0, "found before");
+}
+
+#[test]
+fn a_second_continent_in_sight_of_the_start_pays_before_a_city_stands() {
+    let mut game = unseen_grassland();
+    for tile in game.map.tiles.values_mut() {
+        if crate::hex::axial_to_offset(tile.pos.0, tile.pos.1).0 >= 20 {
+            tile.continent = Some(1);
+        }
+    }
+    game.place_new_unit("settler", 0, at(19, 13)).unwrap();
+    game.refresh_all_visibility();
+    let find = "MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD";
+    assert_eq!(awards(&game, 0, find), 1);
+}

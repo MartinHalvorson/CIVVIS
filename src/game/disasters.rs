@@ -556,7 +556,8 @@ impl Game {
             }
         }
         for owner in protected_by_infrastructure {
-            self.add_historic_moment(owner, "MOMENT_MITIGATED_RIVER_FLOOD");
+            let first = "MOMENT_MITIGATED_RIVER_FLOOD";
+            self.first_historic_moment(owner, "mitigated_river_flood", Some(first), None);
         }
     }
 
@@ -1569,7 +1570,8 @@ impl Game {
             self.damage_disaster_tile(position, 20);
         }
         for owner in protected_by_barrier {
-            self.add_historic_moment(owner, "MOMENT_MITIGATED_COASTAL_FLOOD");
+            let first = "MOMENT_MITIGATED_COASTAL_FLOOD";
+            self.first_historic_moment(owner, "mitigated_coastal_flood", Some(first), None);
         }
     }
 
