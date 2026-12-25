@@ -68,12 +68,20 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.monument_first {
+        // Experiment: levels 0 and 2 leave the new cities alone.
+        if !self.monument_first || matches!(g.seat_cheat_level(pid), Some(0 | 2)) {
             return None;
         }
+        // Experiment: level 4 takes the capital here too, once it has
+        // trained its first Settler.
+        let after_the_settler = g.seat_cheat_level(pid) == Some(4)
+            && g.players[pid]
+                .counters
+                .get("trained:settler")
+                .is_some_and(|trained| *trained > 0);
         let city = g.cities.get(&cid)?;
         if city.owner != pid
-            || city.is_capital
+            || (city.is_capital && !after_the_settler)
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             || Self::monument_city_under_arms(g, pid, city.pos)

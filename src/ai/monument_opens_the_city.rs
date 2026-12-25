@@ -71,6 +71,19 @@ impl BasicAi {
         {
             return false;
         }
+        // Experiment: levels 0 and 3 leave the capital alone, and level 4
+        // lets its first Settler out before the Monument.
+        let settled = || {
+            g.players[pid]
+                .counters
+                .get("trained:settler")
+                .is_some_and(|trained| *trained > 0)
+        };
+        match g.seat_cheat_level(pid) {
+            Some(0 | 3) => return false,
+            Some(4) if !settled() => return false,
+            _ => {}
+        }
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };

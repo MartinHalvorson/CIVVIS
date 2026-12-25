@@ -14772,7 +14772,9 @@ impl Game {
             if level == 0 && self.players[pid].observed_bonus_difficulty == Some(4) {
                 return self.rules.difficulties.get("prince");
             }
-            return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
+            // Experiment: a level is a form of `monument-first` and pays nothing.
+            let _ = level;
+            return None;
         }
         (self.takes_handicap(pid) && !self.is_human_seat(pid)).then(|| self.difficulty_spec())
     }
