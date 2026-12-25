@@ -486,6 +486,7 @@ fn a_refused_competition_stays_away_for_sixty_turns() {
 #[test]
 fn a_request_waits_until_somebody_pays_to_call_a_session() {
     let mut game = two_ask_for_aid();
+    game.next_regular_congress = Some(game.turn + 90);
     game.players[3].diplomatic_favor = 500.0;
     game.at_war.insert(pair(2, 3));
     game.players[2].dvp = 5;
