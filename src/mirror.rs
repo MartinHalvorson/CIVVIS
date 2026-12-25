@@ -3368,6 +3368,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
         "envoys_free",
+        "cheat_level",
         // The hotseat deal board (`StateSnapshot::deals`), read by the trade
         // decider, not mirrored onto the game.
         "deals",

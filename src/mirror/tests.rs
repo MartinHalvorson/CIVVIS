@@ -12641,6 +12641,8 @@ fn a_seat_given_the_ai_bonuses_plans_with_them() {
             )
         })
     };
+    let exported = serde_json::json!({"cheat_level": 4, "rivals": [{"cheat_level": 5}]});
+    assert_eq!(state_schema_gaps(&exported), Vec::<String>::new());
     let deity = (100.0, 40.0, 4.0);
     // A ranked game: the rivals have Deity's bonuses and we have none.
     let ranked = board("DIFFICULTY_DEITY", None, None);
