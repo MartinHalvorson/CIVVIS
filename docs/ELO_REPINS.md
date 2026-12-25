@@ -3717,3 +3717,20 @@ The engine before this change measures **16,427 decisions /
 `0xbae0_1915_3fa8_c958`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v128 (2026-12-25) — a wonder takes its tile the day it is begun
+
+The tile a wonder stands on is the wonder's from the turn a city begins it: the
+improvement and the Bonus resource go at once, no citizen works it, and no
+district, improvement or second city takes it. Before, all that waited for the
+finished wonder. The Panama Canal's own Canals are laid out the same day. The
+numbers are in `FIDELITY.md`, "A wonder takes its tile the day it is begun". The
+two reference players lose a few worked tiles while they build and take seven
+fewer decisions between them.
+
+The engine before this change measures **16,430 decisions /
+`0xbae0_1915_3fa8_c958`**. The corrected engine measures
+**16,423 decisions /
+`0x6d5c_f745_635d_0381`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
