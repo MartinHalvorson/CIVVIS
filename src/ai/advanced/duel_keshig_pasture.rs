@@ -291,15 +291,15 @@ mod tests {
 
     fn native_board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         let mut g = Game::new(2, 40, 26, 81_407, 250, 0);
-        for pid in 0..2 {
-            for unit in g.player_unit_ids(pid) {
-                g.remove_unit(unit);
-            }
+        // The Barbarians' too: a camp may open anywhere on the board.
+        for unit in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(unit);
         }
         for tile in g.map.tiles.values_mut() {
             tile.terrain = crate::name!("grassland");
             tile.feature = None;
             tile.resource = None;
+            tile.improvement = None;
         }
         g.current = 0;
         g.turn = 88;

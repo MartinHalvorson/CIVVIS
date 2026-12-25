@@ -18,6 +18,10 @@
 //! random won 41 of 137 six-player games against the old table and 9 of 131
 //! against this one; `docs/VICTORY_GENES.md`, section 12, has every lobby.
 //!
+//! Where **Science is the only race open**, every seat runs it from the first
+//! turn. Until 2026-12-25 it opened on nothing without the Score victory or with
+//! two or three civilizations, and turned to Science at turn 120.
+//!
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
 //!
@@ -116,6 +120,9 @@ impl AdvancedAi {
             {
                 None
             }
+            Some(majors) if majors > 1 && Self::only_space_is_raced_for(g, pid) => {
+                Some(VictoryTarget::Science)
+            }
             Some(majors) if majors > 2 => Self::split_opening(g, pid, majors),
             Some(2) if Self::congress_decides_a_duel(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2) if Self::may_found(g, pid, 2) => Some(VictoryTarget::Religion),
@@ -135,6 +142,17 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
+    }
+
+    /// Whether the space race is the one race this lobby leaves open. Every
+    /// seat ends up in it, so it is played for from the first turn. A game from
+    /// a Renaissance start on was not measured and opens as before.
+    fn only_space_is_raced_for(g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.science
+            && !(rules.culture || rules.diplomatic || rules.religious)
+            && g.world_era <= MEDIEVAL
+            && !super::battle_planner::mirrored_board(g, pid)
     }
 
     /// Whether a duel opens on Diplomacy. A rival that defends its cities

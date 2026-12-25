@@ -3560,10 +3560,9 @@ live `events.jsonl` state rows read for a rival. Rows are byte for byte
 unchanged without it.
 
 **`--journal SEED[,SEED]`** (2026-11-02) writes the measured seat's reasoning
-for those seeds — the `think!` lines on the Strategy, Military, Diplomacy,
-Research and Cities topics at Decision depth or above (Cities since
-2026-12-15: which city claims what, and why), as `t<turn> p<player> <topic> <headline> |
-<detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
+for those seeds — every `think!` line at Decision depth or above (all topics
+since 2026-12-25, policy cards, purchases, settling and faith among them), as
+`t<turn> p<player> <topic> <headline> | <detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
 so the ring never drops one, and recording changes no decision: seeds
 30700000–04 of a seat-paced King Domination batch replayed byte for byte. To
 replay one game of an earlier batch, repeat its `--start-seed`, `--games` and

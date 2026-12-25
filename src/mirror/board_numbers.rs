@@ -142,6 +142,21 @@ pub const BOARD_NUMBERS: &[(&str, &str, &str)] = &[
         "Faith price of each unit and building on the purchase menu",
     ),
     ("board_upgrade_gold", "gold", "Gold a unit's upgrade costs"),
+    (
+        "board_empire_science",
+        "science/turn",
+        "the seat's Science, from the game's own figure for each city",
+    ),
+    (
+        "board_empire_culture",
+        "culture/turn",
+        "the seat's Culture, from the game's own figure for each city",
+    ),
+    (
+        "board_empire_faith",
+        "faith/turn",
+        "the seat's Faith, from the game's own figure for each city",
+    ),
     ("board_trade_capacity", "routes", "Trade Route capacity"),
     ("board_spy_capacity", "spies", "Spy capacity"),
     (
@@ -336,6 +351,24 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
     }
 
     let seat = || "seat".to_string();
+    // The cities have rows of their own. With the game's figure for each of
+    // them taken as given, what is left is the income paid to the player and
+    // the percentages on the whole empire.
+    let cities: Option<Vec<_>> = state.cities.iter().map(|held| held.yields).collect();
+    if let Some(cities) = cities.filter(|cities| !cities.is_empty()) {
+        let mut sum = crate::rules::Yields::default();
+        for city in cities {
+            sum.add(city);
+        }
+        let ours = game.empire_yields(0, sum);
+        for (name, live, ours) in [
+            ("board_empire_science", state.science, ours.science),
+            ("board_empire_culture", state.culture, ours.culture),
+            ("board_empire_faith", state.faith_per_turn, ours.faith),
+        ] {
+            put(name, seat(), live.filter(|rate| *rate >= 0.0), ours);
+        }
+    }
     put(
         "board_trade_capacity",
         seat(),

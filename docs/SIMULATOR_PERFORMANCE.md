@@ -6083,3 +6083,30 @@ seat's costs once and grows by goal, where every stage had started afresh.
 | boards | change | pair by pair | same games and frames |
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 8 seeds | -0.94% | -0.83% to -1.02% | yes |
+
+## 2026-12-25 — shelter is looked for nearby on the globe, sites only for a Settler
+
+Two answers of the basic AI, which also plays the city-states and Barbarians:
+
+- A wounded unit whose side has no city looks for shelter within twelve steps.
+  On a flat map it asks only which enemies reach that far (#8171). On a globe
+  it still asked what every enemy in the world reaches, although `ReachRuler`
+  has measured globes since. Both use the near question now.
+- The city step asked for a practical settle site before it looked for a
+  Settler, on foot or in a queue, that would use one. City-states never have
+  one and asked every turn.
+
+### Evidence
+
+`site-bench` on globes and `simulate` on flat maps, instructions retired,
+against `main` at `a7d65f61ab`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.71% | -0.56% to -0.90% | yes |
+| flat, 100 turns, 4 seeds | -0.24% | -0.17% to -0.36% | yes |
+
+Counted alone on the globe: settle sites -0.30%, shelter -0.41%. Two more were
+tried and left out for saving under 0.3%: a distance check before a storm's
+forecast (-0.08%) and asking for a free district slot before the empire's Faith
+income (-0.03%: the cities' yields are only worked out later instead).

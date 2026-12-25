@@ -2,7 +2,7 @@
 //! written when it ends.
 
 use super::*;
-use civvis::reasoning::{Journal, Level, Topic};
+use civvis::reasoning::{Journal, Level};
 use std::collections::btree_map::Entry;
 
 /// The majors of one game, by player id.
@@ -404,11 +404,7 @@ pub(super) fn note_city_milestones(marks: &mut [Option<u32>; 2], count: usize, t
 pub(super) fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<String>) -> u64 {
     let delta = journal.since(cursor);
     for thought in delta.thoughts {
-        if !matches!(
-            thought.topic,
-            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research | Topic::Cities
-        ) || thought.level > Level::Decision
-        {
+        if thought.level > Level::Decision {
             continue;
         }
         let detail = if thought.detail.is_empty() {

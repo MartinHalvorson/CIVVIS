@@ -3657,3 +3657,32 @@ The engine before this change measures **16,912 decisions /
 `0x13c0_5d22_c74c_6347`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v124 (2026-12-25) — artifacts lie where history happened
+
+A rules correction (`src/game/antiquities.rs`). No map is made with Antiquity Sites or
+Shipwrecks any more. They are laid when the first civilization learns Natural History,
+mostly where a village was taken, a camp dispersed, a battle fought or a ship sunk, and
+an Artifact is of that event's era and people. The opening draws of every game shift.
+
+The engine before this change measures **16,443 decisions /
+`0x13c0_5d22_c74c_6347`**. The corrected engine measures
+**16,345 decisions /
+`0x3ad8_cd7c_4a04_ba56`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v125 (2026-12-25) — four percentages belong to the empire, not to its cities
+
+A rules correction (`src/game/empire_percent.rs`). International Space Agency,
+Collective Activism, Pericles's Surrounded by Glory and Antananarivo multiply the
+empire's whole Science and Culture, with the income paid to the player in it, where
+they were added to each city's own percentages.
+
+The engine before this change measures **16,345 decisions /
+`0x3ad8_cd7c_4a04_ba56`**. The corrected engine measures
+**16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. Four of the five games are the same to the last action;
+the six-player one parts at its 4,716th, a move of Greece's. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

@@ -142,11 +142,23 @@ fn a_released_assignment_opens_like_a_free_seat_and_a_live_one_stays() {
 fn the_space_opening_stays_inside_the_adaptive_lobby_and_clock() {
     for players in [2, 3, 4, 6, 8] {
         let mut g = opening(players);
-        g.victory_conditions = VictoryConditions::parse("science,score").unwrap();
-        assert_eq!(choice(&g), (players >= 4).then_some(VictoryTarget::Science));
-        g.victory_conditions.score = false;
-        assert_eq!(choice(&g), None);
-        g.victory_conditions.score = true;
+        for open in ["science", "science,domination", "science,score"] {
+            lobby(&mut g, open);
+            for rung in ["prince", "immortal"] {
+                g.difficulty = rung.to_string();
+                let read = choice(&g);
+                assert_eq!(read, Some(VictoryTarget::Science), "{open}, {rung}");
+            }
+        }
+        // Beside the host's players and from a late start it waits, as before.
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_observed).insert((4, 8));
+        let before = (players >= 4).then_some(VictoryTarget::Science);
+        assert_eq!(choice(&live), before);
+        let mut late = g.clone();
+        late.world_era = INDUSTRIAL;
+        assert_eq!(choice(&late), None);
+        g.difficulty = "prince".to_string();
         g.max_turns = 120;
         assert_eq!(choice(&g), None);
         g.max_turns = 250;
@@ -455,10 +467,8 @@ fn points_opening_covers_any_table_left_to_the_tally() {
 #[test]
 fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
     let mut g = opening(2);
-    for enabled in ["domination", "domination,score,science"] {
-        g.victory_conditions = VictoryConditions::parse(enabled).unwrap();
-        assert_eq!(choice(&g), None, "{enabled}");
-    }
+    lobby(&mut g, "domination");
+    assert_eq!(choice(&g), None);
     for players in [3, 4, 6] {
         let mut g = opening(players);
         g.victory_conditions = VictoryConditions::parse("score").unwrap();

@@ -2100,10 +2100,16 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-One row remains, the Dark Age card Letters of Marque. The file that deletes it
-and Twilight Valor loads only in the Dramatic Ages mode
+No row remains. The file that deletes the Dark Age cards Letters of Marque and
+Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
 Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Letters of Marque** has its rules since 2026-12-25: twice the Production for
+naval raiders, 2 more Movement for them, twice the Gold for every unit that
+plunders a Trade Route, and half of all six yields from our own routes. The
+percents on a route add up (`Game::with_leader_route_yields`), so João III's +50%
+abroad cancels it. 🟡 No logged seat has slotted it, so the sums are the rows'.
 
 **Twilight Valor** has its rules since 2026-12-24
 (`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
@@ -3346,7 +3352,8 @@ outnumber Crabs. Before that a single lottery drew each tile's resource by the
 same weights.
 
 A resource with a zero weight is not placed by the generator. That is
-intentional: artifacts are assigned only by their later, dedicated quota pass.
+intentional: Antiquity Sites and Shipwrecks are laid in play (see "Artifacts
+lie where history happened" below).
 The fidelity audit compares every exported land and sea weight against the
 installed game data, and a mapgen test pins the full shipped table.
 
@@ -3822,7 +3829,7 @@ matched; only the Dark Age set did not:
   (`Intercontinental=0`) — no route capacity, no Gold, which were both
   invented. **Letters of Marque** supplies +100% plunder from every unit, +100%
   Production and 2 Movement for naval raiders, and −50% Trade Route yields at
-  both ends; it is not modelled. **Elite Forces** +2 maintenance (was 1) and
+  both ends; it is modelled since 2026-12-25. **Elite Forces** +2 maintenance (was 1) and
   Industrial–Future (was Classical–Renaissance).
 - **Six cards CIVVIS never carried**, now on the roster with the shipped
   amounts: Collectivism (Modern–Atomic: +2 Housing, +1 Food per worked
@@ -4669,7 +4676,7 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
 their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
-healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+healing abroad) is modelled too, and so is Letters of Marque. An ordinary game
 offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
@@ -7094,10 +7101,17 @@ taken out, against 1 in 12,608 turns that did not.
 **Disrupt Rocketry, live.** `docs/CLOCK_MARGIN.md` finds three to four turns
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
-Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, the World
-Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
-Valor and Letters of Marque.
+**A Great Work Heist** takes a work the city houses ("Steal
+{1_GreatWorkName} from this city"), with its own artist and era. Until
+2026-12-25 it took the last of its kind the victim had made, wherever that was.
+🟡 Which of several works in one city it takes is not named; ours is the first.
+
+**World Religion's +10** is for religious combat only. The text says "Combat and
+Religious", but its one modifier is
+`MODIFIER_MAJOR_PLAYERS_ADJUST_UNITS_RELIGIOUS_STRENGTH_BY_RELIGION_TYPE`, so a
+Warrior Monk's blow gains nothing from it. 🟡 No live fight shows either.
+
+Open: who chooses the Holy City.
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7892,6 +7906,73 @@ Military Engineer with a Railroad.
 pillage a road and another repair it. The rows name neither the units nor a price, and no
 log shows either for certain.
 
+## Artifacts lie where history happened (2026-12-25)
+
+CIVVIS scattered six Antiquity Sites and two Shipwrecks for each civilization
+over the map when it was made, and a dig brought up an Artifact of a random
+past era and a random people. The game lays them during play, where something
+happened, and the Artifact remembers it: `ChooseArtifact.lua` names a tribal
+village, a Barbarian camp, a battle fought, a ship sunk or a "heroic relic",
+with the era and the people of it, and lets the digger pick a side of the two
+that fought.
+
+No shipped file says how the plots are picked. The live logs do: 184 games in
+which sites came into view, with every village taken, camp dispersed and blow
+struck that the seat saw before then.
+
+| Open land | plots | with a site |
+|---|---|---|
+| something had happened there | 3,962 | 18.3% |
+| nothing we saw | 28,147 | 6.6% |
+| nothing, on our own land and watched since before turn 60 | 3,114 | 4.6% |
+
+| Water | plots | with a wreck |
+|---|---|---|
+| a ship had sunk there | 1,009 | 3.7% |
+| coast, nothing we saw | 69,400 | 0.37% |
+| ocean, nothing we saw | 162,995 | 0.05% |
+
+What the engine now does:
+
+- **How many.** At most 36 land sites and 12 wrecks came into view with six
+  civilizations and 12 and 4 with two: `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 and
+  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2, for the whole world.
+- **When.** Once, for the first major civilization to learn Natural History.
+  Events of the last turns before our own Natural History leave fewer sites
+  than older ones, as they would if a rival had learned it first. 🟡 That is
+  inferred: no log shows the moment.
+- **Where.** By lot over every open plot. A plot where something happened
+  draws four lots on land for one of a plot without a past; at sea a plot where
+  a ship sank draws 70, other coast 7 and other ocean 1. Several events on a
+  plot count no more than one. 🟡 The lots are the measured ratios, rounded.
+- **Never** on another resource, a district or an improvement. None of 6,035
+  land plots with another resource had one. Of 56,079 plots built over by the
+  time the sites came into view 377 had one, 0.7% against 8.0% of the open
+  ones; those are taken for land built on after the sites were laid. Nor does
+  one lie on a natural wonder or on sea ice, and no two sites on land are
+  neighbours: the nearest other site to 3,787 of them was never closer than
+  two tiles, and was at two for 1,983.
+- **The resources' own terrain rows are not read.** `Resource_ValidTerrains`
+  gives the wreck coast alone and `Resource_ValidFeatures` leaves fissures and
+  volcanic soil out for the site, yet 92 of 383 wrecks lay in the ocean, 16 on
+  reefs, 48 sites on fissures and 52 on volcanic soil.
+- **What lies there** is the first thing that happened on the plot. Of 29
+  Artifacts from plots with one, 19 were of the world era in which we first saw
+  something happen there, 10 of an older one and none of a newer, which leaves
+  room for events we did not see. No Artifact is of an era after the
+  Industrial one (`ARCHAEOLOGY_MAX_ERA` 4).
+- **Whose it is.** The people who took the village, dispersed the camp or
+  attacked; in a fight the digger may take the other side instead. 🟡 There is
+  no order for that choice: the engine takes the other side when the digger
+  already has a piece of the first people from that era and none of the
+  second, as a themed museum needs three peoples.
+- 🟡 A site on a plot without a past gives a random past era and a random
+  major civilization, as every site did before.
+
+No player's view shows what lies in the ground. A mirrored board gets its sites
+from the host and lays none. A game that opens in the Modern era or later has
+its sites from the first turn.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -8179,6 +8260,38 @@ and the live bridge does not send it yet, so a live seat never plans on it. A
 simulated seat takes the job from a tile away, when the share is worth more than the
 charge and than a turn of the city's own Production, as an Aztec one does for a
 district.
+
+## Four percentages belong to the empire, not to its cities (2026-12-25)
+
+`game/empire_percent.rs`. International Space Agency, Collective Activism and Pericles's
+Surrounded by Glory (5% for each city-state under us) and Antananarivo (2% Culture for
+each Great Person, up to 30%) are `EFFECT_ADJUST_PLAYER_YIELD_MODIFIER_PER_TRIBUTARY` and
+`..._PER_EARNED_GREAT_PERSON`: effects on the player. We added them to each city's sum of
+percentages, so they did not multiply the cities' other bonuses, nor Raj's income.
+
+The game shows (cities + Raj) x (1 + percent). From 110 logged games, on every turn with
+one of the four:
+
+| Percentage | Turns | Exact |
+|---|---:|---:|
+| Antananarivo | 387 | 386 |
+| Pericles | 173 | 173 |
+| International Space Agency | 30 | 30 |
+| Collective Activism | 19 | 19 |
+
+The one miss is the turn a Raj was slotted, before it pays. `civvis-20261223T054123Z`,
+turn 142: 130.1 Culture from cities and 10 from Raj came to 182.137 at 30%.
+
+`live_divergence` now compares the seat's own Science, Culture and Faith
+(`board_empire_*`), taking each city's figure from the game. Before, it compared only
+cities, so a rule of this kind could not show. In the 24 games of the 110 with the most
+such turns, city Culture that agrees to 0.05 went from 93.5% to 98.7% of 28,905
+city-turns, and Science from 95.3% to 96.2%. A mirrored board still misses Antananarivo's
+share: the game does not export how many Great People we have earned. The live seat plans
+on the game's own total, so its income is right.
+
+**From the rows alone:** that two of the four add up and do not chain, and that they
+count a founder belief's Science and Culture as they count Raj's.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 
