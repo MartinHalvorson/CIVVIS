@@ -244,6 +244,16 @@ impl<'a, 'b> UnitShop<'a, 'b> {
             .then(|| self.model_price(unit, spec, formation, currency))
     }
 
+    /// A quick first question that settles most units: the largest formation the city may
+    /// sell, `None` where it sells the unit in no form.
+    fn largest_for_sale(&self, unit: Name) -> Option<u8> {
+        // Neither the host's own menu nor Lahore asks what the player has researched.
+        let sold_regardless =
+            || !self.buyer.game.host_purchasable.is_empty() || unit == crate::name!("nihang");
+        let trained = self.menu.largest_formation(unit);
+        trained.or_else(|| sold_regardless().then_some(0))
+    }
+
     fn sells(
         &self,
         unit: Name,
@@ -422,14 +432,16 @@ impl<'a, 'b> UnitShop<'a, 'b> {
 
     /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
     /// size and one currency after another.
-    pub(super) fn purchases(&self, keep: bool) -> impl Iterator<Item = Action> + '_ {
-        let units = self.buyer.game.rules.units.keys();
-        units.flat_map(move |&unit| {
-            (0..=2).flat_map(move |formation| {
-                Currency::ALL
-                    .into_iter()
-                    .filter_map(move |currency| self.purchase(unit, formation, currency, keep))
-            })
-        })
+    pub(super) fn add_purchases(&self, keep: bool, purchases: &mut Vec<Action>) {
+        for &unit in self.buyer.game.rules.units.keys() {
+            let Some(largest) = self.largest_for_sale(unit) else {
+                continue;
+            };
+            for formation in 0..=largest {
+                for currency in Currency::ALL {
+                    purchases.extend(self.purchase(unit, formation, currency, keep));
+                }
+            }
+        }
     }
 }

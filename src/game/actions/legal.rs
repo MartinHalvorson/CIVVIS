@@ -1029,7 +1029,7 @@ impl Game {
         }
 
         if let Some(shop) = shop.as_ref() {
-            purchases.extend(shop.purchases(cache_unit_prices));
+            shop.add_purchases(cache_unit_prices, &mut purchases);
         }
 
         let mut empire = Vec::new();

@@ -475,6 +475,23 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// A quick first question that settles most units: the largest formation of this one
+    /// that the city may offer (0 for the unit alone), `None` where it offers it in no form.
+    /// A unit that no city trains, such as a Missionary, passes too once it is unlocked.
+    pub(in crate::game) fn largest_formation(&self, unit: Name) -> Option<u8> {
+        let unit = self.tables.unit_meta(unit)?;
+        // Only a paused order may be for a unit that is out of date or someone else's.
+        let may_begin = || self.is_ours(unit.unique_to) && !self.is_obsolete(unit);
+        if !(self.has_commitments || may_begin()) || !self.is_open(unit) {
+            return None;
+        }
+        Some(match self.formations_of(unit) {
+            [_, true] => 2,
+            [true, false] => 1,
+            [false, false] => 0,
+        })
+    }
+
     /// Whether the player can train the unit anywhere, and the city has a place for it.
     /// Without both it is offered in no form, whatever has been paid.
     #[inline]
