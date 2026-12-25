@@ -138,6 +138,7 @@ fn the_search_finds_what_following_every_trader_finds() {
             let at = game.map.tiles.index_of(*pos).unwrap();
             ground[at] = CITY | MEETS | OPEN;
         }
+        let to_a_city = game.steps_to_a_city(&ground);
         for water in [None, Some(WATER_RANGE), Some(45)] {
             let posts: Vec<u32> = homes
                 .iter()
@@ -150,7 +151,7 @@ fn the_search_finds_what_following_every_trader_finds() {
             };
             let range = TraderRange { water, posts };
             for (_, origin) in &homes {
-                let found = game.cities_a_trader_reaches(&ground, *origin, &range);
+                let found = game.cities_a_trader_reaches(&ground, &to_a_city, *origin, &range);
                 let plain = plain_search(&game, &ground, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
@@ -159,7 +160,7 @@ fn the_search_finds_what_following_every_trader_finds() {
                     .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
                     .count();
                 out_of_reach += homes.len() - 1 - found.len();
-                let bare = game.cities_a_trader_reaches(&ground, *origin, &without);
+                let bare = game.cities_a_trader_reaches(&ground, &to_a_city, *origin, &without);
                 past_a_post += usize::from(bare != found);
             }
         }

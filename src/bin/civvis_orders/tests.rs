@@ -12294,6 +12294,7 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
     let action = Action::FoundReligion {
         follower: "work_ethic".into(),
         founder: "tithe".into(),
+        city: None,
     };
 
     assert!(
