@@ -2445,9 +2445,9 @@ and warm water as a flat map's do.
 order of its own, so a seed is not plot for plot the game's world. 🟡 A river's
 direction is counted in turns here, not named by compass point, and each step
 is valued by the plot at the far end of the edge it lays; the script values a
-plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
-`FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
-unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
+plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
+`FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
+[its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
 🟡 The division of the land into one region for each start is compiled, and so
 is the score that puts a region's plots in order. Both remain CIVVIS's own. What
@@ -2471,10 +2471,36 @@ against 64 recorded Continents games. Live figures cover revealed plots only.
 On 84x54 Continents worlds the new generator gives 204 land plots per volcano,
 9.8% Mountains and 24.3% Hills. The live games show 198, 8.2% and 26.3%.
 
-🟡 `Map.FindSecondContinent` is compiled. CIVVIS reads it as two continents within
-range of the plot. Earth maps place these features by hand, so they keep their
+`Map.FindSecondContinent` is compiled, and is read in
+[the next section](#how-land-becomes-continents-2026-12-25). Earth maps place these features by hand, so they keep their
 own density and no seam pass. `CAPABILITY_MEGADISASTERS` doubles the volcano
 budget under Apocalypse, and map generation does not yet see game modes here.
+
+## How land becomes continents (2026-12-25)
+
+`TerrainBuilder.StampContinents` and `Map.FindSecondContinent` are compiled. Both
+were read in the game's own library. The code is `src/mapgen/continents.rs`.
+
+An *area* is land joined without crossing water or a mountain. The number of
+continents is `Maps.Continents`, as before.
+
+| Rule | The engine before |
+|---|---|
+| An area gets a continent of its own when it has more tiles than the land divided by the number of continents and by three | half an even share, and mountains did not part areas |
+| If none has as many, the measure is the size of the *n*th largest area | the largest areas until there were enough |
+| The rest are dealt one at a time to the area with the most tiles for each continent it has | largest remainders |
+| An area is parted by growing all its continents at one pace. The first starts from the tile farthest from the edge of the area, each other from the tile farthest from the edge and from all before it | the first from a tile drawn at random, each other from the tile farthest from those before it, out on the coast |
+| Any other area goes whole to the continent nearest to the mean of its tiles' coordinates | the nearest starting tile of a continent to its closest shore |
+| Mountains and lakes go to the nearest continent, tile by tile | mountains with their area; lakes to none |
+
+A seam is land with land of another continent within three tiles. Water is on no
+seam. CIVVIS counted straits too, and since `AddTerrainFromContinents` divides the
+number of seam plots by the volcanoes it wants there, it rolled too few of them
+along the seams.
+
+🟡 On a globe an island goes tile by tile, because its tiles' coordinates have no
+mean. 🟡 Which tile is taken among equally far ones depends on the order the game
+walks the map in, and is ours.
 
 ## Nuclear accidents, and an audit that had never run (2026-12-24)
 

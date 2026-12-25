@@ -20,7 +20,7 @@ fn is_salt_water(tile: &Tile) -> bool {
     matches!(tile.terrain.as_str(), "coast" | "ocean")
 }
 
-fn is_water(tile: &Tile) -> bool {
+pub(super) fn is_water(tile: &Tile) -> bool {
     matches!(tile.terrain.as_str(), "coast" | "ocean" | "lake")
 }
 
