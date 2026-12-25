@@ -99,7 +99,7 @@ fn nobody_goes_when_the_pad_is_held_or_there_is_none() {
         .get_mut(&cities[PAD])
         .unwrap()
         .districts
-        .remove(&crate::name!("spaceport"));
+        .remove(crate::name!("spaceport"));
     assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &none), None);
 }
 
