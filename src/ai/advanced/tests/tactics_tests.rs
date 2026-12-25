@@ -605,6 +605,11 @@ fn jet_planners_priority_target_escorted_air_defenses() {
 fn armies_and_fleets_receive_domain_specific_shared_orders() {
     let mut g = Game::new_full(2, 24, 16, 78, 80, 0, false);
     g.at_war.insert((0, 1));
+    // The Warriors the players open with would join these armies.
+    let starting: Vec<u32> = g.units.keys().copied().collect();
+    for unit in starting {
+        g.remove_unit(unit);
+    }
 
     let land_candidates = quietest_first(
         &g,

@@ -694,6 +694,11 @@ mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
+/// Science and Culture going into the technology and civic under study. See
+/// `game/study.rs`.
+mod study;
+#[cfg(test)]
+mod study_tests;
 /// Villages and Barbarian Outposts that borders reach. See
 /// `game/swallowed_sites.rs`.
 mod swallowed_sites;
@@ -9078,6 +9083,11 @@ pub struct PlayerAside {
     /// every native game.
     #[serde(default)]
     pub borders_enforced: Option<bool>,
+    /// AI difficulty (1 to 8) received from a live game. Generic self-play
+    /// level zero means no grants. A live Prince AI also has zero steps
+    /// above Prince, but gets the first step of yield bonuses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_bonus_difficulty: Option<usize>,
     /// Diplomatic Visibility this seat holds on each rival AS THE HOST REPORTS
     /// IT (`GetVisibilityOn`, the `GameInfo.Visibilities` index), when a live
     /// mirror has said so. A native game derives the level in
@@ -9893,6 +9903,7 @@ pub struct Player {
     pub dvp: i64, // diplomatic victory points
     #[serde(default = "normal_age")]
     pub age: String,
+    /// Culture put into civics, however it was paid: a home tourist per 100.
     #[serde(default)]
     pub culture_lifetime: f64,
     #[serde(default)]
@@ -14220,7 +14231,7 @@ impl Game {
                 continue;
             }
             g.spawn_unit("settler", i, *pos);
-            g.spawn_unit("warrior", i, *pos);
+            g.place_start_soldier("warrior", i, *pos);
             // Above Prince the AI seats open with extra soldiers, and their
             // first cities bring extra Settlers and Builders, as the shipped
             // `Eras.xml` bonus start table describes. An exempt seat opens
@@ -14708,7 +14719,7 @@ impl Game {
     /// on no AI side of the bargain. One answer for every discrete grant the
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
-    /// (`Rules::cheat_rung`; level 0 is `None`), whoever plays it. Any other
+    /// (`Rules::cheat_rung`; level 0 is `None` except a mirrored Prince AI). Any other
     /// major reads the game's rung (at a Prince table Prince's, which makes no
     /// discrete grant) unless a person holds it or it is exempt.
     /// The yield percentage is `handicap_yield_pct`'s to say, because an
@@ -14716,6 +14727,9 @@ impl Game {
     /// table with nobody outside the bargain pays none (`rung_yield_pct`).
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
+            if level == 0 && self.players[pid].observed_bonus_difficulty == Some(4) {
+                return self.rules.difficulties.get("prince");
+            }
             return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
         }
         (self.takes_handicap(pid) && !self.is_human_seat(pid)).then(|| self.difficulty_spec())
@@ -20437,6 +20451,8 @@ mod diplomatic_relations_tests;
 #[cfg(test)]
 mod favor_income_tests;
 
+#[cfg(test)]
+mod shown_ground_tests;
 #[cfg(test)]
 mod world_lap_tests;
 

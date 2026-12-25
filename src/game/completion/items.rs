@@ -435,10 +435,7 @@ impl Game {
                 player.co2_emissions -= 1_000.0 * effect("co2_recaptured");
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
-            "launch_earth_satellite" => {
-                let whole_map = self.map.tiles.keys().copied();
-                self.players[pid].explored.extend(whole_map);
-            }
+            "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {
                 // The best planet known on the day. A later survey does not turn the ship.
@@ -499,14 +496,7 @@ impl Game {
     fn moon_landing_inspires(&mut self, pid: usize) {
         let cities = self.player_city_ids(pid).into_iter();
         let science: f64 = cities.map(|city| self.city_yields(city).science).sum();
-        let bonus = 10.0 * science;
-        let player = &mut self.players[pid];
-        player.culture_lifetime += bonus;
-        if player.civic.is_some() {
-            player.civic_progress += bonus;
-        } else {
-            player.civic_overflow += bonus;
-        }
+        self.study_with_culture(pid, 10.0 * science);
     }
 
     fn complete_product(&mut self, pid: usize, cid: u32, product: Name) -> bool {

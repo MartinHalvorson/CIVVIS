@@ -1536,6 +1536,10 @@ pub struct StateRival {
     /// [`StateSnapshot::cheat_level`]. `None` for a rival it gave none.
     #[serde(default)]
     pub cheat_level: Option<usize>,
+    /// The AI fix's explicit difficulty in Civ VI numbering (1 to 8).
+    /// Separates the three unpaid starts from Prince's first yield step.
+    #[serde(default)]
+    pub bonus_difficulty: Option<usize>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's
@@ -1983,6 +1987,10 @@ pub struct StateSnapshot {
     /// Mirrored into [`Game::seat_cheat_levels`] by [`apply_cheat_levels`].
     #[serde(default)]
     pub cheat_level: Option<usize>,
+    /// The AI fix's explicit difficulty in Civ VI numbering (1 to 8).
+    /// Separates the three unpaid starts from Prince's first yield step.
+    #[serde(default)]
+    pub bonus_difficulty: Option<usize>,
     /// Civ 6 type names of COMPLETED research, e.g. `TECH_BRONZE_WORKING`.
     #[serde(default)]
     pub techs: Vec<String>,

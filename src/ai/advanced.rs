@@ -1386,27 +1386,6 @@ struct UnitTurnFlags {
     decline_settlers: bool,
 }
 
-/// One exact attack candidate after its ordinary one-unit evaluation.  Keeping
-/// the components lets the bounded friendly-volley extension replace the
-/// reply price with the reply after both teammates have acted, rather than
-/// pretending the opponent moves in the middle of a friendly volley.
-struct TacticalAttackCandidate {
-    score: f64,
-    target: Pos,
-    action: Action,
-    /// A simulated direct kill with a positive immediate exchange and a
-    /// survivable post-strike tile. It outranks a nonlethal option:
-    /// a unit that can be removed now does not get another turn to heal,
-    /// retreat, pillage, or join a focus fire sequence.
-    lethal_kill: bool,
-    /// Exact attack value, required threshold, local-odds caution, priced
-    /// forcing reply, and any cooperative-volley setup credit.
-    parts: [f64; 5],
-    /// Preserve the generator's deterministic order when scores and targets
-    /// tie (for example, a hybrid unit's ranged and melee actions).
-    order: usize,
-}
-
 /// The exact immediate result of a ground tactical attack.  The score remains
 /// available to callers that price a normal exchange; the kill bit is kept
 /// separate so a later reply estimate cannot erase an enemy that is already
@@ -10525,6 +10504,9 @@ mod science_gold_buys_the_library;
 /// `science-lane-outlasts-the-futile-counter`: see
 /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
 mod science_lane_outlasts_the_futile_counter;
+/// A trailing Science seat leaves for Culture on level terms: see
+/// `advanced/science_leaves_for_culture.rs`.
+mod science_leaves_for_culture;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;

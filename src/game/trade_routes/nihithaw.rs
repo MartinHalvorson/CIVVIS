@@ -32,7 +32,7 @@ impl Game {
         self.owns_civ_unique(pid, "Cree")
     }
 
-    fn host_runs(&self, pid: usize) -> bool {
+    pub(in crate::game) fn host_runs(&self, pid: usize) -> bool {
         pid == MIRRORED_SEAT && !self.host_observed.is_empty()
     }
 

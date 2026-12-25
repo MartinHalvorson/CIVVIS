@@ -6131,6 +6131,15 @@ def check_three_fronts(bar: Bar, address: str) -> None:
     # Peace with Greece, with the tally.
     assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
     assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Egypt takes Rome's last city. Its seat is still told it is at war, and
+    # China once was with it: the board says who is out, and shows no war of
+    # Rome's under a shape that counts the two left fighting.
+    fallen = bar.ev(f"""{read}((last => ({{...last, turn: 15,
+      players: last.players.map(player => ({{...player, alive: player.id !== 0, at_war_with_me: player.id > 1}})),
+      wars: last.wars.map(war => war.defender === 0 ? {{...war, ended: 15, fronts: war.fronts.map(front => ({{...front, ended: 15}}))}} : war)
+    }}))(window.__frontsFrames[4]))""")
+    assert fallen["shape"] == "1 v 1", fallen
+    assert [card[:3] for card in fallen["cards"]] == [[civ, False, "Rome is out"] for civ in ("Greece", "Egypt", "China")], fallen["cards"]
     # Every line is told once.
     told = [tuple(line) for line in seen[4]["lines"]]
     assert len(told) == len(set(told)), told
