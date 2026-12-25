@@ -53,7 +53,7 @@ sys.path.insert(0, str(HERE))
 
 import civ6_env as env  # noqa: E402
 import civ6_play  # noqa: E402
-from civ6_control import install  # noqa: E402
+from civ6_control import gamelock, install  # noqa: E402
 
 LAB = Path(os.environ.get("CIVVIS_CIV6_LAB") or Path.home() / "civvis-civ6-lab")
 SUPPORT = "Library/Application Support"
@@ -69,6 +69,8 @@ LOADING = 2
 #: Mac together stays under 90%. The user may be working on it.
 ROOM = 24.0
 TURN_LIMIT_S = 180
+#: Set when the run is broken off: no other game starts.
+BROKEN_OFF = threading.Event()
 
 #: Nobody watches these games: no sound, small windows, nothing drawn but the interface.
 APP_OPTIONS = {"RenderWidth": 1280, "RenderHeight": 800, "FullScreen": 0, "EnableAudio": 0, "PlayIntroVideo": 0,
@@ -198,25 +200,50 @@ def accepted_version(options: str) -> str | None:
     return found.group(1) if found else None
 
 
-def lab_pids() -> set[int]:
-    """The games of this lab, by the note each home keeps."""
-    found = set()
-    for note in (LAB / "homes").glob("*/pid"):
-        try:
-            found.add(int(note.read_text()))
-        except (OSError, ValueError):
-            pass
+def require_notice(options: Path) -> None:
+    """Only the user accepts the game's copyright notice (docs/CIV6_COMPUTER_CONTROL.md). Their record comes
+    along in the copy of their options; it is never written here."""
+    accepted = accepted_version((options / "UserOptions.txt").read_text(errors="replace"))
+    installed = installed_version(env.install_dir() / "Civ6.app")
+    if accepted != installed:
+        raise SystemExit("open Civilization VI once and answer its copyright notice: "
+                         f"{accepted or 'nothing'} is accepted, {installed} is installed")
+
+
+def open_games() -> dict[int, int | None]:
+    """Every open Civilization VI: its process, and which home of this lab it was started with, if any."""
+    found = {}
+    for pid in env.game_pids():
+        told = subprocess.run(["ps", "-Ewwo", "command=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout
+        home = re.search(re.escape(f"CFFIXED_USER_HOME={LAB}/homes/") + r"(\d+)\b", told)
+        found[pid] = int(home.group(1)) if home else None
     return found
 
 
 def seat_taken() -> str | None:
     """Why no game may start: a Civ VI of the user's or of another harness, or a mod another
     harness has put into the app for its own game."""
-    others = set(env.game_pids()) - lab_pids()
+    others = sorted(pid for pid, home in open_games().items() if home is None)
     if others:
-        return f"another Civilization VI is open ({', '.join(map(str, sorted(others)))})"
+        return f"another Civilization VI is open ({', '.join(map(str, others))})"
     left = sorted(folder.name for folder in (assets() / "DLC").glob("[Cc]ivvis*"))
     return f"a harness has its mods in the app ({', '.join(left)})" if left else None
+
+
+def claim_home(number: int):
+    """An open, locked file: this run has the home to itself. None when another run has it. Ends a game that
+    was left over in it by a run that was killed."""
+    (LAB / "homes" / str(number)).mkdir(parents=True, exist_ok=True)
+    file = open(LAB / "homes" / str(number) / "lock", "w")  # noqa: SIM115 - held as long as the run plays
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        file.close()
+        return None
+    for pid, home in open_games().items():
+        if home == number:
+            os.kill(pid, signal.SIGKILL)
+    return file
 
 
 def make_home(number: int, *, save_every_turn: bool = False, ai_logs: bool = False) -> Path:
@@ -232,13 +259,7 @@ def make_home(number: int, *, save_every_turn: bool = False, ai_logs: bool = Fal
     for name in ("AppOptions.txt", "GraphicsOptions.txt", "UserOptions.txt", "InputSettings.json", "SoundOpts.txt"):
         if (user / OPTIONS / name).exists():
             shutil.copy2(user / OPTIONS / name, options / name)
-    # Only the user accepts that notice (civ6_control/README.md). Their record comes along in the copy;
-    # it is never written here.
-    accepted = accepted_version((options / "UserOptions.txt").read_text(errors="replace"))
-    installed = installed_version(env.install_dir() / "Civ6.app")
-    if accepted != installed:
-        raise SystemExit("open Civilization VI once and answer its copyright notice: "
-                         f"{accepted or 'nothing'} is accepted, {installed} is installed")
+    require_notice(options)
     aspyr = user / SUPPORT / CIV / "Aspyr"
     if aspyr.is_dir():
         shutil.copytree(aspyr, root / SUPPORT / CIV / "Aspyr", dirs_exist_ok=True)
@@ -342,7 +363,7 @@ def idle_percent() -> float:
 def loading_place():
     """An open, locked file: one of the LOADING places for a game that loads its map. Closing it frees the place."""
     (LAB / "locks").mkdir(parents=True, exist_ok=True)
-    while True:
+    while not BROKEN_OFF.is_set():
         for number in range(LOADING):
             file = open(LAB / "locks" / f"loading-{number}", "w")  # noqa: SIM115 - held until the first turn
             try:
@@ -351,6 +372,7 @@ def loading_place():
             except OSError:
                 file.close()
         time.sleep(0.5)
+    return open(os.devnull)  # noqa: SIM115 - no game starts any more
 
 
 class Game:
@@ -376,7 +398,8 @@ class Game:
             if reason != told:
                 self.say(f"waiting: {reason}")
                 told = reason
-            time.sleep(5)
+            if BROKEN_OFF.wait(5):
+                return
         make_home(self.number, save_every_turn=bool(self.keep), ai_logs=self.ai_logs)
         shutil.rmtree(self.logs, ignore_errors=True)
         saves = self.root / DOCUMENTS / "Saves/Single"
@@ -418,9 +441,9 @@ class Game:
         self.prepare()
         place = loading_place()
         try:
-            while (idle := idle_percent()) < ROOM:
+            while (idle := idle_percent()) < ROOM and not BROKEN_OFF.is_set():
                 self.say(f"waiting: {idle:.0f}% of the processors are idle")
-                time.sleep(8)
+                BROKEN_OFF.wait(8)
             return self._play(place)
         finally:
             place.close()
@@ -430,6 +453,8 @@ class Game:
         environ = dict(os.environ, HOME=str(self.root), CFFIXED_USER_HOME=str(self.root), SteamAppId="289070",
                        SteamGameId="289070", SDL_MAC_BACKGROUND_APP="1")
         self.out.mkdir(parents=True, exist_ok=True)
+        if BROKEN_OFF.is_set():
+            return "broken off"
         started = moved = time.monotonic()
         with open(self.out / "game.out", "w") as sink:
             # No lower priority: under `taskpolicy -c utility` a turn takes three times as long, even
@@ -526,7 +551,13 @@ def job(number: int, line: str, *, ai_logs: bool = False) -> Game:
 
 
 def take(jobs: Path) -> str | None:
-    """The next line of the list, taken off it. Several runs may share one list."""
+    """The next line of the list, taken off it. Several runs may share one list. None at its end, at a line
+    `stop`, and while the operator's halt is on."""
+    if BROKEN_OFF.is_set():
+        return None
+    if halted := gamelock.operator_halt_description():
+        print(f"no more games: {halted}", flush=True)
+        return None
     (LAB / "locks").mkdir(parents=True, exist_ok=True)
     with open(LAB / "locks" / "jobs", "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
@@ -541,30 +572,45 @@ def take(jobs: Path) -> str | None:
 
 def run(jobs: Path, parallel: int, first: int = 1, ai_logs: bool = False) -> int:
     """Play the list with `parallel` games at a time. Returns how many games did not end as they should."""
-    failed = []
+    require_notice(Path.home() / OPTIONS)
+    failed, playing = [], {}
 
     def worker(number: int) -> None:
-        time.sleep(8 * (number - first))
-        while line := take(jobs):
-            game = None
-            try:
-                game = job(number, line, ai_logs=ai_logs)
-                ending = game.play()
-                if ending.startswith(("stuck", "the game ended")):
+        home = claim_home(number)
+        if home is None:
+            print(f"home {number} belongs to another run: choose others with --first", flush=True)
+            return
+        with home:
+            BROKEN_OFF.wait(8 * (number - first))
+            while line := take(jobs):
+                try:
+                    game = playing[number] = job(number, line, ai_logs=ai_logs)
+                    ending = game.play()
+                    if ending.startswith(("stuck", "the game ended", "broken off")):
+                        failed.append(line)
+                except Exception as error:  # noqa: BLE001 - one broken game must not end the others
                     failed.append(line)
-            except Exception as error:  # noqa: BLE001 - one broken game must not end the others
-                failed.append(line)
-                print(f"{time.strftime('%H:%M:%S')} [{number}] FAILED {line}: {type(error).__name__}: {error}", flush=True)
-                if game:
-                    game.stop()
+                    print(f"{time.strftime('%H:%M:%S')} [{number}] FAILED {line}: {type(error).__name__}: {error}", flush=True)
 
-    threads = [threading.Thread(target=worker, args=(number,)) for number in range(first, first + parallel)]
+    threads = [threading.Thread(target=worker, args=(number,), daemon=True) for number in range(first, first + parallel)]
     for thread in threads:
         thread.start()
-    for thread in threads:
-        thread.join()
+    try:
+        for thread in threads:
+            thread.join()
+    except KeyboardInterrupt:
+        # The games run in sessions of their own: without this they would play on with nobody to read them.
+        BROKEN_OFF.set()
+        for game in playing.values():
+            game.stop()
+        for thread in threads:
+            thread.join(timeout=30)
     print("done" + "".join(f"\n  did not end well: {line}" for line in failed), flush=True)
     return len(failed)
+
+
+def interrupt(*_) -> None:
+    raise KeyboardInterrupt
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -587,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("a folder or --ref, not both")
         print(args.name, build_arm(args.name, args.source, args.ref))
         return 0
+    signal.signal(signal.SIGTERM, interrupt)
     return 1 if run(args.jobs, args.parallel, args.first, args.ai_logs) else 0
 
 

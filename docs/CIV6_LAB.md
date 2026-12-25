@@ -43,6 +43,8 @@ Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
   theirs: agree on who plays when. A game opened by hand always goes first.
 - A game starts only while 24% of the processors are idle and two others at most are
   loading, so the Mac as a whole stays under 90%.
+- Ctrl-C ends the run and its games. A line `stop` in the list, or the operator's halt
+  (`gamelock.py --halt-status`), ends it after the games that are on.
 
 A replay is exact: the same save with the same build gives the same game, on any
 home and beside any other game. Without `--ai-logs` the AI's own logs (`AI_*.csv`)

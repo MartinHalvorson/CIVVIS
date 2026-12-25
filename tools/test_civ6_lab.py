@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -46,6 +47,7 @@ class Scratch(unittest.TestCase):
             "CopyrightAccept 1.0.12.54 (951533)\nAutoSaveFrequency 1\nAI_MasterLogging 1\n")
         for patch in (mock.patch.object(lab, "LAB", self.lab), mock.patch.object(read, "LAB", self.lab),
                       mock.patch.object(lab.env, "install_dir", lambda: self.install),
+                      mock.patch.object(lab.env, "game_pids", lambda: []),
                       mock.patch.object(lab.Path, "home", lambda: self.user)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -76,16 +78,29 @@ class Home(Scratch):
         self.assertEqual(lab.set_options(path, {"RenderWidth": 640, "Nonsense": 1}), ["Nonsense"])
         self.assertIn("RenderWidth 640", path.read_text())
 
+    def games(self, **told: str):
+        """Open games, by what `ps` says of each process."""
+        said = {pid[1:]: text for pid, text in told.items()}
+        return (mock.patch.object(lab.env, "game_pids", lambda: list(map(int, said))),
+                mock.patch.object(lab.subprocess, "run", lambda line, **_: mock.Mock(stdout=said[line[-1]])))
+
     def test_another_civilization_vi_or_its_mods_hold_the_seat(self) -> None:
-        note = self.lab / "homes/1/pid"
-        note.parent.mkdir(parents=True)
-        note.write_text("41")
-        with mock.patch.object(lab.env, "game_pids", lambda: [41]):
+        ours = f"/x/Civ6_Exe_Child A=1 CFFIXED_USER_HOME={self.lab}/homes/12 B=2"
+        pids, ps = self.games(p41=ours)
+        with pids, ps:
+            self.assertEqual(lab.open_games(), {41: 12})
             self.assertIsNone(lab.seat_taken())
             (self.install / "Civ6.app/Contents/Assets/DLC/CivvisControl").mkdir()
             self.assertIn("CivvisControl", lab.seat_taken())
-        with mock.patch.object(lab.env, "game_pids", lambda: [41, 99]):
+        pids, ps = self.games(p41=ours, p99=f"/x/Civ6_Exe_Child HOME={self.user}")
+        with pids, ps:
             self.assertIn("99", lab.seat_taken())
+
+    def test_a_home_belongs_to_one_run_and_only_its_own_leftover_is_ended(self) -> None:
+        with mock.patch.object(lab, "open_games", lambda: {41: 1, 42: 2, 99: None}), mock.patch.object(lab.os, "kill") as kill:
+            with lab.claim_home(1):
+                self.assertIsNone(lab.claim_home(1))
+            kill.assert_called_once_with(41, lab.signal.SIGKILL)
 
 
 class Jobs(Scratch):
@@ -120,6 +135,36 @@ class Jobs(Scratch):
         jobs.write_text(jobs.read_text() + "three\nstop\nfour\n")
         self.assertEqual([lab.take(jobs) for _ in range(3)], ["two", "three", None])
         self.assertEqual(jobs.read_text(), "# a remark\n\nstop\nfour\n")
+
+    def test_the_operators_halt_ends_the_list(self) -> None:
+        jobs = self.lab / "jobs.txt"
+        jobs.parent.mkdir(parents=True)
+        jobs.write_text("one\n")
+        with mock.patch.object(lab.gamelock, "operator_halt_description", lambda: "halted"), mock.patch("builtins.print"):
+            self.assertIsNone(lab.take(jobs))
+        self.assertEqual(jobs.read_text(), "one\n")
+
+    def test_breaking_off_ends_the_games_and_starts_no_other(self) -> None:
+        jobs, started = self.lab / "jobs.txt", threading.Event()
+        jobs.parent.mkdir(parents=True)
+        jobs.write_text("d1_t4 main 5 d1/main\nd2_t4 main 5 d2/main\n")
+        self.addCleanup(lab.BROKEN_OFF.clear)
+
+        def play(_) -> str:
+            started.set()
+            lab.BROKEN_OFF.wait(20)
+            return "the game ended by itself (-15)"
+
+        def join(timeout=None) -> None:
+            if timeout is None:
+                started.wait(20)
+                raise KeyboardInterrupt
+
+        with mock.patch.object(lab.Game, "play", play), mock.patch.object(lab.Game, "stop") as stop, \
+                mock.patch.object(lab.threading.Thread, "join", side_effect=join), mock.patch("builtins.print"):
+            lab.run(jobs, 1)
+        stop.assert_called_once()
+        self.assertEqual(jobs.read_text(), "d2_t4 main 5 d2/main\n")
 
     def test_one_broken_game_does_not_end_the_others(self) -> None:
         jobs = self.lab / "jobs.txt"
