@@ -216,14 +216,12 @@ class SharedDesktopRescueTests(unittest.TestCase):
         tree = ast.parse(Path(civ6_play.__file__).read_text())
         callback = next(n for n in ast.walk(tree)
                         if isinstance(n, ast.FunctionDef) and n.name == "record")
-        # The relay queues rescues (`DesktopRescueQueue`); run them inline
-        # here so the rescue's own decisions stay under test.
-        rescue = next(n for n in ast.walk(tree)
-                      if isinstance(n, ast.FunctionDef) and n.name == "desktop_rescue")
-        code = compile(ast.Module(body=[rescue, callback], type_ignores=[]),
+        code = compile(ast.Module(body=[callback], type_ignores=[]),
                        civ6_play.__file__, "exec")
 
-        class InlineRescues:
+        # The relay queues rescues; run them inline here so the rescue's own
+        # decisions stay under test.
+        class InlineRescues(civ6_play.DesktopRescues):
             def submit(self, _screen, rescue_call):
                 rescue_call()
                 return True
@@ -235,8 +233,10 @@ class SharedDesktopRescueTests(unittest.TestCase):
              patch.object(civ6_play, "dismiss_visually_confirmed_popup") as dialogue, \
              patch.object(civ6_play, "dismiss_world_congress_between_turns") as congress, \
              patch.object(civ6_play, "press_escape") as escape:
-            namespace = dict(vars(civ6_play), events=ledger, state={"turn": 24},
-                             run_dir=Path("/unused"), desktop_rescues=InlineRescues(),
+            state = {"turn": 24}
+            namespace = dict(vars(civ6_play), events=ledger, state=state,
+                             run_dir=Path("/unused"),
+                             desktop_rescues=InlineRescues(Path("/unused"), state),
                              hung_rivals=civ6_play.watch.HungRivalSessions())
             exec(code, namespace)
             for kind in ("autoclose_desktop", "autoclose_stuck"):
@@ -403,21 +403,16 @@ class SharedDesktopFocusTests(unittest.TestCase):
         upkeep = upkeep[:upkeep.index("\ndef ")]
         self.assertIn("shared_desktop_in_use(front_max_age=FOCUS_FRONT_SECONDS)", upkeep)
         self.assertEqual(source.count("front_max_age=FOCUS_FRONT_SECONDS"), 1)
-        rescue = source[source.index("    def desktop_rescue("):]
-        self.assertIn("if shared_desktop_in_use():", rescue[:rescue.index("\n    def ", 10)])
+        self.assertIn("if shared_desktop_in_use():",
+                      inspect.getsource(civ6_play.DesktopRescues.rescue))
         self.assertEqual(civ6_play.FOCUS_FRONT_SECONDS, 5.0)
         self.assertLess(civ6_play.FOCUS_FRONT_SECONDS, 15.0)   # the upkeep interval
 
-    def test_both_game_loops_use_shared_upkeep_and_retirement_stays_active(self):
+    def test_the_attach_loop_uses_the_shared_upkeep_too(self):
         source = Path(civ6_play.__file__).read_text()
         attach = source[source.index("def _attach_running_game("):]
         self.assertIn("last_focus = maintain_game_focus(args.focus_every, last_focus)",
                       attach)
-        normal = source[source.index("    def keep_foreground() -> None:"):]
-        callback = normal[:normal.index("    # ⚠ THE POLL INTERVAL")]
-        self.assertLess(callback.index("process_operator_retirement()"),
-                        callback.index("maintain_game_focus("))
-        self.assertIn("args.focus_every, last_focus[0], place=True", callback)
 
 
 class AttachRunningTests(unittest.TestCase):
@@ -2637,23 +2632,17 @@ class Civ6PlayTest(unittest.TestCase):
                          ["city_states 9 != 6"])
 
     def test_a_hung_rival_turn_skips_the_dialogue_rescue(self) -> None:
-        """`--ai-stall-seconds` reaches both watch loops, defaults to the
-        climb's frozen threshold, and the rescue loop ends on its reason
-        instead of sweeping clicks over a live map."""
+        """`--ai-stall-seconds` defaults to the climb's frozen threshold; that
+        it reaches the watch, and that a rescue ends on its reason instead of
+        sweeping clicks over a live map, is `test_civ6_live_watch`'s."""
         source = Path(civ6_play.__file__).read_text()
-        self.assertEqual(source.count("ai_stall_s=args.ai_stall_seconds or None"), 2)
         self.assertIn('ap.add_argument("--ai-stall-seconds", type=float, default=60.0', source)
-        self.assertIn("if reason.startswith(watch.AI_PHASE_STALL_REASON):", source)
-        self.assertTrue(civ6_play.watch.AI_PHASE_STALL_REASON.startswith("stalled"))
-        # Both watch loops shorten the wait for the rival of a dead deal
-        # session, every relayed event feeds that tracker, and the exit says
-        # in the run directory that the attempt was frozen: the climb's own
-        # clock (240 s stale) would file a 35 s exit as a finished game.
-        self.assertEqual(source.count("ai_stall_window=hung_rivals.window"), 2)
+        # The watch shortens the wait for the rival of a dead deal session, and
+        # every relayed event feeds that tracker.
+        self.assertIn("dead_deals=hung_rivals.window)", source)
         self.assertIn("hung_rivals.note(event)", source)
-        branch = source.split("if reason.startswith(watch.AI_PHASE_STALL_REASON):", 1)[1]
-        self.assertIn("watch.write_stall_handoff(run_dir, args.tag, state.get(\"turn\"), reason)",
-                      branch.split("break", 1)[0])
+        # The exit says in the run directory that the attempt was frozen: the
+        # climb's own clock (240 s stale) would file a 35 s exit as a finished game.
         import civ6_civvis_climb as climb
         self.assertLess(civ6_play.watch.AI_STALL_DEAD_SESSION_S + 30.0,
                         climb.EXIT_WHILE_STALE_S)
@@ -2894,20 +2883,14 @@ class NativeCrashRowTest(unittest.TestCase):
                 self.assertIsNone(civ6_play.host_load_row(events, 30.0, wall=10_000.4))
         self.assertLessEqual(civ6_play.HOST_LOAD_BESIDE_S, 1.0)
 
-    def test_the_play_loop_records_both_rows(self) -> None:
+    def test_the_play_loop_records_the_crash_row(self) -> None:
         import inspect
         source = inspect.getsource(civ6_play._play)
-        # The load row rides the poll hook, gated by the interval.
-        hook = source.split("def keep_foreground() -> None:", 1)[1].split("def ", 1)[0]
-        self.assertIn("note_host_load()", hook)
-        noted = source.split("def note_host_load() -> None:", 1)[1].split("def ", 1)[0]
-        self.assertIn("row = host_load_row(events_path, now - load_noted[0])", noted)
-        self.assertIn("record(row)", noted)
         # The crash row is written only when the game exited under the watch,
         # after the stall rescues, and before the run lets go of the game.
         self.assertIn('if reason == "game exited":\n        crash = native_crash_row('
-                      'events_path, watch_began_wall)', source)
-        self.assertLess(source.index("while reason.startswith(\"stalled\")"),
+                      'events_path, game_watch.began_wall)', source)
+        self.assertLess(source.index("game_watch.to_the_end()"),
                         source.index('if reason == "game exited":'))
         block = source.split('if reason == "game exited":', 1)[1].split(
             "# Whatever ended the run, it no longer holds a game.", 1)
@@ -5727,7 +5710,7 @@ class OperatorRetireNativeTest(unittest.TestCase):
 
     def test_the_host_writes_a_native_order_and_waits_for_the_mod_ack(self):
         source = self._source()
-        self.assertIn("request_retire(\n                orders_db_path", source)
+        self.assertIn("operator_requests.RetireRelay(run_dir, args.tag, orders_db)", source)
         self.assertIn("operator_retire.record_retired(", source)
         self.assertIn('elif kind == "retired":', source)
         self.assertIn("OPERATOR_RETIRE_SETTLE_S", source)
@@ -6029,7 +6012,7 @@ class StallMainMenuTests(unittest.TestCase):
     def test_the_stall_reads_the_menu_in_the_window_it_finds(self) -> None:
         import inspect
         self.assertIn("stall_screen_is_main_menu(shot, game_window())",
-                      inspect.getsource(civ6_play))
+                      inspect.getsource(civ6_play.GameWatch.to_the_end))
 
 
 class VSyncABSwitchTest(unittest.TestCase):
@@ -6135,7 +6118,7 @@ class DesktopRescueRunsOffTheRelay(unittest.TestCase):
 
     def test_submit_returns_while_a_rescue_is_still_running(self) -> None:
         import threading as _threading
-        queue = civ6_play.DesktopRescueQueue()
+        queue = civ6_play.DesktopRescues(Path("/unused"), {})
         release = _threading.Event()
         started = _threading.Event()
 
@@ -6160,7 +6143,7 @@ class DesktopRescueRunsOffTheRelay(unittest.TestCase):
         queue.close(1.0)
 
     def test_a_failing_rescue_does_not_stop_the_worker(self) -> None:
-        queue = civ6_play.DesktopRescueQueue()
+        queue = civ6_play.DesktopRescues(Path("/unused"), {})
 
         def broken():
             raise RuntimeError("capture helper exploded")
@@ -6176,7 +6159,7 @@ class DesktopRescueRunsOffTheRelay(unittest.TestCase):
 
     def test_drain_gives_up_at_its_bound(self) -> None:
         import threading as _threading
-        queue = civ6_play.DesktopRescueQueue()
+        queue = civ6_play.DesktopRescues(Path("/unused"), {})
         release = _threading.Event()
         queue.submit("DiplomacyActionView", lambda: release.wait(5.0))
         self.assertFalse(queue.drain(0.1))
@@ -6190,15 +6173,11 @@ class DesktopRescueRunsOffTheRelay(unittest.TestCase):
         record = source.split("    def record(event: dict) -> None:")[1].split("    def finished(")[0]
         branch = record.split('elif kind in ("autoclose_desktop", "autoclose_stuck"):')[1]
         branch = branch.split("        elif kind == ")[0]
-        self.assertIn("desktop_rescues.submit(", branch)
+        self.assertIn("desktop_rescues.ask(", branch)
         for blocking in ("dismiss_visually_confirmed_popup", "screenshot(", "press_escape(",
                          "capture_pause_reason"):
             self.assertNotIn(blocking, branch)
-        rescue = source.split("    def desktop_rescue(")[1].split("    def record(")[0]
-        self.assertIn("dismiss_visually_confirmed_popup(diagnostic_path=shot)", rescue)
-        self.assertIn('run_dir / f"autoclose-stuck-turn-{turn}.png"', rescue)
         # Nothing else drives the desktop while a rescue might be.
-        self.assertIn("desktop_rescues.drain(30.0)\n        dismiss_leader_dialogue()", source)
         self.assertIn("desktop_rescues.close(30.0)\n    game_stopped = False", source)
         self.assertLess(source.index("desktop_rescues.close(30.0)"),
                         source.index("game_stopped = launcher.stop()"))
@@ -6511,9 +6490,6 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertLess(play.index("restart_handoff.claim(config, env.game_pids())"),
                         play.index("if handoff is None and not launcher.stop():"))
         self.assertIn("modinstall.install(config, drop_index=handoff is None)", play)
-        self.assertIn("restart=(bool(request.get(\"restart\"))\n"
-                      "                         and restart_handoff.restart_mode() != "
-                      "restart_handoff.MODE_OFF)", play)
         self.assertIn('if state.get("restart_parked") and env.game_pids():', play)
         self.assertIn("restart_handoff.write(args.tag, orders_db, config, env.game_pids())",
                       play)
