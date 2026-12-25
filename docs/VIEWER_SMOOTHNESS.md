@@ -1341,9 +1341,26 @@ its 4,900 elements, four screens down. The page is shown without it, and it is
 drawn when the page is idle or at the reader's first press, key or scroll. An
 address that points into the page has it from the start, or it would push the
 part asked for down. Measured the same way, 16 loads each: long tasks until
-the page is seen 187 ms to 96, the page seen at 262 ms and not 384. Unreviewed
-Gen AI Charts, the largest of these pages (12,000 elements), already draws its
-charts one by one after it is shown; it was left as it is.
+the page is seen 187 ms to 96, the page seen at 262 ms and not 384.
+
+Unreviewed Gen AI Charts, the largest of these pages (12,000 elements), drew
+seventeen of its sections one by one after it was shown, and all the rest
+before. The rest were below those seventeen, or above them and still 3,600 px
+down, and each asked how wide its plot was while the page was being read: the
+browser laid out all there was of it to say, three times. They wait in the
+same line now (`rndBelow`), and a press, a link to a section or a reload draws
+at once what it did before. The page's games are also unpacked in plain loops,
+not with a call for each figure: 58 ms to 12 for 2,730 games, in Node, on a
+first run. Civ Analytics unpacks its games with the same lines.
+
+| Unreviewed, 20 and 19 loads in five lots, middle lot | before | after |
+| --- | --- | --- |
+| long tasks until the page is seen | 497 ms | 268 ms |
+| the page is seen | 791 ms | 602 ms |
+| long tasks in all | 522 ms | 364 ms |
+
+The game was running in another browser and the lots differ by up to half; the
+page was seen sooner in four of the five.
 
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
