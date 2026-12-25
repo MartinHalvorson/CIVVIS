@@ -785,10 +785,11 @@ impl BasicAi {
         let Some(barb_pid) = g.barb_pid else {
             return false;
         };
+        let ruler = g.map.ruler(city.pos);
         let camp_in_reach = g
             .barb_camps
             .keys()
-            .any(|camp| g.wdist(*camp, city.pos) <= BARBARIAN_TRADE_RISK_RADIUS);
+            .any(|camp| ruler.reaches(*camp, BARBARIAN_TRADE_RISK_RADIUS));
         if camp_in_reach {
             return true;
         }
@@ -796,7 +797,7 @@ impl BasicAi {
         g.units.with_owner_ids(barb_pid, |uids| {
             for &uid in uids {
                 let unit = &g.units[&uid];
-                if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                if ruler.reaches(unit.pos, HOME_THREAT_RADIUS)
                     && Self::is_barbarian_raider(g, unit)
                     && (!naval_threat_triage
                         || Self::naval_raider_can_deal_serious_damage(g, pid, unit))

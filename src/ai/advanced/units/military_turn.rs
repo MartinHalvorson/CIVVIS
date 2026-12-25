@@ -308,10 +308,16 @@ impl AdvancedAi {
                 return Some(acted);
             }
         }
-        // A free scout's job is distant discovery. Recovery and an existing
-        // civilian guard obligation had their chance; routine military work
-        // must not consume every turn before the exploration fallback.
-        if let Some(acted) = self.distance_scout_step(g, pid, uid) {
+        // Keep distant discovery ahead of routine military work. An
+        // expiring interception goes through the peacetime ladder so
+        // guards, defence and immediate rewards can still intervene.
+        let scout = if self.scout_intercepts(g, uid) {
+            self.native_capital_observer_step(g, pid, uid)
+        } else {
+            self.scout_pass_step(g, pid, uid)
+                .or_else(|| self.distance_scout_step(g, pid, uid))
+        };
+        if let Some(acted) = scout {
             self.ordering(OrderStep::Explorer);
             return Some(acted);
         }
@@ -660,9 +666,11 @@ impl AdvancedAi {
         // `pass-picket-2`: a unit nothing above wanted takes its recon
         // order — the post toward a neighbour once nothing is left to
         // explore. See `advanced/recon_disruption.rs`.
-        if let Some(acted) = self.recon_disruption_step(g, pid, uid) {
-            self.ordering(OrderStep::Picket);
-            return acted;
+        if !unit.holding_threatened_city {
+            if let Some(acted) = self.recon_disruption_step(g, pid, uid) {
+                self.ordering(OrderStep::Picket);
+                return acted;
+            }
         }
         // The advanced rescue gene is also present in the BasicAi fallback
         // below. Once this plan has marked a nearby city as threatened,
