@@ -5,8 +5,17 @@ use std::sync::Mutex;
 
 static NOTES: Mutex<BTreeMap<u64, Vec<String>>> = Mutex::new(BTreeMap::new());
 
+thread_local! {
+    static MINE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Keep a line for the game on `seed`.
 pub fn note(seed: u64, line: String) {
+    // A player's view hides the seed; its game plays on this thread.
+    if seed == 0 {
+        MINE.with(|mine| mine.borrow_mut().push(line));
+        return;
+    }
     if let Ok(mut notes) = NOTES.lock() {
         notes.entry(seed).or_default().push(line);
     }
@@ -20,7 +29,7 @@ pub fn take(seed: u64) -> Vec<String> {
         .map(|mut notes| {
             // Lines a player's view wrote: it hides the seed.
             let mut lines = notes.remove(&seed).unwrap_or_default();
-            lines.extend(notes.remove(&0).unwrap_or_default());
+            lines.extend(MINE.with(|mine| std::mem::take(&mut *mine.borrow_mut())));
             let on: String = gifts(seed).iter().map(|&g| if g { '1' } else { '0' }).collect();
             let paid = GIVEN.lock().ok().and_then(|mut all| all.remove(&seed)).unwrap_or_default();
             lines.push(format!("GIFTS {on} {paid:?}"));
