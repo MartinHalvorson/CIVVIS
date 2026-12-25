@@ -1017,17 +1017,25 @@ merged:
 
 ### A strategy test's games on idle runners
 
-A test of a gene plays hundreds of games, and a game is the same game on every
-machine. Play them on the runners when this machine has other work:
+A test of a gene plays hundreds of games, and a runner plays the same games as a
+Mac but for about one in a hundred (docs/FLOAT_DETERMINISM.md), so both arms of a
+test go to one kind of machine. Play them on the runners when this machine has
+other work:
 
 ```
 python3 tools/deity_gene_screen.py run --hosted --work-dir ~/my_test \
     --profile rhai-5-live --genes <tag> --games 200
 python3 tools/hosted_games.py play -- <gene_screen's arguments> --out rows.jsonl
+python3 tools/hosted_games.py play --program clock_export --runs shapes.txt
 ```
 
-Both build `gene_screen` at this checkout's commit, which has to be pushed (no
-pull request is needed), and leave the files a run here would have left. When
+The last one plays the games a study of the victory clocks reads, and takes a
+list of runs: one run's arguments on each line of the file, each with its own
+`--out`, all in one batch (`--runs` works for `gene_screen` too).
+
+All of them build the program at this checkout's commit, which has to be pushed
+(no pull request is needed; `--commit` names another), and leave the files a
+run here would have left. When
 the wait is cut off, `tools/hosted_games.py fetch` with the
 `hosted-run-*.json` beside the rows brings them later, for three days.
 
