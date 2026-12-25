@@ -1757,6 +1757,10 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
         .unwrap();
     let city_position = game.units[&settler].pos;
     game.found_city_for(0, city_position, None);
+    // A Scout reports the nearest thing it sees, and that is to be the city.
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
     let scout_position = game
         .nbrs(city_position)
         .into_iter()

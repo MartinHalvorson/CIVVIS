@@ -14231,7 +14231,7 @@ impl Game {
                 continue;
             }
             g.spawn_unit("settler", i, *pos);
-            g.spawn_unit("warrior", i, *pos);
+            g.place_start_soldier("warrior", i, *pos);
             // Above Prince the AI seats open with extra soldiers, and their
             // first cities bring extra Settlers and Builders, as the shipped
             // `Eras.xml` bonus start table describes. An exempt seat opens
