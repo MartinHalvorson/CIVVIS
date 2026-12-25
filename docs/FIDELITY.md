@@ -2856,6 +2856,40 @@ script at New and Old as well.
 On a globe the polar caps of all three are open sea. Seven Seas is the one where
 that is a choice: two plots in five of its first and last rows are land.
 
+## Tilted Axis (2026-12-25)
+
+`Tilted_Axis.lua` draws a flat map with four edges and a pole in its middle.
+CIVVIS builds it flat whatever shape is asked for: a globe tipped over is the
+globe it was. The script brings its own copies of most shared passes, and each
+measures from the middle plot instead of from the middle row
+(`src/mapgen/shipped`, `Rows::round_a_pole`). `H` is the map's height:
+
+| | Tilted Axis | Shared |
+|---|---|---|
+| Open sea | within `H / 8` of the pole, but for small islands | the first and last rows |
+| Equator | the ring `H / 2` from the pole; cold inside it, and again in the corners | the middle row |
+| Rainforest | within `H / 9` of that ring, 42% of the ground there | the same reach of the middle row, 40% |
+| Woods, Marsh | 20%, 2% of the land | 18%, 3% |
+| Reefs | 8% of shallow water, thinning out away from the pole | 9%, thinning out away from the equator |
+| Ice | open water within four plots of the pole; none of it melts | a band along both edges, in eight layers |
+| Oases, Geothermal Fissures | none | by the land |
+| Starts | on any row but the first | not in the 15% of rows at each edge |
+
+Two of those rows are slips in the script, ported as they run. It counts the land
+in a variable of its own, so the shared pass that lays Oases and Fissures by that
+count finds none. And in the seven layers of ice that would melt it never sets
+which plot to freeze. What the engine does with the empty number cannot be read;
+if it takes it for zero, the south-west corner plot freezes, and CIVVIS leaves
+that out.
+
+Over 20 Small worlds at Standard World Age, as the script hands them over: land
+46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),
+Snow and Tundra 20% (13%). Volcanoes, lakes, rivers, cliffs, coastal lowlands and
+resources are the shared passes'.
+
+The shipped Lua drew five fixtures and 36 further worlds, over four sizes and the
+three World Ages, and the port drew each of them plot for plot.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2864,7 +2898,7 @@ new|standard|old` now gives each script the number its own file gives it:
 | | New | Standard | Old |
 |---|---:|---:|---:|
 | Island Plates | 3 | 2 | 1 |
-| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands | 5 | 3 | 2 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands, Tilted Axis | 5 | 3 | 2 |
 | Primordial | 7 | 5 | 3 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
