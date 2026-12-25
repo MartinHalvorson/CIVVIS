@@ -3400,7 +3400,7 @@ impl Game {
             }
         }
         let pos = self.units[&uid].pos;
-        self.map.tiles.get_mut(&pos).unwrap().road = 5;
+        self.map.tiles.get_mut(&pos).unwrap().build_road(5);
         self.units.get_mut(&uid).unwrap().moves_left = 0.0;
         if self.has_railroad_city_connection(pid) {
             self.first_historic_moment(
