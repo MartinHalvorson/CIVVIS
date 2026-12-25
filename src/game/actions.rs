@@ -8445,6 +8445,15 @@ impl Game {
         {
             return Err("Open Borders requires Early Empire for both civilizations".into());
         }
+        // SCRATCH: a live rival sells a listed Luxury at the price the switch names.
+        if crate::scratch::lux().is_some()
+            && self.handicap_exempt.contains(&from)
+            && offer.gold > 0.0
+            && request.resources.len() == 1
+            && request.resources.keys().all(|r| self.rules.resources[r.as_str()].class == "luxury")
+        {
+            return Ok((1.0, 1.0));
+        }
         let utilities = self.trade_utilities(from, to, offer, request);
         // ★ A GIFT IS LEGAL, AND THIS ENGINE PRICES IT AT NOTHING. A one-sided
         // deal that only GIVES proposes and the recipient accepts. Civilization
