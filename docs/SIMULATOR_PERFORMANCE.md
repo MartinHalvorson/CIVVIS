@@ -5968,3 +5968,26 @@ a racer with two space projects landed is written once less a pass, because
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 12 seeds | -0.52% | -0.46% to -0.70% | yes |
 | flat, 6 players, 100 turns, 6 seeds | -0.11% | -0.04% to -0.31% | yes |
+
+## 2026-12-24 — two whole tables read for a handful of rows
+
+- `emergency_defender_price` priced and sorted every land unit in the rules,
+  later eras included, and then asked every city about each from the dearest
+  down. It drops what the empire has not unlocked or has outgrown first: no
+  city can build those.
+- `advanced_great_people` copied the class name of every Great Person into a
+  sorted set, on every pass, to learn the nine classes. The rules hold that list
+  already (`great_people_by_kind`, in the same order), and the legal-action list
+  reads it. The score sprint reads it now as well.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `d5ef9ed8bc`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.73% | -0.68% to -0.93% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -1.18% | -1.00% to -1.48% | yes |
+
+`the_defender_price_is_the_one_a_search_of_every_unit_finds` keeps the old
+search and compares the two after each technology and civic in the rules.
