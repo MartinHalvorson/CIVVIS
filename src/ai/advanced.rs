@@ -23312,8 +23312,8 @@ impl AdvancedAi {
     }
 
     /// Forecast the pressure immediately after a conquest without cloning the
-    /// entire world. The target changes sides and retains the ceiling of 75%
-    /// Population, exactly as `Game::transfer_city` will do.
+    /// entire world. The target changes sides and keeps three quarters of its
+    /// Population, rounded down, exactly as `Game::transfer_city` will do.
     fn population_loyalty_delta_with_capture(
         g: &Game,
         pid: usize,
@@ -23342,7 +23342,7 @@ impl AdvancedAi {
                 continue;
             }
             let source_pop = if project_capture && source.id == city_id {
-                ((source.pop * 3 + 3) / 4).max(1)
+                g.population_after_conquest(pid, source.pop)
             } else {
                 source.pop
             };
