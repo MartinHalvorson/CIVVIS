@@ -39,9 +39,10 @@ pub(super) struct Before {
     /// leave lapses, after the player has moved.
     land: BTreeMap<Pos, usize>,
     open: BTreeSet<usize>,
-    /// A player that was a city-state's Suzerain for part of the turn may have
-    /// moved in then.
-    suzerains: BTreeMap<usize, Option<usize>>,
+    /// The Suzerain of each city-state, and the Envoys this player has there. A
+    /// player that sent some may have been Suzerain for part of the turn, and
+    /// have moved in then.
+    city_states: BTreeMap<usize, (Option<usize>, i64)>,
     stockpile: BTreeMap<Name, f64>,
     techs: BTreeSet<Name>,
     civics: BTreeSet<Name>,
@@ -50,10 +51,16 @@ pub(super) struct Before {
     routes: i64,
 }
 
-fn suzerains(g: &Game) -> BTreeMap<usize, Option<usize>> {
+fn city_states(g: &Game, pid: usize) -> BTreeMap<usize, (Option<usize>, i64)> {
     let city_states = g.players.iter().filter(|player| player.is_city_state());
+    let sent = |minor: usize| {
+        let mut envoys = g.players[pid].envoys.iter();
+        envoys
+            .find(|(at, _)| *at == minor)
+            .map_or(0, |(_, sent)| *sent)
+    };
     city_states
-        .map(|player| (player.id, g.suzerain_of(player.id)))
+        .map(|minor| (minor.id, (g.suzerain_of(minor.id), sent(minor.id))))
         .collect()
 }
 
@@ -101,7 +108,7 @@ impl Before {
             open: (0..g.players.len())
                 .filter(|host| g.has_open_borders(pid, *host))
                 .collect(),
-            suzerains: suzerains(g),
+            city_states: city_states(g, pid),
             stockpile: g.players[pid].strategic_resources.clone(),
             techs: g.players[pid].techs.clone(),
             civics: g.players[pid].civics.clone(),
@@ -248,7 +255,7 @@ pub(super) fn audit_player_turn(
 /// Where the player's own units ended up.
 fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
     let pid = before.pid;
-    let now = suzerains(g);
+    let now = city_states(g, pid);
     for id in g.player_unit_ids(pid) {
         let unit = &g.units[&id];
         let Some(was) = before.units.get(&id).filter(|was| was.owner == pid) else {
@@ -279,7 +286,7 @@ fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
             || g.is_at_war(pid, host)
             || before.open.contains(&host)
             || g.has_open_borders(pid, host)
-            || before.suzerains.get(&host) != now.get(&host)
+            || before.city_states.get(&host) != now.get(&host)
             || before.land.get(&unit.pos) != Some(&host)
             || before
                 .units
