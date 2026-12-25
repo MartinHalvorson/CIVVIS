@@ -358,6 +358,35 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
 }
 
+/// `Building_BuildChargeProductions`: a fifth of a Flood Barrier, from the City
+/// Center, and of no other building.
+#[test]
+fn a_military_engineer_adds_a_fifth_of_a_flood_barrier() {
+    let (mut game, city, position) = specialist_game();
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&position).unwrap().coastal_lowland = 1;
+    let engineer = game.spawn_unit("military_engineer", 0, center);
+    let afield = game.spawn_unit("military_engineer", 0, position);
+    let offered = |game: &Game, unit: u32| {
+        let action = Action::ContributeDistrict { unit, city };
+        game.legal_actions(0).contains(&action)
+    };
+    let work = |name: &str| Item::Building {
+        building: Name::new(name),
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![work("granary")];
+    assert!(!offered(&game, engineer));
+
+    let barrier = work("flood_barrier");
+    game.cities.get_mut(&city).unwrap().queue = vec![barrier.clone()];
+    assert!(offered(&game, engineer));
+    assert!(!offered(&game, afield), "only in the City Center");
+    let cost = game.item_cost_for_city(0, city, &barrier);
+    game.do_contribute_district(0, engineer, city).unwrap();
+    assert!((game.cities[&city].production - cost * 0.2).abs() < 1e-9);
+    assert_eq!(game.units[&engineer].charges, 1);
+}
+
 #[test]
 fn england_hurries_industrial_buildings_and_military_engineers_alone() {
     let (mut game, city, _) = specialist_game();

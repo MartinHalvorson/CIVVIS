@@ -999,6 +999,14 @@ pub struct BuildingSpec {
     pub purchase_only: bool,
 }
 
+impl BuildingSpec {
+    /// `Buildings_XP2.Pillage="false"`: neither a natural disaster nor the
+    /// capture of its city pillages this building.
+    pub fn not_pillaged(&self) -> bool {
+        self.effects.get("not_pillaged").is_some_and(|on| *on > 0.0)
+    }
+}
+
 /// A world wonder occupies a map tile, unlike an ordinary district building.
 /// Placement fields deliberately mirror the predicates used by stock Civ VI
 /// so requirements remain data-driven and testable.

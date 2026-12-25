@@ -7696,6 +7696,17 @@ our City Centers were ruined 311 times:
 The Eiffel Tower and St. Basil's wait for the City Center itself. A Wonder that asks
 for no neighbour never waits.
 
+**The City Center's own buildings are pillaged with it** (2026-12-25). In 314
+strikes on our City Centers 1,296 of the 1,301 buildings there were pillaged that
+turn: every Water Mill, Palace and Tsikhe, and all but one each of the Granaries,
+Monuments, Sewers and Walls. The engine pillaged the Palace alone. Nothing else
+does it to a city that stays ours, in 272,557 city-turns; storms and floods pass
+the City Center by, as they do here.
+
+Pillaged Walls keep their room for Outer Defenses. `REPAIR_OUTER_DEFENSES` was
+offered and filled the pool while the Walls themselves stayed pillaged (four
+cities, 2026-12-24).
+
 **A ruined Palace stays ruined.** Its repair was on the menu in none of 1,242
 readings. One city, Pella, did repair its City Center: from the next turn it was
 offered its Monument, Granary, Walls and Water Mill and not its Palace, which was
@@ -9107,6 +9118,18 @@ upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gol
 more on the other two.
 
 The one City Center seen flooded was founded on ground already under water.
+
+## What does not pillage a Flood Barrier, and who hurries one (2026-12-25)
+
+| rule | shipped | the engine before |
+|---|---|---|
+| a captured city's Flood Barrier | whole: `Buildings_XP2.Pillage="false"`, "Will not be pillaged if the city is captured" | pillaged with the rest of the City Center |
+| a Military Engineer in the City Center | adds 20% for a charge: `Building_BuildChargeProductions` | Aqueducts, Canals and Dams alone |
+| a nuclear strike | pillages it all the same: the only one struck in 330 logged games | spared it, and the Dar-e Mehr, the other row with that column |
+
+No log shows a city captured with a Flood Barrier, or an Engineer at work on one:
+those two follow the shipped rows and texts. 🟡 A live board does not send the
+Engineer's order yet (`UNITCOMMAND_BUILDING_PRODUCTION`).
 
 ## What a pillage costs a unit (2026-12-24)
 
