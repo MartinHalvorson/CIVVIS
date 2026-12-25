@@ -720,6 +720,15 @@ impl Game {
                         .map(|name| (pos, name))
                 });
                 if let Some((pos, name)) = job {
+                    if crate::scratch::pays() {
+                        // The next Builder's price at Online speed, a charge.
+                        let charges = f64::from(self.builder_charges(pid).max(1));
+                        let trained = crate::scratch::paid(self.seed, 2) / charges;
+                        let item = Item::Unit { unit: crate::name!("builder") };
+                        let price = (self.item_cost_for_city(pid, cid, &item) + 2.0 * trained.floor()) / charges;
+                        self.cities.get_mut(&cid).unwrap().production -= price;
+                        crate::scratch::note(self.seed, format!("PRICE {price:.1} t{}", self.turn));
+                    }
                     crate::scratch::note(self.seed, format!("IMP {name} t{}", self.turn));
                     let tile = self.map.tiles.get_mut(&pos).unwrap();
                     tile.improvement = Some(name);

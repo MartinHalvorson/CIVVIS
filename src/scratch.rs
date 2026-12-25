@@ -43,9 +43,15 @@ static GIVEN: Mutex<BTreeMap<u64, [f64; 10]>> = Mutex::new(BTreeMap::new());
 
 /// Which gifts the game on `seed` pays: none unless `CIVVIS_GIFTS` is set.
 pub fn gifts(seed: u64) -> [bool; 10] {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static ON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let mut out = [false; 10];
-    if *ON.get_or_init(|| std::env::var_os("CIVVIS_GIFTS").is_some()) {
+    let set = ON.get_or_init(|| std::env::var("CIVVIS_GIFTS").unwrap_or_default());
+    // Named gifts are paid in every game.
+    if !set.is_empty() && set != "1" {
+        for (on, name) in out.iter_mut().zip(GIFTS) {
+            *on = set.split('+').any(|named| named == name);
+        }
+    } else if set == "1" {
         for (i, on) in out.iter_mut().enumerate() {
             let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (i as u64 + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93);
             x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -61,4 +67,15 @@ pub fn given(seed: u64, gift: usize, amount: f64) {
     if let Ok(mut all) = GIVEN.lock() {
         all.entry(seed).or_default()[gift] += amount;
     }
+}
+
+/// What gift `gift` has paid so far in the game on `seed`.
+pub fn paid(seed: u64, gift: usize) -> f64 {
+    GIVEN.lock().ok().and_then(|all| all.get(&seed).map(|row| row[gift])).unwrap_or(0.0)
+}
+
+/// `CIVVIS_PAY=1`: the city pays for its improvements what a Builder's charge costs.
+pub fn pays() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CIVVIS_PAY").is_some())
 }
