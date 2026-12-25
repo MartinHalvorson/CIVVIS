@@ -1,0 +1,109 @@
+name: exp-unread-answers
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): how much sooner a whole first visit plays without the engine's
+# answers that nobody reads (#9746, #9938).
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-unread-answers.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: exp-unread-answers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - uses: actions/download-artifact@v4
+        with:
+          name: civvis-wasm-qualification
+          run-id: 51814768208
+          github-token: ${{ github.token }}
+          path: engine
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          CORES: '0,2'
+        run: |
+          cat > "$RUNNER_TEMP/unread.py" <<'EOF_PY'
+          """First visits to the published pages, their files and one engine served from this machine: with the answers nobody reads made (old), with some of them (some), and with none (new)."""
+          import base64, collections, hashlib, re, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
+          ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+          kept, lock, ENGINE, SHIMS, NOW = {}, threading.Lock(), pathlib.Path(os.environ["ENGINE"]).read_bytes(), {}, ["published"]
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  with lock:
+                      if self.path not in kept:
+                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
+                          except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
+                  status, kind, body = kept[self.path]
+                  if "/civvis.wasm" in self.path: status, kind, body = 200, "application/wasm", ENGINE
+                  if self.path.startswith("/test/shim.js"): body = SHIMS.get(NOW[0], body)
+                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path else "no-cache"); self.end_headers(); self.wfile.write(body)
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True
+              def handle_error(self, *_): pass
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
+          PAGE = """(() => { if (top !== window || !location.pathname.startsWith('/test')) return; const m = window.__m = {arm: ARM, turns: {}}; const now = () => Math.round(performance.now());
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.picture = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
+            addEventListener('DOMContentLoaded', () => { m.read = now(); });
+            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); m.baked = +!!window.__civvisBeta?.opening?.baked; })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (!m.turns[2]) m.busy = (m.busy || 0) + Math.round(e.duration); })).observe({type: 'longtask', buffered: true});
+            let last = 0; const step = t => { if (m.world && last && t - last > 50) { m.late = (m.late || 0) + Math.round(t - last); m.worst = Math.max(m.worst || 0, Math.round(t - last)); } last = t; if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
+              try { const turn = state?.turn; for (const n of [2, 3, 5, 10]) if (turn >= n && !m.turns[n]) m.turns[n] = now(); } catch {} requestAnimationFrame(step); }; requestAnimationFrame(step); })();"""
+          KEYS = ["picture", "read", "world", "engine", "turn 2", "turn 5", "turn 10", "busy", "baked"]
+          def visit(dev, seconds, page):
+              dev.call("Page.navigate", {"url": base.replace("127.0.0.1", "localhost") + "/about"}); time.sleep(1.5); dev.call("Page.navigate", {"url": base + "/test/" + page}); time.sleep(seconds)
+              m = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify(window.__m || {})", "returnByValue": True})["result"]["value"]); t = m.get("turns", {})
+              return {**{k: m.get(k) for k in ("picture", "read", "world", "engine", "late", "worst", "baked", "busy")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
+          def browser(arm, cores):
+              prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
+              command = [EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-features=BackForwardCache", "--window-size=1366,720", "about:blank"]
+              run = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if cores: subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {run.pid}).ProcessorAffinity = {(1 << cores) - 1}"], capture_output=True)  # its children take it over
+              try:
+                  for _ in range(60):
+                      try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.5)
+                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); time.sleep(2); NOW[0], where = arm.split(":")
+                  dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))}); return visit(dev, 8, where)
+              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+          med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
+          def get(path): return urllib.request.urlopen(base + path, timeout=90).read().decode()
+          shim = get("/test/shim.js"); bank = shim[shim.index("OPENING_BANK"):]; bank = bank[:bank.index("OPENING_SEED")]
+          for at, seed, version in [("", *x) for x in re.findall(r'"?(\d+)"?:"([0-9a-f]+)"', bank[:bank.index("modes")])] + [(a, s, v) for a, s, v in re.findall(r'at:"([^"]+)",seeds:\{"?(\d+)"?:"([0-9a-f]+)"', bank)]: urllib.request.urlopen(f"{base}/test/assets/openings/{at}{seed}.json.gz?v={version}", timeout=90).read(); print("world", at, seed, flush=True)
+          def swap(text, old, new): assert text.count(old) == 1, (text.count(old), old); return text.replace(old, new)
+          OLD_ASK = 'function askOpening(method,target,body){const engineId=nextId,engineAnswer=ask(method,target,body),name=bakedAnswerFor(method,target);if(name===null)return engineAnswer;const read=baked.read;return new Promise((resolve,reject)=>{let settled=!1,drawn=null;engineAnswer.then(answer=>{if(!settled){settled=!0,resolve(answer);return}drawn!==null&&(report.opening.checked=!0,report.opening.differed=!answer||answer.seed!==drawn.seed||answer.turn!==drawn.turn||answer.spectate!==drawn.spectate||drawn.whole!==null&&JSON.stringify(answer)!==drawn.whole)},error=>{settled||(settled=!0,reject(error))}),read.then(opening=>{if(!(!opening||settled)){if(settled=!0,name!=="state"){const waiting=pending.get(engineId);waiting&&(waiting.raw=!0)}else{const world=opening.state;drawn={seed:world.seed,turn:world.turn,spectate:world.spectate,whole:OPENING_CHECK_WHOLE?JSON.stringify(world):null}}resolve(opening[name]),name==="state"&&(report.opening={seed:OPENING_SEED,baked:!0,ms:Math.round(performance.now())},finishLoading(),engineNoteSoon())}})})}'  # the published script's before #9746
+          a = shim.index("function askOpening("); b = shim.index("const SUCCESSOR_EVERY_MS", a)
+          SHIMS["some"] = shim.encode()
+          SHIMS["old"] = swap(shim[:a] + OLD_ASK + shim[b:], "{...settings,state:!1}", "settings").encode()
+          SHIMS["new"] = swap(swap(shim, 'ask("POST","/new",JSON.stringify(OPENING_PRESET))', 'ask("POST","/new",JSON.stringify({...OPENING_PRESET,state:!1}))'), "JSON.stringify({player:baked.view})", "JSON.stringify({player:baked.view,state:!1})").encode()
+          ARMS = os.environ.get("ARMS", "old:,new:,some:?mode=fronts,new:?mode=fronts").split(",")
+          for where in ("", "?mode=fronts"): print("warm", browser("published:" + where, 0), flush=True)  # the files fetched, and not counted
+          for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
+              rows = collections.defaultdict(list)
+              for r in range(ROUNDS):
+                  for arm in ARMS[r % len(ARMS):] + ARMS[:r % len(ARMS)]:
+                      got = browser(arm, cores); rows[arm].append(got); print(f"cores {cores or 'all'} round {r} {arm:18} " + ", ".join(f"{k} {v}" for k, v in got.items() if v is not None), flush=True)
+              print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>9}" for k in KEYS))
+              for arm in ARMS: got = rows[arm]; print(f"{arm:18}{len(got):>3} " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>9}" for k in KEYS), flush=True)
+          EOF_PY
+          export ENGINE=$(find engine -name civvis.wasm | head -1); ls -la "$ENGINE"
+          python "$(cygpath -m "$RUNNER_TEMP")/unread.py" 8
