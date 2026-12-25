@@ -3588,3 +3588,15 @@ The engine before this change measures **16,538 decisions /
 `0x4e90_841a_d0bd_5517`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v120 (2026-12-25) — whole disaster slices, and luxuries down one queue
+
+Two rules corrections (`src/game/disasters.rs`, `src/game/amenities.rs`). Every slice
+of the disaster wheel is a whole number, as the climate screen shows. Luxuries that
+serve six cities are shared out first, and level cities are served in the order the
+last luxury left them.
+
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

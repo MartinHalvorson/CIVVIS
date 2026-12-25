@@ -1184,57 +1184,79 @@ struct EmpireLocalAmenityCtx {
     any_amenity_religion_belief: bool,
 }
 
-/// Give each copy to the cities with the lowest current surplus, breaking
-/// ties by city id. Carry the surplus with the city through each sort, so
-/// comparisons need no tree lookups. Each new copy sees all earlier grants.
-fn split_luxuries(
+/// A city's place in the queue for luxuries: its id, its surplus so far and
+/// the luxuries it has been given.
+type LuxuryTurn = (u32, i64, i64);
+
+/// Share out an empire's luxuries as Civ VI does. Each serves the `reach`
+/// cities with the lowest surplus, and the next one sees what it gave.
+///
+/// The queue starts in the order of the empire's cities and is put in order of
+/// surplus again for each luxury, so cities level with each other stay as the
+/// last luxury left them. Those that serve six cities go before those that
+/// serve four. (Both read off 330 recorded games, 2026-12-25; see FIDELITY.md.)
+fn deal_luxuries(ranked: &mut Vec<LuxuryTurn>, scratch: &mut Vec<LuxuryTurn>, reaches: &[usize]) {
+    let n = ranked.len();
+    if reaches.is_empty() || n == 0 {
+        return;
+    }
+    ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
+    let wide = reaches.iter().filter(|reach| **reach > 4);
+    let rest = reaches.iter().filter(|reach| **reach <= 4);
+    for &reach in wide.chain(rest) {
+        let take = reach.min(n);
+        for (_, surplus, given) in ranked.iter_mut().take(take) {
+            *surplus += 1;
+            *given += 1;
+        }
+        if take == 0 || take == n || ranked[take - 1].1 <= ranked[take].1 {
+            continue;
+        }
+        // The served and the rest are each still in order of surplus: merge
+        // them in O(n), the served first where they are level.
+        scratch.clear();
+        scratch.reserve(n);
+        let (mut i, mut j) = (0, take);
+        while i < take && j < n {
+            if ranked[i].1 <= ranked[j].1 {
+                scratch.push(ranked[i]);
+                i += 1;
+            } else {
+                scratch.push(ranked[j]);
+                j += 1;
+            }
+        }
+        scratch.extend_from_slice(&ranked[i..take]);
+        scratch.extend_from_slice(&ranked[j..n]);
+        std::mem::swap(ranked, scratch);
+    }
+}
+
+/// Run [`deal_luxuries`] over `cities` and read the answer off the queue.
+fn with_luxuries_dealt<R>(
     cities: impl Iterator<Item = (u32, i64)>,
-    reaches: impl AsRef<[usize]>,
-) -> BTreeMap<u32, i64> {
-    let reaches = reaches.as_ref();
-    type SplitBufs = (Vec<(u32, i64, i64)>, Vec<(u32, i64, i64)>);
+    reaches: &[usize],
+    read: impl FnOnce(&[LuxuryTurn]) -> R,
+) -> R {
     thread_local! {
-        static SPLIT_BUFS: std::cell::RefCell<SplitBufs> =
-            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+        static SPLIT_BUFS: RefCell<(Vec<LuxuryTurn>, Vec<LuxuryTurn>)> =
+            const { RefCell::new((Vec::new(), Vec::new())) };
     }
     SPLIT_BUFS.with(|cell| {
         let (ranked, scratch) = &mut *cell.borrow_mut();
         ranked.clear();
         ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
-        let n = ranked.len();
-        if !reaches.is_empty() && n > 0 {
-            ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
-            for &reach in reaches {
-                let take = reach.min(n);
-                for (_, surplus, given) in ranked.iter_mut().take(take) {
-                    *surplus += 1;
-                    *given += 1;
-                }
-                if take > 0
-                    && take < n
-                    && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
-                {
-                    // Both `ranked[..take]` and `ranked[take..]` remain strictly
-                    // sorted by `(surplus, id)`; merge them in O(n).
-                    scratch.clear();
-                    scratch.reserve(n);
-                    let mut i = 0;
-                    let mut j = take;
-                    while i < take && j < n {
-                        if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
-                            scratch.push(ranked[i]);
-                            i += 1;
-                        } else {
-                            scratch.push(ranked[j]);
-                            j += 1;
-                        }
-                    }
-                    scratch.extend_from_slice(&ranked[i..take]);
-                    scratch.extend_from_slice(&ranked[j..n]);
-                    std::mem::swap(ranked, scratch);
-                }
-            }
-        }
+        deal_luxuries(ranked, scratch, reaches);
+        read(ranked)
+    })
+}
+
+/// Every city's share of the luxuries.
+fn split_luxuries(
+    cities: impl Iterator<Item = (u32, i64)>,
+    reaches: impl AsRef<[usize]>,
+) -> BTreeMap<u32, i64> {
+    with_luxuries_dealt(cities, reaches.as_ref(), |ranked| {
         ranked.iter().map(|&(id, _, given)| (id, given)).collect()
     })
 }
@@ -1246,47 +1268,7 @@ fn split_luxuries_for(
     reaches: &[usize],
     target: u32,
 ) -> i64 {
-    type SplitBufs = (Vec<(u32, i64, i64)>, Vec<(u32, i64, i64)>);
-    thread_local! {
-        static SPLIT_FOR_BUFS: std::cell::RefCell<SplitBufs> =
-            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
-    }
-    SPLIT_FOR_BUFS.with(|cell| {
-        let (ranked, scratch) = &mut *cell.borrow_mut();
-        ranked.clear();
-        ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
-        let n = ranked.len();
-        if !reaches.is_empty() && n > 0 {
-            ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
-            for &reach in reaches {
-                let take = reach.min(n);
-                for (_, surplus, given) in ranked.iter_mut().take(take) {
-                    *surplus += 1;
-                    *given += 1;
-                }
-                if take > 0
-                    && take < n
-                    && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
-                {
-                    scratch.clear();
-                    scratch.reserve(n);
-                    let mut i = 0;
-                    let mut j = take;
-                    while i < take && j < n {
-                        if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
-                            scratch.push(ranked[i]);
-                            i += 1;
-                        } else {
-                            scratch.push(ranked[j]);
-                            j += 1;
-                        }
-                    }
-                    scratch.extend_from_slice(&ranked[i..take]);
-                    scratch.extend_from_slice(&ranked[j..n]);
-                    std::mem::swap(ranked, scratch);
-                }
-            }
-        }
+    with_luxuries_dealt(cities, reaches, |ranked| {
         ranked
             .iter()
             .find_map(|&(id, _, given)| (id == target).then_some(given))
@@ -4254,8 +4236,8 @@ impl Game {
     /// mirror derived (`observed_city_amenity_adjustments`), so the count a
     /// viewer reads beside `amenities_required` is the host's own count and
     /// not the model's — the two disagreed by up to three on live Rome
-    /// (host 3, model 6, run civvis-20260816T011314Z t151) because Firaxis
-    /// does not hand luxuries to the neediest city first the way CIVVIS does.
+    /// (host 3, model 6, run civvis-20260816T011314Z t151). The host shares its
+    /// luxuries out before the turn's growth, and holds some we cannot see.
     /// The surplus below reads through here, so the correction is applied
     /// exactly once.
     pub fn city_amenities(&self, city: &City) -> i64 {
