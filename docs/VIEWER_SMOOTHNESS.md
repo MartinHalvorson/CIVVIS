@@ -4441,7 +4441,7 @@ under a `drawImage` of a tiny canvas:
 | tiles written down | 1.1 | 4.5 |
 | filled, as the picture is laid down | 2.1 | 8.3 |
 | all of it, before | 3.4 | 14.2 |
-| all of it, now | 0.7 | 3.2 |
+| all of it, now | 0.5 | 2.6 |
 
 The tiles of a flat world stay in place on its minimap, wherever the camera goes. So which tiles a pixel
 holds, and how much of each, is worked out once (`flatMiniStage`, app_setup.js), and a turn only mixes their
@@ -4449,8 +4449,8 @@ colours. The large world of 74 by 46 tiles at 1366 by 768, both arms at the same
 
 | before / after | pictures a second | turns a second | the page's thread, ms a turn |
 |---|---|---|---|
-| 1/4 speed | 29.7 / 34.1 | 9.9 / 11.4 | 100 / 87 |
-| full speed | 59.9 / 60.0 | 26.7 / 27.0 | 20.4 / 18.2 |
+| 1/4 speed | 36.4 / 40.8 | 12.1 / 13.6 | 82 / 73 |
+| full speed | 59.9 / 60.0 | 30.5 / 31.8 | 17.3 / 14.9 |
 
 - **It looks the same, less a fault.** Tiles filled in batches left faint slanting lines over open sea,
   where one batch met the next; there are none now. One pixel of 17,920 differs by more than 64 of 255.
