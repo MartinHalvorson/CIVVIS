@@ -136,6 +136,12 @@ impl Game {
         rows: DisasterDamage,
         rng: &mut Rng,
     ) {
+        self.strike_tile_in("", position, rows, rng);
+    }
+
+    /// [`Self::strike_tile_by_rows`] in a disaster of the class `kind`, which
+    /// some leaders' units weather ([`Self::storm_harm`]).
+    fn strike_tile_in(&mut self, kind: &str, position: Pos, rows: DisasterDamage, rng: &mut Rng) {
         let Some(tile) = self.map.get(position) else {
             return;
         };
@@ -195,6 +201,10 @@ impl Game {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
             };
+            let harm = self.storm_harm(kind, unit.owner, position);
+            if harm == 0 {
+                continue;
+            }
             let spec = &self.rules.units[unit.kind];
             let [chance, least, most] = match spec.domain.as_deref() {
                 Some("air") => continue,
@@ -208,7 +218,8 @@ impl Game {
                 _ => rows.land_units,
             };
             if chance > 0.0 && rng.chance(chance) {
-                self.hurt_by_disaster(unit_id, rng.randint(least as i32, most as i32));
+                let damage = rng.randint(least as i32, most as i32);
+                self.hurt_by_disaster(unit_id, damage * harm);
             }
         }
         if struck {
@@ -305,6 +316,28 @@ impl Game {
         city.hp = (city.hp - garrison).max(0);
         if city.wall_hp > 0 {
             city.wall_hp = (city.wall_hp - walls).max(0);
+        }
+    }
+
+    /// How many times over a storm of the class `kind` hurts a unit of `owner`
+    /// at `position`. `TRAIT_BLIZZARD_PREVENTION_*` keeps Russia's units whole in
+    /// a blizzard and `TRAIT_HURRICANE_PREVENTION_*` Hojo's in a hurricane. The
+    /// `_DOUBLE_DAMAGE_*` rows of the two double it for whoever is at war with
+    /// them in their territory.
+    pub(crate) fn storm_harm(&self, kind: &str, owner: usize, position: Pos) -> i32 {
+        let weathers = |pid: usize| match kind {
+            "blizzard" => self.owns_civ_unique(pid, "Russia"),
+            "hurricane" => self.led_by_default(pid, "Japan", "LEADER_HOJO"),
+            _ => false,
+        };
+        if weathers(owner) {
+            return 0;
+        }
+        let land = self.map.get(position).and_then(|tile| tile.owner_city);
+        let landlord = land.and_then(|city| self.cities.get(&city));
+        match landlord.map(|city| city.owner) {
+            Some(pid) if weathers(pid) && self.is_at_war(owner, pid) => 2,
+            _ => 1,
         }
     }
 
@@ -416,6 +449,7 @@ impl Game {
     /// settles exactly where the fertility did.
     pub(super) fn strike_disaster_tile(
         &mut self,
+        kind: &str,
         position: Pos,
         spec: &DisasterSpec,
         severity: u8,
@@ -425,7 +459,7 @@ impl Game {
         if self.disaster_immune(position, protection) {
             return false;
         }
-        self.strike_tile_by_rows(position, spec.damage(severity), rng);
+        self.strike_tile_in(kind, position, spec.damage(severity), rng);
         // ⚠ TWO ROLLS, NOT ONE. `RandomEvent_Yields` rates each yield type
         // apart — a Catastrophic eruption leaves Food half the time and
         // Production a quarter of the time, independently — and this used to
@@ -499,9 +533,17 @@ impl Game {
                 continue;
             }
             if self.water_and_wind_leave_fertility() {
-                self.strike_disaster_tile(position, spec, storm.severity, None, &mut rng);
+                self.strike_disaster_tile(
+                    &storm.kind,
+                    position,
+                    spec,
+                    storm.severity,
+                    None,
+                    &mut rng,
+                );
             } else if !self.disaster_immune(position, None) {
-                self.strike_tile_by_rows(position, spec.damage(storm.severity), &mut rng);
+                let rows = spec.damage(storm.severity);
+                self.strike_tile_in(&storm.kind, position, rows, &mut rng);
             }
         }
     }
@@ -1159,7 +1201,14 @@ impl Game {
             });
             let can_leave_soil = volcanic_soil_valid_terrain(tile) && replaceable_feature;
             let immune = self.disaster_immune(position, None);
-            let fertilized = self.strike_disaster_tile(position, &spec, severity, None, &mut rng);
+            let fertilized = self.strike_disaster_tile(
+                "volcanic_eruption",
+                position,
+                &spec,
+                severity,
+                None,
+                &mut rng,
+            );
             if immune {
                 continue;
             }
@@ -1940,6 +1989,9 @@ mod flood_fertility_tests;
 mod pillage_rolls_tests;
 #[cfg(test)]
 mod resistant_tests;
+
+#[cfg(test)]
+mod storm_harm_tests;
 
 #[cfg(test)]
 mod wheel_tests;

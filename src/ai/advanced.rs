@@ -20374,6 +20374,10 @@ impl AdvancedAi {
         if !self.fuel_income_item(g, pid, cid, item, plan) {
             return true;
         }
+        // See `last_civ_standing/uranium.rs`.
+        if self.final_war_keeps_the_uranium(g, pid, item) {
+            return true;
+        }
         // The undermanned-war exception permits defenders, not another Spy
         // replacement loop while the same treasury is already in deficit.
         g.players[pid].gold_per_turn < -0.5

@@ -10,10 +10,10 @@ use super::*;
 /// ones still being built left out of the count, three of six empires stood
 /// at 0 Gold with no army and up to 12 devices nobody could fire (seed 14,
 /// 100 turns in).
-pub(super) const FINAL_WAR_STOCKPILE: i64 = 3;
+pub(super) const FINAL_WAR_STOCKPILE: i64 = 5;
 
 /// Launchers a seat wants once it can build a device.
-const FINAL_WAR_CARRIERS: usize = 3;
+pub(super) const FINAL_WAR_CARRIERS: usize = 3;
 
 /// Where a seat's nuclear program stands.
 pub(super) struct Arsenal {
@@ -178,8 +178,9 @@ impl AdvancedAi {
         project("build_nuclear_device")
     }
 
-    /// Research in a final war: the bomb, then what launches it, then the
-    /// thermonuclear bomb and the machine that walks through its fallout.
+    /// Research in a final war: the Bomber, the bomb, the plane no fighter
+    /// stops, the submarine that launches from the sea, then the
+    /// thermonuclear bomb.
     pub(in crate::ai::advanced) fn final_war_tech_bonus(
         &self,
         g: &Game,
@@ -190,9 +191,10 @@ impl AdvancedAi {
             return 0.0;
         }
         [
+            "advanced_flight",
             "nuclear_fission",
+            "stealth_technology",
             "telecommunications",
-            "robotics",
             "nuclear_fusion",
         ]
         .into_iter()
@@ -234,7 +236,13 @@ impl AdvancedAi {
     /// Whether a queue head is work for a peace that is not coming: projects
     /// other than the nuclear program and repairs, and the civilians a total
     /// war has no use for.
-    fn final_war_head_is_idle_work(g: &Game, pid: usize, arsenal: &Arsenal, head: &Item) -> bool {
+    fn final_war_head_is_idle_work(
+        &self,
+        g: &Game,
+        pid: usize,
+        arsenal: &Arsenal,
+        head: &Item,
+    ) -> bool {
         match head {
             Item::Project { project }
                 if matches!(
@@ -251,6 +259,7 @@ impl AdvancedAi {
             Item::Unit { unit } => {
                 let spec = &g.rules.units[*unit];
                 spec.class != "military" && spec.class != "support" && unit != "trader"
+                    || self.final_war_keeps_the_uranium(g, pid, head)
             }
             _ => false,
         }
@@ -277,6 +286,10 @@ impl AdvancedAi {
                 *cid,
             )
         });
+        if last_word {
+            self.final_war_scraps_the_robots(g, pid);
+        }
+        let builder_city = Self::final_war_builder_city(g, pid);
         let mut pending: f64 = cities
             .iter()
             .filter_map(|cid| match g.cities[cid].queue.first() {
@@ -286,10 +299,14 @@ impl AdvancedAi {
             .sum();
         for cid in cities {
             let arsenal = Self::final_war_arsenal(g, pid);
+            let digs = builder_city == Some(cid);
             match g.cities[&cid].queue.first() {
                 None => {}
+                // The uranium does not wait for a soldier or a Wonder.
+                Some(Item::Unit { unit }) if digs && unit == "builder" => continue,
+                Some(_) if digs && last_word => {}
                 Some(head)
-                    if last_word && Self::final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
+                    if last_word && self.final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
                 // The Manhattan Project does not wait for the best city to
                 // finish what it is doing.
                 Some(Item::Building { .. } | Item::Project { .. } | Item::Wonder { .. })
@@ -304,13 +321,20 @@ impl AdvancedAi {
                 .iter()
                 .find(|item| matches!(item, Item::Repair { repair, pos } if repair == "district" && *pos == center))
                 .cloned();
-            let program = ruin.or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered));
+            let digger = offered
+                .iter()
+                .find(|item| digs && matches!(item, Item::Unit { unit } if unit == "builder"))
+                .cloned();
+            let program = ruin
+                .or(digger)
+                .or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered))
+                .or_else(|| self.final_war_wing_item(g, pid, cid, &offered));
             if program.is_none()
                 && busy
                 && g.cities[&cid]
                     .queue
                     .first()
-                    .is_some_and(|head| !Self::final_war_head_is_idle_work(g, pid, &arsenal, head))
+                    .is_some_and(|head| !self.final_war_head_is_idle_work(g, pid, &arsenal, head))
             {
                 continue;
             }
@@ -338,6 +362,9 @@ impl AdvancedAi {
                 best.map(|(_, item)| item)
             });
             let Some(item) = item else { continue };
+            if g.cities[&cid].queue.first() == Some(&item) {
+                continue;
+            }
             let upkeep = match &item {
                 Item::Unit { unit } => g.rules.units[unit].maintenance,
                 _ => 0.0,
