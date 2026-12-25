@@ -4,7 +4,7 @@ use crate::ai::advanced::{StrategicPlan, VictoryTarget};
 /// One city of ours with a standing Government Plaza and `head` at the head of
 /// its queue.
 fn plaza_city(head: Item) -> (Game, u32) {
-    let mut g = Game::new_full(1, 24, 16, 91_770, 120, 0, false);
+    let mut g = Game::new_full(1, 24, 16, 91_771, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -178,7 +178,7 @@ fn the_tier_building_waits_for_its_citys_first_campus() {
 /// `head` at the head of its queue, and a Campus when `campus`; population 7,
 /// so a Campus leaves it a free district slot.
 fn capital_without_a_plaza(head: Item, campus: bool) -> (Game, u32) {
-    let mut g = Game::new_full(1, 24, 16, 91_770, 120, 0, false);
+    let mut g = Game::new_full(1, 24, 16, 91_771, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()

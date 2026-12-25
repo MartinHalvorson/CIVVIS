@@ -1964,7 +1964,7 @@ fn the_hosts_route_posts_replace_the_straight_line_walk() {
 
 #[test]
 fn capital_citizens_double_their_loyalty_pressure_and_still_decay() {
-    let mut game = game_with_capitals(2, 9_311, 300);
+    let mut game = game_with_capitals(2, 9_312, 300);
     let rival_capital = game.player_city_ids(1)[0];
     let source = game.cities[&rival_capital].pos;
     assert!(game.cities[&rival_capital].is_capital);
@@ -3351,7 +3351,7 @@ fn a_card_goes_with_the_place_a_world_ideology_lent() {
 
 #[test]
 fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
-    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_135), 300);
+    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
     let city = g.player_city_ids(0)[0];
     let effect = |resolution: &str, outcome: &str, target: &str| CongressEffect {
         resolution: resolution.to_string(),

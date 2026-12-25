@@ -19,7 +19,7 @@ fn quote(g: &mut Game, cid: u32, item: &Item, cost: f64, turns: Option<f64>) {
 }
 
 fn fixture() -> (Game, AdvancedAi, u32, u32) {
-    let seed = crate::rng::fixture_seed("SPEARSHORSE", 7_744_072);
+    let seed = crate::rng::fixture_seed("SPEARSHORSE", 7_744_073);
     let mut g = Game::new(2, 24, 16, seed, 250, 0);
     g.players[0].civ = "GranColombia".to_string();
     let center = g.units[&g.player_unit_ids(0)[0]].pos;
