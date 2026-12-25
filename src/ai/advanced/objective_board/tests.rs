@@ -791,6 +791,28 @@ fn on_an_arena_the_army_is_one_force_and_nothing_stands_still() {
 
 /// A settler outside our borders is an Escort row; its shortfall is a
 /// requisition.
+/// With the Reserve the one force left, its own members used to join it again,
+/// one more copy of each every turn the enemy was out of sight.
+#[test]
+fn an_arena_reserve_counts_each_unit_once() {
+    let position = crate::doctrine::position("central_position").expect("known");
+    let mut g = crate::doctrine::build(position, 3).expect("buildable");
+    for uid in g.player_unit_ids(1) {
+        g.remove_unit(uid);
+    }
+    let mut ai = on();
+    for _ in 0..3 {
+        let plan = conquest(&g, None);
+        ai.rebuild_force_groups(&g, 0, &plan);
+        g.turn += 1;
+    }
+    assert_eq!(ai.objective_board().rows, []);
+    let [reserve] = &ai.objective_board().forces[..] else {
+        panic!("one force: {:?}", ai.objective_board().forces);
+    };
+    assert_eq!(reserve.units, ai.board_pool(&g, 0));
+}
+
 #[test]
 fn a_settler_outside_the_borders_is_an_escort_row_and_a_requisition() {
     let mut g = flat_board(19, &[at(6, 8), at(30, 8)], false);
