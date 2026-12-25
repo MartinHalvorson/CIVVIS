@@ -75,6 +75,7 @@ pub(super) fn generate(
 
 /// Roll a flat world of the type asked for and lay a round piece of it, with
 /// a good start in the middle, on the home board.
+#[allow(clippy::too_many_arguments)]
 fn cut_from_sheet(
     home: &mut WorldMap,
     center: Pos,
