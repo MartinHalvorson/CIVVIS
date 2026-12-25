@@ -8326,11 +8326,39 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## What Pingala's Grants doubles (2026-12-25)
+
+Grants doubles the Great Person points of the city Pingala is in
+(`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`, 100). CIVVIS doubled every point a
+building or district there earns. The game keeps two kinds apart by effect type:
+
+| Effect type | Where it adds | Rows | Doubled |
+|---|---|---|---|
+| the tables of districts and buildings | the city | all | yes |
+| `ADJUST_DISTRICT_GREAT_PERSON_POINTS` | the city | Oracle, Divine Spark for a Holy Site, Taxis, a level 2 Cultural Alliance | yes |
+| `ADJUST_GREAT_PERSON_POINTS` | the empire | Divine Spark for a Library and an Amphitheater, cards that name a building, Stockholm, Bologna, the Nobel Prize, the Lavra's | no |
+
+| `board_great_person_points` in 40 games, 18,311 readings | Before | After |
+|---|---|---|
+| right | 15,193 | 15,572 |
+| ours a turn early or late: the game reports what it paid last turn | 2,184 | 2,305 |
+| 15 or more apart, as when a district's project pays | 353 | 360 |
+| wrong | 581 | 74 |
+
+The wrong ones were a point too many in every class for a Suzerain of Bologna, one for
+Divine Spark, and six for the Nobel Prize card's 2 and 4 (University and Research Lab,
+Factory and Power Plant).
+
+Scotland's points for happy cities have an effect type of their own, no logged game
+shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
+Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
+of these 40 held it.
+
 ## Units that arm no city (2026-12-25)
 
 Every city defends with the strongest unit its owner ever had, less 10, and strikes
 with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
-of the defence alone, and a robot in neither.
+of the defence alone, and counted a robot for both.
 
 | Unit | Strike | Defence |
 |---|---|---|
@@ -10195,6 +10223,34 @@ civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
 engine asked that when an alliance was offered and not when it was signed, so two
 offers of one kind that crossed were both signed. It asks both times now
 (`Game::alliance_still_open`).
+
+Two players have one Alliance between them, too: `GetAllianceType` answers with a
+single kind. Offers of two kinds that crossed were both signed, and the second
+replaced the first. The second is refused now.
+
+## A team's alliances, and the friend who keeps it from war (2026-12-25)
+
+Teammates "share a permanent diplomatic alliance" (Civilopedia, Teams). It is one
+without a kind, and they may sign one that has a kind on top of it:
+`DiplomaticStateActions` lists all five under `DIPLO_STATE_ALLIED` with
+`TeamOnly="true"`, from Civil Service like any other. The engine took such an
+offer but never listed it among the legal actions, so a person could not make it.
+The computer players could, and hold nearly three at a time in a 4v4. The panel
+also hid the ones they had.
+
+A team goes to war as one, so one pact across the two sides stops all of it:
+"Some member of your team is a friend or ally of a member of this player's team"
+(`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`). The engine asked
+only the two who were named, then tore up the friendships of the rest. In 24
+league 4v4 games between computer players that happened 24 times, in 14 of the
+games. `Game::pact_bars_war` asks every pair, for a surprise war, a justified one
+and a Joint War, and a seat is shown its teammates' pacts so that it knows. The
+same 24 games after it: never, and 46 fronts opened a game where there had been
+62.
+
+Not ported: teammates may also renew an alliance before it ends
+(`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
+game's code and not in its data, so here they sign again once it has run out.
 
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 

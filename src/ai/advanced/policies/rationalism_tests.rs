@@ -361,3 +361,62 @@ fn rationalism_replaces_economic_filler_without_evicting_natural_philosophy() {
         g.players[0].policies
     );
 }
+
+#[test]
+fn international_space_agency_and_integrated_space_cell_reclaim_filler_slots_on_science() {
+    let (mut g, cid, _) = research_city();
+    g.cities.get_mut(&cid).unwrap().pop = 15;
+    g.players[0].government = Some("communism".into());
+    g.players[0].civics.extend([
+        crate::name!("ideology"),
+        crate::name!("class_struggle"),
+        crate::name!("cold_war"),
+        crate::name!("space_race"),
+        crate::name!("globalization"),
+    ]);
+    g.players[0].policies = [
+        "levee_en_masse",
+        "military_research",
+        "after_action_reports",
+        "five_year_plan",
+        "rationalism",
+        "ecommerce",
+        "cryptography",
+        "nobel_prize",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(
+            0,
+            BTreeSet::from([
+                crate::name!("international_space_agency"),
+                crate::name!("integrated_space_cell"),
+            ]),
+        );
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("international_space_agency")),
+        "ISA must reclaim the Diplomatic slot from Cryptography: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("integrated_space_cell")),
+        "Integrated Space Cell must reclaim a Military slot from Military Research: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("nobel_prize")),
+        "Nobel Prize keeps the Wildcard slot: {:?}",
+        g.players[0].policies
+    );
+}

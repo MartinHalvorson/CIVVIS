@@ -1036,7 +1036,32 @@ class HungRivalSessionsTest(RelayCadenceTest):
         self.assertGreater(elapsed, 60.0)
         self.assertLess(elapsed, 63.0)
 
-    def test_only_a_later_turn_clears_the_report(self) -> None:
+    def test_a_later_rival_resolves_only_the_current_warning(self) -> None:
+        report = dict(T159_STALL, turn=103, run="slow", stall_id=1, active_players=[3])
+        advanced = {"kind": "ai_phase_advanced", "run": "slow", "turn": 103,
+                    "stall_id": 1, "why": "rival", "previous": 3, "rival": 4}
+
+        def follow(*later):
+            return self._run(self._tail([report], later=(12, later)),
+                             timeout_s=3600, poll_s=1, stall_s=420, ai_stall_s=60)[:2]
+
+        for update in (advanced, dict(advanced, why="congress"), dict(advanced, why="handback")):
+            self.assertEqual(follow(update)[0], "stalled: no event for 420s")
+        for changed in ({"turn": 102}, {"turn": 104}, {"turn": True}, {"run": "old"},
+                        {"stall_id": None}, {"stall_id": True}, {"stall_id": 0}, {"stall_id": 2}):
+            with self.subTest(changed):
+                reason, elapsed = follow(dict(advanced, **changed))
+                self.assertTrue(reason.startswith(watch.AI_PHASE_STALL_REASON), reason)
+                self.assertLess(elapsed, 63)
+        # A turn can stall twice. A late copy of the first receipt cannot
+        # rescue the next seat or restart the first seat's deadline.
+        reason, elapsed = follow(advanced, dict(report, stall_id=2, active_players=[4]), advanced)
+        self.assertTrue(reason.startswith(watch.AI_PHASE_STALL_REASON), reason)
+        self.assertGreater(elapsed, 70)
+        self.assertLess(follow(report)[1], 63)
+        self.assertEqual(follow(advanced, report)[0], "stalled: no event for 420s")
+
+    def test_ordinary_same_turn_events_cannot_clear_the_report(self) -> None:
         stall = dict(T159_STALL, turn=175, active_players=[1])
         for name, later, cleared in (
             ("the next turn's board", {"kind": "state", "turn": 176}, True),

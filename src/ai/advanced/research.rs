@@ -640,6 +640,73 @@ impl AdvancedAi {
             .then_some("the_enlightenment")
     }
 
+    /// Route `cold_war` -> `space_race` ahead of tier-4 government filler
+    /// (`professional_sports`, `rapid_deployment`) on a Science seat once
+    /// Communism (`class_struggle`, or an 8-slot government) is owned and
+    /// either a Spaceport is built/queued or a rival Culture threat is rising
+    /// in the Modern+ era. `space_race` is already a prerequisite of
+    /// `synthetic_technocracy`, so taking it first never delays tier-4 while
+    /// unlocking `integrated_space_cell` (+15% Space Project Production) and
+    /// `music_censorship` (blocks foreign Rock Bands) 10-16 turns earlier.
+    /// Waiting to adopt `space_race` itself until the Spaceport stands (unless
+    /// a rival Culture threat demands `music_censorship` now) preserves the
+    /// 40% Spaceport Inspiration (~966 Culture saved).
+    pub(super) fn science_space_race_civic_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+        plan: &StrategicPlan,
+    ) -> Option<&'static str> {
+        if !self.victory_planning {
+            return None;
+        }
+        let science_seat = objective == GrandStrategy::Science
+            || (self.victory_target == Some(VictoryTarget::Science) && !self.lane_lost);
+        let player = &g.players[pid];
+        if !science_seat
+            || self.base.minor
+            || self.base.barb
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || player.civics.contains(&crate::name!("space_race"))
+            || !g.rules.civics.contains_key("space_race")
+        {
+            return None;
+        }
+        let slots = g.gov_slots(pid);
+        let has_tier3 = player.civics.contains(&crate::name!("class_struggle"))
+            || slots.military + slots.economic + slots.diplomatic + slots.wildcard >= 8;
+        if !has_tier3 {
+            return None;
+        }
+        let mut has_standing_spaceport = false;
+        let mut has_queued_spaceport = false;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if g.city_has_district_family(city, crate::name!("spaceport")) {
+                has_standing_spaceport = true;
+                break;
+            }
+            if Self::city_has_spaceport_foundation(g, cid)
+                || city.queue.iter().any(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if g.district_family(*district) == "spaceport")
+                })
+            {
+                has_queued_spaceport = true;
+            }
+        }
+        let culture_threat = g.victory_conditions.culture
+            && g.world_era >= 5
+            && !self.culture_trade_threats(g, pid).is_empty();
+        if !player.civics.contains(&crate::name!("cold_war")) {
+            (has_standing_spaceport || has_queued_spaceport || culture_threat).then_some("cold_war")
+        } else {
+            (has_standing_spaceport || culture_threat).then_some("space_race")
+        }
+    }
+
     pub(super) fn government_ladder_rung(
         &self,
         g: &Game,
@@ -1510,6 +1577,72 @@ mod wartime_continuity_tests {
         assert!(
             ideo_v > cap_v && cls_v > cap_v,
             "ideology ({ideo_v:.2}) and class_struggle ({cls_v:.2}) should outrank capitalism ({cap_v:.2})"
+        );
+    }
+
+    #[test]
+    fn science_seat_routes_cold_war_then_space_race_once_spaceport_or_threat_arrives() {
+        let (mut g, ranked) =
+            crate::ai::industrial_zones::tests::producer_empire("SCISPR", 81_211, 3);
+        g.current = 0;
+        g.turn = 145;
+        g.world_era = 5;
+        g.players[0].government = Some("communism".to_string());
+        g.players[0].civics.insert(crate::name!("class_struggle"));
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+
+        // Without a Spaceport (standing or queued) and without a Culture threat,
+        // stand down so we neither drop Spaceport Inspiration nor rush rivals.
+        assert_eq!(
+            ai.science_space_race_civic_goal(&g, 0, GrandStrategy::Science, &plan),
+            None
+        );
+
+        // Once a Spaceport is queued, route `cold_war` first, then wait on
+        // `space_race` until the Spaceport stands so the 40% Inspiration lands.
+        let pad_city = ranked[0];
+        let pad_pos = g.cities[&pad_city].pos;
+        g.cities
+            .get_mut(&pad_city)
+            .unwrap()
+            .queue
+            .push(Item::District {
+                district: crate::name!("spaceport"),
+                pos: pad_pos,
+            });
+        assert_eq!(
+            ai.science_space_race_civic_goal(&g, 0, GrandStrategy::Science, &plan),
+            Some("cold_war")
+        );
+        g.players[0].civics.insert(crate::name!("cold_war"));
+        assert_eq!(
+            ai.science_space_race_civic_goal(&g, 0, GrandStrategy::Science, &plan),
+            None
+        );
+
+        // Once the Spaceport completes, route `space_race` immediately; legacy()
+        // stays unchanged.
+        crate::game::install_test_district(&mut g, pad_city, "spaceport");
+        assert_eq!(
+            ai.science_space_race_civic_goal(&g, 0, GrandStrategy::Science, &plan),
+            Some("space_race")
+        );
+        assert_eq!(
+            AdvancedAi::legacy().science_space_race_civic_goal(
+                &g,
+                0,
+                GrandStrategy::Science,
+                &plan
+            ),
+            None
         );
     }
 }
