@@ -236,3 +236,26 @@ fn some_traders_cannot_be_plundered() {
     at_sea.spawn_test_unit("bireme", 0, (7, 12));
     assert!(at_sea.traders_open_to(1).is_empty());
 }
+
+/// `LETTEROFMARQUE_PLUNDER_BONUS`: twice the Gold, for a land unit too.
+#[test]
+fn letters_of_marque_doubles_what_a_plundered_route_pays() {
+    let gold = |card: Option<&str>| {
+        let (mut game, cities, trader) = road();
+        if let Some(card) = card {
+            game.players[1]
+                .policies
+                .insert(crate::name::Name::new(card));
+        }
+        game.do_trade_route(0, trader, cities[1]).unwrap();
+        let route = game.routes[0].clone();
+        when(&mut game, 62, 1);
+        let at = game.trader_position(&route).unwrap();
+        let raider = game.spawn_test_unit("horseman", 1, at);
+        let before = game.players[1].gold;
+        game.apply(1, &plunder(raider)).unwrap();
+        game.players[1].gold - before
+    };
+    assert!(gold(None) > 0.0);
+    assert_eq!(gold(Some("letters_of_marque")), 2.0 * gold(None));
+}

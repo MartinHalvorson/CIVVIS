@@ -1635,3 +1635,27 @@ city-states; wins of duels):
 
 Against the default seat itself Culture won 143 of 145. A live seat keeps its
 order: it plays without the bonus its rivals have.
+
+### Science alone is played for from the first turn (2026-12-25)
+
+With Culture, Diplomacy and Religion closed, a default seat opened on Science only
+if the Score victory was open and four or more civilizations played. Otherwise it
+opened on nothing and turned to Science at turn 120 (`production-first`). No
+measurement stood behind either condition. Default seats and seats assigned
+Science dealt at random (wins of seats; z compares the two inside each game):
+
+| Table, Science alone open | Default seat | Assigned Science | z |
+|---|---:|---:|---:|
+| 2 players, Prince | 45 of 116 | **75 of 124** | 3.9 |
+| 2 players, Immortal | 50 of 127 | **70 of 113** | 3.3 |
+| 3 players, Prince | 60 of 187 | 60 of 173 | 0.5 |
+| 3 players, Immortal | 34 of 184 | **86 of 176** | 6.7 |
+| 4 players, Prince | 53 of 229 | 67 of 251 | 0.7 |
+| 4 players, Immortal | 40 of 244 | **80 of 236** | 4.4 |
+| 6 players, Prince | 60 of 366 | 60 of 354 | 0.1 |
+| 6 players, Immortal | 35 of 365 | **85 of 355** | 5.4 |
+| 2 players, Prince, Score open too | 52 of 122 | **68 of 118** | 2.5 |
+| 2 players, Immortal, Score open too | 59 of 137 | **61 of 103** | 2.4 |
+
+So it now opens on Science there, at any size and level. A game from a
+Renaissance start on, a team and a live Civilization VI board keep what they had.

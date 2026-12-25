@@ -236,7 +236,7 @@ fn trajans_cities_have_a_monument_and_caesars_do_not() {
 fn only_pericles_is_surrounded_by_glory() {
     let culture = |leader: Option<&str>| {
         let (g, home, _) = seat("Greece", leader);
-        g.city_yields(home).culture
+        g.city_yields(home).culture + g.player_yield_extras(0).culture
     };
     let gorgo = culture(Some("LEADER_GORGO"));
     assert!(gorgo > 0.0);

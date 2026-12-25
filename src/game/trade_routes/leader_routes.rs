@@ -94,6 +94,14 @@ fn all_six(yields: Yields, factor: f64) -> Yields {
     }
 }
 
+fn with_percent(yields: Yields, pct: f64) -> Yields {
+    if pct == 0.0 {
+        yields
+    } else {
+        all_six(yields, 1.0 + pct / 100.0)
+    }
+}
+
 impl Game {
     /// `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE`: Persia has a Trade
     /// Route more with Political Philosophy.
@@ -169,8 +177,10 @@ impl Game {
         if !domestic && self.route_trait(dest.owner) == Some(RouteTrait::Cleopatra) {
             route.food += 2.0;
         }
+        // `LETTEROFMARQUE_TRADE_ROUTE_YIELD_DROP_*`. Percents on a route add up.
+        let mut pct = self.policy_effect(origin.owner, crate::name!("trade_route_yield_pct"));
         let Some(row) = self.route_trait(origin.owner) else {
-            return route;
+            return with_percent(route, pct);
         };
         match row {
             RouteTrait::TreasureFleet => {
@@ -203,7 +213,7 @@ impl Game {
                 let resources = self.count_owned_tiles(origin, |tile| tile.resource.is_some());
                 route.faith += 0.5 * resources;
             }
-            RouteTrait::CasaDaIndia if !domestic => route = all_six(route, 1.5),
+            RouteTrait::CasaDaIndia if !domestic => pct += 50.0,
             RouteTrait::Cleopatra if !domestic => route.gold += 4.0,
             RouteTrait::Poundmaker => route.food += self.camps_and_pastures(dest),
             RouteTrait::Wilhelmina if !domestic => route.culture += 2.0,
@@ -217,7 +227,7 @@ impl Game {
                 route.science += districts;
                 route.gold += 2.0 * districts;
             }
-            RouteTrait::Tokugawa => route = all_six(route, 0.75),
+            RouteTrait::Tokugawa => pct -= 25.0,
             RouteTrait::Elizabeth if self.players[dest.owner].is_minor => {
                 route.gold += 3.0 * self.city_specialty_district_count(origin) as f64;
             }
@@ -229,7 +239,7 @@ impl Game {
             }
             _ => {}
         }
-        route
+        with_percent(route, pct)
     }
 
     /// What `city` is paid for one route that `sender` sends it.
@@ -237,6 +247,8 @@ impl Game {
         let mut gift = Yields::default();
         if self.route_trait(sender) == Some(RouteTrait::Poundmaker) {
             gift.gold = self.camps_and_pastures(city);
+            let pct = self.policy_effect(sender, crate::name!("trade_route_yield_pct"));
+            gift = with_percent(gift, pct);
         }
         gift
     }
