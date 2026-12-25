@@ -643,11 +643,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and the works in Medici's Bank.
     // 2026-12-25: `Buildings_XP2.Pillage`: the capture of its city leaves a Flood
     // Barrier whole. The Dar-e Mehr's own effect takes the same name.
+    // 2026-12-25: Vesuvius, Kilimanjaro and Eyjafjallajokull erupt by their own
+    // rows, eruptions leave Science and Culture, and the worst reach a second ring.
     // 2026-12-25: each Great Person retires where their own row says: eight Merchants
     // at a Commercial Hub, Magellan at a Harbor, al-Zahrawi anywhere.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9e15fc462ad78921"
+        "fnv1a64:6bc2a8c93bf7d60a"
     );
 }
 
