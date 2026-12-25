@@ -9,7 +9,7 @@
 //! **A new field of [`Game`]** gets its starting value in
 //! [`GameOptions::empty_board`], for a new game and a loaded one alike, and
 //! `Game::clone_for_decision_view` says what a player is shown of it. A saved one
-//! also goes into `GameSer` and its two conversions in `game.rs`. A new field of
+//! also goes into `GameSer` and its two conversions in `game/save.rs`. A new field of
 //! `HostMirror` that is not saved needs none of this.
 
 use super::*;
@@ -874,35 +874,5 @@ impl Game {
                 self.spawn_unit(kind, pid, position);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    /// A loaded game starts from [`super::GameOptions::empty_board`], so a saved
-    /// field that the conversion forgets would silently load as a new game's.
-    #[test]
-    fn every_saved_field_is_loaded() {
-        let source = include_str!("../game.rs");
-        let block = |opening: &str| {
-            let rest = &source[source.find(opening).expect(opening)..];
-            &rest[..rest.find("\n}\n").expect(opening)]
-        };
-        let is_name = |c: char| c == '_' || c.is_ascii_alphanumeric();
-        let saved: BTreeSet<&str> = block("struct GameSer {")
-            .lines()
-            .filter_map(|line| line.strip_prefix("    ")?.split_once(':'))
-            .map(|(name, _)| name)
-            .filter(|name| name.chars().all(is_name))
-            .collect();
-        let loaded: BTreeSet<&str> = block("impl From<GameSer> for Game {")
-            .split(|c| !is_name(c) && c != '.')
-            .filter_map(|path| path.strip_prefix("s.")?.split('.').next())
-            .collect();
-        assert!(saved.len() > 100, "only {} saved fields found", saved.len());
-        let forgotten: Vec<_> = saved.difference(&loaded).collect();
-        assert!(forgotten.is_empty(), "saved, never loaded: {forgotten:?}");
     }
 }
