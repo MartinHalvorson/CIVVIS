@@ -6512,6 +6512,12 @@ pub struct AdvancedAi {
     /// emergency home condemner recruitment. See
     /// `advanced/faith_war_at_match_point_2.rs`. Opt-in.
     faith_war_at_match_point_2: bool,
+    /// `frontier-walls-read-the-massing`: see
+    /// `advanced/frontier_walls_before_the_surprise.rs`. Off by default.
+    frontier_walls_read_the_massing: bool,
+    /// `frontier-walls-read-the-massing`: the last turn a peaceful rival
+    /// showed a column beside one of our cities, by (city, rival).
+    frontier_massings: BTreeMap<(u32, usize), u32>,
     // ---- append: g-k ------------------------------------------------
     /// This turn's reading of `advanced/table_guards_its_faith.rs`.
     guards_its_faith: bool,
@@ -11654,6 +11660,8 @@ impl AdvancedAi {
             faith_bank_raises_the_chapel: false,
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
+            frontier_walls_read_the_massing: false,
+            frontier_massings: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
