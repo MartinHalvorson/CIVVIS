@@ -1,0 +1,26 @@
+. . .       . . S S ^s^ss S ^ss .   . . s s . . . . .     . .           . . . . . .   .
+. t t . .   . . . T T t s S ^ss . . . t t s T S S S s .   . . . . . . . . . . . s . . .
+. . .   . .   . . . . . T T T . .   . . . . . t . . .   . . t t . T T T t T t T . . ^g.
+. . . . . . . . . G P . p . . . . . . p . . . p . . p . . P . . . G T T t p ^p^pG . . .
+g g . . p .   . . . . . p p P G g p g p p . p p . P p P . . . . . . . G g g P ^pP P g .
+. . .   . . . . . . . p p p P P P P . P . . . ^p. . P g . . g .     . . p p p P P p . .
+.   . . . . . . p . . p p p P p P P . .   . . . . . p G g . g .   . d . p p . . . . .
+.   . . . P . . p . . . . p p P P P P .   . . . P D p g g . . . . . . . . . . . g . .
+. . P . . P d p P . . p . p p P ^pP p . . . . g P D ^pG g D . .   . . .   . . . . . .
+. G P . . . . . . . p p p P d d ^d. . . . g g G G d d p P D . . .   .   . .   . . . G .
+g ^g.     . p P P P p p p p ^pP .     . p G g g G D g g g . .             . . g . G g .
+. g . . . . . G G g p P P ^gP . . . . . . . g . P G g g g G G . . .     . . G G G G g g
+. . . G G . . G G g ^gG G G G . . g G .   . . . g G g g g g G . . .   . G g . G G g G .
+  . . . G G G p G G g p p g . . . . P p . .   . P P p P G G g g . . . . G g g G g g . .
+.   . . p P p P p G p P p .   . P . . d .   . p P ^g. . p g G G G . g . G g g g . G . .
+    . g d . . P p P P d . . . . . . . d d . . . D D D . p D p p . . . . P g . d d G . .
+. . . g g D p p P p p d P G G P . . . p p p . . . D d d P P p p . . . . d g . d . G .
+. . . g g D d p p p P ^dp P p D d D . . p P p p . . d p p p P g . . G . . . . . . . . .
+g . . . . D d p p p p d p P p d D d . p p p p . . . . p p p p . . . . .   . g . . . . .
+. .   . . G g p p p ^pp p P p p . g P p . . . . P . P P ^pg g . . G .   . . G g P .
+  . . g . . . p p p ^pp ^pP p g . . . G G G ^g. . P P p g G . . . . . .   . g G P .   .
+    . G G . . P P p P T t t t g . . G ^gG G G G . . p p P G . g . . P . . . . t . . .
+  . . . T t t t p P T T T s s t . . . . . . . t . . t T P T . T T T t T ^g. . .     . .
+  . . . . . . s T t . . s S S . .   . T T . . . . t t t t S . . . . s S ^tS .   .   . .
+. . . . s . . . . s s s . . .   .   . . S . . . s s s s S s .   . . s s s s . . . . S .
+  . s . . . . . . s s s s s s . .   . . S . . . . s s . s S .   .   . S S . . .   . . .

@@ -2908,6 +2908,8 @@ impl Game {
         // trade, not a pure loss: the ground they wreck comes back richer.
         yields.food += tile.disaster_food;
         yields.production += tile.disaster_production;
+        yields.science += f64::from(tile.disaster_science);
+        yields.culture += f64::from(tile.disaster_culture);
         if tile.drought {
             self.apply_drought_food_penalty(tile, &mut yields);
         }
@@ -3312,6 +3314,8 @@ impl Game {
                         yields.faith += tile.disaster_faith;
                         yields.food += tile.disaster_food;
                         yields.production += tile.disaster_production;
+                        yields.science += f64::from(tile.disaster_science);
+                        yields.culture += f64::from(tile.disaster_culture);
                         return yields;
                     }
                 }

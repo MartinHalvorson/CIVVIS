@@ -181,8 +181,13 @@ local function game(refuse, set, X0)
 			GetLocalObserver = function() return g.observer or g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key)
-				if key == "CIVVIS_LINEUP" then return set and set.lineup end
-				if key == "CIVVIS_BONUSES" then return set and set.bonuses end
+				-- Civ VI answers with no value at all, not nil, for a setting the game was
+				-- not begun with, and `tostring()` of that is an error.
+				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
+					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
+					if value ~= nil then return value end
+					return
+				end
 				return "shipped"
 			end },
 		PlayerOperations = { EXECUTE_SCRIPT = "script" },
@@ -943,6 +948,24 @@ g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
 assert(not table.concat(g.log):find("requested_difficulty"))
+-- A save from before the bonus setting starts like any other (single-20261225T164154Z
+-- stood still at t64: its seats were marked and the context that ends their turns hidden).
+g = game(0, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded)
+assert(g.hidden == false and table.concat(g.log):find('"kind":"solo_game"', 1, true))
+-- And a look that fails leaves no seat marked: Civ VI and the mod's own AI play on.
+do
+	local h = game(0, { age = 1, lineup = "mixed" })
+	local config = h.shared.GameConfiguration
+	local get = config.GetValue
+	config.GetValue = function() error("nothing there") end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and next(h.X.CivvisSoloSeats) == nil and h.X.CivvisAiFixRest == nil)
+	assert(table.concat(h.log):find("CIVVIS_SOLO start failed: ", 1, true))
+	h.open(0); h.close(0); assert(h.slot[1] == 1, "nobody waits for a seat that never started")
+	config.GetValue = get
+	fire(h.hooks.loaded)
+	assert(h.hidden == false and h.X.CivvisSoloSeats[1], "the next look finds them")
+end
 g = game(0, { age = 1, lineup = "split", bonuses = "ai1" }); fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"requested_difficulty":1,', 1, true))
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")

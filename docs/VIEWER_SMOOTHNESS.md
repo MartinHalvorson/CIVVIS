@@ -2559,6 +2559,59 @@ second whole fit of the standings, the map drawn again when a sheet of pictures
 arrives, the build marker placed before the world. A CPU profile is no measure
 of such a wait: it put it on another function.
 
+## The engine answered questions nobody had (2026-12-25)
+
+**Before turn 2 of a first visit the engine built 3.2 MB nobody read.** The
+page's first requests are the pace, the world, the rules and the gene program.
+A first visit has the last three already, in its world's file, and the shim put
+all four to the engine:
+
+- `/pace` was answered with the whole world (2.3 MB), on every visit, first or
+  not. It is the first world an engine builds, so it also waited for the code
+  that builds one to be compiled. The shim sends `"state": false` with it now,
+  and the engine makes no answer.
+- The rules and the gene program (940 KB) are the same all game and asking for
+  them leaves nothing behind. The engine is asked only if the file is lost or
+  the engine is in before it (`askOpening`).
+- The world itself has to be asked for: a turn is sent as what changed since
+  the world last given, and an engine that has given none answers the first
+  turn with 2.2 MB of map. But the page unpacked that answer to compare its
+  seed and turn with the world it had drawn, which only the publish check
+  reads. It is left packed, and `?opening=check` compares the two whole.
+
+This branch's engine in Node on the 4 GB laptop, a new process each time, the
+two orders of requests in turns:
+
+| medians of 8 | before | after |
+| --- | --- | --- |
+| from the world being made to turn 2 being begun | 414 ms | 215 ms |
+| turn 2 is ready | 2,258 ms | 1,956 ms |
+| answers made before it is | 5.8 MB | 2.6 MB |
+| the engine's memory after nine turns | 63 MB | 52 MB |
+
+The opening world and the eight turns after it are the same in both, field for
+field. The computer was busy with other work, so the times are long and spread
+(turn 2: 2,054 to 3,493 ms before, 1,054 to 2,199 after). Unpacking the
+world was 21 to 28 ms of the page's thread there. A repeat visit saves the
+answer to `/pace` and no more; that was not timed by itself.
+
+**What the engine's start is made of, and what does not shorten it.** Making a
+world and playing its first turn takes three times as long in an engine whose
+code is not compiled yet: 600 against 180 ms, and 550 against 160. A browser
+compiles 5,667 of its functions on the way, one by one, on the engine's own
+thread. Measured and left:
+
+- A second thread playing a tiny world on the same compiled module, to have
+  the code ready: turn 2 no more than 5% sooner. It needs the same functions
+  first.
+- Handing the engine a saved world in place of a seed: 750 ms against 600.
+- Starting the engine once the first world is on the screen: a trade. On a
+  hosted Windows on ARM runner the first world came 0.05 s sooner with four
+  processors and 0.27 s with two, and every turn after it about 0.1 s later
+  (the figures are in #9712).
+- A baked world on a repeat visit, as a first visit has: seen 0.12 to 0.3 s
+  sooner, but one of the build's 8 worlds in place of a new one.
+
 ## The minimap projected each corner three times (2026-12-08)
 
 In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the

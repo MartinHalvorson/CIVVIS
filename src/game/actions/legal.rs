@@ -758,6 +758,23 @@ impl Game {
         plots
     }
 
+    /// The buildings on [`Self::legal_purchase_actions`] that Faith buys, in the order it
+    /// lists them. Few cities sell one, and nothing else on the list is priced to find out.
+    pub(crate) fn legal_faith_building_purchases(&self, pid: usize) -> Vec<Action> {
+        let mut buildings = Vec::new();
+        if self.players[pid].is_minor {
+            return buildings;
+        }
+        let _memo = self.query_memo();
+        let buyer = Buyer::of(self, pid);
+        for cid in self.purchase_action_city_ids(pid) {
+            if let Some(shop) = Shop::of(&buyer, cid) {
+                shop.add_buildings(Currency::Faith, &mut buildings);
+            }
+        }
+        buildings
+    }
+
     /// Purchase-only projection of
     /// `legal_actions_within(PURCHASES | EMPIRE)`, in identical relative
     /// order and under one query-memo scope.

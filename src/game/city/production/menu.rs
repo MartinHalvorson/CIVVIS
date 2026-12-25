@@ -572,6 +572,8 @@ impl<'a> Menu<'a> {
             && self.replacement_of(name) == name
             && (name != self.names.spy || self.game.can_produce_spy_unit(self.pid, self.cid, name))
             && (name != self.names.trader || self.has_trader_slot())
+            && (name != self.names.archaeologist
+                || self.game.museum_wants_an_archaeologist(self.pid, self.cid))
             && unit.requires_resource.is_none_or(|resource| {
                 let item = Item::Unit { unit: name };
                 self.is_committed(&item) || self.has_resource_for(&item, resource, refund)

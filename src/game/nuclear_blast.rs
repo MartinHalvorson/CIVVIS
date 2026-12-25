@@ -164,12 +164,24 @@ impl Game {
             // `WMDs.AffectRoutes`, a City Center's and Railroads included.
             tile.pillage_road();
         }
-        self.damage_tile_area_by(position, culprit, |game, unit| game.blast_damage(unit));
+        self.damage_tile_area_by(position, culprit, false, |game, unit| {
+            game.blast_damage(unit)
+        });
         self.ruin_wonder_at(position);
         if let Some(struck) = self.city_at(position) {
             let turn = self.turn;
             let palace = self.city_has_palace(&self.cities[&struck]);
+            // Every building of the City Center, the Flood Barrier and the Walls
+            // included. Pillaged Walls keep their room for Outer Defenses.
+            let broken: Vec<Name> = (self.cities[&struck].buildings.iter().copied())
+                .filter(|building| *building != "palace")
+                .filter(|building| {
+                    let home = self.rules.buildings[*building].district;
+                    home.is_none_or(|district| district == "city_center")
+                })
+                .collect();
             let city = self.cities.get_mut(&struck).unwrap();
+            city.pillaged_buildings.extend(broken);
             if palace {
                 city.ruined.insert(crate::name!("palace"));
             }

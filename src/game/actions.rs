@@ -3139,8 +3139,11 @@ impl Game {
         let removes = self.rules.improvements[imp].removes_feature;
         let excavates_artifact = matches!(imp, "archaeological_dig" | "shipwreck_excavation");
         let improvement_position = at;
-        let improved_disaster_fertility = self.map.tiles[&improvement_position].disaster_food > 0.0
-            || self.map.tiles[&improvement_position].disaster_production > 0.0;
+        let ground = &self.map.tiles[&improvement_position];
+        let improved_disaster_fertility = ground.disaster_food > 0.0
+            || ground.disaster_production > 0.0
+            || ground.disaster_science > 0
+            || ground.disaster_culture > 0;
         if let Some(positions) = national_park {
             for position in positions {
                 let tile = self.map.tiles.get_mut(&position).unwrap();
@@ -3371,21 +3374,26 @@ impl Game {
     }
 
     /// Tile on which a Military Engineer may accelerate the city's current
-    /// engineering district. District foundations are represented by the
-    /// queued item until completion, so the position comes from that item.
+    /// work: an engineering district (`District_BuildChargeProductions`), or
+    /// its Flood Barrier (`Building_BuildChargeProductions`) from the City
+    /// Center. District foundations are represented by the queued item until
+    /// completion, so the position comes from that item.
     pub(crate) fn district_contribution_target(&self, pid: usize, cid: u32) -> Option<Pos> {
         let city = self.cities.get(&cid)?;
         if city.owner != pid {
             return None;
         }
-        let Some(Item::District { district, pos }) = city.queue.first() else {
-            return None;
-        };
-        matches!(
-            self.district_family(*district).as_str(),
-            "aqueduct" | "canal" | "dam"
-        )
-        .then_some(*pos)
+        match city.queue.first()? {
+            Item::District { district, pos } => matches!(
+                self.district_family(*district).as_str(),
+                "aqueduct" | "canal" | "dam"
+            )
+            .then_some(*pos),
+            Item::Building { building } => {
+                (*building == crate::name!("flood_barrier")).then_some(city.pos)
+            }
+            _ => None,
+        }
     }
 
     /// Legend of the Five Suns applies to the active district foundation,
@@ -3499,10 +3507,9 @@ impl Game {
     }
 
     /// One Builder charge adds 20% to an active Aztec district, or 15% to an
-    /// early Wonder of Qin's (`first_emperor_site`). The existing
-    /// Military Engineer contribution remains limited to engineering districts
-    /// and supplies 40% for England. An eligible contribution can complete
-    /// the district immediately.
+    /// early Wonder of Qin's (`first_emperor_site`). A Military Engineer's adds
+    /// 20% to an engineering district or a Flood Barrier. An eligible
+    /// contribution can complete the work immediately.
     pub(super) fn do_contribute_district(
         &mut self,
         pid: usize,
@@ -3516,7 +3523,8 @@ impl Game {
         let cost = self.item_cost_for_city(pid, cid, &item);
         let percent = match item {
             Item::Wonder { .. } => leader_remainders::FIRST_EMPEROR_PCT,
-            // District_BuildChargeProductions: 20 for every district and builder.
+            // District_BuildChargeProductions and Building_BuildChargeProductions:
+            // 20 for every district, building and unit they name.
             _ => 20.0,
         };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
@@ -5735,6 +5743,12 @@ impl Game {
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
+        let class = self.rules.units[unit_kind].promotion_class.as_str();
+        if matches!(class, "rock_band" | "religious_apostle") {
+            self.players[pid]
+                .promotions_taken
+                .insert(Name::new(promotion));
+        }
         let distinguished = {
             let unit = self.units.get_mut(&uid).unwrap();
             let extra_first_promotion = unit.extra_first_promotion;
