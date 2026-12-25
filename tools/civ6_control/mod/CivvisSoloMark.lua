@@ -309,7 +309,15 @@ X.CivvisSoloSpeak = function(me)
 			local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
 			local last = offers[seat];
 			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
-			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end
+			if not wait and say(seat, ask) and offer then
+				offered, offers[seat] = true, turn;
+				if ask.kind == "DECLARE_FRIEND" then
+					-- When the rival asks again: CivvisSoloSeat.lua, `befriend`.
+					local wooed = X.CivvisSoloWooed or {};
+					X.CivvisSoloWooed = wooed;
+					wooed[seat] = { turn = turn, times = (wooed[seat] ~= nil and wooed[seat].times or 0) + 1 };
+				end
+			end
 		end
 	end
 end
@@ -623,7 +631,7 @@ local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloWelcome = nil;
+	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It

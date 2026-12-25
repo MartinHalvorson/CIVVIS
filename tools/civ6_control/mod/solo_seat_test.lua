@@ -64,6 +64,10 @@ local function game(refuse, set, X0)
 				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
 				HasMet = function() return true end,
+				HasDeclaredFriendship = function(_, to)
+					for _, pact in ipairs(g.pacts) do if pact == id .. "+" .. to or pact == to .. "+" .. id then return true end end
+					return false
+				end,
 				SetHasDeclaredFriendship = function(_, to, yes) assert(yes == true and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to end,
 				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
@@ -662,6 +666,21 @@ g.agent.CivvisSolo.courting[2] = { alliance = "ALLIANCE_RESEARCH", turn = 11 }; 
 g.agent.CivvisSolo.court(); assert(next(g.agent.CivvisSolo.courting) == nil)
 g.war = "1>2 SURPRISE_WAR true"; g.agent.UI.RequestPlayerOperation(1, "script", { OnStart = "CivvisSoloPact", Target = 2 }); g.work()
 assert(#g.pacts == 2, "nor with an enemy")
+-- The person is asked on the leader's screen. After a no the rival waits fifteen turns, then
+-- thirty; a question that another rival's offer kept away was never put.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+local function woo(turn)
+	g.close(0); g.turn = turn; g.X.CivvisSoloOpen = { seat = 1, turn = turn }
+	local ok, why = g.agent.CivvisSolo.befriend(0); g.X.CivvisSoloOpen = nil; g.open(0); return ok, why
+end
+assert(woo(8) and #g.talks == 1 and g.talks[1] == "1>0 DECLARE_FRIEND" and #g.pacts == 0 and #g.acts == 0)
+assert(select(2, woo(22)) == "friendship_cooldown" and woo(23) and #g.talks == 2)
+assert(select(2, woo(52)) == "friendship_cooldown" and woo(53) and #g.talks == 3)
+g.pacts[1] = "1+0"; assert(select(2, woo(99)) == "friendship_stands")
+g.pacts = {}; assert(woo(100) and #g.talks == 4, "a friendship that ran out begins anew")
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 0); g.X.CivvisSoloAsks[3] = { { to = 0, kind = "DECLARE_FRIEND", turn = 7 } }
+theirs(g); assert(#g.deals == 1 and #g.talks == 0 and (g.X.CivvisSoloWooed or {})[3] == nil)
 -- The next game of the same evening: nothing asked for in the last one counts in it, and
 -- the first turn says and closes nothing for a rival of that one, even if it begins
 -- before the interface has loaded.
