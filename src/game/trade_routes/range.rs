@@ -1,4 +1,4 @@
-//! How far a Trade Route reaches, and what its way there adds to its Gold.
+//! How far a Trade Route reaches, by which way, and what that adds to its Gold.
 //!
 //! A Trader has a number of tiles to walk and not a distance to span:
 //! `TRADE_ROUTE_BASE_RANGE` 15 from a city's land and twice that from its
@@ -6,9 +6,13 @@
 //! City Center, a Harbor or a Canal, and it lands with 15 tiles at the most. A
 //! Trading Post of the route owner's on the way, in any city but an enemy's,
 //! fills it up again: `TRADE_ROUTE_LAND_RANGE_REFUEL` 15,
-//! `TRADE_ROUTE_WATER_RANGE_REFUEL` 30. `docs/FIDELITY.md`, "How far a Trade
-//! Route reaches", has the live counts, and "What a route's way adds to its
-//! Gold" those of the bonus.
+//! `TRADE_ROUTE_WATER_RANGE_REFUEL` 30.
+//!
+//! Of the ways within that range it takes the one that costs a walker least,
+//! which is seldom the shortest where there are hills, woods or roads.
+//! `docs/FIDELITY.md`, "How far a Trade Route reaches" and "The way a Trader
+//! goes", has the live counts, and "What a route's way adds to its Gold" those
+//! of the bonus.
 
 use super::super::*;
 
@@ -42,6 +46,10 @@ const RAILROAD: u8 = 16;
 const RAILROAD_LEVEL: u8 = 5;
 /// The Golden Gate Bridge or the Panama Canal, open by land and by water.
 const PORTAL: u8 = 32;
+/// The two bits above hold what stepping onto the tile costs, less one.
+const COST_SHIFT: u32 = 6;
+/// The dearest step there is room for: hills under woods cost 3.
+const DEAREST: usize = 4;
 
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` and
 /// `_SCORE_BEST_ROUTE_TILE`.
@@ -52,18 +60,30 @@ const PORTAL_USE: u32 = 15;
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_MAX_RATIO` 1 is the most it can be.
 const WHOLE: u32 = 256;
 
-/// What a route's way adds to the Gold of its destination's districts, fixed
-/// when its Trader leaves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RouteBonus {
+/// The way of a route on the road, fixed when its Trader leaves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteWay {
     pub origin: u32,
     pub dest: u32,
-    /// In 256ths of that Gold.
+    /// What it adds to the Gold of the destination's districts, in 256ths. It
+    /// grows as Railroads are laid under the Trader.
     pub share: u16,
+    /// The tiles stepped onto, the destination the last.
+    pub tiles: Vec<Pos>,
 }
 
-/// The cities each origin reaches with the bonus of the way there, kept until
-/// the ground a route crosses is another. Tiles are written on nearly every order, and hardly ever so.
+/// The way a Trader would take to a city within its range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::game) struct Way {
+    /// See [`RouteWay::share`].
+    pub(super) share: u16,
+    /// See [`RouteWay::tiles`].
+    pub(in crate::game) tiles: Arc<[Pos]>,
+}
+
+/// The cities each origin reaches and the ways there, kept until the ground a
+/// route crosses is another. Tiles are written on nearly every order, and
+/// hardly ever so.
 #[derive(Default)]
 pub(in crate::game) struct TradeReaches {
     /// `TileGrid::state_id` when `ground` was last brought up to date.
@@ -71,7 +91,7 @@ pub(in crate::game) struct TradeReaches {
     /// By tile index, the bits above.
     ground: Vec<u8>,
     /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, BTreeMap<Pos, u16>)>,
+    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, BTreeMap<Pos, Way>)>,
 }
 
 impl Game {
@@ -80,9 +100,14 @@ impl Game {
         self.trade_route_way(pid, origin, dest).is_some()
     }
 
-    /// What the way from `origin` to `dest` adds to a route of `pid`'s, in
-    /// 256ths of the destination's district Gold; `None` out of range.
-    pub(super) fn trade_route_way(&self, pid: usize, origin: Pos, dest: Pos) -> Option<u16> {
+    /// The way a Trader of `pid`'s that left now would take from `origin` to
+    /// `dest`; `None` out of range.
+    pub(in crate::game) fn trade_route_way(
+        &self,
+        pid: usize,
+        origin: Pos,
+        dest: Pos,
+    ) -> Option<Way> {
         let range = self.trader_range(pid);
         // No path is shorter than the line between the two.
         let longest = range.water.unwrap_or(0).max(LAND_RANGE);
@@ -94,11 +119,11 @@ impl Game {
         let TradeReaches { ground, kept, .. } = &mut *reaches;
         if let Some((of, cities)) = kept.get(&(pid, origin)) {
             if *of == range {
-                return cities.get(&dest).copied();
+                return cities.get(&dest).cloned();
             }
         }
         let cities = self.cities_a_trader_reaches(ground, origin, &range);
-        let way = cities.get(&dest).copied();
+        let way = cities.get(&dest).cloned();
         kept.insert((pid, origin), (range, cities));
         way
     }
@@ -109,21 +134,25 @@ impl Game {
         if dest.owner == pid {
             return 0.0;
         }
-        let share = self.trade_route_way(pid, origin.pos, dest.pos).unwrap_or(0);
-        self.way_gold(dest, share)
+        let way = self.trade_route_way(pid, origin.pos, dest.pos);
+        self.way_gold(dest, way.map_or(0, |way| way.share))
     }
 
-    /// The same for a route on the road, as it was when its Trader left.
+    /// The same for a route on the road.
     pub(in crate::game) fn route_way_gold(&self, origin: u32, dest: &City) -> f64 {
         self.way_gold(dest, self.route_share(origin, dest.id))
     }
 
-    /// The share that route left with.
+    /// The share the way of that route has now.
     pub(in crate::game) fn route_share(&self, origin: u32, dest: u32) -> u16 {
-        self.route_bonuses
+        self.kept_way(origin, dest).map_or(0, |way| way.share)
+    }
+
+    /// The way of the route on the road from `origin` to `dest`.
+    pub(super) fn kept_way(&self, origin: u32, dest: u32) -> Option<&RouteWay> {
+        self.route_ways
             .iter()
-            .find(|bonus| (bonus.origin, bonus.dest) == (origin, dest))
-            .map_or(0, |bonus| bonus.share)
+            .find(|way| (way.origin, way.dest) == (origin, dest))
     }
 
     fn way_gold(&self, dest: &City, share: u16) -> f64 {
@@ -133,28 +162,66 @@ impl Game {
         self.route_yields_for_city(dest, false).gold * f64::from(share) / f64::from(WHOLE)
     }
 
-    /// Fix the bonus of the route `pid`'s Trader takes from `origin` to `dest`,
-    /// and forget those of routes that ended.
-    pub(super) fn note_route_bonus(&mut self, pid: usize, origin: u32, dest: u32) {
+    /// Fix the way of the route `pid`'s Trader takes from `origin` to `dest`.
+    pub(super) fn keep_route_way(&mut self, pid: usize, origin: u32, dest: u32) {
         let (from, to) = (&self.cities[&origin], &self.cities[&dest]);
-        let share = if to.owner == pid {
-            0
-        } else {
-            self.trade_route_way(pid, from.pos, to.pos).unwrap_or(0)
-        };
-        let routes = &self.routes;
-        self.route_bonuses.retain(|bonus| {
-            (bonus.origin, bonus.dest) != (origin, dest)
-                && routes
-                    .iter()
-                    .any(|route| (route.origin, route.dest) == (bonus.origin, bonus.dest))
-        });
-        if share > 0 {
-            self.route_bonuses.push(RouteBonus {
+        let abroad = to.owner != pid;
+        let way = self.trade_route_way(pid, from.pos, to.pos);
+        self.forget_ended_ways();
+        self.route_ways
+            .retain(|kept| (kept.origin, kept.dest) != (origin, dest));
+        if let Some(way) = way {
+            self.route_ways.push(RouteWay {
                 origin,
                 dest,
-                share,
+                share: if abroad { way.share } else { 0 },
+                tiles: way.tiles.to_vec(),
             });
+        }
+    }
+
+    /// Forget the ways of routes that ended.
+    pub(super) fn forget_ended_ways(&mut self) {
+        let routes = &self.routes;
+        self.route_ways.retain(|way| {
+            routes
+                .iter()
+                .any(|route| (route.origin, route.dest) == (way.origin, way.dest))
+        });
+    }
+
+    /// Count again what the ways of `pid`'s routes abroad are worth, for the
+    /// Railroads laid since.
+    pub(super) fn value_route_ways(&mut self, pid: usize) {
+        let abroad = |way: &RouteWay| {
+            self.cities.owner_of(way.origin) == Some(pid)
+                && self.cities.owner_of(way.dest) != Some(pid)
+        };
+        if !self.route_ways.iter().any(abroad) {
+            return;
+        }
+        let mut reaches = self.query_memo.trade_reaches.borrow_mut();
+        self.read_trade_ground(&mut reaches);
+        let tiles = &self.map.tiles;
+        let worth = |pos: Pos| {
+            tiles
+                .index_of(pos)
+                .map_or(0, |index| tile_score(reaches.ground[index]))
+        };
+        let shares: Vec<(usize, u16)> = self
+            .route_ways
+            .iter()
+            .enumerate()
+            .filter(|(_, way)| abroad(way))
+            .map(|(index, way)| {
+                let score = worth(self.cities[&way.origin].pos)
+                    + way.tiles.iter().map(|&pos| worth(pos)).sum::<u32>();
+                (index, share_of(score, way.tiles.len() as u32))
+            })
+            .collect();
+        drop(reaches);
+        for (index, share) in shares {
+            self.route_ways[index].share = share;
         }
     }
 
@@ -199,6 +266,13 @@ impl Game {
             self.district_is_family(district, crate::name!("harbor"))
                 || self.district_is_family(district, crate::name!("canal"))
         });
+        let is_water = self.rules.terrains[tile.terrain].water;
+        let costs = crate::game::movement::movement_tables(&self.rules);
+        let cost = if is_city || is_water || tile.road > 0 {
+            1
+        } else {
+            (costs.move_cost(&self.rules, tile) as usize).clamp(1, DEAREST)
+        };
         let is_portal = tile.wonder.is_some_and(|wonder| {
             let spec = &self.rules.wonders[wonder];
             spec.effects
@@ -206,11 +280,12 @@ impl Game {
                 .is_some()
         });
         bit(is_city, CITY)
-            | bit(self.rules.terrains[tile.terrain].water, WATER)
+            | bit(is_water, WATER)
             | bit(is_city || changes_here, MEETS)
             | bit(self.rules.is_passable(tile), OPEN)
             | bit(tile.road == RAILROAD_LEVEL, RAILROAD)
             | bit(is_portal, PORTAL)
+            | ((cost - 1) as u8) << COST_SHIFT
     }
 
     fn trader_range(&self, pid: usize) -> TraderRange {
@@ -244,15 +319,17 @@ impl Game {
         }
     }
 
-    /// Every city within the range of a route from `origin`, with the bonus of
-    /// the way a Trader takes there: the fewest tiles, of two such ways the one
-    /// past more posts, and then the one with more water and Railroads.
+    /// Every city within the range of a route from `origin`, with the way a
+    /// Trader takes there: the one that costs least to walk, of two such the one
+    /// past more posts, and then the one with more water and Railroads. A tile
+    /// costs what its ground does, or 1 under a road, on water and in a city;
+    /// a river and going aboard cost nothing.
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
         origin: Pos,
         range: &TraderRange,
-    ) -> BTreeMap<Pos, u16> {
+    ) -> BTreeMap<Pos, Way> {
         let tiles = &self.map.tiles;
         let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
         let posts: Vec<usize> = range
@@ -265,26 +342,38 @@ impl Game {
         // The most tiles a Trader had left on each tile, by land and by water,
         // one more than that: 0 is a tile not reached.
         let mut most = vec![[0u8; 2]; tiles.len()];
-        let mut here = Vec::new();
+        // Each tile a Trader stood on, and which of these it came from.
+        let mut trail: Vec<(usize, usize)> = Vec::new();
+        // The Traders still to follow by what they have spent. No step costs
+        // more than `DEAREST`, so so many piles and one are enough.
+        let mut piles: [Vec<Trader>; DEAREST + 1] = Default::default();
         Trader::sets_out(origin, range).for_each(|mut trader| {
             trader.crosses(ground[origin]);
-            here.push(trader);
+            piles[0].push(trader);
         });
-        let mut steps = 0u32;
-        while !here.is_empty() {
+        let mut spent = 0;
+        while piles.iter().any(|pile| !pile.is_empty()) {
+            let mut here = std::mem::take(&mut piles[spent % (DEAREST + 1)]);
             here.sort_by_key_shared(|trader| std::cmp::Reverse((trader.posts, trader.score)));
-            let mut next = Vec::new();
             for trader in &here {
                 let left = &mut most[trader.at][trader.by];
                 if trader.left < *left {
                     continue;
                 }
                 *left = trader.left + 1;
+                let stood = trail.len();
+                trail.push((trader.at, trader.from));
                 if ground[trader.at] & CITY != 0 && trader.at != origin {
-                    let share = trader.score * WHOLE / (steps + 1);
                     cities
                         .entry(tiles.values().as_slice()[trader.at].pos)
-                        .or_insert(share.min(WHOLE) as u16);
+                        .or_insert_with(|| {
+                            let steps = way_back(&trail, stood);
+                            let pos = |&at: &usize| tiles.values().as_slice()[at].pos;
+                            Way {
+                                share: share_of(trader.score, steps.len() as u32),
+                                tiles: steps.iter().rev().map(pos).collect(),
+                            }
+                        });
                 }
                 if trader.left == 0 {
                     continue;
@@ -303,9 +392,12 @@ impl Game {
                     let mut there = Trader {
                         at,
                         left: trader.left - 1,
+                        from: stood,
                         ..*trader
                     };
                     there.crosses(found);
+                    let cost = usize::from(found >> COST_SHIFT) + 1;
+                    let next = &mut piles[(spent + cost) % (DEAREST + 1)];
                     if posts.contains(&at) {
                         there.posts += 1;
                         next.extend(Trader::sets_out(at, range).map(|full| Trader {
@@ -330,21 +422,53 @@ impl Game {
                     }
                 }
             }
-            here = next;
-            steps += 1;
+            spent += 1;
         }
         cities
     }
 }
 
+/// What a tile of a route's way is worth to its Gold.
+fn tile_score(ground: u8) -> u32 {
+    if ground & PORTAL != 0 {
+        PORTAL_USE
+    } else if ground & (WATER | RAILROAD) != 0 {
+        FAST_TILE
+    } else {
+        0
+    }
+}
+
+/// The part that `score` is of a way `steps` tiles long, the city it leaves
+/// from counted as well.
+fn share_of(score: u32, steps: u32) -> u16 {
+    (score * WHOLE / (steps + 1)).min(WHOLE) as u16
+}
+
+/// The tiles from `stood` back to the first step, the last one first.
+fn way_back(trail: &[(usize, usize)], stood: usize) -> Vec<usize> {
+    let mut steps = Vec::new();
+    let mut at = stood;
+    while trail[at].1 != NOWHERE {
+        steps.push(trail[at].0);
+        at = trail[at].1;
+    }
+    steps
+}
+
 const BY_LAND: usize = 0;
 const BY_WATER: usize = 1;
+
+/// Where a Trader that has not left yet came from.
+const NOWHERE: usize = usize::MAX;
 
 /// A Trader as far as the search has followed it.
 #[derive(Clone, Copy)]
 struct Trader {
     at: usize,
     by: usize,
+    /// The last tile it stood on, in the search's trail.
+    from: usize,
     /// The tiles it may still walk.
     left: u8,
     /// The Trading Posts it passed.
@@ -362,6 +486,7 @@ impl Trader {
             .map(move |(by, left)| Trader {
                 at,
                 by,
+                from: NOWHERE,
                 left,
                 posts: 0,
                 score: 0,
@@ -369,10 +494,6 @@ impl Trader {
     }
 
     fn crosses(&mut self, ground: u8) {
-        if ground & PORTAL != 0 {
-            self.score += PORTAL_USE;
-        } else if ground & (WATER | RAILROAD) != 0 {
-            self.score += FAST_TILE;
-        }
+        self.score += tile_score(ground);
     }
 }

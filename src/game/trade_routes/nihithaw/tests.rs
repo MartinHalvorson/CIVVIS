@@ -29,9 +29,11 @@ fn traders(g: &Game) -> Vec<u32> {
         .collect()
 }
 
-/// The unowned tiles of the walk between two cities.
+/// The unowned tiles of the way between two cities.
 fn open_land(g: &Game, from: u32, to: u32) -> Vec<Pos> {
-    g.route_walk(g.cities[&from].pos, g.cities[&to].pos)
+    g.trade_route_way(0, g.cities[&from].pos, g.cities[&to].pos)
+        .unwrap()
+        .tiles
         .iter()
         .copied()
         .filter(|pos| g.map.tiles[pos].owner_city.is_none())
@@ -83,7 +85,7 @@ fn a_live_board_is_left_to_the_host() {
     g.grant_free_technology(0, crate::name!("pottery"));
     assert!(traders(&g).is_empty());
     let open = open_land(&g, home, second);
-    g.claim_nihithaw_land(0, g.cities[&home].pos, g.cities[&second].pos);
+    g.claim_nihithaw_land(0, open[0]);
     assert_eq!(open_land(&g, home, second), open);
 }
 
@@ -104,6 +106,12 @@ fn a_cree_route_claims_the_open_land_it_crosses_near_a_city() {
             g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("goody_hut"));
         }
         g.do_trade_route(0, trader, second).unwrap();
+        g.current = 0;
+        for _ in 0..g.route_ways[0].tiles.len() {
+            assert_eq!(g.map.tiles[&claimed[claimed.len() - 1]].owner_city, None);
+            g.traders_step(0);
+            g.turn += 1;
+        }
         for pos in claimed {
             let owner = if near(&g, pos, home) { home } else { second };
             assert_eq!(

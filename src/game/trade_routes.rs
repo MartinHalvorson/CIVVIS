@@ -597,16 +597,11 @@ impl Game {
         if self.active_routes(pid) >= self.trade_capacity(pid) {
             return Err("no trading capacity".into());
         }
-        // On a native board the host owns the roads. Firaxis lays them as
-        // the Trader travels; painting the full route now makes later orders
-        // on this same response rely on roads the host has not built. The
-        // pure CIVVIS engine retains its immediate-road trade rule.
-        if pid != MIRRORED_SEAT || self.host_observed.is_empty() {
-            let level = self.road_level_for(pid);
-            self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
-        }
-        self.claim_nihithaw_land(pid, self.cities[&origin].pos, self.cities[&dest].pos);
-        let steps = self.trader_steps(self.cities[&origin].pos, self.cities[&dest].pos);
+        let way = self.trade_route_way(pid, self.cities[&origin].pos, self.cities[&dest].pos);
+        let steps = way.map_or_else(
+            || self.wdist(self.cities[&origin].pos, self.cities[&dest].pos) as u32,
+            |way| way.tiles.len() as u32,
+        );
         let ends = self
             .turn
             .saturating_add(self.trade_route_duration(steps, self.world_era));
@@ -616,7 +611,10 @@ impl Game {
             owner: pid,
             ends,
         });
-        self.note_route_bonus(pid, origin, dest);
+        self.keep_route_way(pid, origin, dest);
+        if self.host_observed.is_empty() {
+            self.lay_road(self.cities[&origin].pos, self.road_level_for(pid));
+        }
         self.remove_unit(uid); // the trader services the route until it ends
         self.plant_ortoo_post(pid, dest);
         Ok(())
@@ -636,120 +634,34 @@ impl Game {
         (level + self.satrapies_road_level(pid)).min(4)
     }
 
-    /// Lay a road of the given route level along a greedy shortest walk
-    /// between two cities (traders build roads as they go in Civ 6, and a
-    /// later-era route upgrades whatever it passes over, never downgrades).
-    pub(super) fn build_road(&mut self, from: Pos, to: Pos, level: u8) {
-        let mut cur = from;
-        for _ in 0..40 {
-            if self
-                .map
-                .tiles
-                .get(&cur)
-                .is_some_and(|t| !self.rules.terrains[t.terrain].water && t.road < level)
-            {
-                if let Some(t) = self.map.tiles.get_mut(&cur) {
-                    t.road = level;
-                }
-            }
-            if cur == to {
-                break;
-            }
-            let next = self
-                .nbrs(cur)
-                .into_iter()
-                .filter(|n| self.rules.is_passable(&self.map.tiles[n]))
-                .min_by_key(|n| (self.wdist(*n, to), *n));
-            match next {
-                Some(n) if self.wdist(n, to) < self.wdist(cur, to) => cur = n,
-                _ => break,
-            }
+    /// Lay a road of the given route level on one tile of land. A better one
+    /// already there stays.
+    pub(super) fn lay_road(&mut self, pos: Pos, level: u8) {
+        let bare = |tile: &Tile| !self.rules.terrains[tile.terrain].water && tile.road < level;
+        if self.map.get(pos).is_some_and(bare) {
+            self.map.tiles.get_mut(&pos).unwrap().road = level;
         }
     }
 
-    /// The greedy straight walk a route takes from `from` toward `to`: each
-    /// step to the passable neighbour nearest `to` (ties to the smaller
-    /// position), at most forty steps, stopping on `to` or where no neighbour
-    /// is passable. The tiles stepped onto, in order; `from` is not among them.
-    ///
-    /// ★★ IT WAS WALKED AGAIN FOR EVERY ROUTE ON EVERY DERIVATION OF A CITY'S
-    /// YIELDS, for `trading_post_route_gold`. Forty steps of six
-    /// passability reads and six wrapped distances each, about 1.8% of a
-    /// site game under `add_trade_route_yields`. The walk reads only the map
-    /// (passability) and the two ends, so it is kept by its ends for as long
-    /// as the tile grid's epoch stands; any write to any tile drops every
-    /// kept walk, and a cloned game starts with none (`QueryCache::clone`).
-    pub(super) fn route_walk(&self, from: Pos, to: Pos) -> std::sync::Arc<[Pos]> {
-        let epoch = self.map.tiles.epoch();
-        {
-            let kept = self.query_memo.route_walks.borrow();
-            if kept.0 == epoch {
-                if let Some(walk) = kept.1.get(&(from, to)) {
-                    return walk.clone();
-                }
-            }
+    /// `pid`'s Traders take their step, as its turn ends. A Trader lays the best
+    /// road its owner knows on the land it steps onto, and a Cree one claims it.
+    /// On a board that mirrors the host, the host moves them and lays the roads.
+    pub(super) fn traders_step(&mut self, pid: usize) {
+        let steps: Vec<Pos> = self
+            .routes
+            .iter()
+            .filter(|route| route.owner == pid)
+            .filter_map(|route| self.trader_after(route, 1))
+            .collect();
+        if steps.is_empty() {
+            return;
         }
-        let walk: std::sync::Arc<[Pos]> = self.route_walk_uncached(from, to).into();
-        let mut kept = self.query_memo.route_walks.borrow_mut();
-        if kept.0 != epoch {
-            kept.1.clear();
-            kept.0 = epoch;
+        let level = self.road_level_for(pid);
+        for pos in steps {
+            self.lay_road(pos, level);
+            self.claim_nihithaw_land(pid, pos);
         }
-        kept.1.insert((from, to), walk.clone());
-        walk
-    }
-
-    /// `route_walk`, walked.
-    pub(super) fn route_walk_uncached(&self, from: Pos, to: Pos) -> Vec<Pos> {
-        let mut current = from;
-        let mut walk = Vec::new();
-        let tiles = self.map.tiles.values().as_slice();
-        if let (Some(adj), Some(mut cur_idx)) = (
-            self.map.cached_neighbor_indices(),
-            self.map.tiles.index_of(from),
-        ) {
-            for _ in 0..40 {
-                if current == to {
-                    break;
-                }
-                let mut best: Option<(usize, i32, Pos)> = None;
-                for &nb in adj[cur_idx].as_slice() {
-                    let nidx = nb as usize;
-                    let tile = &tiles[nidx];
-                    if !self.rules.is_passable(tile) {
-                        continue;
-                    }
-                    let pos = tile.pos;
-                    let dist = self.wdist(pos, to);
-                    if best.is_none_or(|(_, bd, bp)| (dist, pos) < (bd, bp)) {
-                        best = Some((nidx, dist, pos));
-                    }
-                }
-                let Some((next_idx, _, next_pos)) = best else {
-                    break;
-                };
-                cur_idx = next_idx;
-                current = next_pos;
-                walk.push(current);
-            }
-            return walk;
-        }
-        for _ in 0..40 {
-            if current == to {
-                break;
-            }
-            let Some(next) = self
-                .nbrs(current)
-                .into_iter()
-                .filter(|position| self.rules.is_passable(&self.map.tiles[position]))
-                .min_by_key(|position| (self.wdist(*position, to), *position))
-            else {
-                break;
-            };
-            current = next;
-            walk.push(current);
-        }
-        walk
+        self.value_route_ways(pid);
     }
 
     /// Gold a route earns from the Trading Posts it passes through, as the
@@ -968,11 +880,21 @@ impl Game {
         let mut key_buf = [0u8; 32];
         const PREFIX: &[u8] = b"trading_post_city:";
         key_buf[..PREFIX.len()].copy_from_slice(PREFIX);
-        let walk = self.route_walk(origin_city.pos, dest_city.pos);
+        // The way of a route on the road, or the one a new route would take.
+        let offered;
+        let on_the_road =
+            |route: &TradeRoute| (route.origin, route.dest) == (origin_city.id, dest_city.id);
+        let way: &[Pos] = match self.kept_way(origin_city.id, dest_city.id) {
+            Some(way) if self.routes.iter().any(on_the_road) => &way.tiles,
+            _ => {
+                offered = self.trade_route_way(owner, origin_city.pos, dest_city.pos);
+                offered.as_ref().map_or(&[], |way| &way.tiles)
+            }
+        };
         let mut seen = [0u32; 8];
         let mut seen_len = 0usize;
         let mut seen_overflow: Vec<u32> = Vec::new();
-        for pos in walk.iter().copied().chain(std::iter::once(dest_city.pos)) {
+        for pos in way.iter().copied().chain(std::iter::once(dest_city.pos)) {
             let Some(cid) = self.city_at(pos) else {
                 continue;
             };
@@ -1219,7 +1141,7 @@ mod leader_routes;
 mod nihithaw;
 mod plunder;
 mod range;
-pub use range::RouteBonus;
+pub use range::RouteWay;
 pub(super) use range::TradeReaches;
 #[cfg(test)]
 mod range_tests;

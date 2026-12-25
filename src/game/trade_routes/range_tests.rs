@@ -258,17 +258,22 @@ fn of_two_ways_as_long_the_trader_takes_the_one_past_a_post() {
 }
 
 #[test]
-fn a_route_keeps_the_bonus_it_left_with() {
+fn the_bonus_grows_with_the_railroads_laid_under_a_trader() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
     let far = game.place_city(1, at(15), None);
-    for col in 6..=8 {
-        game.map.tiles.get_mut(&at(col)).unwrap().road = 5;
-    }
+    let railroad = |game: &mut Game, cols: std::ops::RangeInclusive<i32>| {
+        for col in cols {
+            game.map.tiles.get_mut(&at(col)).unwrap().road = 5;
+        }
+    };
+    railroad(&mut game, 6..=8);
     game.current = 0;
     let trader = game.place_new_unit("trader", 0, at(5)).unwrap();
     let before = game.city_yields(home).gold;
     game.do_trade_route(0, trader, far).unwrap();
+    // Three tiles of eleven, then seven, which is more than the half that
+    // doubles the Gold.
     let left_with = 3.0 * 139.0 / 256.0;
     assert_eq!(paid(&game, home, far), left_with);
     let with_route = game.city_yields(home).gold;
@@ -276,24 +281,44 @@ fn a_route_keeps_the_bonus_it_left_with() {
         with_route >= before + 3.0 + left_with - 1e-9,
         "{before} to {with_route}"
     );
-    for col in 9..=14 {
-        game.map.tiles.get_mut(&at(col)).unwrap().road = 5;
-    }
-    assert_eq!(
-        offered(&game, home, far),
-        3.0,
-        "a new route would have more"
-    );
-    assert_eq!(paid(&game, home, far), left_with);
-    // It is saved with the game, seen by its owner, and gone with the route.
+    railroad(&mut game, 9..=12);
+    assert_eq!(paid(&game, home, far), left_with, "counted as a turn ends");
+    game.traders_step(0);
+    assert_eq!(paid(&game, home, far), 3.0);
+    // The way is saved with the game, seen by its owner, and gone with the route.
     let saved = serde_json::to_string(&game).unwrap();
     let loaded: Game = serde_json::from_str(&saved).unwrap();
-    assert_eq!(paid(&loaded, home, far), left_with);
-    assert_eq!(game.player_decision_view(0).route_bonuses.len(), 1);
-    assert!(game.player_decision_view(1).route_bonuses.is_empty());
+    assert_eq!(loaded.route_ways, game.route_ways);
+    assert_eq!(game.player_decision_view(0).route_ways.len(), 1);
+    assert!(game.player_decision_view(1).route_ways.is_empty());
     game.routes.clear();
-    game.note_route_bonus(0, home, home);
-    assert!(game.route_bonuses.is_empty());
+    game.forget_ended_ways();
+    assert!(game.route_ways.is_empty());
+}
+
+/// Woods from edge to edge with a gap: 10 tiles through them cost 19, and the
+/// way through the gap 14. The post is on it, off the straight line.
+#[test]
+fn a_route_is_paid_for_the_posts_on_its_way_and_not_on_the_line() {
+    let mut game = plain();
+    let home = game.place_city(0, at(5), None);
+    let far = game.place_city(1, at(15), None);
+    let gap = crate::hex::offset_to_axial(10, 18);
+    for tile in game.map.tiles.values_mut() {
+        let col = crate::hex::axial_to_offset(tile.pos.0, tile.pos.1).0;
+        if (6..=14).contains(&col) && tile.pos.1 != gap.1 {
+            tile.feature = Some(crate::name!("forest"));
+        }
+    }
+    let minor = (0..game.players.len())
+        .find(|&pid| game.players[pid].is_city_state())
+        .unwrap();
+    let state = game.place_city(minor, gap, None);
+    assert_eq!(game.trading_post_route_gold(0, home, far), 0.0);
+    game.establish_trading_post(0, state);
+    let way = game.trade_route_way(0, at(5), at(15)).unwrap();
+    assert!(way.tiles.contains(&gap), "{:?}", way.tiles);
+    assert_eq!(game.trading_post_route_gold(0, home, far), 1.0);
 }
 
 /// What is kept between two questions is what a board that kept nothing finds,
