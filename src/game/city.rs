@@ -141,7 +141,7 @@ fn cs_bonus_bit_for_civ(civ: &str) -> u16 {
 #[inline]
 fn policy_city_yield_effects_sum(
     tables: &WorkedYieldTables,
-    policies: &BTreeSet<Name>,
+    policies: &NameSet,
 ) -> PolicyCityYieldEffects {
     let mut sum = PolicyCityYieldEffects::default();
     for &card in policies {

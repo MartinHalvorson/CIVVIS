@@ -889,9 +889,9 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         "none": [{"age": "dark"}]
     }))
     .unwrap();
-    let policies = BTreeSet::from([Name::new("urban_planning")]);
-    let technologies = BTreeSet::new();
-    let civics = BTreeSet::new();
+    let policies = NameSet::from([Name::new("urban_planning")]);
+    let technologies = NameSet::new();
+    let civics = NameSet::new();
     let context = ModifierContext {
         player_type: Some("major"),
         civilization: Some("Rome"),

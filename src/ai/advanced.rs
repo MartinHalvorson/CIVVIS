@@ -10,6 +10,7 @@ use super::{
 use crate::belief::{BeliefState, CitySighting};
 use crate::game::{Action, ActionFamilies, CongressResolution, DiplomaticDeal, Game, Item};
 use crate::name::Name;
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
 use crate::rules::Yields;
@@ -9087,7 +9088,7 @@ pub struct AdvancedAi {
     /// The seat's slotted policies as the turn began, before the base
     /// governor's `revise_policy_deck` reshuffles them; on the live board
     /// that is the host's own deck. Read by `policy-deck-hysteresis`.
-    turn_start_policies: BTreeSet<Name>,
+    turn_start_policies: NameSet,
     /// The purchase reserve is one emergency defender plus ten turns of any
     /// recurring deficit, not `250 + 75` Gold per city, and one under-bought
     /// compounding asset — the empire's first Builder, then a Monument where
