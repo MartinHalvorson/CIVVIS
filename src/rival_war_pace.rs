@@ -136,11 +136,16 @@
 //! of 160 cases, and on the turn after in 2 of 313 (43 six-player Deity games).
 //! A chair used to join at 35%, and rolled again for each war that opened, so
 //! from turn 76 half of all wars came within a turn of another, against 15%.
-//! Fitting the logit above to the 129 wars in 8,235 live rival-turns, two terms
-//! are left over: a rival declares more readily while another is at war with
-//! the seat ([`RHAI_ALSO`]), and less from turn 76 on ([`RHAI_SETTLED`]). With
-//! them the fit expects 21, 40, 39, 20 and 9 wars in turns 1-45, 46-75, 76-120,
-//! 121-150 and later; there were 18, 42, 39, 20 and 10.
+//! Fitting the logit above to the 129 wars in 8,235 live rival-turns, a rival
+//! declares more readily while another is at war with the seat ([`RHAI_ALSO`]).
+//! The fit also asks for fewer wars from turn 76 on (-0.92 log-odds), but the
+//! chairs open the live number then without it and half of it with it.
+//!
+//! **And it fights the other chairs (2026-12-24).** Live, a rival our seat had
+//! met was at war with another major on 21% of its turns in turns 46-59, on 50%
+//! in 80-99 and on 69% in 120-150, and 1 of 89 was eliminated by turn 150. The
+//! chairs were each other's friends and never fought. Now each pair goes to war
+//! and makes peace at the live rate ([`RHAI_PAIR_WAR`], [`RHAI_PAIR_PEACE`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -256,10 +261,6 @@ const JOINS: f64 = 0.08;
 /// A [`Pace::live_army`] chair's extra log-odds while another major is at war
 /// with the seat (standard error 0.22). See the module.
 const RHAI_ALSO: f64 = 0.58;
-/// A [`Pace::live_army`] chair's extra log-odds from raw turn
-/// [`RHAI_SETTLED_FROM`] on (standard error 0.21). See the module.
-const RHAI_SETTLED: f64 = -0.92;
-const RHAI_SETTLED_FROM: u32 = 76;
 
 /// Live, per band of [`BOND_BANDS`]: the chance that two RHAI rivals at peace
 /// went to war with each other on the next turn (0/69, 10/742, 52/2870,
@@ -284,18 +285,12 @@ impl Pace {
     }
 
     /// The log-odds the chair adds to the hazard: the Deity opening's lift, or
-    /// an RHAI chair's own two terms.
+    /// an RHAI chair's own term.
     fn lift(&self, g: &Game, chair: usize, target: usize) -> f64 {
-        let mut lift = opening_logit(self.lifts_the_opening(), g.turn);
-        if self.live_army {
-            if foes_of(g, target).any(|foe| foe != chair) {
-                lift += RHAI_ALSO;
-            }
-            if g.turn >= RHAI_SETTLED_FROM {
-                lift += RHAI_SETTLED;
-            }
+        if self.live_army && foes_of(g, target).any(|foe| foe != chair) {
+            return RHAI_ALSO;
         }
-        lift
+        opening_logit(self.lifts_the_opening(), g.turn)
     }
 
     /// Whether `deal` is a bond or a peace between two chairs.
@@ -1362,14 +1357,13 @@ mod tests {
     }
 
     #[test]
-    fn an_rhai_chair_weighs_the_other_wars_and_the_turn() {
+    fn an_rhai_chair_weighs_the_other_wars() {
         let mut g = Game::new_full(3, 40, 30, 44_800_001, 250, 0, false);
         let (_, _, pace) = bonded(30, false, 0);
         let rhai = Pace {
             live_army: true,
             ..pace.clone()
         };
-        g.turn = RHAI_SETTLED_FROM - 1;
         assert_eq!(rhai.lift(&g, 1, 0), 0.0);
         g.players[0].met.insert(2);
         g.players[2].met.insert(0);
@@ -1378,8 +1372,6 @@ mod tests {
             .expect("fixture: another chair's war");
         assert_eq!(rhai.lift(&g, 1, 0), RHAI_ALSO);
         assert_eq!(rhai.lift(&g, 2, 0), 0.0, "its own war is not another's");
-        g.turn = RHAI_SETTLED_FROM;
-        assert_eq!(rhai.lift(&g, 1, 0), RHAI_ALSO + RHAI_SETTLED);
         assert_eq!(pace.lift(&g, 1, 0), 0.0, "RHAI's chairs only");
     }
 
