@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "crates/**"
       - "data/**"
       - "deploy/live-force-on.txt"
       - "deploy/lane-force-on/**"
