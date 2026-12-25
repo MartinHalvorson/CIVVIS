@@ -5523,13 +5523,16 @@ impl Game {
                     // patch + local frontier BFS run directly on the unique `Arc<Vec<Tile>>`
                     // without allocating or copying a fresh 540 KB tile buffer.
                     std::mem::swap(&mut view.map.tiles, &mut cached.view_tiles);
-                    let bulk_ok = if let Some((neighbors, tiles)) =
-                        view.map.indexed_tiles_bulk_mut()
-                    {
+                    // Every tile it changes is named in the write log, the
+                    // fog's guesses included, so what was worked out on the
+                    // last view is kept wherever nothing changed.
+                    let view_rules = &view.rules;
+                    let patched = view.map.patch_tiles(|neighbors, tiles, changed| {
                         let mut frontier_changed = SmallList::<usize, 64>::new(0);
                         let mut flipped = SmallList::<usize, 64>::new(0);
                         for &(idx, _, tile, pflags) in patches.iter() {
                             tiles[idx] = tile;
+                            changed.push(idx);
                             if (pflags & DELTA_PATCH_FLIPPED_UNKNOWN) != 0 {
                                 cached.known_indices.push(idx);
                                 flipped.push(idx);
@@ -5582,18 +5585,16 @@ impl Game {
                         Self::update_decision_view_frontier_delta_in_place(
                             neighbors,
                             tiles,
-                            &view.rules,
+                            view_rules,
                             6,
                             &cached.known_indices,
                             &cached.unknown_indices,
                             frontier_changed,
                             unknown_terrain,
+                            changed,
                         );
-                        true
-                    } else {
-                        false
-                    };
-                    if !bulk_ok {
+                    });
+                    if !patched {
                         std::mem::swap(&mut view.map.tiles, &mut cached.view_tiles);
                         return false;
                     }
@@ -7458,7 +7459,8 @@ impl Game {
     /// `terrain`/`feature`. Only unknown tiles within `depth` unknown steps of
     /// `changed_indices` can change value, and their exact distance-`<= depth`
     /// reach depends only on unknown tiles within `depth - 1` unknown steps of
-    /// that affected set and their adjacent known tiles.
+    /// that affected set and their adjacent known tiles. The unknown tiles
+    /// whose flags did change are added to `reguessed`.
     #[allow(clippy::too_many_arguments)]
     fn update_decision_view_frontier_delta_in_place(
         neighbors: &[crate::world::NeighborIndices],
@@ -7469,6 +7471,7 @@ impl Game {
         unknown_indices: &[usize],
         changed_indices: &[usize],
         unknown_terrain: Name,
+        reguessed: &mut Vec<usize>,
     ) {
         if depth == 0
             || unknown_indices.is_empty()
@@ -7477,6 +7480,11 @@ impl Game {
         {
             return;
         }
+        let guess = |tile: &Tile| (tile.assumed_traversable, tile.assumed_navigable);
+        let mut name_changes = |tiles: &[Tile], among: &[usize], before: &[(bool, bool)]| {
+            let differs = |&(&u, &was): &(&usize, &(bool, bool))| guess(&tiles[u]) != was;
+            reguessed.extend(among.iter().zip(before).filter(differs).map(|(&u, _)| u));
+        };
         let tile_count = tiles.len();
         const MARK_AFFECTED: u8 = 4;
         const MARK_SEARCH: u8 = 8;
@@ -7526,6 +7534,7 @@ impl Game {
                 }
                 return true;
             }
+            let before: Vec<_> = affected_unknown.iter().map(|&u| guess(&tiles[u])).collect();
             search_unknown.clear();
             bfs_cur.clear();
             for &u in affected_unknown.iter() {
@@ -7669,9 +7678,11 @@ impl Game {
             for &u in search_unknown.iter() {
                 seen[u] = 0;
             }
+            name_changes(tiles, affected_unknown, &before);
             false
         });
         if need_full {
+            let before: Vec<_> = unknown_indices.iter().map(|&u| guess(&tiles[u])).collect();
             for &u in unknown_indices {
                 tiles[u].assumed_traversable = false;
                 tiles[u].assumed_navigable = false;
@@ -7684,6 +7695,7 @@ impl Game {
                 known_indices,
                 unknown_indices,
             );
+            name_changes(tiles, unknown_indices, &before);
         }
     }
 
