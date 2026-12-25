@@ -1551,3 +1551,22 @@ leaving a contested race.
 
 A live Civilization VI seat still opens a duel on Religion: its rival is the
 host's player.
+
+### And without Religion on Culture, at any level (2026-12-25)
+
+Above Prince the default seat opened such a duel on Diplomacy, and on nothing
+with Diplomacy closed as well. The rows that rule came from were a seat without
+the difficulty bonus against a rival with it, where neither plan won. Two
+computer players share the bonus. Seats dealt at random (44x26, three
+city-states; wins of duels):
+
+| Lobby, Religion closed | Default seat | Assigned Culture | Assigned Diplomacy | Assigned Science |
+|---|---:|---:|---:|---:|
+| Pangaea, King | 46 of 106 | **91 of 109** | 48 of 116 | 27 of 93 |
+| Pangaea, Immortal | 55 of 139 | **128 of 148** | 59 of 148 | 58 of 165 |
+| Pangaea, Deity | 52 of 162 | **137 of 159** | 50 of 150 | 61 of 129 |
+| Continents, Immortal | 24 of 65 | **52 of 60** | 19 of 53 | 25 of 62 |
+| Pangaea, Immortal, Diplomacy closed too | 13 of 71 | **54 of 71** | | 40 of 72 |
+
+Against the default seat itself Culture won 143 of 145. A live seat keeps its
+order: it plays without the bonus its rivals have.

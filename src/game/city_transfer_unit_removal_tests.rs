@@ -80,3 +80,73 @@ fn city_transfer_handles_aircraft_before_the_carrier_without_double_accounting()
         transfer_city_with_carried_aircraft(false, conquest);
     }
 }
+
+/// A coastal city of player 0's on bare land, and the water beside it. Player 1
+/// is at war with player 0.
+fn port() -> (Game, u32, Pos) {
+    let mut game = Game::new_full(2, 26, 16, 914_358_100, 300, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let (center, sea) = ((12, 8), (13, 8));
+    game.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
+    game.place_city(0, (4, 8), None);
+    game.place_city(1, (20, 8), None);
+    let city = game.place_city(0, center, None);
+    game.at_war.insert(pair(0, 1));
+    (game, city, sea)
+}
+
+#[test]
+fn a_levied_garrison_falls_with_its_city_or_fort() {
+    for levied in [true, false] {
+        let (mut game, _, _) = port();
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, "Geneva", true));
+        let city = game.place_city(minor, (12, 13), None);
+        game.at_war.insert(pair(1, minor));
+        let owner = if levied { 0 } else { minor };
+        let garrison = game.spawn_unit("warrior", owner, (12, 13));
+        game.units.get_mut(&garrison).unwrap().levied_from = levied.then_some(minor);
+
+        let fort = (12, 11);
+        game.map.tiles.get_mut(&fort).unwrap().owner_city = Some(city);
+        game.cities.get_mut(&city).unwrap().owned_tiles.push(fort);
+        let encampment = Item::District {
+            district: crate::name!("encampment"),
+            pos: fort,
+        };
+        assert!(game.complete_item(minor, city, &encampment));
+        let at_the_fort = game.spawn_unit("archer", owner, fort);
+        game.units.get_mut(&at_the_fort).unwrap().levied_from = levied.then_some(minor);
+        let attacker = game.spawn_unit("warrior", 1, (12, 10));
+
+        game.pillage_encampment(attacker, city, fort);
+        assert!(!game.units.contains_key(&at_the_fort), "levied: {levied}");
+        assert_eq!(game.units[&attacker].pos, fort);
+
+        game.capture_city(city, 1);
+        assert_eq!(game.cities[&city].owner, 1);
+        assert!(!game.units.contains_key(&garrison), "levied: {levied}");
+    }
+}
+
+#[test]
+fn a_ship_leaves_the_ruins_of_a_razed_port() {
+    let (mut game, city, sea) = port();
+    let center = game.cities[&city].pos;
+    let ship = game.spawn_unit("galley", 1, center);
+    let guard = game.spawn_unit("warrior", 1, center);
+    game.current = 1;
+    game.capture_city(city, 1);
+
+    game.apply(1, &Action::RazeCity { city }).unwrap();
+
+    assert_eq!(game.units[&ship].pos, sea);
+    assert_eq!(game.units[&guard].pos, center);
+}

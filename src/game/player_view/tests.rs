@@ -1,5 +1,27 @@
 use super::*;
 
+/// A live decision plans on the mean blow (`mirror::native_base_game`), and a
+/// simulated seat has to weigh an attack as a live one does. The world it
+/// plays in keeps its dice.
+#[test]
+fn a_decision_view_lands_every_blow_at_its_mean_and_the_world_still_rolls() {
+    let mut game = Game::new_full(2, 20, 14, 5, 250, 0, false);
+    let blows = |rng: &mut Rng| -> BTreeSet<i32> {
+        (0..200)
+            .map(|_| crate::game::damage(40.0, 40.0, rng))
+            .collect()
+    };
+    for turn in [1, 30] {
+        game.turn = turn;
+        for pid in [0, 1] {
+            let mut view = game.player_decision_view(pid);
+            let mean = crate::game::BLOW_MEAN.round() as i32;
+            assert_eq!(blows(&mut view.rng), BTreeSet::from([mean]));
+        }
+    }
+    assert_eq!(blows(&mut game.rng), (24..=35).collect());
+}
+
 #[test]
 fn tile_memory_walk_matches_direct_reads_with_gaps_repeats_and_a_second_pass() {
     let positions: Vec<Pos> = (-7..=8)
