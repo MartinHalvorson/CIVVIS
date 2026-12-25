@@ -3343,7 +3343,7 @@ fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
     }
 }
 
-/// One more turn left "Always on" (operator, 2026-12-24: "default off but can
+/// Last civ standing left "Always on" (operator, 2026-12-24: "default off but can
 /// be turned on"): the count under a result ends in the same world, playing on
 /// to its last civilization, and no new world is started.
 #[test]
@@ -12380,10 +12380,10 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
-    // One more turn says under itself that the game goes on (operator
+    // Last civ standing says under itself that the game goes on (operator
     // 2026-12-23), and the title that it does to its last civilization.
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
@@ -12392,7 +12392,7 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     // Pause is the simulation's own pause, which already holds a result and
     // its countdown. It is always gold (operator 2026-12-24: "pause can always
     // be gold as that is always an option for us"), beside whichever of New
-    // game and One more turn comes next if nobody chooses.
+    // game and Last civ standing comes next if nobody chooses.
     assert!(EMBEDDED_INDEX.contains(
         "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. Nothing happens next until you unpause.\">Pause</button>"
     ));

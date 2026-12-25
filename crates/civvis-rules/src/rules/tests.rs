@@ -650,9 +650,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: `Units.ParkCharges`: a Mountie founds two National Parks.
     // 2026-12-25: Ibrahim, the Governor Suleiman's trait brings, and the note
     // on what a Mapuche Governor teaches.
+    // 2026-12-25: Rabblerousing pays back half of a vote that takes a player's
+    // Diplomatic Victory Points.
+    // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
+    // `Happinesses` table move out of the engine's code, at the same values.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1fbfc20176376008"
+        "fnv1a64:bb6840b99d137596"
     );
 }
 

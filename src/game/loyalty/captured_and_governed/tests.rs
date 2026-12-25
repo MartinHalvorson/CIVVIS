@@ -118,6 +118,13 @@ fn an_ottoman_conquest_keeps_its_people_and_steadies() {
     assert_eq!(taken("Rome"), (6, 0.0));
 }
 
+#[test]
+fn three_quarters_of_a_conquered_city_rounds_down_and_never_to_nobody() {
+    let (g, ..) = three_cities("Rome");
+    let kept = [1, 2, 3, 5, 6, 7, 9, 10, 12].map(|pop| g.population_after_conquest(0, pop));
+    assert_eq!(kept, [1, 1, 2, 3, 4, 5, 6, 7, 9]);
+}
+
 /// `TOQUI_GOVERNOR_UNIT_EXPERIENCE` and its `_NOT_FOUNDED` twin.
 #[test]
 fn a_mapuche_governor_teaches_the_units_his_city_trains() {

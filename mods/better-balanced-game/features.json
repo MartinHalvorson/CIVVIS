@@ -1,0 +1,96 @@
+{
+  "bermuda_triangle": {
+    "adjacent_yields": null
+  },
+  "chocolate_hills": {
+    "yields": {
+      "food": 3,
+      "production": 3
+    }
+  },
+  "crater_lake": {
+    "yields": {
+      "food": 2,
+      "science": 2
+    }
+  },
+  "dead_sea": {
+    "yields": {
+      "food": 2
+    }
+  },
+  "delicate_arch": {
+    "adjacent_yields": {
+      "gold": 3
+    }
+  },
+  "eye_of_the_sahara": {
+    "yields": {
+      "food": 2,
+      "science": 2
+    }
+  },
+  "galapagos_islands": {
+    "adjacent_yields": {
+      "food": 1
+    }
+  },
+  "gobustan": {
+    "yields": {
+      "culture": 4,
+      "production": 4
+    }
+  },
+  "great_barrier_reef": {
+    "defense": 3,
+    "yields": {
+      "production": 1
+    }
+  },
+  "lake_retba": {
+    "yields": {
+      "food": 2
+    }
+  },
+  "mato_tipila": {
+    "adjacent_yields": {
+      "faith": 2
+    }
+  },
+  "mount_everest": {
+    "adjacent_yields": {
+      "faith": 3
+    }
+  },
+  "paititi": {
+    "adjacent_yields": {
+      "culture": 1,
+      "gold": 1
+    }
+  },
+  "pantanal": {
+    "yields": {
+      "production": 1,
+      "science": 2
+    }
+  },
+  "sahara_el_beyda": {
+    "yields": {
+      "culture": 2,
+      "food": 1,
+      "gold": 6,
+      "science": 2
+    }
+  },
+  "tsingy_de_bemaraha": {
+    "adjacent_yields": {
+      "food": 1
+    }
+  },
+  "ubsunur_hollow": {
+    "yields": {
+      "food": 2,
+      "production": 2
+    }
+  }
+}

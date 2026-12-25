@@ -6895,7 +6895,7 @@ function waitForSupervisedSuccessor(finishedInstance, finishedSeed) {
 }
 
 // Stop watching for a successor world. The watcher is armed the moment a
-// result appears, and "one more turn" is the one answer that means no
+// result appears, and "last civ standing" is the one answer that means no
 // successor is coming: this world is the successor. The finale that ends the
 // extension arms it again.
 function cancelSupervisedSuccessorWatch() {
@@ -7062,7 +7062,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const milliseconds = exhibitionCountdownDeadline - Date.now();
-  // One more turn left Always on ends the count in this same world (app_standings.js).
+  // Last civ standing left Always on ends the count in this same world (app_standings.js).
   const playsOn = playsOnByItself(state);
   if (milliseconds <= 0) {
     const now = playsOn ? "Playing on" : "Starting the next game";
@@ -7070,7 +7070,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const seconds = Math.ceil(milliseconds / 1000);
-  const text = `${seconds}s`, words = playsOn ? "One more turn in" : "Next game in";
+  const text = `${seconds}s`, words = playsOn ? "Last civ standing in" : "Next game in";
   if (respawn.firstChild?.textContent === words &&
       respawn.querySelector(".winner-countdown-time")?.textContent === text) return;
   respawn.replaceChildren();
@@ -9398,7 +9398,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // One more turn plays to the last civilization, so a result that
+      // Last civ standing plays to the last civilization, so a result that
       // already left only one has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
@@ -16957,6 +16957,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   if (declined) { PLANET_GPU_MAP_STATS.declined = declined; return false; }
   const gpu = createPlanetGpu();
   if (!gpu || gpu.lost) { PLANET_GPU_MAP_STATS.declined = "no GPU"; return false; }
+  if (gpu.soft && planetSoftWaits(gpu)) { PLANET_GPU_MAP_STATS.declined = "first picture"; return false; }
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) {
@@ -16971,7 +16972,6 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   const frame = {scale, radius, visible, spectator, centerX, centerY, basis, lens:"",
                  sheet:reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null};
   planetGpuMapGeometry(gl, map);
-  if (gpu.soft && planetSoftFewTiles(map, frame)) { PLANET_GPU_MAP_STATS.declined = "few tiles"; return false; }
   // Zoomed past what a bake can hold, the cells are few and large: the GPU
   // still lays the ground under them, and the Canvas inks the ones on the
   // stage with its own painters at full sharpness.

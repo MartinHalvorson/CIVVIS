@@ -46,6 +46,7 @@ fn aid_score_requires_fulfillment_not_a_proposal_or_failed_transfer() {
             give_gold: 37.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: false,
@@ -566,6 +567,7 @@ fn a_gift_is_legal_buys_nothing_and_a_demand_is_refused() {
             give_gold: 40.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: false,
@@ -587,6 +589,7 @@ fn a_gift_is_legal_buys_nothing_and_a_demand_is_refused() {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 40.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: false,
                 peace: false,
@@ -645,12 +648,12 @@ fn bilateral_open_borders_wait_for_both_early_empire_civics() {
     let mut game = trade_game();
     game.players[1].civics.remove(&Name::new("early_empire"));
     assert_eq!(
-        game.do_propose_deal(0, 1, 0.0, 0.0, 0.0, true, false, false, None),
+        game.do_propose_deal(0, 1, 0.0, 0.0, 0.0, 0.0, true, false, false, None),
         Err("invalid diplomatic deal".to_string())
     );
     game.players[1].civics.insert(crate::name!("early_empire"));
     assert!(game
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, true, false, false, None)
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, 0.0, true, false, false, None)
         .is_ok());
 }
 
@@ -703,6 +706,7 @@ fn peace_deal_give_gpt_transfers_for_thirty_turns_cancels_on_war_or_elimination_
                 give_gold: 5.0,
                 give_gpt: 6.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: false,
                 peace: true,
@@ -719,6 +723,7 @@ fn peace_deal_give_gpt_transfers_for_thirty_turns_cancels_on_war_or_elimination_
             give_gold: 5.0,
             give_gpt: 2.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: true,
@@ -784,6 +789,208 @@ fn peace_deal_give_gpt_transfers_for_thirty_turns_cancels_on_war_or_elimination_
     );
     let gold_before = elim_branch.players[0].gold;
     elim_branch.process_trade_deals(0);
+    assert_eq!(elim_branch.players[0].gold, gold_before);
+}
+
+#[test]
+fn peace_deal_request_gpt_transfers_for_thirty_turns_cancels_on_war_or_elimination_and_serde_defaults(
+) {
+    // Serde backward compatibility: legacy JSON lacking `request_gpt` deserializes to 0.0,
+    // and serializing with `request_gpt == 0.0` omits the field.
+    let legacy_deal_json = r#"{
+        "id": 8,
+        "from": 0,
+        "to": 1,
+        "give_gold": 0.0,
+        "request_gold": 20.0,
+        "open_borders": false,
+        "friendship": false,
+        "peace": true,
+        "alliance": null,
+        "expires": 25
+    }"#;
+    let parsed_deal: DiplomaticDeal = serde_json::from_str(legacy_deal_json).unwrap();
+    assert_eq!(parsed_deal.request_gold, 20.0);
+    assert_eq!(parsed_deal.request_gpt, 0.0);
+    let serialized = serde_json::to_string(&parsed_deal).unwrap();
+    assert!(
+        !serialized.contains("request_gpt"),
+        "zero request_gpt is omitted from JSON"
+    );
+
+    let legacy_action_json =
+        r#"{"type":"propose_deal","player":1,"request_gold":15.0,"peace":true}"#;
+    let parsed_action: Action = serde_json::from_str(legacy_action_json).unwrap();
+    assert!(matches!(
+        parsed_action,
+        Action::ProposeDeal {
+            player: 1,
+            request_gold,
+            request_gpt,
+            peace: true,
+            ..
+        } if (request_gold - 15.0).abs() < 1e-9 && request_gpt == 0.0
+    ));
+
+    let mut game = trade_game();
+    game.turn = 30;
+    game.at_war.insert(pair(0, 1));
+    game.players[0].gold = 50.0;
+    game.players[0].gold_per_turn = 5.0;
+    game.players[1].gold = 200.0;
+    game.players[1].gold_per_turn = 5.0;
+
+    // Cannot demand more GPT than partner's available_deal_gpt().
+    assert!(game
+        .apply(
+            0,
+            &Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 10.0,
+                request_gpt: 6.0,
+                open_borders: false,
+                friendship: false,
+                peace: true,
+                alliance: None,
+            },
+        )
+        .is_err());
+
+    // Cannot combine give_gpt and request_gpt in the same deal.
+    assert!(game
+        .apply(
+            0,
+            &Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 1.0,
+                request_gold: 0.0,
+                request_gpt: 1.0,
+                open_borders: false,
+                friendship: false,
+                peace: true,
+                alliance: None,
+            },
+        )
+        .is_err());
+
+    // Cannot request more lump + 1st GPT installment than partner's cash treasury.
+    assert!(game
+        .apply(
+            0,
+            &Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 199.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: false,
+                peace: true,
+                alliance: None,
+            },
+        )
+        .is_err());
+
+    // Standalone request_gpt without peace or pact is rejected (not a gift).
+    let mut peaceful = trade_game();
+    peaceful.players[1].gold = 100.0;
+    peaceful.players[1].gold_per_turn = 5.0;
+    assert_eq!(
+        peaceful.apply(
+            0,
+            &Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: false,
+                peace: false,
+                alliance: None,
+            },
+        ),
+        Err("economic exchanges must use mutually favorable trade terms".to_string())
+    );
+
+    // Valid peace reparations deal: 10 lump Gold + 2 GPT for 30 turns (= 70 Gold total).
+    game.apply(
+        0,
+        &Action::ProposeDeal {
+            player: 1,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 10.0,
+            request_gpt: 2.0,
+            open_borders: false,
+            friendship: false,
+            peace: true,
+            alliance: None,
+        },
+    )
+    .unwrap();
+    let deal_id = game.pending_deals.last().unwrap().id;
+    assert_eq!(game.pending_deals.last().unwrap().request_gpt, 2.0);
+
+    game.current = 1;
+    game.apply(1, &Action::AcceptDeal { deal: deal_id })
+        .unwrap();
+    assert!(!game.is_at_war(0, 1));
+    assert_eq!(game.active_trade_deals.len(), 1);
+    assert_eq!(game.active_trade_deals[0].offer.gold_per_turn, 0.0);
+    assert_eq!(game.active_trade_deals[0].request.gold_per_turn, 2.0);
+    assert_eq!(game.active_trade_deals[0].started, 30);
+    assert_eq!(game.active_trade_deals[0].ends, 60);
+    // Signing settles lump (10) + 1st installment (2) = 12 immediately (to -> from).
+    assert_eq!(game.players[0].gold, 62.0);
+    assert_eq!(game.players[1].gold, 188.0);
+    // Same-turn remaining GPT capacity reflects partner's new 2 GPT obligation.
+    assert!((game.available_deal_gpt(1) - 3.0).abs() < 1e-9);
+
+    // Remaining 29 installments pay on turns 31..=59, then expire on turn 60.
+    let mut war_branch = game.clone();
+    let mut elim_branch = game.clone();
+    for turn in 31..=62 {
+        game.turn = turn;
+        game.process_trade_deals(1);
+    }
+    assert!(game.active_trade_deals.is_empty());
+    assert_eq!(game.players[0].gold, 120.0, "received 10 + 30*2 = 70 Gold");
+    assert_eq!(game.players[1].gold, 130.0, "paid 10 + 30*2 = 70 Gold");
+
+    // Re-declaring war cancels remaining request_gpt immediately.
+    war_branch.turn = 40;
+    war_branch.process_trade_deals(1);
+    assert_eq!(war_branch.players[0].gold, 64.0);
+    war_branch.current = 0;
+    war_branch.do_declare_war(0, 1).unwrap();
+    assert!(
+        war_branch.active_trade_deals.is_empty(),
+        "war cancels active request_gpt reparations stream"
+    );
+    war_branch.turn = 41;
+    war_branch.process_trade_deals(1);
+    assert_eq!(war_branch.players[0].gold, 64.0);
+
+    // Elimination cancels remaining request_gpt immediately.
+    elim_branch.turn = 31;
+    for cid in elim_branch.player_city_ids(1) {
+        elim_branch.cities.remove(&cid);
+    }
+    for uid in elim_branch.player_unit_ids(1) {
+        elim_branch.remove_unit(uid);
+    }
+    elim_branch.check_elimination(1);
+    assert!(!elim_branch.players[1].alive);
+    assert!(
+        elim_branch.active_trade_deals.is_empty(),
+        "elimination removes active request_gpt reparations stream"
+    );
+    let gold_before = elim_branch.players[0].gold;
+    elim_branch.process_trade_deals(1);
     assert_eq!(elim_branch.players[0].gold, gold_before);
 }
 

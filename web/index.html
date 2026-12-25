@@ -3015,7 +3015,7 @@
   .winner-actions-sim > .winner-again:not(.primary) { border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a); }
   /* As wide as its longer reading, Unpause, in both. */
   .winner-actions-sim > #finale-pause { min-width: 112px; }
-  /* One more turn and its Always on, one box round the two (oneMoreTurnMarkup,
+  /* Last civ standing and its Always on, one box round the two (oneMoreTurnMarkup,
      app_standings.js): the box has the border and the colour, and a line
      parts the button from the tick box. */
   .winner-playon-box {
@@ -3045,7 +3045,7 @@
     width: 100%;
     border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a);
   }
-  /* What One more turn does, on a line of its own under it. */
+  /* What Last civ standing does, on a line of its own under it. */
   .winner-again small { display: block; margin-top: 1px; font-size: .8em; font-weight: 500; line-height: 1.2; letter-spacing: 0; opacity: .78; }
   #tip {
     position: fixed; z-index: 30; display: none; max-width: 290px; padding: 10px 13px;
@@ -7935,6 +7935,7 @@
           <option value="small_continents">Small Continents</option>
           <option value="primordial">Primordial</option>
           <option value="tilted_axis">Tilted Axis</option>
+          <option value="highlands">Highlands</option>
           <option value="islands">Islands</option>
           </optgroup>
           <optgroup label="Expanded" data-group="expanded">

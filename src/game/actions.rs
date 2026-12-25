@@ -1530,6 +1530,7 @@ impl Game {
                 give_gold,
                 give_gpt,
                 request_gold,
+                request_gpt,
                 open_borders,
                 friendship,
                 peace,
@@ -1540,6 +1541,7 @@ impl Game {
                 *give_gold,
                 *give_gpt,
                 *request_gold,
+                *request_gpt,
                 *open_borders,
                 *friendship,
                 *peace,
@@ -2494,6 +2496,7 @@ impl Game {
 
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let (cid, for_the_crown) = self.raise_city(pid, pos, name);
+        self.recount_districts_at_a_founding(pid);
         if for_the_crown {
             self.grant_strongest(pid, pos, |class| class == "melee");
         }
@@ -6256,7 +6259,7 @@ impl Game {
         // The Encampment strikes by its own wounds and not by the city's.
         let wounds = super::city::district_wounds(district.hp, 100);
         let attack = (self.city_printed_ranged_strength(cid) - wounds).max(0.0) + emergency_bonus;
-        let dealt = damage(attack, defense, &mut self.rng);
+        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);
@@ -6836,6 +6839,7 @@ impl Game {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: demand_gold.unwrap_or(0.0),
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: false,
@@ -7786,7 +7790,8 @@ impl Game {
 
     /// Whether the receiver can house the post-trade inventory. Typed slots
     /// are exclusive except that Art and Religious Art share museum slots;
-    /// universal slots absorb only the remaining overflow.
+    /// universal slots absorb only the remaining overflow, artifacts excepted
+    /// (`GreatWork_ValidSubTypes`).
     pub(super) fn great_work_receipts_fit(
         &self,
         receiver: usize,
@@ -7819,7 +7824,11 @@ impl Game {
             if count < 0 {
                 return false;
             }
-            overflow += (count - typed.get(kind).copied().unwrap_or(0)).max(0);
+            let over = (count - typed.get(kind).copied().unwrap_or(0)).max(0);
+            if kind == "artifact" && over > 0 {
+                return false;
+            }
+            overflow += over;
         }
         overflow <= any
     }

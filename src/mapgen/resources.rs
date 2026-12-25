@@ -73,7 +73,7 @@ struct Arguments {
 
 fn arguments(script: MapScript) -> Arguments {
     match script {
-        MapScript::InlandSea => Arguments {
+        MapScript::InlandSea | MapScript::Highlands => Arguments {
             water_luxuries: 1,
             water_bonus: 1.0,
         },
@@ -99,7 +99,7 @@ pub(super) fn stock_size(wm: &WorldMap) -> &'static MapSize {
 
 /// `Map.GetMapSize()`: the shipped size nearest this world in tiles, from
 /// Duel (0) to Huge (5). The larger worlds read Huge's column.
-fn size_rank(wm: &WorldMap) -> usize {
+pub(super) fn size_rank(wm: &WorldMap) -> usize {
     let tiles = wm.tiles.len() as i64;
     (0..6)
         .min_by_key(|rank| {

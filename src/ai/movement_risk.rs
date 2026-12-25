@@ -396,6 +396,7 @@ impl BasicAi {
                 for (storm, chance) in storms {
                     if sees(storm.pos) {
                         damage += chance
+                            * f64::from(g.storm_harm(&storm.kind, pid, position))
                             * g.rules.disasters[&storm.kind]
                                 .damage(storm.severity)
                                 .expected_land_damage();

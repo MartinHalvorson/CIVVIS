@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "",
-      "elo": 1644.0,
-      "games": 60,
-      "margin95": 188.0,
-      "sd": 96.1,
-      "wins": 20
+      "elo": 1636.8,
+      "games": 120,
+      "margin95": 186.0,
+      "sd": 94.9,
+      "wins": 39
     },
     "civ6:emperor": {
       "bound": "",
-      "elo": 1362.8,
-      "games": 60,
-      "margin95": 220.0,
-      "sd": 112.1,
-      "wins": 5
+      "elo": 1351.2,
+      "games": 120,
+      "margin95": 202.0,
+      "sd": 103.2,
+      "wins": 10
     },
     "civ6:immortal": {
       "bound": "",
-      "elo": 1421.8,
-      "games": 60,
-      "margin95": 213.0,
-      "sd": 108.7,
-      "wins": 7
+      "elo": 1477.2,
+      "games": 120,
+      "margin95": 182.0,
+      "sd": 92.9,
+      "wins": 19
     },
     "civ6:prince": {
       "bound": "",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 1
+      "wins": 3
     },
     "forward": {
       "bound": "",
-      "elo": 1532.0,
-      "games": 178,
-      "margin95": 190.0,
-      "sd": 96.7,
-      "wins": 36
+      "elo": 1545.5,
+      "games": 357,
+      "margin95": 180.0,
+      "sd": 91.6,
+      "wins": 79
     },
     "foundry": {
       "bound": "",
-      "elo": 1556.5,
-      "games": 181,
-      "margin95": 180.0,
-      "sd": 91.8,
-      "wins": 42
+      "elo": 1539.4,
+      "games": 356,
+      "margin95": 183.0,
+      "sd": 93.6,
+      "wins": 77
     },
     "holy": {
       "bound": "",
-      "elo": 1586.2,
-      "games": 177,
-      "margin95": 180.0,
-      "sd": 92.0,
-      "wins": 47
+      "elo": 1564.3,
+      "games": 359,
+      "margin95": 178.0,
+      "sd": 91.0,
+      "wins": 86
     },
     "jack": {
       "bound": "",
-      "elo": 1569.3,
-      "games": 180,
-      "margin95": 182.0,
-      "sd": 92.9,
-      "wins": 45
+      "elo": 1579.3,
+      "games": 370,
+      "margin95": 180.0,
+      "sd": 91.9,
+      "wins": 98
     },
     "moonshot": {
       "bound": "",
-      "elo": 1576.3,
-      "games": 182,
-      "margin95": 178.0,
-      "sd": 91.0,
-      "wins": 46
+      "elo": 1547.3,
+      "games": 366,
+      "margin95": 177.0,
+      "sd": 90.5,
+      "wins": 83
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 874.3,
-      "games": 181,
-      "margin95": 170.0,
-      "sd": 86.5,
+      "elo": 754.3,
+      "games": 366,
+      "margin95": 173.0,
+      "sd": 88.3,
       "wins": 0
     },
     "siege": {
       "bound": "",
-      "elo": 1520.1,
-      "games": 180,
-      "margin95": 182.0,
-      "sd": 93.0,
-      "wins": 34
+      "elo": 1546.7,
+      "games": 358,
+      "margin95": 179.0,
+      "sd": 91.1,
+      "wins": 79
     },
     "stock": {
       "bound": "",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 1
+      "wins": 3
     },
     "swing": {
       "bound": "",
-      "elo": 1483.9,
-      "games": 184,
-      "margin95": 186.0,
-      "sd": 95.0,
-      "wins": 29
+      "elo": 1481.1,
+      "games": 362,
+      "margin95": 179.0,
+      "sd": 91.5,
+      "wins": 58
     },
     "tourist": {
       "bound": "",
-      "elo": 1583.7,
-      "games": 181,
-      "margin95": 176.0,
-      "sd": 89.7,
-      "wins": 48
+      "elo": 1568.5,
+      "games": 358,
+      "margin95": 177.0,
+      "sd": 90.4,
+      "wins": 89
     },
     "wheels": {
       "bound": "upper",
-      "elo": 875.2,
-      "games": 180,
-      "margin95": 170.0,
-      "sd": 86.9,
+      "elo": 759.7,
+      "games": 355,
+      "margin95": 173.0,
+      "sd": 88.4,
       "wins": 0
     }
   },
@@ -132,14 +132,18 @@
     {
       "run": "2026-12-25-c93012f",
       "tables": 360
+    },
+    {
+      "run": "2026-12-25-1a55947",
+      "tables": 360
     }
   ],
   "setup": "continents6-diplomacy",
   "speed": "online",
-  "tables": 360,
+  "tables": 720,
   "turns": 250,
   "victories": {
-    "diplomatic": 360
+    "diplomatic": 720
   },
   "victory_conditions": [
     "diplomatic"

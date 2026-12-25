@@ -31,6 +31,7 @@ impl AdvancedAi {
     pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
         if self.victory_target != Some(VictoryTarget::Science)
             || self.chose_its_lane
+            || self.keeps_its_assignment
             // ProdMaxxer names its victory at turn 120 and keeps it.
             || self.plays_industry_first
             || !g.victory_conditions.culture

@@ -3,7 +3,7 @@
 //! Amenities the empire is actually short.
 //!
 //! **The finding (11 King games of 2026-08-29, 7,071 city-turns).** 46 % of
-//! city-turns are Amenity-short — Displeased, and `amenity_yield_mult_for`
+//! city-turns are Amenity-short — Displeased, and `amenity_yield_mult`
 //! multiplies EVERY yield the city makes by 0.9 for it — and the deficit is
 //! shallow: 2,429 of the 3,258 short city-turns are short by exactly one.
 //! After setting aside the turns the shortfall is a treasury bankruptcy

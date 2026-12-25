@@ -432,6 +432,40 @@ only Science is (MoonshotMaven, by 84).
 
 MoonshotMaven was rated before it could leave for Culture at Prince (#9743).
 
+**The second run of that day** (`2026-12-25-1a55947`) plays all thirteen fits
+again, a quarter of a full run each, on a build that has #9743 and a default
+player that opens on Science when no other race is open (#9814). It is fitted
+together with the run above, so an arrow here goes from one run to two:
+
+| Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
+|---|---|---|---|---|
+| `tourist` TouristTrap | 1563 → 1614 | 1688 → 1649 | 1334 → 1245 | 1708 → 1745 |
+| `holy` HolyRoller | 1563 → 1591 | 1645 → 1621 | 1495 → 1432 | 1744 → 1752 |
+| `jack` JackOfAllTrades | 1531 → 1580 | 1653 → 1628 | 1557 → 1536 | 1765 → 1747 |
+| `forward` ForwardSettle | 1553 → 1575 | 1676 → 1641 | 1492 → 1502 | 1746 → 1754 |
+| `siege` SiegeTheDay | 1508 → 1536 | 1603 → 1574 | 1505 → 1427 | 1733 → 1751 |
+| `swing` SwingVote | 1445 → 1530 | 1622 → 1595 | 1527 → 1493 | 1594 → 1555 |
+| `moonshot` MoonshotMaven | 1305 → 1422 | 1401 → 1496 | 1154 → 1106 | 1281 → 1253 |
+| `foundry` ProdMaxxer | 1300 → 1351 | 1386 → 1381 | 1276 → 1268 | 1224 → 1230 |
+
+The margins are 71 to 115, so the first five of a column are level.
+MoonshotMaven gained the most with four players, where it may now leave for
+Culture.
+
+**With six players only the order means anything.** The Prince reference has won
+3 tables of 6,480 there, all where only Diplomacy is open. Elsewhere each rating
+is a lower bound, and a second run of the same strength raises it: every one of
+our agents went up in the setups with every victory, Diplomacy off, and
+Diplomacy and Religion off. Within a
+setup the default player is within 65 of the leader but where only Religion is
+open (HolyRoller, by 171).
+
+Three of the default player's gaps were worked on after this build, and none of
+these games show it: it opens on Religion where only Religion wins (#9930), it
+signs no pact that keeps it from attacking where only conquest wins (#9896), and
+from Emperor or Immortal up it opens differently with three or four players
+(#9839).
+
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
 Firaxis levels themselves, measured on the real AI rather than on our

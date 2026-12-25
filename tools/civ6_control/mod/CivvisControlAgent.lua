@@ -11379,6 +11379,20 @@ local function exportState(player, pid, turn, frame, eventKind)
 				tourists_visiting_us = try(function()
 					return Players[pid]:GetCulture():GetTouristsFrom(otherId);
 				end, nil),
+				-- Why that many: the tooltip of the same column. It prints our
+				-- Tourism against this rival, current and lifetime, and each
+				-- percentage on it by name (Trade Route, Open Borders, Different
+				-- Governments, Enlightenment, Different Religions). Every fifth
+				-- turn; nothing plays by it, and it is how the Tourism rules are
+				-- checked (docs/FIDELITY.md).
+				tourists_sources = try(function()
+					if Game.GetCurrentGameTurn() % 5 ~= 0 then return nil; end
+					local text = Players[pid]:GetCulture():GetTouristsFromTooltip(otherId);
+					if text == nil then return nil; end
+					text = tostring(text):gsub("%[ICON_[%w_]+%]", "");
+					text = text:gsub("%[NEWLINE%]", "\n"):gsub("[ \t]+", " ");
+					return (text:gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 800);
+				end, nil),
 				-- The rival's Era Score, from the same `GetPlayerCurrentScore` the
 				-- top-level `era_score` reads for us: the age flags above say
 				-- which age it is in, this says how close the next one is.
@@ -13646,13 +13660,23 @@ end
 -- the citizen governor needs a current alternative before it can avert a
 -- loss (Olympia, 064031Z t102 and t107). Refresh just that city's visible
 -- land at turn start. Never manufacture a new discovery on a replan frame.
-function CivvisTiles.foodShortfalls(player)
+-- A small city that has stopped growing, or nearly, needs one too: the Food
+-- request reads only plots of its own turn, and full sweeps are 25 turns
+-- apart (rhai5-ffa-20261225T185253Z seat 2: Seoul at +0 from t7 to t25). The
+-- bounds are `citizen_growth::choices`'s.
+function CivvisTiles.foodShortfalls(player, turn)
 	local refresh;
 	for _, city in player:GetCities():Members() do
 		local id = try(function()
 			local growth = city:GetGrowth();
-			local net = growth:GetFoodSurplus();
-			if net >= 0 or city:GetPopulation() <= 1 then return nil; end
+			local net, pop = growth:GetFoodSurplus(), city:GetPopulation();
+			if net >= 0 then
+				if net <= 2 and pop <= 5 and turn <= 100 and growth:GetHousing() - pop >= 2 then
+					return city:GetID();
+				end
+				return nil;
+			end
+			if pop <= 1 then return nil; end
 			local stored = growth:GetFood();
 			if stored >= 0 and stored + net < 0 then return city:GetID(); end
 		end, nil);
@@ -13678,7 +13702,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if not full and cfg.TileDelta == false then return 0; end
 	local shortfalls;
 	if not full and not deltaOnly and cfg.TileYields ~= false then
-		shortfalls = try(function() return CivvisTiles.foodShortfalls(player); end, nil);
+		shortfalls = try(function() return CivvisTiles.foodShortfalls(player, turn); end, nil);
 	end
 	local width = try(function() return Map.GetGridSize(); end, 0) or 0;
 	local height = 0;

@@ -1,0 +1,53 @@
+{
+  "civics": {
+    "civil_service": {
+      "chemamull_production": 1
+    },
+    "diplomatic_service": {
+      "sphinx_culture": 1
+    },
+    "feudalism": {
+      "plantation_food": null,
+      "stepwell_food": 1
+    },
+    "medieval_faires": {
+      "plantation_food": 1
+    },
+    "natural_history": {
+      "sphinx_culture": null
+    },
+    "the_enlightenment": {
+      "golf_course_culture": 1,
+      "golf_course_gold": 1,
+      "mission_science": 2
+    }
+  },
+  "techs": {
+    "ballistics": {
+      "lumber_mill_production": 1
+    },
+    "cybernetics": {
+      "lumber_mill_production": null
+    },
+    "gunpowder": {
+      "quarry_production": null
+    },
+    "military_engineering": {
+      "quarry_production": 1
+    },
+    "predictive_systems": {
+      "quarry_production": null
+    },
+    "rocketry": {
+      "quarry_production": 2
+    },
+    "steel": {
+      "lumber_mill_production": null
+    },
+    "synthetic_materials": {
+      "geothermal_plant_production": 1,
+      "geothermal_plant_science": 1,
+      "lumber_mill_production": 1
+    }
+  }
+}

@@ -84,6 +84,18 @@
 //! finish. If the citizen itself is due this turn, require a trade that
 //! costs no Production. A city stalled at zero still gets the old request.
 //!
+//! **Between full map sweeps (2026-12-25).** The request read only a map
+//! swept on the same turn, and the bridge sweeps on turns 1, 25, 50, 75 and
+//! 100. In the eight filmed Hot Seat games `rhai5-ffa-20261224T034131Z` to
+//! `rhai5-ffa-20261225T185253Z`, 622 turns of small cities up to turn 100 met
+//! every other condition, and 35 of them fell on a sweep. In the last, seat
+//! 2's capital worked a tile of 1 Production and 3 Gold beside a free one of
+//! 2 Food and 2 Production, stood at zero from turn 7 to turn 25 and had two
+//! citizens on turn 36. The bridge now sends such a city's own tiles every turn
+//! (`CivvisTiles.foodShortfalls`): a city stalled at zero may ask on any turn,
+//! with or without this gene, and a slow one between sweeps only for a tile
+//! that costs it no Production.
+//!
 //! Off, `civvis_orders` asks exactly what it did before.
 
 use super::*;

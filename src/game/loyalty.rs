@@ -209,18 +209,8 @@ impl Game {
     /// Happiness is a direct Loyalty source in Rise & Fall / Gathering
     /// Storm: Happy/Ecstatic add +3/+6; Displeased and every worse state
     /// subtract -3/-6 respectively.
-    pub(super) fn happiness_loyalty_delta(surplus: i64) -> f64 {
-        if surplus >= 5 {
-            6.0
-        } else if surplus >= 3 {
-            3.0
-        } else if surplus >= 0 {
-            0.0
-        } else if surplus >= -2 {
-            -3.0
-        } else {
-            -6.0
-        }
+    pub(super) fn happiness_loyalty_delta(&self, surplus: i64) -> f64 {
+        self.rules.parameters.happiness_at(surplus).loyalty
     }
 
     /// Rise & Fall / Gathering Storm loyalty yield band, taken from the
@@ -283,6 +273,23 @@ impl Game {
             "dark" => 0.5,
             _ => 1.0,
         }
+    }
+
+    /// The Loyalty a turn a city of `holder`'s loses for the Grievances its
+    /// founder holds against them: `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER`
+    /// 25 thousandths of each, which the host keeps in 256ths and so counts as
+    /// 6, from `_MIN` 0 to `_MAX` 10. It is the founder's Grievances, not those
+    /// of whom the city was taken from, however the city was gained and in peace
+    /// as in war: `docs/FIDELITY.md`, "What a city's founder still charges".
+    fn founder_grievance_loyalty(&self, holder: usize, founder: usize) -> f64 {
+        if founder == holder {
+            return 0.0;
+        }
+        self.players
+            .get(founder)
+            .filter(|player| player.alive && player.is_major())
+            .and_then(|player| player.grievances.get(&holder))
+            .map_or(0.0, |held| (held * 6.0 / 256.0).clamp(0.0, 10.0))
     }
 
     /// The domestic and foreign Citizen pressure on a city of `pid` at `cpos`
@@ -712,27 +719,13 @@ impl Game {
                     .unwrap_or_else(|| self.civ_effect(pid, names.garrison_loyalty))
             };
         }
-        // Occupation. Rise & Fall charged a flat -1 to -5; Gathering Storm
-        // rescaled it to "Loyalty penalties based on the conqueror's
-        // Grievances caused against the city's original owner" —
-        // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
-        // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
-        // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
-        // Emperor and above, `extra_martial_law`), which is why holding a
-        // fresh conquest down with troops raises its Loyalty rather than
-        // merely stopping the bleed.
-        if let Some(former) = occupier {
-            let grievances = self.players[former]
-                .grievances
-                .get(&pid)
-                .copied()
-                .unwrap_or(0.0);
-            delta -= (0.25 * grievances).clamp(0.0, 10.0);
-            if garrisoned {
-                delta += 8.0 + self.extra_martial_law(pid);
-            }
+        // What a garrison buys in a conquest is
+        // `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at Emperor
+        // and above, `extra_martial_law`).
+        if occupier.is_some() && garrisoned {
+            delta += 8.0 + self.extra_martial_law(pid);
         }
+        delta -= self.founder_grievance_loyalty(pid, city.original_owner);
         delta += match ctx {
             Some(c) => self.court_loyalty(&c.courts, cpos),
             None => self.court_loyalty(&self.courts_against(pid), cpos),
@@ -783,7 +776,7 @@ impl Game {
         };
         delta += self.captured_city_loyalty(pid, city);
         delta += self.radio_oranje_loyalty(pid, cid);
-        delta += self.industrial_zone_loyalty(pid, city);
+        delta += self.lincolns_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -1046,7 +1039,7 @@ impl Game {
         if self.players[pid].is_free_city {
             delta += 10.0;
         }
-        delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+        delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
         let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
         if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
             delta -= 4.0;
@@ -1112,7 +1105,7 @@ impl Game {
             };
         }
         if cheap_total >= -1.9 {
-            let happiness = Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+            let happiness = self.happiness_loyalty_delta(self.city_amenity_surplus(city));
             if cheap_total + happiness >= 4.1 {
                 return LoyaltyChange {
                     delta: 0.0,
@@ -1539,7 +1532,7 @@ impl Game {
             has_trajan_monument,
             next_id,
         )?;
-        let happiness = Self::happiness_loyalty_delta(surplus);
+        let happiness = self.happiness_loyalty_delta(surplus);
         match self.speculative_settlement_loyalty_eval(pid, site, ctx, Some(happiness)) {
             SpeculativeLoyaltyBounds::LockedZero => Some(0.0),
             SpeculativeLoyaltyBounds::Range { base } => Some(base),
@@ -1849,6 +1842,9 @@ impl Game {
 
     // -------------------------------------------------- world congress
 }
+
+#[cfg(test)]
+mod founder_grievances_tests;
 
 #[cfg(test)]
 mod speculative_loyalty_tests {
