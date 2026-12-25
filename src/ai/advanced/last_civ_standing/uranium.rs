@@ -24,7 +24,7 @@ impl AdvancedAi {
         pid: usize,
         item: &Item,
     ) -> bool {
-        if !lever(0) || !fights_the_final_war(g, pid) {
+        if !doctrine() || !fights_the_final_war(g, pid) {
             return false;
         }
         let (Item::Unit { unit } | Item::Formation { unit, .. }) = item else {
@@ -62,7 +62,7 @@ impl AdvancedAi {
     /// [`URANIUM_FOR_DEVICES`] a turn left over, the weakest goes until some
     /// is.
     pub(in crate::ai::advanced) fn final_war_scraps_the_robots(&self, g: &mut Game, pid: usize) {
-        if !lever(0)
+        if !doctrine()
             || !fights_the_final_war(g, pid)
             || !g.players[pid]
                 .science_projects
@@ -104,7 +104,12 @@ impl AdvancedAi {
     /// Uranium under our own ground that no working mine digs, and whether
     /// the mine is there and only has to be repaired.
     fn final_war_uranium_jobs(g: &Game, pid: usize) -> Vec<(Pos, bool)> {
-        if !g.resource_visible_to(pid, uranium()) {
+        let ores: Vec<Name> = [uranium(), crate::name!("aluminum")]
+            .into_iter()
+            .take(if lever(3) { 2 } else { 1 })
+            .filter(|ore| g.resource_visible_to(pid, *ore))
+            .collect();
+        if ores.is_empty() {
             return Vec::new();
         }
         let mine = crate::name!("mine");
@@ -114,7 +119,9 @@ impl AdvancedAi {
                 let Some(tile) = g.map.get(*pos) else {
                     continue;
                 };
-                if tile.resource != Some(uranium()) || tile.district.is_some() || g.fallout_at(*pos)
+                if tile.resource.is_none_or(|ore| !ores.contains(&ore))
+                    || tile.district.is_some()
+                    || g.fallout_at(*pos)
                 {
                     continue;
                 }
@@ -137,7 +144,7 @@ impl AdvancedAi {
     /// The city that trains the Builder our uranium waits for: the nearest to
     /// the first deposit that has no Builder of ours, standing or coming.
     pub(super) fn final_war_builder_city(g: &Game, pid: usize) -> Option<u32> {
-        if !lever(0) {
+        if !doctrine() {
             return None;
         }
         let jobs = Self::final_war_uranium_jobs(g, pid);
@@ -166,7 +173,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !lever(0) || !fights_the_final_war(g, pid) {
+        if !doctrine() || !fights_the_final_war(g, pid) {
             return None;
         }
         let here = g.units[&uid].pos;

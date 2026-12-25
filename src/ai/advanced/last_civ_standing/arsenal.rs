@@ -29,6 +29,15 @@ pub(super) struct Arsenal {
 }
 
 impl AdvancedAi {
+    /// EXPERIMENT ONLY.
+    pub(super) fn final_war_stockpile() -> i64 {
+        if lever(5) {
+            5
+        } else {
+            FINAL_WAR_STOCKPILE
+        }
+    }
+
     fn final_war_arsenal(g: &Game, pid: usize) -> Arsenal {
         let player = &g.players[pid];
         let count = |key: &str| player.counters.get(key).copied().unwrap_or(0).max(0);
@@ -189,16 +198,28 @@ impl AdvancedAi {
         if !fights_the_final_war(g, pid) {
             return 0.0;
         }
-        [
-            "nuclear_fission",
-            "telecommunications",
-            "robotics",
-            "nuclear_fusion",
-        ]
-        .into_iter()
-        .find(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
-        .filter(|goal| self.tech_leads_to(g, tech, goal))
-        .map_or(0.0, |_| 2_000.0)
+        let goals: &[&str] = if lever(1) {
+            &[
+                "advanced_flight",
+                "nuclear_fission",
+                "stealth_technology",
+                "telecommunications",
+                "nuclear_fusion",
+            ]
+        } else {
+            &[
+                "nuclear_fission",
+                "telecommunications",
+                "robotics",
+                "nuclear_fusion",
+            ]
+        };
+        goals
+            .iter()
+            .copied()
+            .find(|goal| !g.players[pid].techs.contains(&Name::new(goal)))
+            .filter(|goal| self.tech_leads_to(g, tech, goal))
+            .map_or(0.0, |_| 2_000.0)
     }
 
     /// Whether another device is worth starting: something can launch it, the
@@ -215,14 +236,14 @@ impl AdvancedAi {
             })
             .count() as i64;
         let launchers = (arsenal.carriers + 2 * arsenal.silos) as i64;
-        arsenal.devices + coming < FINAL_WAR_STOCKPILE + 2 * launchers
+        arsenal.devices + coming < Self::final_war_stockpile() + 2 * launchers
             && Self::final_war_keeps_devices(g, pid, arsenal)
     }
 
     /// Whether a device already being built is still worth finishing.
     fn final_war_keeps_devices(g: &Game, pid: usize, arsenal: &Arsenal) -> bool {
         arsenal.carriers + arsenal.silos > 0
-            && arsenal.devices < FINAL_WAR_STOCKPILE
+            && arsenal.devices < Self::final_war_stockpile()
             && (arsenal.devices == 0
                 || Self::final_war_treasury_carries(
                     g,
@@ -241,7 +262,7 @@ impl AdvancedAi {
         arsenal: &Arsenal,
         head: &Item,
     ) -> bool {
-        if lever(4) && self.final_war_head_is_peace_work(g, pid, head) {
+        if lever(2) && self.final_war_head_is_peace_work(g, pid, head) {
             return true;
         }
         match head {
@@ -291,8 +312,11 @@ impl AdvancedAi {
             ) || studies(family)
         };
         let building_serves = |building: Name| {
-            let spec = &g.rules.buildings[building];
-            building.contains("wall") || spec.district.is_some_and(serves)
+            building.contains("wall")
+                || g.rules
+                    .buildings
+                    .get_interned(building)
+                    .is_none_or(|spec| spec.district.is_some_and(serves))
         };
         match head {
             Item::Wonder { .. } => true,
@@ -309,23 +333,6 @@ impl AdvancedAi {
             }
             _ => false,
         }
-    }
-
-    /// The project that turns this city's Production into Gold for the army's
-    /// upkeep.
-    fn final_war_gold_project(offered: &[Item]) -> Option<Item> {
-        [
-            "commercial_hub_investment",
-            "harbor_shipping",
-            "encampment_training",
-        ]
-        .iter()
-        .find_map(|name| {
-            offered
-                .iter()
-                .find(|item| matches!(item, Item::Project { project } if project == name))
-                .cloned()
-        })
     }
 
     /// The final war's production: the nuclear program first, then the land
@@ -392,9 +399,6 @@ impl AdvancedAi {
                 .or(digger)
                 .or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered))
                 .or_else(|| self.final_war_wing_item(g, pid, cid, &offered));
-            let funds = lever(4)
-                .then(|| Self::final_war_gold_project(&offered))
-                .flatten();
             if program.is_none()
                 && busy
                 && g.cities[&cid]
@@ -427,8 +431,7 @@ impl AdvancedAi {
                 }
                 best.map(|(_, item)| item)
             });
-            // Production the treasury cannot turn into soldiers pays for them.
-            let Some(item) = item.or(funds) else { continue };
+            let Some(item) = item else { continue };
             if g.cities[&cid].queue.first() == Some(&item) {
                 continue;
             }

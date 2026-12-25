@@ -139,6 +139,7 @@ fn main() {
         "--players",
         "--force",
         "--journal",
+        "--master",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -227,6 +228,12 @@ fn main() {
         }
         if force >= 0 {
             masks.iter_mut().for_each(|mask| *mask = force as u32);
+        }
+        // `--master 1`: lever 0 is the whole doctrine, off is the one of before.
+        if number::<u32>(&args, "--master", "0") == 1 && force < 0 {
+            masks
+                .iter_mut()
+                .for_each(|mask| *mask = if *mask & 1 == 1 { 0 } else { 128 });
         }
         game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));
         game.set_war_ledger(false);

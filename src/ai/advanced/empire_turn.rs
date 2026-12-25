@@ -237,7 +237,7 @@ impl AdvancedAi {
         // `advanced/hopeless_duel_plays_for_score.rs`.
         self.play_a_hopeless_duel_for_score(g, pid);
         // `last_civ_standing`: whatever those chose, conquest it stays.
-        if last_civ_standing::lever(2) {
+        if last_civ_standing::doctrine() {
             self.plays_for_the_last_civ(g, pid);
         }
     }

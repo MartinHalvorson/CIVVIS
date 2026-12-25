@@ -10,17 +10,6 @@ const FINAL_WAR_STRIKES_A_TURN: usize = 12;
 /// cost, less what waiting another turn to use it is worth.
 const FINAL_WAR_STRIKE_FLOOR: f64 = 500.0;
 
-/// Soldiers brought up behind one strike.
-const STRIKE_GROUP: usize = 4;
-
-/// Turns the second soldier may still have to march for a city to be the
-/// next one struck.
-const STRIKE_GROUP_TURNS: i32 = 8;
-
-/// Tiles from the city they wait at: outside the blast and its guns, inside
-/// a tank's day of it.
-pub(super) const STRIKE_STAGE: i32 = 4;
-
 impl AdvancedAi {
     /// Turns until a soldier of ours that can take a city stands in `city`,
     /// read as the crow flies.
@@ -119,10 +108,10 @@ impl AdvancedAi {
                     return None;
                 }
                 // People and districts lost do not end a war; the city does.
-                value += f64::from(city.pop / 2) * if lever(5) { 10.0 } else { 30.0 };
+                value += f64::from(city.pop / 2) * if doctrine() { 10.0 } else { 30.0 };
                 let standing = f64::from(city.wall_hp) + f64::from(city.hp);
                 if standing > 60.0 {
-                    let odds = if lever(5) {
+                    let odds = if doctrine() {
                         Self::final_war_taker_odds(g, pid, pos)
                     } else {
                         match Self::final_war_taker_turns(g, pid, pos) {
@@ -145,7 +134,7 @@ impl AdvancedAi {
                     .and_then(|cid| g.cities.get(&cid))
                     .is_some_and(|city| city.owner == pid);
                 if tile.district.is_some() && !tile.pillaged {
-                    value += match (ours, lever(5)) {
+                    value += match (ours, doctrine()) {
                         (true, _) => -120.0,
                         (false, true) => 20.0,
                         (false, false) => 60.0,
@@ -170,50 +159,6 @@ impl AdvancedAi {
             }
         }
         Some(value)
-    }
-
-    /// The rival city the next device is for: one something of ours can hit
-    /// today, still standing, that our nearest [`STRIKE_GROUP`] soldiers reach
-    /// soonest. With it, those soldiers.
-    pub(super) fn final_war_strike_target(&self, g: &Game, pid: usize) -> Option<(Pos, Vec<u32>)> {
-        if Self::final_war_devices(g, pid) == 0 {
-            return None;
-        }
-        let mut choices: Vec<(i32, Pos, Vec<u32>)> = g
-            .cities
-            .values()
-            .filter(|city| {
-                final_war_enemy(g, pid, city.owner)
-                    && g.players[pid].explored.contains(&city.pos)
-                    && city.wall_hp + city.hp > 60
-                    && !g.fallout_at(city.pos)
-                    && g.wmd_can_reach(pid, city.pos, false)
-            })
-            .filter_map(|city| {
-                let mut near = Self::final_war_takers(g, pid, city.pos);
-                near.sort_unstable();
-                near.truncate(STRIKE_GROUP);
-                let second = near.get(1).or(near.first())?.0;
-                (second <= STRIKE_GROUP_TURNS).then(|| {
-                    (
-                        second,
-                        city.pos,
-                        near.into_iter().map(|(_, uid)| uid).collect(),
-                    )
-                })
-            })
-            .collect();
-        choices.sort_unstable();
-        // The nearest may stand across water.
-        choices.into_iter().take(4).find_map(|(_, pos, group)| {
-            group
-                .iter()
-                .any(|uid| {
-                    g.wdist(g.units[uid].pos, pos) <= STRIKE_STAGE
-                        || g.route_step(*uid, pos, STRIKE_STAGE).is_some()
-                })
-                .then_some((pos, group))
-        })
     }
 
     /// Order every launch worth its device. `false` leaves the turn to the
@@ -258,14 +203,15 @@ impl AdvancedAi {
             // and so is one more than the stockpile holds.
             let stock = Self::final_war_devices(g, pid);
             let floor = if !Self::final_war_treasury_carries(g, pid, 0.0)
-                || stock > arsenal::FINAL_WAR_STOCKPILE
+                || stock > Self::final_war_stockpile()
             {
                 FINAL_WAR_STRIKE_FLOOR * 0.1
-            } else if stock == arsenal::FINAL_WAR_STOCKPILE {
+            } else if stock == Self::final_war_stockpile() {
                 FINAL_WAR_STRIKE_FLOOR * 0.5
             } else {
                 FINAL_WAR_STRIKE_FLOOR
             };
+            let floor = if lever(5) { floor.min(200.0) } else { floor };
             if value < floor || g.apply(pid, &action).is_err() {
                 break;
             }
