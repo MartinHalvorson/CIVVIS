@@ -354,3 +354,108 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
     game.apply(0, &order).unwrap();
     assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
 }
+
+/// `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED`: `InternationalMajors` 1,
+/// `InternationalMinors` and `Domestic` 0. In 658 logged turns under a ban of our
+/// own we had no route to a rival, and our routes to city-states ran on.
+#[test]
+fn a_trade_ban_leaves_city_states_alone() {
+    let mut game = Game::new_full(3, 44, 28, 7431, 250, 1, false);
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    let mut homes: Vec<u32> = (0..3)
+        .map(|pid| {
+            let settler = game
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            game.found_city_for(pid, game.units[&settler].pos, None)
+        })
+        .collect();
+    homes.push(game.player_city_ids(minor)[0]);
+    let ways = [(0, 1), (1, 0), (0, 3), (1, 2)];
+    for (from, to) in ways {
+        game.routes.push(TradeRoute {
+            origin: homes[from],
+            dest: homes[to],
+            owner: from,
+            ends: game.turn + 90,
+        });
+    }
+    let trade = CongressResolution {
+        id: "trade_policy".to_string(),
+        title: "Trade Policy".to_string(),
+        choices: vec!["B:0".to_string()],
+        ballots: [(1, ("B:0".to_string(), 1))].into(),
+    };
+    game.congress = Some(CongressSession {
+        convened: game.turn,
+        closes: game.turn + 1,
+        resolutions: vec![trade],
+    });
+    game.turn += 1;
+    game.process_congress();
+    assert!(game.congress_effect_active("trade_policy", "B", "0"));
+
+    let running: Vec<(u32, u32)> = game.routes.iter().map(|r| (r.origin, r.dest)).collect();
+    assert_eq!(running, [(homes[0], homes[3]), (homes[1], homes[2])]);
+    let banned = |from: usize, to: usize| {
+        game.validate_trade_route(from, homes[from], homes[to], |_, _| true)
+            .is_err_and(|refusal| refusal.contains("embargoes"))
+    };
+    assert_eq!(
+        ways.map(|(from, to)| banned(from, to)),
+        [true, true, false, false]
+    );
+}
+
+/// Every one of 97 logged routes was over, and its Trader home, once the other
+/// side was an enemy: six of them to city-states that followed their Suzerain.
+#[test]
+fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
+    let (peace, minor) = {
+        let mut game = Game::new_full(2, 42, 26, 742_101, 250, 0, false);
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+        }
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, "Valletta", true));
+        game.place_city(0, (12, 10), None);
+        game.place_city(1, (12, 20), None);
+        let abroad = game.place_city(minor, (16, 10), None);
+        game.players[0].civics.insert(crate::name!("foreign_trade"));
+        game.record_contact(0, 1);
+        game.record_contact(0, minor);
+        let trader = game.spawn_unit("trader", 0, (12, 10));
+        game.do_trade_route(0, trader, abroad).unwrap();
+        (game, minor)
+    };
+    let traders = |game: &Game| {
+        let units = game.units.values();
+        units
+            .filter(|unit| unit.owner == 0 && unit.kind == "trader")
+            .count()
+    };
+    // Whether the war comes first, or the Suzerain.
+    for war_first in [true, false] {
+        let mut game = peace.clone();
+        if war_first {
+            game.do_declare_war(0, 1).unwrap();
+            game.land_envoys(1, minor, 6);
+        } else {
+            game.land_envoys(1, minor, 6);
+            game.do_declare_war(0, 1).unwrap();
+        }
+        assert_eq!(game.suzerain_of(minor), Some(1));
+        assert!(game.is_at_war(0, minor));
+        game.do_end_turn();
+        assert!(game.routes.is_empty(), "war first: {war_first}");
+        assert_eq!(traders(&game), 1);
+    }
+    // At war with a stranger to the city-state, the route goes on.
+    let mut game = peace;
+    game.do_declare_war(0, 1).unwrap();
+    game.do_end_turn();
+    assert_eq!((game.routes.len(), traders(&game)), (1, 0));
+}

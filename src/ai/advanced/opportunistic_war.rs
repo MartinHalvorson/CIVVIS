@@ -818,7 +818,24 @@ impl AdvancedAi {
             && g.pillageable_at(pid, unit.pos);
         if on_prize {
             if !g.can_unit_pillage(pid, &unit) {
-                return None;
+                // The host asks for three movement, or a full turn's from a
+                // slower unit, so a soldier that walked onto its prize pays
+                // for it next turn. Handed back to the unit loop, it was
+                // marched off again: of 143 raider steps onto a prize in the
+                // live raids of 2026-12-13..24 that ended without a pillage,
+                // 16 walked over the tile and 36 left it the turn after. It
+                // stays, unless the visible return fire would kill it there.
+                let incoming =
+                    super::battle_planner::DangerField::new(g, pid).danger(unit.pos, uid);
+                if incoming >= f64::from(unit.hp) {
+                    return None;
+                }
+                let kind = unit.kind.as_str();
+                think!(self.journal(), Military, Decision,
+                       "{kind} {uid} waits on a raid prize";
+                       "it has {:.1} movement left and pillages with a fresh turn's ({incoming:.1} damage expected against {} health)", unit.moves_left, unit.hp;
+                       unit.pos);
+                return Some(self.base.fortify_or_stop(g, pid, uid));
             }
             let kind = unit.kind.as_str();
             think!(self.journal(), Military, Decision,

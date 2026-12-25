@@ -1117,7 +1117,7 @@ try {
 // A phone opens on the map ("a phone opens on the map", app_standings.js):
 // its panels are put away, whatever was saved, and the bar that brings them
 // back cannot be.
-if (window.CIVVIS_PHONE_STAGE)
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX)
   Object.assign(OVERLAY_VISIBILITY, {players: false, victory: false, minimap: false, controls: true});
 // The dedicated display beside Civilization VI is the regular map plus the
 // player HUD and the victory tracker (operator, 2026-10-30: the ladder plays
@@ -1138,7 +1138,7 @@ function applyOverlayVisibility() {
   for (const name of OVERLAY_NAMES) {
     document.body.classList.toggle(`overlay-${name}-hidden`, !OVERLAY_VISIBILITY[name]);
   }
-  if (window.CIVVIS_PHONE_STAGE) syncPhoneButtons();
+  if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) syncPhoneButtons();
 }
 function setOverlayVisibility(name, visible) {
   if (!OVERLAY_NAMES.includes(name)) return;
@@ -1153,7 +1153,7 @@ function setOverlayVisibility(name, visible) {
   const checkbox = document.querySelector(`[data-overlay="${name}"]`);
   if (checkbox) checkbox.checked = visible;
   // Which panel a phone has up is the moment's, not a choice to keep.
-  try { if (!window.CIVVIS_PHONE_STAGE) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
+  try { if (!window.CIVVIS_PHONE_STAGE && !window.CIVVIS_PHONE_BOX) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
   catch (_) {}
   if (name === "minimap") {
     // A hidden canvas may have been sized at the invisible fallback.
@@ -1182,7 +1182,7 @@ function flashDisplaySettingsHeader() {
 }
 function dismissOverlay(name, source) {
   if (!OVERLAY_NAMES.includes(name) || source?.classList.contains("overlay-collapsing")) return;
-  if (window.CIVVIS_PHONE_STAGE) { setOverlayVisibility(name, false); return; }
+  if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) { setOverlayVisibility(name, false); return; }
   const target = document.getElementById("display-settings-header");
   if (!source || !target) { setOverlayVisibility(name, false); return; }
   target.scrollIntoView({block:"nearest", inline:"nearest"});
@@ -1898,6 +1898,8 @@ let renderOwesMapPaint = false;
 function repaintMap() {
   if (mapPaintHold) { mapPaintHold.owed = true; return; }
   if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }
+  // The turn's own painting serves, if it paints all of the ground.
+  else if (typeof flatChart !== "undefined") flatChart.tiles = null;
 }
 // Work that lays the page out in steps, each of which moves the map's box or
 // its camera: the map is painted once, for the last of them. `fits` says the
@@ -2435,7 +2437,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS Science").
+// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username));
 }
@@ -3014,6 +3016,16 @@ function syncPlayerHudEloFloor() {
 // costs the table no column it kept before.
 const HUD_PLAYER_MIN_TYPE_SIZE = 10;
 let ratedPlayerFloorKey = "";
+// What the two come out at for the names and ratings of CIVVIS's own tables. The
+// first table is seated by these: without them it was built with two columns too
+// many and built again as soon as it was measured, on every visit (2026-12-25).
+// Where the names are wider, or the system's own face is, it still is.
+const RATED_PLAYER_FLOORS_OPEN = {"--hud-player-min":"143px", "--hud-elo-min":"48px"};
+function openRatedPlayerFloors(hud) {
+  if (ratedPlayerFloorKey || !namedTableInPlay()) return;
+  ratedPlayerFloorKey = "to be measured";
+  for (const [property, floor] of Object.entries(RATED_PLAYER_FLOORS_OPEN)) hud.style.setProperty(property, floor);
+}
 function syncRatedPlayerFloors(hud) {
   if (!namedTableInPlay()) {
     if (!ratedPlayerFloorKey) return false;
@@ -3554,7 +3566,9 @@ const RESPONSIVE_TEXT_RULES = [
   // ceiling and retires a stale fitted size left when the deck changes band.
   {selector:"#side:not([data-type-size=compact]) .tagline span", min:12, max:16, together:true},
   {selector:"#side[data-type-size=compact] .tagline span", min:10, max:12, together:true},
-  {selector:"#side .section-title > span:last-child", min:10, max:13},
+  // `exact`, because the browser cuts a title with "…" for a fraction of a
+  // pixel, which a whole-pixel measure passes: "Display Settin…" at 1280px.
+  {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
   {selector:"#specpause", min:11, max:15},
@@ -3635,7 +3649,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:".dossier-window .dossier-row > span, .dossier-window .dossier-row > b", min:10, max:14},
   {selector:".dossier-window .dossier-track-line > span, .dossier-window .dossier-track-line > b", min:9, max:13},
   {selector:".dossier-window .force-chip", min:9, max:12},
-  {selector:".minimap-frame .minimap-label > span", min:9, max:13},
+  {selector:".minimap-frame .minimap-label > span", min:9, max:13, exact:true},
   {selector:"#pediahead b, #treetitle", min:14, max:22},
   {selector:"#pedialist button, #treecols .tnode", min:10, max:15},
   {selector:".empire-title, .diplo-title, .city-head-name, .trade-title, .capture-title", min:17, max:28},
@@ -3735,11 +3749,15 @@ function responsiveTextTargets(root) {
 
 // The boxes a fitted size leaves behind: the element's own, the run inside it,
 // and the parent it is measured against. Read only while every size is written
-// and no layout is owed, so asking costs nothing the next paint would not.
-function responsiveFitBox(element) {
+// and no layout is owed, so asking costs nothing the next paint would not. The
+// parent's width is part of it for a rule that measures against that width, and
+// for no other: a cell that comes to lead its column loses the hairline at its
+// left and is a pixel wider inside, and each time the whole masthead was gone
+// over once more for it (2026-12-25).
+function responsiveFitBox(element, rule) {
   const parent = element.parentElement;
   return `${element.clientWidth},${element.clientHeight},${element.scrollWidth},` +
-    `${element.scrollHeight},${parent?.clientWidth},${parent?.clientHeight}`;
+    `${element.scrollHeight},${rule.parentWidth ? parent?.clientWidth : ""},${parent?.clientHeight}`;
 }
 
 function responsiveFitHolds(element, rule, skipBox = false) {
@@ -3750,7 +3768,7 @@ function responsiveFitHolds(element, rule, skipBox = false) {
   if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
       element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
   if (skipBox && fit.box !== null) return true;
-  return fit.box === responsiveFitBox(element);
+  return fit.box === responsiveFitBox(element, rule);
 }
 
 // A column fitted `together` has one size, so one cell of it going stale puts
@@ -3872,28 +3890,39 @@ function fitResponsiveType() {
   }
   responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear(); hudColumnsThisPass.clear();
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
-  let stale = [], moved = false;
+  const cells = new Set();                                 // the standings' cells whose words moved
+  let stale = [];
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
     if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
       if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
-      moved = true;
+      const cell = !whole.has(element) && r?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+      if (cell) cells.add(cell);
     }
   }
   // Words that moved can move the box beside them, whether or not their own size
-  // had to be measured: the boxes are gone over either way.
-  for (let round = 0; (stale.length || (moved && !round)) && round < 3; round++) {
+  // had to be measured: the boxes are gone over either way. But a column of the
+  // standings is as wide as its share and a row one height, so words in a cell
+  // move nothing outside it, and where all it says has been in it before, the
+  // sizes and boxes are those it had: a turn of those reads nothing, and has the
+  // page laid out once, by the picture that shows it.
+  let beside = new Set();                                  // the boxes to go over; null: all of them
+  if (cells.size) for (const [element, rule] of targets)
+    if (cells.has(element.closest("[data-hud-col]")) && !recallHudFit(element, rule, rootOf.get(element), targets)) beside.add(element);
+  for (let round = 0; (stale.length || (beside?.size && !round)) && round < 3; round++) {
     if (stale.length) {
       stale = responsiveFitWithColumns(stale, targets);
       responsiveFit(stale, targets);
+      // Not in those cells alone: a word in none of them, a whole column, the page.
+      if (beside && stale.some(element => !beside.has(element))) beside = null;
     }
     const fresh = new Set(stale); stale = [];
-    for (const element of targets.keys()) {
+    for (const element of beside || targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
-      const box = responsiveFitBox(element);
-      if (fresh.has(element)) {
+      const box = responsiveFitBox(element, fit.rule);
+      if (fresh.has(element) || !fit.box) {
         fit.box = box;
         const r = rootOf.get(element);
         if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
@@ -4915,7 +4944,6 @@ const SUN = Math.PI * 1.25; // world azimuth of the light (upper-left)
 // relighting correctly — so half a rotation put every tree's shadow on its
 // sunlit side.
 let SHX = 0, SHY = 0;   // screen offset of a cast shadow: away from the sun
-let compassNeedleTransform = null;
 function setRot(r, persist = true) {
   // A bearing that has not changed is not news. Every frame of a globe's turn
   // reconstructs the camera and hands the same roll back through here, so
@@ -4928,17 +4956,9 @@ function setRot(r, persist = true) {
   LITF = Math.cos(SUN + r) <= 0 ? 1 : -1;
   SHX = -Math.cos(SUN + r); SHY = -Math.sin(SUN + r) * YS;
   // The needle answers to the same yaw the board does, so it stays honest
-  // through drag inertia as well as Q and E; skip unchanged writes on spin.
-  if (compassNeedle && (moved || compassNeedleTransform === null)) {
-    const transform = `rotate(${r}rad)`;
-    if (transform !== compassNeedleTransform) compassNeedle.style.transform = compassNeedleTransform = transform;
-  }
-  if (persist && moved) {
-    // Stored against the world it belongs to. A remembered bearing is the one
-    // you left this map at, not one inherited from the last map you watched.
-    localStorage.setItem("civvis-rot", String(r));
-    if (HOME_ROT_WORLD !== null) localStorage.setItem("civvis-rot-world", String(HOME_ROT_WORLD));
-  }
+  // through drag inertia as well as Q and E (app_camera.js).
+  turnCompassNeedle(r);
+  if (persist && moved) rememberCameraBearing(r);
 }
 function setTilt(tilt, persist = true) {
   cam.tilt = clampCameraTilt(tilt);
@@ -5064,6 +5084,7 @@ function resetMapFacing(deltaTilt = 0) {
 // it: reloading the page returns to the bearing you left off at, while the
 // next world starts from its own instead of inheriting this one's.
 function adoptWorldFacing(st) {
+  settleBearing(); // the last world's, before it is asked for
   HOME_ROT_WORLD = st?.seed ?? null;
   FOUND_NORTH = foundNorth(st);
   WENT_AROUND = wentAround(st);
@@ -6126,7 +6147,13 @@ function pixelToHex(sx, sy) {
 }
 
 // ---------------------------------------------------------------- net
+// A frame can wait for a draw while the viewer presses Pause or Resume.
+// Keep the map, but only take its pause setting if the read started after
+// the last button request settled. Other windows can still change it.
+let pauseSent = 0, pauseSettled = 0;
+const pauseAtRead = new WeakMap();
 async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
+  const seen = pauseSettled;
   const controller = new AbortController();
   const callerSignal = opts.signal;
   const abortForCaller = () => controller.abort();
@@ -6136,7 +6163,9 @@ async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {...opts, signal: controller.signal});
     if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
-    return await response.json();
+    const answer = await response.json();
+    if (typeof answer?.paused === "boolean") pauseAtRead.set(answer, seen);
+    return answer;
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener("abort", abortForCaller);
@@ -7360,7 +7389,12 @@ async function boot() {
     // already be selected by the time it lands.
     syncSetupMode();
     fillStrategies(RULES);
+    await openingRead;
+    const drawnFrom = performance.now();
     render(adoptTiles(adoptPlanetGeometry(await openingRead)));
+    // As after any other new world: the turn after it is drawn in as many pictures as
+    // this computer needs, and not in one because no turn has been timed yet.
+    turnCost = performance.now() - drawnFrom;
     if (bootAttempts) { bootAttempts = 0; clearBootRetrying(); }
     if (firstLoad) {
       firstLoad = false;
@@ -8137,7 +8171,7 @@ let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
 for (const kind of ["pointerdown", "click", "keydown", "change"])
   addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
-// camera's: turns take a third of the time at most until it rests.
+// camera's: turns take a seventh of the time until it rests (`HAND_TURN_WAIT`).
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
 // A turn is drawn in two pictures, its map in one and its panels in the next,
 // and the globe turns in both. In one picture it held the page for as long as
@@ -8623,11 +8657,18 @@ function updateBetweenGameCountdownControl(st) {
   syncFinaleCountdownChoice();
 }
 async function setPace(opts) {
+  const change = typeof opts.paused === "boolean" ? ++pauseSent : 0;
   try {
-    render(await fetchJSON("/pace", { method: "POST",
+    const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(opts) }));
-  } catch (e) {}
+      body: JSON.stringify(opts) });
+    if (change) pauseAtRead.set(frame, change);
+    render(frame);
+  } catch (e) {
+    // The next poll can recover the actual pause setting on failure.
+  } finally {
+    if (change) pauseSettled = Math.max(change, pauseSettled);
+  }
 }
 function scheduleSpec(_st) {} // server-driven; kept for legacy call sites
 function legalFor(type) { return state.legal_actions.filter(a => a.type === type); }
@@ -9095,7 +9136,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // spin control is settled against each observation the same way the compass
   // is: a walled arena and an unrolled chart both have nothing for it to do.
   updateSpinButton();
-  if (SPEC && st.paused !== undefined && st.paused !== specPaused) {
+  if (SPEC && st.paused !== undefined && st.paused !== specPaused &&
+      (!sameWorld || (pauseAtRead.get(st) ?? pauseSent) === pauseSent)) {
     specPaused = st.paused; // stay in sync with the server-side stepper
   }
   syncLiveClock(st, newWorld);
@@ -9478,7 +9520,7 @@ function paintTurnPanels(st) {
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
   const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city"].includes(action.type)) : [];
+    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9491,15 +9533,19 @@ function drawCaptureChoice() {
   const city = state.cities.find(candidate => candidate.id === actions[0].city) || {name:"Captured city", pop:"?"};
   const founder = state.players[city.original_owner];
   const founderName = founder ? founder.civ : "its founder";
+  const holder = state.players[city.held_before];
+  const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
+    .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
-      action.type === "raze_city" ? "🔥 Raze city" : `🕊 Liberate to ${founderName}`;
+      action.type === "raze_city" ? "🔥 Raze city" :
+      `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
   panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold, destroy it at severe diplomatic cost, or restore it to ${founderName} for Diplomatic Favor. Capitals can never be razed.</div>
+    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -11525,6 +11571,7 @@ function drawFlatTileYieldOverlay(tiles, worked, turnVisible) {
     if (t.district || t.wonder) continue;
     if (cityTiles && !cityTiles.has(key(t.pos))) continue;
     const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+    if ((Math.abs(x) - 2 * S) * cam.scale > MAPW / 2) continue;   // a kept ground names the whole world
     cx.save();
     if (!turnVisible.has(key(t.pos))) cx.globalAlpha = .42;
     drawTileYields(t, x, yy - elev(t), worked.has(key(t.pos)));
@@ -14943,11 +14990,12 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefin
   cx.fill();
   if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
-    cx.lineWidth = Math.max(.65, bh * .14);
+    const grown = inOneFont(cx, HEALTH_FIGURE_FONT, bh * .76, x, by + bh / 2); // app_setup.js
+    cx.lineWidth = Math.max(.65, bh * .14) / grown;
     cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
     cx.strokeText(String(health), x, by + bh / 2);
-    cx.fillText(String(health), x, by + bh / 2); }
+    cx.fillText(String(health), x, by + bh / 2);
+    cx.restore(); }
   if (frac <= 0.25) { // low health pulses for attention without growing outward
     cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
     cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);
@@ -25622,7 +25670,7 @@ function drawPlanetMap() {
     }
     if (cityState) cx.restore();
   }
-  const visibleUnits = empireLens ? [] : state.units;
+  const visibleUnits = empireLens ? [] : mapUnits();
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   drawPlanetClaims(cellByKey, onSheet, now);
   drawSitePicksPlanet(cellByKey, onSheet);
@@ -25754,7 +25802,7 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
   cx.globalAlpha = alpha;
-  cx.lineCap = "round";
+  cx.lineCap = "round"; cx.lineJoin = "round";
   cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
@@ -25856,6 +25904,7 @@ function drawUnitMovementTails(unitAlpha) {
   if (UNIT_TAIL_TURNS <= 0) return;
   const trails = state.unit_move_trails;
   if (!Array.isArray(trails) || !trails.length) return;
+  const unseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const trail of trails) {
     const age = state.turn - trail.turn;
     if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
@@ -25869,6 +25918,7 @@ function drawUnitMovementTails(unitAlpha) {
       nearX = point.x; nearY = point.y;
       return mapPointToView(point);
     });
+    if (unseen?.(points)) continue;
     strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),
                         unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS));
   }
@@ -25883,15 +25933,21 @@ function drawScene() {
   if (typeof cityTextSprites !== "undefined") cityTextSprites.spent = 0;
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
-  const now0 = performance.now();
-  drawFlatOverGround(flatGroundFor(now0), now0);
+  const now0 = performance.now(), stood = flatStandServes(now0);
+  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood);
 }
 // The ground of a flat map, and every mark that stands still on it. While
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
 function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
-  cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  // The kept picture of a whole world is clear where it has no ground: it is
+  // shown a second time past its seam (`flatChart`).
+  const kept = typeof flatChart !== "undefined" ? flatChart.near : null;
+  if (kept) cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);
+  else {
+    cx.fillStyle = "#0a0e14";
+    cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  }
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
@@ -25917,13 +25973,14 @@ function drawFlatGround(now0) {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = typeof collectFlatOnscreenTiles === "function"
+  const inView = typeof collectFlatOnscreenTiles === "function"
     ? collectFlatOnscreenTiles(halfW, topY, botY)
     : state.map.tiles.reduce((acc, t) => {
         const [x, y] = hexXY(t.pos[0], t.pos[1]);
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
       }, []);
+  const onscreen = kept ? inView.filter(kept) : typeof uncoveredFlatTiles === "function" ? uncoveredFlatTiles(inView) : inView;
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -26059,7 +26116,7 @@ function drawFlatGround(now0) {
   // A single colour would also dissolve into terrain sharing its hue — green
   // borders into grassland, gold into desert; whichever of the pair the ground
   // steals, the other still draws the line.
-  for (const [owner, segs] of borderSegs) {
+  for (const [owner, segs] of [...borderSegs].sort((a, b) => a[0] - b[0])) {
     const [dark, light] = jerseyLanes(owner);
     const cityState = ownerIsCityState(owner);
     const presence = cityState ? MAP_CIV_HIERARCHY.frontierCityState : 1;
@@ -26159,6 +26216,8 @@ function drawFlatGround(now0) {
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  const marks = flatMarkStamper(cityTiles, campSet, districtBuildings);
+  marks?.ready(onscreen);
   for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
@@ -26177,34 +26236,7 @@ function drawFlatGround(now0) {
       }
       continue;
     }
-    if (t.feature === "volcano") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      drawFeatureEffects(t, x, y);
-      continue;
-    }
-    if (t.terrain === "mountain") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      continue;
-    }
-    const hillSeated = hillSeatsLow(t, k, cityTiles);
-    if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
-      drawFlatStrategicTerrainMark(t, x, y, hillSeated);
-    if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
-      drawFlatStrategicFloodplains(t, x, y);
-    drawFeatureEffects(t, x, y);
-    if (t.improvement === "barbarian_camp" || campSet.has(k)) {
-      drawBarbarianCamp(x, y);
-    } else if (t.improvement) {
-      drawImprovement(t, x, y);
-    }
-    // Resources are terrain information. Their low tile seat is painted here
-    // beneath districts, cities, and the resource-aware top-layer unit token.
-    if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
-    // Built ground takes the upper three quarters; its hill keeps the quarter
-    // below, seated by the terrain pass above.
-    const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
-    if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
-    if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
+    if (!marks?.stamp(t, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
   }
   for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
@@ -26218,11 +26250,59 @@ function drawFlatGround(now0) {
   drawNaturalWonderPerimeters(tiles);
   return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
 }
+// All that stands on one tile of a flat map and keeps still. It is painted here, or on
+// a sheet for `flatMarkStamper`: whatever else it comes to read belongs in that key.
+function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
+  if (t.feature === "volcano") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    drawFeatureEffects(t, x, y);
+    return;
+  }
+  if (t.terrain === "mountain") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    return;
+  }
+  const hillSeated = hillSeatsLow(t, k, cityTiles);
+  if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
+    drawFlatStrategicTerrainMark(t, x, y, hillSeated);
+  if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
+    drawFlatStrategicFloodplains(t, x, y);
+  drawFeatureEffects(t, x, y);
+  if (t.improvement === "barbarian_camp" || campSet.has(k)) {
+    drawBarbarianCamp(x, y);
+  } else if (t.improvement) {
+    drawImprovement(t, x, y);
+  }
+  // Resources are terrain information. Their low tile seat is painted here
+  // beneath districts, cities, and the resource-aware top-layer unit token.
+  if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
+  // Built ground takes the upper three quarters; its hill keeps the quarter
+  // below, seated by the terrain pass above.
+  const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
+  if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
+  if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
+}
+// The units on the map, with the Traders on the road among them. A Trader that
+// serves a route is no unit in the game, so nothing else here lists it.
+let mapUnitsCache = {state: null, units: []};
+function mapUnits() {
+  if (mapUnitsCache.state !== state) {
+    const traders = (state.road_traders || []).map(trader => ({
+      id: `trader-${trader.owner}-${trader.id}`, type: "trader", owner: trader.owner,
+      pos: trader.pos, hp: 100, level: 1, fortified: false,
+    }));
+    mapUnitsCache = {state, units: traders.length ? state.units.concat(traders) : state.units};
+  }
+  return mapUnitsCache.units;
+}
 // Everything over that ground which moves, or answers to a selection.
-function drawFlatOverGround(ground, now0) {
+// `stood`: what stands still is there already, and only the rest is drawn (`flatStand`).
+function drawFlatOverGround(ground, now0, stood = false) {
   const {tiles, visible, visSet, workedSet} = ground;
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  standing: {
+  if (stood) break standing;
   const hl = {};
   if (sel) {
     for (const p of (sel.reachable || [])) hl[key(p)] = 1;
@@ -26338,6 +26418,8 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
+  const cityHidden = typeof flatCityHidden === "function" ? flatCityHidden() : null;
+  const towns = typeof flatTownStamper === "function" ? flatTownStamper() : null;
   for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
@@ -26347,6 +26429,8 @@ function drawFlatOverGround(ground, now0) {
     // production medallion, faith badge and keyhole all travel with it.
     const y = yy - (ct ? elev(ct) : 0)
               - (ct?.hills ? HILL_SEATED_SYMBOL_LIFT : 0);
+    if (cityHidden?.(x, y)) continue;
+    cx.lineJoin = "miter";  // not whatever the city before it left
     const cityState = ownerIsCityState(c.owner);
     if (cityState) {
       cx.save();
@@ -26387,7 +26471,7 @@ function drawFlatOverGround(ground, now0) {
       cx.globalAlpha = 1;
       cx.font = "700 " + (11 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 3;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 3; cx.lineJoin = "round";
       // below the ring, not above it: above is where the nameplate lives and
       // the number simply vanished behind it
       // an amenity deficit reads as a negative number, loyalty as a bare one,
@@ -26398,7 +26482,7 @@ function drawFlatOverGround(ground, now0) {
       cx.fillText(label, x, ly);
       cx.restore();
     }
-    drawSettlement(c, x, y);
+    if (!towns?.stamp(c, x, y)) drawSettlement(c, x, y);
     // The settlement scales with the map so it can become a real town up
     // close; this badge has a bounded screen size so every city remains
     // unmistakable while surveying an empire.
@@ -26435,6 +26519,7 @@ function drawFlatOverGround(ground, now0) {
     }
     if (cityState) cx.restore();
   }
+  towns?.made();
   // --- espionage in progress. A spy is the only piece on the board with no
   // presence on it at all: it sits inside a city, runs a mission with a known
   // target and a known end turn, and the map showed nothing whatsoever. A
@@ -26470,22 +26555,32 @@ function drawFlatOverGround(ground, now0) {
     if (left > 0) {
       cx.font = "700 " + (10 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6; cx.lineJoin = "round";
       cx.strokeText(left + "t", bx, by + 11 * k);
       cx.fillStyle = "#e6dfcd"; cx.fillText(left + "t", bx, by + 11 * k);
     }
     cx.restore();
   }
+  }
   // --- units
-  const sorted = drawnUnits.map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
-    .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
+  // Where the page keeps what stands still, those that do not are drawn after it.
+  const restless = stood ? flatStand.restless : flatStandAsks(ground) ? restlessUnits(drawnUnits) : null;
+  const sorted = (stood ? drawnUnits.filter(u => restless.has(u.id)) : drawnUnits)
+    .map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1, restless?.has(u.id) ? 1 : 0])
+    .sort((a, b) => (a[3] - b[3]) || (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
+  let standOwed = !stood && restless !== null;
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
-  if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  if (!stood) if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
+  const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
+    if (standOwed && restless.has(u.id)) { standOwed = false; keepFlatStand(ground, restless, now0); }
     const [tileX, tileY] = worldXY(u.pos);
+    if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
+    cx.lineJoin = "miter";
     let x = tileX, y = tileY;
     let moving = false;
     let moveSample = null, trailPoints = null;
@@ -26501,6 +26596,7 @@ function drawFlatOverGround(ground, now0) {
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
       mv.e = moveSample.e;
       moving = true;
+      if (pathUnseen?.(trailPoints) && anim.strike?.id !== u.id) continue;
     }
     // A comet tail behind anything on the move. Watching a turn resolve, the
     // eye can otherwise only catch whichever unit it happened to be pointed
@@ -26576,6 +26672,7 @@ function drawFlatOverGround(ground, now0) {
     cx.globalAlpha = 1;
     if (strategicTokenClip) cx.restore();
   }
+  if (standOwed) keepFlatStand(ground, restless, now0);
   // --- combat effects: hit sparks, casualties, damage numbers (fast)
   for (let i = anim.deaths.length - 1; i >= 0; i--) {
     const d = anim.deaths[i];
@@ -26609,7 +26706,7 @@ function drawFlatOverGround(ground, now0) {
     cx.stroke();
     cx.globalAlpha = 1;
   }
-  cx.font = "bold 13px sans-serif"; cx.textAlign = "center";
+  cx.font = "bold 13px sans-serif"; cx.textAlign = "center"; cx.lineJoin = "round";
   for (let i = anim.floats.length - 1; i >= 0; i--) {
     const f = anim.floats[i];
     const e = (now - f.t0) / 700;
@@ -27335,13 +27432,14 @@ function drawMini() {
     }
     try {
       mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-      mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight);
+      const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, chart, miniWidth, miniHeight);
+      if (!looked) { mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight); }
       if (chart) {
         mx2.translate(miniWidth / 2, miniHeight / 2);
         mx2.rotate(chart);
         mx2.translate(-miniWidth / 2, -miniHeight / 2);
       }
-      drawFlatMiniTiles(tiles, layout, visible);
+      if (!looked) drawFlatMiniTiles(tiles, layout, visible);
       drawMiniNaturalWonderPerimeters(tiles, layout);
     } finally { mx2 = mainMx; }
     if (canCacheBg) { bg.tiles = tiles; bg.visible = visible; bg.key = bgKey; }
@@ -28571,7 +28669,11 @@ function playerHudStandings() {
 function drawPlayerHud() {
   if (window.CIVVIS_PHONE_STAGE) {
     drawPhoneBar();
-    if (phonePanelsAway()) return;
+    if (phonePanelsAway()) {
+      // The last window closed is taken away here: the table that does it is not drawn.
+      if (dossierWindows.firstElementChild) drawDossierWindows([]);
+      return;
+    }
   }
   const hud = document.getElementById("playerhud");
   const fitted = Boolean(mapPaintHold?.fits);
@@ -28587,6 +28689,7 @@ function drawPlayerHud() {
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
+  if (!standingsExisted) openRatedPlayerFloors(hud);
   syncPlayerHudShedColumns();
   if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
@@ -29213,7 +29316,8 @@ function syncPlayerLockPins() {
 // cannot feed itself: the pins are `position: sticky`, so they take their own
 // space in the flow either way and toggling one never resizes the ribbon.
 const playerRibbonSizeObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver(() => {
+  ? new ResizeObserver(entries => {
+      noteStandingsWidth(entries);
       syncPlayerLockPins(); syncPlayerHudColumns(); schedulePlayerHudWindowRefill();
     })
   : null;
@@ -29230,7 +29334,10 @@ victoryHudSizeObserver?.observe(document.getElementById("victoryhud"));
 function toggleCivDossier(id) {
   const index = hudOpenDossiers.indexOf(id);
   if (index >= 0) hudOpenDossiers.splice(index, 1);
-  else hudOpenDossiers.push(id);
+  else {
+    if (phoneStage()) showPhonePanel(null); // it stands where they do
+    hudOpenDossiers.push(id);
+  }
   drawPlayerHud();
 }
 
@@ -29463,6 +29570,16 @@ function drawDossierWindows(majors, rankById, relationById) {
   }
 }
 
+// What this civilization and its leader can do that others cannot, as the
+// Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
+// setting up a game was shown it: a visitor who watched asked on 2026-11-13
+// that "leaders and civs should have abilities", which they had.
+function civAbilityLine(civ) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+  if (!ability?.text) return "";
+  return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
+}
+
 // A dossier answers "what is this civilization actually trying to do", which
 // no single standings row can carry. It is rendered into an independent live
 // window so another player's answer can remain beside it for comparison.
@@ -29631,7 +29748,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}">◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +
@@ -30341,7 +30458,7 @@ function drawSoloHud() {
   document.body.classList.toggle("civ6-frame", civ6Frame());
   document.body.classList.toggle("debugger-view", debuggerView());
   paintLivePause();
-  if (changed && window.CIVVIS_PHONE_STAGE) settlePhoneStage();
+  if (changed && (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX)) settlePhoneStage();
   // The arrangement hands the standings masthead's band and the arena rail's
   // column back to the world. A fitted map area follows chrome that moves,
   // and this is the largest move it ever makes.
@@ -30380,6 +30497,17 @@ function allianceWord(player) {
   const held = player.alliance;
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
+}
+// Whoever answers a declaration of war on `player`: an Alliance is a Defensive
+// Pact, but it does not set friends of ours against us.
+function warAnsweredBy(player) {
+  return ((state.world_politics || {}).bonds || [])
+    .filter(bond => (bond.kind === "alliance" || bond.kind === "team") &&
+      (bond.first === player.id || bond.second === player.id))
+    .map(bond => state.players[bond.first === player.id ? bond.second : bond.first])
+    .filter(ally => ally && ally.id !== state.player && ally.alive &&
+      !ally.friend && !ally.allied && !ally.at_war_with_me)
+    .map(ally => ally.civ);
 }
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
@@ -31080,12 +31208,11 @@ function dealWords(action) {
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
-  if (action.defensive_pact) parts.push("a Defensive Pact");
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
   }
-  if (action.promise) parts.push(`a promise of ${titleCase(action.promise)}`);
+  if (action.promise) parts.push(`"${PROMISE_WORDS[action.promise] || titleCase(action.promise)}"`);
   if (action.demand) parts.push("a Gold demand");
   if (action.open_borders) parts.push("open borders");
   if (action.give_gold > 0) parts.push(`${Math.round(action.give_gold)} Gold from you`);
@@ -31110,7 +31237,7 @@ function drawDiplomacy() {
   const proposals = byPlayer("propose_deal");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
-  const defensivePacts = byPlayer("propose_defensive_pact");
+  const missionGold = state.mission_gold || {};
   const jointWars = byPlayer("propose_joint_war");
   const promises = byPlayer("request_promise");
   const demands = byPlayer("demand_gold");
@@ -31166,27 +31293,31 @@ function drawDiplomacy() {
         : relationship === "friendly" ? "Friendly"
         : relationship === "unfriendly" ? "Unfriendly"
         : opinionWord(opinion);
+      const answered = player.is_minor ? [] : warAnsweredBy(player);
+      const joined = answered.length ? `. ${answered.join(" and ")} will join the war against you` : "";
       const actions = []
         .concat((delegations.get(player.id) || []).map(action =>
           diploButton(action, "✉ Send Delegation", "",
-            "Pay 10 Gold to establish a delegation and gain one visibility level")))
+            `Pay ${missionGold.delegation} Gold to establish a delegation and gain one visibility level`)))
         .concat((embassies.get(player.id) || []).map(action =>
           diploButton(action, "🏛 Establish Embassy", "",
-            "Pay 25 Gold to replace your delegation with a Resident Embassy")))
-        .concat((defensivePacts.get(player.id) || []).map(action =>
-          diploButton(action, "🛡 Propose Defensive Pact", "",
-            "An ally may accept a 30-turn pact that brings them into a defensive war")))
+            `Pay ${missionGold.embassy} Gold for a Resident Embassy and one visibility level`)))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
-          return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
-            "If accepted, both signatories declare on the named target for 30 turns");
+          const name = target.civ || "rival";
+          return target.at_war_with_me
+            ? diploButton(action, `⚔ Ask to join the war on ${name}`, "danger",
+                "If accepted, they declare war, and neither of you can make peace until the agreement ends")
+            : diploButton(action, `⚔ Joint War vs ${name}`, "danger",
+                "If accepted, whichever of you is at peace with them declares war, and neither can make peace until the agreement ends");
         }))
         .concat((promises.get(player.id) || []).map(action =>
-          diploButton(action, `⌁ Request ${titleCase(action.promise)} promise`, "",
-            "A refusal or breach creates grievances and can support a Retribution War")))
+          diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
+            "Costs 30 Diplomatic Favor, returned if they refuse. Refusing costs them 25 Grievances, " +
+            "doing it again 25 more, and breaking the promise 100")))
         .concat((demands.get(player.id) || []).map(action =>
           diploButton(action, `💰 Demand ${Math.round(action.gold)} Gold`, "",
-            "They may reject the demand; refusing creates grievances")))
+            "They may refuse")))
         .concat((peace.get(player.id) || []).map(action =>
           diploButton(action, "🕊 Make peace", "primary", "End the war on the current terms")))
         .concat((proposals.get(player.id) || []).map(action =>
@@ -31194,10 +31325,10 @@ function drawDiplomacy() {
             "They may refuse; Quick Deals shows what they would accept today")))
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
-            "A surprise war. Everyone who knows you will hold it against you")))
+            `A surprise war. Everyone who knows you will hold it against you${joined}`)))
         .concat((casus.get(player.id) || []).map(action =>
           diploButton(action, `⚔ ${titleCase(action.casus_belli)}`, "danger",
-            "A justified war carries far fewer grievances than a surprise one")))
+            `A justified war carries far fewer grievances than a surprise one${joined}`)))
         .concat((denounce.get(player.id) || []).map(action =>
           diploButton(action, "☒ Denounce", "",
             "Say publicly what you think of them. A war declared after this is not a surprise war")));
@@ -31222,7 +31353,8 @@ function drawDiplomacy() {
           meter("Their stance", titleCase(relationship)) +
           meter("Your mission", missionName(player.mission_to_them || player.delegation_to_them)) +
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
-          meter("Defensive Pact", player.defensive_pact ? `until ${player.defensive_pact}` : "none") +
+          meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
+            answered.length ? "bad" : "") +
           meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +
@@ -32212,6 +32344,8 @@ function drawUbar() {
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack @ ${a.target.join(",")}</button>`;
     if (a.type === "condemn_heretic")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic #${a.target_unit}</button>`;
+    if (a.type === "plunder_trade_route")
+      h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
       h += `<button onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
     if (a.type === "remove_heresy")
@@ -32359,6 +32493,34 @@ function governorStatus(governor) {
   if (governor.status === "establishing")
     return `Establishing${turns ? ` · ${turns} turn${turns === 1 ? "" : "s"}` : ""}`;
   return "Established";
+}
+// `LOC_DIPLO_CHOICE_DEMAND_PROMISE_*`.
+const PROMISE_WORDS = {
+  no_spying: "Promise Not to Spy on Me",
+  no_settling: "Promise Not to Settle Too Near My Cities",
+  no_conversion: "Promise Not to Convert My Cities",
+  no_excavating: "Promise Not to Dig Up My Artifacts",
+};
+const COMPETITION_NAMES = {
+  EMERGENCY_WORLDS_FAIR: "World's Fair", EMERGENCY_WORLD_GAMES: "World Games",
+  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "Space Station",
+  EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
+  EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
+};
+const REQUEST_NAMES = {
+  military: "Military Emergency", city_state: "City-State Emergency", religious: "Religious Emergency",
+  nuclear: "Nuclear Emergency", betrayal: "Betrayal Emergency", send_aid: "Aid", send_military_aid: "Military Aid",
+};
+// A World Congress vote in words: the resolution's own title, whom a request
+// is about, and Support or Oppose where that is the question.
+function congressVoteLabel(vote) {
+  const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
+  const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
+  const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
+  const [side, target] = vote.choice.split(":");
+  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
+    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
+  return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
 }
 function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // How a finished game's result is denoted. An ordinary result is named by its
@@ -33365,7 +33527,9 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
+  // The heading has room for a count or a civilization's name. What a
+  // spectator sees anyway stood there as "S…" at every width.
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : playerView ? view : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
@@ -34245,9 +34409,11 @@ function drawSide(force = true) {
   const govs = noGov ? [] : legalFor("government"), dedications = noGov ? [] : legalFor("choose_dedication");
   const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
   const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
+  const competitions = noGov ? [] : (state.competitions || []);
+  const sessionCalls = noGov ? [] : legalFor("call_special_session");
   const levies = noGov ? [] : legalFor("levy_military");
   const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || levies.length || dealReplies.length)) {
+  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || competitions.length || sessionCalls.length || levies.length || dealReplies.length)) {
     if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
@@ -34265,14 +34431,26 @@ function drawSide(force = true) {
         const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
         const turns = Math.max(0, emergency.ends - state.turn);
         const contribution = emergency.contributions?.[me.id] ?? 0;
-        const progress = emergency.kind === "religious"
-          ? ` · ${emergency.member_progress || 0}/16 vs ${emergency.target_progress || 0}/16 turns`
-          : ((emergency.kind === "aid" || emergency.kind === "military_aid")
-            ? ` · your score ${compactStat(contribution)}` : "");
+        const progress = (emergency.kind === "religious"
+          ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+          (emergency.members?.includes(me.id) ? ` · your score ${compactStat(contribution)}` : "");
         return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
           `<b>${target} · ${turns}t${progress}</b></div>`;
       }).join("");
     }
+    politics += competitions.map(running => {
+      const scores = running.scores || {}, turns = Math.max(0, running.ends - state.turn);
+      const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+      const ours = running.target === me.id ? "your request"
+        : running.members?.length && !running.members.includes(me.id) ? "you take no part"
+        : `your score ${compactStat(scores[me.id] || 0)}`;
+      const ahead = best > 0 && Number(leader) !== me.id
+        ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+      const asker = Number.isInteger(running.target) && running.target !== me.id
+        ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+      return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+        `<b>${ours}${ahead} · ${turns}t</b></div>`;
+    }).join("");
     if (!SPEC && dedications.length) {
       politics += `<div class="row"><span class="muted">Age dedication</span><b>${titleCase(me.age)}</b></div>` +
         dedications.map(a => `<button onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}</button>`).join("");
@@ -34285,7 +34463,15 @@ function drawSide(force = true) {
       const onePerResolution = congressVotes.filter((vote, index, votes) =>
         votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
-        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${titleCase(a.resolution)}: ${titleCase(a.choice)} (${a.votes})</button>`).join("");
+        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
+    }
+    if (!SPEC && sessionCalls.length) {
+      politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
+        sessionCalls.map(a => {
+          const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
+          const target = state.players[request.target]?.civ || `player ${request.target}`;
+          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === me.id ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+        }).join("");
     }
     if (!SPEC && aidActions.length) {
       const requests = new Map((state.active_emergencies || [])
@@ -36033,7 +36219,7 @@ function mapWidgetBox(name, origin) {
 function uncoveredMapBox(origin, width, height) {
   let left = 0, right = width, top = 0, bottom = height;
   // A phone's panels and deck come and go over a world that keeps the screen.
-  if (phoneStage()) return {left, right, top, bottom};
+  if (phoneStage() || phoneBox()) return {left, right, top, bottom};
   // On compact layouts the command deck floats over the canvas instead of
   // shrinking it, so its right edge has to be read off the page. Under the
   // desktop flex layout that width is already outside `area` and this is 0.
@@ -38339,7 +38525,7 @@ function actionOptionsFor(next) {
     const votes = legalFor("congress_vote").filter((vote, index, all) =>
       all.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
     return votes.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "⚖",
-      name: `${escapeAttr(titleCase(action.resolution))}: ${escapeAttr(titleCase(action.choice))}`,
+      name: escapeAttr(congressVoteLabel(action)),
       note: `${action.votes} vote${action.votes === 1 ? "" : "s"}`,
       onclick: `send(${JSON.stringify(action)})`})).join("") +
       actionMore(votes.length, `openEmpire("government")`, "Government");
@@ -38438,7 +38624,7 @@ function togglePanel(force, persist = true) {
   const priorFocus = currentMapFocusWorld();
   const hide = force === undefined ? !document.body.classList.contains("sidebar-hidden") : force;
   document.body.classList.toggle("sidebar-hidden", hide);
-  if (!hide && phoneStage()) showPhonePanel(null); // the deck lies where they do
+  if (!hide && (phoneStage() || phoneBox())) showPhonePanel(null); // the deck lies where they do
   const panelToggle = document.getElementById("paneltoggle");
   const panelAction = hide ? "Show command deck" : "Hide command deck";
   panelToggle.textContent = hide ? ">" : "<";
@@ -39345,7 +39531,7 @@ catch (_) {}
 // A phone's deck covers its map, so it is opened when it is wanted and never
 // by having been left open.
 if (savedSidebarCollapsed === "1" || window.CIVVIS_PHONE) togglePanel(true, false);
-if (window.CIVVIS_PHONE_STAGE) settlePhoneStage();
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) settlePhoneStage();
 else if (savedSidebarCollapsed === "0") togglePanel(false, false);
 else if (window.matchMedia("(max-width: 720px)").matches) togglePanel(true, false);
 resize();
@@ -39436,10 +39622,11 @@ const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
 // every picture it does not get. While it is there the camera may use the
 // thread for every refresh, and a turn that is ready waits in `specFrame`
-// until the last one has been paid for twice over, so turns take a third of
-// the time at most: otherwise a slow computer paints turn after turn, and the globe
-// only moves under the hand when a turn does (docs/VIEWER_SMOOTHNESS.md).
-const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+// until the last one has been paid for six times over, so turns take a seventh of
+// the time, more only if a turn takes over a sixth of a second: otherwise a slow
+// computer paints turn after turn, and the globe only moves under the hand when a
+// turn does (docs/VIEWER_SMOOTHNESS.md).
+const HAND_TURN_WAIT = 6, HAND_TURN_WAIT_MS = 1000, HAND_ON_CAMERA_MS = 150;
 let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
 function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {

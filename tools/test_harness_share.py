@@ -237,7 +237,7 @@ for path in sorted(pathlib.Path("src").rglob("*.rs")):
         off += line.strip() == b"#[cfg(any())]"
 building = "--no-run" in sys.argv
 given = {name: os.environ.get(name) for name in
-         ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_PROFILE_CI_LTO")}
+         ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_PROFILE_CI_LTO", "CARGO_PROFILE_CI_OPT_LEVEL")}
 with open("seen.txt", "a") as seen:
     seen.write(f"{'build' if building else 'run'} tests={tests} off={off} "
                f"times={sorted(p.stat().st_mtime_ns for p in pathlib.Path('src').rglob('*.rs'))} "
@@ -268,7 +268,7 @@ OLD = 1_600_000_000_000_000_000
 #: What the tool reads from its surroundings. A test says which of them it
 #: runs with: the suite itself runs on a gate runner and on people's machines.
 SURROUNDINGS = ("GITHUB_ACTIONS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "RUSTFLAGS",
-                "CARGO_PROFILE_CI_LTO", "CARGO_HOME")
+                "CARGO_PROFILE_CI_LTO", "CARGO_PROFILE_CI_OPT_LEVEL", "CARGO_HOME", "RUSTC")
 
 
 class InATreeOfItsOwn(unittest.TestCase):
@@ -298,7 +298,8 @@ class InATreeOfItsOwn(unittest.TestCase):
 
     def surroundings(self, **env: str) -> dict:
         plain = {name: value for name, value in os.environ.items() if name not in SURROUNDINGS}
-        return {**plain, **env}
+        # A compiler that takes no list of passes, unless a test brings one.
+        return {**plain, "RUSTC": str(self.tmp / "no-compiler"), **env}
 
     def tool(self, *arguments: str, **env: str) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -598,7 +599,8 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
                 self.assertNotIn("building into", done.stdout)
                 for line in self.seen():
                     self.assertEqual(self.given(line), {"CARGO_TARGET_DIR": wanted, "RUSTFLAGS": None,
-                                                        "CARGO_PROFILE_CI_LTO": None})
+                                                        "CARGO_PROFILE_CI_LTO": None,
+                                                        "CARGO_PROFILE_CI_OPT_LEVEL": None})
 
     def test_it_builds_as_the_gate_does_where_nothing_says_otherwise(self):
         self.assertEqual(self.only("src/game").returncode, 0)
@@ -616,11 +618,60 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
         self.assertEqual(self.only("src/game", RUSTFLAGS="--cap-lints warn").returncode, 0)
         self.assertEqual(self.given(self.seen()[0])["RUSTFLAGS"], "--cap-lints warn")
 
-    def test_a_share_built_on_ones_own_machine_gets_no_settings_it_did_not_ask_for(self):
-        self.assertEqual(self.tool("1/2", "--", str(self.stand_in), "test").returncode, 0)
+    def compiler(self, code: str) -> str:
+        path = self.tmp / "a-compiler"
+        path.write_text(f'#!/bin/sh\necho "$@" >> "{self.tmp}/asked.txt"\n{code}\n', encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_it_builds_at_opt_level_1_with_the_short_list_where_the_compiler_takes_it(self):
+        takes = self.compiler("exit 0")
+        short = " ".join(share.SHORT_LIST)
+        done = self.only("src/game", RUSTC=takes)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("at opt-level 1 with a short list of LLVM's passes", done.stdout)
+        (asked,) = (self.tmp / "asked.txt").read_text(encoding="utf-8").splitlines()
+        self.assertIn(f" -Copt-level=1 {short} ", asked)
         for line in self.seen():
             given = self.given(line)
-            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"]), (None, None))
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_OPT_LEVEL"], given["CARGO_PROFILE_CI_LTO"]),
+                             (f"--cap-lints allow {short}", "1", "off"))
+        # A level of one's own is kept, and nobody is asked about the list.
+        for env in ({"RUSTC": takes, "CARGO_PROFILE_CI_OPT_LEVEL": "3"}, {"RUSTC": self.compiler("exit 1")}):
+            for name in ("seen.txt", "asked.txt"):
+                (self.tmp / name).unlink()
+            done = self.only("src/game", **env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertNotIn("short list", done.stdout)
+            self.assertEqual((self.tmp / "asked.txt").exists(), "CARGO_PROFILE_CI_OPT_LEVEL" not in env)
+            (self.tmp / "asked.txt").touch()
+            given = self.given(self.seen()[0])
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_OPT_LEVEL"]),
+                             ("--cap-lints allow", env.get("CARGO_PROFILE_CI_OPT_LEVEL")))
+
+    def test_the_short_list_is_the_gates_and_survives_rustflags(self):
+        gates = (ROOT / "tools" / "rustc_threads.sh").read_text(encoding="utf-8")
+        clean = re.search(r"(?m)^        clean='(.*)'$", gates)[1]
+        words = re.search(r'(?m)^        set -- "\$@" (\S+) "(.*)"$', gates)
+        self.assertEqual(share.SHORT_LIST, (words[1], words[2].replace("$clean", clean)))
+        self.assertFalse(any(" " in word for word in share.SHORT_LIST), "cargo splits RUSTFLAGS at spaces")
+
+    @unittest.skipUnless(shutil.which("rustc"), "no Rust compiler here")
+    def test_what_the_compiler_is_asked_is_a_crate_it_takes(self):
+        """A mistake in the crate would read as a refusal, for good."""
+        env = self.surroundings(RUSTC="rustc")
+        with mock.patch.object(share, "SHORT_LIST", ()):
+            self.assertTrue(share.takes_the_short_list(env))
+        with mock.patch.object(share, "SHORT_LIST", ("-Cno-prepopulate-passes", "-Cpasses=no-such-pass")):
+            self.assertFalse(share.takes_the_short_list(env))
+
+    def test_a_share_built_on_ones_own_machine_gets_no_settings_it_did_not_ask_for(self):
+        self.assertEqual(self.tool("1/2", "--", str(self.stand_in), "test", RUSTC=self.compiler("exit 0")).returncode, 0)
+        self.assertFalse((self.tmp / "asked.txt").exists())
+        for line in self.seen():
+            given = self.given(line)
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"], given["CARGO_PROFILE_CI_OPT_LEVEL"]),
+                             (None, None, None))
 
     def test_how_many_ran_is_said_and_nothing_is_made_of_it(self):
         # A filter of one's own runs a few of what was built.
@@ -1063,7 +1114,8 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertTrue(build.endswith(" args=test --profile ci --locked --lib --no-fail-fast --no-run"), build)
         given = eval(re.search(r" given=(\{.*?\}) args=", build).group(1))  # the stand-in's own dict
         self.assertEqual(given, {"CARGO_TARGET_DIR": str(self.tmp / "target" / "harness-share"),
-                                 "RUSTFLAGS": "--cap-lints allow", "CARGO_PROFILE_CI_LTO": "off"})
+                                 "RUSTFLAGS": "--cap-lints allow", "CARGO_PROFILE_CI_LTO": "off",
+                                 "CARGO_PROFILE_CI_OPT_LEVEL": None})
         self.assertIn("building into target/harness-share", done.stdout)
         # A filter of one's own runs fewer than were built, and that is no failure.
         (self.tmp / "seen.txt").unlink()

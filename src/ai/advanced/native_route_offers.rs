@@ -20,10 +20,9 @@ pub(super) fn destinations(g: &Game, pid: usize, origin: u32) -> impl Iterator<I
         && offers
             .range((origin, 0)..=(origin, u32::MAX))
             .any(|(&(_, dest), _)| g.can_establish_trade_route(pid, origin, dest));
-    g.cities.values().filter(move |city| {
-        (!prefer_offers || offers.contains_key(&(origin, city.id)))
-            && g.can_establish_trade_route(pid, origin, city.id)
-    })
+    g.trade_route_destinations(pid, origin)
+        .filter(move |&city| !prefer_offers || offers.contains_key(&(origin, city)))
+        .map(|city| &g.cities[&city])
 }
 
 #[cfg(test)]

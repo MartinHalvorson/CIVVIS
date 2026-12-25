@@ -28,17 +28,17 @@ use civvis::hex::{offset_to_axial, wdistance};
 use civvis::mirror::{StateRival, StateSnapshot};
 
 /// One strategic lot, the size the planner's own sale offers.
-const STRATEGIC_LOT: u32 = 10;
+pub(super) const STRATEGIC_LOT: u32 = 10;
 /// The least a strategic lot goes for. Of 161 live answers (2026-12-16 to
 /// 22) most were either under a Gold a unit or well above ten: the average
 /// lot of Iron or Niter brings as much at this floor as at the book's 200.
-const STRATEGIC_FLOOR: i32 = 100;
+pub(super) const STRATEGIC_FLOOR: i32 = 100;
 /// A rival with a known city nearer than this to one of ours is not armed.
 const STRATEGIC_BUYER_TILES: i32 = 8;
 /// What may be sold, best paid first. Oil, Aluminum and Uranium stay home:
 /// see `AdvancedAi::military_strategic_deal_allowed`. Horses bring about a
 /// quarter of the others' price and go only when nothing else is spare.
-const STRATEGICS: [&str; 3] = ["RESOURCE_NITER", "RESOURCE_IRON", "RESOURCE_COAL"];
+pub(super) const STRATEGICS: [&str; 3] = ["RESOURCE_NITER", "RESOURCE_IRON", "RESOURCE_COAL"];
 const HORSES: &str = "RESOURCE_HORSES";
 
 /// The first rival to ask, the order's verb and the least it may close at.
@@ -101,7 +101,7 @@ pub(super) fn listens(state: &StateSnapshot, rival: &StateRival) -> bool {
 }
 
 /// How much of `name` the host would let us hand this rival, if it said.
-fn room(rival: &StateRival, name: &str) -> i64 {
+pub(super) fn room(rival: &StateRival, name: &str) -> i64 {
     rival
         .our_tradeable_resources
         .as_ref()

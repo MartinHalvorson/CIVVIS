@@ -152,10 +152,8 @@ fn an_inquisitor_is_stronger_on_its_own_land_and_an_apostle_is_not() {
         .unwrap();
     let mut edge = |kind: &str| {
         let unit = game.spawn_test_unit(kind, 0, home);
-        let mut unit = game.units[&unit].clone();
-        let at_home = game.theological_strength(&unit);
-        unit.pos = away;
-        at_home - game.theological_strength(&unit)
+        let unit = &game.units[&unit];
+        game.theological_strength(unit, home) - game.theological_strength(unit, away)
     };
     assert_eq!(edge("inquisitor"), 35.0);
     assert_eq!(edge("apostle"), 0.0);

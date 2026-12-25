@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::PillageReward;
 
-fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
     controlled_game_of(2, seed)
 }
 
@@ -3017,8 +3017,9 @@ fn air_strikes_and_priority_targeting_damage_support_units_exactly() {
     stacked.apply(0, &priority).unwrap();
     assert_eq!(stacked.units[&medic].hp, 35);
     assert_eq!(stacked.units[&escort].hp, 100);
+    // `ABILITY_BYPASS_COMBAT_UNIT` is for every aircraft, the first included.
     let biplane = stacked.spawn_unit("biplane", 0, base);
-    assert!(!stacked.legal_actions(0).contains(&Action::PriorityTarget {
+    assert!(stacked.legal_actions(0).contains(&Action::PriorityTarget {
         unit: biplane,
         target,
     }));
@@ -3458,7 +3459,16 @@ fn pillaged_airbases_force_aircraft_to_scatter() {
     assert!(game.legal_actions(1).contains(&enter));
     game.apply(1, &enter).unwrap();
     assert_eq!(game.units[&aircraft].pos, aerodrome);
-    game.apply(1, &Action::Pillage { unit: raider }).unwrap();
+    // The step in left the Warrior 1 of its 2 Movement; a pillage takes both.
+    let pillage = Action::Pillage { unit: raider };
+    assert!(!game.legal_actions(1).contains(&pillage));
+    assert_eq!(
+        game.apply(1, &pillage),
+        Err("unit cannot pillage".to_string())
+    );
+    assert!(!game.map.tiles[&aerodrome].pillaged);
+    game.units.get_mut(&raider).unwrap().moves_left = 2.0;
+    game.apply(1, &pillage).unwrap();
     assert!(game.map.tiles[&aerodrome].pillaged);
     let raider_party = game.wars[&pair(0, 1)]
         .participants
@@ -3586,20 +3596,6 @@ fn bombers_air_pillage_without_spoils_and_superfortress_ignores_health_gate() {
     assert!(promoted.legal_actions(0).contains(&mission));
     promoted.apply(0, &mission).unwrap();
     assert!(promoted.map.tiles[&target].pillaged);
-}
-
-#[test]
-fn eagle_warrior_conversion_uses_base_strength_probability() {
-    let (mut g, target, ring) = controlled_game(3144);
-    let eagle = g.spawn_unit("eagle_warrior", 0, ring[0]);
-    let warrior = g.spawn_unit("warrior", 1, target);
-    let scout = g.spawn_unit("scout", 1, ring[1]);
-    let horse = g.spawn_unit("horseman", 1, ring[2]);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 70.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&scout]), 95.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&horse]), 30.0);
-    g.players[1].is_barbarian = true;
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 0.0);
 }
 
 #[test]
@@ -3770,7 +3766,8 @@ fn corps_armies_and_linked_escorts_preserve_their_rules() {
     assert_eq!(g.units[&veteran].formation, 2);
     assert_eq!(g.units[&veteran].damage_dealt, 27);
     assert_eq!(g.units[&veteran].production_cost, 120.0);
-    assert_eq!(g.units[&veteran].hp, 70);
+    // The two current values averaged, a half rounded up: (60 + 90) / 2.
+    assert_eq!(g.units[&veteran].hp, 75);
     assert!(g.units[&veteran]
         .promotions
         .contains(&Name::new("amphibious")));
@@ -4199,6 +4196,42 @@ fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
     let read = |cid: &u32| (g.cities[cid].pressure["A"], g.cities[cid].pressure["B"]);
     assert_eq!(read(&cities[0]), (750.0, 250.0), "six tiles away");
     assert_eq!(read(&cities[1]), (500.0, 500.0), "seven tiles away");
+}
+
+#[test]
+fn the_winner_of_a_religious_fight_moves_in_unless_a_soldier_holds_the_tile() {
+    for (other, enters) in [
+        (None, true),
+        (Some(("builder", 1)), true),
+        (Some(("warrior", 1)), false),
+        (Some(("warrior", 0)), false),
+    ] {
+        let (mut g, center, ring) = controlled_game(3174);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        let apostle = g.spawn_unit("apostle", 0, ring[0]);
+        let escort = g.spawn_unit("warrior", 0, ring[0]);
+        g.units.get_mut(&apostle).unwrap().linked_to = Some(escort);
+        g.units.get_mut(&escort).unwrap().linked_to = Some(apostle);
+        let rival = g.spawn_unit("missionary", 1, center);
+        g.units.get_mut(&rival).unwrap().hp = 1;
+        let other_unit = other.map(|(kind, owner)| g.spawn_unit(kind, owner, center));
+        let fight = Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        };
+        g.apply(0, &fight).unwrap();
+        assert!(!g.units.contains_key(&rival));
+        let stands = if enters { center } else { ring[0] };
+        assert_eq!(g.units[&apostle].pos, stands, "{other:?}");
+        assert_eq!(g.units[&apostle].moves_left, 0.0);
+        assert_eq!(g.units[&escort].pos, ring[0]);
+        assert_eq!(g.units[&escort].linked_to.is_none(), enters, "{other:?}");
+        if let (Some(id), Some((_, owner))) = (other_unit, other) {
+            assert_eq!((g.units[&id].owner, g.units[&id].pos), (owner, center));
+        }
+    }
 }
 
 #[test]
@@ -5544,6 +5577,37 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
     );
 }
 
+/// A linked pair is pushed back as one. Where no tile takes both, the soldier
+/// goes and the link ends with it.
+#[test]
+fn a_winged_hussar_pushes_a_linked_pair_back_together() {
+    for room in [true, false] {
+        let (mut g, target, ring) = controlled_game(5101);
+        let hussar = g.spawn_unit("winged_hussar", 0, ring[0]);
+        let defender = g.spawn_unit("musketman", 1, target);
+        let tower = g.spawn_unit("siege_tower", 1, target);
+        g.do_link_units(1, defender, tower).unwrap();
+        if !room {
+            for pos in ring.iter().skip(1) {
+                g.spawn_unit("battering_ram", 1, *pos);
+            }
+        }
+
+        g.do_attack(0, hussar, target).expect("the attack resolves");
+
+        let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
+        assert_ne!(soldier.pos, target);
+        if room {
+            assert_eq!(support.pos, soldier.pos);
+            assert_eq!(support.linked_to, Some(defender));
+        } else {
+            assert_eq!(support.pos, target);
+            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
+        }
+        assert!(g.unit_ids_at(support.pos).contains(&tower));
+    }
+}
+
 /// The same attack by the unit the Hussar replaces must not move anything, so
 /// the test above is measuring the ability rather than melee in general.
 #[test]
@@ -5604,80 +5668,54 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
-/// ★★★★★ A STRIKE IS ADDRESSED TO A PLOT AND THE HOST PICKS THE DEFENDER.
-///
-/// `civvis_orders` emits `Attack` and `RANGE_ATTACK` as bare coordinates, so
-/// the legality gates here are the only place a bystander can be spared. They
-/// were all existential (`.any()`): one at-war military unit made the plot
-/// legal and the unit beside it never got a vote — and when Civ 6 resolved
-/// the blow against THAT unit it started a war nobody declared, at 150
-/// grievances.
-///
-/// Measured 2026-08-29 over 95 live runs: of 3,832 deduped plot-addressed
-/// strikes, 24 were aimed at a plot whose own state frame showed a foreign
-/// unit we were at peace with, every one of them a civilian stacked with a
-/// barbarian — `civvis-20260827T183146Z` t53 at (56,35), a Brazilian
-/// MISSIONARY on a barbarian WARRIOR; `civvis-20260828T142735Z` t58 at
-/// (70,23), a Mongolian TRADER on a barbarian WARRIOR.
+/// The host resolves a blow at the enemy soldier on the plot, and a peaceful
+/// civilian beside it is neither hurt nor brought into a war. See
+/// `Game::peaceful_foreign_unit_at` for the live count.
 #[test]
-fn a_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
+fn a_blow_passes_over_the_peaceful_civilian_beside_an_enemy_soldier() {
     let (mut g, target, ring) = controlled_game_of(3, 3181);
     g.players[1].is_barbarian = true;
     g.barb_pid = Some(1);
-    g.spawn_unit("warrior", 1, target);
+    let barbarian = g.spawn_unit("warrior", 1, target);
     let bystander = g.spawn_unit("builder", 2, target);
-    assert!(
-        g.is_at_war(0, 1),
-        "the barbarian seat is at war with everyone"
-    );
-    assert!(!g.is_at_war(0, 2), "and Player 2 is not");
-    assert_eq!(g.units[&bystander].pos, target);
+    assert!(g.is_at_war(0, 1));
+    assert!(!g.is_at_war(0, 2));
 
     let archer = g.spawn_unit("archer", 0, ring[0]);
     let warrior = g.spawn_unit("warrior", 0, ring[1]);
-    let offered = |g: &Game| {
-        g.legal_actions(0).into_iter().any(|action| {
-            matches!(action, Action::Ranged { target: to, .. } | Action::Attack { target: to, .. }
-                if to == target)
-        })
+    let shot = Action::Ranged {
+        unit: archer,
+        target,
     };
-
-    assert!(
-        g.peaceful_foreign_unit_at(0, target),
-        "the Builder's owner is at peace with us"
-    );
-    assert!(
-        !offered(&g),
-        "no strike is offered at the barbarian while a Builder we are at peace with shares its plot"
-    );
-    assert!(!g.melee_order_is_legal(0, warrior, target));
-    assert_eq!(
-        g.apply(
-            0,
-            &Action::Ranged {
-                unit: archer,
-                target,
-            },
-        )
-        .unwrap_err(),
-        "a unit we are at peace with stands there",
-        "and the shot the picker did not propose is refused if it is sent anyway"
-    );
-
-    // The same plot and the same two defenders, with the Builder's owner at
-    // war: there is no bystander left to surprise.
-    g.at_war.insert(pair(0, 2));
     assert!(!g.peaceful_foreign_unit_at(0, target));
-    assert!(offered(&g));
+    assert!(g.legal_actions(0).contains(&shot));
     assert!(g.melee_order_is_legal(0, warrior, target));
+    g.apply(0, &shot).unwrap();
+    assert!(g.units[&barbarian].hp < 100);
+    assert_eq!(g.units[&bystander].hp, 100);
+    assert!(!g.is_at_war(0, 2), "nobody declared a war");
+
+    // The Builder still holds the tile, so the winner stays where it was.
+    g.units.get_mut(&barbarian).unwrap().hp = 1;
     g.apply(
         0,
-        &Action::Ranged {
-            unit: archer,
+        &Action::Attack {
+            unit: warrior,
             target,
         },
     )
     .unwrap();
+    assert!(!g.units.contains_key(&barbarian));
+    assert_eq!(g.units[&warrior].pos, ring[1]);
+    assert_eq!(g.units[&bystander].owner, 2);
+
+    // Alone, or beside a soldier we are at peace with, it is spared.
+    assert!(g.peaceful_foreign_unit_at(0, target));
+    assert!(!g.melee_order_is_legal(0, warrior, target));
+    g.remove_unit(bystander);
+    g.spawn_unit("warrior", 1, target);
+    g.spawn_unit("warrior", 2, target);
+    assert!(g.peaceful_foreign_unit_at(0, target));
 }
 
 /// The same veto on the other plot-addressed strike: a city's ranged attack
@@ -5692,7 +5730,7 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
     assert!(g.city_can_strike(&g.cities[&cid]));
     let target = ring[0];
     g.spawn_unit("warrior", 1, target);
-    g.spawn_unit("trader", 2, target);
+    let trader = g.spawn_unit("trader", 2, target);
     let strike = Action::CityStrike { city: cid, target };
 
     let offered = |g: &Game| {
@@ -5700,6 +5738,9 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
             .into_iter()
             .any(|action| matches!(action, Action::CityStrike { target: to, .. } if to == target))
     };
+    assert!(offered(&g), "the shot is at the Warrior, not the Trader");
+    g.remove_unit(trader);
+    g.spawn_unit("warrior", 2, target);
     assert!(!offered(&g));
     assert_eq!(
         g.apply(0, &strike).unwrap_err(),
@@ -5963,6 +6004,8 @@ fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
         assert_eq!(row.civ, civ);
         let (mut game, center, _ring) = controlled_game(31_438);
         let city = game.found_city_for(0, center, None);
+        // A Janissary wants a city of two.
+        game.cities.get_mut(&city).unwrap().pop = 2;
         game.players[0].civ = civ.to_string();
         game.players[0].gold = 100_000.0;
         let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));

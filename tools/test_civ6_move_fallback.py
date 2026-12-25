@@ -147,7 +147,7 @@ class MoveFallbackLuaTests(unittest.TestCase):
         orders = orders[:200]
         self.assertIn("move_noop = CivvisBoard.stats.move_noop,", orders)
         self.assertIn("move_fallback = CivvisBoard.stats.move_fallback,", orders)
-        rust = (ROOT / "src/bin/civvis_orders.rs").read_text(encoding="utf-8")
+        rust = (ROOT / "src/bin/civvis_orders/host_log.rs").read_text(encoding="utf-8")
         kinds = rust[rust.index("const EVIDENCE_KINDS: &[&str] = &["):]
         kinds = kinds[: kinds.index("];")]
         self.assertIn('"move_noop"', kinds)
@@ -183,9 +183,9 @@ class MoveFallbackConfigTests(unittest.TestCase):
         flag = source[source.index('ap.add_argument("--stalled-operation-release"'):]
         flag = flag[: flag.index(")\n")]
         self.assertIn('action="store_true", default=False', flag)
-        arms = source[source.index('"mod_arms": {'):]
-        arms = arms[: arms.index("},")]
-        self.assertIn('"StalledOperationRelease": getattr(args, "stalled_operation_release", False),', arms)
+        for on in (False, True):
+            args = SimpleNamespace(move_fallback=True, stalled_operation_release=on)
+            self.assertIs(civ6_play.mod_arms(args)["StalledOperationRelease"], on)
 
     def test_the_played_tree_can_arm_the_release_by_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -212,10 +212,7 @@ class MoveFallbackConfigTests(unittest.TestCase):
             self.assertEqual(args.debug_timescale, 2.0)
         self.assertIsNone(self._config()["DebugTimeScale"])
         self.assertEqual(self._config(debug_timescale=2.0)["DebugTimeScale"], 2.0)
-        source = pathlib.Path(civ6_play.__file__).read_text(encoding="utf-8")
-        arms = source[source.index('"mod_arms": {'):]
-        arms = arms[: arms.index("},")]
-        self.assertIn('"DebugTimeScale": getattr(args, "debug_timescale", None),', arms)
+        self.assertEqual(civ6_play.mod_arms(SimpleNamespace(move_fallback=True, debug_timescale=2.0))["DebugTimeScale"], 2.0)
 
     def test_the_faster_timescale_arms_carry_their_values_and_the_last_wins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -241,8 +238,8 @@ class MoveFallbackConfigTests(unittest.TestCase):
         self.assertIsNone(self._config()["DebugTimeScaleAB"])
         self.assertEqual(self._config()["DebugTimeScaleABTurns"], 10)
         self.assertEqual(self._config(debug_timescale_ab="3,4")["DebugTimeScaleAB"], "3,4")
-        source = pathlib.Path(civ6_play.__file__).read_text(encoding="utf-8")
-        self.assertEqual(source.count('"DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),'), 3)
+        self.assertEqual(civ6_play.mod_arms(SimpleNamespace(move_fallback=True, debug_timescale_ab="3,4"))
+                         ["DebugTimeScaleAB"], "3,4")
 
     def test_the_poll_20ms_arm_tightens_both_polls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -253,10 +250,13 @@ class MoveFallbackConfigTests(unittest.TestCase):
             self.assertTrue(args.poll_20ms)
         self.assertIsNone(self._config()["OrdersPeekSeconds"])
         self.assertEqual(self._config(poll_20ms=True)["OrdersPeekSeconds"], 0.02)
-        source = pathlib.Path(civ6_play.__file__).read_text(encoding="utf-8")
-        self.assertIn('read_s = (0.02 if getattr(args, "poll_20ms", False) else 0.05) '
-                      'if args.civvis_decides else None', source)
-        self.assertEqual(source.count('"OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,'), 3)
+        watching = SimpleNamespace(tag="civvis-test", orders_db=None, civvis_decides=True)
+        watch = civ6_play.GameWatch(watching, pathlib.Path("/unused"), {}, None, record=None,
+                                    finished=None, rescues=None, dead_deals=None)
+        self.assertEqual(watch.poll_seconds(), (0.25, 0.05))
+        watching.poll_20ms = True
+        self.assertEqual(watch.poll_seconds(), (0.25, 0.02))
+        self.assertEqual(civ6_play.mod_arms(SimpleNamespace(move_fallback=True, poll_20ms=True))["OrdersPeekSeconds"], 0.02)
 
     def test_main_applies_the_tree_arms_right_after_parsing(self) -> None:
         source = pathlib.Path(civ6_play.__file__).read_text(encoding="utf-8")
@@ -270,9 +270,8 @@ class MoveFallbackConfigTests(unittest.TestCase):
         source = pathlib.Path(civ6_play.__file__).read_text(encoding="utf-8")
         self.assertIn('ap.add_argument("--no-move-fallback", dest="move_fallback",', source)
         # The arm is recorded on the run summary beside the other mod switches.
-        arms = source[source.index('"mod_arms": {'):]
-        arms = arms[: arms.index("},")]
-        self.assertIn('"MoveFallback": args.move_fallback,', arms)
+        for on in (False, True):
+            self.assertIs(civ6_play.mod_arms(SimpleNamespace(move_fallback=on))["MoveFallback"], on)
         del parser
 
 

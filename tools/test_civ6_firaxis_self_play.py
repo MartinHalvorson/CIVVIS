@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import inspect
 import io
+import json
 import signal
 import subprocess
 import sys
@@ -479,8 +480,15 @@ class TheRunTests(unittest.TestCase):
         self.assertIn('run_seconds=(summary.get("timing") or {}).get("seconds")', self.source)
         self.assertLess(self.source.index('"timing": run_timing(),'),
                         self.source.index('summary["firaxis_self_play"] = '))
-        # A run that was stopped says how far it got as well.
-        self.assertIn('partial["firaxis_self_play"] = firaxis_self_play_summary(', self.source)
+
+    def test_a_run_that_was_stopped_says_how_far_it_got_as_well(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
+            run_dir = Path(directory)
+            config = {"Difficulty": "d", "MapSize": "m", "GameSpeed": "s", "MaxTurns": 250}
+            civ6_play.write_stopped_summary(SimpleNamespace(tag="t"), config, {}, run_dir,
+                                            {"load_start": [1.0, 2.0, 3.0]})
+            block = json.loads((run_dir / "summary.json").read_text())["firaxis_self_play"]
+        self.assertEqual(block["load_start"], [1.0, 2.0, 3.0])
 
     def test_the_run_ends_with_the_game_and_on_nothing_else(self) -> None:
         finished = self.source[self.source.index("    def finished(event: dict) -> bool:"):]
@@ -800,55 +808,36 @@ class TheLaunchTests(unittest.TestCase):
 
 
 class TheLoopWiringTests(unittest.TestCase):
-    """Where the climb looks for the marker, read from its source; the loop is
-    run on the climb suite's rig (`FiraxisSelfPlayOnceTests`)."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.source = inspect.getsource(climb._main)
+    """Where the climb looks for the marker; the loop is run on the climb
+    suite's rig (`FiraxisSelfPlayOnceTests`)."""
 
     def test_the_marker_is_read_between_the_gate_and_the_attempt(self) -> None:
-        gate = self.source.index("reason = blocked_reason()")
-        take = self.source.index("take_firaxis_self_play_once()")
-        self.assertLess(gate, take)
-        self.assertLess(take, self.source.index("attempt = played + 1"))
-
-    def test_it_is_taken_before_the_game_is_launched_and_the_loop_goes_on(self) -> None:
-        take = self.source.index("take_firaxis_self_play_once()")
-        after = self.source[take:take + 400]
-        self.assertIn("if self_play_request is not None:\n"
-                      "            play_firaxis_self_play(args, logs, self_play_request)\n"
-                      "            continue\n", after)
+        batch = climb.Batch(climb.build_parser().parse_args(["--attempts", "1"]), "science")
+        for blocked, played in ((True, False), (False, True)):
+            calls = mock.Mock()
+            calls.waited_for_the_host.side_effect = [blocked, False]
+            calls.played_self_play.side_effect = [played, False]
+            calls.next_attempt.side_effect = climb.BatchOver(9)
+            with contextlib.ExitStack() as patches, self.assertRaises(climb.BatchOver):
+                patches.enter_context(mock.patch.object(climb, "wait_for_reserved_self_play_hold"))
+                for name in ("waited_for_the_host", "played_self_play", "next_attempt"):
+                    patches.enter_context(mock.patch.object(batch, name, getattr(calls, name)))
+                batch.play()
+            self.assertEqual([call[0] for call in calls.mock_calls],
+                             ["waited_for_the_host", *(["played_self_play"] if played else []),
+                              "waited_for_the_host", "played_self_play", "next_attempt"])
 
     def test_nothing_else_asks_for_one(self) -> None:
         whole = Path(climb.__file__).read_text(encoding="utf-8")
         self.assertEqual(whole.count("take_firaxis_self_play_once()"), 1)
-        self.assertEqual(
-            whole.count("play_firaxis_self_play(args, logs, self_play_request)"), 1)
+        self.assertEqual(whole.count("play_firaxis_self_play(self.args, self.logs, request)"), 1)
         # No flag of the climb's, and a saved-game diagnostic never takes it.
-        self.assertNotIn("--firaxis-self-play", " ".join(
-            action.option_strings[0] for action in self._climb_actions()
-            if action.option_strings))
-        self.assertIn("None if args.load_save else take_firaxis_self_play_once()",
-                      self.source)
-
-    @staticmethod
-    def _climb_actions():
-        captured = {}
-        real = climb.argparse.ArgumentParser.parse_args
-
-        def capture(parser, *args, **kwargs):
-            captured["actions"] = list(parser._actions)
-            raise SystemExit(0)
-
-        with mock.patch.object(climb.argparse.ArgumentParser, "parse_args", capture), \
-                mock.patch.object(climb.sys, "argv", ["climb"]):
-            try:
-                climb.main()
-            except SystemExit:
-                pass
-        assert real is not None
-        return captured["actions"]
+        parser = climb.build_parser()
+        self.assertNotIn("--firaxis-self-play", parser.format_help())
+        batch = climb.Batch(parser.parse_args(["--load-save", "a.Civ6Save"]), "science")
+        with mock.patch.object(climb, "take_firaxis_self_play_once") as take:
+            self.assertFalse(batch.played_self_play())
+        take.assert_not_called()
 
 
 class TheModTests(unittest.TestCase):

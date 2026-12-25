@@ -449,7 +449,7 @@ impl Game {
     /// A war record's mutable half, opened on demand: a unit can die on the
     /// first turn of a war the ledger has not reconciled yet. Returns the
     /// record with the two sides the blow scores against.
-    fn war_ledger(
+    pub(super) fn war_ledger(
         &mut self,
         actor: usize,
         victim: usize,

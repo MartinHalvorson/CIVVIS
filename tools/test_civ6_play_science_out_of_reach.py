@@ -23,6 +23,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import civ6_give_up  # noqa: E402
 import civ6_play  # noqa: E402
 
 
@@ -36,7 +37,7 @@ def tech_record(turn, ours, *rivals, **extra) -> dict:
 
 def read(records, share=0.70, from_turn=150) -> tuple[list, dict]:
     state: dict = {}
-    return [civ6_play.science_out_of_reach_reading(state, record, share, from_turn)
+    return [civ6_give_up.science_out_of_reach_reading(state, record, share, from_turn)
             for record in records], state
 
 
@@ -49,7 +50,7 @@ def play(series: list[tuple[int, int, int]], last_turn: int, share: float = 0.70
     ours = best = 0
     for turn in range(series[0][0], last_turn + 1):
         ours, best = steps.get(turn, (ours, best))
-        verdict = civ6_play.science_out_of_reach_reading(
+        verdict = civ6_give_up.science_out_of_reach_reading(
             state, tech_record(turn, ours, best), share, from_turn)
         if verdict is not None:
             return verdict, state
@@ -115,7 +116,7 @@ class ScienceOutOfReachSparesTheCongressRoad(unittest.TestCase):
     @staticmethod
     def read(records, spare):
         state: dict = {}
-        return [civ6_play.science_out_of_reach_reading(state, record, 0.70, 150, spare)
+        return [civ6_give_up.science_out_of_reach_reading(state, record, 0.70, 150, spare)
                 for record in records], state
 
     def test_ten_points_waits_and_nine_retire(self):
@@ -140,12 +141,12 @@ class ScienceOutOfReachSparesTheCongressRoad(unittest.TestCase):
                 self.assertEqual(results[2]["rule"], "science_out_of_reach")
 
     def test_the_policy_reads_a_count_of_points(self):
-        self.assertEqual(civ6_play.parse_science_behind_spare_dvp(None), 0)
-        self.assertEqual(civ6_play.parse_science_behind_spare_dvp(""), 0)
-        self.assertEqual(civ6_play.parse_science_behind_spare_dvp("10"), 10)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND_SPARE_DVP.parse(None), 0)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND_SPARE_DVP.parse(""), 0)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND_SPARE_DVP.parse("10"), 10)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(civ6_play.parse_science_behind_spare_dvp("ten"), 0)
-            self.assertEqual(civ6_play.parse_science_behind_spare_dvp("-3"), 0)
+            self.assertEqual(civ6_give_up.SCIENCE_BEHIND_SPARE_DVP.parse("ten"), 0)
+            self.assertEqual(civ6_give_up.SCIENCE_BEHIND_SPARE_DVP.parse("-3"), 0)
 
 
 class ScienceOutOfReachReading(unittest.TestCase):
@@ -248,33 +249,30 @@ class ScienceOutOfReachReading(unittest.TestCase):
             self.assertEqual(results[:3], [None] * 3, record)
             self.assertEqual((results[3]["since"], results[3]["turns"]), (150, 3))
 
-    def test_off_reads_nothing(self):
-        for share in (0, 0.0, 1.0, 1.5, -0.7, True, None, "0.70", float("nan")):
-            state: dict = {}
-            self.assertIsNone(civ6_play.science_out_of_reach_reading(
-                state, tech_record(200, 5, 60), share, 150), share)
-            self.assertEqual(state, {})
-        for from_turn in (0, -1, True, None, "150"):
-            state = {}
-            self.assertIsNone(civ6_play.science_out_of_reach_reading(
-                state, tech_record(200, 5, 60), 0.70, from_turn), from_turn)
-            self.assertEqual(state, {})
-
     def test_the_reading_is_the_domination_rules(self):
         record = tech_record(150, 51, 54, 48, 52)
-        self.assertEqual(civ6_play.tech_standing(record), (51, 54))
-        self.assertAlmostEqual(civ6_play.domination_tech_share(record), 51 / 54)
-        self.assertIsNone(civ6_play.tech_standing(tech_record(150, 51)))
-        self.assertIsNone(civ6_play.domination_tech_share(tech_record(150, 51, 0)))
+        self.assertEqual(civ6_give_up.tech_standing(record), (51, 54))
+        self.assertIsNone(civ6_give_up.tech_standing(tech_record(150, 51)))
+        self.assertIsNone(civ6_give_up.tech_standing(tech_record(150, 51, 0)))
+
+
+def line_of(rules) -> tuple[float, int]:
+    """The share and the first turn, at the game's speed, `rules` retire by; `(0.0, 0)` = off."""
+    state: dict = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        verdicts = [rules.verdict(state, tech_record(turn, 1, 100)) for turn in (900, 901, 902)]
+    return (verdicts[-1]["line"], verdicts[-1]["from_turn"]) if verdicts[-1] else (0.0, 0)
 
 
 class ScienceOutOfReachLine(unittest.TestCase):
-    def line(self, **values):
-        defaults = {"restart_science_behind_techs": 0.70,
-                    "restart_science_behind_from_turn": 150,
-                    "civvis_victory": "science", "speed": "GAMESPEED_ONLINE"}
-        return civ6_play.science_out_of_reach_line(
-            argparse.Namespace(**{**defaults, **values}))
+    def line(self, share="0.70", from_turn="150", **values):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "policy"
+            path.write_text(f"CIVVIS_RESTART_SCIENCE_BEHIND_TECHS={share}\n"
+                            f"CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN={from_turn}\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                return line_of(civ6_give_up.GiveUpRules.for_run(argparse.Namespace(
+                    **{"civvis_victory": "science", "speed": "GAMESPEED_ONLINE", **values}), path))
 
     def test_online_turn_is_unchanged(self):
         self.assertEqual(self.line(), (0.70, 150))
@@ -284,7 +282,7 @@ class ScienceOutOfReachLine(unittest.TestCase):
         self.assertEqual(self.line(speed="GAMESPEED_STANDARD"), (0.70, 300))
         self.assertEqual(self.line(speed="GAMESPEED_EPIC"), (0.70, 450))
         self.assertEqual(self.line(speed="GAMESPEED_STANDARD",
-                                   restart_science_behind_from_turn=120), (0.70, 240))
+                                   from_turn=120), (0.70, 240))
         self.assertEqual(self.line(speed=None), (0.70, 150))
 
     def test_a_standard_speed_game_is_read_from_its_own_turn_300(self):
@@ -302,46 +300,51 @@ class ScienceOutOfReachLine(unittest.TestCase):
             self.assertEqual(self.line(civvis_victory=victory), (0.0, 0), victory)
 
     def test_off_by_default(self):
-        # No share on the args (no policy key): off whatever the lane.
-        self.assertEqual(civ6_play.science_out_of_reach_line(
-            argparse.Namespace(civvis_victory="science")), (0.0, 0))
-        self.assertEqual(civ6_play.science_out_of_reach_line(argparse.Namespace()), (0.0, 0))
-        for share in (0, 0.0, None, 1.0, 2, True, "0.70"):
-            self.assertEqual(self.line(restart_science_behind_techs=share), (0.0, 0), share)
+        # No policy key: off whatever the lane.
+        for args in (argparse.Namespace(civvis_victory="science"), argparse.Namespace()):
+            self.assertEqual(line_of(civ6_give_up.GiveUpRules.for_run(
+                args, Path("/nonexistent/policy"))), (0.0, 0))
+        for share in ("", "0", "0.0", "1.0", "2", "True"):
+            self.assertEqual(self.line(share), (0.0, 0), share)
 
     def test_an_unset_first_turn_is_turn_150(self):
-        self.assertEqual(self.line(restart_science_behind_from_turn=None), (0.70, 150))
-        for from_turn in (0, -5, True, "150"):
-            self.assertEqual(self.line(restart_science_behind_from_turn=from_turn),
-                             (0.0, 0), from_turn)
+        for from_turn in ("", "0", "-5", "True"):
+            self.assertEqual(self.line(from_turn=from_turn), (0.70, 150), from_turn)
+
+
+def notice(share: float, from_turn: int, speed: str) -> str:
+    """What the start of a Science seat's game says of the rule."""
+    said, = civ6_give_up.GiveUpRules(speed=speed, science_behind=share,
+                                     science_behind_from=from_turn).announcements()
+    return said
 
 
 class ScienceOutOfReachPolicy(unittest.TestCase):
     def test_parse_the_share(self):
-        self.assertEqual(civ6_play.parse_science_behind_share("0.70"), 0.70)
-        self.assertEqual(civ6_play.parse_science_behind_share(".65"), 0.65)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND.parse("0.70"), 0.70)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND.parse(".65"), 0.65)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             for value in (None, "", "0", "0.0"):
-                self.assertEqual(civ6_play.parse_science_behind_share(value), 0.0, value)
+                self.assertEqual(civ6_give_up.SCIENCE_BEHIND.parse(value), 0.0, value)
         self.assertEqual(out.getvalue(), "", "unset and 0 are off, not mistakes")
 
     def test_a_malformed_share_is_ignored_with_a_warning(self):
         for value in ("lots", "70%", "1", "1.0", "1.5", "-0.7", "7/10", "nan", "inf", "0,70"):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertEqual(civ6_play.parse_science_behind_share(value), 0.0, value)
+                self.assertEqual(civ6_give_up.SCIENCE_BEHIND.parse(value), 0.0, value)
             self.assertIn(f"[policy] ignoring CIVVIS_RESTART_SCIENCE_BEHIND_TECHS={value!r}",
                           out.getvalue())
 
     def test_parse_the_first_turn(self):
-        self.assertEqual(civ6_play.parse_science_behind_from_turn("120"), 120)
-        self.assertEqual(civ6_play.parse_science_behind_from_turn(None), 150)
-        self.assertEqual(civ6_play.parse_science_behind_from_turn(""), 150)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.parse("120"), 120)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.parse(None), 150)
+        self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.parse(""), 150)
         for value in ("soon", "0", "-5", "150.5"):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertEqual(civ6_play.parse_science_behind_from_turn(value), 150, value)
+                self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.parse(value), 150, value)
             self.assertIn("[policy] ignoring CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN="
                           f"{value!r}", out.getvalue())
 
@@ -349,12 +352,12 @@ class ScienceOutOfReachPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "policy"
             # No file, and a file that names other rules only: off, from turn 150.
-            self.assertEqual(civ6_play.science_behind_policy(path), 0.0)
-            self.assertEqual(civ6_play.science_behind_from_turn_policy(path), 150)
+            self.assertEqual(civ6_give_up.SCIENCE_BEHIND.read(path), 0.0)
+            self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.read(path), 150)
             path.write_text("CIVVIS_RESTART_DOMINATION_NO_CAPITAL_LEVEL_TECHS=0.85\n"
                             "CIVVIS_RESTART_ON_CITY_COLLAPSE=3\n")
-            self.assertEqual(civ6_play.science_behind_policy(path), 0.0)
-            self.assertEqual(civ6_play.science_behind_from_turn_policy(path), 150)
+            self.assertEqual(civ6_give_up.SCIENCE_BEHIND.read(path), 0.0)
+            self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.read(path), 150)
             for text, share, from_turn in (
                     ("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0.70\n", 0.70, 150),
                     ("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS = 0.70  # of the best rival\n"
@@ -367,27 +370,27 @@ class ScienceOutOfReachPolicy(unittest.TestCase):
                     ("CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN=140\n", 0.0, 140)):
                 path.write_text(text)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    self.assertEqual(civ6_play.science_behind_policy(path), share, text)
-                    self.assertEqual(civ6_play.science_behind_from_turn_policy(path),
+                    self.assertEqual(civ6_give_up.SCIENCE_BEHIND.read(path), share, text)
+                    self.assertEqual(civ6_give_up.SCIENCE_BEHIND_FROM.read(path),
                                      from_turn, text)
 
     def test_the_start_of_game_line_names_the_rule_and_its_evidence(self):
         self.assertEqual(
-            civ6_play.science_out_of_reach_notice(0.70, 150, "GAMESPEED_ONLINE"),
-            "[policy] a science game holding under 70% of the best met rival's techs "
+            notice(0.70, 150, "GAMESPEED_ONLINE"),
+            "a science game holding under 70% of the best met rival's techs "
             "for 3 turns running from turn 150 is retired (lane rule 2026-11-17: on "
             "2026-11-17 all 16 wins by Science victory in the ledger had held 82% or "
             "more from turn 150; from turn 150 at Online, scaled to GAMESPEED_ONLINE)")
-        standard = civ6_play.science_out_of_reach_notice(0.725, 140, "GAMESPEED_STANDARD")
+        standard = notice(0.725, 140, "GAMESPEED_STANDARD")
         self.assertIn("under 72.5% of the best met rival's techs", standard)
         self.assertIn("running from turn 280 is retired", standard)
         self.assertIn("from turn 140 at Online, scaled to GAMESPEED_STANDARD)", standard)
 
-    def start(self, policy: str, **values) -> tuple[SimpleNamespace, str]:
-        """What `play` resolves and prints at game start under this policy file.
+    def start(self, policy: str, **values) -> tuple[tuple[float, int], str]:
+        """What `play` settles and prints at game start under this policy file.
 
         Attach mode with the lock and the game stubbed out, as
-        `AttachRunningTests` in test_civ6_play.py runs it: nothing here reaches
+        `AttachRunningTests` in test_civ6_give_up.py runs it: nothing here reaches
         a real game, lock or policy file.
         """
         args = SimpleNamespace(**{
@@ -407,69 +410,45 @@ class ScienceOutOfReachPolicy(unittest.TestCase):
                  patch.object(civ6_play.launcher, "stop"), \
                  contextlib.redirect_stdout(out):
                 self.assertEqual(civ6_play.play(args), 0)
-        return args, out.getvalue()
+                line = line_of(civ6_give_up.GiveUpRules.for_run(args))
+        return line, out.getvalue()
 
     def test_game_start_without_the_key_changes_nothing(self):
         for policy in ("", "CIVVIS_RESTART_ON_CITY_COLLAPSE=3\n",
                        "CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0\n",
                        "CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN=140\n"):
-            args, printed = self.start(policy)
-            self.assertEqual(args.restart_science_behind_techs, 0.0, policy)
-            self.assertEqual(civ6_play.science_out_of_reach_line(args), (0.0, 0), policy)
+            line, printed = self.start(policy)
+            self.assertEqual(line, (0.0, 0), policy)
             self.assertNotIn("a science game", printed, policy)
 
     def test_game_start_with_the_key_arms_a_science_seat_and_says_so(self):
         policy = ("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0.70  # of the best met rival\n"
                   "CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN=150\n")
-        args, printed = self.start(policy)
-        self.assertEqual(civ6_play.science_out_of_reach_line(args), (0.70, 150))
-        self.assertIn(civ6_play.science_out_of_reach_notice(0.70, 150, "GAMESPEED_ONLINE")
-                      + "\n", printed)
-        args, printed = self.start(policy, speed="GAMESPEED_STANDARD")
-        self.assertEqual(civ6_play.science_out_of_reach_line(args), (0.70, 300))
+        line, printed = self.start(policy)
+        self.assertEqual(line, (0.70, 150))
+        self.assertIn(f"[policy] {notice(0.70, 150, 'GAMESPEED_ONLINE')}\n", printed)
+        line, printed = self.start(policy, speed="GAMESPEED_STANDARD")
+        self.assertEqual(line, (0.70, 300))
         self.assertIn("running from turn 300 is retired", printed)
 
     def test_game_start_on_another_lane_stays_off_and_silent(self):
         for victory in ("domination", "culture", "religious", "diplomatic", "score", "civvis"):
-            args, printed = self.start("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0.70\n",
+            line, printed = self.start("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0.70\n",
                                        civvis_victory=victory)
-            self.assertEqual(civ6_play.science_out_of_reach_line(args), (0.0, 0), victory)
+            self.assertEqual(line, (0.0, 0), victory)
             self.assertNotIn("a science game", printed, victory)
 
     def test_game_start_with_a_malformed_key_warns_and_plays_on(self):
-        args, printed = self.start("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=seventy\n"
+        line, printed = self.start("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=seventy\n"
                                    "CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN=late\n")
-        self.assertEqual(civ6_play.science_out_of_reach_line(args), (0.0, 0))
+        self.assertEqual(line, (0.0, 0))
         self.assertIn("[policy] ignoring CIVVIS_RESTART_SCIENCE_BEHIND_TECHS='seventy'", printed)
         self.assertIn("[policy] ignoring CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN='late'", printed)
         self.assertNotIn("a science game", printed)
         # A good share beside a bad first turn: on, from the default turn.
-        args, printed = self.start("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0.70\n"
+        line, printed = self.start("CIVVIS_RESTART_SCIENCE_BEHIND_TECHS=0.70\n"
                                    "CIVVIS_RESTART_SCIENCE_BEHIND_FROM_TURN=late\n")
-        self.assertEqual(civ6_play.science_out_of_reach_line(args), (0.70, 150))
-
-    def test_the_rule_is_wired_to_the_retire_path_and_off_by_default(self):
-        source = Path(civ6_play.__file__).read_text()
-        # `play` resolves both keys from the policy file and says so at game start ...
-        self.assertIn("science_behind = science_behind_policy()", source)
-        self.assertIn("args.restart_science_behind_techs = science_behind", source)
-        self.assertIn("args.restart_science_behind_from_turn = science_behind_from", source)
-        announced = source.split("args.restart_science_behind_from_turn = science_behind_from",
-                                 1)[1][:400]
-        self.assertIn('if science_behind > 0 and getattr(args, "civvis_victory", None) '
-                      '== "science":\n'
-                      "        print(science_out_of_reach_notice(science_behind, "
-                      "science_behind_from,", announced)
-        # ... and `_play` hands the lane's line to the reading on the retire path.
-        self.assertIn("science_behind, science_behind_from = science_out_of_reach_line(args)",
-                      source)
-        applied = source.split("reading = science_out_of_reach_reading(", 1)
-        self.assertEqual(len(applied), 2)
-        self.assertIn("if science_behind > 0:", applied[0][-200:])
-        self.assertIn("state, event, science_behind, science_behind_from,", applied[1][:120])
-        self.assertIn('getattr(args, "restart_science_behind_spare_dvp", 0) or 0)', applied[1][:200])
-        self.assertIn("return abandon_with_retire(reading)", applied[1][:700])
-
+        self.assertEqual(line, (0.70, 150))
 
 if __name__ == "__main__":
     unittest.main()

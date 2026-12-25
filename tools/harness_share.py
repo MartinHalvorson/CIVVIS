@@ -42,13 +42,13 @@ settings); it is safe to delete.
 * With no command after `--`, the command is the gate's:
   `cargo test --profile ci --locked --lib --no-fail-fast`. Give your own to
   add a test filter or `--nocapture`.
-* The build settings are the gate's where you have not set them:
-  `CARGO_PROFILE_CI_LTO=off`, and `--cap-lints allow` added to `RUSTFLAGS`
+* The build settings are a pull request's in the gate where you have not set
+  them: `CARGO_PROFILE_CI_LTO=off`, `CARGO_PROFILE_CI_OPT_LEVEL=1` with a
+  short list of LLVM's passes, and `--cap-lints allow` added to `RUSTFLAGS`
   (a helper that only a switched-off test calls is unused in this build;
   `cargo check --all-targets` is where warnings are read).
-* This is for the loop while you work. What a pull request's checklist asks
-  for is still the whole suite, and the gate runs every test whatever you
-  ran.
+* The gate runs every test whatever you ran, so a pull request's checklist
+  asks for `--changed` and not for the whole suite.
 
 THE TESTS OF WHAT YOUR BRANCH CHANGED. `--changed` is `--only` with the
 paths worked out for you: every file of the library that differs from where
@@ -101,6 +101,24 @@ rewritten file again). The tests of `src/rules/tests.rs`: 7 s, 12 s and 6 s.
 More codegen units (256) changed none of these. And `--changed` itself, from
 nothing, with a line changed in `src/game/victory_conditions.rs` and in
 `src/rules/tests.rs`: 136 tests, 56 s, 5.1 GB.
+
+LIGHT SETTINGS. Those figures are at opt-level 3. Since 2026-12-25 `--only`
+and `--changed` build at 1, with a short list of LLVM's passes, where the
+compiler takes it (it is asked first). On one runner, the tool used as on
+one's own machine, both settings twice in turn (#9588), seconds from the
+command to its end:
+
+    the tests of                                    before       now
+    settling_tests.rs   from nothing               149, 146   115, 114
+                        after a changed test        43, 41     24, 22
+                        after a changed function    33, 34     25, 24
+    game/city/tests.rs  from nothing                37, 37     25, 25
+                        after a changed test        20, 19     16, 16
+                        after a changed function    28, 27     21, 22
+
+The tests take 1.4 s where they took 1.1. For a test that plays long games,
+or to time something, set `CARGO_PROFILE_CI_OPT_LEVEL=3`: a level of your
+own is kept, and the list goes only with the tool's.
 
 TWO THINGS TO KNOW ABOUT A RUN ON YOUR OWN MACHINE, any form.
 
@@ -221,6 +239,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -241,6 +260,13 @@ LEAST_RUN = 0.95
 RESULT = re.compile(
     rb"test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured"
 )
+#: The passes of LLVM a build at opt-level 1 runs, in place of all of that
+#: level's: inlining, and the cleaning after it. The gate's list, which
+#: `tools/rustc_threads.sh` explains and a test holds this one to. Both are
+#: stable options, and neither has a space in it, which RUSTFLAGS could not say.
+SHORT_LIST = ("-Cno-prepopulate-passes",
+              "-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg,"
+              "instcombine<no-verify-fixpoint>))),globaldce")
 #: What `--only` runs when it is given no command: the gate's.
 THE_GATES_COMMAND = ("cargo", "test", "--profile", "ci", "--locked", "--lib", "--no-fail-fast")
 #: Where a run that is not on a gate runner builds, under the repository's
@@ -643,6 +669,21 @@ def on_a_gate_runner(env: dict[str, str]) -> bool:
     return env.get("GITHUB_ACTIONS") == "true"
 
 
+def takes_the_short_list(env: dict[str, str]) -> bool:
+    """Whether the compiler cargo will run builds with `SHORT_LIST`. It is
+    asked, with a crate of one function: a pass's name is LLVM's to change."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            tried = subprocess.run(
+                [env.get("RUSTC") or "rustc", "--crate-name", "probe", "--crate-type", "lib", "-Copt-level=1",
+                 *SHORT_LIST, "--emit", "obj", "-o", str(Path(folder) / "probe.o"), "-"],
+                input=b"pub fn probe(a: &[u8]) -> usize { a.iter().filter(|b| **b > 1).count() }",
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return tried.returncode == 0
+
+
 def environment(env: dict[str, str], root: Path, only: bool) -> dict[str, str]:
     """What the build and the run are given. On a gate runner, what the job
     set and nothing more. Anywhere else the build goes to this tool's own
@@ -656,6 +697,9 @@ def environment(env: dict[str, str], root: Path, only: bool) -> dict[str, str]:
         env.setdefault("CARGO_PROFILE_CI_LTO", "off")
         if "--cap-lints" not in env.get("RUSTFLAGS", ""):
             env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cap-lints allow").strip()
+        if "CARGO_PROFILE_CI_OPT_LEVEL" not in env and takes_the_short_list(env):
+            env["CARGO_PROFILE_CI_OPT_LEVEL"] = "1"
+            env["RUSTFLAGS"] += " " + " ".join(SHORT_LIST)
     return env
 
 
@@ -783,6 +827,9 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         f"in {len(applied.files)} rewritten files")
     if env.get("CARGO_TARGET_DIR") == str(root / OWN_TARGET):
         say(f"{what}: building into {OWN_TARGET}, which nothing else uses")
+    if SHORT_LIST[0] in env.get("RUSTFLAGS", ""):
+        say(f"{what}: at opt-level 1 with a short list of LLVM's passes, the quickest build "
+            "(CARGO_PROFILE_CI_OPT_LEVEL=3 builds what the release does)")
     earlier = {number: signal.signal(number, stop)
                for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
     began = time.monotonic()

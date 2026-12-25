@@ -82,6 +82,7 @@ from civ6_control import (game_speed, gamelock, host_health, install, launcher, 
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
+import civ6_switches  # noqa: E402
 from civ6_env import pid_alive as process_running  # noqa: E402
 import computer_control as desktop_control  # noqa: E402
 # The objective list is not restated here. This launcher's `--victory` is
@@ -97,6 +98,7 @@ from civ6_play import LADDER as DIFFICULTIES, RANDOM_LEADER  # noqa: E402
 from civ6_play import LEADER_PICKER_LABELS  # noqa: E402
 from civ6_play import OPTIONS as SETUP_OPTIONS  # noqa: E402
 from civ6_play import read_policy_value  # noqa: E402
+import ai_bonuses  # noqa: E402
 from civ6_play import FIRAXIS_SELF_PLAY_PREFIX, FIRAXIS_SELF_PLAY_ROOT  # noqa: E402
 from civ6_play import VICTORY_TYPES, victories_off_policy  # noqa: E402
 from civ6_difficulty_schedule import DifficultyBlocks, block_weights  # noqa: E402
@@ -1483,8 +1485,9 @@ def blocked_reason() -> str | None:
     halt = gamelock.operator_halt_description()
     if halt is not None:
         return halt
-    if not launcher.steam_running():
-        return "the Steam client is not running"
+    blocker = launcher.launch_blocker()
+    if blocker:
+        return blocker
     binary = launcher.game_binary()
     if not binary.is_file():
         return f"game binary not found: {binary}"
@@ -1969,7 +1972,7 @@ def wait_watching_the_turn(play, tag: str, hard_timeout_s: float,
     ⚠ THE MOD APPENDS TO `events.jsonl` FROM INSIDE THE GAME, independently of
     whether the Python harness is executing. A file that keeps growing proves the
     GAME is alive, not the HARNESS. If `civ6_play`'s loop is blocked — in
-    `on_event`, in `keep_foreground`, in an AppleScript that never returns — the
+    `on_event`, in `GameWatch.upkeep`, in an AppleScript that never returns — the
     code that would fire its watchdog is not running. Only a watcher in ANOTHER
     process can see that, and the climb is already that process.
 
@@ -2422,6 +2425,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         # Read once per attempt (main); a reload must not read the NEXT game's.
         + ([f"--victories-off={','.join(args.victories_off)}"]
            if getattr(args, "victories_off", None) is not None else [])
+        + (["--cheat-level", str(args.cheat_level)] if getattr(args, "cheat_level", None) else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -2451,20 +2455,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
            if getattr(args, "restart_below_leader_ratio", None) is not None else [])
         + (["--no-peace-deterrence"] if args.no_peace_deterrence else [])
         + DEAL_SESSION_FLAGS.get(getattr(args, "deal_sessions", None) or "off", [])
-        + (["--deal-ask-on-tick"] if getattr(args, "deal_ask_on_tick", False) else [])
-        + (["--deal-counter-refuse"] if getattr(args, "deal_counter_refuse", False) else [])
-        + (["--luxury-quote-proposals"] if getattr(args, "luxury_quote_proposals", False) else [])
-        + (["--unanswered-proposal-withdraw"]
-           if getattr(args, "unanswered_proposal_withdraw", False) else [])
-        + (["--dv-join-winner"] if getattr(args, "dv_join_winner", False) else [])
-        + (["--wc-join-plurality"] if getattr(args, "wc_join_plurality", False) else [])
-        + (["--wc-join-cast"] if getattr(args, "wc_join_cast", False) else [])
-        + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
-        + (["--wc-carry-tie"] if getattr(args, "wc_carry_tie", False) else [])
-        + (["--wc-carry-offered"] if getattr(args, "wc_carry_offered", False) else [])
-        + (["--wc-join-competitions"] if getattr(args, "wc_join_competitions", False) else [])
-        + (["--dv-claim-cast"] if getattr(args, "dv_claim_cast", False) else [])
-        + (["--wc-military-edge"] if getattr(args, "wc_military_edge", False) else [])
+        + civ6_switches.words(args)
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
         + [word for player, last_turn in sorted((peace_hold or {}).items())
@@ -3210,8 +3201,8 @@ def deal_sessions_mode(requested: str | None, environ=None, path: Path | None = 
     return value
 
 
-#: Policy-file and environment values that turn an opt-in deal switch on.
-DEAL_ASK_ON_TICK_ON = ("1", "true", "yes", "on")
+#: Policy-file and environment values that turn an opt-in switch on.
+SWITCH_ON = ("1", "true", "yes", "on")
 
 
 def policy_switch(key: str, requested: bool | None, environ=None,
@@ -3222,215 +3213,7 @@ def policy_switch(key: str, requested: bool | None, environ=None,
     `deploy/live-policy.txt` (`policy_value`); else off."""
     if requested is not None:
         return bool(requested)
-    return policy_value(key, environ, path, tree).lower() in DEAL_ASK_ON_TICK_ON
-
-
-def deal_ask_on_tick_mode(requested: bool | None, environ=None,
-                          path: Path | None = None) -> bool:
-    """Whether a game's peace and alliance questions go out on the next tick
-    (`civ6_play.py --deal-ask-on-tick`, `CivvisTrade.askDeferred`).
-
-    `--deal-ask-on-tick` / `--no-deal-ask-on-tick`, else
-    `CIVVIS_DEAL_ASK_ON_TICK` (see `policy_switch`). Opt-in: whether asking
-    from the tick saves the rival's counter (the hang behind every
-    `counter_not_sent`) is what turning it on measures.
-    """
-    return policy_switch("CIVVIS_DEAL_ASK_ON_TICK", requested, environ, path)
-
-
-def deal_counter_refuse_mode(requested: bool | None, environ=None,
-                             path: Path | None = None) -> bool:
-    """Whether a refused peace or alliance ask left on the deal screen is
-    declined with REJECTED when its counter hold runs out
-    (`civ6_play.py --deal-counter-refuse`, `CivvisTrade.onHoldExpired`).
-
-    `--deal-counter-refuse` / `--no-deal-counter-refuse`, else
-    `CIVVIS_DEAL_COUNTER_REFUSE` (see `policy_switch`). Opt-in: all nine hung
-    rival turns after a `counter_not_sent` close on 2026-11-15..16 followed a
-    bare close of that screen; whether declining instead releases the
-    rival's pending counter is what turning it on measures (ledger: `closed`
-    `why=rejected_working_deal`).
-    """
-    return policy_switch("CIVVIS_DEAL_COUNTER_REFUSE", requested, environ, path)
-
-
-def luxury_quote_proposals_mode(requested: bool | None, environ=None,
-                                path: Path | None = None) -> bool:
-    """Whether a luxury ask the rival refuses with its own price inside our
-    ceiling waits for the quote behind the refusal and takes it
-    (`civ6_play.py --luxury-quote-proposals`, `CivvisTrade.luxuryQuote`).
-
-    `--luxury-quote-proposals` / `--no-luxury-quote-proposals`, else
-    `CIVVIS_LUXURY_QUOTE_PROPOSALS` (see `policy_switch`). Opt-in: 58 Lv 8
-    games on 2026-11-19 walked away from 140 such answers (ledger:
-    `deal_quote_wait` then `deal_closed` with a `RESOURCES:` want;
-    `loaded.luxury_quote_proposals`).
-    """
-    return policy_switch("CIVVIS_LUXURY_QUOTE_PROPOSALS", requested, environ, path)
-
-
-def unanswered_proposal_withdraw_mode(requested: bool | None, environ=None,
-                                      path: Path | None = None) -> bool:
-    """Whether an ask we sent whose session closed unanswered is withdrawn
-    before the turn ends (`civ6_play.py --unanswered-proposal-withdraw`,
-    `CivvisTrade.withdraw`).
-
-    `--unanswered-proposal-withdraw` / `--no-unanswered-proposal-withdraw`,
-    else `CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW` (see `policy_switch`). Opt-in:
-    all three `session_closed` asks of 2026-11-20 04:00-08:20Z hung that
-    rival's turn; whether the withdrawal releases it is what turning it on
-    measures (ledger: `unanswered_withdraw` with `before`/`after`, then no
-    `ai_phase_stall`; `loaded.unanswered_proposal_withdraw`).
-    """
-    return policy_switch("CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW", requested, environ, path)
-
-
-def dv_join_winner_mode(requested: bool | None, environ=None,
-                        path: Path | None = None) -> bool:
-    """Whether the Diplomatic Victory ballot votes A on the rival predicted to
-    take the +2 when our bank cannot outvote it (`civ6_play.py
-    --dv-join-winner`, `CivvisDvJoinWinner`).
-
-    `--dv-join-winner` / `--no-dv-join-winner`, else `CIVVIS_DV_JOIN_WINNER`
-    (see `policy_switch`). Opt-in: on 92 live Deity games of 2026-11-19/20 a
-    rival took option A on its own votes in about half the sessions while we
-    cast a token B or lost a claim, and 26 losses ended at 17-19 points; the
-    prediction (each rival's Favor spent this session) is recorded either way
-    (`wc_ballot_context.dv_prediction`), and the arm's ballots read `join` or
-    `outbid` as their `diplomatic_resolution_mode`; `loaded.dv_join_winner`.
-    """
-    return policy_switch("CIVVIS_DV_JOIN_WINNER", requested, environ, path)
-
-
-def wc_join_plurality_mode(requested: bool | None, environ=None,
-                           path: Path | None = None) -> bool:
-    """Whether a seat racing the Congress votes the Migration Treaty, World
-    Ideology and Mercenary Companies with the block predicted to carry them
-    (`civ6_play.py --wc-join-plurality`, `CivvisWcJoinPlurality`).
-
-    `--wc-join-plurality` / `--no-wc-join-plurality`, else
-    `CIVVIS_WC_JOIN_PLURALITY` (see `policy_switch`). Opt-in: on 746 regular
-    resolutions of 55 live Deity games of 2026-11-19/20 our vote matched the
-    winner on 512, and the rivals' own blocks carried 222 of the 234 misses;
-    the reading is recorded either way (`wc_ballot_context.wc_prediction`,
-    `would` when unarmed, `choice` when armed); `loaded.wc_join_plurality`.
-    """
-    return policy_switch("CIVVIS_WC_JOIN_PLURALITY", requested, environ, path)
-
-
-def wc_join_cast_mode(requested: bool | None, environ=None,
-                      path: Path | None = None) -> bool:
-    """Whether every regular World Congress resolution votes with the rivals'
-    cast votes (`civ6_play.py --wc-join-cast`, `CivvisWcJoinCast`).
-
-    `--wc-join-cast` / `--no-wc-join-cast`, else `CIVVIS_WC_JOIN_CAST` (see
-    `policy_switch`). Opt-in: the review already shows the rivals' votes at our
-    ballot (equal to the settled ones on 69 of 69 Diplomatic Victory sessions
-    of 2026-12-04/05), yet on live six-player Deity games with the Diplomatic
-    victory on our vote matched Luxury 1 of 23, Trade Treaty 5 of 13 and
-    Patronage 5 of 13, about 4 points a game, the median a loss ended short of
-    twenty. The arm moves our vote onto the outcome it would not change; the
-    reading is recorded either way (`wc_ballot_context.wc_cast_join`, `would`
-    when unarmed, `choice` when armed); `loaded.wc_join_cast`.
-    """
-    return policy_switch("CIVVIS_WC_JOIN_CAST", requested, environ, path)
-
-
-def dv_join_cast_mode(requested: bool | None, environ=None,
-                      path: Path | None = None) -> bool:
-    """Whether the Diplomatic Victory resolution votes with the rivals' cast
-    votes too (`civ6_play.py --dv-join-cast`, `CivvisWcJoinCast` with `dv`).
-
-    `--dv-join-cast` / `--no-dv-join-cast`, else `CIVVIS_DV_JOIN_CAST` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, 12 of 49
-    Diplomatic Victory votes missed the result (free B votes on a rival while
-    A carried another, brace votes, lost claims of 8-12 bought votes); the arm
-    moves the vote onto the result it would not change, for the point and the
-    claim's Favor back (replay: matched 37 -> 41, 21 bought votes back). Recorded as `wc_ballot_context.wc_cast_join` with
-    `dv`, the mode "cast_join"; `loaded.dv_join_cast`.
-    """
-    return policy_switch("CIVVIS_DV_JOIN_CAST", requested, environ, path)
-
-
-def dv_claim_cast_mode(requested: bool | None, environ=None,
-                       path: Path | None = None) -> bool:
-    """Whether the Diplomatic Victory resolution claims A on us when the
-    rivals' cast votes price the claim (`civ6_play.py --dv-claim-cast`,
-    `CivvisWcJoinCast` with `dv`, choice `claim`).
-
-    `--dv-claim-cast` / `--no-dv-claim-cast`, else `CIVVIS_DV_CLAIM_CAST` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, three of
-    24 sessions without a claim had it in the bank by the cast votes (two
-    "brace" votes, one "redirect"; +9 points), and the won claims bought 316
-    Favor more than the cast votes needed. Recorded as
-    `wc_ballot_context.wc_cast_join` (`claim`, `claim_votes`, `claim_price`),
-    the mode "cast_claim"; `loaded.dv_claim_cast`.
-    """
-    return policy_switch("CIVVIS_DV_CLAIM_CAST", requested, environ, path)
-
-
-def wc_military_edge_mode(requested: bool | None, environ=None,
-                          path: Path | None = None) -> bool:
-    """Whether, in a two-major game, Military Advisory votes B on the rival's
-    own class or A on ours (`civ6_play.py --wc-military-edge`,
-    `CivvisWcJoinCast`, choice `edge`).
-
-    `--wc-military-edge` / `--no-wc-military-edge`, else
-    `CIVVIS_WC_MILITARY_EDGE` (see `policy_switch`). Opt-in: in the T11 Deity
-    duels (won by war; 1 of 20) the rival's one vote is A on its own main
-    class and the ballot's free vote went to A on Recon. Recorded as
-    `wc_ballot_context.wc_cast_join` (`edge`, `edge_threat`, `edge_top`,
-    `edge_votes`, `edge_price`); `loaded.wc_military_edge`.
-    """
-    return policy_switch("CIVVIS_WC_MILITARY_EDGE", requested, environ, path)
-
-
-def wc_carry_tie_mode(requested: bool | None, environ=None,
-                      path: Path | None = None) -> bool:
-    """Whether a regular resolution our own target ties buys the one vote that
-    carries it (`civ6_play.py --wc-carry-tie`, `CivvisWcJoinCast`).
-
-    `--wc-carry-tie` / `--no-wc-carry-tie`, else `CIVVIS_WC_CARRY_TIE` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05 our target
-    tied for the most votes 123 times and the host picked it 61; the second
-    vote (4-10 Favor) wins it outright, for the point a matching vote earns.
-    Recorded as `wc_ballot_context.wc_cast_join` (`carry`, `carry_price`);
-    `loaded.wc_carry_tie`.
-    """
-    return policy_switch("CIVVIS_WC_CARRY_TIE", requested, environ, path)
-
-
-def wc_carry_offered_mode(requested: bool | None, environ=None,
-                          path: Path | None = None) -> bool:
-    """Whether a regular resolution our vote would miss buys the fewest votes
-    that carry a target the ballot offers (`civ6_play.py --wc-carry-offered`,
-    `CivvisWcJoinCast`, choice `offer`).
-
-    `--wc-carry-offered` / `--no-wc-carry-offered`, else
-    `CIVVIS_WC_CARRY_OFFERED` (see `policy_switch`). Opt-in: it takes what the
-    join and the tie rules leave, a target the rivals carry that we have not
-    met, a tie we are one of, and an option tie. Recorded as
-    `wc_ballot_context.wc_cast_join` (`offer`, `offer_option`,
-    `offer_target`, `offer_votes`, `offer_price`); `loaded.wc_carry_offered`.
-    """
-    return policy_switch("CIVVIS_WC_CARRY_OFFERED", requested, environ, path)
-
-
-def wc_join_competitions_mode(requested: bool | None, environ=None,
-                              path: Path | None = None) -> bool:
-    """Whether a Science, Culture or Religious seat votes itself into every
-    scored competition while the Diplomatic victory is on, and any other seat
-    into the Aid Requests (`civ6_play.py --wc-join-competitions`,
-    `CivvisCongressJoin.choose`).
-
-    `--wc-join-competitions` / `--no-wc-join-competitions`, else
-    `CIVVIS_WC_JOIN_COMPETITIONS` (see `policy_switch`). Opt-in: without it
-    only a Diplomatic seat or a Congress racer joins them all, and the armed
-    `racer-seat-claims-the-competition` has no competition to act on.
-    Recorded as `wc_join_vote` (`votes`, `skipped`);
-    `loaded.wc_join_competitions`.
-    """
-    return policy_switch("CIVVIS_WC_JOIN_COMPETITIONS", requested, environ, path)
+    return policy_value(key, environ, path, tree).lower() in SWITCH_ON
 
 
 def operator_victory_lane(requested: str, path: Path | None = None,
@@ -3748,12 +3531,15 @@ def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str
                             block_leaders=getattr(args, "block_leaders", ()))
 
 
-def main() -> int:
-    with ExitStack() as resources:
-        return _main(resources)
+class BatchOver(Exception):
+    """The batch ends here, its reason already printed; the program exits with `code`."""
+
+    def __init__(self, code: int):
+        super().__init__(code)
+        self.code = code
 
 
-def _main(resources: ExitStack) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--attempts", type=int, default=10)
     ap.add_argument("--load-save", default=None, metavar="PATH",
@@ -3839,6 +3625,10 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--rival-mods", type=rival_mods.parse_opponents, default=[],
                     help="comma-separated AI mods the rivals play with (default none: "
                          "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
+    ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+                    help="the AI bonuses our seat plays with (civ6_play.py --cheat-level); default: "
+                         f"the policy file's {ai_bonuses.POLICY_KEY}, none when it names none. Such "
+                         "games are off the record")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which
@@ -3964,7 +3754,7 @@ def _main(resources: ExitStack) -> int:
     # `advanced_target_domination` recording ZERO victories of any type in 60 games.
     #
     # ⚠ THE REASONING THAT MOTIVATED PINNING A LANE AT ALL DOES NOT HOLD. The note
-    # on `--victory` in civvis_orders.rs says that left to itself the agent "picked
+    # on `--victory` in the decider said that left to itself the agent "picked
     # `religion` with `victory=None`, unreachable in 250 turns". Untargeted
     # `advanced` wins 48 of its 60 BY RELIGION at a 250-turn cap in the run above.
     # Whatever made religion look unreachable, it was not the turn budget.
@@ -4062,112 +3852,7 @@ def _main(resources: ExitStack) -> int:
                     help="forwarded to civ6_play.py: sessions for trades, peace sent directly")
     ap.add_argument("--no-deal-sessions", dest="deal_sessions", action="store_const",
                     const="off", help="send every deal directly, whatever the policy says")
-    ap.add_argument("--deal-ask-on-tick", dest="deal_ask_on_tick", action="store_const",
-                    const=True, default=None,
-                    help="forwarded to civ6_play.py: put peace and alliance questions "
-                         "on the next tick (default: CIVVIS_DEAL_ASK_ON_TICK, else off)")
-    ap.add_argument("--no-deal-ask-on-tick", dest="deal_ask_on_tick", action="store_const",
-                    const=False, help="ask inside the opening statement, whatever the policy says")
-    ap.add_argument("--deal-counter-refuse", dest="deal_counter_refuse", action="store_const",
-                    const=True, default=None,
-                    help="forwarded to civ6_play.py: decline a refusal left on the deal "
-                         "screen with REJECTED (default: CIVVIS_DEAL_COUNTER_REFUSE, else off)")
-    ap.add_argument("--no-deal-counter-refuse", dest="deal_counter_refuse",
-                    action="store_const", const=False,
-                    help="close an expired counter wait as before, whatever the policy says")
-    ap.add_argument("--luxury-quote-proposals", dest="luxury_quote_proposals",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: propose back a luxury ask refused "
-                         "with a price inside our ceiling (default: "
-                         "CIVVIS_LUXURY_QUOTE_PROPOSALS, else off)")
-    ap.add_argument("--no-luxury-quote-proposals", dest="luxury_quote_proposals",
-                    action="store_const", const=False,
-                    help="walk away from a priced luxury refusal as before, whatever "
-                         "the policy says")
-    ap.add_argument("--unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: withdraw an ask whose session "
-                         "closed unanswered before the turn ends (default: "
-                         "CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW, else off)")
-    ap.add_argument("--no-unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
-                    action="store_const", const=False,
-                    help="end the turn after an unanswered ask's hold as before, "
-                         "whatever the policy says")
-    ap.add_argument("--dv-join-winner", dest="dv_join_winner",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: vote A on the rival predicted to "
-                         "take the Diplomatic Victory +2 when our bank cannot outvote "
-                         "it (default: CIVVIS_DV_JOIN_WINNER, else off)")
-    ap.add_argument("--no-dv-join-winner", dest="dv_join_winner",
-                    action="store_const", const=False,
-                    help="cast the Diplomatic Victory ballot as before, whatever the "
-                         "policy says")
-    ap.add_argument("--wc-join-plurality", dest="wc_join_plurality",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: vote the Migration Treaty, World "
-                         "Ideology and Mercenary Companies with the block predicted to "
-                         "carry them (default: CIVVIS_WC_JOIN_PLURALITY, else off)")
-    ap.add_argument("--no-wc-join-plurality", dest="wc_join_plurality",
-                    action="store_const", const=False,
-                    help="cast those resolutions as before, whatever the policy says")
-    ap.add_argument("--wc-join-cast", dest="wc_join_cast",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: on every regular resolution, move "
-                         "our vote onto the option and target the rivals' cast votes "
-                         "already carry (default: CIVVIS_WC_JOIN_CAST, else off)")
-    ap.add_argument("--no-wc-join-cast", dest="wc_join_cast",
-                    action="store_const", const=False,
-                    help="cast the regular resolutions as before, whatever the policy says")
-    ap.add_argument("--dv-join-cast", dest="dv_join_cast",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
-                         "moves our vote onto the option and target the rivals' cast "
-                         "votes already carry (default: CIVVIS_DV_JOIN_CAST, else off)")
-    ap.add_argument("--no-dv-join-cast", dest="dv_join_cast",
-                    action="store_const", const=False,
-                    help="cast the Diplomatic Victory resolution as before, whatever the policy says")
-    ap.add_argument("--wc-military-edge", dest="wc_military_edge",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: in a two-major game Military Advisory "
-                         "votes B on the rival's own class, or A on ours (default: "
-                         "CIVVIS_WC_MILITARY_EDGE, else off)")
-    ap.add_argument("--no-wc-military-edge", dest="wc_military_edge",
-                    action="store_const", const=False,
-                    help="cast Military Advisory as before, whatever the policy says")
-    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
-                         "claims A on us with the fewest votes the rivals' cast votes "
-                         "leave winning, when the bank pays it (default: "
-                         "CIVVIS_DV_CLAIM_CAST, else off)")
-    ap.add_argument("--no-dv-claim-cast", dest="dv_claim_cast",
-                    action="store_const", const=False,
-                    help="cast the Diplomatic Victory claim as before, whatever the policy says")
-    ap.add_argument("--wc-carry-tie", dest="wc_carry_tie",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: a regular resolution our own target "
-                         "ties buys the one vote that carries it (default: "
-                         "CIVVIS_WC_CARRY_TIE, else off)")
-    ap.add_argument("--no-wc-carry-tie", dest="wc_carry_tie",
-                    action="store_const", const=False,
-                    help="leave target ties to the host, whatever the policy says")
-    ap.add_argument("--wc-carry-offered", dest="wc_carry_offered",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: a regular resolution our vote would "
-                         "miss buys the fewest votes that carry a target the ballot offers "
-                         "(default: CIVVIS_WC_CARRY_OFFERED, else off)")
-    ap.add_argument("--no-wc-carry-offered", dest="wc_carry_offered",
-                    action="store_const", const=False,
-                    help="leave a missed resolution missed, whatever the policy says")
-    ap.add_argument("--wc-join-competitions", dest="wc_join_competitions",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: a Science, Culture or Religious seat "
-                         "votes itself into every scored competition while the Diplomatic "
-                         "victory is on, and any other seat into the Aid Requests "
-                         "(default: CIVVIS_WC_JOIN_COMPETITIONS, else off)")
-    ap.add_argument("--no-wc-join-competitions", dest="wc_join_competitions",
-                    action="store_const", const=False,
-                    help="join only the lane's own competitions, whatever the policy says")
+    civ6_switches.add_policy_flags(ap)
     ap.add_argument("--tile-export-every", type=int, default=4,
                     help="turns between map exports; the operator watches this against the game")
     ap.add_argument("--combat-frames", type=int, default=0,
@@ -4188,6 +3873,12 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--no-pin", action="store_true", default=False,
                     help="allow the code to change mid-batch; rows stop being "
                          "comparable and the ledger can only say so afterwards")
+    return ap
+
+
+def parse_options() -> argparse.Namespace:
+    """The command line, with what a saved-game diagnostic may not be combined with."""
+    ap = build_parser()
     args = ap.parse_args()
     if args.load_save or args.diagnostic_label is not None:
         if not args.load_save or not (args.diagnostic_label or "").strip():
@@ -4198,13 +3889,21 @@ def _main(resources: ExitStack) -> int:
             ap.error("saved-game diagnostics require --refresh-seconds 0")
         args.refresh_seconds = 0.0
         args.diagnostic_label = args.diagnostic_label.strip()
+    return args
+
+
+def settle_policy(args: argparse.Namespace) -> str:
+    """Put this host's policy over the command line, once a batch; the lane it dealt.
+
+    `args.victory` differs from the answer where that victory is off in this game.
+    """
     # The seat (leader, difficulty mix, map, size) is re-read per game from the
     # policy file, ahead of the leader default. See SEAT_KEYS.
     try:
         operator_seat(args)
     except ValueError as exc:
         print(f"difficulty schedule refused: {exc}", file=sys.stderr, flush=True)
-        return 4
+        raise BatchOver(4) from exc
     args.leader = resolve_live_leader(args.leader)
     # Re-read per game, so the lane can be changed without restarting a
     # supervisor that has held its environment for days. See VICTORY_LANE_FILE.
@@ -4218,6 +3917,11 @@ def _main(resources: ExitStack) -> int:
     # Diplomatic off in four of them. Every `-contN` reload is handed the same
     # list (`play_command`; see `civ6_play.requested_victories_off`).
     args.victories_off = victories_off_policy()
+    # Read once a game for the same reason. A saved game keeps the bonuses it has.
+    if args.load_save:
+        args.cheat_level = None
+    elif args.cheat_level is None:
+        args.cheat_level = ai_bonuses.policy_level(read_policy_value(ai_bonuses.POLICY_KEY))
     # A lane whose victory is off is not played. A saved game's switches are its
     # own and not the policy's, so a diagnostic replay keeps the lane it names.
     lane_dealt = args.victory
@@ -4225,20 +3929,7 @@ def _main(resources: ExitStack) -> int:
         args.victory = open_victory_lane(args.victory, args.victories_off)
     # Re-read per game as well: the deal channel is a policy-file key.
     args.deal_sessions = deal_sessions_mode(args.deal_sessions)
-    args.deal_ask_on_tick = deal_ask_on_tick_mode(args.deal_ask_on_tick)
-    args.deal_counter_refuse = deal_counter_refuse_mode(args.deal_counter_refuse)
-    args.luxury_quote_proposals = luxury_quote_proposals_mode(args.luxury_quote_proposals)
-    args.unanswered_proposal_withdraw = unanswered_proposal_withdraw_mode(
-        args.unanswered_proposal_withdraw)
-    args.dv_join_winner = dv_join_winner_mode(args.dv_join_winner)
-    args.wc_join_plurality = wc_join_plurality_mode(args.wc_join_plurality)
-    args.wc_join_cast = wc_join_cast_mode(args.wc_join_cast)
-    args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
-    args.wc_carry_tie = wc_carry_tie_mode(args.wc_carry_tie)
-    args.wc_carry_offered = wc_carry_offered_mode(args.wc_carry_offered)
-    args.wc_join_competitions = wc_join_competitions_mode(args.wc_join_competitions)
-    args.dv_claim_cast = dv_claim_cast_mode(args.dv_claim_cast)
-    args.wc_military_edge = wc_military_edge_mode(args.wc_military_edge)
+    civ6_switches.settle(args, policy_switch)
     # The game's score clock: the speed's own limit unless `--max-turns` names
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(
@@ -4247,427 +3938,216 @@ def _main(resources: ExitStack) -> int:
     for gene, reason in args.screen_idle.items():
         print(live_screen.idle_line(gene, reason), file=sys.stderr, flush=True)
     args.screen_gene = ",".join(dealt) or None
+    return lane_dealt
 
-    logs = Path(args.logs).expanduser() if args.logs else Path.cwd() / "civvis-climb-logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    # ⚠⚠⚠ THE SECOND DECIDER WAS ROUTING AROUND A DELIBERATE SAFETY GUARD.
-    #
-    # `civ6_play.main` refuses `--civvis-war-from-plan` outright, and its comment
-    # gives the evidence: the override turns a plan's preferred rival into an
-    # immediate declaration even when the planner DECLINED war, and live run
-    # `live-loop-rome-20260802-0800` forced that declaration under a Religion plan
-    # on turn 37, spent the remaining 213 turns in Recovery asking for peace, and
-    # finished 400-1081. "A production launcher must not be able to bypass the
-    # decider whose behavior it claims to measure."
-    #
-    # This script bypassed it anyway — not on purpose, but because it started its
-    # OWN `civ6_brain.py`, which takes the flag directly and never sees that guard.
-    # So `--war-from-plan`, enabled here on 2026-08-03, has been doing live exactly
-    # what `civ6_play` forbids, and the guard has been reading as enforced.
-    #
-    # Now that there is one decider, the conflict cannot hide, and it is not this
-    # script's to settle: one of the two deliberate decisions has to be withdrawn by
-    # whoever owns them. Refusing is the honest failure — silently dropping the flag
-    # would change what a batch measures without saying so, and silently keeping it
-    # is what got us here.
-    if args.war_from_plan:
-        print("--war-from-plan is refused for live games by civ6_play.main, which "
-              "calls it replay-only:\n"
-              "  'the override turns a plan's preferred rival into an immediate "
-              "declaration even when\n   the planner declined war' — live run "
-              "live-loop-rome-20260802-0800 forced one under a\n   Religion plan on "
-              "turn 37, spent 213 turns in Recovery, and finished 400-1081.\n"
-              "This script used to bypass that guard by running a second decider. It "
-              "no longer does.\n"
-              "Run with --no-war-from-plan, or lift the guard in civ6_play.main "
-              "deliberately.", file=sys.stderr)
-        return 4
 
-    orders_bin = Path(args.orders_bin)
-    if not orders_bin.exists():
-        print(f"no civvis-orders binary at {orders_bin}", file=sys.stderr)
-        return 2
+class Attempt:
+    """One game: the run it starts as, and every run it is reloaded as.
 
-    holder = busy()
-    if holder and not parked_for_restart(holder):
-        print("something already holds the game; refusing to stop an unowned run",
-              flush=True)
-        return 3
+    `play` gives the attempt's ladder row. The game keeps its first `tag`; a
+    reload plays on as `<tag>-contN`, which is then the `run_tag` that the
+    outcome is read from (`resume_from_autosave`).
+    """
 
-    block_prefix, difficulty_blocks = None, None
-    block_default_leader = args.leader
-    if getattr(args, "difficulty_block_weights", None):
-        block_prefix = run_tag_prefix()
-        try:
-            schedule = difficulty_blocks_for(args, RUN_ROOT, block_prefix, args.victories_off)
-            if schedule is not None:
-                difficulty_blocks = resources.enter_context(schedule)
-        except (OSError, ValueError) as exc:
-            print(f"difficulty schedule unavailable: {exc}", file=sys.stderr, flush=True)
-            return 4
-
-    backfill = None if args.load_save else start_ladder_backfill(logs)
-
-    # ★★★★ GATE THE BATCH ON PREFLIGHT. `civ6_preflight.py` says in its own docstring
-    # that "exit status is 0 only when every check passes, so this can gate a ladder"
-    # -- and nothing called it. A gate nothing invokes is a gate that does not exist.
-    #
-    # Every check it runs corresponds to a defect that actually shipped, and the
-    # newest one is the reason this wiring is worth the second it costs: a diagnostic
-    # `println` on the decider's stdout shifts the whole --serve protocol by one line,
-    # so CIVVIS decides correctly into a pipe nobody reads and the run silently falls
-    # back to the hand-written ladder. That cost a live run 236 turns in.
-    #
-    # ⚠ `--skip-engine`: the ladder is being launched, not the test suite, and cargo
-    # test here would add minutes to every batch. The engine is gated at merge.
-    # `--cache-seal`: every live game is a one-attempt batch, so this runs at
-    # every game boundary, and the codesign of Civ6.app was most of it. A valid
-    # verdict is reused while the bundle's own files are unchanged.
-    # `--skip-decider`: `check_attempt_decider` below probes the exact frozen
-    # attempt binary with the actual victory lane and `--with`/`--without` arm
-    # (including live-screen dealt genes) via `civ6_preflight.check_decider`.
-    # Running the generic un-armed `--orders-bin` probe here spawned a duplicate
-    # `civvis_orders --serve` (~1.5-2 s) on every live game launch.
-    preflight = run([sys.executable, str(HERE / "civ6_preflight.py"), "--skip-engine",
-                     "--cache-seal", "--skip-decider"], timeout=300.0)
-    print(preflight.rstrip(), flush=True)
-    if "PREFLIGHT FAILED" in preflight:
-        print("refusing to start a batch on a broken bridge; fix the failures above",
-              flush=True)
-        return 4
-
-    # A batch is a COMPARISON, so it is pinned to one program by default. Opting out
-    # is a deliberate act with a name, not the silent default it used to be.
-    # Raise the viewer and the popup backstop before the first attempt, not after:
-    # the opening is the part of the game the operator most needs to see against the
-    # real one, and a stuck screen in it costs the whole attempt.
-    ensure_mirror()
-    ensure_popup_clear()
-    # The host restarts this one; see `retire_stale_wedge_watchdog`.
-    retire_stale_wedge_watchdog()
-
-    pinned = None if args.no_pin else code_state()
-    if pinned is not None:
-        behind = commits_behind_main()
-        # Loud above a handful, because that is where "deliberately pinned" stops
-        # being the likely explanation and "nobody rebuilt this tree" starts.
-        staleness = ""
-        if behind:
-            staleness = (f"  ⚠ {behind} commits behind origin/main"
-                         if behind >= 5 else f"  ({behind} behind origin/main)")
-        print(f"batch pinned to {pinned}"
-              + ("  ⚠ working tree is dirty; the fingerprint tracks it"
-                 if "+" in pinned else "")
-              + staleness, flush=True)
-
-    print("saved-game diagnostic: no fresh-game win-rate measurement"
-          if args.load_save else batch_power_line(args.attempts), flush=True)
-    args.refresh_seconds = batch_refresh_seconds(
-        args.refresh_seconds, pinned, args.attempts)
-    if args.refresh_seconds == 0.0:
-        print("decider frozen for the batch (--civvis-refresh-seconds 0): "
-              "a pinned batch must measure one program", flush=True)
-
-    outcomes = collections.Counter()   # how each played attempt ended
-    played = 0          # attempts that produced a MEASUREMENT — the only budget
-    started = 0         # iterations, for the log line only
-    blocked_streak = 0
-    batch_decider_sha = None
-    verified_decider_arms: set[tuple] = set()
-
-    while played < args.attempts:
-        # Respect any reserved self-play benchmark hour strictly between games
-        # without interrupting a game in play or burning `blocked_streak`.
-        wait_for_reserved_self_play_hold()
-        # ⚠ Gate BEFORE the tag, the mod sync and the log files. A blocked start that
-        # gets that far leaves a run directory and two empty logs behind, which is
-        # what made the dead-Steam batch look like eleven real attempts on disk.
-        reason = blocked_reason()
-        if reason is not None:
-            if blocked_streak >= len(BLOCKED_BACKOFF_S):
-                print(f"cannot start a game: {reason}. Gave up after "
-                      f"{blocked_streak} waits; {played}/{args.attempts} attempts "
-                      f"were played. NO CONCLUSION IS AVAILABLE FROM THIS BATCH.",
-                      flush=True)
-                return 3
-            wait = BLOCKED_BACKOFF_S[blocked_streak]
-            blocked_streak += 1
-            print(f"blocked: {reason} — waiting {wait:.0f}s "
-                  f"(no attempt spent; {played}/{args.attempts} played)", flush=True)
-            if "Steam" in reason:
-                wake_steam()
-            time.sleep(wait)
-            continue
-
-        # ★ ONE FIRAXIS SELF-PLAY GAME FIRST, WHEN THE MARKER ASKS FOR ONE
-        # (`FIRAXIS_SELF_PLAY_ONCE`). The marker is gone before the game is
-        # launched, so whatever becomes of that game the next pass of this
-        # loop is the batch's ordinary attempt. It spends no attempt and
-        # writes no ladder row.
-        self_play_request = None if args.load_save else take_firaxis_self_play_once()
-        if self_play_request is not None:
-            play_firaxis_self_play(args, logs, self_play_request)
-            continue
-
-        # The first repair already overlaps preflight. On a multi-attempt
-        # batch, give the previous attempt's summary the same recovery path.
-        if started and not args.load_save:
-            backfill = start_ladder_backfill(logs, backfill)
-
-        attempt = played + 1
-        started += 1
-        tag = f"{block_prefix or run_tag_prefix()}{stamp()}"
-        # ⚠ THE CODE CHANGES BETWEEN ATTEMPTS AND THE LEDGER COULD ONLY SAY SO
-        # AFTERWARDS. The harness re-installs the mod at the start of every attempt,
-        # so a fix landed mid-batch takes effect on the next row — and every earlier
-        # row then describes a different program under the same column headings.
-        # Recording `code_rev` made that visible in hindsight and did nothing to stop
-        # it: on 2026-07-31 a commit at 12:45 silently unfroze a batch that had been
-        # deliberately frozen at `1ee5dcb` with eleven attempts still queued, and the
-        # freeze existed only as an intention in an operator's head.
-        # Captured HERE, at attempt start, because that is when the mod is synced.
-        code_rev = code_state()
-        if pinned is not None and code_rev != pinned:
-            print(f"\nTHE BUILD CHANGED MID-BATCH — pinned {pinned}, now {code_rev}.\n"
-                  f"  {played} attempt(s) were played on {pinned}. This batch ends "
-                  f"here so its rows stay comparable;\n  the remaining "
-                  f"{args.attempts - played} would have measured a different program "
-                  f"under the same heading.\n  Start a new batch to measure "
-                  f"{code_rev}, or pass --no-pin to mix revisions deliberately.",
-                  flush=True)
-            return 4
-        difficulty_slot = None
-        if difficulty_blocks is not None:
-            try:
-                difficulty_slot = difficulty_blocks.reserve(tag)
-            except (OSError, ValueError) as exc:
-                print(f"could not reserve a difficulty slot: {exc}", file=sys.stderr, flush=True)
-                return 4
-            args.difficulty = difficulty_slot["difficulty"]
-            args.leader = difficulty_slot.get("leader", block_default_leader)
-            print(f"[difficulty schedule] block {difficulty_slot['block']} "
-                  f"slot {difficulty_slot['slot']}/{difficulty_slot['slots']}: "
-                  f"{args.difficulty}, {args.leader}", flush=True)
-        # ★★★★ The program that will actually play: see `refresh_orders_binary`.
-        print(refresh_orders_binary(orders_bin, args.build), flush=True)
-        try:
-            attempt_bin = freeze_attempt_decider(orders_bin, tag)
-        except OSError as error:
-            print(f"cannot freeze this attempt's decider: {error}", flush=True)
-            return 4
-        attempt_sha = binary_sha256(attempt_bin)
-        if attempt_sha is None:
-            print(f"cannot verify frozen decider {attempt_bin}", flush=True)
-            return 4
-        if pinned is not None and batch_decider_sha not in (None, attempt_sha):
-            print("THE DECIDER BINARY CHANGED MID-BATCH — "
-                  f"pinned {batch_decider_sha}, now {attempt_sha}. "
-                  "Start a new batch for the new executable.", flush=True)
-            return 4
-        batch_decider_sha = attempt_sha
-        # The bridge checkout and a supplied binary may be different trees.
-        # Report the exact copied image that will drive every continuation.
-        print(decider_provenance_line(attempt_bin, digest=attempt_sha), flush=True)
-        # Probe each `(binary_sha256, with_, without, victory, strategy)` tuple
-        # once per batch: single-attempt live runs probe the exact frozen binary
-        # and arm once (eliminating the duplicate preflight spawn), while
-        # multi-attempt batches skip redundant re-probes when the binary and arm
-        # are unchanged and still re-probe whenever a live-screen flip changes
-        # the dealt arm.
-        decider_arm_key = (attempt_sha, *attempt_decider_arm(args, tag, attempt_bin))
-        if decider_arm_key not in verified_decider_arms:
-            if not check_attempt_decider(args, tag, attempt_bin):
-                print("refusing to launch: the frozen decider rejected this attempt's arm",
-                      flush=True)
-                return 4
-            verified_decider_arms.add(decider_arm_key)
-        print(f"\n=== attempt {attempt}/{args.attempts}  {tag}  code={code_rev} ===",
-              flush=True)
-        # The database path is as much part of a run as its event log.  SQLite
-        # keeps an ATTACH bound to an inode, so deleting a global path while a
-        # game still has it open creates a new, invisible order channel.
-        orders_db = RUN_ROOT / tag / "orders.sqlite"
-
-        load_save, diagnostic = None, None
-        if args.load_save:
-            try:
-                load_save, diagnostic = prepare_save_diagnostic(
-                    args, tag, code_rev, attempt_bin)
-            except (OSError, ValueError) as error:
-                print(f"saved-game diagnostic refused before launch: {error}",
-                      file=sys.stderr, flush=True)
-                return 4
-            print(f"diagnostic {args.diagnostic_label!r}: "
-                  f"input sha256={diagnostic['input_sha256']}", flush=True)
-
-        play_log = (logs / f"{tag}-play.log").open("w")
-        # ⚠ No `<tag>-brain.log` any more, and its absence is the point: an empty
-        # file next to a real one reads as "the decider said nothing". The single
-        # decider logs to `<run-dir>/brain.log`, where `civ6_play` puts it.
-        attempt_started_at = time.time()
-        # When the running segment (the attempt, then each `-contN`) launched:
-        # a crash report older than this belongs to some earlier game.
-        segment_started_at = attempt_started_at
-        prepare_cleanup_ownership(
-            tag, baseline_pids=getattr(env, "_LAST_GAME_PIDS", ()))
-        play = subprocess.Popen(
-            play_command(args, tag, orders_db, attempt_bin, load_save=load_save),
-            stdout=play_log, stderr=subprocess.STDOUT,
-        )
-        player_pid = getattr(play, "pid", None)
-        if isinstance(player_pid, int):
-            complete_cleanup_ownership(tag, player_pid)
-
-        # Bound before the `try` so the ledger stamp below reads a variable that
-        # always exists, rather than relying on the exact control flow that
-        # happens to reach it today.
-        why = None
-        # The run dir the attempt's outcome is read from: the original tag, or
-        # the last `<tag>-contN` it was resumed under. See `resume_from_autosave`.
-        run_tag = tag
-        resumes: list[dict] = []
-        # Rivals this game's continuations open no deal session with, and the
-        # last turn of each hold (`hung_rival_quarantine`).
-        quarantine: dict[int, int] = {}
-        # The shorter hold on peace asks to those rivals, and how many times
-        # each hung this game (`hold_hung_rival`).
-        peace_hold: dict[int, int] = {}
-        rival_hangs: dict[int, int] = {}
-        torn_down = False
-        record: dict = {}
+    def __init__(self, args: argparse.Namespace, logs: Path, tag: str, decider: Path, *,
+                 code_rev: str, lane_dealt: str, difficulty_slot: dict | None = None,
+                 load_save: Path | None = None, diagnostic: dict | None = None):
+        self.args = args
+        self.logs = logs
+        self.tag = tag
+        self.decider = decider
+        self.code_rev = code_rev
+        self.lane_dealt = lane_dealt
+        self.difficulty_slot = difficulty_slot
+        self.load_save = load_save
+        self.diagnostic = diagnostic
+        # `civ6_play` keeps a game with AI bonuses out of the record; this keeps its row
+        # out of the attempts ledger, and its difficulty slot open for a real one.
+        self.off_record = diagnostic or ai_bonuses.marker(ai_bonuses.config(args, 0))
+        self.run_tag = tag
+        self.why: str | None = None
+        self.record: dict = {}
+        self.resumes: list[dict] = []
         # The frozen run's own row, kept in case the reload never reaches a turn:
         # a resume that fails must not erase the game it was trying to save.
-        before_resume: dict = {}
+        self.before_resume: dict = {}
+        # Rivals this game's continuations open no deal session with, and the
+        # last turn of each hold (`hung_rival_quarantine`).
+        self.quarantine: dict[int, int] = {}
+        # The shorter hold on peace asks to those rivals, and how many times
+        # each hung this game (`hold_hung_rival`).
+        self.peace_hold: dict[int, int] = {}
+        self.rival_hangs: dict[int, int] = {}
+
+    def play(self) -> dict:
+        """Play the game to its end, through its reloads; the attempt's row."""
+        self.launch(self.tag, self.load_save)
+        self.started_at = self.run_started_at
         try:
             while True:
-                # Above the child's own ceiling, never above its base budget. See
-                # `--timeout-ceiling`: these two numbers inverted once and killed
-                # healthy games at turn 194.
-                why = wait_watching_the_turn(play, run_tag, attempt_ceiling(args) + 600,
-                                             args.frozen_seconds)
-                if why == "timeout":
-                    print("attempt exceeded its own timeout; stopping it", flush=True)
-                    play.send_signal(signal.SIGTERM)
-                elif why == "locked":
-                    # Already signalled inside the watcher. Named separately so the
-                    # log does not blame a timeout for an unattended machine.
-                    print("attempt abandoned: the screen stayed locked", flush=True)
-                # `civ6_play` owns the decider now and stops it on the way out
-                # (`stop_brain`, also registered with atexit), so there is nothing to
-                # signal from here. `teardown()` still sweeps a brain that outlived a
-                # play process killed by signal, which is the case that motivated the
-                # explicit terminate in the first place.
-                play_log.close()
-                # ★ SNAPSHOT A FROZEN GAME'S NATIVE LOGS BEFORE TEARDOWN, WHATEVER
-                # TEARDOWN DECIDES. Copying them is read-only. It used to wait for
-                # a proven cleanup, so live King civvis-20261004T185259Z (game 72),
-                # whose teardown was refused, kept no DiplomacyManager.csv, and the
-                # next launch overwrote the only record of what wedged it.
-                if why == "frozen":
-                    try:
-                        manifest = civ6_native_log_snapshot.snapshot(
-                            env.logs_dir(), RUN_ROOT / run_tag / "native-freeze-logs")
-                        print(f"[resume] native log snapshot: {manifest}", flush=True)
-                    except OSError as error:
-                        print(f"[resume] native log snapshot failed: {error}", flush=True)
-                # Older embedding tests and operators may supply a cleanup
-                # callback that returns None; only an explicit False is a
-                # refusal from the built-in ownership guard.
-                cleanup_ok = teardown(run_tag) is not False
-                torn_down = cleanup_ok
-                # The run is over: write up every settler it lost to capture,
-                # beside its events, before the row is read.
-                write_settler_capture_dossiers(run_tag)
-                # Read once per run: this is the attempt's row unless it resumes.
-                record = outcome_of(run_tag)
-                # Like a freeze's, before anything can relaunch into Logs, and
-                # whatever cleanup decided: copying is read-only.
-                if is_native_crash(why, record):
-                    preserve_crash_evidence(run_tag, segment_started_at)
-                if not cleanup_ok:
-                    print(f"[resume] cleanup for {run_tag} was not proven; "
-                          "not launching a continuation over a surviving game",
-                          flush=True)
+                self.watch()
+                if not self.end_run():
                     break
-                save = resume_from_autosave(
-                    record, why, len(resumes), args, attempt_started_at,
-                    used_saves={resume["save"] for resume in resumes},
-                    stride_index=resume_stride_index(resumes, record.get("last_turn")),
-                )
-                if save is None:
+                save = self.save_to_reload()
+                if save is None or not self.reload(save):
                     break
-                cont = f"{tag}-cont{len(resumes) + 1}"
-                if diagnostic is not None:
-                    try:
-                        check_diagnostic_pins(diagnostic, attempt_bin)
-                        write_diagnostic_marker(cont, diagnostic)
-                    except OSError as error:
-                        print(f"[resume] diagnostic continuation refused: {error}",
-                              flush=True)
-                        record["diagnostic_resume_refused"] = str(error)
-                        break
-                try:
-                    manifest = civ6_save_snapshot.snapshot(
-                        save, RUN_ROOT / run_tag / "native-recovery-save",
-                        root_tag=tag, frozen_tag=run_tag, continuation_tag=cont,
-                        last_turn=record.get("last_turn"))
-                    print(f"[resume] selected save snapshot: {manifest}", flush=True)
-                except OSError as error:
-                    print(f"[resume] selected save snapshot failed: {error}; "
-                          "retaining original reload", flush=True)
-                ended_how = "froze" if why == "frozen" else "crashed"
-                print(f"[resume] {run_tag} {ended_how} at turn {record.get('last_turn')}; "
-                      f"reloading {save.name} under {cont} (resume {len(resumes) + 1} "
-                      f"of {args.max_resumes})", flush=True)
-                if not resumes and diagnostic is None:
-                    publish_t9_opening_for_reload(tag, record)
-                resumes.append({"tag": cont, "from_turn": record.get("last_turn"),
-                                "save": save.name})
-                # The rival whose turn hung is not asked again for a while;
-                # earlier holds of this game stand until their own last turn.
-                hung = hung_rival_quarantine(RUN_ROOT / run_tag) if why == "frozen" else None
-                if hung is not None:
-                    hold_hung_rival(quarantine, peace_hold, rival_hangs, hung[0], hung[1])
-                    print(f"[resume] player {hung[0]}'s turn hung after a deal session; "
-                          f"no deal session with that player through turn {hung[1]}, "
-                          f"and no peace ask through turn {peace_hold[hung[0]]}",
-                          flush=True)
-                # The player's terminal recorder runs before this loop returns.
-                # Give it explicit ancestry now, while the climb owns the reload,
-                # so it can reconstruct ownership without guessing from tag names.
-                try:
-                    from civ6_conquest import write_recovery_chain
-                    write_recovery_chain(RUN_ROOT, tag, resumes)
-                except (OSError, ValueError) as error:
-                    print(f"[resume] conquest ancestry unavailable: {error}; "
-                          "continuing with segment accounting", flush=True)
-                before_resume = record
-                run_tag = cont
-                play_log = (logs / f"{cont}-play.log").open("w")
-                prepare_cleanup_ownership(
-                    cont, baseline_pids=getattr(env, "_LAST_GAME_PIDS", ()))
-                torn_down = False
-                segment_started_at = time.time()
-                play = subprocess.Popen(
-                    play_command(args, cont, RUN_ROOT / cont / "orders.sqlite",
-                                 attempt_bin, load_save=save, quarantine=quarantine,
-                                 peace_hold=peace_hold),
-                    stdout=play_log, stderr=subprocess.STDOUT,
-                )
-                player_pid = getattr(play, "pid", None)
-                if isinstance(player_pid, int):
-                    complete_cleanup_ownership(cont, player_pid)
         finally:
             # The loop tears each run down before it resumes or breaks; this
             # is the safety net for an exception between those two points.
-            if not play_log.closed:
-                play_log.close()
-            if not torn_down:
-                teardown(run_tag)
+            if not self.play_log.closed:
+                self.play_log.close()
+            if not self.torn_down:
+                teardown(self.run_tag)
+        if not self.record:
+            self.record = outcome_of(self.run_tag)
+        self.finish_row()
+        self.stamp_row()
+        return self.record
 
-        if not record:
-            record = outcome_of(run_tag)
-        if resumes and not reached_a_turn(record):
+    def launch(self, run_tag: str, load_save: Path | None) -> None:
+        """Start `civ6_play` on this game, or on a reload of it."""
+        self.run_tag = run_tag
+        self.play_log = (self.logs / f"{run_tag}-play.log").open("w")
+        # ⚠ No `<tag>-brain.log` any more, and its absence is the point: an empty
+        # file next to a real one reads as "the decider said nothing". The single
+        # decider logs to `<run-dir>/brain.log`, where `civ6_play` puts it.
+        #
+        # A crash report older than this belongs to some earlier game.
+        self.run_started_at = time.time()
+        prepare_cleanup_ownership(
+            run_tag, baseline_pids=getattr(env, "_LAST_GAME_PIDS", ()))
+        self.torn_down = False
+        # The database path is as much part of a run as its event log.  SQLite
+        # keeps an ATTACH bound to an inode, so deleting a global path while a
+        # game still has it open creates a new, invisible order channel.
+        self.player = subprocess.Popen(
+            play_command(self.args, run_tag, RUN_ROOT / run_tag / "orders.sqlite",
+                         self.decider, load_save=load_save, quarantine=self.quarantine,
+                         peace_hold=self.peace_hold),
+            stdout=self.play_log, stderr=subprocess.STDOUT,
+        )
+        player_pid = getattr(self.player, "pid", None)
+        if isinstance(player_pid, int):
+            complete_cleanup_ownership(run_tag, player_pid)
+
+    def watch(self) -> None:
+        """Wait for the run to end, and keep what a frozen game's logs say."""
+        # Above the child's own ceiling, never above its base budget. See
+        # `--timeout-ceiling`: these two numbers inverted once and killed
+        # healthy games at turn 194.
+        self.why = wait_watching_the_turn(
+            self.player, self.run_tag, attempt_ceiling(self.args) + 600, self.args.frozen_seconds)
+        if self.why == "timeout":
+            print("attempt exceeded its own timeout; stopping it", flush=True)
+            self.player.send_signal(signal.SIGTERM)
+        elif self.why == "locked":
+            # Already signalled inside the watcher. Named separately so the
+            # log does not blame a timeout for an unattended machine.
+            print("attempt abandoned: the screen stayed locked", flush=True)
+        # `civ6_play` owns the decider now and stops it on the way out
+        # (`stop_brain`, also registered with atexit), so there is nothing to
+        # signal from here. `teardown()` still sweeps a brain that outlived a
+        # play process killed by signal, which is the case that motivated the
+        # explicit terminate in the first place.
+        self.play_log.close()
+        # ★ SNAPSHOT A FROZEN GAME'S NATIVE LOGS BEFORE TEARDOWN, WHATEVER
+        # TEARDOWN DECIDES. Copying them is read-only. It used to wait for
+        # a proven cleanup, so live King civvis-20261004T185259Z (game 72),
+        # whose teardown was refused, kept no DiplomacyManager.csv, and the
+        # next launch overwrote the only record of what wedged it.
+        if self.why == "frozen":
+            try:
+                manifest = civ6_native_log_snapshot.snapshot(
+                    env.logs_dir(), RUN_ROOT / self.run_tag / "native-freeze-logs")
+                print(f"[resume] native log snapshot: {manifest}", flush=True)
+            except OSError as error:
+                print(f"[resume] native log snapshot failed: {error}", flush=True)
+
+    def end_run(self) -> bool:
+        """Tear the run down and read its row; False when the teardown was not proven."""
+        # Older embedding tests and operators may supply a cleanup
+        # callback that returns None; only an explicit False is a
+        # refusal from the built-in ownership guard.
+        cleanup_ok = teardown(self.run_tag) is not False
+        self.torn_down = cleanup_ok
+        # The run is over: write up every settler it lost to capture,
+        # beside its events, before the row is read.
+        write_settler_capture_dossiers(self.run_tag)
+        # Read once per run: this is the attempt's row unless it resumes.
+        self.record = outcome_of(self.run_tag)
+        # Like a freeze's, before anything can relaunch into Logs, and
+        # whatever cleanup decided: copying is read-only.
+        if is_native_crash(self.why, self.record):
+            preserve_crash_evidence(self.run_tag, self.run_started_at)
+        if not cleanup_ok:
+            print(f"[resume] cleanup for {self.run_tag} was not proven; "
+                  "not launching a continuation over a surviving game",
+                  flush=True)
+            return False
+        return True
+
+    def save_to_reload(self) -> Path | None:
+        """The autosave a frozen or crashed game goes on from, if it should."""
+        return resume_from_autosave(
+            self.record, self.why, len(self.resumes), self.args, self.started_at,
+            used_saves={resume["save"] for resume in self.resumes},
+            stride_index=resume_stride_index(self.resumes, self.record.get("last_turn")),
+        )
+
+    def reload(self, save: Path) -> bool:
+        """Play on from `save` under the next `-contN`; False when that is refused."""
+        cont = f"{self.tag}-cont{len(self.resumes) + 1}"
+        if self.diagnostic is not None:
+            try:
+                check_diagnostic_pins(self.diagnostic, self.decider)
+                write_diagnostic_marker(cont, self.diagnostic)
+            except OSError as error:
+                print(f"[resume] diagnostic continuation refused: {error}",
+                      flush=True)
+                self.record["diagnostic_resume_refused"] = str(error)
+                return False
+        try:
+            manifest = civ6_save_snapshot.snapshot(
+                save, RUN_ROOT / self.run_tag / "native-recovery-save",
+                root_tag=self.tag, frozen_tag=self.run_tag, continuation_tag=cont,
+                last_turn=self.record.get("last_turn"))
+            print(f"[resume] selected save snapshot: {manifest}", flush=True)
+        except OSError as error:
+            print(f"[resume] selected save snapshot failed: {error}; "
+                  "retaining original reload", flush=True)
+        ended_how = "froze" if self.why == "frozen" else "crashed"
+        print(f"[resume] {self.run_tag} {ended_how} at turn {self.record.get('last_turn')}; "
+              f"reloading {save.name} under {cont} (resume {len(self.resumes) + 1} "
+              f"of {self.args.max_resumes})", flush=True)
+        if not self.resumes and self.diagnostic is None:
+            publish_t9_opening_for_reload(self.tag, self.record)
+        self.resumes.append({"tag": cont, "from_turn": self.record.get("last_turn"),
+                             "save": save.name})
+        # The rival whose turn hung is not asked again for a while;
+        # earlier holds of this game stand until their own last turn.
+        hung = hung_rival_quarantine(RUN_ROOT / self.run_tag) if self.why == "frozen" else None
+        if hung is not None:
+            hold_hung_rival(self.quarantine, self.peace_hold, self.rival_hangs, hung[0], hung[1])
+            print(f"[resume] player {hung[0]}'s turn hung after a deal session; "
+                  f"no deal session with that player through turn {hung[1]}, "
+                  f"and no peace ask through turn {self.peace_hold[hung[0]]}",
+                  flush=True)
+        # The player's terminal recorder runs before this loop returns.
+        # Give it explicit ancestry now, while the climb owns the reload,
+        # so it can reconstruct ownership without guessing from tag names.
+        try:
+            from civ6_conquest import write_recovery_chain
+            write_recovery_chain(RUN_ROOT, self.tag, self.resumes)
+        except (OSError, ValueError) as error:
+            print(f"[resume] conquest ancestry unavailable: {error}; "
+                  "continuing with segment accounting", flush=True)
+        self.before_resume = self.record
+        self.launch(cont, save)
+        return True
+
+    def finish_row(self) -> None:
+        """Complete the row where the run it was read from could not."""
+        if self.resumes and not reached_a_turn(self.record):
             # ⚠ THE RELOAD NEVER REACHED A TURN (the Load Game flow refused, the
             # save would not open, the game did not come back). The attempt is
             # the frozen game as it stood, not a hole: keep its row and say the
@@ -4678,26 +4158,26 @@ def _main(resources: ExitStack) -> int:
             # check refuses the game before a turn. `is None` let seven 12-05..06
             # rows through as `wrong_game_victories, last_turn -1` in place of the
             # game that had been played to turn 66-171 (`reached_a_turn`).
-            failed = record.get("blocked") or tail_of(logs / f"{run_tag}-play.log")
-            record = before_resume
-            record["reason"] = "attempt frozen; resume failed"
-            record["resume_failed"] = {"tag": run_tag, "why": failed or "no turn observed"}
-        if resumes:
+            failed = self.record.get("blocked") or tail_of(self.logs / f"{self.run_tag}-play.log")
+            self.record = self.before_resume
+            self.record["reason"] = "attempt frozen; resume failed"
+            self.record["resume_failed"] = {"tag": self.run_tag, "why": failed or "no turn observed"}
+        if self.resumes:
             # ★ SAY IT WAS RESUMED. The row's score is the continuation's; the
             # original tag and each freeze turn are kept so a reader can tell a
             # game that ran through from one that was reloaded, and find both
             # run dirs.
-            record["resumed_from"] = tag
-            record["resumes"] = resumes
+            self.record["resumed_from"] = self.tag
+            self.record["resumes"] = self.resumes
         # `civ6_play` normally writes the terminal summary that says why it
         # stopped. When it instead disappears after a real turn, retain the
         # process return code and last exported state. This is reporting only:
         # it changes neither the attempt's reason nor how it is scored.
-        if record.get("reason") is None:
+        if self.record.get("reason") is None:
             child_exit = record_unexplained_child_exit(
-                run_tag, why, getattr(play, "returncode", None), record)
+                self.run_tag, self.why, getattr(self.player, "returncode", None), self.record)
             if child_exit is not None:
-                record["child_exit"] = child_exit
+                self.record["child_exit"] = child_exit
         # ★★★★★ A KILLED ATTEMPT MUST SAY SO IN THE LEDGER.
         #
         # `outcome_of` reads what `civ6_play` wrote on its way out. A run this
@@ -4712,15 +4192,19 @@ def _main(resources: ExitStack) -> int:
         # This loop knows exactly why it killed the attempt and was throwing that
         # away. Stamp it, and only when the harness supplied nothing — a reason
         # `civ6_play` wrote is the better answer and must never be overwritten.
-        if record.get("reason") is None and why is not None:
-            record["reason"] = f"attempt {why}"
+        if self.record.get("reason") is None and self.why is not None:
+            self.record["reason"] = f"attempt {self.why}"
+
+    def stamp_row(self) -> None:
+        """The settings this game was asked for, beside what the game dealt."""
+        args, record = self.args, self.record
         record["utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         record["victory_target"] = args.victory
-        if lane_dealt != args.victory:
-            record["victory_dealt"] = lane_dealt
+        if self.lane_dealt != args.victory:
+            record["victory_dealt"] = self.lane_dealt
         record["difficulty_asked"] = args.difficulty
-        if difficulty_slot is not None:
-            record["difficulty_block"] = difficulty_slot
+        if self.difficulty_slot is not None:
+            record["difficulty_block"] = self.difficulty_slot
         record["leader_asked"] = args.leader or None
         # Stamp the requested ledger override here too, rather than relying
         # solely on a graceful child summary: a crashed force-on arm is still
@@ -4728,13 +4212,13 @@ def _main(resources: ExitStack) -> int:
         record["forced"] = sorted(args.with_)
         # The dealt arm, on the climb's own row as well as the summary, so a
         # screened game that never wrote a summary still counts as dealt.
-        arms = {gene: screen_arm(tag, gene, args.difficulty, args.victory)
+        arms = {gene: screen_arm(self.tag, gene, args.difficulty, args.victory)
                 for gene in live_screen.split(args.screen_gene)}
         record["screen_gene"] = next(iter(arms), None)
         record["screen_arm"] = next(iter(arms.values()), None)
         record["screen_arms"] = arms or None
         record["screen_idle"] = args.screen_idle or None
-        record["code_rev"] = code_rev
+        record["code_rev"] = self.code_rev
 
         # ★★★★★ A ROW THAT WAS DEALT SOMETHING ELSE MUST SAY SO, WIN OR NOT.
         #
@@ -4769,41 +4253,377 @@ def _main(resources: ExitStack) -> int:
                       f"{pair['dealt']} — this row is NOT comparable with the rest "
                       f"of the batch", flush=True)
 
-        # ⚠ NO TURN WAS EVER OBSERVED, so this row is not a loss — it is a run that
-        # did not happen. It is still written down, because a batch with holes in it
-        # has to SHOW the holes, but it is marked and it does not spend a rung. The
-        # game can also die after the gate above passed (Steam quitting between the
-        # check and the launch is the exact case that started this), so the same
-        # judgement has to be made here, on evidence, and not only up front.
-        if record.get("last_turn") is None:
-            record["blocked"] = tail_of(logs / f"{tag}-play.log") or "no turn observed"
-            record["attempt"] = None
-            write_attempt_record(record, diagnostic, tag)
-            blocked_streak += 1
-            print(f"  NO GAME — {record['blocked']}", flush=True)
-            if diagnostic is not None:
-                return 3
-            if blocked_streak >= len(BLOCKED_BACKOFF_S):
-                print(f"{blocked_streak} starts in a row produced no game; stopping. "
-                      f"{played}/{args.attempts} attempts were played. "
-                      f"NO CONCLUSION IS AVAILABLE FROM THIS BATCH.", flush=True)
-                return 3
-            time.sleep(BLOCKED_BACKOFF_S[blocked_streak - 1])
-            continue
 
-        played += 1
-        blocked_streak = 0
-        outcomes[str(record.get("reason") or "unknown")] += 1
-        record["attempt"] = played
-        write_attempt_record(record, diagnostic, tag)
+class Batch:
+    """The attempts one run of this program makes, all on one build unless `--no-pin`.
 
-        if difficulty_blocks is not None:
+    An attempt that reached a turn is a MEASUREMENT and spends the budget
+    (`played`). A start that made no game does not: `blocked_streak` counts those
+    in a row, and `started` counts every start, for the log only.
+    """
+
+    def __init__(self, args: argparse.Namespace, lane_dealt: str):
+        self.args = args
+        self.lane_dealt = lane_dealt
+        self.logs = Path(args.logs).expanduser() if args.logs else Path.cwd() / "civvis-climb-logs"
+        self.orders_bin = Path(args.orders_bin)
+        # The seat's schedule of difficulties, the tag prefix its cursor belongs
+        # to, and the leader of a slot that names none (`difficulty_blocks_for`).
+        self.difficulty_blocks = None
+        self.block_prefix: str | None = None
+        self.default_leader = args.leader
+        self.backfill: subprocess.Popen | None = None
+        # The one program of the batch: the checkout's revision, the decider's
+        # own hash, and the arms that hash has been checked with.
+        self.pinned: str | None = None
+        self.decider_sha: str | None = None
+        self.verified_arms: set[tuple] = set()
+        self.outcomes = collections.Counter()   # how each played attempt ended
+        self.played = 0
+        self.started = 0
+        self.blocked_streak = 0
+
+    def prepare(self, resources: ExitStack) -> None:
+        """Refuse what cannot be measured, then raise what the games need around them."""
+        self.logs.mkdir(parents=True, exist_ok=True)
+        self.refuse_war_from_plan()
+        self.check_the_seat_is_free()
+        self.open_difficulty_schedule(resources)
+        self.backfill = None if self.args.load_save else start_ladder_backfill(self.logs)
+        self.preflight()
+        # Raise the viewer and the popup backstop before the first attempt, not after:
+        # the opening is the part of the game the operator most needs to see against the
+        # real one, and a stuck screen in it costs the whole attempt.
+        ensure_mirror()
+        ensure_popup_clear()
+        # The host restarts this one; see `retire_stale_wedge_watchdog`.
+        retire_stale_wedge_watchdog()
+        self.pin()
+
+    def refuse_war_from_plan(self) -> None:
+        # ⚠⚠⚠ THE SECOND DECIDER WAS ROUTING AROUND A DELIBERATE SAFETY GUARD.
+        #
+        # `civ6_play.main` refuses `--civvis-war-from-plan` outright, and its comment
+        # gives the evidence: the override turns a plan's preferred rival into an
+        # immediate declaration even when the planner DECLINED war, and live run
+        # `live-loop-rome-20260802-0800` forced that declaration under a Religion plan
+        # on turn 37, spent the remaining 213 turns in Recovery asking for peace, and
+        # finished 400-1081. "A production launcher must not be able to bypass the
+        # decider whose behavior it claims to measure."
+        #
+        # This script bypassed it anyway — not on purpose, but because it started its
+        # OWN `civ6_brain.py`, which takes the flag directly and never sees that guard.
+        # So `--war-from-plan`, enabled here on 2026-08-03, has been doing live exactly
+        # what `civ6_play` forbids, and the guard has been reading as enforced.
+        #
+        # Now that there is one decider, the conflict cannot hide, and it is not this
+        # script's to settle: one of the two deliberate decisions has to be withdrawn by
+        # whoever owns them. Refusing is the honest failure — silently dropping the flag
+        # would change what a batch measures without saying so, and silently keeping it
+        # is what got us here.
+        if self.args.war_from_plan:
+            print("--war-from-plan is refused for live games by civ6_play.main, which "
+                  "calls it replay-only:\n"
+                  "  'the override turns a plan's preferred rival into an immediate "
+                  "declaration even when\n   the planner declined war' — live run "
+                  "live-loop-rome-20260802-0800 forced one under a\n   Religion plan on "
+                  "turn 37, spent 213 turns in Recovery, and finished 400-1081.\n"
+                  "This script used to bypass that guard by running a second decider. It "
+                  "no longer does.\n"
+                  "Run with --no-war-from-plan, or lift the guard in civ6_play.main "
+                  "deliberately.", file=sys.stderr)
+            raise BatchOver(4)
+
+    def check_the_seat_is_free(self) -> None:
+        if not self.orders_bin.exists():
+            print(f"no civvis-orders binary at {self.orders_bin}", file=sys.stderr)
+            raise BatchOver(2)
+
+        holder = busy()
+        if holder and not parked_for_restart(holder):
+            print("something already holds the game; refusing to stop an unowned run",
+                  flush=True)
+            raise BatchOver(3)
+
+    def open_difficulty_schedule(self, resources: ExitStack) -> None:
+        if not getattr(self.args, "difficulty_block_weights", None):
+            return
+        self.block_prefix = run_tag_prefix()
+        try:
+            schedule = difficulty_blocks_for(self.args, RUN_ROOT, self.block_prefix,
+                                             self.args.victories_off)
+            if schedule is not None:
+                self.difficulty_blocks = resources.enter_context(schedule)
+        except (OSError, ValueError) as exc:
+            print(f"difficulty schedule unavailable: {exc}", file=sys.stderr, flush=True)
+            raise BatchOver(4) from exc
+
+    def preflight(self) -> None:
+        # ★★★★ GATE THE BATCH ON PREFLIGHT. `civ6_preflight.py` says in its own docstring
+        # that "exit status is 0 only when every check passes, so this can gate a ladder"
+        # -- and nothing called it. A gate nothing invokes is a gate that does not exist.
+        #
+        # Every check it runs corresponds to a defect that actually shipped, and the
+        # newest one is the reason this wiring is worth the second it costs: a diagnostic
+        # `println` on the decider's stdout shifts the whole --serve protocol by one line,
+        # so CIVVIS decides correctly into a pipe nobody reads and the run silently falls
+        # back to the hand-written ladder. That cost a live run 236 turns in.
+        #
+        # ⚠ `--skip-engine`: the ladder is being launched, not the test suite, and cargo
+        # test here would add minutes to every batch. The engine is gated at merge.
+        # `--cache-seal`: every live game is a one-attempt batch, so this runs at
+        # every game boundary, and the codesign of Civ6.app was most of it. A valid
+        # verdict is reused while the bundle's own files are unchanged.
+        # `--skip-decider`: `check_attempt_decider` below probes the exact frozen
+        # attempt binary with the actual victory lane and `--with`/`--without` arm
+        # (including live-screen dealt genes) via `civ6_preflight.check_decider`.
+        # Running the generic un-armed `--orders-bin` probe here spawned a duplicate
+        # `civvis_orders --serve` (~1.5-2 s) on every live game launch.
+        preflight = run([sys.executable, str(HERE / "civ6_preflight.py"), "--skip-engine",
+                         "--cache-seal", "--skip-decider"], timeout=300.0)
+        print(preflight.rstrip(), flush=True)
+        if "PREFLIGHT FAILED" in preflight:
+            print("refusing to start a batch on a broken bridge; fix the failures above",
+                  flush=True)
+            raise BatchOver(4)
+
+    def pin(self) -> None:
+        """A batch is a COMPARISON, so it is pinned to one program by default. Opting
+        out is a deliberate act with a name, not the silent default it used to be."""
+        self.pinned = None if self.args.no_pin else code_state()
+        if self.pinned is not None:
+            behind = commits_behind_main()
+            # Loud above a handful, because that is where "deliberately pinned" stops
+            # being the likely explanation and "nobody rebuilt this tree" starts.
+            staleness = ""
+            if behind:
+                staleness = (f"  ⚠ {behind} commits behind origin/main"
+                             if behind >= 5 else f"  ({behind} behind origin/main)")
+            print(f"batch pinned to {self.pinned}"
+                  + ("  ⚠ working tree is dirty; the fingerprint tracks it"
+                     if "+" in self.pinned else "")
+                  + staleness, flush=True)
+
+        print("saved-game diagnostic: no fresh-game win-rate measurement"
+              if self.args.load_save else batch_power_line(self.args.attempts), flush=True)
+        self.args.refresh_seconds = batch_refresh_seconds(
+            self.args.refresh_seconds, self.pinned, self.args.attempts)
+        if self.args.refresh_seconds == 0.0:
+            print("decider frozen for the batch (--civvis-refresh-seconds 0): "
+                  "a pinned batch must measure one program", flush=True)
+
+    def play(self) -> int:
+        """Play until a win or the end of the budget; the program's exit code."""
+        while self.played < self.args.attempts:
+            # Respect any reserved self-play benchmark hour strictly between games
+            # without interrupting a game in play or burning `blocked_streak`.
+            wait_for_reserved_self_play_hold()
+            if self.waited_for_the_host() or self.played_self_play():
+                continue
+            attempt = self.next_attempt()
+            record = attempt.play()
+            # ⚠ NO TURN WAS EVER OBSERVED, so this row is not a loss — it is a run that
+            # did not happen. It is still written down, because a batch with holes in it
+            # has to SHOW the holes, but it is marked and it does not spend a rung. The
+            # game can also die after `waited_for_the_host` passed (Steam quitting between
+            # the check and the launch is the exact case that started this), so the same
+            # judgement has to be made here, on evidence, and not only up front.
+            if record.get("last_turn") is None:
+                self.no_game(attempt, record)
+                continue
+            self.count(attempt, record)
+            if won(record):
+                how = (f"WON on attempt {self.played}" if attempt.diagnostic is None
+                       else "Diagnostic won on the saved board")
+                print(f"*** {how} ({attempt.tag}) ***", flush=True)
+                print(batch_composition_line(self.outcomes), flush=True)
+                return 0
+
+        if self.args.load_save:
+            print(f"saved-game diagnostic ended: {dict(self.outcomes)}; "
+                  "no fresh-game ladder sample", flush=True)
+            return 1
+        print(f"no win in {self.played} attempts played "
+              f"({self.started - self.played} starts produced no game)", flush=True)
+        print(batch_composition_line(self.outcomes), flush=True)
+        return 1
+
+    def waited_for_the_host(self) -> bool:
+        """Wait once if no game can start now; give the batch up after too many waits."""
+        # ⚠ Gate BEFORE the tag, the mod sync and the log files. A blocked start that
+        # gets that far leaves a run directory and two empty logs behind, which is
+        # what made the dead-Steam batch look like eleven real attempts on disk.
+        reason = blocked_reason()
+        if reason is None:
+            return False
+        if self.blocked_streak >= len(BLOCKED_BACKOFF_S):
+            print(f"cannot start a game: {reason}. Gave up after "
+                  f"{self.blocked_streak} waits; {self.played}/{self.args.attempts} attempts "
+                  f"were played. NO CONCLUSION IS AVAILABLE FROM THIS BATCH.",
+                  flush=True)
+            raise BatchOver(3)
+        wait = BLOCKED_BACKOFF_S[self.blocked_streak]
+        self.blocked_streak += 1
+        print(f"blocked: {reason} — waiting {wait:.0f}s "
+              f"(no attempt spent; {self.played}/{self.args.attempts} played)", flush=True)
+        if "Steam" in reason:
+            wake_steam()
+        time.sleep(wait)
+        return True
+
+    def played_self_play(self) -> bool:
+        """One Firaxis self-play game first, when the marker asks for one
+        (`FIRAXIS_SELF_PLAY_ONCE`).
+
+        The marker is gone before the game is launched, so whatever becomes of
+        that game the next pass of `play` is the batch's ordinary attempt. It
+        spends no attempt and writes no ladder row.
+        """
+        request = None if self.args.load_save else take_firaxis_self_play_once()
+        if request is None:
+            return False
+        play_firaxis_self_play(self.args, self.logs, request)
+        return True
+
+    def next_attempt(self) -> Attempt:
+        """Settle the seat and the program of the next game, up to its launch."""
+        # The first repair already overlaps preflight. On a multi-attempt
+        # batch, give the previous attempt's summary the same recovery path.
+        if self.started and not self.args.load_save:
+            self.backfill = start_ladder_backfill(self.logs, self.backfill)
+        self.started += 1
+        started = stamp()
+        tag = f"{self.block_prefix or run_tag_prefix()}{started}"
+        code_rev = self.checked_revision()
+        slot = self.reserve_slot(tag) if self.difficulty_blocks is not None else None
+        if ai_bonuses.marker(ai_bonuses.config(self.args, 0)):
+            tag = f"{ai_bonuses.TAG_PREFIX}{started}"
+        decider = self.freeze_decider(tag)
+        print(f"\n=== attempt {self.played + 1}/{self.args.attempts}  {tag}  code={code_rev} ===",
+              flush=True)
+        load_save, diagnostic = None, None
+        if self.args.load_save:
+            load_save, diagnostic = self.saved_game(tag, code_rev, decider)
+        return Attempt(self.args, self.logs, tag, decider, code_rev=code_rev,
+                       lane_dealt=self.lane_dealt, difficulty_slot=slot,
+                       load_save=load_save, diagnostic=diagnostic)
+
+    def checked_revision(self) -> str:
+        # ⚠ THE CODE CHANGES BETWEEN ATTEMPTS AND THE LEDGER COULD ONLY SAY SO
+        # AFTERWARDS. The harness re-installs the mod at the start of every attempt,
+        # so a fix landed mid-batch takes effect on the next row — and every earlier
+        # row then describes a different program under the same column headings.
+        # Recording `code_rev` made that visible in hindsight and did nothing to stop
+        # it: on 2026-07-31 a commit at 12:45 silently unfroze a batch that had been
+        # deliberately frozen at `1ee5dcb` with eleven attempts still queued, and the
+        # freeze existed only as an intention in an operator's head.
+        # Captured HERE, at attempt start, because that is when the mod is synced.
+        code_rev = code_state()
+        if self.pinned is not None and code_rev != self.pinned:
+            print(f"\nTHE BUILD CHANGED MID-BATCH — pinned {self.pinned}, now {code_rev}.\n"
+                  f"  {self.played} attempt(s) were played on {self.pinned}. This batch ends "
+                  f"here so its rows stay comparable;\n  the remaining "
+                  f"{self.args.attempts - self.played} would have measured a different program "
+                  f"under the same heading.\n  Start a new batch to measure "
+                  f"{code_rev}, or pass --no-pin to mix revisions deliberately.",
+                  flush=True)
+            raise BatchOver(4)
+        return code_rev
+
+    def reserve_slot(self, tag: str) -> dict:
+        """Take the schedule's next difficulty and leader for `tag`."""
+        try:
+            slot = self.difficulty_blocks.reserve(tag)
+        except (OSError, ValueError) as exc:
+            print(f"could not reserve a difficulty slot: {exc}", file=sys.stderr, flush=True)
+            raise BatchOver(4) from exc
+        self.args.difficulty = slot["difficulty"]
+        self.args.leader = slot.get("leader", self.default_leader)
+        print(f"[difficulty schedule] block {slot['block']} "
+              f"slot {slot['slot']}/{slot['slots']}: "
+              f"{self.args.difficulty}, {self.args.leader}", flush=True)
+        return slot
+
+    def freeze_decider(self, tag: str) -> Path:
+        """This attempt's own copy of the decider, checked with the arm it will play."""
+        # ★★★★ The program that will actually play: see `refresh_orders_binary`.
+        print(refresh_orders_binary(self.orders_bin, self.args.build), flush=True)
+        try:
+            decider = freeze_attempt_decider(self.orders_bin, tag)
+        except OSError as error:
+            print(f"cannot freeze this attempt's decider: {error}", flush=True)
+            raise BatchOver(4) from error
+        sha = binary_sha256(decider)
+        if sha is None:
+            print(f"cannot verify frozen decider {decider}", flush=True)
+            raise BatchOver(4)
+        if self.pinned is not None and self.decider_sha not in (None, sha):
+            print("THE DECIDER BINARY CHANGED MID-BATCH — "
+                  f"pinned {self.decider_sha}, now {sha}. "
+                  "Start a new batch for the new executable.", flush=True)
+            raise BatchOver(4)
+        self.decider_sha = sha
+        # The bridge checkout and a supplied binary may be different trees.
+        # Report the exact copied image that will drive every continuation.
+        print(decider_provenance_line(decider, digest=sha), flush=True)
+        # Probe each `(binary_sha256, with_, without, victory, strategy)` tuple
+        # once per batch: single-attempt live runs probe the exact frozen binary
+        # and arm once (eliminating the duplicate preflight spawn), while
+        # multi-attempt batches skip redundant re-probes when the binary and arm
+        # are unchanged and still re-probe whenever a live-screen flip changes
+        # the dealt arm.
+        arm = (sha, *attempt_decider_arm(self.args, tag, decider))
+        if arm not in self.verified_arms:
+            if not check_attempt_decider(self.args, tag, decider):
+                print("refusing to launch: the frozen decider rejected this attempt's arm",
+                      flush=True)
+                raise BatchOver(4)
+            self.verified_arms.add(arm)
+        return decider
+
+    def saved_game(self, tag: str, code_rev: str, decider: Path) -> tuple[Path, dict]:
+        try:
+            load_save, diagnostic = prepare_save_diagnostic(
+                self.args, tag, code_rev, decider)
+        except (OSError, ValueError) as error:
+            print(f"saved-game diagnostic refused before launch: {error}",
+                  file=sys.stderr, flush=True)
+            raise BatchOver(4) from error
+        print(f"diagnostic {self.args.diagnostic_label!r}: "
+              f"input sha256={diagnostic['input_sha256']}", flush=True)
+        return load_save, diagnostic
+
+    def no_game(self, attempt: Attempt, record: dict) -> None:
+        """Write the hole down, and give the batch up after too many in a row."""
+        record["blocked"] = tail_of(self.logs / f"{attempt.tag}-play.log") or "no turn observed"
+        record["attempt"] = None
+        write_attempt_record(record, attempt.off_record, attempt.tag)
+        self.blocked_streak += 1
+        print(f"  NO GAME — {record['blocked']}", flush=True)
+        if attempt.diagnostic is not None:
+            raise BatchOver(3)
+        if self.blocked_streak >= len(BLOCKED_BACKOFF_S):
+            print(f"{self.blocked_streak} starts in a row produced no game; stopping. "
+                  f"{self.played}/{self.args.attempts} attempts were played. "
+                  f"NO CONCLUSION IS AVAILABLE FROM THIS BATCH.", flush=True)
+            raise BatchOver(3)
+        time.sleep(BLOCKED_BACKOFF_S[self.blocked_streak - 1])
+
+    def count(self, attempt: Attempt, record: dict) -> None:
+        """Write the row of a game that was played, and settle its difficulty slot."""
+        self.played += 1
+        self.blocked_streak = 0
+        self.outcomes[str(record.get("reason") or "unknown")] += 1
+        record["attempt"] = self.played
+        write_attempt_record(record, attempt.off_record, attempt.tag)
+
+        if self.difficulty_blocks is not None and attempt.off_record is None:
             try:
-                settled = difficulty_blocks.settle(tag, run_tag, record)
+                settled = self.difficulty_blocks.settle(attempt.tag, attempt.run_tag, record)
             except OSError as exc:
                 print(f"could not save the verified difficulty slot: {exc}",
                       file=sys.stderr, flush=True)
-                return 4
+                raise BatchOver(4) from exc
             if not settled:
                 print("[difficulty schedule] no matching native result; retrying this slot "
                       "on the next launch", flush=True)
@@ -4811,19 +4631,17 @@ def _main(resources: ExitStack) -> int:
         print(f"  turn={record.get('last_turn')} score={record.get('last_score')} "
               f"rival_best={record.get('rival_best')} cities={record.get('cities')}",
               flush=True)
-        if won(record):
-            print(f"*** {'Diagnostic won on the saved board' if diagnostic is not None else 'WON on attempt ' + str(played)} ({tag}) ***", flush=True)
-            print(batch_composition_line(outcomes), flush=True)
-            return 0
 
-    if args.load_save:
-        print(f"saved-game diagnostic ended: {dict(outcomes)}; "
-              "no fresh-game ladder sample", flush=True)
-        return 1
-    print(f"no win in {played} attempts played "
-          f"({started - played} starts produced no game)", flush=True)
-    print(batch_composition_line(outcomes), flush=True)
-    return 1
+
+def main() -> int:
+    args = parse_options()
+    with ExitStack() as resources:
+        try:
+            batch = Batch(args, settle_policy(args))
+            batch.prepare(resources)
+            return batch.play()
+        except BatchOver as over:
+            return over.code
 
 
 if __name__ == "__main__":

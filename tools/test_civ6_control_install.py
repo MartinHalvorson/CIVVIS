@@ -2536,9 +2536,12 @@ class CivvisEnvoyBlockerRecoveryTest(unittest.TestCase):
             "local function currentBlocker", 1
         )[0]
         self.assertIn("player:GetInfluence()", helper)
-        self.assertIn("fresh:IsGivingTokensConsidered()", helper)
-        self.assertIn("fresh:SetGivingTokensConsidered(true)", helper)
-        self.assertIn("return ran and marked == true", helper)
+        self.assertIn('return CivvisK.consider("envoy", player)', helper)
+        # The call itself waits until the game core is idle (considered_when_idle_test.lua).
+        consider = self.source.split("CivvisK.CONSIDERED = {", 1)[1].split("\n};", 1)[0]
+        self.assertIn("player:GetInfluence()", consider)
+        self.assertIn("influence:IsGivingTokensConsidered()", consider)
+        self.assertIn("influence:SetGivingTokensConsidered(true)", consider)
 
     def test_the_first_civvis_envoy_blocker_sighting_dismisses_and_forces(self) -> None:
         handler = self.source.split("local blocker = currentBlocker(pid);", 1)[1].split(
@@ -2705,9 +2708,11 @@ class CityDispositionVerbsAreWiredTest(unittest.TestCase):
         self.assertIn(
             "CityManager.RequestCommand(city, CityCommandTypes.DESTROY, params);", block
         )
-        # The engine liberates to the founder; the owner-before-occupation
-        # button has no board action.
-        self.assertNotIn("LIBERATE_PREVIOUS_OWNER", block)
+        self.assertIn('RESTORE = "LIBERATE_PREVIOUS_OWNER",', block)
+        # The founder who also held it before the occupation is that button too.
+        self.assertIn(
+            "return city:GetOwnerBeforeOccupation() == city:GetOriginalOwner();", block
+        )
         self.assertIn('return false, "unknown_city_verb_" .. verb; end', block)
         self.assertIn('emit("city_disposition", {', block)
 
@@ -2787,13 +2792,20 @@ class SwapVerbIsWiredTest(unittest.TestCase):
         import re
 
         source = self._agent_source()
-        bridge = (Path(__file__).resolve().parents[1] / "src/bin/civvis_orders.rs").read_text(
-            encoding="utf-8"
+        bridge = Path(__file__).resolve().parents[1] / "src/bin"
+        modules = [bridge / "civvis_orders.rs", *(bridge / "civvis_orders").rglob("*.rs")]
+        literals = re.findall(
+            r'kind: "unit",\s*subject: [^\n]*\s*verb: Some\("([A-Z_]+)"\.to_string\(\)\)',
+            "".join(module.read_text(encoding="utf-8") for module in modules),
         )
-        unit_orders = re.findall(
-            r'kind: "unit",\s*subject: [^\n]*\s*verb: Some\("([A-Z_]+)"\.to_string\(\)\)', bridge
+        # The translation table: `bridge.act(*unit, "FOUND_CITY")`.
+        calls = re.findall(
+            r'\b(?:act|aim|join|unit)\(\s*\*?\w+,\s*"([A-Z_]+)"',
+            (bridge / "civvis_orders/translation.rs").read_text(encoding="utf-8"),
         )
-        self.assertGreater(len(unit_orders), 10, "the scan found the bridge's unit orders")
+        self.assertGreater(len(literals), 1, "the scan found the bridge's literals")
+        self.assertGreater(len(calls), 25, "the scan found the table's unit orders")
+        unit_orders = literals + calls
         for verb in sorted(set(unit_orders)):
             handled = f'"{verb}"' in source or f'"UNITOPERATION_{verb}"' in source
             self.assertTrue(handled, f"the mod has no handler for the bridge's {verb}")
@@ -3108,12 +3120,6 @@ class TheLeaderIsMeasuredAgainstTheWholeField(unittest.TestCase):
                         fn.index("HasMet"))
         self.assertLess(fn.index("HasMet"),
                         fn.index("best == nil or score > best"))
-
-    def test_the_abandon_rule_still_reads_the_met_only_number(self) -> None:
-        play = (install.MOD_SOURCE.parent.parent / "civ6_play.py").read_text()
-        rule = play.split("def below_leader_score_reading", 1)[1][:1200]
-        self.assertIn('event.get("rival_best")', rule)
-        self.assertNotIn("rival_best_all", rule)
 
 
 class TheHaltHandsBackAVanillaApp(unittest.TestCase):

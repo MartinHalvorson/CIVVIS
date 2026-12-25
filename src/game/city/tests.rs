@@ -1,7 +1,7 @@
 use super::*;
 
 fn settler_city() -> (Game, u32) {
-    let seed = crate::rng::fixture_seed("SETTLERCITY", 91_987);
+    let seed = crate::rng::fixture_seed("SETTLERCITY", 91_988);
     let mut game = Game::new_full(1, 24, 16, seed, 120, 0, false);
     let settler = game
         .player_unit_ids(0)

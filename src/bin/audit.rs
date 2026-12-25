@@ -11,7 +11,14 @@
 //!
 //! Usage: audit [--games N] [--start-seed N] [--players N] [--turns N]
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
-//!              [--genome deployment|stock] [--quiet]
+//!              [--genome deployment|stock] [--roster-order] [--quiet]
+//!              [--map ID] [--shape ID] [--start-era ID] [--game-modes A,B]
+//!
+//! Each seed draws its own civilizations, map type and shape, so a batch plays
+//! all of them, and each game's line names its map and shape. Until 2026-12-25
+//! every game seated the first civilizations of the roster on a flat Pangaea;
+//! the older numbers below come from those, and `--roster-order --map pangaea
+//! --shape flat` plays them again.
 //!
 //! ## ⚠⚠ WHICH AGENT THIS AUDITS, AND WHY THE DEFAULT CHANGED
 //!
@@ -76,10 +83,12 @@
 use std::collections::{BTreeMap, HashSet};
 
 use civvis::ai::{AdvancedAi, Ai, CommitmentCensus};
-use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord};
+use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord, GAME_MODES};
 use civvis::rules::Rules;
-use civvis::setup::MapSize;
+use civvis::setup::{self, MapScript, MapSize, MapTopology};
 
+#[path = "audit/pieces.rs"]
+mod pieces;
 #[path = "audit/standing.rs"]
 mod standing;
 #[path = "audit/turns.rs"]
@@ -100,6 +109,56 @@ fn text(args: &[String], flag: &str, default: &str) -> String {
         .and_then(|index| args.get(index + 1))
         .cloned()
         .unwrap_or_else(|| default.to_string())
+}
+
+/// The worlds a batch is spread over: every map type that is no battle, and the
+/// live games' Continents twice. Their number shares no factor with that of the
+/// shapes, so counting through both meets every pair.
+const MAPS: [MapScript; 21] = [
+    MapScript::Pangaea,
+    MapScript::Continents,
+    MapScript::SmallContinents,
+    MapScript::Islands,
+    MapScript::TeninsBall,
+    MapScript::Lakes,
+    MapScript::InlandSea,
+    MapScript::Fjords,
+    MapScript::WaterWorld,
+    MapScript::LandOnly,
+    MapScript::GrandCanals,
+    MapScript::GrandCanalsTwo,
+    MapScript::Earth,
+    MapScript::TrueStartEarth,
+    MapScript::DuelPangaea,
+    MapScript::MirrorPlanet,
+    MapScript::MirrorTennisBall,
+    MapScript::MirrorContinents,
+    MapScript::Tetrahedron,
+    MapScript::MobiusStrip,
+    MapScript::Continents,
+];
+
+/// And the shapes they are laid on. The host's own is the flat one, the site
+/// opens on the planet.
+const SHAPES: [MapTopology; 5] = [
+    MapTopology::Flat,
+    MapTopology::Planet,
+    MapTopology::Portals,
+    MapTopology::Tetrahedron,
+    MapTopology::Mobius,
+];
+
+/// The setting `flag` names, or nothing when it is left to the seed. A name
+/// `read` does not know ends the run.
+fn asked<T>(args: &[String], flag: &str, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let id = text(args, flag, "drawn");
+    if id == "drawn" {
+        return None;
+    }
+    Some(read(&id).unwrap_or_else(|| {
+        eprintln!("{flag} does not know {id:?}");
+        std::process::exit(2);
+    }))
 }
 
 /// How long a unit or city may sit doing nothing before it is worth reporting.
@@ -1309,6 +1368,22 @@ fn main() {
     });
     let turns = number(&args, "--turns", i64::from(speed_turns.turns)).max(1) as u32;
     let quiet = args.iter().any(|arg| arg == "--quiet");
+    let roster_order = args.iter().any(|arg| arg == "--roster-order");
+    let map = asked(&args, "--map", MapScript::from_id);
+    let shape = asked(&args, "--shape", MapTopology::from_id);
+    let era = asked(&args, "--start-era", setup::start_era_from_id);
+    let modes: Vec<String> = text(&args, "--game-modes", "")
+        .split(',')
+        .filter(|mode| !mode.is_empty())
+        .map(str::to_string)
+        .collect();
+    if let Some(mode) = modes
+        .iter()
+        .find(|mode| !GAME_MODES.contains(&mode.as_str()))
+    {
+        eprintln!("unknown game mode {mode:?}; choose from {GAME_MODES:?}");
+        std::process::exit(2);
+    }
     // ⚠⚠ WHICH AGENT IS BEING AUDITED. `AdvancedAi::fleet` is
     // `AdvancedAi::new()` per seat -- the STOCK controller, with no repair
     // bundle and no ledger. That is not what ships: the native deployment
@@ -1332,6 +1407,14 @@ fn main() {
             city_states,
         );
         options.speed = speed.clone();
+        // The roster's own order seats the same few civilizations in every game,
+        // and the rules of all the others go unplayed.
+        options.randomize_civs = !roster_order;
+        let draw = seed as usize;
+        options.map_script = map.unwrap_or(MAPS[draw % MAPS.len()]);
+        options.map_topology = shape.unwrap_or(SHAPES[draw % SHAPES.len()]);
+        options.start_era = era.unwrap_or(0);
+        options.game_modes = modes.iter().cloned().collect();
         let mut g = Game::new_with(options);
         let mut ais = AdvancedAi::fleet(&g);
         if genome != "stock" {
@@ -1380,7 +1463,9 @@ fn main() {
 
         if !quiet {
             println!(
-                "seed {seed:<5} t{:<4} {:<10} {:<10} violations={} symptoms={}",
+                "seed {seed:<5} {} {} t{:<4} {:<10} {:<10} violations={} symptoms={}",
+                g.map_script.id(),
+                MapTopology::of_world(&g.map).id(),
                 g.reported_turn(),
                 g.victory_type.clone().unwrap_or_default(),
                 g.winner
@@ -1554,6 +1639,7 @@ mod tests {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: vec![
                 WarHighlight {
                     turn: 20,

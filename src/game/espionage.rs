@@ -75,7 +75,7 @@ impl Game {
             }
         }
         (self.tree_effect(pid, "spy_capacity")
-            + self.civ_contextual_modifier_effect(pid, "spy_capacity")
+            + self.leader_spy_capacity(pid)
             + self.player_modifier_effect(pid, "spy_capacity")
             + self.empire_building_sum(pid, |building| {
                 building.effects.get("spy_capacity").copied().unwrap_or(0.0)
@@ -273,11 +273,24 @@ impl Game {
         self.spy_promotion_effect(spy, &format!("mission_level_{kind}")) as i64
     }
 
-    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
+    /// The Eurekas a Spy of `owner` can take from `target`: technologies the
+    /// target has and the owner has neither learned nor boosted. The host
+    /// refuses the mission without one ("No Tech Boost to steal").
+    fn stealable_tech_boosts(
+        &self,
+        owner: usize,
+        target: usize,
+    ) -> impl Iterator<Item = Name> + '_ {
+        let thief = &self.players[owner];
         self.players[target]
             .techs
             .iter()
-            .any(|tech| !self.players[owner].techs.contains(tech))
+            .filter(|tech| !thief.techs.contains(*tech) && !thief.boosted_techs.contains(*tech))
+            .copied()
+    }
+
+    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
+        self.stealable_tech_boosts(owner, target).next().is_some()
     }
 
     pub(super) fn spy_city_has_stealable_work(&self, owner: usize, cid: u32) -> bool {
@@ -832,8 +845,6 @@ impl Game {
             .spy_mission_duration(spy, kind)
             .ok_or_else(|| "unknown Spy mission".to_string())?;
         let city = spy.city.ok_or_else(|| "Spy is not in a city".to_string())?;
-        let city_owner = self.cities[&city].owner;
-        self.break_promises_on_spying(pid, city_owner);
         self.spies.get_mut(&spy_id).unwrap().mission = Some(SpyMission {
             kind: kind.to_string(),
             city,
@@ -867,15 +878,9 @@ impl Game {
     }
 
     fn steal_tech_boosts(&mut self, attacker: usize, defender: usize, count: usize) {
-        let candidates: Vec<Name> = self.players[defender]
-            .techs
-            .iter()
-            .filter(|tech| {
-                !self.players[attacker].techs.contains(*tech)
-                    && !self.players[attacker].boosted_techs.contains(*tech)
-            })
+        let candidates: Vec<Name> = self
+            .stealable_tech_boosts(attacker, defender)
             .take(count)
-            .cloned()
             .collect();
         for tech in candidates {
             self.grant_eureka(attacker, tech);
@@ -1028,23 +1033,11 @@ impl Game {
                 }
                 self.sync_governor_cities(defender);
             }
+            // "Pillaging of the enemy Spaceport district", and nothing else: a
+            // project stops with the district and keeps its Production, as it
+            // does after an ordinary pillage.
             "disrupt_rocketry" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                let city = self.cities.get_mut(&city.id).unwrap();
-                if city.queue.first().is_some_and(|item| {
-                    matches!(item, Item::Project { project } if self.rules.projects.get(project.as_str()).is_some_and(|spec| spec.district == Some(crate::name!("spaceport"))))
-                }) {
-                    city.production = 0.0;
-                }
-                city.production_progress.retain(|key, _| {
-                    let Some(project) = key.strip_prefix("project:") else {
-                        return true;
-                    };
-                    self.rules
-                        .projects
-                        .get(project)
-                        .is_none_or(|spec| spec.district != Some(crate::name!("spaceport")))
-                });
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
@@ -1172,10 +1165,7 @@ impl Game {
             Outcome::Captured => true,
             Outcome::Killed => false,
         };
-        // A Spy that gets away costs nothing, and neither does one lost in a war.
-        if !self.is_at_war(defender, spy.owner) {
-            self.add_grievances(defender, spy.owner, 25.0);
-        }
+        self.break_promises_on_spying(spy.owner, defender);
         let counterspy = self.defending_counterspy(defender, mission.city, mission.target);
         self.reward_defending_spy(defender, counterspy, spy.level);
         if captured {

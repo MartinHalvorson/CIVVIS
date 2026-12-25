@@ -1150,7 +1150,8 @@
    "adjacent_polder_food": 1,
    "adjacent_polder_food_after_replaceable_parts": 2,
    "adjacent_polder_production_after_replaceable_parts": 1,
-   "gold_after_civil_engineering": 4
+   "gold_after_civil_engineering": 4,
+   "movement_change": 2
   }
  },
  "maori_pa": {

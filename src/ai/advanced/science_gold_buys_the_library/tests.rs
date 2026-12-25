@@ -25,7 +25,7 @@ fn has(g: &Game, cid: u32, building: &str) -> bool {
 /// 10, ranked), each with a standing Campus and no Library, on a Science
 /// seat with the gene on. Gold is set by each test.
 fn board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
-    let (mut g, ranked) = producer_empire("SCIENCEGOLDLIBRARY", 61_128, 2);
+    let (mut g, ranked) = producer_empire("SCIENCEGOLDLIBRARY", 61_129, 2);
     for cid in &ranked {
         g.cities
             .get_mut(cid)

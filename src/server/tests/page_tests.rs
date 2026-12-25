@@ -2338,6 +2338,8 @@ fn one_civilization_opens_into_its_dossier() {
     assert!(EMBEDDED_INDEX.contains("function toggleCivDossier(id)"));
     assert!(EMBEDDED_INDEX.contains("p.ai_plan"));
     assert!(EMBEDDED_INDEX.contains(".civ-dossier {"));
+    // It opens on what the civilization and its leader can do (#5303).
+    assert!(EMBEDDED_INDEX.contains("<div class=\"civ-dossier\">` + civAbilityLine(p.civ) +"));
     assert!(EMBEDDED_INDEX.contains("changed its grand strategy from"));
     // The gene program track: the strategy panel names the heuristic genes
     // steering the seats, fetched once from `/gene-program` beside the rules.
@@ -2615,6 +2617,22 @@ fn watching_a_civilization_frames_its_empire() {
     assert!(EMBEDDED_INDEX.contains("Number(unit.level) >= 3"));
     assert!(EMBEDDED_INDEX.contains("player log"));
     assert!(EMBEDDED_INDEX.contains("Spectator · combined summary"));
+    // Titles that end in "…" are fitted to the fraction of a pixel.
+    for title in [
+        "#side .section-title > span:last-child",
+        ".minimap-frame .minimap-label > span",
+    ] {
+        let rule = EMBEDDED_INDEX
+            .split_once(&format!("{{selector:\"{title}\""))
+            .unwrap()
+            .1;
+        assert!(
+            rule.split_once('}').unwrap().0.contains("exact:true"),
+            "{title}"
+        );
+    }
+    // The heading itself has no room for that, and showed "S…" at every width.
+    assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
 }
 
 #[test]

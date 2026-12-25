@@ -54,7 +54,8 @@ ERROR_CORRELATION = 0.4
 NOTE_READING = "z read from win and score share together"
 #: And of the guard: a ledger without it was decided by an earlier form of this
 #: rule, which this one cannot re-derive.
-NOTE_FORM = f"over {SHIPPED_SHARE:.0%} of the genome that shipped before stays on"
+NOTE_FORM = (f"over {SHIPPED_SHARE:.0%} of the genome that shipped before stays on, and a gene that only the "
+             "live game acts on (tools/live_only_genes.json) stays as it ships")
 #: ⭐ A TARGET MIX THAT IS READ WITH THE ONE BEFORE IT. A batch dealt another mix
 #: starts a fresh epoch, and every gene's evidence with it, because a gene is
 #: read over the plans its seats play. ProdMaxxer's plan joined the seven others
@@ -150,13 +151,16 @@ def together(win: tuple[float, float], share: tuple[float, float]) -> tuple[floa
 
 
 def decide(prior: set[str], proposed: set[str], reports: Iterable[dict], families: list[list[str]],
-           held_off: frozenset[str] = frozenset()) -> tuple[set[str], dict]:
+           held_off: frozenset[str] = frozenset(), live_only: frozenset[str] = frozenset()
+           ) -> tuple[set[str], dict]:
     """The genome to publish, and what each test decided.
 
     `prior` ships today, `proposed` is the latest-three selection, `reports`
-    are the published batches, the newest played first.
+    are the published batches, the newest played first. `live_only` are the
+    genes no simulated game reads (`tools/live_only_genes.py`): whatever a
+    batch says of one is chance, so no test here moves it.
     """
-    proposed = proposed - held_off
+    proposed = (proposed - live_only | prior & live_only) - held_off
     window = window_of(reports)
     win = readings(window, "win_delta_pp", "win_se_pp")
     share = readings(window, "share_delta_pp", "share_se_pp")
@@ -206,11 +210,12 @@ def decide(prior: set[str], proposed: set[str], reports: Iterable[dict], familie
     for tag in arrivals:
         leaving.update((set(family.get(tag, ())) - {tag}) & prior)
     ripped = sorted((tag for tag in prior - leaving
-                     if tag in charged and cost[tag][0] >= RIP_COST_PCT
+                     if tag in charged - live_only and cost[tag][0] >= RIP_COST_PCT
                      and z(tag) is not None and z(tag) <= -Z_BAR), key=z)[:RIP_LIMIT]
     leaving.update(ripped)
     star_off = sorted((tag for tag in prior - leaving
-                       if (star_z(tag) or 0.0) <= NORTH_STAR_OFF_Z and not clears(tag)),
+                       if tag not in live_only
+                       and (star_z(tag) or 0.0) <= NORTH_STAR_OFF_Z and not clears(tag)),
                       key=star_z)[:NORTH_STAR_LIMIT]
     leaving.update(star_off)
     genome = (prior | arrivals) - leaving

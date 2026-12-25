@@ -3320,3 +3320,298 @@ The engine before this change measures **16,995 decisions /
 `0x5ed4_8024_21cb_759b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v100 (2026-12-24) — combat, religion and research rules taken from their own rows
+
+`docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
+combat and unit rules, among them how Corps form, where allied land heals and
+what Battlecry counts against. "A blow passes over a peaceful civilian". "The
+last city is the end": a Settler no longer keeps a civilization that has lost its
+last city. "Culture and religion rules taken from their own rows": eighteen more,
+among them contact for the Writing Eureka, a Pantheon before a Religion, unspent
+Apostles, and a technology or civic that may be left for another and keeps its
+progress. "Four leaders' missing rows": Canada and surprise wars, Catherine's
+Spies, Mali's districts and the line of the Great Wall.
+
+The engine before this change measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The corrected engine measures
+**17,212 decisions / `0xc2e2_e121_32aa_c5a6`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v101 (2026-12-24) — war weariness is counted enemy by enemy
+
+A rules correction. Weariness from a fight counts against the enemy it was
+fought with and is halved or cleared enemy by enemy, as the game's own
+`Player_WarWeariness.csv` shows; the counts are in `docs/FIDELITY.md`. A few of
+the anchor's cities have another Amenity on some turns of war.
+
+The engine before this change measures **17,212 decisions /
+`0xc2e2_e121_32aa_c5a6`**. The corrected engine measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v102 (2026-12-24) — leftover Production is carried once
+
+A rules correction (`src/game/turn.rs`, `Game::production_left_over`). A finished
+build passes on the work paid before the turn plus the city's plain Production,
+less its cost, as the game's own `City_BuildQueue.csv` shows; the counts are in
+`docs/FIDELITY.md`. The anchor's cities keep less and finish some builds later. A
+city without a build now keeps its turns for the next one, and a Wonder finished
+elsewhere leaves half its work.
+
+The engine before this change measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The corrected engine measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v103 (2026-12-24) — worlds drawn by the shipped map scripts
+
+`docs/FIDELITY.md`, the sections on natural wonder sites, start positions, start
+biases and floodplains. Natural wonders stand where `NaturalWonderGenerator.lua`
+puts them, starts are drawn by the ground they stand on and dealt by bias, and
+floodplains follow their rivers. The same seed now draws another world, so the
+anchor's games are other games.
+
+The engine before this change measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The corrected engine measures
+**16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v104 (2026-12-24) — Barbarian camps and soldiers as the game logs them
+
+A rules correction (`src/game/barbarians.rs`, `src/game/barbarians/camp_recruits.rs`,
+`src/game/barbarians/raids.rs`). How many camps the world wants, where a new one
+stands, when a camp raises a soldier and how a raid gathers now follow the game's
+own logs. The counts are in `docs/FIDELITY.md`.
+
+The engine before this change measures **16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The corrected engine measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v105 (2026-12-24) — a disaster takes the citizen working the tile
+
+A rules correction (`src/game/disasters.rs`, `src/game/fires.rs`,
+`data/disasters.json`). Each struck tile loses the citizen working it at the
+odds of the game's `POPULATION_LOSS` row, not a fixed number at a struck City
+Center, and floods and eruptions wound a City Center and its walls. The live
+counts are in `docs/FIDELITY.md`. The anchor's cities lose citizens on other
+turns.
+
+The engine before this change measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The corrected engine measures **16,379 decisions /
+`0xe356_ee95_9d48_14bb`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v106 (2026-12-24) — Trade Routes last as long as the walk, and can be plundered
+
+`docs/FIDELITY.md`, "Plundered Trade Routes". A route lasts whole return trips of
+the tiles its Trader walks, where it counted the straight distance. A combat unit
+at war that stands on a Trader's tile can plunder it. The frozen controller never
+gives that order, but the Barbarians and city-states of its games do.
+
+The engine before this change measures **16,379 decisions /
+`0xe356_ee95_9d48_14bb`**. The corrected engine measures
+**16,458 decisions /
+`0xf8f5_7623_0c86_d4db`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v107 (2026-12-24) — city-states keep up with the majors and never revolt
+
+A rules correction in three parts, counted on live games in `docs/FIDELITY.md`
+("city-states learn what half of the majors know, and never revolt"). Each turn a
+city-state gets one technology and one civic that at least half of the living
+majors know (`Game::city_state_learns`); its units need no strategic resources; and
+its Loyalty stays at 100. The anchor's city-states now defend with the units and
+Walls of the age and keep their cities, so every profile with one plays on.
+
+The engine before this change measures **16,458 decisions /
+`0xf8f5_7623_0c86_d4db`**. The corrected engine measures **16,398 decisions /
+`0x4ee9_87e1_65fe_2e50`**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
+
+## v108 (2026-12-24) — a Barbarian Scout takes the Builder it walks onto
+
+A rules correction (`src/game/barbarians.rs`). Since v104 a Barbarian Scout walks
+its whole turn, and its second step could end on a Builder or a Settler without
+taking it, with two players' units on one tile. It takes the unit now, as every
+other unit does, and stops there. The anchor's games lose a few civilians this way.
+
+The engine before this change measures **16,398 decisions /
+`0x4ee9_87e1_65fe_2e50`**. The corrected engine measures **16,339 decisions /
+`0xc5a4_892c_c864_5a97`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v109 (2026-12-24) — routes to a new enemy end, and garrisons fall with their city
+
+Rules corrections the self-play checker asked for (#9666). A Trade Route to a
+city-state ends when the city-state follows its Suzerain into a war against the
+route's owner (`docs/FIDELITY.md`, "A route to an enemy ends"). A levied garrison
+falls with its city or Encampment. A linked pair whose walk is cut short goes back
+together, a ship leaves a razed port, and a village no longer promotes a Rock Band.
+
+The engine before this change measures **16,339 decisions /
+`0xc5a4_892c_c864_5a97`**. The corrected engine measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v110 (2026-12-24) — Delegations end, visibility has a top, and Envoys go to a Suzerain's city-states
+
+Rules corrections (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/trade_routes.rs`). A Delegation ends with its sender's Diplomatic
+Service, neither mission goes to a rival after a denouncement, Diplomatic
+Visibility stops at four levels, and a city-state its Suzerain brought into a war
+still takes Envoys. Which of these moved the anchor was not traced.
+
+The engine before this change measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The corrected engine measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The
+legacy planning configuration and the five anchor profiles are unchanged. This
+re-pin records a rules boundary and does not establish stronger play.
+
+## v111 (2026-12-24) — One disaster roll a turn, by river and by volcano
+
+An engine rule, not an AI change. The five profile games have disasters, and
+disasters now come from one roll a turn on the wheel the game logs: floods by
+known river, eruptions by awake volcano, the rest by the size of the map. Storms
+run four to eight tiles a turn down the wind belts and strike each tile once,
+hurricanes form on deep Ocean alone, and droughts on Grassland and Plains. The
+anchor meets other floods and storms, so other tiles are pillaged and enriched
+and it answers them differently.
+
+The engine before this change measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The corrected engine measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v112 (2026-12-24) — A village seldom repeats a kind of reward
+
+An engine rule, not an AI change. A tribal village used to draw one of its seven
+kinds of reward evenly. A kind now weighs half as much each time the player has
+had it, and kinds and rewards with nothing to give today are left out of the
+draw, as the game's logged rolls have it. The anchor finds other rewards in the
+same villages, and plays on from there.
+
+The engine before this change measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v113 (2026-12-24) — A starved city stands one deficit short of growing back
+
+An engine rule, not an AI change. A city that starves used to begin again with an
+empty Food box. It now keeps what a citizen fewer needs to grow, less the Food it
+is short of each turn, as the game's logs have it, so it grows back as soon as it
+is fed. The anchor takes as many decisions and answers a few of them differently.
+
+The engine before this change measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The corrected engine measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v114 (2026-12-24) — A city's borders take the nearest ring first
+
+An engine rule, not an AI change. A ring out from the City Center costs a border
+200, as the game's two shipped prices add up to, and not 100. A city finishes a
+ring before a Resource draws it on, and within the ring it goes by the order of
+1,350 logged tiles. The anchor's cities hold other tiles, and it works and
+builds on them.
+
+The engine before this change measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The corrected engine measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v115 (2026-12-25) — a Trading Post abroad refills a Trader's range
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
+counting its tiles again at a Trading Post in any city but an enemy's, and not
+only in its owner's own cities, so the anchor has more routes to choose from.
+
+The engine before this change measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The corrected engine measures **16,568 decisions /
+`0x4b1d_a0a7_eeaa_fd05`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v116 (2026-12-25) — a route's way adds to its Gold
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route abroad earns
+more Gold for the water and Railroad tiles on its way, and a Trader embarks at a
+City Center, a Harbor or a Canal and not from any coast its owner holds, so the
+anchor chooses other routes and has other Gold to spend.
+
+The engine before this change measures **16,568 decisions /
+`0x4b1d_a0a7_eeaa_fd05`**. The corrected engine measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v117 (2026-12-25) — seven Historic Moments come as often as in the game
+
+A rules correction (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/disasters.rs`, `src/game/city_states.rs`). A floodable river, a volcano
+and a flood held back pay one Moment a player, and a Natural Wonder pays one for
+the first city beside it. A rival's homeland is no find, while a second continent
+in sight of the start is. As many Envoys as a hostile Suzerain topple it. The
+anchor's ages turn on other Era Score.
+
+The engine before this change measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The corrected engine measures **16,538 decisions /
+`0x5861_5217_1bfd_44ca`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v118 (2026-12-25) — a new Suzerain gets the city-state's map
+
+A rules correction (`src/game/visibility.rs`). A city-state shows its Suzerain all
+it has explored, and an Earth Satellite finds the Natural Wonders and meets the
+peoples of the ground it uncovers. The anchor knows more of its world, sooner.
+
+The engine before this change measures **16,538 decisions /
+`0x5861_5217_1bfd_44ca`**. The corrected engine measures **16,539 decisions /
+`0x4e90_841a_d0bd_5517`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v119 (2026-12-25) — home tourists count the Culture put into civics
+
+A rules correction (`src/game/study.rs`). Home tourists count Culture as civics take
+it, free civics included, where they counted it as earned. A Eureka or Inspiration
+pays no more than its study still asks, and a windfall goes into the study at hand.
+
+The engine before this change measures **16,539 decisions /
+`0x4e90_841a_d0bd_5517`**. The corrected engine measures
+**16,712 decisions /
+`0x7e54_abea_1cb9_fd75`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v120 (2026-12-25) — whole disaster slices, and luxuries down one queue
+
+Two rules corrections (`src/game/disasters.rs`, `src/game/amenities.rs`). Every slice
+of the disaster wheel is a whole number, as the climate screen shows. Luxuries that
+serve six cities are shared out first, and level cities are served in the order the
+last luxury left them.
+
+The engine before this change measures **16,712 decisions /
+`0x7e54_abea_1cb9_fd75`**. The corrected engine measures
+**17,138 decisions /
+`0x139f_2cb6_6fff_58f8`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

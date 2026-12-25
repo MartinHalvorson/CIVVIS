@@ -1,0 +1,611 @@
+//! Every decision of the planner, as the order the host takes.
+//!
+//! [`translate_with_pos`] is a table: one arm to each `Action`, in the shape the
+//! mod's `applyOrder` reads. Names are spelled in `names`, ids looked up in
+//! `targets`. Each operation and its parameters were read from the installed game;
+//! where that is not plain from the name, the arm says which file.
+//!
+//! There is no attack operation: a melee strike, a theological one and the capture
+//! of a civilian are all a `MOVE_TO` onto the defended plot with the ATTACK modifier
+//! (`Base/Assets/UI/Civ6Common.lua:152-163`), which the mod adds for these verbs.
+//! Without it the unit walks next to the plot and stops.
+
+use civvis::game::{native_war_statement, Action, DealItems, MIRRORED_SEAT};
+use civvis::mirror::{self, LiveMirror, StateCity, StateSnapshot, StateUnit};
+use civvis::{hex, Pos};
+use std::collections::BTreeMap;
+
+use super::{border_buy_ceiling, own_unit, sale_floor, sale_verb, Order};
+
+#[path = "translation/names.rs"]
+mod names;
+#[path = "translation/targets.rs"]
+mod targets;
+
+pub(crate) use names::*;
+pub(crate) use targets::*;
+
+pub(crate) fn translate(
+    action: &Action,
+    mirror_state: &LiveMirror,
+    state: &StateSnapshot,
+) -> Option<Order> {
+    translate_with_pos(action, mirror_state, state, &mut BTreeMap::new())
+}
+
+/// `action` as an order, or `None` for one that is not sent; the caller counts those
+/// by name in the turn's `skipped` note.
+///
+/// `running_pos` is where the units stand after the orders before this one.
+pub(crate) fn translate_with_pos(
+    action: &Action,
+    mirror_state: &LiveMirror,
+    state: &StateSnapshot,
+    running_pos: &mut BTreeMap<u32, Pos>,
+) -> Option<Order> {
+    let mut bridge = Bridge {
+        mirror: mirror_state,
+        state,
+        running_pos,
+    };
+    match action {
+        // ---- a unit moves
+        Action::MoveTo { unit, to } | Action::Move { unit, to } => bridge.step(*unit, *to),
+        Action::Swap { unit, other } => bridge.swap(*unit, *other),
+        Action::AirRebase { unit, to } => bridge.aim(*unit, "REBASE", *to),
+        // The shipped "Deploy": a fighter flies to a plot and intercepts from there.
+        Action::AirPatrol { unit, to } => bridge.aim(*unit, "PATROL", *to),
+        Action::LinkUnits { unit, with } => bridge.join(*unit, "ENTER_FORMATION", *with),
+        Action::UnlinkUnits { unit } => bridge.act(*unit, "EXIT_FORMATION"),
+        // Two standard units make a Corps and a third an Army
+        // (`Game::can_combine_units`); the host has a command for each.
+        Action::CombineUnits { unit, with } => {
+            let verb = if bridge.is_standard(*unit) && bridge.is_standard(*with) {
+                "FORM_CORPS"
+            } else {
+                "FORM_ARMY"
+            };
+            bridge.join(*unit, verb, *with)
+        }
+
+        // ---- a unit fights
+        Action::Attack { unit, target } | Action::TheologicalAttack { unit, target } => {
+            bridge.aim(*unit, "ATTACK", *target)
+        }
+        Action::Ranged { unit, target } => bridge.aim(*unit, "RANGE_ATTACK", *target),
+        // Strategic bombing is an air attack too (`UnitPanel.lua:3629`).
+        Action::AirStrike { unit, target } | Action::AirPillage { unit, target } => {
+            bridge.aim(*unit, "AIR_ATTACK", *target)
+        }
+        Action::CoastalRaid { unit, target } => bridge.aim(*unit, "COASTAL_RAID", *target),
+        Action::Pillage { unit } => bridge.act(*unit, "PILLAGE"),
+        Action::Fortify { unit } => bridge.fortify(*unit),
+        Action::CityStrike { city, target } => {
+            bridge.city("city_strike", *city, None, Some(plot(*target)))
+        }
+        // The mod finds the Encampment among the city's districts.
+        Action::EncampmentStrike { city, target } => {
+            bridge.city("encampment_strike", *city, None, Some(plot(*target)))
+        }
+        Action::DistrictStrike {
+            city,
+            source,
+            target,
+        } => bridge.district_strike(*city, *source, *target),
+        Action::WmdStrike {
+            city,
+            target,
+            thermonuclear,
+        } => bridge.launch(*city, *target, *thermonuclear),
+
+        // ---- a unit works
+        Action::FoundCity { unit } => bridge.act(*unit, "FOUND_CITY"),
+        Action::Improve { unit, improvement } => bridge.act(*unit, civ6_improve_verb(improvement)),
+        Action::RepairImprovement { unit } => bridge.act(*unit, "REPAIR"),
+        Action::ClearContamination { unit } => bridge.act(*unit, "CLEAR_CONTAMINATION"),
+        Action::ContributeProject { unit, city } => bridge.contribute_project(*unit, *city),
+        Action::ContributeDistrict { unit, city } => bridge.contribute_district(*unit, *city),
+        // The host takes the plot of the city a Trader goes to.
+        Action::TradeRoute { unit, city } => {
+            bridge.aim(*unit, "TRADE_ROUTE", bridge.city_pos(*city)?)
+        }
+        Action::TransferTrader { unit, city } => {
+            bridge.aim(*unit, "TELEPORT_TO_CITY", bridge.city_pos(*city)?)
+        }
+        Action::PerformConcert { unit } => bridge.act(*unit, "TOURISM_BOMB"),
+        Action::UpgradeUnit { unit } => bridge.act(*unit, "UPGRADE"),
+        Action::DisbandUnit { unit } => bridge.act(*unit, "DELETE"),
+        // A Spy's id is its unit's (`seat_live_spies`).
+        Action::Promote { unit, promotion }
+        | Action::PromoteSpy {
+            spy: unit,
+            promotion,
+        } => {
+            let promotion = civ6_unit_promotion_name(promotion.as_str());
+            bridge.act(*unit, format!("PROMOTE:{promotion}"))
+        }
+        Action::AssignSpy { spy, city } => {
+            bridge.aim(*spy, "SPY_TRAVEL_NEW_CITY", bridge.city_pos(*city)?)
+        }
+        // The engine's missions are the host's, in small letters. Without the plot
+        // a mission does nothing and says nothing.
+        Action::SpyMission {
+            spy,
+            mission,
+            target,
+        } => bridge.aim(*spy, format!("SPY_{}", mission.to_uppercase()), *target),
+
+        // ---- a religious unit acts where it stands, so nothing else crosses
+        Action::Spread { unit } => bridge.act(*unit, "SPREAD_RELIGION"),
+        Action::HealReligious { unit } => bridge.act(*unit, "RELIGIOUS_HEAL"),
+        Action::RemoveHeresy { unit } => bridge.act(*unit, "REMOVE_HERESY"),
+        Action::CondemnHeretic { unit, .. } => bridge.act(*unit, "CONDEMN_HERETIC"),
+        Action::LaunchInquisition { unit } => bridge.act(*unit, "LAUNCH_INQUISITION"),
+        Action::ConvertBarbarians { unit } => bridge.act(*unit, "CONVERT_BARBARIANS"),
+        // The host then asks which belief; the mod answers with this one.
+        Action::EvangelizeBelief { unit, belief } => {
+            let belief = civ6_belief_type(belief);
+            bridge.act(*unit, format!("EVANGELIZE_BELIEF:{belief}"))
+        }
+
+        // ---- a city
+        Action::Produce { city, item } => {
+            let name = civ6_live_build_name(item, &mirror_state.game)?;
+            bridge.city("produce", *city, Some(name), civ6_build_pos(item))
+        }
+        // For a unit `x` is the formation: 0 standard, 1 Corps, 2 Army.
+        Action::Buy {
+            city,
+            unit,
+            formation,
+            currency,
+        } => {
+            let formation = Some((*formation as i32, -1));
+            bridge.buy(*city, currency, civ6_unit_type(unit), formation)
+        }
+        Action::BuyBuilding {
+            city,
+            building,
+            currency,
+        } => bridge.buy(*city, currency, civ6_building_type(building), None),
+        Action::BuyDistrict {
+            city,
+            district,
+            pos,
+            currency,
+        } => bridge.buy(
+            *city,
+            currency,
+            civ6_district_type(district),
+            Some(plot(*pos)),
+        ),
+        Action::BuyPlot { city, pos, cost } => {
+            let cap = format!("GOLD_CAP={cost:.6}");
+            bridge.city("buy_plot", *city, Some(cap), Some(plot(*pos)))
+        }
+        Action::KeepCity { city } => bridge.dispose(*city, "KEEP"),
+        Action::RazeCity { city } => bridge.dispose(*city, "RAZE"),
+        Action::LiberateCity { city } => bridge.dispose(*city, "LIBERATE"),
+        Action::RestoreCity { city } => bridge.dispose(*city, "RESTORE"),
+
+        // ---- the empire
+        Action::Research { tech, .. } => seat("research", civ6_tech_name(tech.as_str())),
+        Action::Civic { civic, .. } => seat("civic", civ6_civic_name(civic.as_str())),
+        Action::Government { government } => {
+            seat("government", civ6_government_name(government))
+        }
+        Action::ChoosePantheon { belief } => seat("pantheon", civ6_belief_type(belief)),
+        Action::ChooseDedication { dedication } => {
+            seat("dedication", civ6_dedication_name(dedication.as_str())?)
+        }
+        Action::FoundReligion { follower, founder } => {
+            if !host_prophet_ready_to_found(state) {
+                return None;
+            }
+            let (follower, founder) = (civ6_belief_type(follower), civ6_belief_type(founder));
+            seat("religion", format!("{follower},{founder}"))
+        }
+        // The mod finds which person the class offers now.
+        Action::RecruitGreatPerson { kind } => seat("gp_recruit", civ6_great_person_class(kind)),
+        Action::PatronizeGreatPerson { kind, currency } if currency == "faith" => {
+            seat("gp_patronize_faith", civ6_great_person_class(kind))
+        }
+        Action::PatronizeGreatPerson { kind, .. } => {
+            seat("gp_patronize", civ6_great_person_class(kind))
+        }
+        Action::AppointGovernor { governor, city } => {
+            let governor = mirror::civ6_governor_name(governor.as_str())?;
+            let (city, owner) = host_city_target(mirror_state, state, *city)?;
+            order("governor_appoint", Some(city), governor, Some((owner, -1)))
+        }
+        Action::ReassignGovernor { governor, city } => {
+            let governor = mirror::civ6_governor_name(governor.as_str())?;
+            let (city, owner) = host_city_target(mirror_state, state, *city)?;
+            order("governor_assign", Some(city), governor, Some((owner, -1)))
+        }
+        Action::PromoteGovernor {
+            governor,
+            promotion,
+        } => {
+            let governor = mirror::civ6_governor_name(governor.as_str())?;
+            let promotion = mirror::civ6_governor_promotion(promotion.as_str())?;
+            seat("governor_promote", format!("{governor},{promotion}"))
+        }
+
+        // ---- the other players
+        Action::DeclareWar { player } => bridge.player("war", *player, "DECLARE"),
+        // The casus belli crosses: Canada may not declare a surprise war.
+        Action::DeclareWarWithCasusBelli {
+            player,
+            casus_belli,
+        } => bridge.player("war", *player, native_war_statement(casus_belli)?),
+        Action::MakePeace { player } => bridge.player("peace", *player, "MAKE_PEACE"),
+        // The planner makes peace, friends and allies by a deal, so that the other
+        // side's own valuation answers. The host has a session for each; an alliance
+        // asks for the friendship first while there is none
+        // (`DiplomacyActionView_Expansion1.lua:141-217`). No other deal crosses.
+        Action::ProposeDeal {
+            player,
+            give_gold,
+            give_gpt,
+            request_gold,
+            open_borders,
+            friendship,
+            peace,
+            alliance,
+        } => {
+            let free = [give_gold, give_gpt, request_gold]
+                .iter()
+                .all(|gold| **gold <= 0.0);
+            match alliance {
+                _ if *peace => bridge.player("peace", *player, "MAKE_PEACE"),
+                _ if !free => None,
+                Some(kind) => bridge.player("alliance", *player, civ6_alliance_type(kind)?),
+                None if *friendship && !open_borders => {
+                    bridge.player("friendship", *player, "DECLARE_FRIEND")
+                }
+                None => None,
+            }
+        }
+        Action::Trade {
+            player,
+            offer,
+            request,
+        } => bridge.trade(*player, offer, request),
+        Action::SendDelegation { player } => {
+            bridge.player("delegation", *player, "DIPLOMATIC_DELEGATION")
+        }
+        Action::SendEmbassy { player } => {
+            bridge.player("delegation", *player, "RESIDENT_EMBASSY")
+        }
+        Action::Denounce { player } => bridge.player("denounce", *player, "DENOUNCE"),
+        // One order to an envoy.
+        Action::SendEnvoy { player } => bridge.minor("envoy", *player, "GIVE_INFLUENCE_TOKEN"),
+        // The mod pays the host's own price, or refuses.
+        Action::LevyMilitary { player } => bridge.minor("levy", *player, "LEVY_MILITARY"),
+
+        // ---- not sent
+        //
+        // No wildcard: a new `Action` does not compile until it has an arm above or
+        // a reason here. Air strikes, swaps, coastal raids and nuclear strikes each
+        // reached the live board as nothing at all while this match ended in `_`.
+        //
+        // The mod answers the host's popups and posts its own Governors, and the
+        // harness ends the turn.
+        Action::AcceptDeal { .. }
+        | Action::RejectDeal { .. }
+        | Action::CongressVote { .. }
+        | Action::CallSpecialSession { .. }
+        | Action::EndTurn
+        | Action::AssignGovernor { .. }
+        // The caller folds every policy change into one order for the deck.
+        | Action::SlotPolicy { .. }
+        | Action::UnslotPolicy { .. }
+        // Game modes the live seat does not play, and CIVVIS's own Future Era.
+        | Action::ChooseSecretSociety { .. }
+        | Action::FoundCorporation { .. }
+        | Action::MoveProduct { .. }
+        | Action::AimMassDriver { .. }
+        | Action::MassDriverStrike { .. }
+        // Orders the host has and the bridge does not send yet.
+        | Action::BuildRailroad { .. }
+        | Action::DemandGold { .. }
+        | Action::PlunderTradeRoute { .. }
+        | Action::PriorityTarget { .. }
+        | Action::ProposeDefensivePact { .. }
+        | Action::ProposeJointWar { .. }
+        | Action::RequestPromise { .. }
+        | Action::Upgrade { .. } => None,
+    }
+}
+
+fn plot(pos: Pos) -> (i32, i32) {
+    hex::axial_to_offset(pos.0, pos.1)
+}
+
+fn order(
+    kind: &'static str,
+    subject: Option<i64>,
+    verb: impl Into<String>,
+    pos: Option<(i32, i32)>,
+) -> Option<Order> {
+    Some(Order {
+        kind,
+        subject,
+        verb: Some(verb.into()),
+        pos,
+    })
+}
+
+/// An order of the empire's own, with nothing to point at.
+fn seat(kind: &'static str, verb: impl Into<String>) -> Option<Order> {
+    order(kind, None, verb, None)
+}
+
+/// What a decision is translated with: the planning board, the host's own frame, and
+/// where the units stand by now.
+struct Bridge<'a> {
+    mirror: &'a LiveMirror,
+    state: &'a StateSnapshot,
+    running_pos: &'a mut BTreeMap<u32, Pos>,
+}
+
+impl Bridge<'_> {
+    fn unit(&self, unit: u32, verb: impl Into<String>, pos: Option<(i32, i32)>) -> Option<Order> {
+        let unit = *self.mirror.civ6_of.get(&unit)?;
+        order("unit", Some(unit), verb, pos)
+    }
+
+    /// A unit's order that needs nothing but the unit.
+    fn act(&self, unit: u32, verb: impl Into<String>) -> Option<Order> {
+        self.unit(unit, verb, None)
+    }
+
+    /// A unit's order aimed at a plot.
+    fn aim(&self, unit: u32, verb: impl Into<String>, at: Pos) -> Option<Order> {
+        self.unit(unit, verb, Some(plot(at)))
+    }
+
+    /// A unit's order aimed at another of our units: not a plot, but that unit's
+    /// owner and id.
+    fn join(&self, unit: u32, verb: &str, with: u32) -> Option<Order> {
+        let with = *self.mirror.civ6_of.get(&with)?;
+        self.unit(
+            unit,
+            verb,
+            Some((self.state.seat.local_player, with as i32)),
+        )
+    }
+
+    fn city(
+        &self,
+        kind: &'static str,
+        city: u32,
+        verb: Option<String>,
+        pos: Option<(i32, i32)>,
+    ) -> Option<Order> {
+        Some(Order {
+            kind,
+            subject: Some(host_city_id(self.mirror, city)?),
+            verb,
+            pos,
+        })
+    }
+
+    /// An order about another player. One the host has not shown us crosses without
+    /// a subject, and the mod refuses it by name.
+    fn player(&self, kind: &'static str, player: usize, verb: &str) -> Option<Order> {
+        let player = host_player_target(self.mirror, self.state, player);
+        order(kind, player, verb, None)
+    }
+
+    fn minor(&self, kind: &'static str, player: usize, verb: &str) -> Option<Order> {
+        let minor = host_minor_target(self.mirror, self.state, player)?;
+        order(kind, Some(minor), verb, None)
+    }
+
+    fn city_pos(&self, city: u32) -> Option<Pos> {
+        Some(self.mirror.game.cities.get(&city)?.pos)
+    }
+
+    /// Neither a Corps nor an Army, by the tier the host reported.
+    fn is_standard(&self, unit: u32) -> bool {
+        let unit = self.mirror.game.units.get(&unit);
+        unit.is_none_or(|unit| unit.formation == 0)
+    }
+
+    /// Where a unit stands after the orders before this one.
+    fn stands(&self, unit: u32) -> Option<Pos> {
+        let opening = || self.mirror.game.units.get(&unit).map(|unit| unit.pos);
+        self.running_pos.get(&unit).copied().or_else(opening)
+    }
+
+    /// A move onto the unit's own tile is not sent: the host refuses it and the unit
+    /// loses its turn. The way back in `A -> B -> A` is no such move.
+    fn step(&mut self, unit: u32, to: Pos) -> Option<Order> {
+        if self.stands(unit) == Some(to) {
+            return None;
+        }
+        let verb = if move_captures(&self.mirror.game, unit, to) {
+            "CAPTURE"
+        } else {
+            "MOVE_TO"
+        };
+        let order = self.aim(unit, verb, to)?;
+        self.running_pos.insert(unit, to);
+        Some(order)
+    }
+
+    /// `UNITOPERATION_SWAP_UNITS` takes the partner's plot (`Civ6Common.lua:160`).
+    fn swap(&mut self, unit: u32, other: u32) -> Option<Order> {
+        let partner = self.stands(other)?;
+        let order = self.aim(unit, "SWAP", partner)?;
+        if let Some(here) = self.stands(unit) {
+            self.running_pos.insert(unit, partner);
+            self.running_pos.insert(other, here);
+        }
+        Some(order)
+    }
+
+    /// The host refuses a unit that has no movement left, is embarked, or stands
+    /// fortified or alert already. On a replan an `operation` is still under way,
+    /// and will use the movement up.
+    fn fortify(&self, unit: u32) -> Option<Order> {
+        let order = self.act(unit, "FORTIFY")?;
+        let refused = own_unit(self.state, order.subject?).is_some_and(|actor| {
+            actor.moves <= 0.0
+                || actor.embarked == Some(true)
+                || actor.fortified
+                || actor.fortify_turns > 0
+                || match actor.activity.as_deref() {
+                    Some("sentry" | "hold") => true,
+                    Some("operation") => self.state.frame > 0,
+                    _ => false,
+                }
+        });
+        (!refused).then_some(order)
+    }
+
+    /// A Builder with a charge left, and the host's record of the city it would
+    /// give the charge to.
+    fn builder_and_city(&self, unit: u32, city: u32) -> Option<(&StateUnit, &StateCity)> {
+        let actor = own_unit(self.state, *self.mirror.civ6_of.get(&unit)?)?;
+        let city = host_city_id(self.mirror, city)?;
+        let city = self.state.cities.iter().find(|host| host.id == city)?;
+        let able =
+            actor.kind == "UNIT_BUILDER" && actor.build_charges.is_some_and(|charges| charges > 0);
+        able.then_some((actor, city))
+    }
+
+    /// The Royal Society's `PROJECT_PRODUCTION` acts where the Builder stands and
+    /// takes no parameter; the plot crosses for the mod to check.
+    fn contribute_project(&self, unit: u32, city: u32) -> Option<Order> {
+        let (actor, city) = self.builder_and_city(unit, city)?;
+        let here = (actor.x, actor.y);
+        let runs = city.producing.as_deref()?.starts_with("PROJECT_");
+        let on_district = city
+            .districts
+            .iter()
+            .any(|d| d.complete && !d.pillaged && (d.x, d.y) == here);
+        if !runs || !on_district {
+            return None;
+        }
+        self.unit(unit, "CONTRIBUTE_PROJECT", Some(here))
+    }
+
+    /// The Aztecs' `DISTRICT_PRODUCTION`, sent only from the foundation itself.
+    fn contribute_district(&self, unit: u32, city: u32) -> Option<Order> {
+        let (actor, city) = self.builder_and_city(unit, city)?;
+        let here = (actor.x, actor.y);
+        let head = city.producing.as_deref()?;
+        let on_foundation = city
+            .districts
+            .iter()
+            .any(|d| d.kind == head && !d.complete && !d.pillaged && (d.x, d.y) == here);
+        if self.state.seat.civ != "CIVILIZATION_AZTEC" || actor.moves <= 0.0 || !on_foundation {
+            return None;
+        }
+        self.unit(unit, "CONTRIBUTE_DISTRICT", Some(here))
+    }
+
+    fn buy(
+        &self,
+        city: u32,
+        currency: &str,
+        name: String,
+        pos: Option<(i32, i32)>,
+    ) -> Option<Order> {
+        match currency {
+            "gold" => self.city("purchase", city, Some(name), pos),
+            "faith" => self.city("purchase_faith", city, Some(name), pos),
+            _ => None,
+        }
+    }
+
+    /// A captured city's fate: one host command with a flag for each answer
+    /// (`Base/Assets/UI/Popups/RazeCity.lua:17-48`). LIBERATE gives it to its
+    /// founder. The plot crosses so that the next frame can say who holds it.
+    fn dispose(&self, city: u32, verb: &str) -> Option<Order> {
+        let pos = plot(self.city_pos(city)?);
+        self.city("city", city, Some(verb.to_string()), Some(pos))
+    }
+
+    fn district_strike(&self, city: u32, source: Pos, target: Pos) -> Option<Order> {
+        let live = self.mirror.game.cities.get(&city)?;
+        let gun = live.defending_districts.iter().find(|d| d.pos == source)?;
+        let stands = |(kind, pos): (&_, &Pos)| *kind == gun.kind && *pos == source;
+        if !live.districts.iter().any(stands) {
+            return None;
+        }
+        let (x, y) = plot(source);
+        let source = Some(format!("{x}:{y}"));
+        self.city("district_strike", city, source, Some(plot(target)))
+    }
+
+    /// A carrier drops the device as a unit; a silo fires it as its city's command,
+    /// aimed from the silo's plot (`WorldInput.lua:2162`, `:2264`). The engine picks
+    /// the platform.
+    fn launch(&self, city: u32, target: Pos, thermonuclear: bool) -> Option<Order> {
+        let weapon = if thermonuclear {
+            "WMD_THERMONUCLEAR_DEVICE"
+        } else {
+            "WMD_NUCLEAR_DEVICE"
+        };
+        let game = &self.mirror.game;
+        let platforms = game.wmd_platforms(MIRRORED_SEAT, Some(city), target, thermonuclear);
+        let platform = platforms.first()?;
+        if let Some(carrier) = platform.unit {
+            return self.aim(carrier, weapon, target);
+        }
+        let (x, y) = plot(platform.from);
+        let verb = Some(format!("{x}:{y}:{weapon}"));
+        self.city("wmd_strike", city, verb, Some(plot(target)))
+    }
+
+    /// A sale for the rival's gold, with the least we take in `x`, or the purchase
+    /// of Open Borders, with the most we pay. See [`sale_verb`] and
+    /// [`border_buy_ceiling`]; nothing else in a `Trade` crosses.
+    fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
+        let game = &self.mirror.game;
+        let rival = || host_player_target(self.mirror, self.state, player);
+        if let Some(goods) = sale_verb(offer) {
+            let worth = game
+                .trade_utilities(MIRRORED_SEAT, player, offer, request)
+                .0;
+            let floor = sale_floor(request, worth)?;
+            return order("sell", rival(), goods, Some((floor, 0)));
+        }
+        let worth = game.passage_gold_value(MIRRORED_SEAT);
+        let ceiling = border_buy_ceiling(offer, request, worth)?;
+        order("buy", rival(), "OPEN_BORDERS", Some((ceiling, 0)))
+    }
+}
+
+/// Whether the host can take a `religion` order on this frame.
+///
+/// `UNITOPERATION_FOUND_RELIGION` wants a Pantheon and a Great Prophet with movement
+/// left on an activation plot, and then uses the Prophet up. No Prophet at all is
+/// therefore the state after that, when the host waits for the beliefs.
+fn host_prophet_ready_to_found(state: &StateSnapshot) -> bool {
+    let mut saw_prophet = false;
+    let mut ready_prophet = false;
+    for unit in &state.units {
+        if !unit.kind.eq_ignore_ascii_case("UNIT_GREAT_PROPHET") {
+            continue;
+        }
+        saw_prophet = true;
+        let on_activation_plot = unit.great_person.as_ref().is_none_or(|gp| {
+            gp.activation_plots
+                .iter()
+                .any(|p| p.distance == 0 || (p.x, p.y) == (unit.x, unit.y))
+        });
+        if unit.moves > 0.0 && on_activation_plot {
+            ready_prophet = true;
+            break;
+        }
+    }
+    if !saw_prophet {
+        return true;
+    }
+    state.pantheon.is_some() && ready_prophet
+}

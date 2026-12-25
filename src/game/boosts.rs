@@ -513,6 +513,8 @@ mod eureka_tests;
 mod inspiration_tests;
 #[cfg(test)]
 mod random_node_tests;
+#[cfg(test)]
+mod study_switch_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -522,15 +524,19 @@ impl Game {
         if self.eurekas_pay_in_full(pid) {
             return self.learn_from_eureka(pid, tech);
         }
+        // A Eureka pays no more than the technology still asks.
+        let left = self.science_left(pid, tech);
         let player = &mut self.players[pid];
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
         }
-        let credit = self.node_boost_credit(pid, tech, true);
+        let credit = self.node_boost_credit(pid, tech, true).min(left);
         if self.players[pid].research.as_deref() == Some(tech.as_str()) {
             self.players[pid].research_progress += credit;
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
-            self.players[pid].banked_eurekas.insert(tech, credit);
+            let bank = &mut self.players[pid].banked_eurekas;
+            let worked = bank.get(&tech).copied().unwrap_or(0.0);
+            bank.insert(tech, worked + credit);
         }
     }
 
@@ -569,29 +575,28 @@ impl Game {
         self.drop_obsolete_production(pid);
     }
 
-    pub(super) fn eureka_progress(&self, pid: usize, tech: Name) -> f64 {
+    /// Science waiting on a technology that is not under study: its Eureka,
+    /// and what was put into it before the player turned to another.
+    pub(super) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
         let player = &self.players[pid];
-        if !player.boosted_techs.contains(&tech) {
-            return 0.0;
+        match player.banked_eurekas.get(&tech) {
+            Some(&bank) => bank,
+            // Legacy saves and exports without a quote carry only the flag.
+            None if player.boosted_techs.contains(&tech) => self.node_boost_credit(pid, tech, true),
+            None => 0.0,
         }
-        // Legacy saves and exports without a quote carry only the flag.
-        player
-            .banked_eurekas
-            .get(&tech)
-            .copied()
-            .unwrap_or_else(|| self.node_boost_credit(pid, tech, true))
     }
 
-    pub(super) fn inspiration_progress(&self, pid: usize, civic: Name) -> f64 {
+    /// Culture waiting on a civic that is not under study.
+    pub(super) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
         let player = &self.players[pid];
-        if !player.boosted_civics.contains(&civic) {
-            return 0.0;
+        match player.banked_inspirations.get(&civic) {
+            Some(&bank) => bank,
+            None if player.boosted_civics.contains(&civic) => {
+                self.node_boost_credit(pid, civic, false)
+            }
+            None => 0.0,
         }
-        player
-            .banked_inspirations
-            .get(&civic)
-            .copied()
-            .unwrap_or_else(|| self.node_boost_credit(pid, civic, false))
     }
 
     /// Unpaid Science on one missing node. A path spends unassigned overflow
@@ -615,7 +620,7 @@ impl Game {
         let progress = if active {
             player.research_progress
         } else {
-            self.eureka_progress(pid, tech)
+            self.banked_science(pid, tech)
         };
         (self.tech_cost(tech.as_str()) - progress).max(0.0)
     }
@@ -626,7 +631,7 @@ impl Game {
         let progress = if player.civic.as_deref() == Some(civic.as_str()) {
             player.civic_progress
         } else {
-            self.inspiration_progress(pid, civic)
+            self.banked_culture(pid, civic)
         };
         (self.civic_cost(civic.as_str()) - progress).max(0.0)
     }
@@ -725,27 +730,26 @@ impl Game {
         }
     }
 
-    /// An Inspiration adds to the civilization's lifetime Culture when it is
-    /// awarded, even before that civic is selected. Store the same credit
-    /// for selection so a change of era cannot reprice past Culture.
+    /// An Inspiration counts as Culture put into its civic when it is awarded,
+    /// even before that civic is selected. Store the same credit for selection
+    /// so a change of era cannot reprice past Culture. It pays no more than the
+    /// civic still asks.
     pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name) {
+        let left = self.culture_left(pid, node);
         if self.players[pid].civics.contains(&node)
             || !self.players[pid].boosted_civics.insert(node)
         {
             return;
         }
-        let credit = self.node_boost_credit(pid, node, false);
-        // Battlefield uses a fixed tactical economy with no lifetime Culture.
-        // Incidental boost bookkeeping must not create a Culture economy there.
-        let earns_lifetime_culture = !self.is_arena();
+        let credit = self.node_boost_credit(pid, node, false).min(left);
+        self.count_culture_spent(pid, credit);
         let player = &mut self.players[pid];
-        if earns_lifetime_culture {
-            player.culture_lifetime += credit;
-        }
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
         } else {
-            player.banked_inspirations.insert(node, credit);
+            let bank = &mut player.banked_inspirations;
+            let worked = bank.get(&node).copied().unwrap_or(0.0);
+            bank.insert(node, worked + credit);
         }
     }
 
@@ -809,6 +813,9 @@ impl Game {
         if !technology && first && node == "early_empire" {
             self.reconcile_closed_border_units(None);
         }
+        if !technology && first && node == "diplomatic_service" {
+            self.recall_delegations(pid);
+        }
         if first {
             self.note_era_first_tree_node(pid, technology, node);
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
@@ -831,6 +838,9 @@ impl Game {
                 .entry("district_governor_titles".to_string())
                 .or_insert(0) += effects.get("governor_titles").copied().unwrap_or(0.0) as i64;
             if technology {
+                if node == "castles" {
+                    self.castles_bring_a_spy(pid);
+                }
                 let titles = self.leader_governor_titles(pid, node);
                 if titles > 0 {
                     *self.players[pid]
@@ -1053,9 +1063,8 @@ impl Game {
                 (total, n)
             }
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
-            ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
-                let o = &self.players[c.owner];
-                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
+            ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
+                other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1252,36 +1261,14 @@ impl Game {
         })
     }
 
+    /// "Meet 3 city-states": contact, by unit or by city, is the condition.
+    /// Seeing the city is only one way to make it.
     fn boost_met_city_states_count(&self, pid: usize) -> i64 {
-        let p = &self.players[pid];
-        if self.players.len() <= 64 {
-            let mut mask = 0u64;
-            for c in self.cities.values() {
-                let bit = 1u64 << c.owner;
-                if mask & bit != 0 {
-                    continue;
-                }
-                let o = &self.players[c.owner];
-                if o.is_minor && o.alive && p.explored.contains(&c.pos) {
-                    mask |= bit;
-                }
-            }
-            mask.count_ones() as i64
-        } else {
-            let mut met = vec![false; self.players.len()];
-            let mut total = 0i64;
-            for c in self.cities.values() {
-                if met[c.owner] {
-                    continue;
-                }
-                let o = &self.players[c.owner];
-                if o.is_minor && o.alive && p.explored.contains(&c.pos) {
-                    met[c.owner] = true;
-                    total += 1;
-                }
-            }
-            total
-        }
+        self.players[pid]
+            .met
+            .iter()
+            .filter(|&&minor| self.is_living_city_state(minor))
+            .count() as i64
     }
 
     fn boost_discovered_continent(&self, pid: usize) -> bool {
@@ -1633,9 +1620,8 @@ impl Game {
                 )
             }
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
-            ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
-                let o = &self.players[c.owner];
-                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
+            ParsedBoostTrigger::MetCiv => flag(self.players.iter().any(|other| {
+                other.id != pid && other.alive && other.is_major() && p.met.contains(&other.id)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1823,6 +1809,9 @@ impl Game {
             if technologies {
                 self.grant_free_technology(pid, node);
             } else {
+                // A free civic counts as Culture spent, all that it still asked.
+                let left = self.culture_left(pid, node);
+                self.count_culture_spent(pid, left);
                 let first = self.players[pid].civics.insert(node);
                 self.players[pid].boosted_civics.remove(&node);
                 if self.players[pid].civic.as_deref() == Some(node.as_str()) {

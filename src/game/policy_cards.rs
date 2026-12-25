@@ -15,6 +15,30 @@ use std::sync::OnceLock;
 use super::*;
 use crate::rules::PolicySpec;
 
+/// The per-item production effects `Game::item_prod_mult` reads. A card all
+/// of whose effects are in this list is a queue card: the production it adds
+/// to the items being built is the whole of what it does.
+const QUEUE_CARD_EFFECTS: [&str; 18] = [
+    "infantry_production_pct",
+    "cavalry_production_pct",
+    "naval_production_pct",
+    "air_production_pct",
+    "support_production_pct",
+    "carrier_production_pct",
+    "gdr_production_pct",
+    "spy_production_pct",
+    "builder_production_pct",
+    "settler_production_pct",
+    "wall_production_pct",
+    "military_port_production_pct",
+    "wonder_production_pct",
+    "classical_wonder_production_pct",
+    "renaissance_wonder_production_pct",
+    "project_production_pct",
+    "space_project_production_pct",
+    "nuclear_project_production_pct",
+];
+
 #[derive(Clone, Copy)]
 struct PolicyCatalogRow {
     card: Name,
@@ -26,6 +50,8 @@ struct PolicyCatalogRow {
     only_under: Option<Name>,
     replaces_start: u16,
     replaces_len: u16,
+    /// Every effect is an item-production bonus: see [`QUEUE_CARD_EFFECTS`].
+    queue_card: bool,
 }
 
 pub(crate) struct PolicyCatalog {
@@ -69,6 +95,12 @@ impl PolicyCatalog {
                 only_under: spec.only_under,
                 replaces_start,
                 replaces_len,
+                queue_card: !spec.dark_age
+                    && !spec.effects.is_empty()
+                    && spec
+                        .effects
+                        .keys()
+                        .all(|effect| QUEUE_CARD_EFFECTS.contains(&effect.as_str())),
             });
         }
         let government_legacies = rules
@@ -407,9 +439,31 @@ impl Game {
         })
     }
 
+    /// Whether every effect of `card` is an item-production bonus.
+    pub(crate) fn is_queue_card(&self, card: Name) -> bool {
+        with_policy_catalog(&self.rules, |cat| {
+            cat.cards
+                .iter()
+                .any(|row| row.queue_card && row.card == card)
+        })
+    }
+
     /// Cards the player has unlocked and may slot (not yet slotted, civic
     /// met, not obsoleted by an unlocked successor card).
     pub fn available_policies(&self, pid: usize) -> Vec<Name> {
+        self.available_policies_where(pid, |_| true)
+    }
+
+    /// The queue cards among [`Self::available_policies`].
+    pub(crate) fn available_queue_cards(&self, pid: usize) -> Vec<Name> {
+        self.available_policies_where(pid, |row| row.queue_card)
+    }
+
+    fn available_policies_where(
+        &self,
+        pid: usize,
+        wanted: impl Fn(&PolicyCatalogRow) -> bool,
+    ) -> Vec<Name> {
         let p = &self.players[pid];
         if p.is_minor {
             return vec![];
@@ -461,6 +515,10 @@ impl Game {
                         let oi = old_idx as usize;
                         obsolete_words[oi >> 6] |= 1u64 << (oi & 63);
                     }
+                }
+                // Asked here because an unwanted card still retires others.
+                if !wanted(row) {
+                    continue;
                 }
                 let card = row.card;
                 let already_slotted = if slotted_small {
