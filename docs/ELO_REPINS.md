@@ -3657,3 +3657,15 @@ The engine before this change measures **16,912 decisions /
 `0x13c0_5d22_c74c_6347`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v124 (2026-12-25) — artifacts lie where history happened
+
+A rules correction (`src/game/antiquities.rs`). No map is made with Antiquity Sites or
+Shipwrecks any more. They are laid when the first civilization learns Natural History,
+mostly where a village was taken, a camp dispersed, a battle fought or a ship sunk, and
+an Artifact is of that event's era and people. The opening draws of every game shift.
+
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
