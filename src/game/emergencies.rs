@@ -10,6 +10,9 @@
 //! | `nuclear` | a nuclear weapon used on a city | no friend or ally of the target | 60 | take the target's Capital |
 //! | `betrayal` | a war on a partner of an Alliance that reached level 2 | everyone | 60 | take the target's Capital |
 //!
+//! The Military Emergency's two tests, of its target and of its members, are
+//! here as well.
+//!
 //! No row names the city of the last two. In four live Betrayal Emergencies
 //! against us it was our Capital; the Nuclear one is read the same way.
 
@@ -102,6 +105,58 @@ impl Game {
     /// a battlefield or before the Medieval Era.
     pub(super) fn emergencies_are_heard_against(&self, target: usize) -> bool {
         !self.is_arena() && self.world_era >= 2 && self.players[target].is_major()
+    }
+
+    /// `REQUIRES_EMERGENCY_TARGET_IS_WINNING`, a Military Emergency's test of
+    /// its target: "leading in some victory type". Of 220 in live games 92 were
+    /// called on the leader in score and 175 on the leader of a lane.
+    pub(super) fn leads_a_victory(&self, pid: usize) -> bool {
+        let rivals: Vec<usize> = self
+            .players
+            .iter()
+            .filter(|player| player.id != pid && player.alive && player.is_major())
+            .map(|player| player.id)
+            .collect();
+        let score = self.score(pid);
+        if rivals.iter().all(|rival| self.score(*rival) <= score) {
+            return true;
+        }
+        let lanes = |player: usize| {
+            let races = self.victory_races(player, 0);
+            // Everyone starts with a Capital, so its own says nothing.
+            let taken = self
+                .cities
+                .values()
+                .filter(|city| city.is_capital && city.owner == player)
+                .filter(|city| city.original_owner != player)
+                .count() as f64;
+            [
+                ("science", races.science),
+                ("culture", races.culture),
+                ("religious", races.religious),
+                ("diplomatic", races.diplomatic),
+                ("domination", taken),
+            ]
+        };
+        let theirs: Vec<_> = rivals.iter().map(|rival| lanes(*rival)).collect();
+        lanes(pid).iter().enumerate().any(|(index, (lane, mine))| {
+            *mine > 0.0
+                && self.victory_lane_open(lane)
+                && theirs.iter().all(|rival| rival[index].1 <= *mine)
+        })
+    }
+
+    /// `REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`, a Military Emergency's test
+    /// of its members. A board without continents has only one.
+    pub(super) fn has_a_city_on_the_continent_of(&self, pid: usize, city: u32) -> bool {
+        let site = self.cities[&city].pos;
+        self.map
+            .get(site)
+            .is_none_or(|tile| tile.continent.is_none())
+            || self
+                .player_city_ids(pid)
+                .into_iter()
+                .any(|own| self.same_continent(self.cities[&own].pos, site))
     }
 
     /// Everyone who may be asked to join against `target`. A friend or an ally

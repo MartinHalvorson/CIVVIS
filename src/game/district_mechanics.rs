@@ -4317,6 +4317,10 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
+    // Its members have a city on the continent of the one that fell.
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     let position = game
         .map
         .tiles

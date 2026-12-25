@@ -6753,6 +6753,15 @@ was also asked for a Religious one 549 times, a Nuclear one 119 and a Betrayal o
 | Members who scored win | 100 Favor and a Relic | 100 Favor, and -3 for the target's units from then on | the same as Nuclear, in attacks on cities as well |
 | The target wins | 200 Favor and 250 pressure in every city within 9 | 200 Favor, and members' Citizens press 1 less on Loyalty | 200 Favor and the row below |
 
+**Whom a Military Emergency is called on.** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY`,
+in the text "leading in some victory type". The engine asked for the lead in score. Of
+220 in the live log 92 were called on the leader in score, and 175 on a leader in some
+lane: score, Diplomatic Victory points, visiting tourists, civilizations converted,
+Capitals taken or the space race (the others at the table led in one 56% of the time).
+🟡 The other 45 led in none that the log can show. Its members need a city on the
+continent of the one that fell (`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine
+asked everybody.
+
 **When a Religious one ends.** It is over as soon as it is decided. Of the 17 that
 live games saw to the end, 20 turns each, nine were lost on turn 11, the first that
 leaves fewer than ten, and three on turn 13. The five won ones took 12 to 14 turns.

@@ -180,8 +180,8 @@ fn betray(points: f64) -> Game {
 #[test]
 fn war_on_a_close_ally_of_old_calls_on_everyone() {
     // Level 2 takes 40 Alliance Points at Online.
-    assert!(betray(9.0).pending_emergencies.is_empty());
-    let mut game = betray(10.0);
+    assert!(betray(39.0).pending_emergencies.is_empty());
+    let mut game = betray(40.0);
     let capital = game.player_city_ids(0)[0];
     let proposal = &game.pending_emergencies[0];
     assert_eq!(proposal.kind, "betrayal");
@@ -258,4 +258,58 @@ fn a_nuclear_strike_calls_on_the_world_and_ends_in_strength_or_loyalty() {
         restored.players[1].emergency_marks,
         game.players[1].emergency_marks
     );
+}
+
+/// Player 0 takes a second city of player 1 with `edit` applied first.
+fn after_taking_a_city(edit: impl Fn(&mut Game)) -> Vec<EmergencyProposal> {
+    let mut game = world(4, 91_305);
+    let site = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+        .map(|(position, _)| *position)
+        .find(|position| {
+            game.cities
+                .values()
+                .all(|city| game.wdist(city.pos, *position) >= 3)
+        })
+        .unwrap();
+    let city = game.found_city_for(1, site, None);
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
+    game.at_war.insert(pair(0, 1));
+    // Player 3 is far ahead in score, and nobody is ahead in anything else.
+    for tech in game.rules.techs.keys().cloned().collect::<Vec<_>>() {
+        game.players[3].techs.insert(tech);
+    }
+    edit(&mut game);
+    game.capture_city(city, 0);
+    game.pending_emergencies
+}
+
+#[test]
+fn a_military_emergency_is_called_on_the_leader_of_any_lane() {
+    assert!(after_taking_a_city(|_| {}).is_empty());
+    let called = after_taking_a_city(|game| game.players[0].dvp = 5);
+    assert_eq!(called.len(), 1);
+    assert_eq!(called[0].kind, "military");
+    assert_eq!(called[0].eligible, BTreeSet::from([1, 2, 3]));
+    // Level with another leader is leading; behind one is not.
+    let behind = after_taking_a_city(|game| {
+        game.players[0].dvp = 5;
+        game.players[2].dvp = 6;
+    });
+    assert!(behind.is_empty());
+}
+
+#[test]
+fn a_military_emergency_asks_those_with_a_city_on_its_continent() {
+    let called = after_taking_a_city(|game| {
+        game.players[0].dvp = 5;
+        let overseas = game.cities[&game.player_city_ids(2)[0]].pos;
+        game.map.tiles.get_mut(&overseas).unwrap().continent = Some(1);
+    });
+    assert_eq!(called[0].eligible, BTreeSet::from([1, 3]));
 }

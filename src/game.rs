@@ -19179,16 +19179,8 @@ impl Game {
         }
 
         let city_state = self.players[defeated].is_city_state();
-        if !city_state {
-            let leading_score = self
-                .players
-                .iter()
-                .filter(|player| player.alive && player.is_major())
-                .map(|player| self.score(player.id))
-                .max();
-            if leading_score != Some(self.score(target)) {
-                return;
-            }
+        if !city_state && !self.leads_a_victory(target) {
+            return;
         }
 
         let eligible: BTreeSet<usize> = self
@@ -19202,11 +19194,14 @@ impl Game {
                     && !self.are_allied(player.id, target)
             })
             .filter(|player| {
-                !city_state
-                    || player
+                if city_state {
+                    player
                         .envoys
                         .iter()
                         .any(|(minor, count)| *minor == defeated && *count > 0)
+                } else {
+                    self.has_a_city_on_the_continent_of(player.id, city)
+                }
             })
             .map(|player| player.id)
             .collect();
