@@ -63,6 +63,12 @@ pub(super) fn answer_orders(
         return (orders, notes);
     };
     let position = position_for(state, &board, lane);
+    // What a computer player offers for Favor is weighed against Favor that
+    // decides nothing here, not against another table's market.
+    let to_ai = Position {
+        idle_favor_gold: super::hotseat_favor::idle_point_gold(state),
+        ..position.clone()
+    };
     let works = own_works(state);
     let turn = i64::from(state.turn);
     let mut seen: BTreeSet<usize> = BTreeSet::new();
@@ -73,6 +79,11 @@ pub(super) fn answer_orders(
         let Ok(id) = i32::try_from(deal.id) else {
             notes.push(format!("own_price_deal={}:id_out_of_range", deal.from));
             continue;
+        };
+        let position = if deal.from_kind == "ai" {
+            &to_ai
+        } else {
+            &position
         };
         let partner = state.rivals.iter().find(|rival| rival.player == deal.from);
         let mut refused = answer::refused_terms(&board.outcomes, deal.from, turn);
@@ -102,7 +113,7 @@ pub(super) fn answer_orders(
         let answered = if quoted {
             Some(Answer::Accept)
         } else {
-            answer::answer(&position, deal, partner, &works, &exchange)
+            answer::answer(position, deal, partner, &works, &exchange)
         };
         let Some(answered) = answered else {
             notes.push(format!("own_price_deal={}:unpriced", deal.from));
@@ -745,6 +756,36 @@ mod tests {
         let (to_ai, notes) = answer_orders(&state, Some(civvis::ai::VictoryTarget::Science));
         assert_eq!(rendered(&to_ai), rendered(&orders[1..]));
         assert!(notes[0].starts_with("own_price_deal=1:ai_accept_only:REJECT:"));
+    }
+
+    /// Game 6, seat 1, turn 81: we asked for 133 Gold, RHAI answered twenty a
+    /// turn for our 96 Favor, and the seat let it lapse at 5.5 a point.
+    #[test]
+    fn idle_favor_goes_for_what_a_computer_player_pays() {
+        use civvis::ai::VictoryTarget::{Diplomacy, Science};
+        let mut state = canada_with_deals(0);
+        state.favor = Some(116.0);
+        state.world_era = Some(2);
+        let offered = |per_turn: i64| {
+            serde_json::json!({"v": 1,
+                "counterparts": [{"player": 3, "kind": "ai"}],
+                "incoming": [{"from": 3, "id": 1892196625, "from_kind": "ai",
+                    "give": [{"type": "FAVOR", "amount": 96}],
+                    "get": [{"type": "GOLD", "amount": per_turn, "duration": 30}]}]})
+        };
+        state.deals = Some(offered(20));
+        let (orders, notes) = answer_orders(&state, Some(Science));
+        assert_eq!(orders.len(), 1, "{notes:?}");
+        assert_eq!(orders[0].verb.as_deref(), Some("ACCEPT"));
+        // A Diplomacy seat's Favor is its votes.
+        assert!(answer_orders(&state, Some(Diplomacy)).0.is_empty());
+        // RHAI's token answers stay where they are.
+        state.deals = Some(offered(3));
+        assert!(answer_orders(&state, Some(Science)).0.is_empty());
+        // From ten points on the bank is votes again.
+        state.deals = Some(offered(20));
+        state.dvp = Some(super::super::hotseat_favor::HOTSEAT_FAVOR_HOLD_DVP);
+        assert!(answer_orders(&state, Some(Science)).0.is_empty());
     }
 
     fn issued(subject: i64, verb: &str, x: Option<i32>) -> super::super::IssuedOrder {

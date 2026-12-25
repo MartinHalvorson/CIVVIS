@@ -2506,9 +2506,9 @@ and warm water as a flat map's do.
 order of its own, so a seed is not plot for plot the game's world. 🟡 A river's
 direction is counted in turns here, not named by compass point, and each step
 is valued by the plot at the far end of the edge it lays; the script values a
-plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
-`FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
-unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
+plot one further on for four of its six directions. 🟡 `GetInlandCorner` and
+`FindWater` are compiled; CIVVIS's read of them is unchanged. `StampContinents` has
+[its own section](#how-land-becomes-continents-2026-12-25). 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
 🟡 The division of the land into one region for each start is compiled, and so
 is the score that puts a region's plots in order. Both remain CIVVIS's own. What
@@ -2532,10 +2532,36 @@ against 64 recorded Continents games. Live figures cover revealed plots only.
 On 84x54 Continents worlds the new generator gives 204 land plots per volcano,
 9.8% Mountains and 24.3% Hills. The live games show 198, 8.2% and 26.3%.
 
-🟡 `Map.FindSecondContinent` is compiled. CIVVIS reads it as two continents within
-range of the plot. Earth maps place these features by hand, so they keep their
+`Map.FindSecondContinent` is compiled, and is read in
+[the next section](#how-land-becomes-continents-2026-12-25). Earth maps place these features by hand, so they keep their
 own density and no seam pass. `CAPABILITY_MEGADISASTERS` doubles the volcano
 budget under Apocalypse, and map generation does not yet see game modes here.
+
+## How land becomes continents (2026-12-25)
+
+`TerrainBuilder.StampContinents` and `Map.FindSecondContinent` are compiled. Both
+were read in the game's own library. The code is `src/mapgen/continents.rs`.
+
+An *area* is land joined without crossing water or a mountain. The number of
+continents is `Maps.Continents`, as before.
+
+| Rule | The engine before |
+|---|---|
+| An area gets a continent of its own when it has more tiles than the land divided by the number of continents and by three | half an even share, and mountains did not part areas |
+| If none has as many, the measure is the size of the *n*th largest area | the largest areas until there were enough |
+| The rest are dealt one at a time to the area with the most tiles for each continent it has | largest remainders |
+| An area is parted by growing all its continents at one pace. The first starts from the tile farthest from the edge of the area, each other from the tile farthest from the edge and from all before it | the first from a tile drawn at random, each other from the tile farthest from those before it, out on the coast |
+| Any other area goes whole to the continent nearest to the mean of its tiles' coordinates | the nearest starting tile of a continent to its closest shore |
+| Mountains and lakes go to the nearest continent, tile by tile | mountains with their area; lakes to none |
+
+A seam is land with land of another continent within three tiles. Water is on no
+seam. CIVVIS counted straits too, and since `AddTerrainFromContinents` divides the
+number of seam plots by the volcanoes it wants there, it rolled too few of them
+along the seams.
+
+🟡 On a globe an island goes tile by tile, because its tiles' coordinates have no
+mean. 🟡 Which tile is taken among equally far ones depends on the order the game
+walks the map in, and is ours.
 
 ## Nuclear accidents, and an audit that had never run (2026-12-24)
 
@@ -2653,7 +2679,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2662,6 +2688,51 @@ rows were read from the installed files on 2026-12-24.
 
 🟡 No recorded game has sold a district for Faith, so that price rests on the
 rule units and buildings follow, which recorded games do show.
+
+## A soldier in the Encampment garrisons the city (2026-12-25)
+
+"Cities with a garrisoned unit" is `REQUIREMENT_CITY_HAS_GARRISON_UNIT` for
+Retainers, Limitanei, Martial Law and the Zulu's Isibongo. Its test is compiled. Read
+in the game's own library, it walks every defended district of the city that is not
+pillaged, and stops at the first with a unit of any strength on it. The Loyalty a
+garrison brings an occupied city (`IDENTITY_PER_TURN_FROM_MARTIAL_LAW`) walks the same
+list. So a soldier in the Encampment, or in Gaul's Oppidum, counts. CIVVIS looked at the
+City Center alone.
+
+The live logs agree. With Retainers in place, the Amenities a city has from policies
+moved like this from one turn to the next, over 26 games:
+
+| the only soldier in the city | one more | the same | one or more fewer |
+|---|---|---|---|
+| steps into the Encampment | 39 | 6 | 0 |
+| steps out of it | 0 | 2 | 9 |
+
+`Game::garrison_plots` and `Game::garrison_formation` hold the rule. A step onto a
+defending district or off it now drops the kept city yields, as one at a City Center does.
+
+## What a city has about it (2026-12-25)
+
+`REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` and `REQUIREMENT_CITY_HAS_X_FEATURE_TYPE` count
+the plots within three tiles of the City Center that the city's owner holds. The
+Research Station's text says as much: "within 3 tiles of a city and owned by this
+player". A plot that belongs to a neighbour city of the same player counts. One the city
+holds four or five tiles out does not. Two rules ask, and CIVVIS counted the city's own
+plots at any distance for both:
+
+- the Amundsen-Scott Research Station, which doubles its yields in a city with five
+  Snow or Snow Hills plots;
+- Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
+  Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
+  every fissure.
+
+## A Stadium in a city of 20 (2026-12-25)
+
+`STADIUM_10_POPULATION_TOURISM` gives 2 Tourism and `STADIUM_20_POPULATION_TOURISM` 5.
+They are two modifiers, and a city of 20 meets both, so its Stadium draws 7. CIVVIS paid
+the larger alone. In the live logs (67 games with a Stadium) Tourism rose by at least 5
+each of the 13 times a city with one grew from 19 Citizens to 20, and by at least 7 each
+of the 7 times one was finished in a city of 20 or more. The Prasat's rows are 10 and 10
+for a text of 10 and 20, and that total was right.
 
 ## Closed: where the Natural Wonders stand (2026-12-24)
 
