@@ -1857,10 +1857,7 @@ impl Game {
                         None => (None, &self.map.tiles[&pos]),
                     }
                 };
-                if tile.district.is_some()
-                    || tile.district_foundation.is_some()
-                    || tile.wonder.is_some()
-                {
+                if tile.district.is_some() || tile.is_a_building_site() || tile.wonder.is_some() {
                     continue;
                 }
                 if tile

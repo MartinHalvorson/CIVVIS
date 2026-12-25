@@ -173,19 +173,7 @@ impl Game {
         self.apply_wonder_granted_promotions(pid, spec);
 
         if effect("free_adjacent_canals") > 0.0 {
-            for site in self.panama_canal_cuts(pid, position) {
-                // Its own Canals leave the Woods, Rainforest or Marsh they cross.
-                self.clear_for_building(site, true);
-                let tile = self.map.tiles.get_mut(&site).unwrap();
-                tile.district = Some(crate::name!("canal"));
-                // The tile may be another city's of the same empire.
-                let holder = tile.owner_city.unwrap_or(cid);
-                self.cities
-                    .get_mut(&holder)
-                    .unwrap()
-                    .districts
-                    .insert(crate::name!("canal"), site);
-            }
+            self.open_canals_beside(position);
         }
 
         if effect("bridge_passage") > 0.0 {

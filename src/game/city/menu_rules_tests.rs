@@ -5,7 +5,7 @@
 use super::*;
 
 /// One capital with a flat, bare plain tile of its own beside it.
-fn capital() -> (Game, u32, Pos) {
+pub(super) fn capital() -> (Game, u32, Pos) {
     let mut game = Game::new_full(1, 24, 16, 91_986, 120, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -42,7 +42,7 @@ fn unit(name: &str) -> Item {
 
 /// The single question and the whole menu, asked of a copy so that nothing kept
 /// from before an edit answers. The two are different code and have to agree.
-fn on_offer(game: &Game, city: u32, item: &Item) -> bool {
+pub(super) fn on_offer(game: &Game, city: u32, item: &Item) -> bool {
     let game = game.clone();
     let alone = game.can_produce(0, city, item);
     let listed = game.producible_items(0, city).contains(item);
@@ -183,7 +183,20 @@ fn the_panama_canal_cuts_a_canal_on_its_own_line() {
     assert!(on_offer(&game, city, &wonder));
     let canal = crate::name!("canal");
     assert!(!game.district_sites(city, canal).contains(&far));
+
+    // Laid out with the wonder, given back with it, and no work of the city's.
+    let item = wonder.clone();
+    game.apply(0, &Action::Produce { city, item }).unwrap();
+    let mut beaten = game.clone();
+    for (at, begun) in [(pos, crate::name!("panama_canal")), (far, canal)] {
+        assert_eq!(game.map.tiles[&at].wonder_foundation, Some(begun));
+    }
+    assert!(!game.district_sites(city, canal).contains(&far));
+    beaten.free_ground_of_the_beaten(crate::name!("panama_canal"));
+    assert_eq!(beaten.map.tiles[&far].wonder_foundation, None);
+
     assert!(game.complete_item(0, city, &wonder));
+    assert_eq!(game.map.tiles[&far].wonder_foundation, None);
     let canals: Vec<Pos> = game
         .map
         .tiles
