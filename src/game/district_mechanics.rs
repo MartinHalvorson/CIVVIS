@@ -1343,6 +1343,25 @@ fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
         3
     );
     assert_eq!(discount(&game, "holy_site"), 0.40);
+
+    // A founding counts again as well, and all that stand.
+    crate::game::install_test_district(&mut game, city, "holy_site");
+    let completed = |game: &Game| game.players[0].district_tally.as_ref().unwrap().completed;
+    assert_eq!(completed(&game), 3);
+    let open = game
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, tile)| {
+            tile.owner_city.is_none()
+                && !game.rules.is_water(tile)
+                && game.rules.is_passable(tile)
+                && game.wdist(**pos, game.cities[&city].pos) > 5
+        })
+        .map(|(pos, _)| *pos)
+        .unwrap();
+    game.found_city_for(0, open, None);
+    assert_eq!(completed(&game), 4);
 }
 
 #[test]

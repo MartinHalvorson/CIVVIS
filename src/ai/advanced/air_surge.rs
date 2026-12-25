@@ -573,7 +573,7 @@ impl AdvancedAi {
     /// Actual aircraft base tiles, including active Aerodromes, airstrips,
     /// and carriers. Their coordinates can reach beyond their city centers;
     /// share the rebase engine's ownership and pillage rules.
-    fn air_surge_bases(g: &Game, pid: usize) -> Vec<Pos> {
+    pub(super) fn air_surge_bases(g: &Game, pid: usize) -> Vec<Pos> {
         let airstrip = crate::name!("airstrip");
         let aerodrome_family = g.district_family(crate::name!("aerodrome"));
         let carrier = crate::name!("aircraft_carrier");

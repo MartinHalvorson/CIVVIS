@@ -145,7 +145,7 @@ impl Game {
     /// stutter of one-turn wars nobody fought.
     pub fn peace_available_at(&self, a: usize, b: usize) -> Option<u32> {
         // Nothing settles the war a world plays out to its last civilization.
-        if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+        if self.fight_to_the_last(a, b) {
             return Some(u32::MAX);
         }
         let (first, second) = self.war_sides(a, b)?;

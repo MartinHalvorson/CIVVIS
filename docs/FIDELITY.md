@@ -2003,7 +2003,7 @@ of 2026-12-23, Russia under Peter:
 - **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
   a part of three counted as three explains 5,154; rounding down, 1,786.
 
-Not modelled: the Blizzard rows of Gathering Storm.
+The Blizzard rows of Gathering Storm are in "Whose units a storm leaves alone".
 
 ## Fallout on the live board (2026-12-23)
 
@@ -9713,7 +9713,8 @@ What changed in between:
   construction count at once. So a district that finishes makes the next one of its
   family cheap again until then. A district finished in the turn processing that also
   completes the technology joins its family's count and not the total. Of 10,953 offers
-  in 14 games, 169 differed before and 59 differ now.
+  in 14 games, 169 differed before and 59 differ now. Founding a city counts
+  them again too: see "Three rules from a reader's list".
 
 What is left is in the reading, or known:
 
@@ -9730,6 +9731,21 @@ What is left is in the reading, or known:
   ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
+
+## Three rules from a reader's list (2026-12-25)
+
+Issue #9962 lists fifteen differences between these rules and the game. Three of
+them, each checked here on 330 of our own logged games before anything changed:
+
+| Rule | In the logs | Before |
+|---|---|---|
+| A conquered city keeps three quarters of its Citizens, rounded **down**, one at the least | from 5 Citizens 70 kept 3 and 2 kept 4; from 6, 73 kept 4 and 2 kept 5; from 7, 62 kept 5 and none 6; from 10, 50 kept 7 and none 8 | rounded up |
+| A land unit at sea heals **15** a turn in friendly waters, on a Harbor's tile too | 1,254 turns at 15, 105 of them on a district; 94 at 20, in 11 games. Eight of those log al-Zahrawi, who adds 5, and heal 15 only before him and 20 only after; the other three are logs of a game already under way | 20, a ship's rate |
+| **Founding a city counts the districts again** for the discount, those just finished with them | 418 menu prices after a founding, before any technology or civic, where the new and the old count disagree: 370 follow the new one | only a technology or a civic did |
+
+The first state after a founding often still shows the old prices (82 of 138), so
+those are left out of the last row. The other rules on the list: aircraft and robots
+in a city's Strength are done (#9952), and the rest is being checked.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
@@ -10600,3 +10616,17 @@ Whoever retires heals the Llaneros beside him. The Strength stays with the unit
 stands on the map, which a simulated Bolívar goes without; and whether a policy
 card's extra unit is doubled for Canada, as no logged game had the card and only
 cold sources. On a live board the host hands all of this out itself.
+
+## Whose units a storm leaves alone (2026-12-25)
+
+- `TRAIT_BLIZZARD_PREVENTION_SIGNIFICANT` and `_CRIPPLING`, Russia's, and
+  `TRAIT_HURRICANE_PREVENTION_CAT_4` and `_CAT_5`, Hojo Tokimune's: no unit of
+  theirs is hurt or killed in a blizzard, or in a hurricane, wherever it stands.
+- `TRAIT_BLIZZARD_DOUBLE_DAMAGE_*` and `TRAIT_HURRICANE_DOUBLE_DAMAGE_*`, 100: a
+  unit whose civilization is at war with them loses twice as much to that storm
+  while it stands in their territory.
+
+The game's text for both abilities says the same and speaks of units alone:
+improvements, districts and buildings are struck as anybody's. The effect of a
+storm on a unit is not in the logs, which do not name storms, so this rests on the
+shipped rows and that text. The simulator had neither rule.
