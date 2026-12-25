@@ -1017,8 +1017,10 @@ merged:
 
 ### A strategy test's games on idle runners
 
-A test of a gene plays hundreds of games, and a game is the same game on every
-machine. Play them on the runners when this machine has other work:
+A test of a gene plays hundreds of games, and a runner plays the same games as a
+Mac but for about one in a hundred (docs/FLOAT_DETERMINISM.md), so both arms of a
+test go to one kind of machine. Play them on the runners when this machine has
+other work:
 
 ```
 python3 tools/deity_gene_screen.py run --hosted --work-dir ~/my_test \

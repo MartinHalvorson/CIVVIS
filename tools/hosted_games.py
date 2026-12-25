@@ -16,10 +16,11 @@ What happens: the arguments, and the files they name, go to
 `.github/workflows/games-manual-only.yml`. One job builds the program at the
 commit asked for (HEAD, which has to be on GitHub), a few jobs play a part of
 every run each (`gene_screen --slice I/N`, or a range of the run's seeds), and
-this tool fetches their rows and joins them. A game is the same game there as here: 200 Deity games played
-on a Mac and on runners on 2026-12-25 agreed on every row
-(docs/FLOAT_DETERMINISM.md). The times on the rows are the runner's, so never
-compare those between machines.
+this tool fetches their rows and joins them. A game is nearly always the same
+game there as on a Mac: on 2026-12-25 all of 200 Deity games agreed, and 119 of
+120 clock games (docs/FLOAT_DETERMINISM.md). So play both arms of a paired test
+on one kind of machine. The times on the rows are the runner's: never compare
+those between machines.
 
 The runners are the ones pull requests are checked on, forty at a time for
 everybody. So a batch asks for few of them (`runners_for`), waits its turn
