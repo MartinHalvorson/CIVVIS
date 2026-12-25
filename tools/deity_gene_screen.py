@@ -288,9 +288,9 @@ PROFILES: dict[str, Profile] = {
         gene_screen_args=(
             *RHAI_LIVE_ARGS,
             "--rival-luxury-sales", "60",
-            "--rival-late-science", "35",
-            "--rival-space-floor", "66",
-            "--rival-victory-pace", "1000",
+            "--rival-late-science", "55",
+            "--rival-space-floor", "62",
+            "--rival-victory-pace", "800",
             "--rival-lanes", "culture:2,science:98",
             "--turns", "250",
             "--trace",
@@ -303,7 +303,7 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=250,
         reference_note=(
-            "The rivals' finish fitted 2026-12-24 to 29 live Science wins of RHAI v5.222 "
+            "The rivals' finish fitted 2026-12-25 to 29 live Science wins of RHAI v5.222 "
             "(docs/DEITY_GENE_SCREEN.md)."
         ),
         live_reference=RHAI_WHOLE_GAME_MARKS,
@@ -2494,11 +2494,11 @@ def _analyze_confirm_runs(
 
 def short_field_warning(profile: Profile, turns: int | None) -> str | None:
     """What to say of whole games on the 120-turn RHAI field: its rivals keep
-    their Science past the turns they were fitted for and win by it 40 to 50
-    turns early, so a seat hardly wins there whatever it plays."""
+    their Science past the turns they were fitted for and win by it some 40
+    turns early, so a seat rarely wins there whatever it plays."""
     if profile.name != "rhai-5-live" or (turns or profile.default_turns) <= 130:
         return None
-    return ("rhai-5-live is fitted to turn 120: in longer games its rivals win by Science near turn 125, "
+    return ("rhai-5-live is fitted to turn 120: in longer games its rivals win by Science near turn 130, "
             "where live ones do near 174. Play whole games on --profile rhai-5-live-whole.")
 
 

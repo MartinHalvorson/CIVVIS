@@ -332,7 +332,7 @@ accepted 9% of our peace offers, against Firaxis's 28%).
 ### `--rival-mod rhai-5-live`: rivals that fight as hard as the live ones
 
 For whole games use the profile `rhai-5-live-whole` ([`docs/DEITY_GENE_SCREEN.md`](DEITY_GENE_SCREEN.md)):
-the field below is fitted to turn 120, and its rivals finish 50 turns early.
+the field below is fitted to turn 120, and its rivals finish some 40 turns early.
 
 **Use this field for anything about survival** (2026-12-22). The one above opens
 as many wars as live RHAI and matches it to about turn 60, but its armies do not
