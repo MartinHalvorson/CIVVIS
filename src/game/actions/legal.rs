@@ -708,9 +708,7 @@ impl Game {
             && u.moves_left > 0.0
             && p.counters.get("inquisition").copied().unwrap_or(0) == 0
             && u.charges >= self.inquisition_launch_charges(pid)
-            && p.holy_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
+            && self.is_an_inquisition_seat(pid, u.pos)
         {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
@@ -2905,6 +2903,13 @@ impl Game {
                         improvement: Name::new(&imp),
                     });
                 }
+                for (pos, improvement) in self.improvements_beside(pid, uid) {
+                    acts.push(Action::ImproveBeside {
+                        unit: uid,
+                        improvement,
+                        pos,
+                    });
+                }
                 if u.kind == "builder" {
                     for operation in self.builder_operations(pid, u.pos) {
                         acts.push(Action::Improve {
@@ -3437,6 +3442,12 @@ impl Game {
                     .iter()
                     .any(|o| o.religion_beliefs.iter().any(|x| x == b))
             };
+            // The Prophet founds where they stand: a choice of cities, or none.
+            let sites = self.founding_cities(pid);
+            let cities: Vec<Option<u32>> = match sites.len() {
+                0 | 1 => vec![None; sites.len()],
+                _ => sites.into_iter().map(Some).collect(),
+            };
             for fo in self.rules.beliefs.follower.keys().filter(|b| !taken(b)) {
                 let beliefs = &self.rules.beliefs;
                 for fu in beliefs
@@ -3446,10 +3457,11 @@ impl Game {
                     .chain(beliefs.worship.keys())
                     .filter(|b| !taken(b))
                 {
-                    acts.push(Action::FoundReligion {
+                    acts.extend(cities.iter().map(|city| Action::FoundReligion {
                         follower: *fo,
                         founder: *fu,
-                    });
+                        city: *city,
+                    }));
                 }
             }
         }

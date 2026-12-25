@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 from pathlib import Path
 
@@ -1063,19 +1064,116 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 """)
 
 
-def _item_bonuses(target: Path, config: dict) -> None:
-    """Pick a level for the item's "CIVVIS bonuses" on the setup screen, as a player would."""
+def _item_bonus_key(config: dict) -> str | None:
     levels = set((config.get("AiFixBonuses") or {}).values())
     if not levels:
-        return
+        return None
     level, = levels
     if type(level) is not int or not -3 <= level <= 6:
         raise ValueError("CIVVIS bonuses must be a setup level from Settler through Deity+2")
     # Only the two extensions still use the original raise keys.
-    key = "ai" if config.get("AiFixExactDifficulty") else "lv"
+    return ("ai" if config.get("AiFixExactDifficulty") else "lv") + str(level + 4)
+
+
+def _existing_ai_fix(target: Path) -> Path | None:
+    """Use the player's copy, including a manual install in the scanned Mods folder."""
+    subscribed = rival_mods.own_subscribed()
+    found = {subscribed} if subscribed else set()
+    for place in _copies(target):
+        for manifest in place.parent.glob("*/CivvisRivals.modinfo"):
+            # Our temporary opponent from a prior game is refreshed by sync.
+            if not manifest.parent.name.startswith(rival_mods.INSTALLED_PREFIX):
+                found.add(manifest.parent)
+    if len(found) > 1:
+        raise SystemExit("Multiple CIVVIS AI fix copies found. Keep one copy before selecting "
+                         "CIVVIS bonuses: " + ", ".join(str(p) for p in sorted(found)))
+    return next(iter(found), None)
+
+
+def _needs_bonus_files(folder: Path, key: str) -> bool:
+    """Steam can still own the seven-file version 8. Never put a second copy beside it.
+
+    The version number alone is ambiguous. Only supply files for the known
+    public build (docs/CIV6_WORKSHOP.md). A partial update must never run
+    the opening SQL without its script, or load both scripts at once.
+    """
+    from civ6_control import rivals
+
+    try:
+        info = ET.parse(folder / rivals.MANIFEST).getroot()
+        if info.get("id", "").lower() != rivals.MOD_ID:
+            raise ValueError("unexpected Workshop mod ID")
+        setup = (folder / "CivvisSetup.sql").read_text(encoding="utf-8-sig")
+        listed = {f.text for f in info.findall("Files/File")}
+        if "CIVVIS_BONUSES" not in setup:
+            names = {"CivvisSetup.sql", "CivvisPriorities.sql", "CivvisVotes.sql",
+                     "CivvisRivals.lua", "CivvisReport.xml", "CivvisReport.lua"}
+            if listed == names:
+                payload = {name: (folder / name).read_text(encoding="utf-8-sig")
+                           for name in names | {rivals.MANIFEST}}
+                if rivals.build_id(payload) == "a9829bfa8524":
+                    return True
+            raise ValueError("no CIVVIS bonuses picker")
+        actions = {"CivvisBonuses.sql": "UpdateDatabase", "CivvisBonuses.lua": "AddGameplayScripts"}
+        if key in rivals.EXACT_LEVELS:
+            actions["CivvisOpening.sql"] = "UpdateDatabase"
+        if f"'{key}'" not in setup:
+            raise ValueError(f"missing bonus choice {key}")
+        criteria = {c.get("id") for c in info.findall("ActionCriteria/Criteria") if c.get("id")
+                    and any(m.findtext("Group") == "Game" and m.findtext("ConfigurationId") == "CIVVIS_BONUSES"
+                            and m.findtext("Value") == key for m in c.findall("ConfigurationValueMatches"))}
+        for name, kind in actions.items():
+            file = folder / name
+            active = [a for a in info.findall("InGameActions/" + kind)
+                      if a.get("criteria") in criteria and a.findtext("File") == name]
+            if name not in listed or not active or not file.is_file() or not file.stat().st_size:
+                raise ValueError(f"missing {name} for {key}")
+            if len(active) != 1:
+                raise ValueError(f"duplicate {name} for {key}")
+        return False
+    except (ET.ParseError, OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot set CIVVIS bonuses with this AI fix copy ({exc}). "
+                         "Finish updating CIVVIS AI fix or omit the AI fix bonus setting.") from exc
+
+
+def _supply_bonus_files(target: Path, key: str) -> str:
+    """Use the same gated actions as the current item, only in this controller install."""
+    from civ6_control import rivals
+
+    files = rivals.bonuses()
+    for name, body in files.items():
+        if name.endswith(".lua"):
+            _write_script(target / name, body)
+        else:
+            (target / name).write_text(body, encoding="utf-8")
+    manifest = target / "CivvisControl.modinfo"
+    criteria = "<ActionCriteria>\n" + rivals.bonus_criteria() + "</ActionCriteria>\n"
+    listed = "".join(f"<File>{name}</File>\n" for name in files)
+    manifest.write_text(manifest.read_text().replace("<FrontEndActions>", criteria + "<FrontEndActions>", 1)
+                        .replace("</InGameActions>", rivals.BONUS_ACTIONS + "</InGameActions>", 1)
+                        .replace("</Files>", listed + "</Files>", 1))
+    # Like _bench_lineup, a private one-value picker. No effect on a later
+    # game and no edits to Steam's setup file or the player's preferences.
+    return f"""
+INSERT INTO DomainValues (Domain, Value, Name) VALUES ('CivvisBenchLevels', '{key}', '{key}');
+INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGroup,
+                        ConfigurationId, GroupId, Visible)
+VALUES ('CivvisBenchLevel', 'CIVVIS bonuses', 'CivvisBenchLevels', '{key}', 'Game',
+        'CIVVIS_BONUSES', 'AdvancedOptions', 0);
+"""
+
+
+def _item_bonuses(target: Path, config: dict) -> None:
+    """Pick a level for the item's "CIVVIS bonuses" on the setup screen, as a player would."""
+    key = _item_bonus_key(config)
+    if key is None:
+        return
     # After CivvisSetup.sql, and nothing at all when that item is not in the game.
-    sql = (f"UPDATE Parameters SET DefaultValue = '{key}{level + 4}'\n"
-           "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
+    if config.get("AiFixLegacyBonuses"):
+        sql = _supply_bonus_files(target, key)
+    else:
+        sql = (f"UPDATE Parameters SET DefaultValue = '{key}'\n"
+               "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
     lineup = config.get("AiFixLineup")
     if lineup is not None:
         if lineup not in (*AI_FIX_LINEUPS, "split"):
@@ -1520,6 +1618,15 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):
         raise SystemExit("AiFixSeats is for a strength test, not a game a person plays")
+    if own and (key := _item_bonus_key(config)):
+        folder = _existing_ai_fix(target)
+        own = folder is None
+        if folder and _needs_bonus_files(folder, key):
+            config = dict(config, AiFixLegacyBonuses=True)
+            print("[bonuses] AI fix version 8: supplying the bonus files for this controller game")
+        elif "AiFixLegacyBonuses" in config:
+            config = dict(config)
+            del config["AiFixLegacyBonuses"]
     companion = player_mods.parse_names(config.get("PlayerMods"))
     if companion and not person_facing(config):
         raise SystemExit("PlayerMods is for a person-facing Hot Seat game, not an unattended run")

@@ -8723,7 +8723,7 @@ impl Game {
     /// accepts, in the same order, deciding no other. `keep` is handed each
     /// improvement's spec as the ruleset holds it (`None` for a name the
     /// ruleset does not list), so a test of the spec costs no lookup.
-    fn valid_improvements_where(
+    pub(super) fn valid_improvements_where(
         &self,
         pid: usize,
         pos: Pos,
