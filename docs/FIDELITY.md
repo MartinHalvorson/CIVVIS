@@ -289,8 +289,8 @@ own. A native competition lives in `Game::competition`; a mirrored one in
 
 ### The mechanism
 
-`Game::native_competitions` runs them, and a native competition presents through
-the same accessor a mirrored one does — so the production catalog and the AI's
+`Game::native_competitions` runs them, in every game but the mirror of a live one,
+whose host runs its own. A native competition presents through the same accessor a mirrored one does — so the production catalog and the AI's
 valuation needed no change at all. A congress seats one
 (`EMERGENCY_TRIGGER_WORLD_CONGRESS`, not a clock of its own); a completed
 scoring project adds the `competition_score` it declares; the per-turn sources
@@ -427,10 +427,16 @@ games near 250 turns, not more games of any length.
 count with no window beside it is what four iterations of work on this lane were
 aimed at.
 
-### The census, and why the default stays off
+### The census, and why the default stayed off until 2026-12-24
 
-`soak` now takes the `--native-competitions` switch `simulate` already had,
-so the rule can be priced instead of argued about. Both arms run the standard
+**Every game holds them now.** Civilization VI has no game without its World
+Congress competitions and Aid Requests, and the rules it ships outrank the
+stability of recorded numbers. The rest of this section is the older census and
+the argument it was used for. Its votes, lockouts and members were not the
+shipped ones either ("Aid Requests are voted on", below).
+
+`soak` took a `--native-competitions` switch, as `simulate` did,
+so the rule could be priced instead of argued about. Both arms run the standard
 screen's own shape — 6 majors, 74×46 continents, nine city-states, Online
 speed, 250 turns — **on the same seeds**, so every pair of rows is one world
 played with and without the rule:
@@ -480,14 +486,11 @@ all — the congress resolution at ±2 from the Modern era does most of that wor
 The lane is not unreachable; it is short by about a third, and seven competitions
 close a small fraction of that gap rather than the whole of it.
 
-**So the flag ships off, with the census recorded.** Turning it on would move
+**So the flag shipped off, with the census recorded.** Turning it on would move
 every native number this repository has recorded — the frozen rating anchor, the
 gene ledger's columns, every screen filed against them — and it would buy a third
 of a Diplomatic Victory Point for the leader and no measurable change in what
-ends a game. That is not the trade a protocol event is for. What it does buy is
-available to anything that asks: `simulate --native-competitions`,
-`soak --native-competitions`, and one line in a screen that wants a contested
-field where a rival can actually pursue the lane.
+ends a game. That was judged not to be the trade a protocol event is for.
 
 ### The content sources are not the problem
 
@@ -5983,20 +5986,26 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia. Curtin's Production from being attacked and from liberating a city is
 in "The first ten turns of a leader's war".
 
-## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+## What Natural Wonders give a city or its owner (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields and what
-they give units ("What Natural Wonders give the units that visit them"). Two are
-now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
-there:
+Besides their yields, and besides what they give units ("What Natural Wonders give
+the units that visit them"). `src/game/city/natural_wonder_gifts.rs` has them, for
+whichever civilization is there; Pamukkale's Amenities are in `amenities.rs`.
 
-- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
-  Wonder on a tile beside Ik-Kil is built with 50% more Production.
-- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
-  from a city that owns a tile of Paititi.
+| Wonder | Shipped row | Effect |
+| --- | --- | --- |
+| Ik-Kil | `IKKIL_PRODUCTION_DISTRICT`, `IKKIL_PRODUCTION_WONDER`, 50 | a district or a Wonder on a tile beside it is built with 50% more Production |
+| Paititi | `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 | 4 Gold on each Trade Route abroad from a city that owns a tile of it |
+| Torres del Paine | `Features.DoubleAdjacentTerrainYield` | the ground beside it pays twice: terrain and Hills, not the feature, resource or improvement on it |
+| Eye of the Sahara | `EYESAHARA_PRODUCTION_ATOMIC` 1, `EYESAHARA_SCIENCE_ATOMIC` 3 | its own tiles pay 3 Production and 4 Science from the Atomic Era of the game |
+| Zhangye Danxia | `GREAT_GENERAL_ZHANGYE`, `GREAT_MERCHANT_ZHANGYE`, 2 | 2 Great General and 2 Great Merchant points a turn to an owner of any of its tiles |
 
-The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
-Triangle to another part of the ocean and is not modelled.
+The last three are new. Torres del Paine used to pay 1 Food and 1 Production for each
+of its tiles that touched. Live, level Grassland beside it reads 4 Food, Plains 2 Food
+and 2 Production, Grassland Hills 4 and 2, and Plains with Rainforest 3 and 2. A tile
+that touches both of its tiles reads no more than one that touches one. The Eye's tiles
+read 2 Production and 1 Science before the Atomic Era and 3 and 4 after. Zhangye
+Danxia's points are from the rows alone.
 
 ## Kongo's and Poland's own traits (2026-12-23)
 

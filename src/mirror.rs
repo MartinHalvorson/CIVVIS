@@ -1725,7 +1725,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-fn native_base_game(
+pub(crate) fn native_base_game(
     players: usize,
     width: i32,
     height: i32,
@@ -1763,6 +1763,8 @@ fn native_base_game(
         // and 26. The mean blow is what a plan should count on, and a stream of
         // its own keeps map making out of live orders.
         game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
+        // The host holds the competitions.
+        game.native_competitions = false;
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
