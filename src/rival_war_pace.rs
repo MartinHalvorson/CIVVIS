@@ -146,6 +146,13 @@
 //! in 80-99 and on 69% in 120-150, and 1 of 89 was eliminated by turn 150. The
 //! chairs were each other's friends and never fought. Now each pair goes to war
 //! and makes peace at the live rate ([`RHAI_PAIR_WAR`], [`RHAI_PAIR_PEACE`]).
+//!
+//! **And it takes city-states (2026-12-24).** Live, a rival with a city within
+//! six tiles of a city-state took it 4.0 times in 1,000 turns from turn 46 on,
+//! one 7 to 12 tiles away 0.9 times (65 games), and of the city-states our seat
+//! had met by turn 40 rivals held 16% at turn 100 and 33% at 150. The chairs
+//! took about 1%. Now they go to war for them ([`RHAI_TAKES_A_CITY_STATE`]);
+//! two such wars in three end with the city taken.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -210,6 +217,7 @@ const RENEWAL_SALT: u64 = 0x52_454E_4557_414C;
 const PEACE_SALT: u64 = 0x50_4541_4345;
 const PAIR_WAR_SALT: u64 = 0x50_4149_5257_4152;
 const PAIR_PEACE_SALT: u64 = 0x50_4149_5250_4143;
+const PREY_SALT: u64 = 0x43_5357_4152;
 
 /// One declaration the knob made: `(turn, rival, target)`.
 pub type Declaration = (u32, usize, usize);
@@ -270,6 +278,12 @@ pub const RHAI_PAIR_WAR: [f64; 6] = [0.0, 0.0135, 0.0181, 0.0178, 0.0243, 0.0285
 /// 341 lasted 15 turns or less, a tenth 10 or less and a tenth over 25.
 const RHAI_PAIR_PEACE: f64 = 0.10;
 const RHAI_PAIR_WAR_MIN_TURNS: u32 = 10;
+
+/// The chance a turn that a chair with a city-state in [`PREY_TILES`] of its
+/// cities goes to war to take it, from raw turn [`PREY_FROM`]. See the module.
+const RHAI_TAKES_A_CITY_STATE: f64 = 0.03;
+const PREY_TILES: i32 = 6;
+const PREY_FROM: u32 = 45;
 
 impl Pace {
     /// Whether the knob rolls a declaration on raw `turn`: every turn, but an
@@ -332,6 +346,8 @@ pub struct PacedSeat {
     /// when, and those of them this one declared on.
     rival_wars: BTreeMap<usize, u32>,
     rivals_attacked: BTreeSet<usize>,
+    /// [`Pace::live_army`]: the city-state this chair went to war to take.
+    prey: Option<usize>,
     /// Friendships, alliances and pacts the knob turned down or withdrew.
     pub refused: u32,
     /// Wall builds `--rival-walls` turned into a soldier.
@@ -364,6 +380,7 @@ impl PacedSeat {
             at_war_since: BTreeMap::new(),
             rival_wars: BTreeMap::new(),
             rivals_attacked: BTreeSet::new(),
+            prey: None,
             refused: 0,
             vetoed_walls: 0,
             footing: None,
@@ -565,6 +582,52 @@ impl PacedSeat {
         }
     }
 
+    /// Whether the city-state the chair went to war to take still stands and
+    /// fights.
+    fn hunts(&self, g: &Game, pid: usize) -> bool {
+        self.prey
+            .is_some_and(|prey| g.players[prey].alive && g.is_at_war(pid, prey))
+    }
+
+    /// One city-state at a time: the nearest within [`PREY_TILES`] of a city of
+    /// the chair, on a roll of [`RHAI_TAKES_A_CITY_STATE`] a turn. See the
+    /// module.
+    fn take_a_city_state(&mut self, g: &mut Game, pid: usize, seed: u64) {
+        if self.hunts(g, pid) {
+            return;
+        }
+        self.prey = None;
+        if g.turn < PREY_FROM || g.winner.is_some() {
+            return;
+        }
+        let near = g
+            .cities
+            .values()
+            .filter(|city| {
+                let owner = &g.players[city.owner];
+                owner.is_city_state() && owner.alive && !g.is_at_war(pid, city.owner)
+            })
+            .filter_map(|city| {
+                let gap = g
+                    .cities
+                    .values()
+                    .filter(|own| own.owner == pid)
+                    .map(|own| g.wdist(own.pos, city.pos))
+                    .min()?;
+                (gap <= PREY_TILES).then_some((gap, city.owner))
+            })
+            .min();
+        let Some((_, prey)) = near else {
+            return;
+        };
+        if keyed_roll(seed, g.turn, pid, prey, PREY_SALT) < RHAI_TAKES_A_CITY_STATE
+            && g.apply(pid, &Action::DeclareWar { player: prey }).is_ok()
+        {
+            self.prey = Some(prey);
+            self.take_war_footing(g.turn);
+        }
+    }
+
     /// Drop the drawn lane for the war just declared. See the module.
     fn take_war_footing(&mut self, turn: u32) {
         if self.footing.is_none() {
@@ -633,6 +696,7 @@ impl Ai for PacedSeat {
                     .declared
                     .iter()
                     .any(|&(_, _, target)| g.is_at_war(pid, target))
+                    || self.hunts(g, pid)
                     || self
                         .rivals_attacked
                         .iter()
@@ -646,6 +710,7 @@ impl Ai for PacedSeat {
                 }
             }
             if pace.live_army && pace.pct > 0 {
+                self.take_a_city_state(g, pid, pace.seed);
                 self.fight_the_rivals(g, pid, &pace);
             }
             let rolls = pace.rolls_on(g.turn);
@@ -1421,6 +1486,42 @@ mod tests {
             war.len() >= RHAI_PAIR_WAR_MIN_TURNS as usize && war.len() < 100,
             "at war on turns {war:?}"
         );
+    }
+
+    #[test]
+    fn an_rhai_chair_goes_to_war_for_a_city_state_beside_it() {
+        let mut g = Game::new_full(2, 40, 30, 44_800_003, 250, 1, false);
+        let prey = (0..g.players.len())
+            .find(|&pid| g.players[pid].is_city_state())
+            .expect("fixture: a city-state");
+        let there = g.cities[&g.player_city_ids(prey)[0]].pos;
+        let (_, mut seat, _) = bonded(30, true, 3);
+        let declares = |seat: &mut PacedSeat, g: &mut Game, turns: std::ops::Range<u32>| {
+            turns.into_iter().any(|turn| {
+                g.turn = turn;
+                g.current = 1;
+                seat.take_a_city_state(g, 1, 3);
+                g.is_at_war(1, prey)
+            })
+        };
+        g.players[1].met.insert(prey);
+        g.players[prey].met.insert(1);
+        assert!(!declares(&mut seat, &mut g, 45..250), "it has no city near");
+        let home = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|&pos| g.wdist(pos, there) == PREY_TILES)
+            .expect("fixture: a tile six away");
+        g.place_city(1, home, None);
+        assert!(!declares(&mut seat, &mut g, 1..PREY_FROM), "too early");
+        assert!(declares(&mut seat, &mut g, PREY_FROM..250));
+        assert_eq!(seat.prey, Some(prey));
+        assert!(seat.footing.is_some(), "it attacks where it declares");
+        assert!(seat.hunts(&g, 1));
+        g.players[prey].alive = false;
+        assert!(!seat.hunts(&g, 1), "taken");
     }
 
     #[test]
