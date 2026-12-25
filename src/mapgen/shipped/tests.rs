@@ -13,7 +13,7 @@ fn world(script: StockScript, w: i32, h: i32, seed: u64) -> StockWorld {
 }
 
 /// Every script the port draws.
-const SCRIPTS: [StockScript; 9] = [
+const SCRIPTS: [StockScript; 10] = [
     StockScript::Continents,
     StockScript::Pangaea,
     StockScript::SmallContinents,
@@ -23,6 +23,7 @@ const SCRIPTS: [StockScript; 9] = [
     StockScript::SevenSeas,
     StockScript::ContinentsIslands,
     StockScript::Primordial,
+    StockScript::TiltedAxis,
 ];
 
 /// The number each script gives New, Standard and Old, from the head of its
@@ -44,6 +45,7 @@ fn a_new_world_has_more_hills_and_an_old_one_fewer() {
         StockScript::SevenSeas,
         StockScript::ContinentsIslands,
         StockScript::Primordial,
+        StockScript::TiltedAxis,
     ] {
         let grid = Grid {
             w: 74,
@@ -615,6 +617,7 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
             "seven_seas" => StockScript::SevenSeas,
             "continents_islands" => StockScript::ContinentsIslands,
             "primordial" => StockScript::Primordial,
+            "tilted_axis" => StockScript::TiltedAxis,
             other => panic!("{stem}: no stock script is called {other}"),
         };
         *fixtures.entry((name.to_string(), age.id())).or_insert(0) += 1;

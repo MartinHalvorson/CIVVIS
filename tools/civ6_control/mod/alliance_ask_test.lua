@@ -342,6 +342,63 @@ onStatement(7, 3, { StatementType = "MAKE_DEAL", SessionID = 952 })
 onStatement(3, 7, { StatementType = "MAKE_DEAL", SessionID = 952, DealAction = DealProposalAction.ACCEPTED })
 check("an unequal acceptance is not accepted back", #unequal.sends, 1)
 
+-- ── An old offer is not a busy rival ──
+-- rhai5-ffa-20261225T120025Z seat 1: a purchase asked at t79 stood in the way
+-- of the Research Alliance with a declared friend at t83, t113 and t143.
+CivvisControlConfig.Hotseat = true
+TURN = 150
+local _, stalePlayer = fixture({ stateIndex = 1 })
+trade.pending[5] = { turn = 149, direction = "buy" }
+check("last turn's offer still holds the ask", select(2, alliance(stalePlayer, 5)), "alliance_session_busy")
+check("and the offer is kept", trade.pending[5] ~= nil, true)
+-- The planner says it once in thirty turns; the ask that never left is ours to repeat.
+TURN = 151
+trade.askOwedAlliances(stalePlayer, 7, TURN, {}, applyOrder)
+check("the owed ask goes out once the offer is old", eventField(lastEvent("alliance_owed"), "reason"), "alliance_asked")
+check("it names the turn it was asked", eventField(lastEvent("alliance_owed"), "asked_turn"), "150")
+check("the old offer is written down as expired", eventField(lastEvent("deal_expired"), "asked_turn"), "149")
+check("the alliance session is open", trade.sessions[5] and trade.sessions[5].kind, "alliance")
+trade.sessions[5] = nil
+local owedEvents = #events
+TURN = 152
+trade.askOwedAlliances(stalePlayer, 7, TURN, {}, applyOrder)
+check("an ask that left is not repeated", #events, owedEvents)
+
+-- An AI's silence to a deal of ours: taken back, then asked on a later turn.
+TURN = 160
+local held, heldPlayer = fixture({ stateIndex = 1 })
+local ours = true
+DealManager.HasPendingDeal = function() return ours end
+DealProposalAction.CLOSED = "closed"
+trade.seatKind = function() return "ai" end
+trade.seat.mine[6] = { id = 1, first = 159 }
+check("the host's pending deal holds the ask", select(2, alliance(heldPlayer, 6)), "alliance_session_busy")
+check("a fresh one is left alone", #held.sends, 0)
+TURN = 161
+trade.askOwedAlliances(heldPlayer, 7, TURN, {}, applyOrder)
+check("an old one is taken back", held.sends[1] and held.sends[1][1], "closed")
+check("and the ask is still owed", eventField(lastEvent("alliance_owed"), "submitted"), "false")
+ours = false
+TURN = 162
+trade.askOwedAlliances(heldPlayer, 7, TURN, {}, applyOrder)
+check("then it goes out", eventField(lastEvent("alliance_owed"), "reason"), "alliance_asked")
+trade.sessions[6] = nil
+trade.seat.mine[6] = nil
+
+-- What ends an owed ask: a newer word from the planner, and time.
+for _, case in ipairs({ { "war", 1 }, { "alliance", 1 }, { nil, 6 } }) do
+	TURN = 170
+	local _, owedPlayer = fixture({ stateIndex = 1 })
+	trade.sessions[8] = { kind = "sell", turn = TURN }
+	alliance(owedPlayer, 8)
+	trade.sessions[8] = nil
+	owedEvents = #events
+	TURN = TURN + case[2]
+	trade.askOwedAlliances(owedPlayer, 7, TURN, case[1] and { { kind = case[1], subject = "8" } } or {}, applyOrder)
+	check("not repeated after " .. (case[1] or "five turns"), #events, owedEvents)
+end
+CivvisControlConfig.Hotseat = nil
+
 -- ── The guards ──
 TURN = 200
 local guard, guardPlayer = fixture({ stateIndex = 1 })

@@ -838,7 +838,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: the Governor Ibrahim, a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen",
     "traits": [
       "aggressive_military"
     ],
@@ -1392,7 +1392,7 @@
     "leader": "Lautaro",
     "ability": "malon",
     "agenda": "never_conquered",
-    "note": "Toqui: a city with a Governor makes 5% more Production and Culture, 15% if another founded it, and every city within 9 tiles of one gains 4 Loyalty a turn toward the Mapuche. Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
+    "note": "Toqui: a city with a Governor makes 5% more Production and Culture and trains units that earn 10% more experience, 15% and 30% if another founded it, and every city within 9 tiles of one gains 4 Loyalty a turn toward the Mapuche. Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
     "traits": [
       "aggressive_military"
     ],

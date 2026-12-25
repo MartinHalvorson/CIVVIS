@@ -384,6 +384,14 @@ impl Game {
             .is_some_and(|alliance| alliance.kind == "cultural")
         {
             return None;
+        } else if self.vizier_effect_on(
+            pid,
+            source.owner,
+            crate::name!("host_loyalty_pressure_ignored"),
+        ) > 0.0
+        {
+            // `GRAND_VIZIER_ADJUST_IGNORE_CULTURAL_IDENTITY`.
+            return None;
         } else {
             PressureSide::Foreign
         };

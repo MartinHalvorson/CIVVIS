@@ -19,11 +19,35 @@ use crate::{hex, Pos};
 #[derive(Clone, Copy)]
 pub(super) struct Rows {
     chart: Option<Chart>,
+    /// The column and row of the pole of a world tipped on its side.
+    pole: Option<(i32, i32)>,
 }
 
 impl Rows {
     pub fn of(chart: Option<Chart>) -> Rows {
-        Rows { chart }
+        Rows { chart, pole: None }
+    }
+
+    /// The rows of a flat world `Tilted_Axis.lua` drew. Its pole is a plot in
+    /// the middle of the map, and what grows on it is banded by the distance
+    /// from there. What the shared scripts read off a row they still do.
+    pub fn round_a_pole(wm: &WorldMap) -> Rows {
+        Rows {
+            chart: None,
+            pole: Some(super::shipped::tilted_pole(wm.width, wm.height)),
+        }
+    }
+
+    /// Whether the world's pole is in the middle of the map.
+    pub fn has_a_pole_inside(self) -> bool {
+        self.pole.is_some()
+    }
+
+    /// How many plots a tile stands from the pole in the middle of the map,
+    /// on a world that has one there.
+    pub fn plots_to_pole(self, pos: Pos) -> Option<i32> {
+        self.pole
+            .map(|(column, row)| hex::distance(pos, hex::offset_to_axial(column, row)))
     }
 
     /// The number of rows from the world's southern edge to its northern.

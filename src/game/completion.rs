@@ -443,6 +443,7 @@ impl Game {
         if schooling.is_some() {
             xp_pct += self.city_building_effect(city, crate::name!("all_land_unit_xp_pct"));
         }
+        xp_pct += self.toqui_experience_pct(city, &spec);
         let cavalry_movement = if spec.cavalry {
             self.city_building_effect(city, crate::name!("cavalry_movement"))
         } else {

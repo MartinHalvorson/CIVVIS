@@ -1314,8 +1314,11 @@ impl Game {
             // term of the same change, `GRIEVANCES_POSSESS_CAPITAL_PER_TURN` 3
             // for its first Capital or `_NON_CAPITAL_` 1 for any other, and it
             // can outweigh the fading. The other way round it adds to it.
-            let change =
-                held(pid, offender) - held(offender, pid) - (10.0 - self.world_era.min(8) as f64);
+            // Capou Agha, posted in the Capital of the aggrieved, takes one more.
+            let change = held(pid, offender)
+                - held(offender, pid)
+                - (10.0 - self.world_era.min(8) as f64)
+                - self.vizier_effect_on(offender, pid, crate::name!("host_grievance_fade"));
             if let Some(amount) = self.players[pid].grievances.get_mut(&offender) {
                 *amount += change;
             }
@@ -1355,6 +1358,9 @@ impl Game {
                     0.0
                 }
             };
+            let khass_oda_bashi = |member: usize, host: usize| {
+                self.vizier_effect_on(member, host, crate::name!("host_alliance_points"))
+            };
             let same_society = self.players[pid].secret_society.is_some()
                 && self.players[pid].secret_society == self.players[partner].secret_society;
             let common_enemy = self.players.iter().any(|other| {
@@ -1371,6 +1377,8 @@ impl Game {
                 + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
+                + khass_oda_bashi(pid, partner)
+                + khass_oda_bashi(partner, pid)
                 + if same_society { 0.5 } else { 0.0 }
                 + if sumerian_joint_war { 0.5 } else { 0.0 };
             alliance.level = self.alliance_level(alliance.points);
