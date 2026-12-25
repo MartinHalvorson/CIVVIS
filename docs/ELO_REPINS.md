@@ -3534,3 +3534,16 @@ The engine before this change measures **16,493 decisions /
 `0x0d52_b04f_1049_cbdc`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v115 (2026-12-25) — a route's way adds to its Gold
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route abroad earns
+more Gold for the water and Railroad tiles on its way, and a Trader embarks at a
+City Center, a Harbor or a Canal and not from any coast its owner holds, so the
+anchor chooses other routes and has other Gold to spend.
+
+The engine before this change measures **16,500 decisions /
+`0x0d52_b04f_1049_cbdc`**. The corrected engine measures **16,507 decisions /
+`0x8ad7_b991_c0cc_e3f3`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
