@@ -561,7 +561,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
 | `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
-| `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all |
+| `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all; since 2026-12-24 the Builders and Settlers come [with the cities](#extra-settlers-and-builders-come-with-the-cities-2026-12-24) |
 | `BonusMinorStartingUnits` (8 gated rows) | 2 Warriors, +1/rung from Emperor | ✅ exact, but **in code**, not in the ladder |
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
 | `StartingBuildings` (1 gated row) | city-states get Ancient Walls from Immortal | **was the gap; now `starting_buildings`** |
@@ -2104,8 +2104,8 @@ and should be checked before being treated as one.
 Civilization VI ships four `StartBias*` tables — 132 rows across
 `StartBiasTerrains`, `StartBiasFeatures`, `StartBiasRivers` and
 `StartBiasResources` — that decide *which* start a civilization is given. A
-lower `Tier` is a stronger pull. **CIVVIS applies none of it**: seat `i` simply
-takes `spawns[i]`, so which civilization lands on which start is an accident of
+lower `Tier` is a stronger pull. **CIVVIS applied none of it**: seat `i` simply
+took `spawns[i]`, so which civilization landed on which start was an accident of
 seat order.
 
 Five of the eight shipped civilizations have a bias, and it is most of what
@@ -2127,31 +2127,28 @@ tournament drafts, and a Scythia away from Horses is a different civilization.
 CPL allows duplicate civilizations, so drafting depends on each performing the
 way its bias implies.
 
-**Fixed.** The bias rows are carried in `data/civs.json`, mapped onto CIVVIS'
-own spelling — Hills are a tile flag rather than a terrain here, so Greece's four
-Hills rows become one `terrain_hills` requirement, and the floodplain variants
-take the names `features.json` uses. `start_bias_score` weighs a site by the
-biases it satisfies, each worth `6 - Tier`, across the tiles a city works rather
-than the centre alone, and `assign_starts_by_bias` permutes the major sites
-before any seat is handed one. Generation itself is untouched.
+**Fixed**, and since 2026-12-24 dealt as the script deals it. The rows are
+carried in `data/civs.json` for 34 civilizations and in `data/city_states.json`
+for Nan Madol, Rapa Nui and Nazca, one tier for each terrain and one for the
+features, the resources and the river. The deal is `src/mapgen/starts/bias.rs`:
 
-**2026-12-23: twenty more.** The table above predates most of the roster, and
-twenty civilizations with shipped rows still had none here: every coast bias
-(Australia, England, Indonesia, Japan, the Netherlands, Norway, Phoenicia,
-Portugal), every mountain one (America, the Inca, the Mapuche), four river ones
-(France, Germany, Hungary, the Khmer; the Netherlands has one too), and Canada's
-Tundra, Ethiopia's Hills, Mongolia's Horses, the Ottomans' Niter and Spain's
-Geothermal Fissures. A bias carries one tier for each kind of row, so the weaker
-rows of a kind are left out: Canada's Snow and the cold mountains of America and
-the Inca, all Tier 5.
+1. Every seat opens with the whole list of starts.
+2. Tier by tier, the seats with a row in that tier take turns in a shuffled
+   order. Each keeps only the starts that answer the row, if any does. So a
+   Tier 1 row is served before a Tier 2 row has a say.
+3. A seat left with one start owns it, and it comes off the other lists. When a
+   tier ends, each of its seats reserves the first start left on its list.
+4. After the last tier, everyone takes the first start left.
 
-Measured over ten seeds and the five biased civilizations, asking whether each
-civilization's own site beats the average of the other seven *for its bias*:
-
-| | better | worse |
+| Row | Where a major looks | A city-state |
 |---|---|---|
-| before | 34 | 16 |
-| after | **50** | **0** |
+| Resource | within 2 | within 1 |
+| Feature, terrain | within 3, the start with the most first | within 2, the same |
+| River | within 1, then within 3 if no start has one | within 1 |
+
+CIVVIS had weighed each start by the biases it met, `6 - Tier` for each, with one
+matching tile as good as ten and every kind looked for within 3, and gave the
+city-states no bias at all.
 
 ## Closed: the shipped world types are drawn by the shipped scripts
 
@@ -2265,8 +2262,9 @@ plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
 `FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
 unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
-🟡 Start positions remain CIVVIS's own: the engine's region division is
-compiled.
+🟡 The division of the land into one region for each start is compiled, and so
+is the score that puts a region's plots in order. Both remain CIVVIS's own. What
+a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -2365,6 +2363,136 @@ rows were read from the installed files on 2026-12-24.
 
 🟡 No recorded game has sold a district for Faith, so that price rests on the
 rule units and buildings follow, which recorded games do show.
+
+## Closed: where the Natural Wonders stand (2026-12-24)
+
+Read against `DLC/Expansion2/Maps/Utility/NaturalWonderGenerator.lua` and the
+Natural Wonders of 210 different maps in the live event logs (499 wonders,
+1,022 hexes).
+
+| Rule | Shipped | CIVVIS had |
+|---|---|---|
+| Ground under a wonder | `ResetTerrain` (`:533`) turns Hills and Mountains into flat ground of the same climate. Live: 0 of 1,022 hexes are Hills or Mountain | the Hills or Mountain stayed, so Everest also paid Campuses and Holy Sites as a Mountain, and a fifth of the Chocolate Hills could not be worked |
+| Crater Lake, the Dead Sea, Lake Retba | `Features.Lake`. Live: all 82 hexes are water | dry land |
+| Fresh water | `Features.AddsFreshWater` on Crater Lake, Ik-Kil, Pamukkale and the Fountain of Youth as on the Oasis. Live: 384 of 384 river-less land hexes beside them read `IsFreshWater()`; beside the two salt lakes 17 of 290, and all but one of those touch other water (the last has a neighbour nobody saw) | none of the four, so a city there had 2 Housing for 5 |
+| A wonder that fits nowhere | gets no roll (`:123`); one whose best site is taken is skipped (`:152`) and the map ends one short | drawn like any other, and the land rewritten to hold it |
+| Distance between two | `MinDistanceNW` 8, never less. Live: 472 pairs, the nearest 9 apart | 8 where it could, then down to 3, then to 1 |
+| Choice of site | 100 points a hex up to 10 hexes from the nearest wonder, 1 a hex beyond, plus 0 to 99 (`:204`) | any site far enough away |
+| Torres del Paine, Yosemite, Eyjafjallajökull | the second hex lies due east. Live: 51 of 51 | any heading |
+| Païtiti | a triangle pointing north. Live: 16 of 16 | any heading |
+| The Cliffs of Dover, the Giant's Causeway | the sea around the first hex names the second (`:258`, `:293`) | any heading |
+| Coastal wonders | `SetNaturalCliff` (`:550`) cuts a cliff on every shore | none |
+
+Two readings come from the live maps alone. Coast under Sea Ice is no coast to
+`NoCoast`: Crater Lake, the Pantanal and Eyjafjallajökull each stand beside
+some. And a wonder without a `CustomPlacement` opens north-east when it can,
+which 52 of 93 pairs, 29 of 44 triangles and 26 of 50 rhombuses do.
+
+A globe has no side that faces the camera, so a wonder may lie in any heading
+there. A map of Earth still seats each wonder at its real address, and is the
+only one that may change the climate of the ground or shrink a wonder.
+
+Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
+and nothing in the logs shows the ground before the wonder was laid.
+
+## Closed: one floodplain to a river
+
+`FeatureGenerator.lua:96` calls `TerrainBuilder.GenerateFloodplains` with a
+least size of 4 and a most of 10. The call is compiled, so the rule was read off
+the maps of 80 recorded six-player games on 2026-12-24. The code is
+`src/mapgen/floodplains.rs`.
+
+- List a river's banks from its source down, each plot where the river first
+  meets it, and read the list from the mouth up. At the source, where both banks
+  are new, the plot north or west of the edge is first.
+- The first four or more plots in a row that are flat Grassland, Plains or Desert
+  are the floodplain. It stops at ten plots.
+- A river has one floodplain or none. A tributary is a river of its own, and
+  ground its main river has flooded counts towards its stretch.
+
+| Recorded rivers seen whole | laid by this rule, plot for plot |
+|---|---:|
+| no tributary | 628 of 634 |
+| one tributary | 70 of 78 |
+
+CIVVIS flooded every flat Desert plot on a river, and 18% of the Grassland and
+Plains with no regard to the river.
+
+| Flat ground on a river | Live | CIVVIS before |
+|---|---:|---:|
+| Grassland | 48% | 21% |
+| Plains | 39% | 14% |
+| Desert | 46% | 100% |
+
+## Closed: the tests a start site has to pass
+
+Read against `AssignStartingPlots.lua` on 2026-12-24 and checked against the
+first turn of 665 recorded games, all of them different starts.
+
+`__SetStartMajor` walks a region's plots best first and takes the first that
+passes every test below, in this order. Where none does, it takes the best of
+those that got furthest. CIVVIS took bare Grassland and Plains by its own score
+and asked none of it. The code is `src/mapgen/starts/sites.rs`.
+
+**What "best" means** is `StartPositioner.GetPlotFertility`, which is compiled.
+455 recorded starts, each set against the plots within four of it that pass the
+same tests, say it is the ground of the site itself. The game takes a site on
+Hills 3.7 times as often as a bare one, on a river 3.1 times, beside a Mountain
+3.0 times, and in Woods or Rainforest 2.2 times. Grassland or Plains,
+Floodplains, the coast and the yields of the rings make no difference that can
+be measured. Knowing the four does not name the start: the recorded choice is
+spread as a draw by those odds would be, so CIVVIS draws. It no longer moves a
+start afterwards to even out the regions, which the game's Standard start
+positions do not do.
+
+| Test | Major | City-state |
+|---|---|---|
+| A luxury | within 2, unless the map holds more seats than its size is made for | none |
+| Water | a river, a lake, an Oasis beside it, or the sea | none |
+| Poles | not in the top or bottom 15% of rows | not in the southernmost row |
+| Impassable plots beside it | at most 1 | at most 3, or 5 on a water map |
+| Water plots beside it | at most 2 | at most 4 |
+| Water and impassable together | at most 3, not asked on a water map | at most 5, the same |
+| Desert and Snow, its own plot included | at most 2 and 1 | Snow at most 2 |
+| Natural Wonder | none within 2 | none within 3 |
+| Its own resource | none, or a bonus resource, which is removed | the same |
+| Its own feature | anything but an Oasis | the same |
+
+The water maps are Small Continents and Island Plates, and Fjords and Water
+World here, which the game does not have.
+
+| Major starts | Live | CIVVIS before | CIVVIS now |
+|---|---:|---:|---:|
+| no fresh water and no coast | 0 of 982 | 8% | 0 of 432 |
+| 2 or more impassable neighbors | 0 | 4% | 0 |
+| no luxury within 2 | 2% | 31% | 0 |
+| on Hills | 55% | 21% | 46% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
+
+CIVVIS's six stock scripts at Small, 12 worlds each. In a later count, 24 worlds
+each, 858 of 864 starts pass every test; two have no luxury in reach, and one of
+those no water either. The nearest rival Capital is 11 to 17 tiles away for four in
+five on Continents, with a median of 12; 71 recorded six-player games give 11
+to 18 and 13. 🟡 Why fewer stand on Hills than in the
+recorded games is not settled.
+
+**Production is topped up and Food is not.** A major that passed every test, and
+whose six neighbours pay less than 5 Production between them or 2 at best, is
+given one Stone, Deer or Copper beside it. The script means to do the same for
+Food under 7, or 3 at best. It never does: `__AddFood` compares a row's `Index`
+with a `Hash`, so its list of resources is always empty. The recorded starts say
+the same.
+
+| Recorded starts | with such a resource beside them |
+|---|---:|
+| short of Production | 125 of 143 |
+| not short of it | 19 of 158 |
+| short of Food | 89 of 238 |
+| not short of it | 26 of 89 |
+
+🟡 The Secret Societies mode puts a Ley Line within two plots of each major
+(`__AddLeyLine`). CIVVIS does not.
+
 
 ## Closed: Tribal Villages and the wonder buffer
 
@@ -7646,3 +7774,28 @@ In simulated games at Prince against the Firaxis stand-in, 40% of ground pillage
 had been made with too little Movement (435 seats). With the price, 420 seats
 pillaged 0.54 times each, against 0.57, and won 18.6%, against 18.2%. The runs were
 stopped early, so that is no measure of strength.
+
+## Extra Settlers and Builders come with the cities (2026-12-24)
+
+`MajorStartingUnits` marks a computer player's extra Settlers and Builders
+`OnDistrictCreated`. The engine put them all on the map before turn 1. The game
+hands out one of each when the player founds a city, until it has had as many as
+its level gives. Foundings up to turn 30 by seats that opened with five
+Warriors, in the hotseat games logged on 2026-12-24:
+
+| City founded | What came with it | Foundings that fit |
+|---|---|---|
+| first | a Settler and a Builder | 85 of 88 |
+| second | a Settler and a Builder | 77 of 86 |
+| third and later | nothing | 202 of 250 |
+
+The rest differ by a unit or two, which a city can also train, buy or use up on
+that turn. The Settler stands in the new city and the Builder nearly always on a
+tile beside it, and neither moves on the turn it comes. So a Deity player still
+gets three Settlers, but the third only once its second city stands. The extra
+Warriors are on the map before turn 1, as before. At King (five seats) the first
+city brought a Builder four times, and two second cities brought nothing.
+Emperor and Immortal follow from the same rows and are not measured.
+
+`src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
+`Game::start_units_with_a_city` hands it out.

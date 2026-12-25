@@ -689,7 +689,7 @@ impl Barrier {
 /// sector's own edges: an edge belongs to the sector when its middle does,
 /// which takes in the edges that lie along a mirror and the ones that cross
 /// it square.
-pub(super) fn reflect_world(wm: &mut WorldMap, symmetry: &Symmetry) {
+pub(super) fn reflect_world(rules: &Rules, wm: &mut WorldMap, symmetry: &Symmetry) {
     let Some(sphere) = wm.sphere() else {
         return;
     };
@@ -774,7 +774,15 @@ pub(super) fn reflect_world(wm: &mut WorldMap, symmetry: &Symmetry) {
         .map(|(pos, _)| *pos)
         .collect();
     for pos in stale {
-        wm.tiles.get_mut(&pos).unwrap().feature = None;
+        let tile = wm.tiles.get_mut(&pos).unwrap();
+        tile.feature = None;
+        // Sugar grows on a floodplain and not on the dry ground it leaves.
+        if tile
+            .resource
+            .is_some_and(|resource| !continents::fits(rules, tile, resource))
+        {
+            tile.resource = None;
+        }
     }
 }
 
