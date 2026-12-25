@@ -530,11 +530,11 @@ class TournamentsPage(unittest.TestCase):
         # Operator 2026-12-04: "Start a new indefinite tournament ... Level, Victory Type & ELO
         # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
         self.assertEqual(defined["descriptions"]["8"],
-                         "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels")
+                         "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels")
         # Operator 2026-12-06 (T13): "a tournament testing the top noncheating mods". T12 has
         # no definition, so T13 is Tournament 9.
         self.assertEqual(defined["descriptions"]["9"],
-                         "Top Non-Cheating AI Mods (T13), wins by player")
+                         "Top Non-Cheating AI Mods, wins by player")
         self.assertNotIn("10", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
@@ -1165,8 +1165,8 @@ class TournamentsPage(unittest.TestCase):
             "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
-            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels",
-            "9": "Top Non-Cheating AI Mods (T13), wins by player",
+            "8": "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels",
+            "9": "Top Non-Cheating AI Mods, wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]
@@ -1237,7 +1237,7 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])
         self.assertTrue(hp["6"]["Victory types"].startswith("All but Diplomatic"))
-        self.assertIn("hotseat for games 1-7", hp["6"]["Played in"])
+        self.assertIn("Hot Seat for games 1-7", hp["6"]["Played in"])
         self.assertIn("Lv 8 Deity 1 game in 2", hp["benchmark"]["AI level"])
         self.assertEqual((hp["third"]["AI level"], hp["third"]["Victory types"]),
                          ("Lv 8 Deity", "Science, Culture, Domination and Score; Diplomatic and Religious off"))
