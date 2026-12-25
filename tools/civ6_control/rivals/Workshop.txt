@@ -15,7 +15,7 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
 [h2]Choose how much help CIVVIS gets[/h2]
-Leave [b]CIVVIS bonuses[/b] at [b]As your difficulty[/b] for the usual game rules. To change just your CIVVIS opponents, start a new Ancient Era game and open [b]Advanced Setup → CIVVIS bonuses[/b]. Pick any level from [b]1 (Settler)[/b] to [b]8 (Deity)[/b]. Levels 9 and 10 go beyond Deity.
+Leave [b]CIVVIS bonuses[/b] at [b]Match game difficulty[/b] for the usual game rules. To change just your CIVVIS opponents, start a new Ancient Era game and open [b]Advanced Setup → CIVVIS bonuses[/b]. Pick any level from [b]1 (Settler)[/b] to [b]8 (Deity)[/b]. Levels 9 and 10 go beyond Deity.
 
 Try [b]CIVVIS + Firaxis[/b] on King with CIVVIS set to Deity, or reverse the two. Human players, city-states and Firaxis opponents keep their usual rules. The first three levels give the same AI start. Prince adds yields and experience. King and up add Combat Strength, Warriors and civilian units. Builders and Settlers arrive as cities are founded.
 

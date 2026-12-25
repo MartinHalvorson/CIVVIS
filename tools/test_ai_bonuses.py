@@ -108,6 +108,21 @@ class GameTest(unittest.TestCase):
             self.assertIsNone(ai_bonuses.mark(Path(folder), config))
             self.assertFalse((Path(folder) / ai_bonuses.MARK).exists())
 
+    def test_single_player_difficulty_runs_open_the_requested_ruleset(self):
+        for ruleset in ("RULESET_STANDARD", "RULESET_EXPANSION_1", "RULESET_EXPANSION_2"):
+            with self.subTest(ruleset=ruleset), tempfile.TemporaryDirectory() as folder:
+                config = play.build_config(game("--ruleset", ruleset, "--civvis-difficulty", "4"))
+                target = Path(folder)
+                install._write_mod(target, config)
+                xml = ElementTree.parse(target / "CivvisControlConfig.xml")
+                query = "./Parameters/Update/Where[@ParameterId='Ruleset']/../Set"
+                self.assertEqual([row.get("DefaultValue") for row in xml.findall(query)],
+                                 [] if ruleset == "RULESET_EXPANSION_2" else [ruleset])
+                config["Hotseat"] = True
+                source = (install.MOD_SOURCE / "CivvisControlConfig.xml").read_text()
+                hotseat = ElementTree.fromstring(install._frontend_defaults_xml(source, config))
+                self.assertEqual(hotseat.findall(query), [])
+
     def test_the_mod_carries_the_script_the_rows_and_the_levels(self):
         config = play.build_config(game("--cheat-level", "match", "--rival-mods", "rhai-5",
                                         "--rival-cheat-level", "5,0,0,0,6"))
@@ -223,6 +238,12 @@ class GameTest(unittest.TestCase):
         self.assertFalse(ai_bonuses.readback(report[:-1], config)["took"])
         lower = play.build_config(game(*flags, "--difficulty", "DIFFICULTY_PRINCE", "--cheat-level", "match"))
         self.assertEqual(ai_bonuses.asked(lower)[0], 1)
+        low = ["--rival-mods", "civvis-ai-fix", "--ai-fix-difficulty", "1",
+               "--difficulty", "DIFFICULTY_WARLORD", "--cheat-level", "match"]
+        for lineup, expected in (("mixed", 1), ("split", 3)):
+            table = play.build_config(game(*low, "--ai-fix-lineup", lineup))
+            self.assertEqual(table["HandicapHumanDifficulty"], expected)
+            self.assertNotIn("AiFixStockBonuses", table)
         with tempfile.TemporaryDirectory() as folder:
             install._write_mod(Path(folder), config)
             sql = (Path(folder) / "CivvisBenchBonuses.sql").read_text()

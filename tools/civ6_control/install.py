@@ -162,9 +162,17 @@ def _frontend_defaults_xml(source: str, config: dict) -> str:
             raise ValueError(f"{token} must render to a non-empty string")
         rendered = rendered.replace(token, xml_escape(value))
 
+    # Create Game otherwise picks Gathering Storm before it evaluates the
+    # ruleset-specific defaults. Keep normal games and hotseat staging intact.
+    ruleset = defaults["CIVVIS_DEFAULT_RULESET"]
+    if not config.get("Hotseat") and ruleset in ("RULESET_STANDARD", "RULESET_EXPANSION_1"):
+        rendered = rendered.replace(
+            "<Parameters>",
+            '<Parameters>\n\t\t<Update>\n\t\t\t<Where ParameterId="Ruleset"/>\n'
+            f'\t\t\t<Set DefaultValue="{ruleset}"/>\n\t\t</Update>', 1)
+
     leader = config.get("Leader")
     if leader:
-        ruleset = defaults["CIVVIS_DEFAULT_RULESET"]
         domain = LEADER_DOMAINS.get(ruleset)
         if domain is None:
             raise ValueError(

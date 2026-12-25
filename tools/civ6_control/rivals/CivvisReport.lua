@@ -154,6 +154,9 @@ local function bonusTip(n)
     local tip = who .. "[NEWLINE]+" .. (8 * (steps + 1)) .. "% Science, Culture and Faith"
         .. "[NEWLINE]+" .. (20 * (steps + 1)) .. "% Production and Gold"
         .. "[NEWLINE]+" .. (10 * (steps + 1)) .. "% unit XP"
+    if GameConfiguration.GetValue("RULESET") == "RULESET_STANDARD" then
+        tip = tip .. "[NEWLINE]Technology boosts  " .. (steps + 1) .. "    Civic boosts  " .. (steps + 1)
+    end
     if steps == 0 then return tip .. "[NEWLINE]No extra units or Combat Strength." end
     return tip .. "[NEWLINE]+" .. steps .. " Combat Strength"
         .. "[NEWLINE]Extra Warriors  " .. steps .. "    Builders  " .. math.floor((steps + 1) / 2)

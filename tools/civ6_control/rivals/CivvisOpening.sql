@@ -12,11 +12,11 @@
 CREATE TEMP TABLE CivvisAncientUnits AS
 SELECT Unit, MinDifficulty FROM MajorStartingUnits
 WHERE Era = 'ERA_ANCIENT' AND District = 'DISTRICT_CITY_CENTER' AND AiOnly = 1 AND Quantity = 1
-AND ((Unit = 'UNIT_WARRIOR' AND MinDifficulty = 'DIFFICULTY_KING'
+AND ((Unit = 'UNIT_WARRIOR' AND NotStartTile = 1 AND MinDifficulty = 'DIFFICULTY_KING'
         AND OnDistrictCreated = 0 AND DifficultyDelta = 1)
-    OR (Unit = 'UNIT_BUILDER' AND MinDifficulty = 'DIFFICULTY_KING'
+    OR (Unit = 'UNIT_BUILDER' AND NotStartTile = 0 AND MinDifficulty = 'DIFFICULTY_KING'
         AND OnDistrictCreated = 1 AND DifficultyDelta = 0.5)
-    OR (Unit = 'UNIT_SETTLER' AND MinDifficulty = 'DIFFICULTY_EMPEROR'
+    OR (Unit = 'UNIT_SETTLER' AND NotStartTile = 0 AND MinDifficulty = 'DIFFICULTY_EMPEROR'
         AND OnDistrictCreated = 1 AND DifficultyDelta = 0.5));
 
 CREATE TEMP TABLE CivvisMajorEffects AS
@@ -27,7 +27,8 @@ AND EXISTS (SELECT 1 FROM Modifiers
 
 INSERT INTO GlobalParameters (Name, Value)
 SELECT 'CIVVIS_EXACT_OPENING', '1'
-WHERE (SELECT COUNT(*) FROM CivvisAncientUnits) = 3
+WHERE (SELECT COUNT(DISTINCT Unit) FROM CivvisAncientUnits) = 3
+AND (SELECT COUNT(*) FROM MajorStartingUnits WHERE Era = 'ERA_ANCIENT' AND AiOnly = 1) = 3
 AND (SELECT COUNT(*) FROM CivvisMajorEffects
      WHERE ModifierId NOT IN ('HIGH_DIFFICULTY_FREE_TECH_BOOSTS', 'HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS')) = 7;
 

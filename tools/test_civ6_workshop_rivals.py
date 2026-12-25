@@ -195,7 +195,7 @@ class RivalsBuild(unittest.TestCase):
 
     def test_exact_opening_moves_only_complete_stock_ancient_packages(self):
         script = rivals.files()["CivvisOpening.sql"]
-        for scenario in ("standard", "expansion", "custom_start", "custom_effect"):
+        for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai"):
             with self.subTest(scenario=scenario), closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("""
                     CREATE TABLE MajorStartingUnits(Unit, Era, District, Quantity, NotStartTile, OnDistrictCreated,
@@ -220,6 +220,12 @@ class RivalsBuild(unittest.TestCase):
                     names.pop()
                 if scenario == "custom_start":
                     db.execute("UPDATE MajorStartingUnits SET DifficultyDelta=1 WHERE Unit='UNIT_BUILDER'")
+                if scenario == "custom_tile":
+                    db.execute("UPDATE MajorStartingUnits SET NotStartTile=0 WHERE Unit='UNIT_WARRIOR'")
+                if scenario == "extra_ai":
+                    db.execute("INSERT INTO MajorStartingUnits SELECT * FROM MajorStartingUnits "
+                               "WHERE Unit='UNIT_BUILDER'")
+                starts = list(db.execute("SELECT * FROM MajorStartingUnits"))
                 for name in names:
                     stock = "HIGH_DIFFICULTY_" + name
                     db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (stock,))
@@ -228,8 +234,8 @@ class RivalsBuild(unittest.TestCase):
                 active = scenario in ("standard", "expansion")
                 self.assertEqual(list(db.execute("SELECT Name FROM GlobalParameters")),
                                  [("CIVVIS_EXACT_OPENING",)] if active else [])
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM MajorStartingUnits").fetchone(),
-                                 (2,) if active else (5,))
+                self.assertEqual(list(db.execute("SELECT * FROM MajorStartingUnits")),
+                                 starts[:2] if active else starts)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers").fetchone(),
                                  (2,) if active else (2 + len(names),))
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MINOR_CIV'"
@@ -373,8 +379,12 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "CivvisBonuses.sql"):
             verify.verify(self.content, logs=self.stage)
 
-        config.write_text(choice("ai2") + "\n" + json.dumps({"PLAYER_1": {}, "GAME_ROOT": None}))
-        self.assertEqual(verify._bonus_choice(self.stage), "ai2")
+        for fragment in (None, {}, {"value": {}}, {"value": None}):
+            config.write_text(choice("ai2") + "\n" + json.dumps({"PLAYER_1": {}, "GAME_ROOT": fragment}))
+            self.assertEqual(verify._bonus_choice(self.stage), "ai2")
+        # A later resolved game with a hidden picker supersedes the earlier one.
+        config.write_text(choice("ai2") + "\n" + json.dumps({"PLAYER_1": {}, "GAME_HANDICAP": {"value": 1}}))
+        self.assertIsNone(verify._bonus_choice(self.stage))
         config.write_text(choice("ai0"))
         with self.assertRaisesRegex(ValueError, "Unknown CIVVIS bonus"):
             verify.verify(self.content, logs=self.stage)

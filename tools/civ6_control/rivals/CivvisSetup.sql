@@ -40,7 +40,7 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
 -- and the two extensions. Use distinct keys for the exact packages so a
 -- save with an old raise retains the same database and script behavior.
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
-  ('CivvisBonusLevels', 'difficulty', 'As your difficulty', 'Use the normal bonuses for each computer opponent. No overrides.', 0),
+  ('CivvisBonusLevels', 'difficulty', 'Match game difficulty', 'Use the normal bonuses for each computer opponent. No overrides.', 0),
   ('CivvisBonusLevels', 'ai1', 'Lv 1 (Settler)', 'No AI bonuses. Settler, Chieftain and Warlord differ in the help Civ VI gives human players.', 10),
   ('CivvisBonusLevels', 'ai2', 'Lv 2 (Chieftain)', 'No AI bonuses. Settler, Chieftain and Warlord give computer opponents the same start.', 20),
   ('CivvisBonusLevels', 'ai3', 'Lv 3 (Warlord)', 'No AI bonuses. Prince gives opponents their first yield and XP bonuses.', 30),

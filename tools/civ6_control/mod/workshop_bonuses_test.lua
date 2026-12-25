@@ -86,7 +86,7 @@ eq(warriors(0), 0);
 -- Beside Firaxis opponents, only ours; and none in a game that is all Firaxis.
 eq(game("split", "lv10"), "1:6(RAISE_4_TO_6) 3:6(RAISE_4_TO_6) 5:6(RAISE_4_TO_6)");
 eq(game("firaxis", "lv9"), "");
--- As your difficulty: nothing at all, and no hook.
+-- Match game difficulty: nothing at all, and no hook.
 eq(game("mixed", "difficulty"), "");
 eq(activate, nil);
 eq(game("mixed", nil), "");

@@ -128,9 +128,13 @@ def _bonus_choice(logs: Path) -> str | None:
             except ValueError:
                 continue
             if isinstance(record, dict) and "PLAYER_1" in record:
-                root = record.get("GAME_ROOT")
-                game = root.get("value") if isinstance(root, dict) else record
-                if not isinstance(game, dict):
+                game = record
+                if "GAME_ROOT" in record:
+                    root = record["GAME_ROOT"]
+                    if not isinstance(root, dict) or not isinstance(root.get("value"), dict):
+                        continue
+                    game = root["value"]
+                if "CIVVIS_BONUSES" not in game and "GAME_HANDICAP" not in game:
                     continue
                 setting = game.get("CIVVIS_BONUSES")
                 choice = setting.get("value") if isinstance(setting, dict) else None

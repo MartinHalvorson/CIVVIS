@@ -75,7 +75,7 @@ bonuses. The check skips the opening grants that happened before the save.
 
 In a new Ancient Era game choose **Advanced Setup → CIVVIS bonuses**. See
 [Choosing an AI difficulty](CIV6_WORKSHOP.md#choosing-an-ai-difficulty).
-**As your difficulty** uses the native game. Single Player overwrites
+**Match game difficulty** uses the native game. Single Player overwrites
 individual Computer difficulty rows when launching. For an explicit choice,
 `CivvisOpening.sql` checks the three extra Ancient starting-unit rows and the
 seven core difficulty effects before moving them to the gameplay script.
@@ -84,8 +84,11 @@ Firaxis opponents receive the original modifiers and their own starting
 units. CIVVIS opponents get the selected amounts. The common starting units,
 minor civilizations and human settings are outside this override.
 
-The two expansions remove the links for random boosts. The script copies
-only effects the ruleset still enables. Older `lv5` to `lv8` saves use their
+Standard Rules adds one random technology and civic boost per step from
+Prince (one of each) to Deity (five of each). Both expansions remove those
+boosts. Use `--ruleset RULESET_STANDARD` or `--ruleset RULESET_EXPANSION_1`
+for a Single Player run with Standard Rules or Rise and Fall. The default
+is Gathering Storm. Older `lv5` to `lv8` saves use their
 original increases, while the new `ai1` to `ai8` choices set an exact level.
 The companion app and the mod use the same assignment of computer seats.
 

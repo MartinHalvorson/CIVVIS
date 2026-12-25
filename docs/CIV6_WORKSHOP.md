@@ -50,7 +50,7 @@ without strategies even when **Choose AI** was set to the default.
 ### Choosing an AI difficulty
 
 In a new Ancient Era game open **Advanced Setup → CIVVIS bonuses**. The
-default **As your difficulty** uses the regular game rules and loads no
+default **Match game difficulty** uses the regular game rules and loads no
 bonus script. Select any level from **1 (Settler)** through **8 (Deity)**
 to set the difficulty of the CIVVIS opponents independently. **Lv 9**
 and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md) one and two steps
@@ -63,7 +63,10 @@ Builder at its first city. Its Firaxis neighbour starts with five Warriors
 and gets a Builder and a Settler at each of its first two cities.
 Civilizations with unique Warriors keep their replacements. The first
 three levels give computer opponents the same start. Prince gives the
-first yield and experience bonuses.
+first yield and experience bonuses. In Standard Rules, Prince also gives
+one technology boost and one civic boost. Each level adds one of each,
+up to five of each on Deity. Rise and Fall and Gathering Storm omit those
+starting boosts.
 
 The setting applies both to the mod alone and to opponents the companion
 app plays. After a turn, hover over the confirmed level in **Reports →

@@ -163,10 +163,12 @@ def config(args: argparse.Namespace, majors: int) -> dict:
         ours = seat_level(choice, args.difficulty, getattr(args, "rival_mods", None), opponents.values())
         if choice == MATCH and ours is None:
             # Matching a lower AI removes the help Civ VI gives a person.
-            if difficulty:
-                ours = difficulty - 4
-            elif args.difficulty in LOW_DIFFICULTIES:
-                ours = LOW_DIFFICULTIES.index(args.difficulty) - 3
+            # A split table can still have e.g. Warlord Firaxis opponents
+            # alongside Settler CIVVIS opponents. Neither has a stock grant.
+            low = list(opponents.values())
+            if (not low or lineup == "split") and args.difficulty in LOW_DIFFICULTIES:
+                low.append(LOW_DIFFICULTIES.index(args.difficulty) - 3)
+            ours = max(low, default=None)
         if choice == MATCH and ours is not None and ours <= 4:
             own_difficulty = ours + 4
     if ours is None and not theirs:

@@ -3925,7 +3925,7 @@ GAME_MODE_REF_WINDOW_PX = 1728.0
 GAME_MODE_TICKED_LUMA = 50.0
 
 
-def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
+def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int], ruleset: str | None = None
                      ) -> list[tuple[int, int, bool]] | None:
     """Every Game Modes checkbox as (screen x, screen y, ticked), or None
     when the row's label cannot be read."""
@@ -3945,10 +3945,13 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
     k = (bounds[2] * scale) / GAME_MODE_REF_WINDOW_PX
     # `k` is where to look first, not where the row is: the interface does not
     # grow with the window (see `locate_row`), so the row is found, not assumed.
+    # With the same DLC, Standard Rules exposes only the first row. Rise and
+    # Fall adds two boxes below it and Gathering Storm adds all three.
+    count = {"RULESET_STANDARD": 5, "RULESET_EXPANSION_1": 7}.get(ruleset, 8)
     found = locate_row(image, (label[0] * scale, label[1] * scale),
-                       GAME_MODE_BOX_OFFSETS, k)
+                       GAME_MODE_BOX_OFFSETS[:count], k)
     if found is None:
-        print(f"[setup] game modes: label read at {label}, but its eight "
+        print(f"[setup] game modes: label read at {label}, but its {count} "
               f"checkboxes were not all found below it", flush=True)
         return None
     boxes = []
@@ -3968,7 +3971,7 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
 
 
 def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
-                     requested: list[str]) -> bool:
+                     requested: list[str], ruleset: str | None = None) -> bool:
     """Untick every Game Modes box on the Create Game panel; True once all
     read empty. A run that asks for a mode is left to its own setter."""
     if requested:
@@ -3977,7 +3980,7 @@ def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
         shot = run_dir / f"game-modes-{attempt}.png"
         if not screenshot(shot) and not shot.is_file():
             continue
-        boxes = _game_mode_boxes(shot, bounds)
+        boxes = _game_mode_boxes(shot, bounds, ruleset)
         if boxes is None:
             print(f"[setup] game modes: row not read (capture {attempt})", flush=True)
             continue
@@ -4864,7 +4867,8 @@ def configure_and_start(bounds: tuple[int, int, int, int], args: argparse.Namesp
         if fault is not None:
             fault["step"] = "leader"
         return False
-    if not clear_game_modes(bounds, run_dir, list(getattr(args, "game_mode", []) or [])):
+    if not clear_game_modes(bounds, run_dir, list(getattr(args, "game_mode", []) or []),
+                            getattr(args, "ruleset", None)):
         print("[setup] a game mode is still on; refusing to start", flush=True)
         return False
     setup_shot = run_dir / "setup.png"

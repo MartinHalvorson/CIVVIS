@@ -77,6 +77,7 @@ local function world(mode, multiplayer, hotseat)
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
         if key == "CIVVIS_BONUSES" then return h.bonuses end
         if key == "GAME_HANDICAP" then return h.difficulty end
+        if key == "RULESET" then return h.ruleset end
         return 0
     end
     local info = {
@@ -1487,6 +1488,7 @@ local function screen()
     assert(controls.Bonuses.text=="AI level unconfirmed")
     buttons.Previous()
     row.bonuses=nil
+    row.ruleset="RULESET_STANDARD"
     for n=1,8 do
         row.players[1].GetProperty=function(self,key)
             if key=="CivvisHandicapDifficulty" then return n end
@@ -1496,9 +1498,20 @@ local function screen()
         assert(controls.Bonuses.text:find("Lv "..n.." ",1,true),controls.Bonuses.text)
         if n < 4 then assert(controls.Bonuses.tip:find("No extra yields")) end
         if n >= 4 then assert(controls.Bonuses.tip:find("+"..((n-3)*10).."% unit XP",1,true)) end
+        if n >= 4 then
+            assert(controls.Bonuses.tip:find("Technology boosts  "..(n-3).."    Civic boosts  "..(n-3),1,true))
+        else
+            assert(not controls.Bonuses.tip:find("boosts"))
+        end
         if n == 8 then assert(controls.Bonuses.tip:find("+100%%") and controls.Bonuses.tip:find("Settlers  2")) end
         buttons.Previous()
+        row.ruleset="RULESET_EXPANSION_1"
+        buttons.Next()
+        assert(not controls.Bonuses.tip:find("boosts"))
+        buttons.Previous()
+        row.ruleset="RULESET_STANDARD"
     end
+    row.ruleset=nil
     row.players[1].GetProperty=given
     buttons.Next()
     buttons.Previous()
