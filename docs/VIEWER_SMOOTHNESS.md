@@ -1362,6 +1362,23 @@ first run. Civ Analytics unpacks its games with the same lines.
 The game was running in another browser and the lots differ by up to half; the
 page was seen sooner in four of the five.
 
+**A timer does not wait for the picture.** The same was done to Civ AI
+Interpretability (the rules, 2,250 px down) and CIVVIS Performance (its timing
+chart and the small ones, from 1,550 px), and on a quiet computer the two
+were seen later than before: 184 ms and not 175, 139 and not 120. What waited
+was put on timers when the page had been read, and all of them ran before its
+first picture. They are let go after that picture now
+(`requestAnimationFrame`, then a timer), on Unreviewed as well. The small
+charts of CIVVIS Performance had also asked how wide they were while the whole
+record was hidden, each for a pass over the page's styles and an answer of
+nought.
+
+| the page is seen, medians of 10 loads in turns, nothing else running | before | on timers | after the picture |
+| --- | --- | --- | --- |
+| Civ AI Interpretability | 159 ms | | 102 ms |
+| CIVVIS Performance | 114 ms | | 98 ms |
+| Unreviewed | 335 ms | 289 ms | 214 ms |
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And

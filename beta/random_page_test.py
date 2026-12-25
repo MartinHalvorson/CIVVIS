@@ -1280,7 +1280,7 @@ class LikeWithLike(VictoriesRead):
             return { names: [...document.querySelectorAll("#civ-leaders-plot .who-name")].filter((name) => name.style.transform).length, panels: count("#res-timing .res-panel"), ends: count("#res-summary tbody tr"),
               spans: count("#perf-spans-plot svg"), batches: count("#perf-batches-plot svg"), builds: count("#perf-batches-table tbody tr") }; };
           window.jumps = () => ["civ-leaders", "res-each", "res-table", "rnd-perf-spans", "perf-batches"].filter((id) => document.querySelector(`#rnd-toc a[href="#${id}"]`));
-          addEventListener("DOMContentLoaded", () => { if (!document.getElementById("rnd-toc")) return; window.shown = look(); window.links = jumps();
+          addEventListener("DOMContentLoaded", () => { if (!document.getElementById("rnd-toc")) return; window.shown = look(); window.links = jumps(); requestAnimationFrame(() => setTimeout(() => { window.first = look(); }));
             if (location.search === "?press") { document.querySelector("#res-span button[aria-pressed=false]").click(); window.pressed = look(); } });"""})
         address = page.as_uri()
 
@@ -1293,6 +1293,8 @@ class LikeWithLike(VictoriesRead):
         shown, after = seen(address)
         self.assertEqual(shown, none)
         self.assertGreater(min(after.values()), 0, after)
+        # Nor in the first picture: on a timer alone they came before it.
+        self.assertEqual(dev.evaluate("window.first"), none)
         # The list of charts at the page's top is whole from the start: grown
         # later, it would push the page down.
         self.assertEqual(dev.evaluate("window.links"), ["civ-leaders", "res-each", "res-table", "rnd-perf-spans", "perf-batches"])

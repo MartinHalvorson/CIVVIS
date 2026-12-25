@@ -47,13 +47,11 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert",
-        "grassland",
-        "plains",
-        "tundra"
-      ],
-      "terrain_hills": true,
-      "terrain_tier": 3
+        {"terrain": "desert", "hills": true, "tier": 3},
+        {"terrain": "grassland", "hills": true, "tier": 3},
+        {"terrain": "plains", "hills": true, "tier": 3},
+        {"terrain": "tundra", "hills": true, "tier": 3}
+      ]
     }
   },
   "China": {
@@ -106,9 +104,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert"
+        {"terrain": "desert", "tier": 2}
       ],
-      "terrain_tier": 2,
       "resource": [
         "aluminum",
         "coal",
@@ -136,10 +133,9 @@
     ],
     "start_bias": {
       "terrain": [
-        "grassland",
-        "plains"
+        {"terrain": "grassland", "hills": false, "tier": 5},
+        {"terrain": "plains", "hills": false, "tier": 5}
       ],
-      "terrain_tier": 5,
       "resource": [
         "horses"
       ],
@@ -160,9 +156,8 @@
     },
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 3}
       ],
-      "terrain_tier": 3,
       "resource": [
         "coal",
         "iron"
@@ -193,9 +188,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "tundra"
-      ],
-      "terrain_tier": 2
+        {"terrain": "tundra", "tier": 2}
+      ]
     }
   },
   "Korea": {
@@ -208,13 +202,11 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert",
-        "grassland",
-        "plains",
-        "tundra"
-      ],
-      "terrain_hills": true,
-      "terrain_tier": 3
+        {"terrain": "desert", "hills": true, "tier": 3},
+        {"terrain": "grassland", "hills": true, "tier": 3},
+        {"terrain": "plains", "hills": true, "tier": 3},
+        {"terrain": "tundra", "hills": true, "tier": 3}
+      ]
     }
   },
   "Maya": {
@@ -227,10 +219,12 @@
     ],
     "start_bias": {
       "terrain": [
-        "grassland",
-        "plains"
+        {"terrain": "grassland", "tier": 1},
+        {"terrain": "plains", "tier": 1},
+        {"terrain": "desert", "tier": 3},
+        {"terrain": "snow", "tier": 3},
+        {"terrain": "tundra", "tier": 3}
       ],
-      "terrain_tier": 1,
       "resource": [
         "citrus",
         "cocoa",
@@ -262,9 +256,8 @@
     },
     "start_bias": {
       "terrain": [
-        "desert"
+        {"terrain": "desert", "tier": 1}
       ],
-      "terrain_tier": 1,
       "resource": [
         "aluminum",
         "coal",
@@ -296,9 +289,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 2
+        {"terrain": "coast", "tier": 2}
+      ]
     }
   },
   "Byzantium": {
@@ -453,9 +445,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 1
+        {"terrain": "coast", "tier": 1}
+      ]
     }
   },
   "Netherlands": {
@@ -471,9 +462,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 4}
       ],
-      "terrain_tier": 4,
       "river_tier": 2
     }
   },
@@ -499,9 +489,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 3}
       ],
-      "terrain_tier": 3,
       "feature": [
         "forest"
       ],
@@ -955,13 +944,11 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert",
-        "grassland",
-        "plains",
-        "tundra"
-      ],
-      "terrain_hills": true,
-      "terrain_tier": 2
+        {"terrain": "desert", "hills": true, "tier": 2},
+        {"terrain": "grassland", "hills": true, "tier": 2},
+        {"terrain": "plains", "hills": true, "tier": 2},
+        {"terrain": "tundra", "hills": true, "tier": 2}
+      ]
     }
   },
   "Axum": {
@@ -1147,9 +1134,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 3
+        {"terrain": "coast", "tier": 3}
+      ]
     }
   },
   "Mongolia": {
@@ -1317,9 +1303,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "mountain"
-      ],
-      "terrain_tier": 3
+        {"terrain": "mountain", "tier": 3}
+      ]
     }
   },
   "Canada": {
@@ -1332,9 +1317,9 @@
     ],
     "start_bias": {
       "terrain": [
-        "tundra"
-      ],
-      "terrain_tier": 1
+        {"terrain": "tundra", "tier": 1},
+        {"terrain": "snow", "tier": 5}
+      ]
     }
   },
   "Pueblo": {
@@ -1386,9 +1371,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "mountain"
-      ],
-      "terrain_tier": 2
+        {"terrain": "mountain", "tier": 2}
+      ]
     }
   },
   "Muisca": {
@@ -1414,9 +1398,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "mountain"
-      ],
-      "terrain_tier": 3
+        {"terrain": "mountain", "tier": 3}
+      ]
     }
   },
   "Argentina": {
@@ -1442,9 +1425,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 2}
       ],
-      "terrain_tier": 2,
       "resource": [
         "cattle",
         "horses",
@@ -1515,9 +1497,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 2
+        {"terrain": "coast", "tier": 2}
+      ]
     }
   },
   "Macedon": {

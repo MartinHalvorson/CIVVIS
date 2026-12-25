@@ -1029,6 +1029,10 @@ class Want:
     resume: bool = False
     #: Whether it was started for a Single Player game (`SINGLE_SETUP`).
     single: bool = False
+    #: Civ VI was open before this Play, and has to be started again (`restart`) or not
+    #: (`theirs`): one that need not be is the player's to close, and stays closed.
+    restart: bool = False
+    theirs: bool = False
     #: When this window started the game, and how ("direct", "steam", None).
     launched_at: float | None = None
     launched_how: str | None = None
@@ -1449,6 +1453,15 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                     last_line(want.failure), primary=("Try again", "play"),
                     secondary=("Show details", "details"), tone="warn")
     if not want.playing:
+        if (snapshot.other_harness or "").startswith("single-"):
+            # `civ6_solo.py --person` names its own runs so: started with Civ VI
+            # (`start_with_civ.py`) or from a terminal, and no window's.
+            return View("other", "CIVVIS is already playing",
+                        "It is running beside Civilization VI and plays the computer rivals of "
+                        "your Single Player games. It needs nothing from this window, and ends "
+                        "when you quit the game. For a Hot Seat game, stop it here first.",
+                        primary=("Look again", "refresh"),
+                        secondary=("Stop that CIVVIS", "stop_other"))
         if snapshot.other_harness:
             return View("other", "CIVVIS is already playing",
                         f"A game is being played from another window ({snapshot.other_harness}). "
@@ -2284,8 +2297,10 @@ def with_civ(on: bool) -> str:
     return last_line(done.stdout + done.stderr)
 
 
-def remove_mod() -> str:
-    """Take the control mod out of the game; what happened, for a person."""
+def remove_mod(closing: bool = False) -> str:
+    """Take the control mod out of the game; what happened, for a person. When the window
+    is only `closing`, an engine that starts by itself with Civ VI keeps its switch and
+    the Single Player mod it plays through: nobody asked for that to end."""
     env, hotseat, _launcher, modinstall = backend()
     if env.game_pids():
         return "Quit Civilization VI first: the game is using the mod."
@@ -2294,14 +2309,26 @@ def remove_mod() -> str:
         return "Stop CIVVIS first."
     from civ6_control import solo  # noqa: PLC0415
     try:
-        start_with_civ.turn_off()
-        single = solo.remove()
+        single = False
+        if not (closing and start_with_civ.agent().is_file()):
+            start_with_civ.turn_off()
+            single = solo.remove()
         return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
         return str(missing)
     except OSError as error:
         return f"Could not remove it: {error}"
+
+
+def closing_loss(snapshot: Snapshot) -> str | None:
+    """What closing the window ends in the game it plays; None where it ends nothing."""
+    if snapshot.lobby is not None:
+        return "Civilization VI stays open, and every seat becomes a person's."
+    now = snapshot.single or {}
+    if snapshot.civ_running and now.get("phase") == "playing" and now.get("seats"):
+        return "Civilization VI stays open, and its own AI plays your rivals from here."
+    return None
 
 
 class Session:
@@ -2359,7 +2386,10 @@ class Session:
             return
         if snapshot.harness_installed and not want.stopping:
             self.installed_here = True
-            if want.launched_at is None and not snapshot.civ_running:
+            if want.single and want.launched_at is None and snapshot.single:
+                want.restart = want.restart or snapshot.single.get("phase") == "restart"
+                want.theirs = not want.restart and (want.theirs or snapshot.civ_running)
+            if want.launched_at is None and not snapshot.civ_running and not want.theirs:
                 self.launch()
             elif want.launched_at is not None:
                 self.forward(snapshot)
@@ -3692,9 +3722,9 @@ class App:
             return
         session = self.session
         running = session.running()
-        if running and session.snapshot.lobby is not None and not messagebox.askokcancel(
-                "CIVVIS", "CIVVIS is playing in your game. Stop it and close this window?\n\n"
-                "Civilization VI stays open, and every seat becomes a person's."):
+        loss = closing_loss(session.snapshot) if running else None
+        if loss and not messagebox.askokcancel(
+                "CIVVIS", f"CIVVIS is playing in your game. Stop it and close this window?\n\n{loss}"):
             return
         self._closing_in_progress = True
         self.closing = True
@@ -3726,7 +3756,7 @@ class App:
                             pass
             elif session.installed_here:
                 try:
-                    remove_mod()
+                    remove_mod(closing=True)
                 except Exception:  # noqa: BLE001
                     pass
             try:
