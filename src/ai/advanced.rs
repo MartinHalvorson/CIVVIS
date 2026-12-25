@@ -5804,6 +5804,10 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
+    /// city it still owes spends a charge there first. See
+    /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
+    charge_spent_at_the_gate: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -9921,6 +9925,8 @@ mod science_ladder_takes_the_merchant_republic;
 /// eureka a short node would outrun, and buy the permission the other
 /// triggers need. Three opt-in genes; see `advanced/boost_research.rs`.
 mod boost_research;
+/// `charge-spent-at-the-gate`: see `advanced/charge_spent_at_the_gate.rs`.
+mod charge_spent_at_the_gate;
 mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;

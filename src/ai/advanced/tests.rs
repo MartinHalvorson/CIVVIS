@@ -1719,6 +1719,10 @@ fn advanced_settlers_wait_out_a_visible_hostile_capture_envelope() {
 #[test]
 fn a_warship_off_the_coast_threatens_a_settler_on_the_shore_and_nowhere_inland() {
     let mut game = Game::new(2, 20, 14, 91_481, 80, 0);
+    // The rival's first Warrior is a threat of its own.
+    for unit in game.player_unit_ids(1) {
+        game.remove_unit(unit);
+    }
     // A land tile with a water neighbour (the shore) and a land tile with
     // no water within two hexes (inland).
     let is_land = |game: &Game, p: Pos| {
@@ -7915,7 +7919,8 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         .buildings
         .push(crate::name!("library"));
     let far = ai.production_value(&game, 0, city, &project, &plan, &counts);
-    game.retired_great_people.insert("aryabhata".to_string());
+    let euclid_cost = game.great_person_market_cost(&game.rules.great_people["euclid"]);
+    game.name_great_person_offer("scientist", Some("euclid"), euclid_cost);
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid")
@@ -8038,6 +8043,8 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         "an open Prophet race must remain worth its production: {prophet}"
     );
 
+    let aryabhata_cost = game.great_person_market_cost(&game.rules.great_people["aryabhata"]);
+    game.name_great_person_offer("scientist", Some("aryabhata"), aryabhata_cost);
     let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
@@ -8059,7 +8066,8 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         "a one-project claim on an exceptional Scientist must escape the opening cap"
     );
 
-    game.retired_great_people.insert("aryabhata".to_string());
+    let euclid_cost = game.great_person_market_cost(&game.rules.great_people["euclid"]);
+    game.name_great_person_offer("scientist", Some("euclid"), euclid_cost);
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid"),

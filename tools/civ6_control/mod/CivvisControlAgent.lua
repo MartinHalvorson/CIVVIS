@@ -11135,6 +11135,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- The level of the AI's bonuses this mod raised the rival to
 				-- (CivvisHotseatHandicap.lua). nil in every game without them.
 				cheat_level = try(function() return other:GetProperty("CivvisHandicapLevel"); end, nil),
+				bonus_difficulty = try(function() return other:GetProperty("CivvisHandicapDifficulty"); end, nil),
 				-- Whether this rival currently grants OUR seat Open Borders —
 				-- the shipped overview's "received" direction
 				-- (DiplomacyActionView.lua:1429, HasOpenBordersFrom). The
@@ -12363,6 +12364,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- The level of the AI's bonuses this seat was given, read back from the game
 		-- (CivvisHotseatHandicap.lua). nil for a seat given none: every ranked game.
 		cheat_level = try(function() return player:GetProperty("CivvisHandicapLevel"); end, nil),
+		bonus_difficulty = try(function() return player:GetProperty("CivvisHandicapDifficulty"); end, nil),
 		techs = techs,
 		-- Completed one-time nuclear and space milestones. This stays separate
 		-- from the city's current production because completion is player-wide.

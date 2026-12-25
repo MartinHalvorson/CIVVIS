@@ -56,9 +56,11 @@ function fdCivRules(civ) {
 }
 // "Royal Road: +1 gold and +2 combat strength" reads better split.
 function fdAbility(civ) {
-  // A note can end by citing the engine's trait ids, which are for the audit
-  // and not for a player. They stay in the data: its fingerprint is audited.
-  const note = (fdCivRules(civ)?.note || "").replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "");
+  // A note can end by citing the engine's trait ids, or by saying which part
+  // of the civilization is modelled: both are for the audit and not for a
+  // player. They stay in the data: its fingerprint is audited.
+  const note = (fdCivRules(civ)?.note || "").replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
+    .replace(/; [^;.:]*\bis(?: not)?(?: modelled(?: yet)?)?(?=[;.]|$)/g, "");
   const colon = note.indexOf(":");
   const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
   return colon < 0 ? {name: "", text: sentence(note)}
