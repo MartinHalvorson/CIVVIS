@@ -1075,6 +1075,8 @@ struct ProductionNames {
     settler: Name,
     spy: Name,
     trader: Name,
+    archaeologist: Name,
+    archaeological_museum: Name,
     no_settling: Name,
     city_center: Name,
     urban_defenses: Name,
@@ -1115,6 +1117,8 @@ impl ProductionNames {
             settler: crate::name!("settler"),
             spy: crate::name!("spy"),
             trader: crate::name!("trader"),
+            archaeologist: crate::name!("archaeologist"),
+            archaeological_museum: crate::name!("archaeological_museum"),
             no_settling: crate::name!("no_settling"),
             city_center: crate::name!("city_center"),
             urban_defenses: crate::name!("urban_defenses"),
@@ -2045,6 +2049,29 @@ impl Game {
             && self.has_trader_slot(pid, cid, TradersInTraining::Count)
     }
 
+    /// Whether the Archaeological Museum of `cid` supports one more Archaeologist:
+    /// it is in working order, has a slot free, and the last one it trained is gone
+    /// (`Unit_BuildingPrereqs.NumSupported` 1). On a live board the game's own menu
+    /// answers.
+    fn museum_wants_an_archaeologist(&self, pid: usize, cid: u32) -> bool {
+        let names = ProductionNames::get();
+        let museum = names.archaeological_museum;
+        let city = &self.cities[&cid];
+        if self.host_buildable.contains_key(&cid) {
+            return true;
+        }
+        if !city.buildings.contains(&museum) || city.pillaged_buildings.contains(&museum) {
+            return false;
+        }
+        let slots = self.rules.buildings[museum].great_work_slots["artifact"] as usize;
+        let held = |works: &BTreeMap<String, usize>| works.get("artifact").copied().unwrap_or(0);
+        self.housed_great_works(pid).get(&cid).map_or(0, held) < slots
+            && self.player_unit_ids(pid).into_iter().all(|unit| {
+                let unit = &self.units[&unit];
+                unit.kind != names.archaeologist || unit.museum != Some(cid)
+            })
+    }
+
     #[cold]
     #[inline(never)]
     fn can_produce_spy_unit(&self, pid: usize, cid: u32, spy_name: Name) -> bool {
@@ -2503,6 +2530,10 @@ impl Game {
         mix(&mut sig, spy_existing as u64);
         mix(&mut sig, spy_queued as u64);
         mix(&mut sig, u64::from(self.kept_trader_slot(pid, cid)));
+        mix(
+            &mut sig,
+            u64::from(self.museum_wants_an_archaeologist(pid, cid)),
+        );
 
         // Active World Congress effects and native competitions.
         if !self.active_congress_effects.is_empty() {

@@ -9597,6 +9597,35 @@ The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.r
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
 
+## One Archaeologist for each Archaeological Museum (2026-12-25)
+
+`Unit_BuildingPrereqs` lets an Archaeological Museum support one Archaeologist
+(`NumSupported` 1, on this row alone). The engine asked only for the building, so a
+city could train one after another. What the game listed for a city with the museum
+and Natural History, over the logged games that built one:
+
+| The city | Archaeologist listed |
+|---|---|
+| museum empty and working, no Archaeologist alive | 23,186 of 23,592 |
+| the Archaeologist it trained still lives | 0 of 1,252 |
+| three Artifacts in the museum | 0 of 2,982 |
+| the museum pillaged | 0 of 1,152 |
+
+The other 406 of the first row were all read in cities at 0 health, whose Center is
+in ruins and trains nobody.
+
+Another city's Archaeologist is no hindrance (699 listed). What one digs up goes to
+the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
+a captured museum. The engine still houses works anywhere in the empire. The rule is
+`Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+**A tied score.** The expansion's three lines of the score have places in the order
+that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
+cities of the player's religion and 1010 for Era Score, against 100 for civics down
+to 30 for wonders. The engine counted buildings with districts and the cities with
+beliefs, and put Era Score last. 🟡 That the highest number comes first is a reading
+of the column's name; no logged game ended in a tie.
+
 ## A wonder takes its tile the day it is begun (2026-12-25)
 
 A wonder of ours was under way on 13,771 turns of 330 logged games, 3,674 of them with
