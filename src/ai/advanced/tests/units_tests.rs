@@ -58,7 +58,7 @@ fn tactical_melee_preflight_matches_the_engine_entry_cost_rule() {
 }
 
 #[test]
-fn tactical_melee_preflight_rejects_a_peaceful_bystander_plot() {
+fn tactical_melee_preflight_passes_over_a_peaceful_civilian_but_not_a_soldier() {
     let mut game = Game::new_full(3, 24, 16, 81_702, 80, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
@@ -86,16 +86,20 @@ fn tactical_melee_preflight_rejects_a_peaceful_bystander_plot() {
         unit: attacker,
         target,
     };
+    // The host hits the enemy soldier, not the Builder beside it.
+    assert!(game.legal_actions(0).contains(&attack));
+    assert!(AdvancedAi::tactical_melee_candidate_is_legal(
+        &game, 0, attacker, target
+    ));
+
+    game.spawn_test_unit("warrior", 2, target);
     assert!(game.peaceful_foreign_unit_at(0, target));
     assert!(
-        !game
-            .legal_actions(0)
-            .into_iter()
-            .any(|action| action == attack),
-        "the engine must not offer a plot-addressed strike through a peaceful bystander"
+        !game.legal_actions(0).contains(&attack),
+        "the engine must not offer a plot-addressed strike through a peaceful soldier"
     );
     assert!(
         !AdvancedAi::tactical_melee_candidate_is_legal(&game, 0, attacker, target),
-        "the tactical scorer must use the same peaceful-bystander veto"
+        "the tactical scorer must use the same veto"
     );
 }
