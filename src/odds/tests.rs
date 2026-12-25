@@ -146,7 +146,10 @@ fn an_even_table_splits_one_win_and_both_answers_start_together() {
     for seat in odds.values() {
         assert!((seat.start - 1.0 / 6.0).abs() < 1e-9, "{:?}", seat);
         assert!((seat.now - seat.start).abs() < 0.02, "{:?}", seat);
-        assert_eq!(seat.handicap_elo, 0.0, "a Prince table of AI seats pays nobody");
+        assert_eq!(
+            seat.handicap_elo, 0.0,
+            "a Prince table of AI seats pays nobody"
+        );
     }
     assert!((total(&odds, |seat| seat.start) - 1.0).abs() < 1e-9);
     assert!((total(&odds, |seat| seat.now) - 1.0).abs() < 1e-9);
