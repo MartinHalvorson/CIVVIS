@@ -53,7 +53,7 @@ So the handicap mode is part of the configuration key. The live seat is always
 whatever its header records, defaulting to `all`. At a rung that confers nothing
 either way the distinction is meaningless, so both sides collapse to `n/a` and
 the cell still matches; `data/difficulties.json` says which rungs those are and
-it is read rather than restated.
+the base Prince exception follows `Game::base_prince_table`.
 
 Usage::
 
@@ -293,14 +293,12 @@ def neutral_rungs() -> set[str]:
     """Difficulties where neither handicap mode pays a seat of ours, from the
     shipped table.
 
-    Read out of `data/difficulties.json` rather than restated, so a rung whose
-    bonuses change reaches this tool on its own. A rung is neutral when it
-    carries no AI unit or experience bonus AND no human bonus: on the stock
-    ladder that is Prince alone, since Settler, Chieftain and Warlord all hand
-    the HUMAN an experience bonus and every rung above Prince hands the AI
-    experience and free units. Prince's one step of AI yields does not count:
-    a live seat of ours is not paid it, and a simulated table of our seats
-    alone pays it to nobody (`Game::rung_yield_pct`).
+    In this ledger the measured live seat is a human slot without extra
+    grants. A symmetric Prince screen also pays the measured seat nothing.
+    `Game::base_prince_table` skips the one step of AI yields and experience
+    recorded in the table. An exempt seat receives neither in rivals mode.
+    A stock Prince opponent can still earn both. Other rungs pay at least
+    one of the measured seats an advantage in one of the modes.
     """
     body = json.loads((REPO / "data" / "difficulties.json").read_text(encoding="utf-8"))
     rows = body.items() if isinstance(body, dict) else [(r.get("name"), r) for r in body]
@@ -310,8 +308,15 @@ def neutral_rungs() -> set[str]:
             continue
         tilts = any(
             spec.get(key)
-            for key in ("ai_bonus_units", "ai_xp_pct", "human_xp_pct")
+            for key in (
+                "ai_bonus_units", "ai_combat_strength", "ai_era_boosts",
+                "human_xp_pct", "human_combat_strength", "human_camp_gold",
+            )
         )
+        if str(name).lower() != "prince":
+            tilts = tilts or spec.get("ai_xp_pct") or any(
+                (spec.get("ai_yield_pct") or {}).values()
+            )
         if not tilts:
             neutral.add(str(name).lower())
     if not neutral:
