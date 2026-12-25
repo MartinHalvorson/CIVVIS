@@ -629,7 +629,8 @@ that must already have **Single Player** in it.
 
 **What stays on a player's disk.** Each session of the program has a folder of its own in
 `~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
-packaged program packs the logs of earlier sessions as it starts and keeps the newest five
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
 (`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
 every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
 

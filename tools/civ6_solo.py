@@ -307,7 +307,7 @@ def tidy(root: Path, current: Path) -> None:
     """Keep the sessions before this one from filling a player's disk. A rival's log of a
     whole game is 65 to 85 MB (five live games of 2026-12-22 to 24), so five rivals leave
     some 350 MB a game, and with a program that starts by itself nobody sees it grow. The
-    newest `SESSIONS_KEPT` stay, packed to a tenth or less and without their copy of the
+    newest `SESSIONS_KEPT` stay, packed to about a seventh and without their copy of the
     engine; older ones go. Only folders marked `SESSION`: ours, and Hot Seat's, stay."""
     earlier = sorted((mark.parent for mark in root.glob(f"*/{SESSION}") if mark.parent != current),
                      key=lambda run_dir: run_dir.name.partition("-")[2], reverse=True)

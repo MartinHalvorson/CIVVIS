@@ -194,6 +194,22 @@ class Sessions(unittest.TestCase):
         solo.tidy(self.root, self.root / "now")
         self.assertTrue((run_dir / "events.jsonl.gz").is_file(), "the next session tries again")
 
+    def test_only_a_players_own_session_is_tidied_later(self) -> None:
+        for packaged, tag, marked in ((True, "single-20261224T101010Z", True), (True, "hotseat-20261224T101010Z", True),
+                                      (True, "my-check", False), (False, "single-20261224T111111Z", False)):
+            with self.subTest(tag=tag, packaged=packaged), mock.patch.object(solo.hotseat, "RUN_ROOT", self.root), \
+                    mock.patch.object(solo.hotseat, "FROZEN", packaged), \
+                    mock.patch.object(solo.gamelock, "acquire", return_value=True), \
+                    mock.patch.object(solo.gamelock, "release"), \
+                    mock.patch.object(solo, "engine", side_effect=SystemExit("no engine here")), \
+                    mock.patch.object(solo.threading, "Thread") as thread, mock.patch.object(solo.signal, "signal"), \
+                    mock.patch("builtins.print"):
+                with self.assertRaises(SystemExit):
+                    solo.main(["--person", "--tag", tag])
+                self.assertEqual((self.root / tag / solo.SESSION).is_file(), marked)
+                self.assertEqual([call.kwargs for call in thread.call_args_list],
+                                 [{"target": solo.tidy, "args": (self.root, self.root / tag), "daemon": True}] * marked)
+
     def test_a_program_the_game_started_twice_leaves_nothing(self) -> None:
         with mock.patch.object(solo.hotseat, "RUN_ROOT", self.root), \
                 mock.patch.object(solo.env, "game_pids", return_value=[1]), \
@@ -202,8 +218,9 @@ class Sessions(unittest.TestCase):
                 mock.patch("builtins.print"):
             self.assertEqual(solo.main(["--person", "--with-game", "--from-game"]), 6)
             self.assertEqual(list(self.root.iterdir()), [])
-            self.assertEqual(solo.main(["--person", "--with-game", "--tag", "mine"]), 6)
-        self.assertTrue((self.root / "mine" / "hotseat.log").is_file(), "asked for by a person: it says why")
+            self.assertEqual(solo.main(["--person", "--with-game", "--from-game", "--tag", "mine"]), 6)
+            self.assertEqual(solo.main(["--person", "--with-game"]), 6)
+        self.assertEqual(len(list(self.root.glob("*/hotseat.log"))), 2, "asked for by a person: it says why")
 
 
 class Record(unittest.TestCase):
