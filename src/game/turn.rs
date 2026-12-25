@@ -567,6 +567,29 @@ impl Game {
                 met.iter().filter(|&&p| self.is_at_war(pid, p) && busy(p)).count()
             ));
         }
+        if self.turn % 10 == 0 {
+            for foe in 0..self.players.len() {
+                if foe == pid || !self.players[foe].is_major() || !self.players[foe].alive {
+                    continue;
+                }
+                let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+                let (mut best, mut count) = (0.0, 0);
+                for unit in self.units.values().filter(|unit| unit.owner == foe) {
+                    let spec = &self.rules.units[unit.kind];
+                    if spec.strength > 0.0 {
+                        *kinds.entry(unit.kind.to_string()).or_default() += 1;
+                        best += spec.strength.max(spec.ranged_strength);
+                        count += 1;
+                    }
+                }
+                crate::scratch::note(self.seed, format!(
+                    "ARMY seed {} t{} chair {} war {} power {:.0} gold {:.0} gpt {:.0} techs {} cities {} soldiers {} mean {:.1} {:?}",
+                    self.seed, self.turn, foe, self.is_at_war(pid, foe), self.military_power(foe),
+                    self.players[foe].gold, self.players[foe].gold_per_turn, self.players[foe].techs.len(),
+                    self.player_city_ids(foe).len(), count, best / f64::from(count.max(1) as u32), kinds
+                ));
+            }
+        }
         for foe in 0..self.players.len() {
             if foe == pid || !self.players[foe].is_major() || !self.players[foe].alive || !self.is_at_war(pid, foe) {
                 continue;

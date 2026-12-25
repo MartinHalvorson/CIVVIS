@@ -30,14 +30,19 @@ const GOLD_IN_POWER: f64 = 0.0835;
 /// The mean army of a live RHAI v5 rival at Deity, by raw turn: strength
 /// without the treasury, 33 games of 2026-12-20..22. The first and last points
 /// are extrapolated.
-const LIVE_ARMY: [(u32, f64); 7] = [
+const LIVE_ARMY: [(u32, f64); 12] = [
     (1, 100.0),
-    (20, 220.0),
-    (30, 320.0),
+    (20, 230.0),
+    (30, 324.0),
+    (40, 456.0),
     (50, 637.0),
-    (70, 1002.0),
-    (100, 1275.0),
-    (150, 1700.0),
+    (60, 828.0),
+    (80, 1063.0),
+    (100, 1265.0),
+    (120, 1624.0),
+    (140, 2132.0),
+    (150, 2301.0),
+    (160, 2364.0),
 ];
 
 /// [`LIVE_ARMY`] on raw `turn`, straight between its points.
@@ -58,9 +63,56 @@ pub fn army(g: &Game, pid: usize) -> f64 {
     g.military_power(pid) - g.players[pid].gold.max(0.0) * GOLD_IN_POWER
 }
 
+/// How many soldiers a live RHAI v5 rival has at Deity, by raw turn: its
+/// strength over the mean strength of those in sight, 47 games of 12-20..24.
+const LIVE_SOLDIERS: [(u32, f64); 8] = [
+    (1, 6.0),
+    (10, 8.0),
+    (20, 13.0),
+    (30, 20.0),
+    (40, 22.0),
+    (60, 26.0),
+    (100, 27.0),
+    (150, 32.0),
+];
+
 /// Bring chair `pid` toward [`live_army`]. See the module.
 pub fn raise(g: &mut Game, pid: usize, seed: u64) {
+    let heads = super::scratch_dial("CIVVIS_HEADS", 0.0);
+    if heads > 0.0 {
+        let most = (heads * between(&LIVE_SOLDIERS, g.turn)).round() as usize;
+        let mut force: Vec<(f64, u32)> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let spec = &g.rules.units[g.units.get(&uid)?.kind];
+                // Its Scouts go last: they find our seat.
+                let last = if spec.promotion_class == "recon" { 1_000.0 } else { 0.0 };
+                (spec.strength > 0.0).then(|| (last + spec.strength.max(spec.ranged_strength), uid))
+            })
+            .collect();
+        if force.len() >= most {
+            upgrade_the_oldest(g, pid);
+            force.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for &(_, unit) in force.iter().take(force.len() - most) {
+                let _ = g.apply(pid, &Action::DisbandUnit { unit });
+            }
+            return;
+        }
+    }
     raise_to(g, pid, seed, live_army(g.turn));
+}
+
+fn between(points: &[(u32, f64)], turn: u32) -> f64 {
+    let after = points.partition_point(|&(at, _)| at < turn);
+    if after == 0 {
+        return points[0].1;
+    }
+    let Some(&(to, high)) = points.get(after) else {
+        return points[after - 1].1;
+    };
+    let (from, low) = points[after - 1];
+    low + (high - low) * f64::from(turn - from) / f64::from(to - from)
 }
 
 fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
