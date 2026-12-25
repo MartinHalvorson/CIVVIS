@@ -583,16 +583,21 @@ impl BasicAi {
     /// A camp's reported city is a stronger objective than an arbitrary
     /// nearest city. The fallback is deliberately absent: before a Scout has
     /// reported, a raider holds near its camp instead of gaining clairvoyant
-    /// knowledge of the map. So does one whose party is still gathering, and
-    /// one whose raid is over walks back to it.
+    /// knowledge of the map. So does one whose party is still gathering or left
+    /// without it, and one whose raid is over walks back to it.
     pub(super) fn barbarian_assigned_target(g: &Game, uid: u32) -> Option<Pos> {
         let home = Self::barbarian_home(g, uid)?;
-        g.barbarian_raid_objective(home)
+        g.is_on_a_barbarian_operation(uid, home)
+            .then(|| g.barbarian_raid_objective(home))
+            .flatten()
     }
 
     pub(super) fn barbarian_target_allowed(g: &Game, uid: u32, target: Pos) -> bool {
-        Self::barbarian_home(g, uid)
-            .is_some_and(|home| g.wdist(home, target) <= BARBARIAN_RAID_RADIUS)
+        // The operation of a camp has no limit of distance, so a party fights
+        // as freely round its target as round its camp.
+        let near = |place: Pos| g.wdist(place, target) <= BARBARIAN_RAID_RADIUS;
+        Self::barbarian_home(g, uid).is_some_and(near)
+            || Self::barbarian_assigned_target(g, uid).is_some_and(near)
     }
 
     pub(super) fn barbarian_target_allowed_for_controller(
