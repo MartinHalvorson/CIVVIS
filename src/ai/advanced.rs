@@ -8606,9 +8606,8 @@ pub struct AdvancedAi {
     /// treasury read, a garrison in the city taken and peace after it. See
     /// `advanced/score_takes_what_pays.rs`. Opt-in.
     score_seat_takes_what_pays_2: bool,
-    /// `idle-army-takes-the-open-city`: on the Science, Culture, Religion and
-    /// Diplomatic lanes, the army that stands idle takes a neighbour's open
-    /// city with the Score seat's machinery: no new soldiers, no city-state,
+    /// `idle-army-takes-the-open-city`: on the Science, Culture and Diplomatic
+    /// lanes, the army that stands idle takes a neighbour's open city with the Score seat's machinery: no new soldiers, no city-state,
     /// no stronger owner. See `advanced/score_takes_what_pays.rs`. Opt-in.
     idle_army_takes_the_open_city: bool,
     /// `score-seat-keeps-friends`: every seat but a Domination one (the name

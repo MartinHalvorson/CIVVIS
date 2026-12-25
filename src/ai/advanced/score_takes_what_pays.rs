@@ -102,6 +102,44 @@
 //!
 //! A city is remembered by its tile and its owner by name: the live mirror
 //! rebuilds city and city-state ids every frame.
+//!
+//! ## The idle army (`idle-army-takes-the-open-city`)
+//!
+//! In 45 Single Player games of 2026-12-24 the engine played five rivals at
+//! Deity bonuses beside a person's seat (a test script with one city). They
+//! declared one war on it. On the recorded boards of two of them a rival
+//! with 25 to 29 soldiers stood five to eight tiles from that city, which
+//! had no walls and a centre of 23: this board read "1 body, 1 standing, 3
+//! turns to it, 3 to take it" on four of eight turns between 45 and 90, and
+//! nothing asked it, because the seat played for Religion.
+//!
+//! The gene opens the family to the Science, Culture and Diplomatic lanes,
+//! as version two with these differences:
+//!
+//! - **The army that stands.** Nothing is built for the war and the peacetime
+//!   army cap stays: the soldiers in reach take the city, or it is left.
+//! - **Majors only**, with a city worth [`IDLE_ARMY_MIN_POINTS`] or more,
+//!   whose military is no stronger than ours.
+//! - **The home front** asks Walls or a garrison, not both, and nothing
+//!   beside an owner with half our military or less.
+//!
+//! A friend or ally is never named, as before. Armed for the games a person
+//! plays (`deploy/hotseat-force-on.txt`), not for our own seat's.
+//!
+//! **Against equals it is worth nothing, and it costs a Religion seat half
+//! its wins.** 240 simulated tables of six live seats at Deity on 20 maps,
+//! goals dealt as in Single Player, the gene on half the seats of each:
+//!
+//! | Lane | Won with | Won without |
+//! |---|---:|---:|
+//! | Religion | 24 of 120 | 52 of 120 |
+//! | Culture | 44 of 120 | 48 of 120 |
+//! | Science | 27 of 240 | 25 of 240 |
+//! | Diplomacy | 7 of 120 | 6 of 120 |
+//!
+//! Hence no Religion seat, which wins by converting the neighbour it would
+//! fight. The other rivals wall their cities by turn 60 and are seldom on
+//! the board; the gene is there for the neighbour who does not.
 
 use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
@@ -177,6 +215,9 @@ const SCORE_TAKE_LINE_EVERY: u32 = 10;
 /// The least a city is worth to an idle army: five and three citizens. A
 /// Settler costs a hundred Production and founds a city of one.
 pub(crate) const IDLE_ARMY_MIN_POINTS: f64 = 8.0;
+/// The owner's military, as a share of ours, under which an idle army leaves
+/// for its city without asking whether every border city of ours is held.
+pub(crate) const IDLE_ARMY_NO_ANSWER: f64 = 0.5;
 
 /// A city on the board and what it pays.
 #[derive(Clone, Debug, PartialEq)]
@@ -243,17 +284,12 @@ impl AdvancedAi {
     }
 
     /// Whether the family plays as `idle-army-takes-the-open-city`: that gene
-    /// on, for a seat on one of the four lanes that plan no war.
+    /// on, for a Science, Culture or Diplomatic seat.
     pub(crate) fn idle_army_takes(&self) -> bool {
         self.idle_army_takes_the_open_city
             && matches!(
                 self.victory_target,
-                Some(
-                    VictoryTarget::Science
-                        | VictoryTarget::Culture
-                        | VictoryTarget::Religion
-                        | VictoryTarget::Diplomacy
-                )
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Diplomacy)
             )
     }
 
@@ -285,7 +321,7 @@ impl AdvancedAi {
     }
 
     /// Whether the gene acts for this seat: a version on, and on the Score
-    /// lane; for the idle army, on the four lanes that plan no war.
+    /// lane; for the idle army, on its three.
     pub(crate) fn score_take_on(&self, g: &Game) -> bool {
         self.idle_army_takes()
             || (self.score_take_version() > 0
@@ -710,7 +746,13 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
+        // An owner at half our army or less brings no war home with it.
+        let no_answer = self.idle_army_takes()
+            && g.military_power(city.owner) <= IDLE_ARMY_NO_ANSWER * g.military_power(pid);
         for ours in g.player_city_ids(pid) {
+            if no_answer {
+                break;
+            }
             let home = &g.cities[&ours];
             if !owner_cities
                 .iter()
