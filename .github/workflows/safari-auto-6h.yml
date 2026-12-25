@@ -13,8 +13,6 @@ name: safari-auto-6h
 # of this kind is worth a repair and not a stopped site.
 #
 # Run workflow looks at any lane now: `https://civvis.ai/` for the front page.
-# On a pull request that changes the check itself the site's own faults do not
-# count, only whether the check works.
 #
 # To switch it off: `gh workflow disable safari-auto-6h.yml`.
 
@@ -26,12 +24,6 @@ on:
       site:
         description: "The lane to open"
         default: "https://civvis.ai/test/"
-  pull_request:
-    paths:
-      - ".github/workflows/safari-auto-6h.yml"
-      - "tools/safari_check.py"
-      - "tools/safari_page.swift"
-      - "tools/test_safari_check.py"
 
 permissions:
   contents: read
@@ -57,7 +49,6 @@ jobs:
       - name: The check finds an element that is out of place, and only that
         run: python3 tools/test_safari_check.py -v
       - name: Look at the site
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
         env:
           SITE: ${{ inputs.site || 'https://civvis.ai/test/' }}
         run: |

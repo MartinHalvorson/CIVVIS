@@ -30,7 +30,7 @@ FILLER = "".join(f"<p>{n}</p>" for n in range(120))
 #: The attribute the question leaves behind is all that this page's fault is made of.
 WRONG = f"<style>i {{ display: block; width: 40px }} body[style] i {{ width: 90px }}</style><body><i>turn 100</i>{FILLER}"
 SOUND = f"""<style>@keyframes go {{ from {{ margin-left: 0 }} to {{ margin-left: 60px }} }}
-  b {{ display: block; animation: go .2s forwards }} div {{ height: 50px; overflow: auto }}</style>
+  b {{ display: block; animation: go .2s forwards }} div {{ height: 50px; overflow: auto; container-type: inline-size }}</style>
   <body><b>slides in <u>once</u></b><div>{FILLER}</div><script>document.querySelector("div").scrollTop = 400</script>"""
 BROKEN = f"<body>{FILLER}<script>nowhere()</script><img src='/none.png'>"
 
@@ -64,6 +64,10 @@ class WhatIsAFault(unittest.TestCase):
     def test_what_the_page_said_is_told_once(self):
         found = safari_check.faults(View("home", 1, 1), lines(answer(), messages=["x is not defined"] * 3))
         self.assertEqual(found, ["the page said: x is not defined"])
+
+    def test_a_browser_that_measures_a_box_twice_is_no_fault(self):
+        said = ["ResizeObserver loop completed with undelivered notifications. at https://civvis.ai/test/:0"]
+        self.assertEqual(safari_check.faults(View("home", 1, 1), lines(answer(), messages=said)), [])
 
     def test_the_report_names_every_page_and_the_faults(self):
         text = safari_check.report("https://civvis.ai/test/", [(PLAYS, lines(answer(turn="8")), []), (View("debugger", 844, 390, True), [], ["it is empty"])])

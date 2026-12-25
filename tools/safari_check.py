@@ -63,6 +63,10 @@ VIEWS = (
 #: 10 and at turn 100; GitHub's Mac was at turn 80 after 32 s.
 WAITS = (8, 8, 12, 16)
 
+#: What a browser says when a box it was watching changed size once more while it
+#: told the page so. It tells the rest a picture later; nothing is wrong.
+HARMLESS = "ResizeObserver loop"
+
 #: What moves by itself is left out: an animation starts again when its element
 #: comes back, and the clocks count. The rest is asked in one go, so no turn is
 #: played between the two readings.
@@ -72,7 +76,11 @@ QUESTION = """(() => {
     !(e.closest("svg") && e.tagName !== "svg") && !e.closest("[data-live-time], .live-fraction"));
   const boxes = () => all.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
   const moving = animated(), before = boxes(), body = document.body, shown = body.style.display;
+  // WebKit keeps the place of a scrolled list by itself, but not of one that is
+  // a size container, as the command deck is.
+  const scrolled = all.filter(e => e.scrollTop || e.scrollLeft).map(e => [e, e.scrollTop, e.scrollLeft]);
   body.style.display = "none"; body.offsetWidth; body.style.display = shown;
+  for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; }
   const after = boxes(), moved = [];
   for (const e of animated()) moving.add(e);
   const byItself = e => { for (; e; e = e.parentElement) if (moving.has(e)) return true; return false; };
@@ -108,7 +116,8 @@ def faults(view: View, lines: list[dict]) -> list[str]:
     if not ends:
         found.append("the browser ended before its time")
     for message in dict.fromkeys(message for end in ends for message in end):
-        found.append(f"the page said: {message}")
+        if not message.startswith(HARMLESS):
+            found.append(f"the page said: {message}")
     return found
 
 
