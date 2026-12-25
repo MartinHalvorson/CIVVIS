@@ -1403,6 +1403,11 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
             confirmed = f" CIVVIS bonuses confirmed at {ai_bonuses.PICKER_NAMES[level - 1]}."
         elif type(requested) is int and 1 <= requested <= len(ai_bonuses.PICKER_NAMES):
             confirmed = f" Checking {ai_bonuses.PICKER_NAMES[requested - 1]} as each rival takes a turn."
+        if now.get("pending_units"):
+            return View("single_playing", "Waiting for room for bonus units",
+                        f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
+                        "each turn until there is space.",
+                        secondary=stop, tone="warn")
         return View("single_playing", "CIVVIS is playing your rivals",
                     f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
                     "Save, load or start another game as usual.",

@@ -103,8 +103,8 @@ let Steam finish the update before trying again.
 For ordinary Single Player, start the companion before Civ VI. Alongside
 the seven-file version 8 it adds the visible picker to **CIVVIS Single
 Player**. This uses the same saved choice and scripts as the newer AI fix.
-Leave the helper enabled when loading the game. The app checks each
-rival's saved difficulty when it receives that rival's board. It reports
+Leave the helper enabled when loading the game. The app checks the level
+the game reports applying or loading for each rival. It reports
 a mismatch in the window and clears the previous game's confirmation on
 load. On a later launch with the updated Workshop item the companion
 removes its own helper and uses the item's scripts.

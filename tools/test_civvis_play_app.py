@@ -1298,6 +1298,8 @@ class SessionTest(unittest.TestCase):
             self.session.take(self.reading(**up, single=current))
             self.assertEqual("confirmed at Lv 8 (Deity)" in self.session.view().body, shown)
             self.assertEqual("Checking Lv 8 (Deity)" in self.session.view().body, not shown)
+        self.session.take(self.reading(**up, single=dict(current, pending_units=["1/1"])))
+        self.assertIn("retry", self.session.view().body)
         self.session.take(self.reading(**up, single=dict(current, bonus_error=True)))
         self.assertEqual(self.session.view().tone, "warn")
         self.assertNotIn("confirmed", self.session.view().body)

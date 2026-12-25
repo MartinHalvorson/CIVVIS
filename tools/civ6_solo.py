@@ -259,24 +259,37 @@ class Status:
         """Drop the last game's levels immediately, including on an in-process reload."""
         self.say(phase="playing", seats=event.get("seats") or [], lineup=event.get("lineup"),
                  turn=event.get("turn"), requested=event.get("requested_difficulty"),
-                 levels={}, bonus_error=False)
+                 levels={}, pending_units=[], bonus_error=False)
 
     def hear(self, event: dict, seat: int | None = None) -> None:
         turn = event.get("turn")
         changes = {}
         if self.now.get("seats") and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
             changes["turn"] = turn
+        # The log demultiplexer skips the large board and map records here.
+        # The gameplay script reports the level it applied or found in a save
+        # before the first turn record for this seat.
         if seat in (self.now.get("seats") or []):
-            if event.get("kind") == "state":
-                level = event.get("bonus_difficulty")
-                if level is None and type(event.get("cheat_level")) is int:
-                    level = event["cheat_level"] + 4
-                if type(level) is int and 1 <= level <= 10:
-                    changes["levels"] = {**self.now.get("levels", {}), str(seat): level}
-                if self.now.get("requested") and level != self.now["requested"]:
-                    changes["bonus_error"] = True
-            elif event.get("kind") == "seat_bonus" and event.get("status") in ("refused", "failed", "kept"):
+            requested = self.now.get("requested")
+            levels = self.now.get("levels", {})
+            if event.get("kind") == "turn" and requested and str(seat) not in levels:
                 changes["bonus_error"] = True
+            if event.get("kind") == "seat_bonus" and event.get("seat") == seat:
+                status, step = event.get("status"), event.get("level")
+                if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
+                    changes["levels"] = {**levels, str(seat): step + 4}
+                    if requested and step + 4 != requested:
+                        changes["bonus_error"] = True
+                elif status in ("refused", "failed", "kept"):
+                    changes["bonus_error"] = True
+                elif status in ("warriors", "city_pending", "city_units"):
+                    pending = set(self.now.get("pending_units", []))
+                    key = f"{seat}/{event.get('city', 0)}"
+                    if status == "city_pending" or (status == "warriors" and event.get("pending", 0)):
+                        pending.add(key)
+                    else:
+                        pending.discard(key)
+                    changes["pending_units"] = sorted(pending)
         if changes:
             self.say(**changes)
 

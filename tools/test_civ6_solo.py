@@ -264,30 +264,65 @@ class InPlace(unittest.TestCase):
 
 
 class Said(unittest.TestCase):
-    def test_confirm_each_seats_in_game_level_and_forget_it_on_reload(self) -> None:
+    def test_the_window_checks_each_rival_through_the_same_relay_as_a_game(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            status = solo.Status(Path(folder))
-            game = {"seats": [1, 3], "turn": 8, "lineup": "split"}
+            root = Path(folder)
+            status = solo.Status(root)
+            game = {"seats": [1, 3], "turn": 8, "lineup": "split", "requested_difficulty": 1}
             status.load(game)
-            for seat, level in ((1, 1), (2, 8), (3, 11), (3, True)):
-                status.hear({"kind": "state", "turn": 8, "bonus_difficulty": level}, seat)
+            seats = {f"run-p{i}": i for i in range(1, 4)}
+            log = root / "Automation.log"
+            log.touch()
+            directories = {name: root / name for name in seats}
+            for path in directories.values():
+                path.mkdir()
+            relay = solo.watch.HotseatLogDemux(directories, log_path=log,
+                                               on_event=lambda run, event: status.hear(event, seats[run]))
+            self.addCleanup(relay.close)
+
+            def send(i: int, *, kind="seat_bonus", **fields) -> None:
+                data = dict(ctx="agent", run=f"run-p{i}", seat=i, kind=kind)
+                data.update(fields)
+                with log.open("a", encoding="utf-8") as output:
+                    output.write("CIVVISJSON " + json.dumps(data, separators=(",", ":")) + "\n")
+                relay.pump()
+
+            send(1, status="applied", level=-3)
+            send(1, kind="state", bonus_difficulty=1)
+            send(1, kind="turn", turn=9)
+            send(2, status="applied", level=4)
+            send(3, status="applied", level=0, seat=2)
+            send(3, status="applied", level=True)
             self.assertEqual(status.now["levels"], {"1": 1})
-            status.hear({"kind": "state", "bonus_difficulty": 1}, 3)
+            self.assertEqual(status.now["turn"], 9)
+            send(3, status="carried", level=-3)
             self.assertEqual(status.now["levels"], {"1": 1, "3": 1})
-            status.hear({"kind": "seat_bonus", "status": "refused"}, 3)
+            self.assertFalse(status.now["bonus_error"])
+            send(1, status="warriors", pending=1)
+            send(3, status="city_pending", city=2)
+            send(3, status="city_units", city=1)
+            self.assertEqual(status.now["pending_units"], ["1/0", "3/2"])
+            send(1, status="warriors", pending=0)
+            self.assertEqual(status.now["pending_units"], ["3/2"])
+            send(3, status="city_units", city=2)
+            self.assertEqual(status.now["pending_units"], [])
+            send(3, status="refused")
             self.assertTrue(status.now["bonus_error"])
-            status.load(game)
+            status.load(dict(game, requested_difficulty=10))
             self.assertEqual(status.now["levels"], {})
             self.assertFalse(status.now["bonus_error"])
-            status.load(dict(game, requested_difficulty=10))
-            status.hear({"kind": "state", "cheat_level": 6}, 1)
+            send(1, status="applied", level=6)
             self.assertEqual(status.now["levels"], {"1": 10})
             self.assertFalse(status.now["bonus_error"])
-            status.hear({"kind": "state", "bonus_difficulty": 8}, 3)
+            send(3, status="carried", level=4)
             self.assertTrue(status.now["bonus_error"])
-            status.load(dict(game, requested_difficulty=5))
-            status.hear({"kind": "state"}, 1)
+            status.load(game)
+            send(1, kind="turn", turn=8)
             self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, requested_difficulty=None))
+            send(1, kind="turn", turn=8)
+            self.assertFalse(status.now["bonus_error"])
+            relay.close()
 
     def test_the_window_reads_the_game_and_its_turn(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
