@@ -5597,6 +5597,14 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     # The view the AI Debugger was left in is its own, and this page, which
     # is always the Civilization VI screen, does not write over it.
     view = bar.ev("localStorage.getItem('civvis-debugger-view-v1')")
+    # On a phone the standings and the tracker cover the map, sideways all of
+    # it, so there it opens without them and Rankings brings them up.
+    bar.dev.call("Page.enable")
+    phone = bar.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": "window.CIVVIS_PHONE = true;"})
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=tomorrow&on=phone"})
+    bar.until(f"{ready} && location.search === '?mode=tomorrow&on=phone' && state === null", "Edge of Tomorrow on a phone")
+    assert bar.ev("(render(engineState()), [rankingsReportOpen, soloRankingsSettled])") == [False, True]
+    bar.dev.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": phone["identifier"]})
     bar.dev.call("Page.navigate", {"url": f"{address}?mode=tomorrow"})
     bar.until(f"{ready} && location.search === '?mode=tomorrow' && state === null", "the page, asked for as Edge of Tomorrow")
     assert bar.ev("[TOMORROW, STRANGE, SOLO_UI, document.documentElement.classList.contains('tomorrow')]") == \
@@ -5978,19 +5986,22 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
 
     # With little room the line goes under the name and the buttons, nothing
     # is cut off, and the map area still ends above the whole bar.
-    bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": 760, "height": 800, "deviceScaleFactor": 1, "mobile": False})
-    bar.until("innerWidth === 760", "the window is narrow")
-    bar.ev("window.dispatchEvent(new Event('resize')), true")
-    narrow = bar.ev("""(() => { const top = pick => Math.round(document.querySelector(pick).getBoundingClientRect().top);
-      const box = document.getElementById('tomorrowbar'), rect = box.getBoundingClientRect();
-      return {name: top('#tomorrowbar .tmr-name'), acts: top('#tomorrowbar .tmr-acts'), track: top('#tomorrowbar .tmr-track'),
-        fits: box.scrollWidth <= box.clientWidth, right: Math.round(rect.right), wide: innerWidth,
-        jump: Math.round(document.getElementById('tmr-wake').getBoundingClientRect().right),
-        area: Math.round(document.getElementById('maparea').getBoundingClientRect().bottom), top: Math.round(rect.top),
-        bottom: Math.round(rect.bottom), tall: innerHeight}; })()""")
-    assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"], narrow
-    assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
-    assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
+    # (At 1,000 wide the line was 14 pixels long until 2026-12-25.)
+    for width in (1000, 760):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the window is narrow")
+        bar.ev("window.dispatchEvent(new Event('resize')), true")
+        narrow = bar.ev("""(() => { const top = pick => Math.round(document.querySelector(pick).getBoundingClientRect().top);
+          const box = document.getElementById('tomorrowbar'), rect = box.getBoundingClientRect();
+          return {name: top('#tomorrowbar .tmr-name'), acts: top('#tomorrowbar .tmr-acts'), track: top('#tomorrowbar .tmr-track'),
+            line: document.getElementById('tmr-rail').offsetWidth,
+            fits: box.scrollWidth <= box.clientWidth, right: Math.round(rect.right), wide: innerWidth,
+            jump: Math.round(document.getElementById('tmr-wake').getBoundingClientRect().right),
+            area: Math.round(document.getElementById('maparea').getBoundingClientRect().bottom), top: Math.round(rect.top),
+            bottom: Math.round(rect.bottom), tall: innerHeight}; })()""")
+        assert narrow["track"] > narrow["name"] and narrow["track"] > narrow["acts"] and narrow["line"] > 300, narrow
+        assert narrow["fits"] is True and narrow["jump"] <= narrow["right"] == narrow["wide"], narrow
+        assert narrow["area"] == narrow["top"] and narrow["bottom"] == narrow["tall"], narrow
     # On a phone they stand one under the other. Until 2026-12-23 the buttons
     # took more than the window: the name lay over Jump back, and the CIVVIS
     # AI picker, Checkpoint here and the sentence ran off the edge. (The left
@@ -6012,6 +6023,22 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
         })()""")
         assert phone["apart"] and phone["inside"] and phone["cut"] == [], (width, phone)
         assert phone["foot"] == phone["tall"] and phone["map"] == 0 and phone["height"] < 220, (width, phone)
+    # Held sideways it is one row over a lower line, with the sentence under
+    # it: the bar took 161 of 390 pixels until 2026-12-25.
+    bar.ev("document.documentElement.classList.add('phone'), true")
+    for width, height in ((844, 390), (667, 375)):
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+        bar.until(f"innerWidth === {width}", "the phone is on its side")
+        bar.ev("window.dispatchEvent(new Event('resize')), true")
+        side = bar.ev("""(() => {
+          const box = pick => { const r = document.querySelector(pick).getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, wide: r.width}; };
+          const row = ['#tmr-loop', '#autoplayturns', '#autoplaystrategy', '#tmr-jump', '#autoplaybtn', '#tmr-wake'].map(box), line = box('#tmr-rail'), said = box('#tmr-said'), bar = box('#tomorrowbar');
+          return {row: row.every((one, i) => one.wide > 0 && (!i || one.left >= row[i - 1].right) && one.right <= innerWidth && one.bottom <= line.top + 5),
+            line: line.wide > innerWidth - 40, said: said.top >= line.bottom && said.bottom <= innerHeight && said.wide > 300,
+            foot: Math.round(bar.bottom) === innerHeight, height: bar.bottom - bar.top, map: Math.round(box('#maparea').bottom - bar.top)};
+        })()""")
+        assert side.pop("height") <= 110 and side == {"row": True, "line": True, "said": True, "foot": True, "map": 0}, (width, side)
+    bar.ev("document.documentElement.classList.remove('phone'), true")
     bar.ev("document.getElementById('side').style.display = '', tomorrowSay(''), tomorrowDraw(false), true")
     bar.dev.call("Emulation.clearDeviceMetricsOverride")
     bar.until("innerWidth > 760", "the window is wide again")
