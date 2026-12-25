@@ -1835,10 +1835,10 @@ impl Game {
             return 0.0;
         };
         let base = self.unit_resource_base_cost(spec);
-        if base == 0.0 {
+        let city = &self.cities[&cid];
+        if base == 0.0 || self.units_need_no_resource(city.owner) {
             return 0.0;
         }
-        let city = &self.cities[&cid];
         // GetUnitResourceCost in civvis-t11-20261213T124203Z, turn 181:
         // the new Seaport took 20/30 to 15/23. Round up once at the end.
         let formation_discount = if multiplier > 1.0 {
@@ -1878,7 +1878,7 @@ impl Game {
                 return *cost;
             }
         }
-        if raw_resource_cost <= 0.0 {
+        if raw_resource_cost <= 0.0 || self.units_need_no_resource(city.owner) {
             return 0.0;
         }
         let base = self.game_speed.scale(raw_resource_cost).floor().max(1.0);
@@ -1915,11 +1915,35 @@ impl Game {
     /// 1 to 9 held. A city whose Governor cuts the price to 2 changes over at 2.
     /// Between the two our board could train neither.
     pub(in crate::game) fn city_affords_unit(&self, cid: u32, unit: Name, resource: Name) -> bool {
-        let held = self.strategic_stockpile(self.cities[&cid].owner, resource);
+        let owner = self.cities[&cid].owner;
+        if self.units_need_no_resource(owner) {
+            return true;
+        }
+        let held = self.strategic_stockpile(owner, resource);
         // A discount only lowers the full price, so most calls stop here.
         self.stock_pays_full_price(held, unit)
             || (held > 0.0
                 && held + f64::EPSILON >= self.unit_resource_cost(cid, &Item::Unit { unit }))
+    }
+
+    /// `CivilizationLevels.IgnoresUnitStrategicResourceRequirements`, true for
+    /// a city-state and false for a major and the Free Cities
+    /// (`Civilizations.xml:189`, `Expansion1_Civilizations.xml:17`): it trains,
+    /// upgrades and fuels its units without the resource. Without this a
+    /// city-state that knew Iron Working still raised Warriors.
+    pub(in crate::game) fn units_need_no_resource(&self, pid: usize) -> bool {
+        self.players[pid].is_city_state()
+    }
+
+    /// Whether `pid`'s stockpile of `resource` pays the full price of `unit`.
+    pub(in crate::game) fn player_affords_unit(
+        &self,
+        pid: usize,
+        unit: Name,
+        resource: Name,
+    ) -> bool {
+        self.units_need_no_resource(pid)
+            || self.stock_pays_full_price(self.strategic_stockpile(pid, resource), unit)
     }
 
     /// Whether `held` of its resource pays for `unit` where nothing cuts the price.
@@ -2223,7 +2247,8 @@ impl Game {
         {
             return false;
         }
-        let has_any_strategic = !player.strategic_resources.is_empty();
+        let has_any_strategic =
+            !player.strategic_resources.is_empty() || self.units_need_no_resource(pid);
         if check_obsolete {
             if let Some(base) = m.upgrade_to {
                 if minor_or_barb || !m.upgrade_to_has_repl || !civ_may_replace(base) {
