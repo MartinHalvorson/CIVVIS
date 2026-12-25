@@ -2,10 +2,12 @@
 //! each one begins.
 //!
 //! How good a start is (`start_quality`), which seat is given which
-//! (`starts/bias.rs`), the tests a site has to pass (`starts/sites.rs`), how
-//! a whole layout scores (`spawn_layout_score`); the separation rules
-//! (`START_DISTANCE_*`, `MIN_START_SEPARATION` and the buffers); dividing
-//! the land into regions and apportioning them to seats
+//! (`starts/bias.rs`), how the game divides the land and ranks its plots
+//! (`starts/regions.rs`), the tests a site has to pass (`starts/sites.rs`),
+//! how a whole layout scores (`spawn_layout_score`); the separation rules
+//! (`START_DISTANCE_*`, `MIN_START_SEPARATION` and the buffers). For worlds
+//! with no columns and rows, and for arenas: dividing the land into regions
+//! and apportioning them to seats
 //! (`divide_into_regions`, `apportion`, `regions_for_seats`,
 //! `archipelago_minor_regions`); placing starts in them
 //! (`regional_starts`, `fill_remaining_starts`); and balancing territory
@@ -21,15 +23,19 @@ use crate::shared_sort::SharedSort;
 
 mod bias;
 mod gifts;
+mod regions;
 mod sites;
 #[cfg(test)]
 pub(crate) use bias::start_answers_bias;
 pub use bias::{assign_city_states_by_bias, assign_starts_by_bias};
+use regions::{first_to_get_furthest, plot_fertility, Ground};
 use sites::{SiteTests, MAJOR_TESTS, MINOR_TESTS};
 #[cfg(test)]
 mod bias_tests;
 #[cfg(test)]
 mod gifts_tests;
+#[cfg(test)]
+mod region_tests;
 #[cfg(test)]
 mod site_tests;
 
@@ -893,8 +899,8 @@ pub(super) struct StartBuffers<'a> {
 /// a region with no site that passes them all falls back the way the script
 /// does.
 ///
-/// With `draw` the choice among those is the game's: by the ground of the site
-/// itself, wherever in the region it lies ([`sites::draw_by_appeal`]).
+/// With `ranked` the choice among those is the game's: the most fertile plot,
+/// wherever in the region it lies ([`regions::plot_fertility`]).
 pub(super) fn regional_starts(
     rules: &Rules,
     wm: &WorldMap,
@@ -902,7 +908,7 @@ pub(super) fn regional_starts(
     standing: &BTreeMap<Pos, u8>,
     fertility: &BTreeMap<Pos, i32>,
     buffers: StartBuffers<'_>,
-    mut draw: Option<&mut Rng>,
+    ranked: Option<&BTreeMap<Pos, i32>>,
 ) -> Vec<(usize, Pos)> {
     let mut seated: Vec<(usize, Pos)> = Vec::with_capacity(regions.len());
     let mut placed: Vec<Pos> = Vec::with_capacity(regions.len());
@@ -950,11 +956,10 @@ pub(super) fn regional_starts(
                 .iter()
                 .copied()
                 .filter(|position| Some(stands(position)) == furthest);
-            chosen = match draw.as_deref_mut() {
-                Some(rng) => {
-                    let best: Vec<Pos> = best.collect();
-                    sites::draw_by_appeal(wm, &best, rng)
-                }
+            chosen = match ranked {
+                Some(ranked) => best
+                    .by_ref()
+                    .max_by_key(|position| (ranked.get(position), *position)),
                 None => best
                     .by_ref()
                     .max_by_key(|position| (worth(position), *position)),
@@ -1517,7 +1522,31 @@ pub(super) fn place_starts_and_finish(
         let standing = open_ground(&pool, &major_clear);
         (pool, standing)
     };
-    let major_regions = if script == MapScript::Islands {
+    // A four-seat Tenins Ball is the stock game, and its layout is part of
+    // that map type's promise: one civilization at each end of each lobe, a
+    // handful of tiles in from the seam. The regional model would seat them
+    // at each half-lobe's center of fertility instead — the right general
+    // answer and the wrong shape for this world.
+    let lobe_ends = (script == MapScript::TeninsBall && num_major_spawns == 4)
+        .then(|| tennis_ball_major_starts(&wm, &major_pool))
+        .flatten();
+    // The game's own division wherever the world has the columns and rows it
+    // is worked on. A globe without them keeps the division below, and takes
+    // the most fertile site of each part.
+    let dealt =
+        (by_the_script && rows.is_a_grid(&wm) && !script.is_true_start() && lobe_ends.is_none())
+            .then(|| {
+                let ground = Ground::new(rules, &wm, rows, options.start_era);
+                let (parts, poor) = ground.major_regions(script, num_major_spawns);
+                (ground, parts, poor)
+            });
+    let ranked: Option<BTreeMap<Pos, i32>> = (by_the_script && dealt.is_none()).then(|| {
+        let worth = |site: &Pos| plot_fertility(rules, &wm, options.start_era, *site);
+        passable.iter().map(|site| (*site, worth(site))).collect()
+    });
+    let major_regions = if dealt.is_some() {
+        Vec::new()
+    } else if script == MapScript::Islands {
         // An archipelago's fair share is a slice of the whole island field,
         // not simply one of its largest rocks. `regions_for_seats` apportions
         // seats to landmasses by fertility, which is right when those
@@ -1536,14 +1565,6 @@ pub(super) fn place_starts_and_finish(
     } else {
         regions_for_seats(&wm, &components, &fertility, num_major_spawns)
     };
-    // A four-seat Tenins Ball is the stock game, and its layout is part of
-    // that map type's promise: one civilization at each end of each lobe, a
-    // handful of tiles in from the seam. The regional model would seat them
-    // at each half-lobe's center of fertility instead — the right general
-    // answer and the wrong shape for this world.
-    let lobe_ends = (script == MapScript::TeninsBall && num_major_spawns == 4)
-        .then(|| tennis_ball_major_starts(&wm, &major_pool))
-        .flatten();
     // A two-seat Tactics planet's layout is its type's promise too: the sides
     // open at the farthest usable plots on one landmass, on opposite faces of
     // the world but joined by ground.
@@ -1658,6 +1679,28 @@ pub(super) fn place_starts_and_finish(
             })
             .collect();
         historic_major_spawns(&wm, &candidates, &homelands, num_major_spawns)
+    } else if let Some((ground, parts, _)) = &dealt {
+        // The poorest of the parts that get a major is settled first.
+        let mut starts: Vec<Pos> = Vec::with_capacity(num_major_spawns);
+        for part in parts.iter().take(num_major_spawns).rev() {
+            let site = first_to_get_furthest(&wm, &ground.for_a_major(part), &starts, |site| {
+                let near = |start: &Pos| wm.distance(site, *start) <= MAJOR_START_BUFFER;
+                let passed = *major_standing.get(&site)?;
+                Some(if starts.iter().any(near) {
+                    0
+                } else {
+                    1 + passed
+                })
+            });
+            starts.extend(site);
+        }
+        region_order.clone_from(&starts);
+        // Seat order should not correlate with the order the regions were cut.
+        for index in (1..starts.len()).rev() {
+            let other = rng.below(index + 1);
+            starts.swap(index, other);
+        }
+        starts
     } else {
         let mut seated = regional_starts(
             rules,
@@ -1670,7 +1713,7 @@ pub(super) fn place_starts_and_finish(
                 foreign_buffer: MAJOR_START_BUFFER,
                 own_buffer: MAJOR_START_BUFFER,
             },
-            by_the_script.then_some(&mut *rng),
+            ranked.as_ref(),
         );
         // The game evens nothing out once the sites are chosen.
         if !by_the_script {
@@ -1731,7 +1774,9 @@ pub(super) fn place_starts_and_finish(
         let standing = open_ground(&pool, &minor_clear);
         (pool, standing)
     };
-    let minor_regions = if script == MapScript::Islands && !spawns.is_empty() {
+    let minor_regions = if dealt.is_some() {
+        Vec::new()
+    } else if script == MapScript::Islands && !spawns.is_empty() {
         archipelago_minor_regions(&wm, &passable, &fertility, &spawns, num_minor_spawns)
     } else if major_regions.is_empty() || spawns.is_empty() {
         regions_for_seats(&wm, &components, &fertility, num_minor_spawns)
@@ -1869,6 +1914,31 @@ pub(super) fn place_starts_and_finish(
         .flatten();
     if let Some(minors) = historic_minors {
         spawns.extend(minors);
+    } else if let Some((ground, parts, poor)) = &dealt {
+        let from_a_major = MINOR_MAJOR_BUFFER - i32::from(tests.water_map);
+        for part in ground.minor_regions(parts, poor, &majors, num_minor_spawns) {
+            if spawns.len() >= majors.len() + num_minor_spawns {
+                break;
+            }
+            let (_, minors) = spawns.split_at(majors.len());
+            let site =
+                first_to_get_furthest(&wm, &ground.for_a_city_state(&part), &spawns, |site| {
+                    let near = |starts: &[Pos], buffer: i32| {
+                        starts
+                            .iter()
+                            .any(|start| wm.distance(site, *start) <= buffer)
+                    };
+                    let passed = *minor_standing.get(&site)?;
+                    Some(if near(&majors, from_a_major) {
+                        0
+                    } else if near(minors, MINOR_MINOR_BUFFER) {
+                        1
+                    } else {
+                        2 + passed
+                    })
+                });
+            spawns.extend(site);
+        }
     } else {
         let minors = regional_starts(
             rules,
@@ -1881,7 +1951,7 @@ pub(super) fn place_starts_and_finish(
                 foreign_buffer: MINOR_MAJOR_BUFFER,
                 own_buffer: MINOR_MINOR_BUFFER,
             },
-            by_the_script.then_some(&mut *rng),
+            ranked.as_ref(),
         );
         spawns.extend(minors.into_iter().map(|(_, start)| start));
     }
