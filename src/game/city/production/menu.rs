@@ -475,6 +475,13 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// A quick first question that settles most units: whether the city may offer this one
+    /// in any form.
+    pub(in crate::game) fn may_offer(&self, unit: Name) -> bool {
+        let unit = self.tables.unit_meta(unit);
+        unit.is_some_and(|unit| self.is_open(unit))
+    }
+
     /// Whether the player can train the unit anywhere, and the city has a place for it.
     /// Without both it is offered in no form, whatever has been paid.
     #[inline]

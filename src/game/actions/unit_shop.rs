@@ -244,6 +244,15 @@ impl<'a, 'b> UnitShop<'a, 'b> {
             .then(|| self.model_price(unit, spec, formation, currency))
     }
 
+    /// A quick first question that settles most units: whether the city may sell this one
+    /// in any size, for either currency.
+    fn may_sell(&self, unit: Name, spec: &crate::rules::UnitSpec) -> bool {
+        !self.buyer.game.host_purchasable.is_empty()
+            || self.menu.may_offer(unit)
+            || unit == crate::name!("nihang")
+            || FaithOnly::of(unit, spec).is_some()
+    }
+
     fn sells(
         &self,
         unit: Name,
@@ -423,8 +432,9 @@ impl<'a, 'b> UnitShop<'a, 'b> {
     /// Every unit the city sells that its owner can pay for, in the ruleset's order, one
     /// size and one currency after another.
     pub(super) fn purchases(&self, keep: bool) -> impl Iterator<Item = Action> + '_ {
-        let units = self.buyer.game.rules.units.keys();
-        units.flat_map(move |&unit| {
+        let units = self.buyer.game.rules.units.iter();
+        let sold = units.filter(|(&unit, spec)| self.may_sell(unit, spec));
+        sold.flat_map(move |(&unit, _)| {
             (0..=2).flat_map(move |formation| {
                 Currency::ALL
                     .into_iter()
