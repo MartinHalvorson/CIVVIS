@@ -164,14 +164,20 @@ class RivalsBuild(unittest.TestCase):
             self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
-            rule, picked = mod.findall("./ActionCriteria/Criteria")
+            rule, picked, opening = mod.findall("./ActionCriteria/Criteria")
             self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
             self.assertEqual({tuple(x.text for x in match) for match in rule},
                              {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
-            # Bonuses past the difficulty's own are the player's choice. Unasked, neither
-            # their rows nor their script is in the game.
+            # Default games load nothing. Old saves keep their raises and only new
+            # exact choices can move the shared Ancient opening into the script.
             self.assertEqual({tuple(x.text for x in match) for match in picked},
-                             {("Game", "CIVVIS_BONUSES", level) for level in rivals.BONUS_LEVELS})
+                             {("Game", "CIVVIS_BONUSES", level) for level in (*rivals.BONUS_LEVELS, *rivals.LEGACY_RAISES)})
+            self.assertEqual({tuple(x.text for x in match) for match in opening},
+                             {("Game", "CIVVIS_BONUSES", level) for level in rivals.EXACT_LEVELS})
+            setup, = [a for a in mod.findall("./InGameActions/*") if a.get("criteria") == opening.get("id")]
+            self.assertEqual(setup.findtext("File"), "CivvisOpening.sql")
+            clones = mod.find("./InGameActions/UpdateDatabase[@id='CivvisBonusesModifiers']")
+            self.assertGreater(int(setup.findtext("Properties/LoadOrder")), int(clones.findtext("Properties/LoadOrder")))
             self.assertEqual({a.findtext("File") for a in mod.findall("./InGameActions/*")
                               if a.get("criteria") == picked.get("id")}, {"CivvisBonuses.sql", "CivvisBonuses.lua"})
             level, = db.execute("""SELECT Domain, DefaultValue FROM Parameters WHERE ConfigurationId='CIVVIS_BONUSES'
@@ -179,11 +185,55 @@ class RivalsBuild(unittest.TestCase):
                 AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)""")
             offered = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex", level[:1]))
             self.assertEqual((level[1], list(offered)), ("difficulty", ["difficulty", *rivals.BONUS_LEVELS]))
-            self.assertEqual(list(offered.values())[1:], list(ai_bonuses.NAMES[1:]))
+            self.assertEqual(list(offered.values())[1:], list(ai_bonuses.PICKER_NAMES))
+            self.assertIn(("CivvisBonuses", "Game", "GAME_START_ERA", "Equals", "ERA_ANCIENT"),
+                          list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisBonuses", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
+
+    def test_exact_opening_moves_only_complete_stock_ancient_packages(self):
+        script = rivals.files()["CivvisOpening.sql"]
+        for scenario in ("standard", "expansion", "custom_start", "custom_effect"):
+            with self.subTest(scenario=scenario), closing(sqlite3.connect(":memory:")) as db:
+                db.executescript("""
+                    CREATE TABLE MajorStartingUnits(Unit, Era, District, Quantity, NotStartTile, OnDistrictCreated,
+                        AiOnly, MinDifficulty, DifficultyDelta);
+                    CREATE TABLE TraitModifiers(TraitType, ModifierId);
+                    CREATE TABLE Modifiers(ModifierId);
+                    CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value);
+                    INSERT INTO MajorStartingUnits VALUES
+                        ('UNIT_WARRIOR','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,1,0,0,NULL,0),
+                        ('UNIT_WARRIOR','ERA_CLASSICAL','DISTRICT_CITY_CENTER',1,1,0,1,'DIFFICULTY_KING',1),
+                        ('UNIT_WARRIOR','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,1,0,1,'DIFFICULTY_KING',1),
+                        ('UNIT_SETTLER','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_EMPEROR',0.5),
+                        ('UNIT_BUILDER','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_KING',0.5);
+                    INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV','LOW_DIFFICULTY_COMBAT_SCALING'),
+                        ('TRAIT_LEADER_MINOR_CIV','HIGH_DIFFICULTY_COMBAT_SCALING');
+                """)
+                names = [f"{key}_SCALING" for key in ("SCIENCE", "CULTURE", "FAITH", "GOLD", "PRODUCTION",
+                                                      "UNIT_XP", "COMBAT")]
+                if scenario == "standard":
+                    names.extend(["FREE_TECH_BOOSTS", "FREE_CIVIC_BOOSTS"])
+                if scenario == "custom_effect":
+                    names.pop()
+                if scenario == "custom_start":
+                    db.execute("UPDATE MajorStartingUnits SET DifficultyDelta=1 WHERE Unit='UNIT_BUILDER'")
+                for name in names:
+                    stock = "HIGH_DIFFICULTY_" + name
+                    db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (stock,))
+                    db.execute("INSERT INTO Modifiers VALUES (?)", ("CIVVIS_HANDICAP_0_" + stock,))
+                db.executescript(script)
+                active = scenario in ("standard", "expansion")
+                self.assertEqual(list(db.execute("SELECT Name FROM GlobalParameters")),
+                                 [("CIVVIS_EXACT_OPENING",)] if active else [])
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM MajorStartingUnits").fetchone(),
+                                 (2,) if active else (5,))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers").fetchone(),
+                                 (2,) if active else (2 + len(names),))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MINOR_CIV'"
+                                            ).fetchone(), (1,))
 
     def test_private_item_is_self_contained_and_rebuildable(self):
         self.cli("vdf", self.stage, "--item", 123, "--note", 'Version "A"')
@@ -303,6 +353,47 @@ class RivalsBuild(unittest.TestCase):
         self.record = "8, 1, CIVVIS_CAMPUS, Following\n"
         self.ai.write_text(self.header + self.record, encoding="utf-8-sig")
 
+    def test_check_the_bonus_components_against_the_last_configured_game(self):
+        self.log_fixture()
+        config = self.stage / "GameCoreAppConfig.log"
+        def choice(key):
+            return json.dumps({"GAME_ROOT": {"value": {"CIVVIS_BONUSES": {"value": key}}}, "PLAYER_1": {}})
+
+        config.write_text(choice("difficulty") + "\n" + choice("ai2"))
+        with self.assertRaisesRegex(ValueError, "CivvisBonuses.sql"):
+            verify.verify(self.content, logs=self.stage)
+        components = ("UpdateDatabase - Loading CivvisBonuses.sql\n"
+                      "Applying Component - CivvisBonusesScript (AddGameplayScripts)\n")
+        self.modding.write_text(self.mod + "\n" + components)
+        with self.assertRaisesRegex(ValueError, "CivvisOpening.sql"):
+            verify.verify(self.content, logs=self.stage)
+        self.modding.write_text(self.mod + "\n" + components + "UpdateDatabase - Loading CivvisOpening.sql")
+        self.assertEqual(verify.verify(self.content, logs=self.stage)["bonus_choice"], "ai2")
+        config.write_text(choice("difficulty"))
+        with self.assertRaisesRegex(ValueError, "CivvisBonuses.sql"):
+            verify.verify(self.content, logs=self.stage)
+
+        config.write_text(choice("ai2") + "\n" + json.dumps({"PLAYER_1": {}, "GAME_ROOT": None}))
+        self.assertEqual(verify._bonus_choice(self.stage), "ai2")
+        config.write_text(choice("ai0"))
+        with self.assertRaisesRegex(ValueError, "Unknown CIVVIS bonus"):
+            verify.verify(self.content, logs=self.stage)
+
+    def test_engine_strategy_requires_the_companion_components(self):
+        self.log_fixture()
+        record = self.record.replace("CIVVIS_CAMPUS", "CIVVIS_ENGINE_SEAT")
+        self.ai.write_text(self.header + record, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Engine strategy logged without"):
+            verify.verify(self.content, logs=self.stage)
+        self.modding.write_text(self.mod + "\nUpdateDatabase - Loading CivvisSolo.sql\n"
+                                "Applying Component - CivvisSoloTurns (AddGameplayScripts)\n"
+                                "Applying Component - CivvisSoloSeats (AddUserInterfaces)\n")
+        result = verify.verify(self.content, logs=self.stage)
+        self.assertEqual(result["engine_seats"], [1])
+        self.assertEqual(result["native_following"], [(1, "CIVVIS_ENGINE_SEAT")])
+        with self.assertRaisesRegex(ValueError, "Firaxis seat"):
+            verify.verify(self.content, logs=self.stage, expect_ai="firaxis")
+
     def test_dry_run_requires_real_following_log_for_live_evidence(self):
         self.log_fixture()
         self.ai.write_text(self.header, encoding="utf-8")
@@ -310,7 +401,8 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
-        for failure in ("could not plan 2 test", "could not direct cities 2 test", "could not go to war 2 test"):
+        for failure in ("could not plan 2 test", "could not direct cities 2 test", "could not go to war 2 test",
+                        "Runtime Error CivvisBonuses.lua", "Runtime Error CivvisSoloBody.lua"):
             (self.stage / "Lua.log").write_text(f"CIVVIS AI fix {failure}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "AI fix error"):
                 verify.verify(self.content, logs=self.stage)
@@ -545,7 +637,7 @@ class RivalsBuild(unittest.TestCase):
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
         # The bonus script marks its seats, and both reports only read that.
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel"},
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel", "CivvisHandicapDifficulty"},
                          "one lineup setting reaches both")
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")

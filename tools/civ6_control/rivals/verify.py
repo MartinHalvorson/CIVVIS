@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import itertools
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import civ6_env as env
 
-from . import MANIFEST, MOD_ID, files
+from . import BONUS_LEVELS, EXACT_LEVELS, LEGACY_RAISES, MANIFEST, MOD_ID, files
 from .priorities import PRIORITIES
 
 
@@ -52,9 +53,29 @@ def _check_cache(cache: Path, payload: dict) -> dict:
         """))
         if options.get("CIVVIS_LINEUP") != "mixed" or str(options.get("CIVVIS_OPEN_BOOK")) != "0":
             raise ValueError("CIVVIS single-player and Hot Seat defaults do not match this build")
-        result["lineups"] = len(modes)
+        if options.get("CIVVIS_BONUSES") != "difficulty" or not db.execute("""
+            SELECT 1 FROM Parameters WHERE ParameterId='CivvisBonuses' AND ConfigurationId='CIVVIS_BONUSES'
+              AND GroupId='GameOptions' AND Domain='CivvisBonusLevels' AND Visible AND NOT ReadOnly
+        """).fetchone():
+            raise ValueError("CIVVIS bonuses must default to the normal difficulty in Advanced Setup")
+        levels = list(db.execute("""
+            SELECT Value, Name FROM DomainValues WHERE Domain='CivvisBonusLevels' ORDER BY SortIndex
+        """))
+        if [key for key, _ in levels] != ["difficulty", *BONUS_LEVELS] or any(
+                not name.startswith(f"Lv {n} (") for n, (_, name) in enumerate(levels[1:], 1)):
+            raise ValueError("CIVVIS bonuses choices are missing or out of order")
+        required = {("CIVVIS_LINEUP", "NotEquals", "firaxis"), ("GAME_START_ERA", "Equals", "ERA_ANCIENT"),
+                    ("WORLD_BUILDER", "NotEquals", "1"),
+                    ("RULESET", "Exists", "RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2")}
+        rules = set(db.execute("""
+            SELECT ConfigurationId, Operator, CAST(ConfigurationValue AS TEXT) FROM ParameterDependencies
+            WHERE ParameterId='CivvisBonuses' AND ConfigurationGroup='Game'
+        """))
+        if not required <= rules:
+            raise ValueError("CIVVIS bonuses missing a setup condition")
+        result.update(lineups=len(modes), bonus_levels=len(levels) - 1)
     with closing(_copy(cache / "DebugGameplay.sqlite")) as db:
-        if not db.execute("SELECT 1 FROM Strategies WHERE StrategyType GLOB 'CIVVIS_*'").fetchone():
+        if not db.execute("SELECT 1 FROM StrategyConditions WHERE StringValue='CivvisRivalsActive'").fetchone():
             db.executescript(payload["CivvisPriorities.sql"])
             result["database"] = "replayed in memory"
         else:
@@ -64,10 +85,13 @@ def _check_cache(cache: Path, payload: dict) -> dict:
             WHERE ConditionFunction='Call Lua Function' AND StringValue='CivvisRivalsActive'"""))
         if mapping != {i: f"CIVVIS_{key}" for i, key in enumerate(PRIORITIES, 1)}:
             raise ValueError("CIVVIS condition IDs do not match this build")
+        # CivvisSolo.sql also creates CIVVIS_ENGINE_SEAT, with its own
+        # condition. Only the standalone playbooks belong to this mapping.
         rows = list(db.execute("""
             SELECT StrategyType, ListType, Item FROM Strategy_Priorities
             JOIN AiLists USING(ListType) JOIN AiFavoredItems USING(ListType)
-            WHERE StrategyType GLOB 'CIVVIS_*'"""))
+            WHERE StrategyType IN (SELECT StrategyType FROM StrategyConditions
+                                   WHERE StringValue='CivvisRivalsActive')"""))
         if {r[0] for r in rows} != set(mapping.values()):
             raise ValueError("CIVVIS strategy with no active AI preferences")
         result.update(strategies=len(mapping), lists=len({r[1] for r in rows}), preferences=len(rows))
@@ -93,6 +117,26 @@ def _native_seats(logs: Path) -> set[int]:
     return native
 
 
+def _bonus_choice(logs: Path) -> str | None:
+    """The last resolved game. The early lobby can have different choices."""
+    path = logs / "GameCoreAppConfig.log"
+    choice = None
+    if path.is_file():
+        for line in _read(path).splitlines():
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(record, dict) and "PLAYER_1" in record:
+                root = record.get("GAME_ROOT")
+                game = root.get("value") if isinstance(root, dict) else record
+                if not isinstance(game, dict):
+                    continue
+                setting = game.get("CIVVIS_BONUSES")
+                choice = setting.get("value") if isinstance(setting, dict) else None
+    return choice
+
+
 def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civvis") -> dict:
     if modding is None:
         modding = _read(logs / "Modding.log")
@@ -109,11 +153,21 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
                   "Modding Framework - Finished Apply Components"):
         if token.casefold() not in applied.casefold():
             raise ValueError(f"Modding.log has no {token} in this session")
+    choice = _bonus_choice(logs)
+    if choice is not None:
+        if choice not in ("difficulty", *BONUS_LEVELS, *LEGACY_RAISES):
+            raise ValueError(f"Unknown CIVVIS bonus choice {choice!r}")
+        for action, expected in (
+                ("UpdateDatabase - Loading CivvisBonuses.sql", choice in (*BONUS_LEVELS, *LEGACY_RAISES)),
+                ("Applying Component - CivvisBonusesScript (AddGameplayScripts)", choice in (*BONUS_LEVELS, *LEGACY_RAISES)),
+                ("UpdateDatabase - Loading CivvisOpening.sql", choice in EXACT_LEVELS)):
+            if (action.casefold() in applied.casefold()) != expected:
+                raise ValueError(f"CIVVIS bonuses {choice} disagrees with Modding.log for {action}")
     lua_log = logs / "Lua.log"
     if lua_log.is_file():
         for line in _read(lua_log).splitlines():
             if any(f"{name} could not" in line for name in ("CIVVIS AI fix", "CIVVIS Rivals")) or (
-                    "Runtime Error" in line and ("CivvisRivals.lua" in line or "CivvisReport.lua" in line)):
+                    "Runtime Error" in line and re.search(r"Civvis(?:Rivals|Report|Bonuses|Solo\w*)\.lua", line, re.I)):
                 raise ValueError(f"AI fix error in Lua.log: {line}")
     native = _native_seats(logs)
     if expect_ai == "split":
@@ -155,7 +209,7 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
                 stock.add(int(row["Player"]))
             if not name.startswith("CIVVIS_"):
                 continue
-            if name[7:] not in PRIORITIES:
+            if name != "CIVVIS_ENGINE_SEAT" and name[7:] not in PRIORITIES:
                 raise ValueError(f"Unknown AI fix strategy {name} in AI_Victories.csv")
             player = int(row["Player"])
             if player not in native:
@@ -178,6 +232,18 @@ def _check_logs(logs: Path, *, modding: str | None = None, expect_ai: str = "civ
     if not votes and not firaxis:
         raise ValueError("Modding.log has no CivvisVotes.sql in this session")
     result = {"native_seats": sorted(native), "native_following": sorted(following)}
+    engine = {seat for seat, name in following if name == "CIVVIS_ENGINE_SEAT"}
+    if engine:
+        for action in ("UpdateDatabase - Loading CivvisSolo.sql",
+                       "Applying Component - CivvisSoloTurns (AddGameplayScripts)",
+                       "Applying Component - CivvisSoloSeats (AddUserInterfaces)"):
+            if action.casefold() not in applied.casefold():
+                raise ValueError(f"Engine strategy logged without {action}")
+        # This proves the engine took a seat at least once. Only its own
+        # order receipts can show that a particular command went through.
+        result["engine_seats"] = sorted(engine)
+    if choice is not None:
+        result["bonus_choice"] = choice
     if firaxis:
         result["firaxis_seats"] = sorted(firaxis)
     return result

@@ -1061,10 +1061,20 @@ def _item_bonuses(target: Path, config: dict) -> None:
     if not levels:
         return
     level, = levels
+    if type(level) is not int or not -3 <= level <= 6:
+        raise ValueError("CIVVIS bonuses must be a setup level from Settler through Deity+2")
+    # Only the two extensions still use the original raise keys.
+    key = "ai" if config.get("AiFixExactDifficulty") else "lv"
     # After CivvisSetup.sql, and nothing at all when that item is not in the game.
-    _bench_database(target, "FrontEndActions", "CivvisBenchBonuses", 901,
-                    f"UPDATE Parameters SET DefaultValue = 'lv{level + 4}'\n"
-                    "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
+    sql = (f"UPDATE Parameters SET DefaultValue = '{key}{level + 4}'\n"
+           "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
+    lineup = config.get("AiFixLineup")
+    if lineup is not None:
+        if lineup not in (*AI_FIX_LINEUPS, "split"):
+            raise ValueError(f"unknown CIVVIS AI lineup {lineup!r}")
+        sql += (f"UPDATE Parameters SET DefaultValue = '{lineup}'\n"
+                "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_LINEUP';\n")
+    _bench_database(target, "FrontEndActions", "CivvisBenchBonuses", 901, sql)
 
 
 #: CIVVIS in the computer rivals' seats of a Single Player game (`SoloSeats`):
@@ -1188,11 +1198,22 @@ def _write_mod(target: Path, config: dict) -> None:
                                                            "HotseatFiraxisBaseLevel")
                               if config.get("HotseatFiraxisCheatLevels") and key in config}
                     _write_script(target / src.name, prelude({
+                        **({"HandicapHumanDifficulty": config["HandicapHumanDifficulty"]}
+                           if single_bonuses and config.get("HandicapHumanDifficulty") else {}),
                         "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
                         **({"HandicapSinglePlayer": True} if single_bonuses else {}),
                         **raised,
                     }) + installed_lua(src.read_text()))
+                elif single_bonuses and "0" in (config.get("HotseatAgentCheatLevels") or {}):
+                    # The original controller occupies the one human row. Its AI
+                    # package replaces the help (or loyalty penalty) for people.
+                    # Never part of a Workshop or Hot Seat install.
+                    (target / src.name).write_text(src.read_text() + """
+DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND ModifierId IN (
+    'LOW_DIFFICULTY_COMBAT_SCALING', 'LOW_DIFFICULTY_UNIT_XP_SCALING', 'BARBARIAN_CAMP_GOLD_SCALING',
+    'LOW_DIFFICULTY_HUMAN_MARTIAL_LAW', 'HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW');
+""")
                 else:
                     shutil.copy2(src, target / src.name)
         elif src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
