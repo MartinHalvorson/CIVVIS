@@ -1954,6 +1954,17 @@
     curtain.classList.add("gone");
     setTimeout(() => curtain.remove(), 450);
   }
+  // An engine that answers from the cache, or on a slow line, is ready before
+  // the page's own scripts have arrived. The curtain went with its answer, off
+  // a page that could not be used yet: on a phone at 1.6 Mbit/s a menu whose
+  // buttons did nothing for two and a half seconds, and then the world
+  // (2026-12-25). So a curtain that is up stays until those scripts have run.
+  // One that is not up yet is not raised for them.
+  function finishLoadingWithThePage() {
+    if (curtain.isConnected && document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", finishLoading, { once: true });
+    else finishLoading();
+  }
   // ------------------------------------------------- the engine on its way
   //
   // A first visit's opening is drawn before the engine has arrived (`baked`),
@@ -2115,5 +2126,5 @@
     .catch((error) => {
       report.error = String(error.message || error);
     })
-    .then(finishLoading);
+    .then(finishLoadingWithThePage);
 })();
