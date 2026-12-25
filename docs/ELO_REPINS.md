@@ -3836,6 +3836,7 @@ it, so every later roll of the shared stream moves, and the two reference player
 meet other Barbarians.
 
 The engine before this change measures **16,637 decisions /
-`0x9be8_c74e_ac89_5cd3`**. The corrected engine measures **MEASURED**. The legacy
+`0x9be8_c74e_ac89_5cd3`**. The corrected engine measures **16,910 decisions /
+`0xce3f_7e65_109b_cded`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
