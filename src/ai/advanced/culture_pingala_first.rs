@@ -65,7 +65,20 @@
 //! the plan's own roster returns. A seated Pingala stays home as under
 //! `culture-keeps-pingala-home`.
 //!
-//! PAIRED_TABLE
+//! Paired simulated games, six players, no Diplomatic Victory, with against
+//! without. Research is faster everywhere; the wins are not proven to follow
+//! (113 to 130 of 423, z 1.8), and the last and largest set, 109 new King
+//! maps, ended level at 22 wins each. So the gene ships off.
+//!
+//! | Seat | Maps | Techs t100 | Science t100 | Wins |
+//! |---|---:|---:|---:|---:|
+//! | King against RHAI v5 | 267 | +5% (z 6.5) | +7% (z 3.8) | 53 to 63 |
+//! | Emperor | 116 | +3% (z 3.9) | +2% (z 1.3) | 57 to 64 |
+//! | Deity | 40 | +4% (z 2.3) | 0% | 3 to 3 |
+//!
+//! Two other seats were tried and left out. Religion seats (160 maps) gained
+//! 20% Science at t100 and won 65 games against 68; Diplomacy seats against
+//! RHAI v5 (111 maps) gained 10% and won 70 against 67.
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
