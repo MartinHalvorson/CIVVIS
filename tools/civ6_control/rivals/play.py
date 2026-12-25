@@ -21,6 +21,7 @@ import sqlite3
 import xml.etree.ElementTree as ET
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing
 from functools import lru_cache
 from itertools import zip_longest
 from pathlib import Path
@@ -281,12 +282,31 @@ def _game(job: dict) -> tuple[dict, dict]:
         return job, {"counts": {}, "problems": [f"0 the game stopped: {str(error).splitlines()[0]}"], "orders": []}
 
 
+def _save_lineups(assets: Path, build: Path) -> set[str]:
+    """Which choices the older build could have written to a save."""
+    schema = assets / "Base/Assets/Configuration/Data/Schema/SetupParameters.sql"
+    try:
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(schema.read_text(encoding="utf-8-sig"))
+            db.executescript((build / "CivvisSetup.sql").read_text(encoding="utf-8-sig"))
+            choices = {row[0] for row in db.execute("""
+                SELECT Value FROM DomainValues JOIN Parameters USING(Domain)
+                WHERE ConfigurationId='CIVVIS_LINEUP'""")}
+    except (OSError, sqlite3.Error) as exc:
+        raise ValueError(f"cannot load the older AI fix setup: {exc}") from exc
+    if not choices:
+        raise ValueError("the older AI fix setup has no CIVVIS_LINEUP choices")
+    return choices
+
+
 def games(assets: Path, content: Path, extra: int = 60, before: Path | None = None) -> list[dict]:
     """Every civilization of every ruleset, two a game, `extra` games without the packs,
     and every specialty in each game mode and in all of them at once. Half are saved and
-    loaded again on the way. With `before` those start on its scripts; the others play the
-    build from the first turn. Every seventh is a Hot Seat game. The last ones are games the
-    build must leave alone: online, and with the original AI chosen."""
+    loaded again on the way. With `before` those start on its scripts if its picker had that
+    lineup. The others play this build from turn one. Every seventh is a Hot Seat game.
+    Online games and games with the original AI chosen come last. The build must
+    leave them alone."""
+    previous = _save_lineups(assets, before) if before else set()
     pick, jobs = random.Random(6), []
     for ruleset in RULESETS:
         civs = [tuple(r) for r in _rules(assets, ruleset, content, True).db.execute("""
@@ -307,12 +327,13 @@ def games(assets: Path, content: Path, extra: int = 60, before: Path | None = No
                          "blind": pick.random() < 0.15,
                          "reload": len(jobs) % 2 * pick.randint(2, 119)})
             jobs[-1]["table"] = "hotseat" if len(jobs) % 7 == 0 else "single"
-            jobs[-1]["before"] = before if jobs[-1]["reload"] else None
     for ruleset in RULESETS:
         for lineup, table in [("firaxis", "single"), ("firaxis", "hotseat"), *((lineup, "online") for lineup in LINEUPS)]:
             reload = len(jobs) % 2 * 60
             jobs.append({**jobs[0], "ruleset": ruleset, "dlc": False, "lineup": lineup, "table": table, "seats": PLAIN,
-                         "seed": len(jobs) + 1, "off": [], "blind": False, "reload": reload, "before": before if reload else None})
+                         "seed": len(jobs) + 1, "off": [], "blind": False, "reload": reload})
+    for job in jobs:
+        job["before"] = before if job["reload"] and job["lineup"] in previous else None
     return jobs
 
 
@@ -375,4 +396,10 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None) 
     idle += [f"{order} ({name})" for order in DECISIONS if total[order] for name in RULESETS if not counts[name][order]]
     if idle:
         raise ValueError(f"no game gave these orders, so this check proves nothing: {', '.join(idle)}")
-    return {"games": len(jobs), "orders": {order: total[order] for order in ORDERS}}
+    report = {"games": len(jobs), "orders": {order: total[order] for order in ORDERS}}
+    if before:
+        if not total["restored"]:
+            raise ValueError("no rival read a strategy from the older build")
+        report.update(older_saves=sum(job["before"] is not None for job in jobs),
+                      restored_strategies=total["restored"])
+    return report

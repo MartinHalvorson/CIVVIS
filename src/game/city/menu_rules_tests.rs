@@ -143,6 +143,32 @@ fn a_canal_joins_two_separate_waters() {
     assert!(!on(&[2, 4]), "a junction of three");
 }
 
+/// The coast straight across from the city, with nothing but Masonry known.
+#[test]
+fn qin_is_offered_a_canal_before_steam_power() {
+    let offered = |civ: &str| {
+        let (mut game, city, pos) = capital();
+        game.players[0].civ = civ.to_string();
+        game.players[0].techs.remove(&crate::name!("steam_power"));
+        game.players[0].techs.insert(crate::name!("masonry"));
+        let center = game.cities[&city].pos;
+        let around = game.map.around(pos);
+        let home = around.iter().position(|&side| side == center).unwrap();
+        for (side, at) in around.iter().enumerate().filter(|(side, _)| *side != home) {
+            let tile = game.map.tiles.get_mut(at).unwrap();
+            let owner_city = tile.owner_city;
+            *tile = Tile::new(*at);
+            tile.owner_city = owner_city;
+            let across = (side + around.len() - home) % around.len() == 3;
+            tile.terrain = Name::new(if across { "coast" } else { "plains" });
+        }
+        let district = crate::name!("canal");
+        on_offer(&game, city, &Item::District { district, pos })
+    };
+    assert!(offered("China"));
+    assert!(!offered("Rome"));
+}
+
 /// The wonder beside its city: the tile across from the city carries the
 /// passage on to the coast behind it, and gets the Canal when the wonder stands.
 #[test]

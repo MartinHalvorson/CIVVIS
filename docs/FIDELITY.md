@@ -6915,14 +6915,15 @@ Two readings are ours. The land goes to the nearest Cree city, the older of two 
 near, since the log does not say which city took a tile. And all of it is taken as the
 route leaves, when the engine lays the route's road too, where the game takes each
 tile as the Trader reaches it. On a live board the host hands out both the Trader and
-the land. Not modelled: Poundmaker's shared sight with allies.
+the land. His shared sight with allies came later ("What Poundmaker,
+Qin, Jadwiga and Gilgamesh were never given").
 
 ## What a city gets when it is founded and when it builds (2026-12-24)
 
 | Rule | Shipped | Live | CIVVIS before |
 |---|---|---|---|
 | A finished Wonder moves the border by two tiles | `WONDER_FREE_TILES_UPON_COMPLETION` 2 | two or more tiles for 200 of 224 Wonders with that much free land within three tiles; none for all 146 with no free land within five | no tile |
-| A Culture Bomb takes land another player owns | Civilopedia, "Culture Bomb"; only `GAUL_MINE_CULTURE_BOMB` and the Preserve have `CaptureOwnedTerritory` 0 | not seen | unowned land only |
+| A Culture Bomb takes land another player owns | Civilopedia, "Culture Bomb"; only `GAUL_MINE_CULTURE_BOMB` and the Preserve have `CaptureOwnedTerritory` 0 | seen for Poland: twelve cities lost a tile and their faith at once | unowned land only |
 | It ends three tiles from the city | the same page | not seen | no limit |
 | A Dutch Harbor and a Khmer Holy Site are Culture Bombs | `TRAIT_HARBOR_CULTURE_BOMB`, `TRAIT_HOLY_SITE_CULTURE_BOMB` | not seen | no |
 | The Oracle adds 2 points of one class to each district | seven `ORACLE_*` rows; the Theater Square's is the Writer's | not seen | 2 of every class, so 6 for a Theater Square |
@@ -6935,8 +6936,8 @@ owner. What was still being built on a tile it takes is lost, with the Productio
 paid. Rome's road needs the city to be within a Trade Route's 15 tiles, as the crow
 flies, which is how the engine measures routes.
 
-Not modelled: a city that loses land to Jadwiga's Culture Bomb takes her religion
-(`TRAIT_CULTURE_BOMB_CONVERTS_CITY`).
+A city that loses land to Jadwiga's Culture Bomb takes her religion since "What
+Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## Gaul's Mines and Ambiorix's fighters (2026-12-24)
 
@@ -9404,10 +9405,9 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
-move of the capital and the embarked Settlers' rules beyond their sight. Bolivar's
-Comandante Generals and Lincoln's Plantations are in "What Kupe, Bolívar and
-Laurier were never given".
+**Not modelled:** Dido's move of the capital and the embarked Settlers' rules
+beyond their sight. Bolivar's Comandante Generals and Lincoln's Plantations are in
+"What Kupe, Bolívar and Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
 
@@ -10767,3 +10767,55 @@ The game's text for both abilities says the same and speaks of units alone:
 improvements, districts and buildings are struck as anybody's. The effect of a
 storm on a unit is not in the logs, which do not name storms, so this rests on the
 shipped rows and that text. The simulator had neither rule.
+
+## What Poundmaker, Qin, Jadwiga and Gilgamesh were never given (2026-12-25)
+
+Four more civilizations a simulated game plays whose trait had a part missing.
+
+| Shipped row | What the simulator does now | In the logged games |
+|---|---|---|
+| Poundmaker, `TRAIT_ALLIANCE_SHARED_VIS` | he and any ally of his see what the other sees and get each other's explored map, whatever the Alliance and its level (`Game::alliance_shares_sight`) | see below |
+| Qin, `TRAIT_CANAL_UNLOCK_MASONRY` | a Canal needs Masonry, not Steam Power (`Game::digs_early`) | all 22 games of `LEADER_QIN` had it in a city's list before Steam Power, 13 on the very turn of Masonry; no game of `LEADER_QIN_ALT` and none of 60 others did |
+| Jadwiga, `TRAIT_CULTURE_BOMB_CONVERTS_CITY` | a city that loses land to a Polish Culture Bomb takes the faith most of Poland's cities follow (`outright_conversion.rs`) | twelve cities of players, city-states and a Free City gained double the Pressure of a conversion to Poland's own faith; those that followed it already gained nothing |
+| Gilgamesh, `TRAIT_ADJUST_ALLIED_WAR_DISCOUNT` 150, `_JOINTWAR_EXPERIENCE` 5, `_JOINTWAR_PLUNDER` 100 | no Grievances for joining an ally's war; what a unit learns fighting a unit of the common foe, units of the other learn too within five tiles; what one pillages from him, the other gets as well (`enkidu.rs`) | not seen: one game of 82 had him fight beside an ally, and their armies never met |
+
+**What allies share.** Four first-level Alliances with Poundmaker, three of Research and
+one Military, one of them a rival Poundmaker's with us, showed all of the ally's land on
+every turn they lasted: 40 of 132 known tiles in sight became 135 of 135, 13 of 80 became
+114 of 114, none of 179 became 180 of 180. When one ended, 177 of 177 became 13 of 178. An
+Alliance of Research without him showed none of 114. The ally's explored map comes along,
+and stays. On the turn they agreed, 13 of 16 Alliances with him brought between 73 and
+1,032 tiles that were not in sight, and the other three came after an earlier one in the
+same game; of 249 Alliances without him one brought 99 and the rest under 60. The same
+happens in a Military Alliance as it reaches its second level, 120 to 815 tiles in all
+six logged, which the simulator had already.
+
+A Religious Emergency shares no sight: `EmergencyAlliances.ShareVis` is 0 for it and 1 for
+the other hostile ones. The simulator kept its members' maps apart but let each see through
+the units of the others. No logged seat of ours was in a hostile one; an Aid Request, 0 in
+the same column, showed nothing in eleven cases.
+
+**What a conversion adds.** The game does not clear the other faiths out of a city it
+converts at one stroke. The new faith gains, on top of what it had,
+
+    others + (odd Citizens: all ÷ Citizens) + 1
+
+where `others` is the Pressure of every other row, the one of no faith included, and
+`all` counts the new faith's own as well: half the Citizens, or the first whole one past
+half. Of 213 cities turned to another faith in one turn, 188 fit within the Pressure the
+turn itself brought, and those where that is known fit to the cent: others of 3,469.64 in
+a city of 16 gave 3,470.64; 8,070 in one of 17 gave 8,545.70; 1,912.83 in one of 15 that
+had 1,133 of the new faith gave 2,116.88. Twelve of the other 25 grew or shrank on that
+turn; the rest are not explained.
+
+A Polish Culture Bomb adds it twice. All twelve cities that gained exactly double took
+Poland's own majority faith, and none was Poland's: 2 × 1,755 for ours of ten with 1,754
+of others, 2 × 1,520 for a Free City of two with 1,519, 2 × 3,554 for ours of eleven.
+
+The Rock Band's Religious Rock uses the same function. It used to put the faith level with
+the rest and, where that seated too few, at the rest times the Citizens, which could make
+the faith of a city of 17 sixteen times as strong as the game does. It also set the
+Pressure instead of adding to it, so a band could weaken its own faith.
+
+**Not measured:** whether Gilgamesh's fights with cities teach his ally too, which the
+simulator leaves out.
