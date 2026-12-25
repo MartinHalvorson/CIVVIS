@@ -245,6 +245,7 @@ if civvisGame then
         -- RequestChangeGovernment is asynchronous: if a switch is pending, skip
         -- card swaps on this tick so Cards.lua does not write against stale slot types.
         local ui = ExposedMembers or {}
+        if ui.CivvisRivalsTitle then order(player, turn, "spend a title", ui.CivvisRivalsTitle, id, choice.support) end
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
         if not govPending then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
