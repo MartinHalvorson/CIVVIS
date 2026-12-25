@@ -1011,8 +1011,7 @@ impl<'a> Menu<'a> {
             self.standing().specialties + scan.foundation_specialty_count
                 >= game.city_specialty_district_capacity(city)
         });
-        let scan_has_sites =
-            |scan: &&CitySiteScan| game.host_district_plots.is_empty() && !scan.has_offgrid;
+        let scan_has_sites = |scan: &&CitySiteScan| self.host.is_silent() && !scan.has_offgrid;
         let has_barrier = city.buildings.contains(&names.flood_barrier)
             && !city.pillaged_buildings.contains(&names.flood_barrier);
         let wants_dry_pad =
@@ -1098,14 +1097,13 @@ impl<'a> Menu<'a> {
                 .any(|&excluded| is_there(self.family_of(excluded)))
     }
 
-    /// The sites already begun, then the two that would yield the most.
-    fn add_district_sites(&self, name: Name, wants_dry_pad: bool, items: &mut Vec<Item>) {
-        let sites = self.game.district_sites(self.cid, name);
+    /// Of the sites the host allows, those already begun, then the two that would yield the
+    /// most.
+    fn add_district_sites(&self, district: Name, wants_dry_pad: bool, items: &mut Vec<Item>) {
+        let mut sites = self.game.district_sites(self.cid, district);
+        sites.retain(|&pos| self.allows(&Item::District { district, pos }));
         if let [pos] = sites[..] {
-            items.push(Item::District {
-                district: name,
-                pos,
-            });
+            items.push(Item::District { district, pos });
             return;
         }
         // Rank the sites on values taken once each. Deriving a site's
@@ -1117,7 +1115,7 @@ impl<'a> Menu<'a> {
             .map(|site| {
                 (
                     self.game.map.tiles[&site].district_foundation.is_some(),
-                    self.game.district_yields(name, site).total(),
+                    self.game.district_yields(district, site).total(),
                     site,
                 )
             })
@@ -1144,10 +1142,7 @@ impl<'a> Menu<'a> {
             if !begun && fresh_sites >= 2 && Some(pos) != dry_pad {
                 continue;
             }
-            items.push(Item::District {
-                district: name,
-                pos,
-            });
+            items.push(Item::District { district, pos });
             fresh_sites += usize::from(!begun);
         }
     }
