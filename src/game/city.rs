@@ -7013,9 +7013,12 @@ impl Game {
                     .great_work_pieces
                     .iter()
                     .any(|piece| piece.doubles_tourism)
+                || self.themes_its_own_halls(city.owner)
             {
                 if let Some(pieces) = self.housed_great_work_pieces(city.owner).get(&cid) {
-                    ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
+                    let extras = self.great_work_extras(city.owner, cid, pieces);
+                    ys.culture += extras.culture;
+                    ys.faith += extras.faith;
                 }
             }
             ys.add(self.leader_great_work_yields(city.owner, cid, works));
