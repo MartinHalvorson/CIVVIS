@@ -309,22 +309,26 @@ X.CivvisSoloSpeak = function(me)
 			local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
 			local last = offers[seat];
 			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
-			if not wait and say(seat, ask) and offer then
-				offered, offers[seat] = true, turn;
-				if ask.kind == "DECLARE_FRIEND" then
-					-- When the rival asks again: CivvisSoloSeat.lua, `befriend`.
-					local wooed = X.CivvisSoloWooed or {};
-					X.CivvisSoloWooed = wooed;
-					wooed[seat] = { turn = turn, times = (wooed[seat] ~= nil and wooed[seat].times or 0) + 1 };
-				end
-			end
+			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end
 		end
 	end
 end
 pcall(function()
-	Events.DiplomacyStatement.Add(function(from, to)
+	Events.DiplomacyStatement.Add(function(from, to, said)
 		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
-		if to == hearer then telling[from], showing = nil, from; end
+		if to ~= hearer then return; end
+		telling[from], showing = nil, from;
+		-- A friendship offered, for when to ask again (CivvisSoloSeat.lua, `befriend`). One
+		-- sent while the person had the trade table open with that rival never came up
+		-- (single-20261225T033350Z t66), so it counts when it is heard.
+		if type(said) ~= "table" or said.Initiator ~= from
+			or DiplomacyManager.GetKeyName(said.StatementType) ~= "DECLARE_FRIEND" then return; end
+		local wooed, turn = X.CivvisSoloWooed or {}, Game.GetCurrentGameTurn();
+		X.CivvisSoloWooed = wooed;
+		local last = wooed[from];
+		if last == nil or last.turn ~= turn then
+			wooed[from] = { turn = turn, times = (last ~= nil and last.times or 0) + 1 };
+		end
 	end);
 end);
 -- One that never comes up is closed again after `LATE` seconds, for nobody can answer

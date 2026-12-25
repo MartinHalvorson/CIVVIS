@@ -220,17 +220,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end
 	-- A friendship offered to the person, on the leader's screen. A no is an answer: after
 	-- the first question fifteen turns pass, after the second thirty, and so on. Only one
-	-- that was put to them counts (CivvisSoloMark.lua, `CivvisSoloSpeak`): of all the
+	-- that came up on their screen counts (CivvisSoloMark.lua, `wooed`): of all the
 	-- rivals together one asks a turn, and the others ask again.
 	function CivvisSolo.befriend(to)
 		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
 		local diplomacy = Players[CivvisSolo.seat]:GetDiplomacy();
 		local wooed = ExposedMembers.CivvisSoloWooed or {};
-		if diplomacy:HasDeclaredFriendship(to) then
-			wooed[CivvisSolo.seat] = nil;
-			return false, "friendship_stands";
-		end
 		local last = wooed[CivvisSolo.seat];
+		-- They said yes to that one: once it has run out, the asking begins anew.
+		if last ~= nil and (diplomacy:GetDeclaredFriendshipTurn(to) or -1) >= last.turn then
+			wooed[CivvisSolo.seat], last = nil, nil;
+		end
 		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
 			return false, "friendship_cooldown";
 		end
