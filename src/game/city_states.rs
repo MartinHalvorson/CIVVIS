@@ -791,7 +791,10 @@ impl Game {
                 .get(&(pid, minor))
                 .filter(|(observed, _)| *observed == self.turn)
                 .map(|(_, allowed)| *allowed)
-                .unwrap_or_else(|| !self.is_at_war(pid, minor))
+                // Only a declaration on the city-state itself stops them, not
+                // the war its Suzerain brought it into: "as long as you were
+                // not the aggressor, you can still send Envoys".
+                .unwrap_or_else(|| !self.at_war.contains(&pair(pid, minor)))
     }
 
     pub(super) fn do_send_envoy(&mut self, pid: usize, minor: usize) -> Result<(), String> {

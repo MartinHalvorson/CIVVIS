@@ -56,6 +56,7 @@ pub(super) fn decide(
         std::process::exit(2);
     }
     ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_embrasure(state);
     ai.observe_native_space_chop(&mirror_state.game, 0);
     // `unseen-capital-is-unseen`: the city memory was taken before the host's facts
     // about capitals reached the board, and still crowns each rival's first city.

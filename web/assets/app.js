@@ -9503,7 +9503,7 @@ function paintTurnPanels(st) {
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
   const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city"].includes(action.type)) : [];
+    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9516,15 +9516,19 @@ function drawCaptureChoice() {
   const city = state.cities.find(candidate => candidate.id === actions[0].city) || {name:"Captured city", pop:"?"};
   const founder = state.players[city.original_owner];
   const founderName = founder ? founder.civ : "its founder";
+  const holder = state.players[city.held_before];
+  const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
+    .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
-      action.type === "raze_city" ? "🔥 Raze city" : `🕊 Liberate to ${founderName}`;
+      action.type === "raze_city" ? "🔥 Raze city" :
+      `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
   panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold, destroy it at severe diplomatic cost, or restore it to ${founderName} for Diplomatic Favor. Capitals can never be razed.</div>
+    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -25912,8 +25916,8 @@ function drawScene() {
   if (typeof cityTextSprites !== "undefined") cityTextSprites.spent = 0;
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
-  const now0 = performance.now();
-  drawFlatOverGround(flatGroundFor(now0), now0);
+  const now0 = performance.now(), stood = flatStandServes(now0);
+  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood);
 }
 // The ground of a flat map, and every mark that stands still on it. While
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
@@ -26275,10 +26279,13 @@ function mapUnits() {
   return mapUnitsCache.units;
 }
 // Everything over that ground which moves, or answers to a selection.
-function drawFlatOverGround(ground, now0) {
+// `stood`: what stands still is there already, and only the rest is drawn (`flatStand`).
+function drawFlatOverGround(ground, now0, stood = false) {
   const {tiles, visible, visSet, workedSet} = ground;
   const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  standing: {
+  if (stood) break standing;
   const hl = {};
   if (sel) {
     for (const p of (sel.reachable || [])) hl[key(p)] = 1;
@@ -26537,17 +26544,23 @@ function drawFlatOverGround(ground, now0) {
     }
     cx.restore();
   }
+  }
   // --- units
-  const sorted = drawnUnits.map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
-    .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
+  // Where the page keeps what stands still, those that do not are drawn after it.
+  const restless = stood ? flatStand.restless : flatStandAsks(ground) ? restlessUnits(drawnUnits) : null;
+  const sorted = (stood ? drawnUnits.filter(u => restless.has(u.id)) : drawnUnits)
+    .map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1, restless?.has(u.id) ? 1 : 0])
+    .sort((a, b) => (a[3] - b[3]) || (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
+  let standOwed = !stood && restless !== null;
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
-  if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  if (!stood) if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
   const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
   const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
+    if (standOwed && restless.has(u.id)) { standOwed = false; keepFlatStand(ground, restless, now0); }
     const [tileX, tileY] = worldXY(u.pos);
     if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
     cx.lineJoin = "miter";
@@ -26642,6 +26655,7 @@ function drawFlatOverGround(ground, now0) {
     cx.globalAlpha = 1;
     if (strategicTokenClip) cx.restore();
   }
+  if (standOwed) keepFlatStand(ground, restless, now0);
   // --- combat effects: hit sparks, casualties, damage numbers (fast)
   for (let i = anim.deaths.length - 1; i >= 0; i--) {
     const d = anim.deaths[i];
@@ -31188,6 +31202,7 @@ function drawDiplomacy() {
   const proposals = byPlayer("propose_deal");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
+  const missionGold = state.mission_gold || {};
   const jointWars = byPlayer("propose_joint_war");
   const promises = byPlayer("request_promise");
   const demands = byPlayer("demand_gold");
@@ -31248,10 +31263,10 @@ function drawDiplomacy() {
       const actions = []
         .concat((delegations.get(player.id) || []).map(action =>
           diploButton(action, "✉ Send Delegation", "",
-            "Pay 10 Gold to establish a delegation and gain one visibility level")))
+            `Pay ${missionGold.delegation} Gold to establish a delegation and gain one visibility level`)))
         .concat((embassies.get(player.id) || []).map(action =>
           diploButton(action, "🏛 Establish Embassy", "",
-            "Pay 25 Gold to replace your delegation with a Resident Embassy")))
+            `Pay ${missionGold.embassy} Gold for a Resident Embassy and one visibility level`)))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
           return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
