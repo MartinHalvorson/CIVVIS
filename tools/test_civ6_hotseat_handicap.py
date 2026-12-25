@@ -253,6 +253,24 @@ class HandicapSQLTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT OwnerRequirementSetId FROM Modifiers "
                                     "WHERE ModifierId = ?", (traits[0],)).fetchone(), ("AI",))
 
+        # Standard Rules links both random boosts. A Prince AI gets one of
+        # each, a Deity AI five. A raise only adds the difference.
+        db.executemany("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)",
+                       ((id_,) for id_ in unlinked))
+        db.executescript(script)
+        for id_ in unlinked:
+            for level in range(7):
+                whole = f"CIVVIS_HANDICAP_{level}_{id_}"
+                self.assertEqual(db.execute("SELECT Value FROM ModifierArguments WHERE ModifierId = ?",
+                                            (whole,)).fetchone(), (str(level + 1),))
+                for base in range(min(5, level)):
+                    raised = f"CIVVIS_HANDICAP_RAISE_{base}_TO_{level}_{id_}"
+                    self.assertEqual(db.execute("SELECT Value FROM ModifierArguments WHERE ModifierId = ?",
+                                                (raised,)).fetchone(), (str(level - base),))
+        standard = definitions()
+        db.executescript(script)
+        self.assertEqual(definitions(), standard)
+
 
 class HandicapReadbackTest(unittest.TestCase):
     """What the bonus script did reaches the person (`hotseat_handicap`,
