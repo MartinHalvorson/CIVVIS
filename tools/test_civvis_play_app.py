@@ -1429,6 +1429,31 @@ class SessionTest(unittest.TestCase):
                 self.assertEqual((switch.called, single.called), (goes, goes))
                 hot_seat.assert_called_once()
 
+    def test_closing_keeps_the_version_8_bonus_files_for_loading_saves(self):
+        from civ6_control import solo
+        env, hotseat, _, modinstall = window.backend()
+        folder = self.runs / solo.MOD_NAME
+        with mock.patch.object(env, "game_pids", return_value=[]), \
+                mock.patch.object(hotseat, "read_current", return_value=None), \
+                mock.patch.object(window.start_with_civ, "agent", return_value=self.runs / "off"), \
+                mock.patch.object(window.start_with_civ, "turn_off"), \
+                mock.patch.object(solo, "own_folder", return_value=folder), \
+                mock.patch.object(modinstall, "uninstall", return_value=False) as hot_seat:
+            solo.build(folder, supplement=True)
+            files = {p.name: p.read_bytes() for p in folder.iterdir()}
+            self.assertIn(solo.OPTIONS, files)
+            window.remove_mod(closing=True)
+            hot_seat.assert_called_once()
+            self.assertTrue(folder.is_dir())
+            self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, files)
+            self.assertIn("is removed", window.remove_mod())
+            self.assertFalse(folder.exists())
+
+            # The ordinary engine helper has no bonus rules of its own.
+            solo.build(folder)
+            window.remove_mod(closing=True)
+            self.assertFalse(folder.exists())
+
     def test_the_window_that_closes_asks_and_tidies_so(self):
         """`App.close` on a stand-in for the window, with no display."""
         def close(running: bool, answer: bool):
