@@ -67,13 +67,21 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
+        let wave = crate::scratch::wave('s') && g.handicap_exempt.contains(&pid);
+        if !wave && !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
             return None;
         }
         if !g.has_policy(pid, "serfdom")
             && !g.available_policies(pid).contains(&crate::name!("serfdom"))
         {
             return None;
+        }
+        if wave {
+            let bare = crate::ai::BasicAi::unimproved_worked_tiles(g, pid) as i32;
+            let training = g.player_city_ids(pid).into_iter().any(|cid| {
+                matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit }) if *unit == "builder")
+            });
+            return (training || bare > crate::ai::BasicAi::builder_charge_cover(g, pid)).then_some("serfdom");
         }
         g.player_city_ids(pid)
             .into_iter()
@@ -99,6 +107,7 @@ impl AdvancedAi {
         // The Culture review only borrows a production slot. Its Theater,
         // science, amenities and Great Person cards keep their priority.
         if !self.builder_charge_window
+            && !(crate::scratch::wave('s') && g.handicap_exempt.contains(&pid))
             && !matches!(current.as_str(), "colonization" | "urban_planning")
         {
             return false;

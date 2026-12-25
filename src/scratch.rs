@@ -83,6 +83,12 @@ pub fn paid(seed: u64, gift: usize) -> f64 {
     GIVEN.lock().ok().and_then(|all| all.get(&seed).map(|row| row[gift])).unwrap_or(0.0)
 }
 
+/// `CIVVIS_WAVE`: f = Feudalism as soon as it opens, s = Serfdom while Builders are wanted.
+pub fn wave(part: char) -> bool {
+    static ON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ON.get_or_init(|| std::env::var("CIVVIS_WAVE").unwrap_or_default()).contains(part)
+}
+
 /// `CIVVIS_PAY=1`: the city pays for its improvements what a Builder's charge costs.
 pub fn pays() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

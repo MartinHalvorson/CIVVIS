@@ -23794,6 +23794,17 @@ impl AdvancedAi {
         if !g.handicap_exempt.contains(&pid) || g.turn < 12 {
             return;
         }
+        if crate::scratch::wave('f') && !g.players[pid].civics.contains(&crate::name!("feudalism")) {
+            // Refused until Defensive Tactics is known.
+            let civic = crate::name!("feudalism");
+            if g.players[pid].civic.as_deref() != Some("feudalism") {
+                let _ = g.apply(pid, &Action::Civic { civic });
+            }
+        }
+        if g.turn % 5 == 0 {
+            let known = |name: &str| g.players[pid].civics.iter().any(|c| *c == name);
+            crate::scratch::note(0, format!("WAVE t{} feudalism {} serfdom {} charges {} cards {:?}", g.turn, known("feudalism"), g.has_policy(pid, "serfdom"), g.builder_charges(pid), g.players[pid].policies));
+        }
         // What every Builder did this turn: where it stands, its charges, how
         // far the nearest bare worked tile and the nearest job are, and the
         // nearest enemy soldier.
