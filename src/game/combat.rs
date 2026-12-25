@@ -615,6 +615,19 @@ impl Game {
             c.hp -= dmg;
         }
         let (after_hp, after_wall) = (c.hp, c.wall_hp);
+        let owner = c.owner;
+        if self.planning_role == super::PlanningRole::Off
+            && self.players[owner].is_major()
+            && self.is_handicap_exempt(owner)
+            && std::env::var("CIVVIS_MINORLOG").is_ok()
+        {
+            // SCRATCH: every blow on a city of the seat under test.
+            crate::scratch::note(self.seed, format!(
+                "OURHIT seed {} t{} by {} major {} city {} roll {} mult {} hp {} {} wall {} {} max {} strength {:.0}",
+                self.seed, self.turn, attacker, self.players[attacker].is_major(), cid, dmg, wall_mult,
+                before_hp, after_hp, wall, after_wall, max, self.city_strength(cid)
+            ));
+        }
         self.chronicle.siege.blows += 1;
         self.chronicle.siege.damage += i64::from(before_hp - after_hp);
         if wall > 0 && after_wall == 0 {
