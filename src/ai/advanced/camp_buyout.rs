@@ -18,10 +18,10 @@
 //! The ground is worth having too:
 //!
 //! - **Culture will not take it.** `border_influence_cost` charges a camp
-//!   plot the shipped `PLOT_INFLUENCE_IMPROVEMENT_COST` of +100 — a whole
-//!   ring's worth of distance — so a city grows *around* an outpost and
-//!   leaves the hole behind for a long time after a soldier has walked in.
-//!   Gold is the only prompt way to hold that hex.
+//!   plot the shipped `PLOT_INFLUENCE_IMPROVEMENT_COST` of +100, so a city
+//!   fills the rest of the ring *around* an outpost first and leaves the
+//!   hole behind for a long time after a soldier has walked in. Gold is the
+//!   only prompt way to hold that hex.
 //! - **The hex is the outpost's hex.** It is by construction inside the
 //!   city's own three rings, next to ground we already work, which is why
 //!   the raiders it releases are on our improvements the turn they spawn.
