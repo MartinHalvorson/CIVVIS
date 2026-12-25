@@ -171,6 +171,7 @@ local function direct(cities, options)
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
     for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
+    for _ = 1, options.walking or 0 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_SETTLER.Index)} end
     local function major(id, points)
         return {GetID = constant(id), GetTeam = constant(options.team == id and 1 or id),
             GetStats = constant({GetDiplomaticVictoryPoints = constant(points or 0)}),
@@ -318,6 +319,46 @@ gets({now = WALLS, can = {LIBRARY}}, {war = 2}, LIBRARY)
 gets({can = {LIBRARY}}, {support = "GUARD"}, nil)
 gets({can = {LIBRARY}}, {support = "SETTLE"}, LIBRARY)
 gets({can = {LIBRARY}}, {eligible = false}, nil)
+
+-- Settlers first, up to turn 60 of an Online game: the cities with the most Production work on
+-- them until cities and Settlers together are two, and one more every five turns.
+local function settles(want, options, ...)
+    local cities = {}
+    for i, spec in ipairs({...}) do
+        if type(spec) == "number" then spec = {pace = spec} end
+        cities[i] = {can = spec.busy and {} or {"UNIT_SETTLER", LIBRARY}, pace = spec.pace, now = spec.now}
+    end
+    local orders, got = direct(cities, options), {}
+    for i = 1, #cities do if orders[i] == "UNIT_SETTLER" then got[#got+1] = i end end
+    got = table.concat(got, " ")
+    assert(got == want, "Settlers from cities [" .. got .. "] instead of [" .. want .. "] on turn " .. options.turn)
+end
+settles("1", {turn = 1}, 5)
+settles("", {turn = 4}, 5, 9)
+settles("2", {turn = 5}, 5, 9)
+settles("2", {turn = 10}, 5, 9, 7)
+settles("2 3", {turn = 15}, 5, 9, 7)
+settles("2 3", {turn = 60}, 5, 9, 7)
+settles("", {turn = 61}, 5, 9, 7)
+settles("2 3", {turn = 120, speed = 100}, 5, 9, 7)
+settles("", {turn = 122, speed = 100}, 5, 9, 7)
+settles("2 3", {turn = 160, start = 101}, 5, 9, 7)
+-- Those on the way and those begun count too, and three without a city are enough.
+settles("2", {turn = 60, walking = 2}, 5, 9, 7)
+settles("", {turn = 60, walking = 3}, 5, 9, 7)
+settles("2", {turn = 60}, 5, 9, {pace = 1, now = "UNIT_SETTLER", busy = true})
+settles("2 3", {turn = 60, count = 8}, 5, 9, 7)
+settles("2", {turn = 60, count = 9}, 5, 9, 7)
+settles("", {turn = 60, count = 10}, 5, 9, 7)
+-- A city that has begun one goes on with it, whatever the others make by now, and gets the
+-- order again although Civ VI's AI has put something else in its place.
+settles("1", {turn = 10}, {pace = 5, now = "UNIT_SETTLER"}, 9, 7)
+local match = {}
+settles("2", {turn = 10, match = match}, 5, 9, 7)
+settles("2", {turn = 11, match = match}, 5, {pace = 9, now = "UNIT_WARRIOR"}, 12)
+-- Not while the rival must defend itself, nor in a race to space from a late start.
+settles("", {turn = 60, support = "GUARD"}, 5, 9, 7)
+for _, job in ipairs({"PORT", "LAUNCH", "RESEARCH", "LASER"}) do settles("", {turn = 60, job = job}, 5, 9, 7) end
 
 -- One Temple for a rival that has founded a religion: without it no Apostles, and
 -- no Inquisition. It comes before the schools, and only where work can wait.

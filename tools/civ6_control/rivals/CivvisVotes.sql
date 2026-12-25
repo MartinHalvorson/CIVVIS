@@ -14,3 +14,12 @@ WHERE ListType = 'CIVVIS_LEADER_VOTES';
 INSERT INTO AiFavoredItems (ListType, Item, Favored)
 SELECT 'CIVVIS_LEADER_VOTES', Type, 0 FROM Types
 WHERE Type IN ('WC_RES_DIPLOVICTORY', 'WC_RES_WORLD_RELIGION');
+
+-- A settling party leaves home with an escort up to one and a half Warriors weaker than
+-- whoever stands near its site. On the road it had to be half a Warrior stronger, or it
+-- turned to another site: in recorded games a rival's march was given up or redirected
+-- again and again while the site stayed free. Now the road asks what the departure asked.
+-- A behavior tree is the same for every computer player, so it is changed only here.
+UPDATE TreeData SET DefaultData = CASE DefnId WHEN 0 THEN '-1.5' ELSE '-3' END
+WHERE TreeName = 'Settle City Op' AND DefnId IN (0, 1) AND NodeId > 15 AND NodeId IN
+(SELECT NodeId FROM BehaviorTreeNodes WHERE TreeName = 'Settle City Op' AND NodeType = 'Operation Change Target');

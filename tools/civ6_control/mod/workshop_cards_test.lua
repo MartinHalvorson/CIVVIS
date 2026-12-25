@@ -71,7 +71,7 @@ local function city(spec)
         end
     end
     for _, name in ipairs(spec.has or {}) do built[info.Buildings[name].Index] = true end
-    return {GetPopulation = constant(spec.pop or 5), GetDistricts = constant({Members = function() return ipairs(districts) end}),
+    return {GetPopulation = constant(spec.pop or 5), GetYield = constant(spec.pace or 0), GetDistricts = constant({Members = function() return ipairs(districts) end}),
         GetBuildings = constant({HasBuilding = function(_, index) return built[index] == true end})}
 end
 
@@ -415,6 +415,18 @@ do
     same(choose({{ECO, "CIVIL_PRESTIGE"}, {WILD, "LIMES"}}, {train, campus[1]},
         expansion({known = {"NATURAL_PHILOSOPHY", "COLONIZATION"}})), {"NATURAL_PHILOSOPHY", "LIMES"})
     same(choose(wildLimes, {train}, expansion({known = {early, "COLONIZATION"}, treasury = deficit().treasury})), {early})
+end
+-- Otherwise it counts half the Production of the cities at work on a Settler, never less than the
+-- six it has anyway: more than a card this file knows nothing about, less than Liberalism's eight.
+do
+    local function training(card, pace, current)
+        return choose({{ECO, card}}, {{current = current or info.Units.UNIT_SETTLER.Hash, pace = pace}},
+            {known = {"COLONIZATION"}, treasury = surplus.treasury})
+    end
+    same(training("CIVIL_PRESTIGE", 8), {"COLONIZATION"})
+    assert(not training("LIBERALISM", 16))
+    same(training("LIBERALISM", 17), {"COLONIZATION"})
+    assert(not training("CIVIL_PRESTIGE", 40, 350))
 end
 for _, block in ipairs({{eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
     {known = {}}, {banned = early}, {obsolete = early}, {unfit = early}}) do

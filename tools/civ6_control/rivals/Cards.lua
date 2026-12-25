@@ -30,6 +30,9 @@ local function cardTypes()
     end
 end
 
+-- What a card is worth whose gain cannot be counted here. A Settler is not even allowed under Isolationism.
+local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLATIONISM = 1}
+
 -- What each card adds a turn, in yields. `held` are the cards that are in now: a
 -- district already shows the yield a card doubles.
 local function cardWorth(player, held)
@@ -47,6 +50,8 @@ local function cardWorth(player, held)
         theater = held.POLICY_AESTHETICS or held.POLICY_SPORTS_MEDIA,
         industry = held.POLICY_FIVE_YEAR_PLAN or held.POLICY_CRAFTSMEN}
     local near, more, count = {campus = 0, theater = 0, industry = 0}, {campus = 0, theater = 0}, 0
+    -- Colonization adds half the Production of every city at work on a Settler.
+    local settler, training = GameInfo.Units.UNIT_SETTLER, 0
     for _, city in player:GetCities():Members() do
         count = count + 1
         local here = {}
@@ -56,6 +61,9 @@ local function cardWorth(player, held)
                 here[kind] = read(district, "GetAdjacencyYield", 0, own[kind]) / (doubled[kind] and 2 or 1)
                 near[kind] = near[kind] + here[kind]
             end
+        end
+        if settler and read(read(city, "GetBuildQueue"), "GetCurrentProductionTypeHash") == settler.Hash then
+            training = training + 0.5 * read(city, "GetYield", 0, production)
         end
         local built = city:GetBuildings()
         for index, info in pairs(cardBuildings) do
@@ -74,6 +82,7 @@ local function cardWorth(player, held)
         POLICY_SPORTS_MEDIA = near.theater,
         POLICY_GRAND_OPERA = more.theater,
         POLICY_URBAN_PLANNING = count,
+        POLICY_COLONIZATION = training > 0 and math.max(plainCard.POLICY_COLONIZATION, training) or nil,
     }
 end
 
@@ -99,9 +108,6 @@ local function cityStateCards(player, culture, held, worth)
     bonus("POLICY_INTERNATIONAL_SPACE_AGENCY", read(read(player, "GetTechs"), "GetScienceYield"), 1.25)
     bonus("POLICY_COLLECTIVE_ACTIVISM", read(culture, "GetCultureYield"), 1)
 end
-
--- The rest cannot be counted here. A Settler is not even allowed under Isolationism.
-local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLATIONISM = 1}
 
 local function canSlot(culture, row)
     return row and row.Hash and read(culture, "IsPolicyUnlocked", nil, row.Hash) == true

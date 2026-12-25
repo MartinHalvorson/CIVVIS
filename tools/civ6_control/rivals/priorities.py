@@ -212,7 +212,7 @@ PRIORITIES = {
     "SETTLE": {
         "SettlementPreferences": {"MIN_VALUE_NEEDED": -20, "ADDITIONAL_VALUE_PER_CITY": -2,
                                   "DECAY_TURNS": -3, "CITY_MINIMUM_VALUE": 50, "CITY_VALUE_MULTIPLIER": 1},
-        "AiOperationTypes": {"OP_SETTLE": 1},
+        "AiOperationTypes": {"OP_SETTLE": 2},
     },
     # Whatever the plan, from the first turn to the last. Of twelve such levers
     # dealt to random computer seats in 14 real games (`levers.py`, lever e, this

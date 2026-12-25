@@ -670,12 +670,55 @@ local function launchSite(player)
     return launchSites[id]
 end
 
+-- Settlers first. Up to turn 60 (Online speed) the most productive city works on a Settler
+-- until cities and Settlers together reach a number that goes up by one every five turns.
+-- Left alone, a rival has its fifth city around turn 60; land it does not take by then goes
+-- to somebody else. Never more than three Settlers without a city, so a rival with no land
+-- left stops by itself. The order is given again every turn: Civ VI's AI drops its plan for
+-- a city the turn after one of ours.
+local settling = {}
+local function sendSettlers(player, taken)
+    local settler, id = GameInfo.Units.UNIT_SETTLER, player:GetID()
+    local turn = (Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1) * 50 / speedCost()
+    if not settler or turn > 60 then settling[id] = nil return end
+    local ask = {Hash = {UnitType = settler.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+    local walking, making, rows, last = 0, 0, {}, settling[id] or {}
+    for _, unit in player:GetUnits():Members() do
+        if unit:GetType() == settler.Index then walking = walking + 1 end
+    end
+    for _, city in player:GetCities():Members() do
+        local key, queue = city:GetID(), city:GetBuildQueue()
+        local under = queue:GetCurrentProductionTypeHash() == settler.Hash
+        if not taken[key] and canMake(queue, ask) then
+            rows[#rows+1] = {city = city, key = key, under = under, ours = last[key] == true,
+                pace = read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index)}
+        elseif under then making = making + 1 end
+    end
+    -- A city that has begun one goes on with it.
+    table.sort(rows, function(a, b)
+        if a.ours ~= b.ours then return a.ours end
+        if a.under ~= b.under then return a.under end
+        if a.pace ~= b.pace then return a.pace > b.pace end
+        return a.key < b.key
+    end)
+    local cities, want = player:GetCities():GetCount(), math.min(10, 2 + math.floor(turn / 5))
+    settling[id] = {}
+    for _, row in ipairs(rows) do
+        if making < 2 and walking + making < 3 and cities + walking + making < want then
+            settling[id][row.key], taken[row.key] = true, true
+            making = making + 1
+            CityManager.RequestOperation(row.city, CityOperationTypes.BUILD, buildOrder(settler, "UNIT"))
+        elseif row.under then making = making + 1 end
+    end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()
     local taken, ports = {}, {}
-    if job == "PORT" or job == "LAUNCH" or job == "RESEARCH" then spaceProgram(player, taken, ports) end
+    local space = job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
+    if space then spaceProgram(player, taken, ports) end
     -- A rival that must defend itself keeps its own choices, all but the space race.
     local guard = support == "GUARD"
     local diplo, atWar = player:GetDiplomacy(), false
@@ -684,6 +727,7 @@ local function directCities(id, lane, job, support)
     end
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
+    if not guard and not space and job ~= "LASER" then sendSettlers(player, taken) end
     if settled and not guard and job ~= "LASER" then
         local short, behind = votesLeft(player, diplo)
         if behind and short <= 12 then claimStatue(player, taken, atWar) end
@@ -696,7 +740,7 @@ local function directCities(id, lane, job, support)
     local science, engineer = false, false
     if lane == "moonshot" and job ~= "LASER" and not guard and campus and zone then
         science, engineer = peopleForSpace()
-        science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
+        science = science or space
     end
     -- With a soldier for every city the next one can wait too.
     local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
