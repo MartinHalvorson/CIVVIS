@@ -23855,8 +23855,10 @@ impl AdvancedAi {
         self.reads_the_table(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
-        self.base.pingala_loyalty_runway =
-            self.culture_pingala_stays_home(g).map(|(_, runway)| runway).or_else(|| {
+        self.base.pingala_loyalty_runway = self
+            .culture_pingala_stays_home(g)
+            .map(|(_, runway)| runway)
+            .or_else(|| {
                 culture_pingala_first::probe_pingala(g, pid).map(|_| g.standard_duration(12) as f64)
             });
         // `districts-price-the-improvement`: what a District could bulldoze.
