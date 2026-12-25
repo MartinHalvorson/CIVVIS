@@ -12357,7 +12357,7 @@ function frontsRead() {
         // The same bond signed again is no news.
         if (lapsed && lapsed.bond === now.bond) fronts.lapses.delete(pair);
         else frontsSay({turn, a, b, kind: "bond", big: /alliance|team/.test(now.bond),
-          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign a ${now.bond.toLowerCase()}.`});
+          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign ${boostArticle(now.bond)} ${now.bond.toLowerCase()}.`});
       }
       if (was.bond && !now.bond && !now.war) fronts.lapses.set(pair, {turn, bond: was.bond});
       if (now.war) fronts.lapses.delete(pair);

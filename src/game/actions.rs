@@ -1344,6 +1344,7 @@ impl Game {
             | Action::Ranged { unit, .. }
             | Action::FoundCity { unit }
             | Action::Improve { unit, .. }
+            | Action::ImproveBeside { unit, .. }
             | Action::ContributeProject { unit, .. }
             | Action::ContributeDistrict { unit, .. }
             | Action::PerformConcert { unit }
@@ -1386,7 +1387,9 @@ impl Game {
         let work_site = if self.log.tracks_work_sites() {
             match action {
                 Action::PerformConcert { unit } => self.units.get(unit).map(|unit| unit.pos),
-                Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
+                Action::Improve { unit, .. }
+                | Action::ImproveBeside { unit, .. }
+                | Action::RepairImprovement { unit } => self
                     .units
                     .get(unit)
                     .filter(|unit| {
@@ -1450,6 +1453,11 @@ impl Game {
             }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
+            Action::ImproveBeside {
+                unit,
+                improvement,
+                pos,
+            } => self.do_improve_beside(pid, *unit, *improvement, *pos),
             Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
             Action::MoveProduct { from, to, product } => {
                 self.do_move_product(pid, *from, *to, product)
@@ -3033,6 +3041,43 @@ impl Game {
         ) {
             return self.do_builder_operation(pid, uid, imp);
         }
+        if self.rules.improvements[imp].build_on_adjacent_plot {
+            return Err("that improvement is built from an adjacent tile".into());
+        }
+        let at = self.own_unit(pid, uid)?.pos;
+        self.build_improvement_at(pid, uid, imp, at)
+    }
+
+    /// `BuildOnAdjacentPlot`: the unit works the peak from a tile beside it.
+    pub(super) fn do_improve_beside(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        improvement: Name,
+        pos: Pos,
+    ) -> Result<(), String> {
+        let from = self.own_unit(pid, uid)?.pos;
+        if !self
+            .rules
+            .improvements
+            .get_interned(improvement)
+            .is_some_and(|spec| spec.build_on_adjacent_plot)
+        {
+            return Err("that improvement is built on the unit's own tile".into());
+        }
+        if self.wdist(from, pos) != 1 {
+            return Err("the unit must stand beside the tile".into());
+        }
+        self.build_improvement_at(pid, uid, improvement.as_str(), pos)
+    }
+
+    fn build_improvement_at(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        imp: &str,
+        at: Pos,
+    ) -> Result<(), String> {
         let u = self.own_unit(pid, uid)?;
         let can_build = (u.kind == "builder" && self.rules.improvements[imp].builder_buildable)
             || self.rules.units[u.kind]
@@ -3062,11 +3107,11 @@ impl Game {
         if u.moves_left <= 0.0 {
             return Err("unit has no movement left to build".into());
         }
-        if !self.valid_improvements(pid, u.pos).iter().any(|i| i == imp) {
+        if !self.valid_improvements(pid, at).iter().any(|i| i == imp) {
             return Err("invalid improvement here".into());
         }
         let national_park = (imp == "national_park")
-            .then(|| self.national_park_site_at(pid, u.pos))
+            .then(|| self.national_park_site_at(pid, at))
             .flatten();
         if imp == "national_park" && national_park.is_none() {
             return Err("no valid four-tile National Park here".into());
@@ -3082,7 +3127,7 @@ impl Game {
                 });
         let removes = self.rules.improvements[imp].removes_feature;
         let excavates_artifact = matches!(imp, "archaeological_dig" | "shipwreck_excavation");
-        let improvement_position = u.pos;
+        let improvement_position = at;
         let improved_disaster_fertility = self.map.tiles[&improvement_position].disaster_food > 0.0
             || self.map.tiles[&improvement_position].disaster_production > 0.0;
         if let Some(positions) = national_park {
@@ -3100,7 +3145,7 @@ impl Game {
                 "MOMENT_NATIONAL_PARK_CREATED_FIRST_IN_WORLD",
             );
         } else {
-            let t = self.map.tiles.get_mut(&u.pos).unwrap();
+            let t = self.map.tiles.get_mut(&at).unwrap();
             // Excavation consumes the Antiquity Site/Shipwreck and immediately
             // transfers its Artifact to an active compatible Great Work slot. It
             // is an Archaeologist action, not a persistent tile improvement.

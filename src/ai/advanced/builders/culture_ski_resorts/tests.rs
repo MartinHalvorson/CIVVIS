@@ -32,7 +32,6 @@ fn fixture() -> (AdvancedAi, Game, u32, Pos) {
         .civics
         .insert(crate::name!("professional_sports"));
     g.players[0].explored.extend(g.map.tiles.keys().copied());
-    g.observed_builders_avoid_mountains = true;
     let site = (9, 10);
     g.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("mountain");
     Arc::make_mut(&mut g.observed_appeal).insert(site, 4);
