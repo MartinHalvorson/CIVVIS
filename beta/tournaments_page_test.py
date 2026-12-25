@@ -1230,7 +1230,7 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])
         self.assertTrue(hp["6"]["Victory types"].startswith("All but Diplomatic"))
-        self.assertIn("hotseat for games 1-7", hp["6"]["Played in"])
+        self.assertIn("Hot Seat for games 1-7", hp["6"]["Played in"])
         self.assertIn("Lv 8 Deity 1 game in 2", hp["benchmark"]["AI level"])
         self.assertEqual((hp["third"]["AI level"], hp["third"]["Victory types"]),
                          ("Lv 8 Deity", "Science, Culture, Domination and Score; Diplomatic and Religious off"))
