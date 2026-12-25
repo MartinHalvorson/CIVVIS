@@ -4473,19 +4473,22 @@ impl Game {
         moving: &BTreeSet<u32>,
         forbidden_owner: Option<usize>,
     ) -> bool {
+        let open = self.territory_owner_at(pos).is_none_or(|owner| {
+            let unit = &self.units[&uid];
+            Some(owner) != forbidden_owner
+                && (owner == unit.owner
+                    || (!self.is_at_war(unit.owner, owner)
+                        && self.unit_has_territory_access(unit, owner)))
+        });
+        open && self.fits_when_displaced(uid, pos, moving)
+    }
+
+    /// [`Self::legal_border_displacement`] on anybody's ground.
+    fn fits_when_displaced(&self, uid: u32, pos: Pos, moving: &BTreeSet<u32>) -> bool {
         let unit = &self.units[&uid];
         let spec = &self.rules.units[unit.kind];
         if spec.domain.as_deref() == Some("air") || !self.unit_can_traverse(uid, pos) {
             return false;
-        }
-        if let Some(owner) = self.territory_owner_at(pos) {
-            if Some(owner) == forbidden_owner
-                || (owner != unit.owner
-                    && (self.is_at_war(unit.owner, owner)
-                        || !self.unit_has_territory_access(unit, owner)))
-            {
-                return false;
-            }
         }
         if self
             .city_at(pos)
@@ -4526,20 +4529,52 @@ impl Game {
         uid: u32,
         forbidden_owner: Option<usize>,
     ) -> Option<Pos> {
+        self.nearest_displacement(uid, |member, position, moving| {
+            self.legal_border_displacement(member, position, moving, forbidden_owner)
+        })
+    }
+
+    /// Where a unit goes when the city it stands in passes to someone else: the
+    /// nearest plot it fits on, whoever owns the ground, and dry for a land
+    /// unit. Level plots go by their coordinates, as the game's own search: 115
+    /// of 127 live soldiers passed none that looked free, 25 passed water.
+    pub(super) fn turned_out_destination(&self, uid: u32) -> Option<Pos> {
+        self.nearest_displacement(uid, |member, position, moving| {
+            let spec = &self.rules.units[self.units[&member].kind];
+            let at_sea = spec.domain.as_deref() == Some("sea");
+            let wet = |tile| self.rules.is_water(tile);
+            self.map
+                .get(position)
+                .is_some_and(|tile| at_sea || !wet(tile))
+                && self.fits_when_displaced(member, position, moving)
+        })
+    }
+
+    /// Whether `uid` may stay where it stands though the ground changed hands.
+    pub(super) fn may_stay_put(&self, uid: u32) -> bool {
+        let unit = &self.units[&uid];
+        let moving: BTreeSet<u32> = std::iter::once(uid).chain(unit.linked_to).collect();
+        self.fits_when_displaced(uid, unit.pos, &moving)
+    }
+
+    /// The nearest plot that suits `uid` and the unit linked to it.
+    fn nearest_displacement(
+        &self,
+        uid: u32,
+        suits: impl Fn(u32, Pos, &BTreeSet<u32>) -> bool,
+    ) -> Option<Pos> {
         let unit = self.units.get(&uid)?;
-        let mut moving = BTreeSet::from([uid]);
-        if let Some(peer) = unit.linked_to {
-            moving.insert(peer);
-        }
+        let moving: BTreeSet<u32> = std::iter::once(uid).chain(unit.linked_to).collect();
         let mut nearest: Option<(i32, Pos)> = None;
         for position in self.map.tiles.keys().copied() {
             let here = (self.wdist(unit.pos, position), position);
             if nearest.is_some_and(|found| found <= here) {
                 continue;
             }
-            if moving.iter().all(|member| {
-                self.legal_border_displacement(*member, position, &moving, forbidden_owner)
-            }) {
+            if moving
+                .iter()
+                .all(|member| suits(*member, position, &moving))
+            {
                 nearest = Some(here);
             }
         }

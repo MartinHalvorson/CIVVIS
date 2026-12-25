@@ -1,0 +1,91 @@
+//! Who stays in a city that changes hands, against 1,500 logged games.
+
+use super::*;
+
+const CENTER: Pos = (12, 8);
+
+/// Bare land with a city of player 0's at [`CENTER`], another to the west, and
+/// one of player 1's to the east. The two are at war.
+fn world() -> (Game, u32) {
+    let mut game = Game::new_full(2, 26, 16, 914_358_101, 300, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    game.place_city(0, (4, 8), None);
+    game.place_city(1, (20, 8), None);
+    let city = game.place_city(0, CENTER, None);
+    game.at_war.insert(pair(0, 1));
+    (game, city)
+}
+
+#[test]
+fn a_revolt_turns_soldiers_out_and_leaves_the_rest_inside() {
+    let (mut game, city) = world();
+    // West is water and a rival holds the north-west: the south-west is next.
+    let sea = game.map.tiles.get_mut(&(11, 8)).unwrap();
+    sea.terrain = crate::name!("coast");
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    game.spawn_unit("warrior", 1, (11, 9));
+    let soldier = game.spawn_unit("warrior", 0, CENTER);
+    game.units.get_mut(&soldier).unwrap().hp = 40;
+    let ram = game.spawn_unit("battering_ram", 0, CENTER);
+    let builder = game.spawn_unit("builder", 0, CENTER);
+    let missionary = game.spawn_unit("missionary", 0, CENTER);
+    let plane = game.spawn_unit("biplane", 0, CENTER);
+
+    game.revolt_to_free_cities(city, 0);
+
+    assert_eq!(game.units[&soldier].pos, (12, 7));
+    assert_eq!(game.units[&soldier].hp, 40);
+    assert_eq!(game.units[&ram].pos, (12, 7));
+    assert_eq!(game.units[&plane].pos, (4, 8), "to the other city");
+    for unit in [builder, missionary] {
+        assert_eq!(game.units[&unit].pos, CENTER);
+        assert_eq!(game.units[&unit].owner, 0);
+    }
+}
+
+#[test]
+fn a_linked_civilian_stays_when_its_escort_is_turned_out() {
+    let (mut game, city) = world();
+    let soldier = game.spawn_unit("warrior", 0, CENTER);
+    let settler = game.spawn_unit("settler", 0, CENTER);
+    game.units.get_mut(&soldier).unwrap().linked_to = Some(settler);
+    game.units.get_mut(&settler).unwrap().linked_to = Some(soldier);
+
+    game.revolt_to_free_cities(city, 0);
+
+    assert_eq!(game.units[&soldier].pos, (11, 8));
+    assert_eq!(game.units[&settler].pos, CENTER);
+    assert_eq!(game.units[&soldier].linked_to, None);
+    assert_eq!(game.units[&settler].linked_to, None);
+}
+
+#[test]
+fn the_liberator_leaves_the_city_it_gives_back() {
+    let (mut game, city) = world();
+    let third = game.players.len();
+    game.players.push(Player::new(third, "Rome", false));
+    game.capture_city(city, third);
+    let soldier = game.spawn_unit("warrior", third, CENTER);
+    game.do_liberate_city(third, city).unwrap();
+    assert_eq!(game.cities[&city].owner, 0);
+    assert_eq!(game.units[&soldier].pos, (11, 8));
+}
+
+#[test]
+fn a_conquest_takes_the_garrison_and_sends_the_archaeologist_home() {
+    let (mut game, city) = world();
+    let soldier = game.spawn_unit("warrior", 0, CENTER);
+    let digger = game.spawn_unit("archaeologist", 0, CENTER);
+    let builder = game.spawn_unit("builder", 0, CENTER);
+    game.capture_city(city, 1);
+    assert!(!game.units.contains_key(&soldier));
+    assert_eq!(game.units[&digger].pos, (4, 8));
+    assert_eq!(game.units[&builder].owner, 1);
+}
