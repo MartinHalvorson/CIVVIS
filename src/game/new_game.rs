@@ -305,6 +305,7 @@ impl GameOptions {
             barb_pid: None,
             barb_camps: CowMap::new(),
             barb_naval_camps: CowSet::new(),
+            barb_foot_camps: CowSet::new(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
