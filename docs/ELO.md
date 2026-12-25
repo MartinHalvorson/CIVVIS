@@ -54,9 +54,10 @@ the AI, and anything else relevant"). The column is **Level-Player-Version**.
   own are not in it; they are stars on the Scale of Cheating.
 - **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
   HolyRoller`, and `Human` or `Centaur` with their name.
-- **Version**: a mod's own; for CIVVIS a date without leading zeros,
-  `26-12-24` or `27-1-5`. A live game shows the day of the build playing it.
-  A rating shows the day of the newest game, or self-play run, it counts.
+- **Version**: a mod's own; for CIVVIS a date in eight digits, `20261224` or
+  `20270105` (operator 2026-12-24: "lets use 20261224 instead of 26-12-24"). A
+  live game shows the day of the build playing it. A rating shows the day of
+  the newest game, or self-play run, it counts.
 
 `strategies::player_name` writes it for the viewer and `elo_page.player_name`
 for the site. `ai_username` and `player_username` stay the short handles, which

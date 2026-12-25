@@ -240,7 +240,7 @@ RHAI_LIVE_ARGS = (
     "--rival-chairs", "5",
     "--rival-host-tactics",
     "--rival-mod", "rhai-5-live",
-    "--rival-war-pace", "525",
+    "--rival-war-pace", "560",
 )
 
 

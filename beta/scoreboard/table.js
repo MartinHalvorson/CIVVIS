@@ -114,7 +114,7 @@
     const rated = (r, key) => ratedIn(state.play, r, key);
     // A player in full: its level, its maker, its AI and, for CIVVIS, the
     // version of it the play shown last rated (operator 2026-12-24: "Lv 8
-    // (Deity) CIVVIS HolyRoller 26-12-24").
+    // (Deity) CIVVIS HolyRoller 20261224").
     const versionOf = (r) => (r.version || {})[state.play === "self" ? "self" : "elo"] || "";
     const fullName = (r) => [r.player || r.name, versionOf(r)].filter(Boolean).join(" ");
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));

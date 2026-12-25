@@ -62,7 +62,7 @@ impl Game {
         if !self.has_mother_russia(city.owner) {
             return;
         }
-        let center = city.pos;
+        let (center, owner) = (city.pos, city.owner);
         while self.cities[&cid].owned_tiles.len() <= FOUNDING_TILES {
             let cheapest = self
                 .map
@@ -75,7 +75,7 @@ impl Game {
                             .get(pos)
                             .is_some_and(|tile| tile.owner_city.is_none())
                 })
-                .map(|pos| (self.border_influence_cost(center, pos), pos))
+                .map(|pos| (self.border_influence_cost(owner, center, pos), pos))
                 .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
             let Some((_, pos)) = cheapest else {
                 return;
