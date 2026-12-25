@@ -998,13 +998,15 @@ def project_units(database: Database) -> dict[str, dict]:
             "ranged_strength": number(row.get("RangedCombat")),
             "bombard_strength": number(row.get("Bombard")),
             "range": number(row.get("Range")),
-            # One CIVVIS field covers three game columns: builders spend build
+            # One CIVVIS field covers four game columns: builders spend build
             # charges, religious units spend spread charges, gurus spend heal
-            # charges. They are never combined on one unit.
+            # charges, Naturalists and Mounties park charges. They are never
+            # combined on one unit.
             "charges": max(
                 number(row.get("BuildCharges")),
                 number(row.get("SpreadCharges")),
                 number(row.get("ReligiousHealCharges")),
+                number(row.get("ParkCharges")),
             ),
             "zone_of_control": truthy(row.get("ZoneOfControl")),
             "wmd_capable": truthy(row.get("WMDCapable")),
@@ -2705,7 +2707,7 @@ UNIT_DEFAULTS = {
 UNIT_COLUMNS_PROJECTED = {
     "UnitType", "Cost", "Maintenance", "BaseMoves", "BaseSightRange", "Combat",
     "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
-    "ReligiousHealCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
+    "ReligiousHealCharges", "ParkCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
     "PrereqTech", "PrereqCivic", "StrategicResource",
 }
@@ -2723,22 +2725,29 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
     "MandatoryObsoleteCivic": "no shipped unit sets it",
     "MustPurchase": "units.json buildable=false or class=religious",
-    # Gameplay columns this audit does not compare yet. Each is a known hole.
-    "PopulationCost": "not audited", "PrereqPopulation": "not audited",
-    "FoundCity": "not audited", "FoundReligion": "not audited",
-    "MakeTradeRoute": "not audited", "EvangelizeBelief": "not audited",
-    "LaunchInquisition": "not audited", "RequiresInquisition": "not audited",
-    "ReligionEvictPercent": "not audited", "ExtractsArtifacts": "not audited",
-    "CanCapture": "not audited", "CanRetreatWhenCaptured": "not audited",
-    "AllowBarbarians": "not audited", "InitialLevel": "not audited",
-    "NumRandomChoices": "not audited", "LeaderType": "not audited",
-    "CanTrain": "not audited", "PurchaseYield": "not audited",
-    "Stackable": "not audited", "AirSlots": "not audited",
-    "CanTargetAir": "not audited", "Spy": "not audited",
-    "ParkCharges": "not audited", "IgnoreMoves": "not audited",
-    "TeamVisibility": "not audited", "EnabledByReligion": "not audited",
-    "TrackReligion": "not audited", "DisasterCharges": "not audited",
-    "UseMaxMeleeTrainedStrength": "not audited",
+    # Read by hand on 2026-12-25 and found alike; the note says what the rows
+    # hold and where the engine has it.
+    "PopulationCost": "Settler 1; the Janissary's comes from its trait",
+    "PrereqPopulation": "Settler and Janissary 2: unit_needs_two_citizens",
+    "FoundCity": "the Settler", "FoundReligion": "the Great Prophet",
+    "MakeTradeRoute": "the Trader", "EvangelizeBelief": "the Apostle",
+    "LaunchInquisition": "the Apostle", "RequiresInquisition": "the Inquisitor",
+    "ReligionEvictPercent": "Missionary 10, Apostle 25, Inquisitor 75: religion.rs",
+    "ExtractsArtifacts": "the Archaeologist", "Spy": "the Spy",
+    "CanCapture": "false for civilians and most aircraft",
+    "CanRetreatWhenCaptured": "unit_retreats_when_captured",
+    "InitialLevel": "Apostle and Rock Band 2: a promotion at once",
+    "NumRandomChoices": "Apostle, Spy and Rock Band 3: available_promotions",
+    "AirSlots": "the Aircraft Carrier's 2",
+    "PurchaseYield": "Gold, Faith for religious units, Naturalist and Rock Band",
+    "CanTrain": "false for Great People and game-mode units",
+    "Stackable": "aircraft", "IgnoreMoves": "Trader, Spy, aircraft",
+    "TeamVisibility": "the Spy", "EnabledByReligion": "the Warrior Monk",
+    "TrackReligion": "the religious units",
+    "AllowBarbarians": "no shipped unit sets it", "LeaderType": "no shipped unit sets it",
+    "DisasterCharges": "a game mode's unit", "UseMaxMeleeTrainedStrength": "a game mode's unit",
+    # A known hole: what the flag changes is not written anywhere.
+    "CanTargetAir": "not audited",
     "CanEarnExperience": "units.json earns_xp",
 }
 
