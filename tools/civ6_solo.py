@@ -13,6 +13,11 @@ Seats left out stay Firaxis' own AI, so one map holds both sides of a
 comparison with the same difficulty bonuses. Seat 0 plays the mod's built-in
 ladder unless `--seat0-engine` gives it an engine of its own.
 
+Use the same 1 to 8 scale as the Workshop picker to change just the
+engine rivals. The controller in seat 0 has its own choice after `--`.
+
+    python3 tools/civ6_solo.py --seats 1,3,5 --seat0-engine --ai-fix-difficulty 5 -- --civvis-difficulty 5
+
     python3 tools/civ6_solo.py --person
 
 is the other way round: a person sets up and plays an ordinary Single Player
@@ -109,6 +114,9 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seats", default="1,2,3,4,5", help="the rivals' seats CIVVIS plays")
+    ap.add_argument("--ai-fix-difficulty", type=int, choices=range(1, 9), metavar="1-8",
+                    help="AI bonuses for just those engine rivals, 1 Settler through 8 Deity. "
+                         "With --person use CIVVIS bonuses in Advanced Setup")
     ap.add_argument("--difficulty", default="DIFFICULTY_DEITY")
     ap.add_argument("--max-turns", type=int, default=250)
     ap.add_argument("--victory", default="civvis", help="the lane every engine seat plays; civvis shares the races out")
@@ -177,6 +185,8 @@ def play_command(args: argparse.Namespace, tag: str, orders_db: Path, genes: lis
                "--solo-settings", str(orders_db.with_name("solo-settings.json")),
                "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
                "--orders-db", str(orders_db)]
+    if args.ai_fix_difficulty is not None:
+        command += ["--ai-fix-difficulty", str(args.ai_fix_difficulty)]
     if args.seat0_engine:
         # The rivals' own rules, or the seat without a bonus is also the weaker player
         # (12 forced genes against 453, solo-20261224T083032Z).
@@ -465,11 +475,62 @@ def person(args: argparse.Namespace) -> int:
     return 0
 
 
+def engine_readback(run_dir: Path, offsets: dict[int, int], difficulty: int) -> dict:
+    """Prove the requested engine really moved. The game can give a seat the
+    right bonuses while its own AI quietly takes every turn instead.
+    """
+    checked = {}
+    for seat, offset in offsets.items():
+        name = install.hotseat_seat_tag(run_dir.name, seat)
+        path = run_dir / name / "events.jsonl"
+        receipt = checked[str(seat)] = {}
+        if not path.exists():
+            continue
+        with path.open("rb") as events:
+            events.seek(offset)
+            for line in events:
+                try:
+                    event = json.loads(line)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+                if not isinstance(event, dict) or event.get("run") != name:
+                    continue
+                if event.get("kind") == "state":
+                    receipt["difficulty"] = event.get("bonus_difficulty")
+                    if receipt["difficulty"] != difficulty:
+                        break
+                if (event.get("kind") == "orders" and event.get("source") == "civvis"
+                        and event.get("applied", 0) > 0 and receipt.get("difficulty") == difficulty):
+                    receipt["first_order_turn"] = event["turn"]
+                    break
+    missing = [seat for seat, row in checked.items() if "first_order_turn" not in row]
+    return {"difficulty": difficulty, "seats": checked, "unverified": missing}
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    ap = parser()
+    args = ap.parse_args(argv)
     if args.person:
+        if args.ai_fix_difficulty is not None or any(
+                flag.partition("=")[0] == "--ai-fix-difficulty" for flag in args.play):
+            ap.error("with --person choose CIVVIS bonuses in Advanced Setup")
         return person(args)
-    seats = sorted({int(seat) for seat in args.seats.split(",")})
+    # Reject a missing or out-of-range seat before creating the run or
+    # starting any decision workers. --players and --map-size are forwarded.
+    setup = play.build_parser().parse_args(["--difficulty", args.difficulty, *args.play])
+    if setup.solo_seats is not None:
+        ap.error("use --seats once before -- to choose the engine seats")
+    if setup.ai_fix_difficulty is not None and args.ai_fix_difficulty is not None:
+        ap.error("give --ai-fix-difficulty only once")
+    setup.ai_fix_difficulty = args.ai_fix_difficulty or setup.ai_fix_difficulty
+    setup.solo_seats = args.seats
+    try:
+        majors = play.requested_players(setup) or 0
+        seats = play.ai_bonuses.engine_seats(args.seats, majors)
+        setup.rival_mods = play.rival_mods.parse_opponents(setup.rival_mods)
+        play.ai_bonuses.config(setup, majors)
+    except ValueError as error:
+        ap.error(str(error))
     tag = args.tag or f"solo-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     run_dir = play.RUN_ROOT / tag
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -483,6 +544,12 @@ def main(argv: list[str] | None = None) -> int:
     brains = hotseat.Brains(run_dir, tag, seats, orders_db, binary, goals, log,
                             genes, 0.01, prewarm=True, explain=False)
     brains.lane_treatments = lanes
+    # The journals append. A continuation can reuse a tag, but its readback
+    # must never accept a previous session's level or order.
+    offsets = {}
+    for seat in seats:
+        path = run_dir / install.hotseat_seat_tag(tag, seat) / "events.jsonl"
+        offsets[seat] = path.stat().st_size if path.exists() else 0
     child = subprocess.Popen(play_command(args, tag, orders_db, genes), cwd=HERE.parent)
 
     def stop(_signum, _frame):
@@ -504,6 +571,15 @@ def main(argv: list[str] | None = None) -> int:
         for bridge in bridges:
             bridge.pump()
         brains.stop()
+    if setup.ai_fix_difficulty is not None and child.returncode in (0, 1) and (run_dir / "summary.json").is_file():
+        summary = json.loads((run_dir / "summary.json").read_text())
+        if summary.get("outcome"):
+            check = engine_readback(run_dir, offsets, setup.ai_fix_difficulty)
+            check["bonuses_verified"] = bool((summary.get("ai_bonuses") or {}).get("took"))
+            (run_dir / "solo-readback.json").write_text(json.dumps(check, indent=2) + "\n")
+            if check["unverified"] or not check["bonuses_verified"]:
+                log(f"Could not verify the engine seats or bonuses. See {run_dir / 'solo-readback.json'}")
+                return 2
     return child.returncode
 
 

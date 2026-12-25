@@ -139,13 +139,12 @@ fn standalone_purchase_menu_matches_the_stock_purchase_projection() {
 /// An earlier version of this memo was scoped like `producible_items`:
 /// outlives `QueryMemo`, cleared only at explicit sites (a successful
 /// `Game::apply`, the mirror-input `replace_*` calls). It went stale here —
-/// `land_combat_purchase_slot_open` reads live unit occupancy and the
-/// production queue head, and `relocate` plus a direct queue edit are
-/// `pub(crate)` and do not go through `Game::apply`.
+/// `purchase_slot_open` reads live unit occupancy, and `relocate` is
+/// `pub(crate)` and does not go through `Game::apply`.
 /// `district_building_wonder_runtime_tests::
-/// land_combat_purchase_requires_an_unreserved_city_center_combat_layer`
-/// caught it directly (a queue edit and a `relocate` between two identical
-/// asks, expecting the second to differ).
+/// a_soldier_is_bought_into_a_city_with_room_for_one` caught it directly
+/// (a `relocate` between two identical asks, expecting the second to
+/// differ).
 ///
 /// The fix scopes the memo like `Game::tile_appeal`'s `appeal` cache instead:
 /// live only for one `QueryMemo` guard. This test pins that shape rather than

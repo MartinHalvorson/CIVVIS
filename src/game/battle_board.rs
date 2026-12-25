@@ -67,9 +67,8 @@ impl Game {
     pub(crate) fn city_pair_bases(&self, uid: u32, cid: u32) -> Option<(f64, f64)> {
         let unit = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
-        let spec = &self.rules.units[unit.kind];
         let melee = self.melee_strength_against_district(unit, city.owner, city.pos);
-        let mut ranged = self.unit_ranged_attack_strength(unit)
+        let ranged = self.unit_ranged_attack_strength(unit)
             + if unit.promotions.is_empty() {
                 0.0
             } else {
@@ -78,10 +77,8 @@ impl Game {
             + self.siege_trait_bonus(unit)
             + self.ground_strength(unit, city.pos)
             + self.vs_bonus(unit.owner, city.owner)
-            + self.matchup_bonus_against_player(unit.owner, city.owner);
-        if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
-            ranged -= 17.0;
-        }
+            + self.matchup_bonus_against_player(unit.owner, city.owner)
+            - self.ranged_district_penalty(unit);
         Some((melee, ranged))
     }
 

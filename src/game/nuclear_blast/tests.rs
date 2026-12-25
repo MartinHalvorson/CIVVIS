@@ -125,6 +125,8 @@ fn a_contaminated_center_trains_builders_alone() {
     assert_eq!(bought(&game), ["builder"]);
 
     game.turn = 110;
+    assert_eq!(units(&menu(&game)), [], "the ruin has to be repaired first");
+    game.cities.get_mut(&city).unwrap().center_pillaged = false;
     assert!(units(&menu(&game)).contains(&unit("warrior")), "it is over");
 }
 

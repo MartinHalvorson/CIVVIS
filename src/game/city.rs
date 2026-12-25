@@ -5587,7 +5587,6 @@ impl Game {
             }
         });
         *q.air_patrols.borrow_mut() = None;
-        *q.passage_improvements.borrow_mut() = None;
     }
 
     #[inline(never)]
@@ -6042,11 +6041,7 @@ impl Game {
         {
             self.cities.with_ids_for_owner(owner, |cids| {
                 for cid in cids {
-                    rival.yields.remove(cid);
-                    rival.plans.remove(cid);
-                    rival.housing.remove(cid);
-                    rival.local_amenities.remove(cid);
-                    rival.district_yields.remove(cid);
+                    rival.forget_city(*cid);
                 }
             });
             rival.luxuries.remove(&owner);
@@ -6086,8 +6081,8 @@ impl Game {
         result
     }
 
-    /// Derive every reused yield again and panic if the two differ. An
-    /// instrument for tests and `civvis site-bench --audit-kept-yields`: it
+    /// Derive every reused yield again, and every kept one after each action,
+    /// and panic if the two differ. An instrument for tests and `civvis site-bench --audit-kept-yields`: it
     /// costs more than keeping nothing would.
     pub fn audit_rival_yields(&mut self, on: bool) {
         self.query_memo.audits_rival_yields.set(on);
@@ -6199,25 +6194,59 @@ impl Game {
         memo.rival_yields_reused
             .set(memo.rival_yields_reused.get() + 1);
         if memo.audits_rival_yields.get() {
-            // Nothing kept may answer inside the comparison, or a stale
-            // neighbour would vouch for a stale city.
-            memo.auditing_rival_yields.set(true);
-            let fresh = {
-                let _memo = self.query_memo();
-                self.city_yields_uncached(cid)
-            };
-            memo.auditing_rival_yields.set(false);
-            assert!(
-                fresh == kept,
-                "a kept city yield went stale: city {cid} of seat {} on turn {} while seat {} \
-                 acts. Kept {kept:?}, the board now gives {fresh:?}. Something wrote the board \
-                 without an action, a tile write or `Game::board_written`.",
-                self.cities[&cid].owner,
-                self.turn,
-                self.current,
+            self.assert_still_derived(
+                cid,
+                kept,
+                "Something wrote the board without an action, a tile write or \
+                 `Game::board_written`.",
             );
         }
         Some(kept)
+    }
+
+    /// With the audit on, every yield still kept once `action` is over must be
+    /// what the board gives, whether or not anybody goes on to read it.
+    pub(in crate::game) fn audit_kept_after(&self, action: &Action) {
+        let memo = &self.query_memo;
+        if !memo.keeps_rival_yields.get()
+            || memo.acting.get() != 0
+            || memo.rival_yields_epoch.get() != self.map.tiles.epoch()
+        {
+            return;
+        }
+        let own = memo.own_yields_stamp.get() == self.own_settings_stamp();
+        for held in [Some(&memo.rival_yields), own.then_some(&memo.own_yields)]
+            .into_iter()
+            .flatten()
+        {
+            let kept = held.borrow().yields.clone();
+            for (cid, kept) in kept {
+                if self.cities.contains_key(&cid) {
+                    self.assert_still_derived(cid, kept, &format!("{action:?} left it so."));
+                }
+            }
+        }
+    }
+
+    /// Derive `cid`'s yields again and panic, giving `why`, unless they are
+    /// `kept`. Nothing kept may answer inside the comparison, or a stale
+    /// neighbour would vouch for a stale city.
+    fn assert_still_derived(&self, cid: u32, kept: Yields, why: &str) {
+        let memo = &self.query_memo;
+        memo.auditing_rival_yields.set(true);
+        let fresh = {
+            let _memo = self.query_memo();
+            self.city_yields_uncached(cid)
+        };
+        memo.auditing_rival_yields.set(false);
+        assert!(
+            fresh == kept,
+            "a kept city yield went stale: city {cid} of seat {} on turn {} while seat {} \
+             acts. Kept {kept:?}, the board now gives {fresh:?}. {why}",
+            self.cities[&cid].owner,
+            self.turn,
+            self.current,
+        );
     }
 
     /// The citizen plan kept for this city, if one is and may answer.
@@ -8693,7 +8722,7 @@ impl Game {
     /// accepts, in the same order, deciding no other. `keep` is handed each
     /// improvement's spec as the ruleset holds it (`None` for a name the
     /// ruleset does not list), so a test of the spec costs no lookup.
-    fn valid_improvements_where(
+    pub(super) fn valid_improvements_where(
         &self,
         pid: usize,
         pos: Pos,

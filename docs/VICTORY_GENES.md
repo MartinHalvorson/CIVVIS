@@ -1524,7 +1524,12 @@ other half; wins of the seats assigned Science):
 | 4 | 8 of 138 | **30 of 160** | 40 of 129 | 13 of 147 |
 | 6 | 12 of 280 | **36 of 248** | 54 of 246 | 15 of 223 |
 
-"Leads" is more science a turn than any rival and at least as many technologies.
+"Leads" is more science a turn than any rival it has met. Technologies do not count:
+a native seat's view of a rival holds none, which was found after the table was
+played. With the count the game shows for each met rival, 95% of the seats left
+instead of 79% and won 58 of 343 against 41 of 346 (six players, 600 games, z +1.9;
+always leaving won 56 of 328). That is within chance and would leave next to no
+Science play, so the rule stands as it was measured.
 Bold is the rule now, at Prince and below with four civilizations or more. Leaving
 whatever the standing wins more, since even a seat a third ahead in science at
 turn 75 won more often by Culture (21 of 44 against 5 of 28 that stayed, four

@@ -208,3 +208,40 @@ fn a_war_they_declared_is_not_offered_peace_during_the_campaign() {
     assert_eq!(aim(&ai), CAMPAIGN);
     assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
 }
+
+#[test]
+fn a_seat_close_to_the_edge_arms_for_the_neighbour() {
+    let arms = |lane, turn: u32, ours: f64| {
+        let (mut g, mut ai) = board(lane);
+        g.turn = g.standard_duration(turn);
+        power(&mut g, [ours, 100.0, 400.0]);
+        ai.take_the_weak_neighbour(&g, 0);
+        ai.soldiers_for_the_neighbour().is_some()
+    };
+    let (from, until) = ARMING_TURNS;
+    for lane in [VictoryTarget::Culture, VictoryTarget::Science] {
+        assert!(arms(lane, from, 170.0));
+        assert!(arms(lane, until, 199.0));
+        assert!(!arms(lane, until, 169.0), "too far from the edge");
+        assert!(!arms(lane, until, 200.0), "it attacks instead");
+        assert!(!arms(lane, from - 3, 170.0), "too early");
+        assert!(!arms(lane, until + 3, 170.0), "too late");
+    }
+    assert!(!arms(VictoryTarget::Religion, from, 170.0));
+}
+
+#[test]
+fn arming_ends_with_a_war_or_the_gene() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    power(&mut g, [180.0, 100.0, 400.0]);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(ai.soldiers_for_the_neighbour(), Some(ARMING_SOLDIERS));
+    g.at_war.insert((0, 2));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(ai.soldiers_for_the_neighbour(), None);
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    power(&mut g, [180.0, 100.0, 400.0]);
+    ai.disable_lane_takes_the_weak_neighbour();
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(ai.soldiers_for_the_neighbour(), None);
+}
