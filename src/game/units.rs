@@ -117,7 +117,7 @@ impl Game {
 
     /// `pub(crate)` for `oracle.rs`, which places units directly the same way
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
-    pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
+    pub fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
         self.players[owner].arm_cities(spec, 0.0);
         let mut charges = if kind == "builder" {

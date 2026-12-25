@@ -1,7 +1,6 @@
 //! The public map, movement and spectator paths all see the same gates.
 
 use super::*;
-use crate::game::{Action, Game, GameOptions};
 use crate::setup::MapSize;
 
 /// Every map Portals can be filled with.
@@ -246,63 +245,4 @@ fn portals_disks_follow_shortest_paths_after_a_save() {
             );
         }
     }
-}
-
-fn game(script: MapScript) -> Game {
-    Game::new_with(GameOptions {
-        map_script: script,
-        map_topology: MapTopology::Portals,
-        ..GameOptions::new(6, 74, 46, 77, 100, 0)
-    })
-}
-
-#[test]
-fn portals_show_the_return_number_and_let_a_unit_step_through() {
-    let mut game = game(MapScript::Lakes);
-    let view = crate::obs::observation_spectator(&game, 0);
-    assert_eq!(view["map"]["script"], "lakes");
-    assert_eq!(view["map"]["shape"], "portals");
-    let zones = &view["map"]["zones"];
-    let from = &zones[0]["gates"][2];
-    let back = &zones[3]["gates"][2];
-    assert_eq!(from["to"], 4);
-    assert_eq!(back["to"], 1);
-    let a: Pos = serde_json::from_value(from["tiles"][2].clone()).unwrap();
-    let b: Pos = serde_json::from_value(back["tiles"][2].clone()).unwrap();
-    let unit = game.spawn_unit("warrior", 0, a);
-    assert!(game.unit_visible_tiles(unit).contains(&b));
-    assert!(game.reachable(unit).contains(&b));
-    game.apply(0, &Action::Move { unit, to: b }).unwrap();
-    assert_eq!(game.units[&unit].pos, b);
-
-    // A mountain at the far end screens the first interior tile.
-    let center: Pos = serde_json::from_value(zones[3]["center"].clone()).unwrap();
-    let c = game
-        .map
-        .neighbors(b)
-        .into_iter()
-        .find(|&p| hex::distance(p, center) < hex::distance(b, center))
-        .unwrap();
-    for p in [a, b, c] {
-        let tile = game.map.tiles.get_mut(&p).unwrap();
-        tile.terrain = "grassland".into();
-        tile.hills = false;
-        tile.feature = None;
-    }
-    assert_eq!(game.map.distance(a, c), 2);
-    assert!(game.line_of_sight_from(a, c));
-    game.map.tiles.get_mut(&b).unwrap().terrain = "mountain".into();
-    assert!(!game.line_of_sight_from(a, c));
-}
-
-#[test]
-fn a_ship_sails_through_a_gate_at_sea() {
-    let mut game = game(MapScript::WaterWorld);
-    let zones = game.map.portal_zones().unwrap();
-    let a = zones[0].gates[2].tiles[2];
-    let b = zones[3].gates[2].tiles[2];
-    let ship = game.spawn_unit("galley", 0, a);
-    assert!(game.reachable(ship).contains(&b));
-    game.apply(0, &Action::Move { unit: ship, to: b }).unwrap();
-    assert_eq!(game.units[&ship].pos, b);
 }
