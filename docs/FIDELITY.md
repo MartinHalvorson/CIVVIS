@@ -7278,6 +7278,9 @@ whose Science the tenth is taken from is read off the modifier's name
 The controllers do not yet count the allies who would answer when they choose a war.
 
 
+
+
+
 ## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7318,6 +7321,8 @@ own now (`mission_gold`).
 
 
 
+
+
 ## Giving a captured city back (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7348,6 +7353,26 @@ Great Works still count.
 The AI does not use the second choice. The control mod can order it
 (`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
 log does not say who held a city before.
+
+
+
+## Joining a war that is already running (2026-12-24)
+
+`DiplomaticActions` has two agreements to fight a third civilization together:
+`DIPLOACTION_JOINT_WAR` and `DIPLOACTION_THIRD_PARTY_WAR`, "Join another player's war
+against a target civilization". Both have Foreign Trade, 30 turns and the same
+Grievances (100, 100 and 300 percent). CIVVIS had the first only, so whoever was
+attacked could not ask for help and nobody could offer it.
+
+`DiplomaticStateActions` lists both for every state but Denounced and War. A
+civilization could propose a Joint War to one it had denounced. The coalition
+planner leaves such partners out too, so it is not refused.
+
+The one already fighting declares nothing new and owes no more Grievances. It
+signs for the same 30 turns, so it cannot make peace before they are up either;
+that follows from the row's `Duration` and no log shows it. The scripted
+controllers answer such an offer as they answer any Joint War, and do not make
+one.
 
 ## Four leaders' missing rows (2026-12-24)
 

@@ -734,6 +734,56 @@ fn joint_war_records_both_signatories_and_enforces_its_thirty_turn_term() {
     assert_eq!(observed["wars"][0]["joint_war_until"], until);
 }
 
+/// `DIPLOACTION_THIRD_PARTY_WAR`: a civilization at war may ask another to join
+/// it, or be asked by one that wants to, unless one has denounced the other.
+#[test]
+fn a_third_civilization_can_join_an_ongoing_war() {
+    // Whether the one at war asks (0) or the one at peace (1).
+    for asker in [0, 1] {
+        let mut game = game_with_contacts(3, 91_104);
+        for pid in [0, 1] {
+            game.players[pid]
+                .civics
+                .insert(crate::name!("foreign_trade"));
+        }
+        game.do_declare_war(0, 2).unwrap();
+        let declared = game.wars[&pair(0, 2)].casus_belli.clone();
+        let other = 1 - asker;
+        let ask = Action::ProposeJointWar {
+            player: other,
+            target: 2,
+        };
+        game.current = asker;
+        assert!(game.legal_actions(asker).contains(&ask));
+        for (denouncer, denounced) in [(asker, other), (other, asker)] {
+            let mut hostile = game.clone();
+            hostile.players[denouncer]
+                .denounced_until
+                .insert(denounced, hostile.turn + 10);
+            assert!(!hostile.legal_actions(asker).contains(&ask));
+        }
+
+        game.apply(asker, &ask).unwrap();
+        let offer = game.pending_deals.last().unwrap().id;
+        let owed = game.players[2].grievances.get(&0).copied();
+        game.current = other;
+        game.apply(other, &Action::AcceptDeal { deal: offer })
+            .unwrap();
+        let until = game.turn + game.standard_duration(STANDARD_DEAL_TURNS);
+        assert!(game.is_at_war(1, 2));
+        let joined = &game.wars[&pair(1, 2)];
+        assert_eq!(joined.casus_belli.as_deref(), Some("joint_war"));
+        assert_eq!(joined.declarer, 1);
+        // Both signed for 30 turns; the first war is otherwise what it was.
+        for front in [pair(0, 2), pair(1, 2)] {
+            assert_eq!(game.wars[&front].joint_war_until, Some(until));
+        }
+        assert_eq!(game.wars[&pair(0, 2)].casus_belli, declared);
+        assert_eq!(game.players[2].grievances.get(&0).copied(), owed);
+        assert!(!game.joint_war_available(0, 1, 2), "nobody is left to join");
+    }
+}
+
 /// `DiplomaticActions_XP2`: asking costs 30 Favor. A refusal gives it back,
 /// costs 25 Grievances and stands 30 turns at every speed. Each thing done
 /// meanwhile costs 25 more, and a promise broken costs 100.
