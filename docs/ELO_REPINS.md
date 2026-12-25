@@ -3394,3 +3394,16 @@ The engine before this change measures **16,241 decisions /
 `0xd9fe_6f0e_174a_64e2`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v105 (2026-12-24) — Trade Routes last as long as the walk, and can be plundered
+
+`docs/FIDELITY.md`, "Plundered Trade Routes". A route lasts whole return trips of
+the tiles its Trader walks, where it counted the straight distance. A combat unit
+at war that stands on a Trader's tile can plunder it. The frozen controller never
+gives that order, but the Barbarians and city-states of its games do.
+
+The engine before this change measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The corrected engine measures
+**MEASURED**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
