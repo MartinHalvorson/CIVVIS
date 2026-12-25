@@ -5076,6 +5076,7 @@ function dropFlatChart() {
   const chart = flatChart;
   for (const name of ["canvas", "work"]) if (chart[name]) { chart[name].width = 0; chart[name] = null; }
   chart.view = ""; chart.state = chart.tiles = chart.beside = chart.over = null;
+  dropFlatStand();
 }
 // How far from the tile's middle it looks another way, in hex sides.
 function flatTileChange(tile, old) {
@@ -5188,12 +5189,16 @@ function paintFlatChart(now0, whole) {
     if (!done) chart.tiles = null;
   }
 }
-function showFlatChart() {
-  const {canvas, x, y, stats} = flatChart, scale = DPR * cam.scale, round = Math.floor(WW() * scale), stretch = cam.scale / flatChart.scale;
+function flatChartCorner() {
+  const {canvas, x, y} = flatChart, scale = DPR * cam.scale, stretch = cam.scale / flatChart.scale, width = canvas.width * stretch, height = canvas.height * stretch;
   // On whole pixels, as a sheet is: between two of them the picture would be soft.
-  const page = cx.canvas, place = stretch === 1 ? Math.round : at => at, width = canvas.width * stretch, height = canvas.height * stretch;
-  const left = place(DPR * MAPW / 2 + scale * (wrapX(x) - cam.x) - width / 2);
-  const top = place(DPR * MAPH / 2 + scale * YS * (y - cam.y) - height / 2);
+  const place = stretch === 1 ? Math.round : at => at;
+  return {width, height, stretch, left: place(DPR * MAPW / 2 + scale * (wrapX(x) - cam.x) - width / 2),
+          top: place(DPR * MAPH / 2 + scale * YS * (y - cam.y) - height / 2)};
+}
+function showFlatChart() {
+  const {canvas, stats} = flatChart, {left, top, width, height, stretch} = flatChartCorner();
+  const page = cx.canvas, round = Math.floor(WW() * DPR * cam.scale);
   stats.shown++;
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
@@ -5207,6 +5212,86 @@ function showFlatChart() {
     cx.restore();
   }
   flatWorldTransform();
+}
+// --- What stands still on a flat map, kept between two turns -------------------
+//
+// ★★ A watched world drifts a pixel or so from picture to picture and some units walk.
+// For that every city, nameplate and unit was drawn again two or three times a turn,
+// which was most of such a picture on a slow computer. A lean page now keeps the
+// picture as it stands when all that rests is drawn and nothing that moves is, and the
+// pictures up to the next turn show that, moved by the pixels the ground has moved
+// (`flatChartCorner`), with those that walk, strike or flash on top (`restlessUnits`).
+//
+// - Only the animation loop is shown it. Every other `draw` paints from the state.
+// - The rings of land that changes hands and of camps on the alert lie under the
+//   cities, so they go on in steps: with every turn, or after `FLAT_STAND_MS`.
+// - What drifts into view at the edge has its ground at once, and its marks with the
+//   next picture that is drawn whole; more than `FLAT_STAND_FAR` is never owed them.
+const FLAT_STAND_FAR = 12;                // pixels of the canvas
+const FLAT_STAND_MS = 150;                // and two pictures at least
+const FLAT_STAND_PAUSE = 8;               // whole drawings without one once nobody was shown the last
+const flatStand = {
+  canvas: null,
+  state: null,
+  ground: null,
+  restless: null,
+  boxes: null,
+  left: 0,
+  top: 0,
+  at: 0,
+  served: 0,
+  pause: 0,
+};
+const restlessUnits = units => new Set(units.filter(unit => anim.moves.has(unit.id) || anim.slotMoves.has(unit.id) ||
+  anim.strike?.id === unit.id || unitHasHealth(unit) && unit.hp <= 25).map(unit => unit.id));
+function flatStandAsks(ground) {
+  return leanEffects() && ground === flatChart.over && flatChart.scale === cam.scale && !sel && !selCity && !rdrag && !sitePick;
+}
+function flatStandShift() {
+  const {left, top} = flatChartCorner();
+  return [left - flatStand.left, top - flatStand.top];
+}
+function flatStandServes(now0) {
+  const kept = flatStand, page = cx.canvas;
+  if (flatGround.moving === null || !kept.canvas || kept.state !== state || !flatStandAsks(kept.ground)) return false;
+  if (kept.canvas.width !== page.width || kept.canvas.height !== page.height || flatChartView() !== flatChart.view) return false;
+  if (kept.served > 1 && now0 - kept.at > FLAT_STAND_MS || anim.strike && !kept.restless.has(anim.strike.id)) return false;
+  return flatStandShift().every(far => Math.abs(far) <= FLAT_STAND_FAR);
+}
+function keepFlatStand(ground, restless, now0) {
+  const kept = flatStand, page = cx.canvas, {served} = kept;
+  // In the animation loop only where the last one lasted: a hand moves the map too far for any.
+  if (flatGround.moving !== null && served < 2) return;
+  if (kept.state && !served) kept.pause = FLAT_STAND_PAUSE;
+  kept.state = null;
+  if (kept.pause > 0) { kept.pause--; return; }
+  kept.canvas ||= document.createElement("canvas");
+  if (kept.canvas.width !== page.width || kept.canvas.height !== page.height) { kept.canvas.width = page.width; kept.canvas.height = page.height; }
+  const g = kept.canvas.getContext("2d", {alpha: false}), {left, top} = flatChartCorner();
+  g.globalCompositeOperation = "copy"; g.drawImage(page, 0, 0);
+  Object.assign(kept, {state, ground, restless, boxes: cityPlateBoxes, left, top, at: now0, served: 0});
+}
+function showFlatStand() {
+  const kept = flatStand, [right, down] = flatStandShift(), {width, height} = cx.canvas;
+  if (right || down) {
+    cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.beginPath();
+    if (right) cx.rect(right > 0 ? 0 : width + right, 0, Math.abs(right), height);
+    if (down) cx.rect(0, down > 0 ? 0 : height + down, width, Math.abs(down));
+    cx.clip(); showFlatChart(); cx.restore();
+  }
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
+  cx.drawImage(kept.canvas, right, down);
+  flatWorldTransform();
+  // A nameplate is found where it is shown (`cityPlateAt`).
+  cityPlateBoxes = kept.boxes.map(box => ({...box, x: box.x + right / DPR, y: box.y + down / DPR}));
+  flatGround.now = {x: cam.x, y: cam.y, scale: cam.scale, at: performance.now()}; flatGround.shown = true;
+  kept.served++;
+  return kept.ground;
+}
+function dropFlatStand() {
+  const kept = flatStand;
+  if (kept.canvas) kept.canvas.width = 0;
+  kept.canvas = kept.state = kept.ground = kept.restless = kept.boxes = null;
 }
 // A view wider than the world shows it once: every tile where it is nearest to
 // the camera, and so an edge that runs along the hexes on both sides.
