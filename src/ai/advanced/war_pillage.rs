@@ -513,7 +513,7 @@ impl AdvancedAi {
         owner != pid
             && g.players
                 .get(owner)
-                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                .is_some_and(|p| p.alive && p.is_major())
             && g.is_at_war(pid, owner)
             && g.pillageable_at(pid, pos)
     }
@@ -629,7 +629,7 @@ impl AdvancedAi {
         g.victory_conditions.science
             && g.players.get(rival).is_some_and(|p| {
                 p.alive
-                    && !p.is_minor
+                    && p.is_major()
                     && (p.techs.len() >= 25
                         || !p.science_projects.is_empty()
                         || g.cities.values().any(|c| {
