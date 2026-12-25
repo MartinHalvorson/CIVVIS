@@ -145,7 +145,7 @@ class TheOrderOfThePage(unittest.TestCase):
             return dev.evaluate("(() => { const say = document.getElementById('civ-capital-say'); return say.hidden ? null : say.textContent; })()")
         # Turn 1 against every later turn together, on turn 1's own odds.
         self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.0002), "Settled on turn 1, 15.0% won; later, 10.0%.")
-        self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 10.0%, about as far apart as their pars.")
+        self.assertEqual(said((2000, 300), (300, 30), (50, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 10.0%, about the gap their pars alone would give.")
         self.assertEqual(said((2000, 300), (40, 5), odds=0.3), "Settled on turn 1, 15.0% won; later, 12.5%, which could be luck.")
         # Too few later games to set it against.
         self.assertIsNone(said((2000, 300), (20, 0), odds=0.01))
@@ -2257,7 +2257,7 @@ class Drawn(unittest.TestCase):
         self.opened(1440)
         self.press("civ-f-games", "5")
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-city3 .civ-says').textContent"),
-                         "Founded by turn 41, 50% won; later or never, 0%, about as far apart as their pars.")
+                         "Founded by turn 41, 50% won; later or never, 0%, about the gap their pars alone would give.")
 
     def test_a_chart_says_its_answer_and_when_it_could_be_luck(self):
         for width in (1440, 390):
