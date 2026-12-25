@@ -3643,3 +3643,17 @@ The engine before this change measures **16,853 decisions /
 `0x7dea_75e9_5337_6773`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v123 (2026-12-25) — a Trader walks the way that costs least
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route goes round hills and
+woods and along roads. Its turns, its road, the posts that pay it and the tile it is
+plundered on follow that way, and the road is laid tile by tile as the Trader goes. The
+first technology or civic of an era with a better road betters every road at home.
+
+The engine before this change measures **16,912 decisions /
+`0x7dea_75e9_5337_6773`**. The corrected engine measures
+**16,443 decisions /
+`0x13c0_5d22_c74c_6347`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
