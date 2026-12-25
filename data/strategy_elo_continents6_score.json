@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 1931.6,
-      "games": 60,
-      "margin95": 94.0,
-      "sd": 48.1,
-      "wins": 36
+      "elo": 2125.0,
+      "games": 120,
+      "margin95": 76.0,
+      "sd": 39.0,
+      "wins": 85
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1548.2,
-      "games": 60,
-      "margin95": 125.0,
-      "sd": 63.7,
-      "wins": 8
+      "elo": 1747.5,
+      "games": 120,
+      "margin95": 68.0,
+      "sd": 34.6,
+      "wins": 26
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 1782.2,
-      "games": 60,
-      "margin95": 87.0,
-      "sd": 44.2,
-      "wins": 23
+      "elo": 1996.1,
+      "games": 120,
+      "margin95": 57.0,
+      "sd": 29.3,
+      "wins": 64
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1645.3,
-      "games": 178,
-      "margin95": 62.0,
-      "sd": 31.7,
-      "wins": 35
+      "elo": 1752.6,
+      "games": 357,
+      "margin95": 41.0,
+      "sd": 20.9,
+      "wins": 67
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1667.4,
-      "games": 181,
-      "margin95": 54.0,
-      "sd": 27.7,
-      "wins": 40
+      "elo": 1787.2,
+      "games": 356,
+      "margin95": 43.0,
+      "sd": 22.1,
+      "wins": 79
     },
     "holy": {
       "bound": "lower",
-      "elo": 1611.8,
-      "games": 177,
-      "margin95": 68.0,
-      "sd": 34.6,
-      "wins": 29
+      "elo": 1731.4,
+      "games": 359,
+      "margin95": 50.0,
+      "sd": 25.7,
+      "wins": 59
     },
     "jack": {
       "bound": "lower",
-      "elo": 1650.8,
-      "games": 180,
-      "margin95": 53.0,
-      "sd": 27.2,
-      "wins": 37
+      "elo": 1743.6,
+      "games": 370,
+      "margin95": 41.0,
+      "sd": 20.9,
+      "wins": 67
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1666.6,
-      "games": 182,
-      "margin95": 61.0,
-      "sd": 31.3,
-      "wins": 40
+      "elo": 1761.4,
+      "games": 366,
+      "margin95": 43.0,
+      "sd": 22.0,
+      "wins": 72
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 995.5,
-      "games": 181,
-      "margin95": 23.0,
-      "sd": 11.8,
+      "elo": 995.6,
+      "games": 366,
+      "margin95": 17.0,
+      "sd": 8.6,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1681.1,
-      "games": 180,
-      "margin95": 60.0,
-      "sd": 30.7,
-      "wins": 42
+      "elo": 1767.4,
+      "games": 358,
+      "margin95": 46.0,
+      "sd": 23.2,
+      "wins": 71
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1612.2,
-      "games": 184,
-      "margin95": 59.0,
-      "sd": 30.1,
-      "wins": 31
+      "elo": 1749.4,
+      "games": 362,
+      "margin95": 42.0,
+      "sd": 21.3,
+      "wins": 68
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1662.1,
-      "games": 181,
-      "margin95": 61.0,
-      "sd": 31.0,
-      "wins": 39
+      "elo": 1739.8,
+      "games": 358,
+      "margin95": 46.0,
+      "sd": 23.3,
+      "wins": 62
     },
     "wheels": {
       "bound": "upper",
-      "elo": 996.0,
-      "games": 180,
-      "margin95": 23.0,
-      "sd": 11.5,
+      "elo": 1001.8,
+      "games": 355,
+      "margin95": 18.0,
+      "sd": 9.1,
       "wins": 0
     }
   },
@@ -132,14 +132,18 @@
     {
       "run": "2026-12-25-c93012f",
       "tables": 360
+    },
+    {
+      "run": "2026-12-25-1a55947",
+      "tables": 360
     }
   ],
   "setup": "continents6-score",
   "speed": "online",
-  "tables": 360,
+  "tables": 720,
   "turns": 250,
   "victories": {
-    "score": 360
+    "score": 720
   },
   "victory_conditions": [
     "score"
