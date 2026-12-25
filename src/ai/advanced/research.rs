@@ -588,7 +588,7 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                raw_sci >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                raw_sci >= g.rules.abilities.requires_campus_has_high_adjacency
             })
             .count()
     }
@@ -761,7 +761,7 @@ impl AdvancedAi {
             })
             .filter(|(name, _)| capacity(name.as_str()) > ours)
             .filter_map(|(_, spec)| spec.civic.as_ref())
-            .filter(|civic| !g.players[pid].civics.contains(civic))
+            .filter(|civic| !g.players[pid].civics.contains(*civic))
             .filter(|civic| g.rules.civics.get(civic.as_str()).is_some())
             // Cheapest gate first: civic cost rises with era, so this walks the
             // ladder a rung at a time instead of beelining the last government

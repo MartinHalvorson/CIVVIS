@@ -5,7 +5,7 @@
     python3 tools/globe_fill.py --check    say whether the script holds the build of the source there is
 
 It needs `rustc` with the `wasm32-unknown-unknown` target, which building the
-site's engine needs too. A page and its tests need neither: the three kilobytes
+site's engine needs too. A page and its tests need neither: the seven kilobytes
 are kept in the script (`PLANET_SOFT_FILL`), with the first of the source's
 SHA-256 beside them, and `beta/globe_soft_test.py` asks the `--check` question.
 """

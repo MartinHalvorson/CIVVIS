@@ -348,10 +348,7 @@ struct ProducibleFastEntry {
 const PRODUCIBLE_FAST_CAP: usize = 32;
 
 #[inline]
-fn hash_prod_policies(
-    policies: &std::collections::BTreeSet<Name>,
-    tables: &ProductionRuleTables,
-) -> u64 {
+fn hash_prod_policies(policies: &NameSet, tables: &ProductionRuleTables) -> u64 {
     const MUL: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut h = 0xcbf2_9ce4_8422_2325_u64;
     let mut count = 0u64;
@@ -2256,12 +2253,6 @@ impl Game {
         walls
             .map(|(&building, _)| Item::Building { building })
             .find(|wall| self.can_produce(pid, cid, wall))
-    }
-
-    /// [`Self::can_produce`] for something bought rather than built. An arena that grants
-    /// Gold and no Production still sells.
-    pub(in crate::game) fn can_supply(&self, pid: usize, cid: u32, item: &Item) -> bool {
-        Menu::of(self, pid, cid).for_sale().offers(item)
     }
 
     /// Whether an order for `unit` may take over the city's order for the older unit it

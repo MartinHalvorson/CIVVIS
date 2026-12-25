@@ -140,14 +140,14 @@ impl Game {
     }
 
     /// What a shot at a city or an Encampment has beside its promotions: the
-    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH`, +5 for
-    /// Siege units, and the shooter's own ability, less an enemy's beside it.
+    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH` for Siege
+    /// units, and the shooter's own ability, less an enemy's beside it.
     pub(in crate::game) fn siege_trait_bonus(&self, unit: &Unit) -> f64 {
         self.gdr_siege_bonus(unit)
             + if self.rules.units[unit.kind].promotion_class == "siege"
                 && self.owns_civ_unique(unit.owner, "Ottomans")
             {
-                5.0
+                self.rules.abilities.great_turkish_bombard_strength
             } else {
                 0.0
             }
@@ -231,7 +231,7 @@ impl Game {
             bonus += 10.0;
         }
         if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            bonus += 5.0;
+            bonus += self.rules.abilities.anti_spear;
         }
         if u.kind == "nihang" && other.promotion_class == "anti_cavalry" {
             bonus += 5.0;
@@ -245,7 +245,7 @@ impl Game {
                 })
             })
         {
-            bonus += 10.0;
+            bonus += self.rules.abilities.hoplite_neighbor_combat_modifier;
         }
         bonus += self.leader_strength_against_unit(u.owner, opponent, attacking)
             + self.ability_matchup(u, opponent, attacking);
@@ -1462,6 +1462,7 @@ impl Game {
                     * 5.0;
                 fighters.push((
                     self.unit_unembarked_strength(unit)
+                        + self.home_ground_cards(unit, target)
                         + self.air_matchup_bonus(unit, &attacker)
                         + support,
                     unit.id,
@@ -1506,7 +1507,8 @@ impl Game {
             let interceptor = self.units[&interceptor_id].clone();
             self.record_war_unit_participation(&current_attacker, interceptor.owner);
             self.record_war_unit_participation(&interceptor, current_attacker.owner);
-            let mut defense = self.unit_unembarked_strength(&current_attacker);
+            let mut defense = self.unit_unembarked_strength(&current_attacker)
+                + self.home_ground_cards(&current_attacker, target);
             if air_interceptor {
                 defense += self
                     .promotion_effect(&current_attacker, crate::name!("defend_air_fighter"))
@@ -1531,8 +1533,10 @@ impl Game {
             {
                 fighter_engaged = true;
                 let counter_strength = self.unit_unembarked_strength(&current_attacker)
+                    + self.home_ground_cards(&current_attacker, target)
                     + self.air_matchup_bonus(&current_attacker, &interceptor);
                 let interceptor_defense = self.unit_unembarked_strength(&interceptor)
+                    + self.home_ground_cards(&interceptor, target)
                     + self.air_matchup_bonus(&interceptor, &current_attacker);
                 let counter = damage(
                     effective_strength(counter_strength, current_attacker.hp),

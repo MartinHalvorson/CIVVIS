@@ -2,23 +2,68 @@
   "dandara": {
     "charges": 1
   },
+  "dwight_eisenhower": {
+    "gifts": {
+      "every_city": {
+        "military_unit_production_pct": 15
+      }
+    }
+  },
   "ibn_fadlan": {
     "cost": 60,
     "era": 1
   },
+  "ibn_khaldun": {
+    "gifts": {
+      "every_city": {
+        "happiness_yield_pct": 4
+      }
+    }
+  },
   "imhotep": {
     "charges": 1
+  },
+  "jamsetji_tata": {
+    "effects": {
+      "campus_tourism": 50
+    }
+  },
+  "john_spilsbury": {
+    "gifts": {
+      "keeps": {
+        "toys": 2
+      }
+    }
   },
   "marco_polo": {
     "cost": 240,
     "era": 3
+  },
+  "margaret_mead": {
+    "effects": {
+      "culture": 2000,
+      "science": 2000
+    }
+  },
+  "masaru_ibuka": {
+    "effects": {
+      "industrial_zone_tourism": 50
+    }
   },
   "mimar_sinan": {
     "charges": 2
   },
   "raja_todar_mal": {
     "cost": 120,
+    "effects": {
+      "domestic_route_gold_per_specialty_pct": 100
+    },
     "era": 2
+  },
+  "tupac_amaru": {
+    "gifts": {
+      "unit": "infantry"
+    }
   },
   "zhang_qian": {
     "cost": 120,

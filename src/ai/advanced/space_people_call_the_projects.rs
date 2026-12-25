@@ -380,7 +380,8 @@ impl AdvancedAi {
                     .map(|src| src.yields.science)
                     .sum();
                 let adj = g.district_yields(campus, pos);
-                let clears_rat = u8::from(raw_sci >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD);
+                let clears_rat =
+                    u8::from(raw_sci >= g.rules.abilities.requires_campus_has_high_adjacency);
                 (pos, clears_rat, adj.science, adj.total())
             })
             .max_by(|a, b| {

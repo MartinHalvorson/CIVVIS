@@ -40,15 +40,26 @@ end
 -- UI contexts share a connection. DB.Query can return the same empty
 -- table for a failed ATTACH as for a successful one. Only a list with
 -- main and no alias proves the name is free.
-function CivvisStatic.channel()
+function CivvisStatic.channel(alias)
 	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
 	if not ok or type(rows) ~= "table" then return nil; end
 	local channel = nil;
 	for _, row in ipairs(rows) do
-		if row.name == "civvisboot" then return (string.gsub(tostring(row.file or ""), "\\", "/")); end
+		if string.lower(tostring(row.name)) == alias then return (string.gsub(tostring(row.file or ""), "\\", "/")); end
 		if row.name == "main" then channel = false; end
 	end
 	return channel;
+end
+-- Temporary connections for settings and the Single Player heartbeat.
+-- Only the caller that proved it acquired the name may use or detach it.
+-- false is an observed miss; nil means busy, mismatched or unknown.
+function CivvisStatic.attach(path, alias)
+	if CivvisStatic.channel(alias) ~= false then return nil; end
+	pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS " .. alias); end);
+	local file = CivvisStatic.channel(alias);
+	if not file then return file; end
+	if file == path or (path:match("^%a:/") and file:lower() == path:lower()) then return true; end
+	return nil;
 end
 -- Share only a failed open, never settings or an empty seat. The companion
 -- writes before the game loads. Forget misses at the end of this load and
@@ -73,14 +84,9 @@ function CivvisStatic.read(path, seat)
 	local missing, now = CivvisStatic.misses();
 	local last = missing and missing[safe];
 	if last and now >= last and now - last < 5 then return nil; end
-	if CivvisStatic.channel() ~= false then return nil; end
-	pcall(function() DB.Query("ATTACH DATABASE '" .. safe .. "' AS civvisboot"); end);
-	local file = CivvisStatic.channel();
-	if file == false then
-		if missing then missing[safe] = now; end
-		return nil;
-	end
-	if file ~= safe and not (file and safe:match("^%a:/") and file:lower() == safe:lower()) then return nil; end
+	local attached = CivvisStatic.attach(safe, "civvisboot");
+	if attached == false and missing then missing[safe] = now; end
+	if not attached then return nil; end
 	local rows = nil;
 	pcall(function()
 		local tables = DB.Query("SELECT name FROM civvisboot.sqlite_master WHERE type='table' AND name='config'");

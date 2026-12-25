@@ -129,8 +129,11 @@ impl Game {
     pub(super) fn wonder_teaches_china(&mut self, pid: usize, wonder: &str) {
         if self.owns_civ_unique(pid, "China") && !self.host_gives_to(pid) {
             let era = self.wonder_era(wonder);
-            self.grant_boosts_in_eras(pid, 1, true, [era, era]);
-            self.grant_boosts_in_eras(pid, 1, false, [era, era]);
+            let amounts = &self.rules.abilities;
+            let eurekas = amounts.trait_technology_boost_wonder_era as usize;
+            let inspirations = amounts.trait_civic_boost_wonder_era as usize;
+            self.grant_boosts_in_eras(pid, eurekas, true, [era, era]);
+            self.grant_boosts_in_eras(pid, inspirations, false, [era, era]);
         }
     }
 
@@ -152,7 +155,8 @@ impl Game {
         if capital == at {
             return;
         }
-        let near = self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
+        let near = self.rules.abilities.trait_leader_nearby_cities_gain_builder > 0.0
+            && self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
             && self.wdist(at, capital) <= SIX_SKY_TILES;
         let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
             && !self.same_continent(capital, at);
