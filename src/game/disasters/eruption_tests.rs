@@ -123,6 +123,8 @@ fn only_the_worst_eruptions_reach_a_second_ring_and_leave_no_soil_there() {
 #[test]
 fn vesuvius_kills_everyone_a_civilian_can_be() {
     let (mut game, peak, near, _) = volcano("vesuvius");
+    // A player with neither city nor Settler is out, soldiers and all.
+    game.spawn_unit("settler", 0, (3, 3));
     let builder = game.spawn_unit("builder", 0, near[0]);
     let warrior = game.spawn_unit("warrior", 0, near[1]);
     game.resolve_eruption(peak, 3);

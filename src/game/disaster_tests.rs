@@ -63,11 +63,14 @@ fn volcano_and_ring(game: &Game) -> (Pos, Vec<Pos>) {
 }
 
 fn arm_certain_eruption(game: &mut Game, volcano: Pos, ring: &[Pos]) {
-    std::sync::Arc::make_mut(&mut game.rules)
+    let spec = std::sync::Arc::make_mut(&mut game.rules)
         .disasters
         .get_mut("volcanic_eruption")
-        .unwrap()
-        .fertility_chance = vec![1.0; 3];
+        .unwrap();
+    spec.fertility_chance = vec![1.0; 3];
+    for own in spec.wonder_rows.values_mut() {
+        own.fertility_chance = vec![1.0; 3];
+    }
     {
         let tile = game.map.tiles.get_mut(&volcano).unwrap();
         tile.terrain = crate::name!("mountain");
