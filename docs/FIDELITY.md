@@ -1363,8 +1363,8 @@ never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
-(`Game::detonate_tile`). It halves the population, where the middle city here
-lost a third, and leaves the Palace and Wonders working. Not known: what health
+(`Game::detonate`). It leaves the Palace and Wonders working. The citizens a
+strike takes are in "Who a nuclear strike kills". Not known: what health
 a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
@@ -7040,6 +7040,54 @@ them for promises the rival had made to us. They are what it asked of us, and ou
 controller answers every request with a refusal. `src/mirror/rivals.rs` now books
 them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
 them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
+## Who a nuclear strike kills, and what fallout stops (2026-12-24)
+
+**Citizens.** The engine halved a city whose center was in the blast and spared every
+other. The Civilopedia (`NUKES_2`) says "Citizens "working" the affected tiles are
+eliminated". Since 2026-12-23 the live board carries each contaminated plot, and eight
+strikes on our cities since then show who died. Each citizen counts once, on its tile
+or in its specialist's district:
+
+| City | Citizens before and after | Lost | At work in the blast |
+|---|---:|---:|---:|
+| Helsingborg | 4, 2 | 2 | 2 |
+| Pella | 13, 10 | 3 | 4 |
+| Methone | 9, 4 | 5 | 5 |
+| Pydna | 9, 5 | 4 | 5 |
+| Alexandroupoli | 8, 7 | 1 | 1 |
+| Alexandria by the Latmus | 8, 2 | 6 | 6 |
+| Methone again | 4, 3 | 1 | 1 |
+| Amphipolis | 1, 1 | 0 | 0 |
+
+Six agree and two are one short, which a citizen grown on the same turn explains. Half
+was right for two of the seven that lost anybody. `Game::detonate` counts
+them before the first tile is hit, in every city whose land is in the blast. A city
+keeps its last citizen.
+
+**Work.** `CITY_CENTER_TRAIN_WHEN_CONTAMINATED` is 0, and `NUKES_3` says "Production
+cannot be applied to anything in tiles containing contamination". Here only repairs of
+walls and of the center waited. Five live games list the menus of our cities, 132 of
+them with a contaminated center:
+
+| On the menu | Center contaminated | Center clean |
+|---|---:|---:|
+| Builder | 123 | yes |
+| any other unit | 0 | yes |
+| a City Center building | 0 | 221 |
+| Repair Outer Defenses, or the center's own repair | 0 | 41 |
+| a Wonder | 72 | 82 |
+| a building or project of a clean district | 54 | 141 |
+
+No building or project of a contaminated district was offered (0 of 195), and no new
+district had a contaminated plot (0 of 543). Of the units offered for Gold with the
+center contaminated, all 34 were Builders. `Game::contamination_stops` holds this for
+Production, purchases and sites. A city drops the work a strike or an accident stops
+and keeps what was paid into it, as the live cities did.
+
+Read off texts alone: a contaminated Aerodrome trains no aircraft
+(`LOC_UNIT_TRAIN_REQUIRED_DISTRICT_CONTAMINATED`), and Wonders are kept off
+contaminated plots.
 
 ## Four leaders' missing rows (2026-12-24)
 
