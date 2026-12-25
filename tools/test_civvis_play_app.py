@@ -126,7 +126,7 @@ class ScreensTest(unittest.TestCase):
         """Windows, 2026-12-25: "CIVVIS mod not added yet" stood there through ten turns
         that CIVVIS played, because it asked for the Hot Seat mod."""
         found = dict(install=Path("Civ VI"), steam=True, mod_installed=False)
-        playing = window.Snapshot(**found, single={"phase": "playing", "turn": 10})
+        playing = window.Snapshot(**found, child_running=True, single={"phase": "playing", "turn": 10})
         self.assertIn("added for Single Player", window.checks_text(playing, True))
         for snapshot in (playing, window.Snapshot(**found)):
             self.assertNotIn("not added", window.checks_text(snapshot, True))
@@ -961,6 +961,30 @@ class ReaderTest(unittest.TestCase):
             handle.writelines(json.dumps(event) + "\n" for event in events)
         with (run_dir / "hotseat.log").open("a") as handle:
             handle.writelines(line + "\n" for line in log)
+
+    def test_single_player_history_cannot_say_added_after_removal(self):
+        """On Windows the previous session still said 'added' after Remove succeeded."""
+        reader = window.Reader()
+        reader.game_running = lambda: False
+        child = FakeChild()
+        reader.set_child(child, self.root)
+        (self.root / "config.json").write_text("{}")
+        status = self.root / window.SINGLE_STATUS
+        for phase in ("restart", "ready", "playing", "ended"):
+            status.write_text(json.dumps({"phase": phase}))
+            self.assertEqual("added for Single Player" in window.checks_text(reader.read(), True),
+                             phase != "ended", phase)
+        # An interrupted session can also leave its last playing record on disk.
+        status.write_text(json.dumps({"phase": "playing"}))
+        child.exit = 1
+        self.assertNotIn("added", window.checks_text(reader.read(), True))
+        reader.clear_child()
+        with mock.patch.object(hotseat, "read_current", return_value=None):
+            for phase in ("playing", "ended"):
+                status.write_text(json.dumps({"phase": phase}))
+                snapshot = reader.read()
+                self.assertEqual(snapshot.single["phase"], phase)
+                self.assertNotIn("added", window.checks_text(snapshot, True))
 
     def test_a_run_folder_is_read_as_the_game_and_whose_turn_it_is(self):
         run_dir = self.root / "runs" / "hotseat-1"

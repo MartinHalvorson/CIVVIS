@@ -1527,7 +1527,13 @@ fn world_politics_json(g: &Game, pid: usize, omniscient: bool) -> Value {
                         .map(|war| war.started);
                     wars.push((since, first, second));
                 } else if g.same_team(first, second) {
-                    alliances.push(json!({"first": first, "second": second, "kind": "team"}));
+                    let mut bond = json!({"first": first, "second": second, "kind": "team"});
+                    if let Some(alliance) = g.alliance_with(first, second) {
+                        bond["alliance"] = json!(alliance.kind);
+                        bond["level"] = json!(alliance.level);
+                        bond["until"] = json!(alliance.ends);
+                    }
+                    alliances.push(bond);
                 } else if let Some(alliance) = g.alliance_with(first, second) {
                     alliances.push(json!({
                         "first": first,

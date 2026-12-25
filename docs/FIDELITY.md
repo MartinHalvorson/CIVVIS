@@ -8058,6 +8058,38 @@ log does not say who held a city before.
 
 
 
+## Paradrops and airlifts (2026-12-25)
+
+The Spec Ops could not paradrop at all, and an airlift ran only from the tile of one
+Aerodrome to the tile of another. Both rules now live in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Paradrop | `ABILITY_PARADROP` on `CLASS_PARADROP`, the Spec Ops alone | missing |
+| Range | `PARADROP_SHORT_RANGE` 7; `PARADROP_LONG_RANGE` 12 on or beside an airfield | |
+| Where it starts | own land, a Suzerain's city-state, an ally's land, or on or beside an own airfield | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | land in sight that the unit may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left; a unit in a formation leaves it | |
+| Airlift, where it starts | on or beside an Aerodrome with an Airport, or an own Airstrip | on the Aerodrome only |
+| Airlift, where it lands | any free tile on or beside another such field | on the Aerodrome only |
+
+Range and refusals are in the shipped texts and `GlobalParameters`:
+`LOC_UNITCOMMAND_PARADROP_FAILURE_REQUIRES_FULL_MOVEMENT`, `_IN_ZOC` and
+`_FRIENDLY_TERRITORY` ("Must be in friendly territory or adjacent to a Airstrip or
+Aerodrome."). The rest is read from the game's own library in the Steam install, which
+is older than the last patch, so take it with medium confidence. An airlift needs only
+some movement left, as before, and no zone of control stops it.
+
+- 🟡 The text promises the 12 tiles for an Aerodrome or an Airstrip. The library asks for
+  any own district with room for aircraft, and `Districts.AirSlots` gives the City Center
+  one, so a drop from a city or beside it reaches 12 here as well. The logs do not settle
+  it. Two logged Spec Ops with 4 movement ended 8 tiles away, both from beside a City
+  Center with no Aerodrome near: by the roads we know of, one could have walked it for
+  exactly 4 and the other needed 5.5.
+- 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
+- No computer player uses either yet, and the live bridge has no verb for them.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -8342,6 +8374,43 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## How far a Governor's Loyalty reaches, and two leaders' (2026-12-25)
+
+Read from `loyalty_per_turn` of our own cities in 40 logged games, 37,603 readings.
+
+**Ten tiles.** Garrison Commander pays each of Victor's owner's cities near him 4. The
+Civilopedia says within 9 tiles, and CIVVIS did too. The shipped constant is
+`CITIZEN_IDENTITY_PRESSURE_RADIUS_CUTOFF` 10. Citizens press with a tenth less for each
+tile, so at the tenth they weigh nothing and the two readings agree. A Governor's 4 is flat:
+
+| Tiles from Victor, established | Paid the 4 | Not paid | Unclear: other terms differ too |
+|---|---|---|---|
+| 9 | 273 | 0 | 64 |
+| 10 | 288, in 9 cities | 1 | 165 |
+| 11 | 0 | 310 | 18 |
+
+Amani's Emissary and Toqui have the same effect type
+(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. No reading tells for them:
+a log does not show where a rival's Governors are. Eleanor's great works have a constant of
+their own, also 10 (`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`), and stay at 9 until a
+game shows it.
+
+**Tokugawa** (`TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`): his cities within six tiles of the
+Capital are always loyal. All 1,039 readings at 0 and 4 tiles say 0 a turn at 100 Loyalty,
+none from 8 tiles on does. CIVVIS had his Tourism and Trade Routes and not this.
+
+**Wilhelmina** (`TRAIT_IDENTITY_FROM_DOMESTIC_TRADE_ROUTES`): a city gains 2 for each route
+it sends to another city of hers, from the turn it leaves to the turn it ends. CIVVIS had
+only her Culture.
+
+Wrong readings fell from 7,575 to 6,128. Outside the games of Tokugawa and Lautaro 5,394
+are left: 3,500 are fractions, from Citizens near the city, 1,227 are a turn early or late,
+and 660 are whole steps.
+
+Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T201046Z`, and
+Toqui's 4 was gone from every city, also once the Governor was established, until he
+appointed a second on turn 69. One game shows it, once.
 
 ## What Pingala's Grants doubles (2026-12-25)
 
@@ -9367,6 +9436,12 @@ Of 41 pauses in our cities (without a city-state that shares its name with one o
 them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
 and not lost it, and most had an item's own bonus on the last turn.
 
+The Civilopedia also promises "some Gold" for a lost Wonder. None is paid. In 330
+logged games a Wonder left our city's menu 54 times with the city's order gone
+and the Wonder not ours. The treasury then moved by its own income, within 5
+Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
+at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
@@ -10234,6 +10309,34 @@ civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
 engine asked that when an alliance was offered and not when it was signed, so two
 offers of one kind that crossed were both signed. It asks both times now
 (`Game::alliance_still_open`).
+
+Two players have one Alliance between them, too: `GetAllianceType` answers with a
+single kind. Offers of two kinds that crossed were both signed, and the second
+replaced the first. The second is refused now.
+
+## A team's alliances, and the friend who keeps it from war (2026-12-25)
+
+Teammates "share a permanent diplomatic alliance" (Civilopedia, Teams). It is one
+without a kind, and they may sign one that has a kind on top of it:
+`DiplomaticStateActions` lists all five under `DIPLO_STATE_ALLIED` with
+`TeamOnly="true"`, from Civil Service like any other. The engine took such an
+offer but never listed it among the legal actions, so a person could not make it.
+The computer players could, and hold nearly three at a time in a 4v4. The panel
+also hid the ones they had.
+
+A team goes to war as one, so one pact across the two sides stops all of it:
+"Some member of your team is a friend or ally of a member of this player's team"
+(`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`). The engine asked
+only the two who were named, then tore up the friendships of the rest. In 24
+league 4v4 games between computer players that happened 24 times, in 14 of the
+games. `Game::pact_bars_war` asks every pair, for a surprise war, a justified one
+and a Joint War, and a seat is shown its teammates' pacts so that it knows. The
+same 24 games after it: never, and 46 fronts opened a game where there had been
+62.
+
+Not ported: teammates may also renew an alliance before it ends
+(`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
+game's code and not in its data, so here they sign again once it has run out.
 
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 

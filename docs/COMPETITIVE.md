@@ -14,7 +14,9 @@ CIVVIS treats "tournament rules" as two distinct layers:
 
 ## Implemented competitive behavior
 
-- Official free-for-all and pre-game team relationships and team victory rules.
+- Official free-for-all and pre-game team relationships and team victory rules,
+  including the alliances teammates may sign and the friendships that keep a team
+  from war ([FIDELITY.md](FIDELITY.md)).
 - Deterministic seeded games, stock map sizes/speeds, selectable maps and
   victories, full save/restore, fog-filtered observations, and an omniscient
   spectator view.

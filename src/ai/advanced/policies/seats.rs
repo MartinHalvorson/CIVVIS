@@ -495,6 +495,31 @@ impl AdvancedAi {
         {
             return true;
         }
+        // On a Science seat, `international_space_agency` (+5% empire Science
+        // per Suzerain CS) reclaims a Diplomatic slot from lower-ranked
+        // Diplomatic cards (`cryptography`, `merchant_confederation`, etc.)
+        // without displacing `praetorium`, `music_censorship` (guarded above),
+        // or a bankruptcy-drain card; `integrated_space_cell` (+15% Space
+        // Project Production) reclaims a Military slot from routine Military
+        // filler (`military_research`, `logistics`).
+        if deck.science_core
+            && card == "international_space_agency"
+            && ranks_after
+            && slot == "diplomatic"
+            && current != "praetorium"
+            && !deck.leads_out_of_the_drain(current)
+        {
+            return true;
+        }
+        if deck.science_core
+            && card == "integrated_space_cell"
+            && ranks_after
+            && slot == "military"
+            && matches!(current, "military_research" | "logistics")
+            && !deck.leads_out_of_the_drain(current)
+        {
+            return true;
+        }
         // Late core Science multipliers (`five_year_plan`,
         // `rationalism`) may displace a lower-ranked ordinary
         // Economic filler card (such as Ecommerce, Market
