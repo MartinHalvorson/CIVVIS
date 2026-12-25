@@ -846,6 +846,8 @@ fn named_generals_promote_or_form_exactly_one_land_unit() {
     // the chain no longer jumps an era from Classical to Industrial. She
     // promotes rather than forms: `land_unit_formation` names the level to
     // reach, not a step, so a second level-one General is a no-op.
+    // Her Relic wants a slot, which the Palace has.
+    game.found_city_for(0, position, None);
     skip_to_great_person(&mut game, "joan_of_arc");
     assert_eq!(
         recruit_current_military_person(&mut game, "general"),

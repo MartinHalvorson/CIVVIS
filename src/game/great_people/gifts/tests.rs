@@ -975,8 +975,8 @@ fn each_person_retires_where_their_row_says() {
         assert_eq!(blocker(id, &[district]), None, "{id}");
     }
 
+    assert_eq!(blocker("joan_of_arc", &[]), None, "the Palace has a slot");
     let (mut game, _) = offer("joan_of_arc", &[]);
-    assert_eq!(game.great_person_blocker(0, "general"), None, "the Palace");
     let held = &mut game.players[0].counters;
     held.insert("great_work:relic".to_string(), 1);
     let why = game.great_person_blocker(0, "general").unwrap();
