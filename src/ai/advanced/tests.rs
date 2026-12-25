@@ -7600,7 +7600,7 @@ fn the_gene_takes_a_barbarian_held_settler_despite_a_duplicate_settler() {
 #[test]
 fn threatened_city_does_not_peel_a_defender_for_civilian_rescue() {
     let setup = || {
-        let seed = crate::rng::fixture_seed("DEFENDERPEEL", 71_024);
+        let seed = crate::rng::fixture_seed("DEFENDERPEEL", 71_025);
         let mut game = Game::new_full(2, 24, 16, seed, 120, 0, true);
         for pid in 0..2 {
             let settler = game

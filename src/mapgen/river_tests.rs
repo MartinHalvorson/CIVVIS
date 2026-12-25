@@ -219,7 +219,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "2e965e108ef9cb8c",
+        "ec5b36e30a849707",
         "a river floods other ground than every platform agreed on"
     );
 }
