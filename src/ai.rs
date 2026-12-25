@@ -5620,7 +5620,9 @@ impl BasicAi {
         // queued but before it finishes. Revalidate the queue every turn and
         // bank its progress behind a useful replacement instead of completing
         // a civilian that can never found a city.
-        let practical_settle_site = self.has_practical_settle_site(g, pid);
+        // Nobody without a Settler reads the answer, and a city-state never
+        // has one.
+        let practical_settle_site = settlers > 0 && self.has_practical_settle_site(g, pid);
         if settlers > active_settlers || (settlers > 0 && !practical_settle_site) {
             // A queued Settler is kept while the pipeline `pick_item` would
             // open for it still has room. Keeping only the first one when no

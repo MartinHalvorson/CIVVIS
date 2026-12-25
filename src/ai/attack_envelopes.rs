@@ -2521,6 +2521,12 @@ impl BasicAi {
         }
     }
 
+    /// Whether this board's distances bound an enemy's reach, so that
+    /// [`Self::enemy_attack_envelopes_for_disk`] can leave the distant ones out.
+    pub(super) fn measures_reach(g: &Game) -> bool {
+        ReachRuler::of(g).is_some()
+    }
+
     /// Exact hostile attack envelopes for every hostile unit whose reach can
     /// intersect `disk(center, disk_radius)`, without computing floods for
     /// distant enemies. Falls back to [`Self::enemy_attack_envelopes`] on a
