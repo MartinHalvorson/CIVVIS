@@ -7142,7 +7142,7 @@ impl Game {
         tables: &movement::MovementTables,
         owner: usize,
         unit_is_religious: bool,
-        unit_is_military: bool,
+        can_capture_here: bool,
         occ: &[u32],
     ) -> bool {
         const PF_U_AIR: u8 = 1;
@@ -7157,7 +7157,7 @@ impl Game {
             if (oflags & PF_U_AIR) != 0 || unit_is_religious != ((oflags & PF_U_RELIGIOUS) != 0) {
                 continue;
             }
-            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+            if (oflags & PF_U_MILITARY) != 0 || !can_capture_here {
                 return true;
             }
         }
@@ -7289,7 +7289,6 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & PF_U_RELIGIOUS) != 0;
-        let unit_is_military = (uflags & PF_U_MILITARY) != 0;
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             if trav_base_bit == 0 {
@@ -7398,6 +7397,7 @@ impl Game {
                 if mask != 0 {
                     let occ = self.occ.get_index(to_index);
                     if !occ.is_empty() {
+                        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                         for oid in occ {
                             let o = &self.units[oid];
                             if (mask & (1u64 << o.owner)) == 0 {
@@ -7409,7 +7409,7 @@ impl Game {
                             {
                                 continue;
                             }
-                            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+                            if (oflags & PF_U_MILITARY) != 0 || !can_capture_here {
                                 return false;
                             }
                         }
@@ -7422,7 +7422,7 @@ impl Game {
                         tables,
                         u.owner,
                         unit_is_religious,
-                        unit_is_military,
+                        self.takes_civilians_on(tables, u, uflags, to_tile),
                         occ,
                     )
                 {

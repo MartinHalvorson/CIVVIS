@@ -4199,6 +4199,42 @@ fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
 }
 
 #[test]
+fn the_winner_of_a_religious_fight_moves_in_unless_a_soldier_holds_the_tile() {
+    for (other, enters) in [
+        (None, true),
+        (Some(("builder", 1)), true),
+        (Some(("warrior", 1)), false),
+        (Some(("warrior", 0)), false),
+    ] {
+        let (mut g, center, ring) = controlled_game(3174);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        let apostle = g.spawn_unit("apostle", 0, ring[0]);
+        let escort = g.spawn_unit("warrior", 0, ring[0]);
+        g.units.get_mut(&apostle).unwrap().linked_to = Some(escort);
+        g.units.get_mut(&escort).unwrap().linked_to = Some(apostle);
+        let rival = g.spawn_unit("missionary", 1, center);
+        g.units.get_mut(&rival).unwrap().hp = 1;
+        let other_unit = other.map(|(kind, owner)| g.spawn_unit(kind, owner, center));
+        let fight = Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        };
+        g.apply(0, &fight).unwrap();
+        assert!(!g.units.contains_key(&rival));
+        let stands = if enters { center } else { ring[0] };
+        assert_eq!(g.units[&apostle].pos, stands, "{other:?}");
+        assert_eq!(g.units[&apostle].moves_left, 0.0);
+        assert_eq!(g.units[&escort].pos, ring[0]);
+        assert_eq!(g.units[&escort].linked_to.is_none(), enters, "{other:?}");
+        if let (Some(id), Some((_, owner))) = (other_unit, other) {
+            assert_eq!((g.units[&id].owner, g.units[&id].pos), (owner, center));
+        }
+    }
+}
+
+#[test]
 fn theological_combat_and_condemnation_change_nearby_pressure() {
     let (mut g, center, ring) = controlled_game(3163);
     g.at_war.clear();

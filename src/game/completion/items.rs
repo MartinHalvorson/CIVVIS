@@ -496,14 +496,7 @@ impl Game {
     fn moon_landing_inspires(&mut self, pid: usize) {
         let cities = self.player_city_ids(pid).into_iter();
         let science: f64 = cities.map(|city| self.city_yields(city).science).sum();
-        let bonus = 10.0 * science;
-        let player = &mut self.players[pid];
-        player.culture_lifetime += bonus;
-        if player.civic.is_some() {
-            player.civic_progress += bonus;
-        } else {
-            player.civic_overflow += bonus;
-        }
+        self.study_with_culture(pid, 10.0 * science);
     }
 
     fn complete_product(&mut self, pid: usize, cid: u32, product: Name) -> bool {

@@ -650,6 +650,23 @@ class TestEndToEndAnalyzeAndModes(unittest.TestCase):
             self.assertLess(pr_by_tag["settle-sooner"]["metrics"]["score_ratio"]["delta"], 0.0)
             self.assertGreater(pr_by_tag["raids-cut-tourism"]["metrics"]["score_ratio"]["delta"], 0.0)
 
+    def test_the_seat_plays_the_live_list_unless_told_otherwise(self) -> None:
+        defaults = dgs.load_baseline_genome()
+        forced = dgs.lane_force.parse((dgs.ROOT / "deploy/live-force-on.txt").read_text(encoding="utf-8"))
+        live, name = dgs.baseline_genome()
+        self.assertEqual(live[:len(defaults)], defaults)
+        self.assertEqual(set(live), set(defaults) | set(forced))
+        self.assertEqual(len(live), len(set(live)))
+        self.assertGreater(len(live), len(defaults))
+        self.assertIn(f"{len(live)} genes", name)
+        for lane in dgs.lane_force.lane_files():
+            self.assertLessEqual(set(live), set(dgs.baseline_genome(f"live-{lane}")[0]))
+        self.assertGreater(len(dgs.baseline_genome("live-science")[0]), len(live))
+        self.assertEqual(dgs.baseline_genome("defaults")[0], defaults)
+        self.assertIn("not what a live seat plays", dgs.baseline_genome("defaults")[1])
+        with self.assertRaises(SystemExit):
+            dgs.baseline_genome("live-chess")
+
     def test_dry_run_all_modes_with_stub_binary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

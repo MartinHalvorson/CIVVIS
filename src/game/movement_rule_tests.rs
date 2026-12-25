@@ -1283,6 +1283,18 @@ fn a_death_robot_takes_civilians_at_sea_and_an_embarked_unit_does_not() {
         assert!(g.can_move(mover, center), "{kind} crosses an empty coast");
         let builder = g.spawn_unit("builder", 1, center);
         assert_eq!(g.can_move(mover, center), takes, "{kind}");
+        // Each route search has the step's rule.
+        assert_eq!(g.path_to(mover, center).is_some(), takes, "{kind}");
+        let unit = &g.units[&mover];
+        let [from, to] = [ring[0], center].map(|pos| g.map.tiles.index_of(pos).unwrap());
+        let tiles = &g.map.tiles;
+        let passes = g.neighbor_passer_indexed_for(unit, false);
+        let (start, end) = (&tiles[&ring[0]], &tiles[&center]);
+        assert_eq!(passes(from, to, start, end), takes, "{kind}");
+        let reached = g.flow_past(mover, ring[0], 20.0, false);
+        let at_sea = reached.iter().any(|(pos, _)| *pos == center);
+        assert_eq!(at_sea, takes, "{kind}");
+        drop(passes);
         if !takes {
             continue;
         }

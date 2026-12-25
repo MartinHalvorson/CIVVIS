@@ -39,8 +39,10 @@ Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
 - The **copyright notice** is the user's to accept. A home starts with a copy of
   their options, so the version they accepted is on record there. Without that record
   for the installed version the lab does not start, and it never writes it.
-- The other harnesses see a running Civilization VI and wait, and the lab waits for
-  theirs: agree on who plays when. A game opened by hand always goes first.
+- A run holds the **lock all harnesses share** (`civ6_control/gamelock.py`) from its
+  first game to its last, so none of them starts in between, and it waits while one of
+  them has it. For a long list, agree on who plays when. A game opened by hand always
+  goes first: while a run only waits for it, the lock is free.
 - A game starts only while 24% of the processors are idle and two others at most are
   loading, so the Mac as a whole stays under 90%.
 - Ctrl-C ends the run and its games. A line `stop` in the list, or the operator's halt
