@@ -4,9 +4,11 @@ local here = arg[0]:match("(.*)/[^/]*$") or "."
 local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local entries = assert(source:match("(\n\t\tdvp = .-)\n\t\t%-%- The World Congress standing"))
+local points = assert(source:match("(function CivvisK%.diplomaticPoints%(player%).-\nend)"))
 local function snapshot(player)
- local chunk = assert(loadstring("return {" .. entries .. "\n}"))
+ local chunk = assert(loadstring(points .. "\nreturn {" .. entries .. "\n}"))
  setfenv(chunk, setmetatable({
+  CivvisK = {},
   player = player,
   try = function(fn, fallback)
    local ok, value = pcall(fn)
@@ -32,6 +34,9 @@ end
 local row = snapshot({ GetFavor = function() return 0 end })
 assert(row.favor == 0 and row.favor_per_turn == nil and row.favor_sources == nil,
  "an unavailable API is unknown, never a synthetic zero rate")
+assert(row.dvp == nil)
+local stats = { GetDiplomaticVictoryPoints = function() return 4 end }
+assert(snapshot({ GetStats = function() return stats end }).dvp == 4)
 local p = player(-17, "unused")
 p.GetFavorPerTurnToolTip = function() error("ruleset has no tooltip") end
 row = snapshot(p)
