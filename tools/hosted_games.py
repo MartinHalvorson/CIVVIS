@@ -20,14 +20,16 @@ on a Mac and on runners on 2026-12-25 agreed on every row
 compare those between machines.
 
 The runners are the ones pull requests are checked on, forty at a time for
-everybody. So a batch asks for few of them (`runners_for`), fewer while runs
-are waiting for one, and it waits its turn behind `BATCHES` others.
+everybody. So a batch asks for few of them (`runners_for`), waits its turn
+behind `BATCHES` others, and gets what is free when its build is done
+(`share`, which the workflow asks): five minutes earlier says little.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import json
 import math
@@ -50,9 +52,15 @@ NOT_A_BATCH = ("--analyze", "--list", "--append", "--slice", "--replay-game", "-
 SET_THERE = {"--out": 1, "--jobs": 1, "--quiet": 0}
 #: GitHub takes 65,535 characters of input for a run, over all of them.
 MOST_INPUT = 60_000
-#: The most runners one batch asks for, and how many batches play at a time.
+#: The most runners one batch asks for, and how many batches go at a time. A
+#: batch holds one runner for the four to six minutes of its build and the
+#: others for about three, so three batches seldom play at the same moment.
 MOST_RUNNERS = 10
-BATCHES = 2
+BATCHES = 3
+#: How many jobs run at a time for the whole account, and how many of them stay
+#: free for the gate: a pull request with Rust in it asks for about ten at once.
+ALL_RUNNERS = 40
+LEFT_FREE = 10
 #: Seconds from one game's end to the next on a runner with its cores all busy:
 #: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
 #: may run to turn 250, take as long.
@@ -123,19 +131,37 @@ def unpacked(text: str) -> dict[str, Any]:
     return json.loads(zlib.decompress(base64.b64decode(text)))
 
 
-def runners_for(games: int, waiting: int = 0) -> int:
-    """How many runners a batch of `games` asks for, with `waiting` runs of
-    others without one."""
+def runners_for(games: int) -> tuple[int, int]:
+    """How many runners a batch of `games` asks for, and how many it needs to
+    be done before its jobs run out of time."""
     seconds = games * SECONDS_A_GAME
     needed = math.ceil(seconds / MOST_SECONDS_A_RUNNER)
     if needed > MOST_RUNNERS:
         most = int(MOST_RUNNERS * MOST_SECONDS_A_RUNNER / SECONDS_A_GAME)
         raise Refused(f"{games:,} games are too many for one batch: at most {most:,}")
-    polite = MOST_RUNNERS // 2 if waiting else MOST_RUNNERS
-    return max(needed, min(math.ceil(seconds / SECONDS_A_RUNNER), polite))
+    return max(needed, min(math.ceil(seconds / SECONDS_A_RUNNER), MOST_RUNNERS)), needed
 
 
 # --- on the runner -----------------------------------------------------------
+
+
+def share(asked: int, least: int, busy: int) -> int:
+    """How many of the runners a batch asked for it gets, with `busy` jobs
+    running or waiting: what is free beyond the gate's part, and a third of
+    them in any case, so that a busy hour makes a batch slow and not endless."""
+    free = ALL_RUNNERS - LEFT_FREE - busy
+    return min(asked, max(free, least, math.ceil(asked / 3)))
+
+
+def busy_runners(now: dt.datetime) -> int:
+    """The jobs that hold a runner or wait for one, over all workflows."""
+    runs = [run for status in ("in_progress", "queued")
+            for run in api(f"actions/runs?status={status}&per_page=100")["workflow_runs"]
+            # GitHub lists a few dead runs as queued for good.
+            if age(run, now) < 6 * 3600]
+    with ThreadPoolExecutor(8) as pool:
+        jobs = pool.map(lambda run: api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"], runs)
+        return sum(job["status"] in ("in_progress", "queued") for some in jobs for job in some)
 
 
 def play_slice(plan: dict[str, Any], index: int, of: int, binary: str, out: Path,
@@ -229,14 +255,23 @@ def commit_to_play(asked: str | None) -> str:
     return commit
 
 
+def check_flags(runs: Sequence[Sequence[str]], commit: str) -> None:
+    """Refuse a flag that `gene_screen` does not read at `commit`.
+
+    It refuses one itself, but when its turn comes: on 2026-12-25 a second arm
+    with a flag of another branch cost the build, the first arm and five
+    runners. `gene_screen` takes the flags it knows from the same words in its
+    source (`unknown_flags`), and leaves out its tests, which this does not."""
+    known = set(git("grep", "-hoE", '"--[a-z0-9-]+', commit, "--",
+                    "src/bin/gene_screen.rs", "src/bin/gene_screen").stdout.split())
+    unknown = sorted({word for args in runs for word in args
+                      if word.startswith("--") and f'"{word}' not in known})
+    if unknown:
+        raise Refused(f"gene_screen at {commit[:10]} does not read {' '.join(unknown)}")
+
+
 def age(run: dict[str, Any], now: dt.datetime) -> float:
     return (now - dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))).total_seconds()
-
-
-def waiting_runs(runs: Sequence[dict[str, Any]], now: dt.datetime) -> int:
-    """Runs that have been without a runner for a while. A new one gets its
-    runner in seconds, and GitHub lists a few dead ones as queued for good."""
-    return sum(90 < age(run, now) < 6 * 3600 for run in runs)
 
 
 def say(text: str) -> None:
@@ -256,11 +291,11 @@ def my_turn() -> None:
         time.sleep(30)
 
 
-def start(plan: str, commit: str, runners: int) -> int:
+def start(plan: str, commit: str, runners: int, least: int) -> int:
     """Start the workflow and say which run it is."""
     batch = f"{commit[:10]}-{secrets.token_hex(4)}"
     inputs = {"batch": batch, "commit": commit, "runners": json.dumps(list(range(runners))),
-              "plan": plan}
+              "least": str(least), "plan": plan}
     api(f"actions/workflows/{WORKFLOW}/dispatches", "--method", "POST", "--input", "-",
         stdin=json.dumps({"ref": "main", "inputs": inputs}))
     for _ in range(24):
@@ -303,23 +338,22 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
     plan = packed(plan_of(runs))
     games = sum(games_of(args) for args in runs)
     commit = commit_to_play(commit)
+    check_flags(runs, commit)
     my_turn()
-    queued = api("actions/runs?status=queued&per_page=100")["workflow_runs"]
-    waiting = waiting_runs(queued, dt.datetime.now(dt.timezone.utc))
-    count = runners_for(games, waiting)
+    count, least = runners_for(games)
     if runners:
         count = max(1, min(runners, MOST_RUNNERS))
     # Each runner then has a game of the longest run, so none sends nothing.
     count = min(count, max(games_of(args) for args in runs))
     began = time.monotonic()
-    run = start(plan, commit, count)
+    run = start(plan, commit, count, min(least, count))
     state = {"run": run, "runs": [{"out": str(Path(value_of(args, "--out") or "").resolve()),
                                    "games": games_of(args)} for args in runs]}
     kept = Path(state["runs"][0]["out"]).parent / f"hosted-run-{run}.json"
     kept.parent.mkdir(parents=True, exist_ok=True)
     kept.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
-    say(f"run {run}: {games} games in {len(runs)} run(s) at {commit[:10]} on {count} runner(s)"
-        + (f", few because {waiting} runs are waiting for one" if waiting else ""))
+    say(f"run {run}: {games} games in {len(runs)} run(s) at {commit[:10]} on {count} runner(s), "
+        "or fewer if the gate needs them")
     say(f"if this stops before the rows are here: python3 tools/hosted_games.py fetch {kept}")
     finish(state)
     say(f"{games} games are back after {(time.monotonic() - began) / 60:.1f} min")
@@ -339,10 +373,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     slice_.add_argument("--of", type=int, required=True)
     slice_.add_argument("--binary", required=True)
     slice_.add_argument("--out", type=Path, required=True)
+    share_ = sub.add_parser("share", help="on a runner: the runners this batch gets now")
+    share_.add_argument("--asked", required=True, help="a JSON list, one number for each runner")
+    share_.add_argument("--least", type=int, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "slice":
             play_slice(unpacked(os.environ["PLAN"]), args.index, args.of, args.binary, args.out)
+        elif args.command == "share":
+            asked = len(json.loads(args.asked))
+            busy = busy_runners(dt.datetime.now(dt.timezone.utc))
+            got = share(asked, args.least, busy)
+            say(f"{busy} jobs run or wait for a runner: {got} of {asked} for this batch")
+            print(json.dumps(list(range(got))))
         elif args.command == "fetch":
             finish(json.loads(args.state.read_text(encoding="utf-8")))
         else:

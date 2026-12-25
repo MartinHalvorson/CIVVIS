@@ -7317,6 +7317,7 @@ The mission tooltips named the Online prices at every speed. They read the game'
 own now (`mission_gold`).
 
 
+
 ## Giving a captured city back (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |

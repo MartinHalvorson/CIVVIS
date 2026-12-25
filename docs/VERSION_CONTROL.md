@@ -1032,9 +1032,10 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
 `hosted-run-*.json` beside the rows brings them later, for three days.
 
 - The runners are the forty that pull requests are checked on. The tool asks
-  for as few as the games need, ten at most and five while runs are waiting,
-  and lets two batches play at a time. Do not start the workflow
-  (`games-manual-only.yml`) around it.
+  for as few as the games need, ten at most, and lets three batches go at a
+  time. When its build is done a batch gets what is free beyond ten runners
+  for the gate, and a third of what it asked for in any case. Do not start the
+  workflow (`games-manual-only.yml`) around it.
 - Only the games are the same: the times on the rows are the runner's, and
   runners differ by a third. A question about speed goes to one machine.
 - Play a test there, not self-play for the ledger, which has its own hosts
