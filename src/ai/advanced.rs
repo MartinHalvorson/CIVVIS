@@ -4801,6 +4801,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The appointment turn of the air surge under way when this seat's conquest
+    /// was handed to another lane on the live clock. That surge may finish. See
+    /// `advanced/stalled_conquest_takes_science.rs`.
+    conquest_surge_appointed: Option<u32>,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
