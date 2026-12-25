@@ -626,9 +626,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Trade Route's way, worth 15, and do not double its Gold outright.
     // 2026-12-25. A ten-point Warrior award in native combat gave the AI
     // 11 XP at Prince through 15 at Deity. Carry that step into levels 9 and 10.
+    // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba2e8bbf45e9cec5"
+        "fnv1a64:ba174b9b38f36c0a"
     );
 }
 
