@@ -3129,11 +3129,12 @@ from the kinds that can be done, as the live ones are.
 draws from. In two games with five recorded players each, 22 draws can be tied to
 the one quest that appeared. The lists below have the logged length in all 22, and
 the quest asked for stands at the drawn place in 20. In the other two a District
-is one place off.
+is one place off. That count leaves out what a leader may never have: Mvemba's
+Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
 
 | List | Civilization VI | CIVVIS before |
 |---|---|---|
-| Units | of the player's era, and needing a technology or civic: 4 in the Ancient era in 13 of 13 draws | also Warriors, Slingers and Scouts: 7 |
+| Units | of the player's era, and needing a technology or civic: 4 in all 13 draws of the first 30 turns | also Warriors, Slingers and Scouts: 7 |
 | Districts | a Government Plaza or Diplomatic Quarter only while the player has none | always both |
 | Great People | a class whose first person is at most one era ahead: no Engineer in the Ancient era, no Artist before the Medieval, no Musician before the Renaissance | all nine from the start |
 | A Trade Route | also before the first route is open: 7 of 7 asked in the first ten turns | only with a route open |
