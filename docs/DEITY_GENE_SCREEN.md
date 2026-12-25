@@ -62,7 +62,7 @@ and turn-100 survival and cities lost) at roughly half the compute cost of full
 250-turn games. ⚠ Do not add `--turns 250` to it to read wins: nothing in it
 slows the rivals after turn 120. They win by Science at a median turn 130 (53 of
 60 games), where live ones do at 173, and a seat on the live rules wins 12% there
-against 63% on `rhai-5-live-whole`. The tool warns.
+against 45% on `rhai-5-live-whole`. The tool warns.
 
 Note on `rhai-5-live-whole` (refitted 2026-12-25, #9791): this is the profile for
 win rates. Its rivals are those of #9754 on the yields live ones have
@@ -79,9 +79,10 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | pace 1000 | 100 | 74% | | turn 186 | Science 11, Diplomacy 11, Culture 4 |
 | pace 480, new maps | 150 | 72% | turn 146 | turn 174 | Science 35, Diplomacy 4, Culture 2, Religion 1 |
 | **pace 480, `--rival-statue 100:89-116` (the profile), same maps** | **150** | **63%** | **turn 153** | **turn 173** | **Science 37, Diplomacy 16, Culture 2, Religion 1** |
+| **the profile after #9804, same maps** | **150** | **45%** | **turn 156** | **turn 174** | **Science 71, Diplomacy 8, Religion 3** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
-The pass marks were written before the last two simulated rows were played:
+The pass marks were written before the last three simulated rows were played:
 Science wins at turn 169 to 179 and rivals' Diplomatic wins in at most 15% of
 games. Without `--rival-statue` our seat finished the Statue of Liberty in 50 of
 150 games; live it never has at Deity, and a rival did in all ten with every
@@ -93,9 +94,11 @@ What it does not get right:
   67% of 36 live ones of 2026-12-20 to 12-23. Our rules have changed since, so part
   of that may be real. Judge survival on nothing here until live games of today's
   rules say so. Rivals open 2.6 wars on it by then, live 2.0.
-- **Aid Requests:** 3.1 had passed by turn 130, live 0.95 in 66 games. #9804 changes
-  who may ask.
-- 28 of the 94 Diplomatic wins came before turn 150, live none of five.
+- **Aid Requests** are about right since #9804: 1.1 had passed by turn 130, live 0.95
+  in 66 games. Before it 3.1 had, and 28 of our 94 Diplomatic wins came before turn
+  150; now 4 of 68 do, live none of five. Six other changes of that night lie between
+  the two rows, so the 18 points of wins between them are not all this one's. Do not
+  pool Diplomatic wins from before and after.
 
 Read a win effect here as a comparison of two seats on the same maps, never as a
 forecast of the live rate.

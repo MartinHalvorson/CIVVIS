@@ -119,6 +119,10 @@ impl DisasterSites {
     }
 }
 
+/// `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN`. The live turns that show what
+/// counts as damage are in `docs/FIDELITY.md`, "Aid Requests are voted on".
+const AID_DAMAGE_MIN: u32 = 4;
+
 /// For saves: a world whose volcanoes sleep and whose rivers never rose.
 pub(super) fn no_disaster_yet(sites: &DisasterSites) -> bool {
     sites.is_untouched()
@@ -940,6 +944,39 @@ impl Game {
         district_effect.is_some_and(|effect| self.city_district_effect(city, effect) > 0.0)
     }
 
+    /// For each player, the citizens disasters have killed so far, and those
+    /// and its pillaged buildings together.
+    pub(super) fn disaster_harm(&self) -> Vec<(u32, u32)> {
+        let mut harm = vec![(0, 0); self.players.len()];
+        for (owner, losses) in &self.chronicle.disasters.losses {
+            harm[*owner] = (losses.citizens, losses.citizens);
+        }
+        for city in self.cities.values() {
+            harm[city.owner].1 += city.pillaged_buildings.len() as u32;
+        }
+        harm
+    }
+
+    /// `EMERGENCY_TRIGGER_PLAYER_LOSES_POP_TO_RANDOM_EVENT`: whoever this turn's
+    /// disaster cost a citizen, and [`AID_DAMAGE_MIN`] citizens and buildings in
+    /// all, may ask for aid.
+    pub(super) fn let_the_stricken_ask(&mut self, before: &[(u32, u32)]) {
+        let after = self.disaster_harm();
+        for (pid, (then, now)) in before.iter().zip(after).enumerate() {
+            if now.0 > then.0 && now.1 >= then.1 + AID_DAMAGE_MIN {
+                self.ask_for_aid(pid, NativeCompetitionTrigger::RandomDisasterPopulationLoss);
+            }
+        }
+    }
+
+    /// One disaster that kills `citizens` of `city_id` and does nothing else.
+    #[cfg(test)]
+    pub(super) fn one_disaster_kills(&mut self, city_id: u32, citizens: i32) {
+        let before = self.disaster_harm();
+        self.disaster_population_loss(city_id, citizens);
+        self.let_the_stricken_ask(&before);
+    }
+
     /// Kill citizens of a city a disaster reached, never below one.
     pub(super) fn disaster_population_loss(&mut self, city_id: u32, loss: i32) {
         let owner = self.cities[&city_id].owner;
@@ -949,10 +986,6 @@ impl Game {
         let killed = (before - city.pop).max(0) as u32;
         if city.pop < before {
             self.tally_disaster_loss(owner, |losses| losses.citizens += killed);
-            self.ask_for_aid(
-                owner,
-                NativeCompetitionTrigger::RandomDisasterPopulationLoss,
-            );
         }
     }
 
@@ -1408,6 +1441,12 @@ impl Game {
     /// is the exception: the game rolls on a wheel of one that turn, and
     /// nothing new strikes.
     pub(super) fn process_disasters(&mut self, climate_changed: bool) {
+        let before = self.disaster_harm();
+        self.turn_the_wheel(climate_changed);
+        self.let_the_stricken_ask(&before);
+    }
+
+    fn turn_the_wheel(&mut self, climate_changed: bool) {
         self.advance_storms();
         self.lift_expired_droughts();
         self.advance_fires();
