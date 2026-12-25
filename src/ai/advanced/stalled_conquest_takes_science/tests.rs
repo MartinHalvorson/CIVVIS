@@ -273,6 +273,13 @@ fn an_idle_conquest_is_left_from_turn_75() {
     assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "a live board");
     live.difficulty = "deity".to_string();
     assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "live at Deity");
+    let mut filmed = ai.clone();
+    filmed.set_keeps_its_assignment();
+    assert_eq!(lane(&g, &filmed), VictoryTarget::Domination, "as filmed");
+    let mut later = g.clone();
+    later.turn = 125;
+    assert_eq!(lane(&later, &filmed), VictoryTarget::Science, "as filmed");
+    assert_eq!(lane(&later, &ai), VictoryTarget::Culture);
     let mut closed = g.clone();
     closed.victory_conditions.culture = false;
     assert_eq!(lane(&closed, &ai), VictoryTarget::Science);
@@ -343,6 +350,9 @@ fn an_idle_duel_on_level_terms_is_left_for_diplomacy() {
     let mut live = open.clone();
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
     assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "a live board");
+    let mut filmed = ai.clone();
+    filmed.set_keeps_its_assignment();
+    assert_eq!(lane(&open, &filmed), VictoryTarget::Domination, "as filmed");
 
     let mut closed = open.clone();
     closed.victory_conditions.diplomatic = false;
