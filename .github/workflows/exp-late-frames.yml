@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): when has the browser compiled the vector fill a second time, and does one small fill at load bring it forward?
+# runner"): which layer of the playing front page makes the browser take 11 ms to put a frame together?
 
 on:
   pull_request:
@@ -26,17 +26,14 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          CORES: '0,2'
-          OLD: '3bd852185aa5f3d1304777c0ee1033cc93c5e96c'
-          NEW: '3bd852185aa5f3d1304777c0ee1033cc93c5e96c'
+          PAGES: ',?mode=fronts'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """First visits to a published page with app.js and app_setup.js of a commit, as it is (base) and with one small fill of the software globe when the script loads (warm): how long each fill takes, and when the browser has compiled it a second time."""
-          import base64, collections, hashlib, re, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          """What the browser's own thread pays to put a frame of a playing page together, without a graphics processor: its layers, the styles that need a surface of their own, and the cost with each layer hidden."""
+          import collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
-          ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
-          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
-          kept, lock, SETUPS, NOW = {}, threading.Lock(), {}, ["published"]
+          SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+          kept, lock, PAGES = {}, threading.Lock(), os.environ.get("PAGES", ",?mode=fronts").split(",")
           class Site(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
               def log_message(self, *_): pass
@@ -47,77 +44,87 @@ jobs:
                           try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
                           except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
                   status, kind, body = kept[self.path]
-                  if NOW[0] in SETUPS and ("/app_setup.js" in self.path or "/assets/app.js" in self.path): body = SETUPS[NOW[0]](body, "/app_setup.js" in self.path)
-                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path else "no-cache"); self.end_headers(); self.wfile.write(body)
+                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
                   except OSError: pass
           class Server(http.server.ThreadingHTTPServer):
               daemon_threads = True
               def handle_error(self, *_): pass
+          class Dev(headless.Devtools):
+              def _listen(self):
+                  self.trace, self.done = [], threading.Event()
+                  while self.alive:
+                      m = json.loads(self.ws.recv())
+                      if "id" in m:
+                          with self.lock: waiting = self.answers.pop(m["id"], None)
+                          if waiting: waiting.put(m)
+                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
+                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
           site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
-          PAGE = """(() => { if (top !== window || !location.pathname.startsWith('/test')) return; const m = window.__m = {arm: ARM, turns: {}}; const now = () => Math.round(performance.now());
-            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.picture = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
-            addEventListener('DOMContentLoaded', () => { m.read = now(); m.warm = window.__warm; const was = window.planetSoftFillFast; m.fills = [];
-              if (was) window.planetSoftFillFast = function (...a) { const t = performance.now(); try { return was.apply(this, a); } finally { m.fills.push([Math.round(t), +(performance.now() - t).toFixed(1)]); } }; });
-            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); m.baked = +!!window.__civvisBeta?.opening?.baked; })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
-            try { new PerformanceObserver(l => l.getEntries().forEach(e => { m.largest = Math.round(e.startTime); })).observe({type: 'largest-contentful-paint', buffered: true}); } catch {}
-            new PerformanceObserver(l => l.getEntries().forEach(e => { if (!m.turns[2]) m.busy = (m.busy || 0) + Math.round(e.duration); })).observe({type: 'longtask', buffered: true});
-            let last = 0; const step = t => { if (m.world && last && t - last > 50) { m.late = (m.late || 0) + Math.round(t - last); m.worst = Math.max(m.worst || 0, Math.round(t - last)); } last = t; if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
-              try { const turn = state?.turn; for (const n of [2, 3, 5, 10]) if (turn >= n && !m.turns[n]) m.turns[n] = now(); } catch {} requestAnimationFrame(step); }; requestAnimationFrame(step); })();"""
-          KEYS = ["fill 1", "slow till", "slow fills", "slow ms", "picture", "largest", "read", "world", "engine", "turn 2", "turn 5", "turn 10", "busy", "late", "worst", "baked"]
-          def visit(dev, seconds, page):
-              dev.call("Page.navigate", {"url": base.replace("127.0.0.1", "localhost") + "/about"}); time.sleep(1.5); dev.call("Page.navigate", {"url": base + "/test/" + page}); time.sleep(seconds)
-              m = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify(window.__m || {})", "returnByValue": True})["result"]["value"]); t = m.get("turns", {})
-              fills = m.get("fills") or []; slow = 0
-              for i, (_, ms) in enumerate(fills):
-                  if ms > 5: slow = i + 1
-              print("   fills:", " ".join(f"{t}:{ms}" for t, ms in fills[:14]), "...", " ".join(f"{t}:{ms}" for t, ms in fills[max(14, slow - 2):slow + 3]), "warm", m.get("warm"))
-              return {"fill 1": fills[0][0] if fills else None, "slow till": fills[slow - 1][0] if slow else 0, "slow fills": slow, "slow ms": round(sum(ms for _, ms in fills[:slow])), **{k: m.get(k) for k in ("picture", "largest", "read", "world", "engine", "late", "worst", "baked", "busy")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
-          def browser(arm, cores):
-              prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
-              command = [EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-features=BackForwardCache", "--window-size=1366,720", "about:blank"]
-              run = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              if cores: subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {run.pid}).ProcessorAffinity = {(1 << cores) - 1}"], capture_output=True)  # its children take it over
+
+          def layers(dev):
+              seen = []
+              dev.layers = None; dev.call("DOM.enable"); dev.call("LayerTree.enable"); time.sleep(1.5); tree = dev.layers or []
+              for l in tree:
+                  if l.get("invisible"): continue
+                  name = "?"
+                  if l.get("backendNodeId"):
+                      try: n = dev.call("DOM.describeNode", {"backendNodeId": l["backendNodeId"]})["node"]; a = dict(zip(n.get("attributes", [])[::2], n.get("attributes", [])[1::2])); name = n["nodeName"].lower() + (f"#{a['id']}" if a.get("id") else "") + "".join(f".{c}" for c in a.get("class", "").split()[:3])
+                      except RuntimeError: pass
+                  try: why = dev.call("LayerTree.compositingReasons", {"layerId": l["layerId"]}).get("compositingReasonIds", [])
+                  except RuntimeError: why = []
+                  seen.append((name, l.get("backendNodeId"), round(l["width"]), round(l["height"]), l.get("drawsContent"), why))
+              dev.call("LayerTree.disable"); return seen
+          class Dev2(Dev):
+              layers = None
+              def _listen(self):
+                  self.trace, self.done = [], threading.Event()
+                  while self.alive:
+                      m = json.loads(self.ws.recv())
+                      if "id" in m:
+                          with self.lock: waiting = self.answers.pop(m["id"], None)
+                          if waiting: waiting.put(m)
+                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
+                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
+                      elif m.get("method") == "LayerTree.layerTreeDidChange" and m["params"].get("layers"): self.layers = m["params"]["layers"]
+          def viz(dev, seconds=1.6):
+              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,viz,cc", "transferMode": "ReportEvents"}); time.sleep(seconds); dev.call("Tracing.end"); dev.done.wait(60)
+              names = {(e["pid"], e["tid"]): e["args"]["name"] for e in dev.trace if e.get("name") == "thread_name"}; got = collections.defaultdict(lambda: [0, 0.0])
+              for e in dev.trace:
+                  if e.get("ph") == "X" and "Viz" in names.get((e["pid"], e["tid"]), ""): g = got[e["name"]]; g[0] += 1; g[1] += e.get("dur", 0) / 1000
+              quads, passes = got["SoftwareRenderer::DoDrawQuad"], got["DirectRenderer::DrawRenderPass"]; frames = max(got["DirectRenderer::DrawFrame"][0], got["Display::DrawAndSwap"][0], 1)
+              return {"frames a s": round(frames / seconds), "quads": round(quads[0] / frames, 1), "ms": round(quads[1] / frames, 2), "passes": round(passes[0] / frames, 1), "names": sorted(got, key=lambda k: -got[k][1])[:9]}
+          for page_ in PAGES:
+              prof = tempfile.mkdtemp(prefix="exp-"); port = 9471; w, h = os.environ.get("WINDOW", "1366,720").split(",")
+              run = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={w},{h}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               try:
                   for _ in range(60):
                       try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.5)
-                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); time.sleep(2); NOW[0], where = arm.split(":")
-                  dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))}); return visit(dev, 8, where)
+                  dev = Dev2(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.navigate", {"url": base + "/test/" + page_}); start = time.time()
+                  while time.time() - start < 60:
+                      time.sleep(.5)
+                      try:
+                          if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= 12: break
+                      except RuntimeError: pass
+                  print(f"\n== {page_ or 'front page'} {w}x{h}", flush=True); first = viz(dev); print("  as it is", json.dumps(first), flush=True); tree = layers(dev)
+                  for l in tree: print("  layer", l[0], f"{l[2]}x{l[3]}", "draws" if l[4] else "-", ",".join(l[5]))
+                  # every element that needs a surface of its own, by its style
+                  print("  styles:", dev.evaluate("""JSON.stringify([...document.querySelectorAll('body *')].filter(e => e.getClientRects().length).flatMap(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), why = []; if (s.filter !== 'none') why.push('filter ' + s.filter.slice(0, 40)); if (s.backdropFilter && s.backdropFilter !== 'none') why.push('backdrop ' + s.backdropFilter); if (s.maskImage && s.maskImage !== 'none') why.push('mask ' + s.maskImage.slice(0, 30)); if (s.mixBlendMode !== 'normal') why.push('blend ' + s.mixBlendMode); if (+s.opacity < 1 && r.width * r.height > 2000) why.push('opacity ' + s.opacity); if (s.willChange !== 'auto') why.push('will ' + s.willChange); if (s.isolation !== 'auto') why.push('isolate'); const moving = e.getAnimations().filter(a => a.playState === 'running').map(a => a.animationName || a.transitionProperty); if (moving.length) why.push('moves ' + moving.join('+')); return why.length ? [`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className?.baseVal ?? e.className).split(' ').slice(0, 2).join('.')} ${Math.round(r.width)}x${Math.round(r.height)}: ${why.join('; ')}`] : []; }).slice(0, 90))"""), flush=True)
+                  names = []
+                  for l in tree:
+                      if l[1] and l[0] not in ("?", "html", "#document", "body") and l[0] not in [n for n, _ in names]: names.append((l[0], l[1]))
+                  dev.call("DOM.getDocument", {"depth": 0})
+                  for k, (name, node) in enumerate(names[:26]):
+                      try: obj = dev.call("DOM.resolveNode", {"backendNodeId": node})["object"]["objectId"]
+                      except RuntimeError: continue
+                      dev.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": "function () { this.__was = this.style.cssText; this.style.setProperty('display', 'none', 'important'); }"}); time.sleep(.35); got = viz(dev, 1.2); got.pop("names"); print(f"  without {name}", json.dumps(got), flush=True)
+                      dev.call("Runtime.callFunctionOn", {"objectId": obj, "functionDeclaration": "function () { this.style.cssText = this.__was; }"}); time.sleep(.2)
+                      if k % 5 == 4: again = viz(dev, 1.2); again.pop("names"); print("  as it is", json.dumps(again), flush=True)
+                  for what, css in [x.split("=>", 1) for x in os.environ.get("CSS", "").split("||") if x]:
+                      dev.evaluate(f"(() => {{ const s = document.createElement('style'); s.id = 'probe'; s.textContent = {json.dumps(css)}; document.head.append(s); }})()"); time.sleep(.4); got = viz(dev, 1.5); got.pop("names"); print(f"  {what}", json.dumps(got), flush=True); dev.evaluate("document.getElementById('probe').remove()"); time.sleep(.2)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
-          med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
-          def get(path): return urllib.request.urlopen(base + path, timeout=90).read().decode()
-          shim = get("/test/shim.js"); bank = shim[shim.index("OPENING_BANK"):]; bank = bank[:bank.index("OPENING_SEED")]
-          for at, seed, version in [("", *x) for x in re.findall(r'"?(\d+)"?:"([0-9a-f]+)"', bank[:bank.index("modes")])] + [(a, s, v) for a, s, v in re.findall(r'at:"([^"]+)",seeds:\{"?(\d+)"?:"([0-9a-f]+)"', bank)]: urllib.request.urlopen(f"{base}/test/assets/openings/{at}{seed}.json.gz?v={version}", timeout=90).read(); print("world", at, seed, flush=True)
-          BUILT = pathlib.Path(tempfile.mkdtemp(prefix="built-"))
-          for arm in ("old", "new"):
-              sha = os.environ[arm.upper()]; subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", sha], check=True); (BUILT / arm).mkdir()
-              for name in ("app.js", "app_setup.js"):
-                  raw = BUILT / arm / f"raw_{name}"; raw.write_bytes(subprocess.run(["git", "show", f"{sha}:web/assets/{name}"], check=True, capture_output=True).stdout)
-                  subprocess.run(f'npx --yes esbuild@0.24.0 "{raw}" --minify-whitespace --minify-syntax --minify-identifiers --charset=utf8 --legal-comments=none "--outfile={BUILT / arm / name}"', shell=True, check=True, capture_output=True); print(arm, name, (BUILT / arm / name).stat().st_size, flush=True)
-          def of(arm):
-              def give(body, setup):
-                  first = body[:body.index(b"\n") + 1] if body.startswith(b"//#") else b""; return first + (BUILT / arm / ("app_setup.js" if setup else "app.js")).read_bytes()
-              return give
-          WARM = b"""
-          ;(() => { if (PLANET_GPU_EARLY) return; const began = performance.now();
-            const module = new WebAssembly.Module(Uint8Array.from(atob(PLANET_SOFT_FILL), code => code.charCodeAt(0))), {fill, memory, __heap_base:start} = new WebAssembly.Instance(module, {}).exports;
-            const wide = 512, rows = 128, words = start.value + 15 & ~15, to = words + 256, zeros = to + 4 * rows + 16; memory.grow(zeros + 4 * wide * rows + 65600 - memory.buffer.byteLength + 65535 >> 16);
-            new Int32Array(memory.buffer, to, rows).fill(wide); const frame = new Int32Array(memory.buffer, words, 64); frame.set([zeros, zeros, 0, zeros, zeros, to]); frame[42] = zeros;
-            frame.set([wide, 0, rows, 0, wide >> 2, 512, 0, 0], 43); new Float32Array(memory.buffer, words, 64).set([4096, 256, 256, 64, 0, 0, 1, 1, 0, 0, 0, 1, 0], 51); const at = performance.now(); fill(words);
-            window.__warm = [Math.round(began), +(at - began).toFixed(1), +(performance.now() - at).toFixed(1)]; window.__warmModule = module; })();"""
-          def warm(body, setup): made = of("new")(body, setup); return made + WARM if setup else made
-          SETUPS.update(base=of("new"), warm=warm)
-          ARMS = os.environ.get("ARMS", "base:,warm:,base:?mode=fronts,warm:?mode=fronts").split(",")
-          for where in ("", "?mode=fronts"): print("warm", browser("published:" + where, 0), flush=True)  # the files fetched, and not counted
-          for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
-              rows = collections.defaultdict(list)
-              for r in range(ROUNDS):
-                  for arm in ARMS[r % len(ARMS):] + ARMS[:r % len(ARMS)]:
-                      got = browser(arm, cores); rows[arm].append(got); print(f"cores {cores or 'all'} round {r} {arm:18} " + ", ".join(f"{k} {v}" for k, v in got.items() if v is not None), flush=True)
-              print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>11}" for k in KEYS))
-              for arm in ARMS: got = rows[arm]; print(f"{arm:18}{len(got):>3} " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>11}" for k in KEYS), flush=True)
           EOF_PY
-          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 6
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
