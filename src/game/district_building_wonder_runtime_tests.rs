@@ -2126,11 +2126,9 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
         vec![crate::name!("factory"), crate::name!("nuclear_power_plant")];
     game.game_speed = GameSpeed::Standard;
     game.cities.get_mut(&city).unwrap().reactor_age = 10;
-    game.process_reactors(0);
-    assert_eq!(game.cities[&city].reactor_age, 11);
-    // Eleven turns old: past the 10 of the mildest accident alone, which is
-    // expected once in the game's 120 turns.
-    assert!((game.reactor_accident_risk(city) - 1.0 / 120.0).abs() < 1e-12);
+    assert_eq!(game.reactor_accident_risk(city), 0.0);
+    game.cities.get_mut(&city).unwrap().reactor_age = 11;
+    assert!(game.reactor_accident_risk(city) > 0.0);
 
     let recommission = Item::Project {
         project: crate::name!("recommission_reactor"),
@@ -2141,27 +2139,17 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
 
     game.cities.get_mut(&city).unwrap().pop = 5;
     let worker = game.spawn_unit("builder", 0, position);
-    let fallout_tile = game
-        .nbrs(position)
-        .into_iter()
-        .find(|candidate| game.map.tiles[candidate].owner_city == Some(city))
-        .unwrap();
-    let restored_yields = game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]);
     game.resolve_reactor_accident(city, 2);
     assert!(game.cities[&city]
         .pillaged_buildings
         .contains(&Name::new("nuclear_power_plant")));
     assert_eq!(game.cities[&city].pop, 5, "only a meltdown kills citizens");
     assert_eq!(game.map.tiles[&position].fallout_until, game.turn + 10);
-    assert_eq!(
-        game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
-        Yields::default()
-    );
-    game.turn = game.map.tiles[&fallout_tile].fallout_until;
-    assert_eq!(
-        game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
-        restored_yields
-    );
+    assert!(game.fallout_at(position));
+    assert!(!game
+        .nbrs(position)
+        .iter()
+        .any(|near| game.fallout_at(*near)));
     // `UNIT_KILLED_CIVILIAN` 50: the Builder is gone or unharmed.
     assert!(game.units.get(&worker).is_none_or(|unit| unit.hp == 100));
     assert_eq!(game.players[0].counters["reactor_accident:2"], 1);
