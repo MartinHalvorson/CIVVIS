@@ -13155,7 +13155,12 @@ impl From<GameSer> for Game {
             .filter(|player| player.is_major())
             .map(|player| player.civ.clone())
             .collect();
-        let mut rules = Rules::for_game(s.seed, s.future_tree_layout.as_ref(), s.future_era);
+        let mut rules = Rules::for_game(
+            s.seed,
+            s.future_tree_layout.as_ref(),
+            s.base_ruleset,
+            s.future_era,
+        );
         if has_unknown_terrain {
             // Mirror-only terrain is injected after normal ruleset loading so it
             // survives a save round trip without changing the audited fingerprint.
