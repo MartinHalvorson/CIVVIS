@@ -379,7 +379,7 @@ eight of the eleven named setups it won none, and those fits are bounds. To
 measure them from both sides they need a stronger reference than Prince.
 
 The 2026-12-25 run (`2026-12-25-c93012f`) is a quarter of a full one, of the two
-four-player fits alone, and is fitted alone. The setups' tables follow. Four
+four-player fits alone, and is fitted alone. The setups are below. Four
 things changed under it: the civilizations are drawn now, computer players'
 yield bonus went up one step at every level (#9562), maps follow the shipped
 scripts (#9474), and with up to four players everybody defends their cities
@@ -403,6 +403,34 @@ pool tables, where Rome's had won 328 of 960.
 
 Most of a margin is the anchor's, since the Prince reference won 10 tables of
 446 and 5 of 440, and it moves every entrant alike. The first five are level.
+
+**The eleven setups** were played after it (12-22 → 12-25): the six-player ones
+on the same build, the duels on `2f0e59a`, which has that day's changes to how a
+duel opens (#9665, #9641, #9677). The upper rungs are rated in every setup now.
+
+| Entrant | Six players, every victory | Diplomacy off | Diplomacy and Religion off | Duel, every victory | Duel, Religion off |
+|---|---|---|---|---|---|
+| `jack` JackOfAllTrades | 1786 → 1716 | 1650 → 1717 | 1725 → 1719 | 1303 → 1557 | 1418 → 1765 |
+| `forward` ForwardSettle | 1748 → 1681 | 1614 → 1683 | 1682 → 1724 | 1298 → 1492 | 1361 → 1746 |
+| `holy` HolyRoller | 1981 → 1699 | 1844 → 1732 | 1674 → 1748 | 1382 → 1495 | 1372 → 1744 |
+| `swing` SwingVote | 1753 → 1689 | 1647 → 1621 | 1671 → 1735 | 1457 → 1527 | 1820 → 1594 |
+| `siege` SiegeTheDay | 1631 → 1603 | 1639 → 1628 | 1591 → 1655 | 1169 → 1505 | 1180 → 1733 |
+| `tourist` TouristTrap | 1832 → 1720 | 1776 → 1707 | 1841 → 1720 | 1296 → 1334 | 1759 → 1708 |
+| `foundry` ProdMaxxer | 1395 | 1490 | 1475 | 1276 | 1224 |
+| `moonshot` MoonshotMaven | 1782 → 1481 | 1703 → 1530 | 1720 → 1408 | 1291 → 1154 | 1443 → 1281 |
+| Emperor (rung) | 1586 | 1548 | 1351 | 1582 | 1728 |
+| Immortal (rung) | 1749 | 1829 | 1689 | 1738 | 1823 |
+| Deity (rung) | 2048 | 1898 | 1824 | 1998 | 1972 |
+
+In duels the default player now leads, from third with every victory open and
+fourth with Religion off: it won 80 and 78 of its 99 pool duels. With six players
+the four best agents are within 50 of each other in each setup. Their margins
+are 51 to 64, and those fits are bounds, since the Prince reference won no table. The duels' margins are 113 and 152, most
+of it the anchor's. In the six setups with one victory open the default player is
+within 65 of the leader but where only Religion is (HolyRoller, by 160) and where
+only Science is (MoonshotMaven, by 84).
+
+MoonshotMaven was rated before it could leave for Culture at Prince (#9743).
 
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the

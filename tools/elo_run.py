@@ -6,7 +6,8 @@
     elo_run.py publish [--keep K]                   refit every scope, append its history point
 
 A full run is 720 tables in each six-player setup and, since a table there seats
-three times as many, 2,160 in each duel setup. For the stock game and the same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
+three times as many, 2,160 in each duel setup, plus 240 in every setup at each of
+Emperor, Immortal and Deity. For the stock game and the same one with the Diplomatic victory off, 1,920 pool tables, 360 at each rung,
 twice that at Immortal and four times at Deity. `--share 4`, the default, plays
 a quarter of it. Every count is a total under the run's label (`--label`, by
 default today's date and the revision), so a run that was stopped is resumed
@@ -31,6 +32,11 @@ import strategy_elo_history as history  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RATER = "target/release/strategy_elo"
 SETUP_SEATS, POOL_TABLES, RUNG_TABLES = 4320, 1920, 360
+#: The rungs a setup's fit rates, and a full run's tables at each. The Prince
+#: reference wins nothing at a six-player table (2026-12-22), so without them a
+#: setup's fit has no rival either side of our agents. The rungs below Emperor
+#: would win nothing there either.
+SETUP_RUNGS, SETUP_RUNG_TABLES = "emperor,immortal,deity", 240
 #: The stock game, then the same one with the Diplomatic victory off.
 STOCK = [[], ["--no-diplo"]]
 
@@ -52,7 +58,8 @@ def setup_tables(name: str) -> int:
 def plays(label: str, share: int, jobs: int) -> list[list[str]]:
     """The rater's arguments for one run, a setup to a line, the long four-player pair last."""
     run = ["--run", label, "--jobs", str(jobs)]
-    out = [scope + run + ["--add-games", str(setup_tables(scope[1]) // share)]
+    out = [scope + run + ["--add-games", str(setup_tables(scope[1]) // share),
+                          "--rungs", SETUP_RUNGS, "--add-rung-games", str(SETUP_RUNG_TABLES // share)]
            for scope in scopes() if scope not in STOCK]
     for scope in STOCK:
         rung = RUNG_TABLES // share

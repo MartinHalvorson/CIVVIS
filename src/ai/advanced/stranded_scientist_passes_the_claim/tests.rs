@@ -79,7 +79,10 @@ fn mead_behind_a_war_is_passed() {
 
     assert_eq!(
         seat(true).stranded_scientist_to_pass(&g, 0),
-        Some(("GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(), true))
+        Some((
+            "GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(),
+            UnwantedPerson::Pass
+        ))
     );
     assert_eq!(seat(false).stranded_scientist_to_pass(&g, 0), None);
 }
@@ -106,12 +109,18 @@ fn leakey_off_the_culture_lane_is_passed_when_due() {
     let ai = seat(true);
     assert_eq!(
         ai.stranded_scientist_to_pass(&g, 0),
-        Some(("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(), false))
+        Some((
+            "GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(),
+            UnwantedPerson::Hold
+        ))
     );
     offer(&mut g, "mary_leakey", true);
     assert_eq!(
         ai.stranded_scientist_to_pass(&g, 0),
-        Some(("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(), true))
+        Some((
+            "GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(),
+            UnwantedPerson::Pass
+        ))
     );
 }
 
@@ -188,7 +197,7 @@ fn hildegard_without_a_holy_site_is_passed_by_v2_only() {
         seat_v2().stranded_scientist_to_pass(&g, 0),
         Some((
             "GREAT_PERSON_INDIVIDUAL_HILDEGARD_OF_BINGEN".to_string(),
-            true
+            UnwantedPerson::Pass
         ))
     );
     assert_eq!(seat(false).stranded_scientist_to_pass(&g, 0), None);
@@ -276,7 +285,7 @@ fn space_people_with_the_technology_victory_off_are_passed() {
                     "GREAT_PERSON_INDIVIDUAL_{}",
                     individual.to_ascii_uppercase()
                 ),
-                true
+                UnwantedPerson::Pass
             )),
             "{individual}"
         );
@@ -294,7 +303,10 @@ fn v2_carries_v1() {
     offer(&mut g, "margaret_mead", true);
     assert_eq!(
         seat_v2().stranded_scientist_to_pass(&g, 0),
-        Some(("GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(), true))
+        Some((
+            "GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(),
+            UnwantedPerson::Pass
+        ))
     );
 }
 
