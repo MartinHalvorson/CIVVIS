@@ -7238,6 +7238,44 @@ The shipped panel orders the repair with no plot, because the city "already has 
 building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
 ground instead and would have refused its own order; it asks the city first now.
 
+## An Alliance is a Defensive Pact (2026-12-24)
+
+`LOC_DIPLOACTION_ALLIANCE_DESCRIPTION`: "Allies may not go to war, automatically have
+Open Borders, automatically form a Defensive Pact". Gathering Storm deletes the pact
+that could be signed on its own (`DIPLOACTION_DEFENSIVE_PACT`). We had it the other way
+round: an Alliance did nothing when an ally was struck, and a separate pact, open from
+Mobilization, did.
+
+48 of 330 logged games held an Alliance of ours, for 1,400 turns:
+
+| What happened | Our ally and we |
+|---|---|
+| Somebody declared war on one of us (15) | both at war with them, on the same reading 13 times and on the next one twice |
+| We declared war ourselves (2) | the ally stayed out |
+| Our ally came to be at war with a friend of ours (5) | we stayed out, and stayed friends |
+| Our ally came to be at war with somebody else (10) | we stayed out. The log does not name who declared; our Grievances with them did not move in 7, so the ally had not been struck |
+
+So `Game::pact_allies` (`src/game/actions/diplomacy.rs`) answers a declaration with the
+allies of the side that is struck. It is one hop, as the Civilopedia's example with
+Gilgamesh and Peter has it: an ally's allies stay out, and so do the attacker's. A peace
+treaty or a Declaration of Friendship with the attacker keeps an ally out, and an
+Emergency calls nobody ("Emergencies do not trigger Defensive Pacts, either"). The order
+for a separate pact is always refused; its name stays, because saved games hold every
+order given.
+
+**An Alliance needs a declared friend** (`DiplomaticStateActions` has it in
+`DIPLO_STATE_DECLARED_FRIEND` alone): all 78 of ours were signed by one, 3 of them on the
+turn of the friendship itself. One offer may still ask for both.
+
+**The third level of a Research Alliance** pays a tenth of the ally's Science "when you
+or your ally are researching a tech that the other has completed, or are researching the
+same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. 🟡 From the
+text alone: the row holds only the 10, the logs do not carry an Alliance's level, and
+whose Science the tenth is taken from is read off the modifier's name
+(`SCIENCE_FROM_ALLY`).
+
+The controllers do not yet count the allies who would answer when they choose a war.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
