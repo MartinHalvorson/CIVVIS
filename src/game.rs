@@ -1094,6 +1094,10 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
+/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major holds against
+/// the liberator: once for a major's city, three times for a city-state.
+const LIBERATION_RELIEF: f64 = 32.0;
+const CITY_STATE_LIBERATION_RELIEF: f64 = 3.0 * LIBERATION_RELIEF;
 /// Turns from one Special Session to the next, at every speed.
 /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
 /// `GameSpeed_Durations`. It runs from the results, the turn after the session,
@@ -7753,6 +7757,13 @@ pub struct City {
     /// A city won over by Loyalty, traded or freed is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub won_in_war: bool,
+    /// Who held this city before the occupation it was just taken out of
+    /// (`GetOwnerBeforeOccupation`), kept while `captured_from` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_before: Option<usize>,
+    /// The civilization that gave this city back to its present owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freed_by: Option<usize>,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -10520,6 +10531,11 @@ pub enum Action {
         city: u32,
     },
     LiberateCity {
+        city: u32,
+    },
+    /// Give a captured city back to whoever held it before the war, when that is
+    /// not its founder: the capture screen's second Liberate button.
+    RestoreCity {
         city: u32,
     },
     EndTurn,

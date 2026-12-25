@@ -595,7 +595,7 @@ fn returning_an_occupied_city_relieves_its_former_owner_only() {
 }
 
 #[test]
-fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
+fn liberation_relieves_its_points_without_erasing_unrelated_grievances() {
     let mut game = game_with_contacts(4, 911_024);
     let target_position = game
         .map
@@ -610,7 +610,7 @@ fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
     game.capture_city(target, 2);
     game.do_keep_city(2, target).unwrap();
     game.capture_city(target, 0);
-    let relief = game.city_capture_base_grievances(target);
+    let relief = LIBERATION_RELIEF;
     game.players[1].grievances.insert(0, relief + 30.0);
     game.players[3].grievances.insert(0, relief + 30.0);
 
@@ -619,7 +619,7 @@ fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
     for observer in [1, 3] {
         assert!(
             (game.players[observer].grievances[&0] - 30.0).abs() < 1e-9,
-            "liberation removes one city value for observer {observer}"
+            "liberation removes its own points for observer {observer}"
         );
     }
 }

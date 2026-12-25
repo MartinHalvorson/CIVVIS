@@ -5603,10 +5603,11 @@ own city, Liberate when the founder is neither us nor the loser.
 the host city id, `pos` = the city plot. Civilization VI has one command for
 all three, `CityCommandTypes.DESTROY`, told apart by a `CityDestroyDirectives`
 value in `UnitOperationTypes.PARAM_FLAGS` — `RazeCity.lua:39` (`KEEP`), `:48`
-(`RAZE`), `:17` (`LIBERATE_FOUNDER`; the engine's `do_liberate_city` returns
-the city to `original_owner`, so the owner-before-occupation button at `:28`
-has no board action) — requested after `CanStartCommand` with the same table
-(`:18-20`). A directive the host will not take is the named refusal
+(`RAZE`), `:17` (`LIBERATE_FOUNDER`), and `:28` (`LIBERATE_PREVIOUS_OWNER`) for
+`RESTORE`, and for a `LIBERATE` whose founder also held the city before the
+occupation, where the shipped screen shows that button alone — requested after
+`CanStartCommand` with the same table (`:18-20`). A directive the host will not
+take is the named refusal
 `cannot_<verb>`; a `city_disposition` ledger event records each request.
 Liberation is reachable from the InGame UI context: `RazeCity.lua` is itself
 an InGame popup context using the same `CityManager.RequestCommand`.
@@ -7369,6 +7370,39 @@ city fought far above what the game allows.
 
 The mission tooltips named the Online prices at every speed. They read the game's
 own now (`mission_gold`).
+
+
+
+## Giving a captured city back (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Whom it can go back to | the founder, and the owner before the occupation when that is somebody else (`RazeCity_Expansion2.lua:45` and `:54`) | the founder only |
+| Favor for bringing a civilization back | `FAVOR_FOR_REVIVE_PLAYER` 200, once for each civilization (`GetHasRevivedPlayer`, `:41`) | every time |
+| Loyalty afterwards | "This city will be immune to Loyalty pressure from your cities and governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`) | the liberator pressed on it like anybody else |
+| Grievances against the liberator | `WARMONGER_LIBERATE_POINTS` 32 | up to 50 by population, 50 for a city-state |
+
+**Live**, 330 games. No text says what the 32 points do, so this is read off the
+ledgers around each city that went back to its founder:
+
+- A city-state came back nine times, and the Envoys there name who freed it. In
+  every case where we held 96 Grievances or more against that one we lost exactly
+  96: 710 to 614, 704 to 608, 563 to 467, 138 to 42. Three smaller sums went to 0,
+  and twice there was nothing to lose. The city of the 138 came out of the Free
+  Cities.
+- A major's city freed from another major took off 32, in the one case logged:
+  150 to 118.
+- We gave one major's city back ourselves, out of the Free Cities. It paid 100
+  Favor, and the 95 Grievances one rival held against us stayed 95.
+
+The last two rest on one case each. No log shows a major brought back, a major's
+original Capital freed, or how long the Loyalty rule lasts: here a major's city
+always counts 32, and the rule holds until the city changes hands again. Eleanor's
+Great Works still count.
+
+The AI does not use the second choice. The control mod can order it
+(`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
+log does not say who held a city before.
 
 ## Four leaders' missing rows (2026-12-24)
 
