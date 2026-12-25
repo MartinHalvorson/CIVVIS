@@ -2253,6 +2253,29 @@ fn unspent_envoys_cross_the_bridge_and_name_the_suzerainties_we_hold() {
     );
 }
 
+/// Australia in the second Hot Seat at t125 had met five city-states.
+/// Persia held Cardiff and Fez. Australia's 40 envoys held none of them.
+#[test]
+fn hotseat_envoy_report_uses_the_native_player_id() {
+    let mut state: StateSnapshot = serde_json::from_str(
+        r#"{"turn":125,"envoys_free":0,"seat":{"local_player":1},
+            "minors":[
+              {"player":6,"civ":"CIVILIZATION_CARDIFF","envoys":8,"suzerain":0},
+              {"player":9,"civ":"CIVILIZATION_VILNIUS","envoys":3,"suzerain":2},
+              {"player":11,"civ":"CIVILIZATION_YEREVAN","envoys":6,"suzerain":-1},
+              {"player":13,"civ":"CIVILIZATION_ZANZIBAR","envoys":20,"suzerain":-1},
+              {"player":14,"civ":"CIVILIZATION_FEZ","envoys":3,"suzerain":0}]}"#,
+    )
+    .unwrap();
+    for (who, held) in [(1, 0), (0, 2), (2, 1), (-1, 0)] {
+        state.seat.local_player = who;
+        assert_eq!(
+            host_envoy_report(&state),
+            format!("; envoys unspent 0 placed 40 suzerain {held}/5")
+        );
+    }
+}
+
 /// ⚠ A mirror built before this export must not read as an empire correctly
 /// holding no envoys — that is the instrument inventing good news.
 #[test]
