@@ -190,7 +190,7 @@ impl Game {
     /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
-        if unit.free_upkeep {
+        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
             return false;
         }
         let spec = &self.rules.units[unit.kind];

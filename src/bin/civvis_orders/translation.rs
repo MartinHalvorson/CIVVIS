@@ -309,6 +309,7 @@ pub(crate) fn translate_with_pos(
         // Orders the host has and the bridge does not send yet.
         | Action::BuildRailroad { .. }
         | Action::DemandGold { .. }
+        | Action::PlunderTradeRoute { .. }
         | Action::PriorityTarget { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::ProposeJointWar { .. }
