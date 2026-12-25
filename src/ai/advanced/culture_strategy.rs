@@ -22,6 +22,19 @@ const CULTURE_TARGETED_THEATER_POSTURE_BONUS: f64 = 850.0;
 /// Theater chain, the policy cards and the trade denial all arrive late.
 pub(super) const CULTURE_THREAT_PRESSURE: i32 = 50;
 
+/// Earlier threshold for refusing Open Borders (+25% rival Tourism multiplier,
+/// `Base/Assets/Gameplay/Data/GlobalParameters.xml:575`) and World Congress
+/// `heritage_organization` Outcome B bans in Industrial+.
+pub(super) const CULTURE_OPEN_BORDERS_PRESSURE: i32 = 35;
+
+/// Minimum foreign tourists before Industrial+ tourism hygiene activates, so
+/// low-denominator early-game ratios (e.g. 5/14) never distort diplomacy.
+pub(super) const CULTURE_THREAT_MIN_TOURISTS: i64 = 25;
+
+/// Proactive Atomic/Information `music_censorship` threshold when foreign
+/// civics (`cold_war`) are hidden.
+pub(super) const CULTURE_ATOMIC_CENSORSHIP_PRESSURE: i32 = 60;
+
 impl AdvancedAi {
     /// After the core tourism technologies, Culture stops compulsory Campus
     /// investment. Ordinary production scoring can still choose science.
@@ -172,6 +185,24 @@ impl AdvancedAi {
     /// staycationer count. Halfway is a preparation threshold, not a forecast
     /// that the rival will win in a particular number of turns.
     pub(super) fn culture_trade_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
+        self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE)
+    }
+
+    /// Met, living, non-allied-team rivals at or above `CULTURE_OPEN_BORDERS_PRESSURE`
+    /// in the Industrial+ era (`world_era >= 4`, with >= `CULTURE_THREAT_MIN_TOURISTS`
+    /// foreign tourists) who must not be sold one-way Open Borders (+25%
+    /// incoming Tourism) or boosted in World Congress `heritage_organization`.
+    pub(super) fn culture_open_borders_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
+        if g.world_era < 4 {
+            return BTreeSet::new();
+        }
+        self.culture_threats_at(g, pid, CULTURE_OPEN_BORDERS_PRESSURE)
+            .into_iter()
+            .filter(|&rival| g.foreign_tourists(rival) >= CULTURE_THREAT_MIN_TOURISTS)
+            .collect()
+    }
+
+    fn culture_threats_at(&self, g: &Game, pid: usize, min_pressure: i32) -> BTreeSet<usize> {
         if !self.victory_planning || !g.victory_conditions.culture {
             return BTreeSet::new();
         }
@@ -181,7 +212,7 @@ impl AdvancedAi {
                 *rival != pid
                     && !g.same_team(pid, *rival)
                     && g.has_met(pid, *rival)
-                    && *pressure >= CULTURE_THREAT_PRESSURE
+                    && *pressure >= min_pressure
             })
             .map(|(rival, _)| rival)
             .collect()
@@ -217,10 +248,40 @@ impl AdvancedAi {
         }
         let mut cards = vec!["future_counter_culture"];
         let pressures = self.rival_culture_pressures(g);
+        let max_threat_pressure = threats
+            .iter()
+            .filter_map(|rival| pressures.get(rival).copied())
+            .max()
+            .unwrap_or(0);
+        // On a live board or native `player_decision_view`, foreign civics
+        // (`cold_war`) are hidden, and a 4-move Rock Band can cross from fog
+        // and play its concert on the same turn before a sighting lands on a
+        // free policy window. Once we have unlocked `space_race` in the
+        // Atomic/Information era (`world_era >= 6`), slot `music_censorship`
+        // (`DLC/Expansion2/Data/Expansion2_Policies.xml:188,296-301,574-580`)
+        // proactively against an imminent (`>= 60%`) rival Culture threat, or
+        // at `>= 50%` when it will not evict `international_space_agency` and
+        // fewer than two cities are short on Amenities.
+        let atomic_censorship = g.world_era >= 6
+            && g.players[pid].civics.contains(&crate::name!("space_race"))
+            && (max_threat_pressure >= CULTURE_ATOMIC_CENSORSHIP_PRESSURE
+                || (max_threat_pressure >= CULTURE_THREAT_PRESSURE
+                    && !g.players[pid]
+                        .policies
+                        .contains(&crate::name!("international_space_agency"))
+                    && {
+                        let _memo = g.query_memo();
+                        g.player_city_ids(pid)
+                            .into_iter()
+                            .filter(|cid| g.city_amenity_surplus(&g.cities[cid]) < 0)
+                            .count()
+                            < 2
+                    }));
         if threats.iter().any(|rival| {
             pressures.get(rival).copied().unwrap_or(0) >= CULTURE_THREAT_PRESSURE
                 && g.players[*rival].civics.contains(&crate::name!("cold_war"))
         }) || Self::culture_visible_band_threat(g, pid, &threats)
+            || atomic_censorship
         {
             cards.push("music_censorship");
         }
@@ -397,14 +458,33 @@ impl AdvancedAi {
             };
         }
         let other = &g.players[target];
-        if objective != GrandStrategy::Culture
-            || !g.victory_conditions.culture
+        if !g.victory_conditions.culture
             || target == pid
             || !other.alive
             || !other.is_major()
             || g.same_team(pid, target)
-            || g.has_tourism_trade_route(pid, target)
         {
+            return 0.0;
+        }
+        // Tourism-multiplier hygiene (`GlobalParameters.xml:579`,
+        // `TOURISM_TRADE_ROUTE_BONUS = 25`; `TradeOverview.lua:607,614`): in
+        // the Industrial+ era, on a non-Culture seat, redirect international
+        // trade routes away from a rival major threatening a Culture victory
+        // (`>= 50%`, >= 25 foreign tourists) unless bound by a Research
+        // Alliance.
+        if objective != GrandStrategy::Culture {
+            return if g.world_era >= 4
+                && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
+                && g.alliance_with(pid, target)
+                    .is_none_or(|alliance| alliance.kind != "research")
+                && self.culture_trade_threats(g, pid).contains(&target)
+            {
+                -75.0
+            } else {
+                0.0
+            };
+        }
+        if g.has_tourism_trade_route(pid, target) {
             return 0.0;
         }
         let bar = g
