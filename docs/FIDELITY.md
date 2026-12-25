@@ -3630,8 +3630,9 @@ The occupation term went with it. Rise & Fall charged a flat penalty between
 rescaled the range to 0..10 and added `_MULTIPLIER` **25**, which the
 Civilopedia reads as "Loyalty penalties based on the conqueror's Grievances
 caused against the city's original owner". CIVVIS charged R&F's flat -5 and
-cancelled it outright when a unit was garrisoned. It now charges 25% of those
-Grievances clamped to [0, 10] whether or not anyone is garrisoned, and a
+cancelled it outright when a unit was garrisoned. It then charged 25% of those
+Grievances clamped to [0, 10] whether or not anyone was garrisoned (a tenth of
+that since 2026-12-25: "What a city's founder still charges" below), and a
 garrison instead pays the separate `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` **+8** —
 so holding a fresh conquest down with troops raises its Loyalty rather than
 merely stopping the bleed.
@@ -8546,6 +8547,32 @@ Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T20
 Toqui's 4 was gone from every city, also once the Governor was established, until he
 appointed a second on turn 69. One game shows it, once.
 
+## What a city's founder still charges (2026-12-25)
+
+`IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` is 25, and CIVVIS took 25% of the
+Grievances of whom the city was taken from, while it was occupied. It is 25 thousandths,
+of the Grievances the city's **founder** holds, for as long as somebody else has the city.
+Issue #9962 said so; read from `loyalty_per_turn` of cities we did not found, in the 403
+logged games since 2026-12-10 that have one:
+
+| Turns on which the founder's Grievances changed and the population did not | Count |
+|---|---|
+| Loyalty moved by exactly 6/256 a Grievance (the host keeps 0.025 in 256ths) | 1,092 of 3,584, in 201 cities of 116 games |
+| moved by 25% of the change, up to 10 | 0 |
+
+On the other turns something else changed too. Both sides at 430 or more, where the charge
+has reached its most, 10, Loyalty stood still on 514.
+
+| How the city came to us | At war with its founder: exact | At peace: exact |
+|---|---|---|
+| stormed (first seen at 50 Loyalty), from a civilization | 76, in 55 cities | 500, in 71 cities |
+| joined (first seen at 100), from the Free Cities | 45, in 23 | 340, in 46 |
+
+- Where a third civilization held it last and nothing else changed, Loyalty never followed
+  that one's Grievances: 32 turns. On 16 it followed the founder's; on 16 it stood still.
+- At 100 Grievances a conquest loses 2.3 a turn. CIVVIS took 10.
+- Open: whether a founder who has fallen still charges. No log says; CIVVIS charges nothing.
+
 ## What Pingala's Grants doubles (2026-12-25)
 
 Grants doubles the Great Person points of the city Pingala is in
@@ -9660,7 +9687,8 @@ What changed in between:
   construction count at once. So a district that finishes makes the next one of its
   family cheap again until then. A district finished in the turn processing that also
   completes the technology joins its family's count and not the total. Of 10,953 offers
-  in 14 games, 169 differed before and 59 differ now.
+  in 14 games, 169 differed before and 59 differ now. Founding a city counts
+  them again too: see "Three rules from a reader's list".
 
 What is left is in the reading, or known:
 
@@ -9677,6 +9705,21 @@ What is left is in the reading, or known:
   ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
+
+## Three rules from a reader's list (2026-12-25)
+
+Issue #9962 lists fifteen differences between these rules and the game. Three of
+them, each checked here on 330 of our own logged games before anything changed:
+
+| Rule | In the logs | Before |
+|---|---|---|
+| A conquered city keeps three quarters of its Citizens, rounded **down**, one at the least | from 5 Citizens 70 kept 3 and 2 kept 4; from 6, 73 kept 4 and 2 kept 5; from 7, 62 kept 5 and none 6; from 10, 50 kept 7 and none 8 | rounded up |
+| A land unit at sea heals **15** a turn in friendly waters, on a Harbor's tile too | 1,254 turns at 15, 105 of them on a district; 94 at 20, in 11 games. Eight of those log al-Zahrawi, who adds 5, and heal 15 only before him and 20 only after; the other three are logs of a game already under way | 20, a ship's rate |
+| **Founding a city counts the districts again** for the discount, those just finished with them | 418 menu prices after a founding, before any technology or civic, where the new and the old count disagree: 370 follow the new one | only a technology or a civic did |
+
+The first state after a founding often still shows the old prices (82 of 138), so
+those are left out of the last row. The other rules on the list: aircraft and robots
+in a city's Strength are done (#9952), and the rest is being checked.
 
 ## The first ten turns of a leader's war (2026-12-24)
 

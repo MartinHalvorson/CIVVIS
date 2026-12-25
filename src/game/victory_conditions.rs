@@ -1597,8 +1597,8 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
 
     let captured = &g.cities[&city];
     assert_eq!(
-        captured.pop, 7,
-        "capture retains the ceiling of 75% Population"
+        captured.pop, 6,
+        "a capture keeps three quarters of the Citizens, rounded down"
     );
     assert_eq!(captured.occupied_from, Some(1));
     assert_eq!(captured.loyalty, 50.0);
@@ -1633,22 +1633,23 @@ fn conquest_applies_population_damage_repairs_conversion_and_occupation() {
     assert_eq!(g.cities[&city].occupied_from, Some(1));
 
     // The capture left player 1 aggrieved, and Gathering Storm charges
-    // 25% of those Grievances (capped at 10) for as long as the city is
-    // occupied. A garrison does not cancel that penalty; it pays the
-    // separate +8 of Martial Law on top of it.
+    // 6/256 of a city's founder's Grievances (capped at 10) for as long as
+    // somebody else holds it. A garrison does not cancel that penalty; it pays
+    // the separate +8 of Martial Law on top of it.
     let grievances = g.players[1].grievances[&0];
+    assert!(grievances > 0.0);
     let mut without_garrison = g.clone();
     let before = without_garrison.cities[&city].loyalty;
     without_garrison.process_loyalty(0);
     let ungarrisoned_gain = without_garrison.cities[&city].loyalty - before;
-    let mut unoccupied = g.clone();
-    unoccupied.cities.get_mut(&city).unwrap().occupied_from = None;
-    let before = unoccupied.cities[&city].loyalty;
-    unoccupied.process_loyalty(0);
-    assert_eq!(
-        unoccupied.cities[&city].loyalty - before,
-        ungarrisoned_gain + (0.25 * grievances).clamp(0.0, 10.0),
-        "occupation charges 25% of the founder's Grievances"
+    let mut forgiven = g.clone();
+    forgiven.players[1].grievances.remove(&0);
+    let before = forgiven.cities[&city].loyalty;
+    forgiven.process_loyalty(0);
+    let charged = forgiven.cities[&city].loyalty - before - ungarrisoned_gain;
+    assert!(
+        (charged - (grievances * 6.0 / 256.0).min(10.0)).abs() < 1e-9,
+        "{grievances} Grievances of the founder's charged {charged}"
     );
     g.spawn_test_unit("warrior", 0, position);
     let before = g.cities[&city].loyalty;

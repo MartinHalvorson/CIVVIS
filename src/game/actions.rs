@@ -1530,6 +1530,7 @@ impl Game {
                 give_gold,
                 give_gpt,
                 request_gold,
+                request_gpt,
                 open_borders,
                 friendship,
                 peace,
@@ -1540,6 +1541,7 @@ impl Game {
                 *give_gold,
                 *give_gpt,
                 *request_gold,
+                *request_gpt,
                 *open_borders,
                 *friendship,
                 *peace,
@@ -2494,6 +2496,7 @@ impl Game {
 
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let (cid, for_the_crown) = self.raise_city(pid, pos, name);
+        self.recount_districts_at_a_founding(pid);
         if for_the_crown {
             self.grant_strongest(pid, pos, |class| class == "melee");
         }
@@ -6836,6 +6839,7 @@ impl Game {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: demand_gold.unwrap_or(0.0),
+            request_gpt: 0.0,
             open_borders: false,
             friendship: false,
             peace: false,
