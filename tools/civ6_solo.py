@@ -312,11 +312,15 @@ class Status:
     file in the run's folder, written whole when something in it changed.
 
     `phase`: "restart" (Civ VI was open when the mod was added), "ready", "playing" or
-    "ended" (`reason`); `seats`, `lineup` and `turn` of the game that is loaded."""
+    "ended" (`reason`). The window counts only living rivals in `seats`.
+    The engine keeps every original seat for goal assignment and liberation."""
 
     def __init__(self, run_dir: Path):
         self.path = run_dir / STATUS
         self.now: dict = {}
+        self.assigned: list[int] = []
+        self.errors: set[int] = set()
+        self.pending: set[tuple[int, int]] = set()
 
     def say(self, **said) -> None:
         now = {**self.now, **said}
@@ -329,39 +333,52 @@ class Status:
 
     def load(self, event: dict) -> None:
         """Drop the last game's levels immediately, including on an in-process reload."""
-        self.say(phase="playing", seats=event.get("seats") or [], lineup=event.get("lineup"),
-                 turn=event.get("turn"), requested=event.get("requested_difficulty"),
-                 levels={}, pending_units=[], bonus_error=False)
+        self.assigned = event.get("seats") or []
+        self.errors.clear()
+        self.pending.clear()
+        self.alive(event.get("alive_seats", self.assigned), phase="playing", lineup=event.get("lineup"),
+                   turn=event.get("turn"), requested=event.get("requested_difficulty"), levels={})
+
+    def warnings(self, seats: list[int]) -> dict:
+        return dict(bonus_error=not self.errors.isdisjoint(seats),
+                    pending_units=sorted(f"{i}/{city}" for i, city in self.pending if i in seats))
+
+    def alive(self, living: list[int], **changes) -> None:
+        """Only show surviving rivals. Keep their receipts across defeat and liberation."""
+        seats = [seat for seat in self.assigned if seat in living]
+        self.say(seats=seats, all_defeated=bool(self.assigned) and not seats,
+                 **self.warnings(seats), **changes)
 
     def hear(self, event: dict, seat: int | None = None) -> None:
         turn = event.get("turn")
         changes = {}
-        if self.now.get("seats") and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
+        seats = self.now.get("seats") or []
+        if seats and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
             changes["turn"] = turn
         # The log demultiplexer skips the large board and map records here.
         # The gameplay script reports the level it applied or found in a save
         # before the first turn record for this seat.
-        if seat in (self.now.get("seats") or []):
+        if seat in seats:
             requested = self.now.get("requested")
             levels = self.now.get("levels", {})
             if event.get("kind") == "turn" and requested and str(seat) not in levels:
+                self.errors.add(seat)
                 changes["bonus_error"] = True
             if event.get("kind") == "seat_bonus" and event.get("seat") == seat:
                 status, step = event.get("status"), event.get("level")
                 if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
                     changes["levels"] = {**levels, str(seat): step + 4}
                     if requested and step + 4 != requested:
-                        changes["bonus_error"] = True
+                        self.errors.add(seat)
                 elif status in ("refused", "failed", "kept"):
-                    changes["bonus_error"] = True
+                    self.errors.add(seat)
                 elif status in ("warriors", "city_pending", "city_units"):
-                    pending = set(self.now.get("pending_units", []))
-                    key = f"{seat}/{event.get('city', 0)}"
+                    key = (seat, event.get("city", 0))
                     if status == "city_pending" or (status == "warriors" and event.get("pending", 0)):
-                        pending.add(key)
+                        self.pending.add(key)
                     else:
-                        pending.discard(key)
-                    changes["pending_units"] = sorted(pending)
+                        self.pending.discard(key)
+                changes.update(self.warnings(seats))
         if changes:
             self.say(**changes)
 
@@ -531,6 +548,8 @@ def person(args: argparse.Namespace) -> int:
             if run == tag and event.get("kind") == "solo_game":
                 games.append(event)
                 status.load(event)
+            elif run == tag and event.get("kind") == "solo_alive":
+                status.alive(event["alive_seats"])
             elif run in seat_of:
                 status.hear(event, seat_of[run])
 

@@ -1383,6 +1383,10 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
                     primary=focus, secondary=stop, tone="warn")
     if now.get("phase") == "playing" and snapshot.civ_running:
         seats, turn = now.get("seats") or [], now.get("turn")
+        if now.get("all_defeated"):
+            return View("single_none", "All CIVVIS rivals have been defeated",
+                        "Keep this window open if you want CIVVIS to play any rival that returns to the game.",
+                        secondary=stop)
         if not seats:
             return View("single_none", "CIVVIS has no rival in this game",
                         "Choose AI gives this game's computer players to Civilization VI's own "
