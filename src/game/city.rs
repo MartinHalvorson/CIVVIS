@@ -2506,28 +2506,6 @@ impl Game {
             && self.district_under_siege(city.owner, city.pos)
     }
 
-    /// The city that holds `pid`'s Palace.
-    pub(super) fn home_capital(&self, pid: usize) -> Option<&City> {
-        self.observed_city_palaces
-            .iter()
-            .filter(|(_, current)| **current)
-            .filter_map(|(id, _)| self.cities.get(id))
-            .find(|city| city.owner == pid)
-            .or_else(|| {
-                self.cities.values().find(|city| {
-                    !self.observed_city_palaces.contains_key(&city.id)
-                        && city.is_capital
-                        && city.original_owner == pid
-                })
-            })
-    }
-
-    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
-        self.home_capital(pid)
-            .and_then(|city| self.map.get(city.pos))
-            .and_then(|tile| tile.continent)
-    }
-
     /// Whether two plots share a continent (both known and equal); water and
     /// unknown ground are on no continent and never match.
     pub(super) fn same_continent(&self, a: Pos, b: Pos) -> bool {
@@ -8308,55 +8286,6 @@ impl Game {
             }
         }
         ys
-    }
-
-    pub(super) fn forget_observed_palaces(&mut self, old: usize, new: usize) {
-        Arc::make_mut(&mut Arc::make_mut(&mut self.host).observed_city_palaces).retain(|id, _| {
-            self.cities
-                .get(id)
-                .is_some_and(|city| city.owner != old && city.owner != new)
-        });
-    }
-
-    /// The host's current-capital flag for location-based rules. Without an
-    /// observation, preserve the engine's existing capital-flag behavior.
-    /// Domination and original-capital rules read `City::is_capital` directly.
-    pub(super) fn city_capital_flag(&self, city: &City) -> bool {
-        if !self.observed_city_palaces.is_empty() {
-            if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {
-                return has_palace;
-            }
-        }
-        city.is_capital
-    }
-
-    /// The Palace occupies the original capital while it is controlled;
-    /// after that city is captured it moves to another owned city. City-states
-    /// likewise have a Palace even though their city is not an original
-    /// capital for Domination Victory purposes.
-    /// Whether `city` has the Palace and a nuclear strike has not ruined it.
-    #[inline]
-    pub(super) fn palace_works(&self, city: &City) -> bool {
-        self.city_has_palace(city) && !city.ruined.contains(&crate::name!("palace"))
-    }
-
-    pub(crate) fn city_has_palace(&self, city: &City) -> bool {
-        if !self.observed_city_palaces.is_empty() {
-            if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {
-                return has_palace;
-            }
-        }
-        if city.is_capital
-            && city.original_owner == city.owner
-            && self.cities.get(&city.id).is_some_and(|candidate| {
-                candidate.owner == city.owner
-                    && candidate.original_owner == city.owner
-                    && candidate.is_capital
-            })
-        {
-            return true;
-        }
-        self.cities.palace_city_id(city.owner) == Some(city.id)
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {

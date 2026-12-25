@@ -1026,7 +1026,7 @@ impl Game {
         let capital = self
             .player_city_ids(pid)
             .into_iter()
-            .find(|city| self.city_capital_flag(&self.cities[city]))
+            .find(|city| self.city_has_palace(&self.cities[city]))
             .or_else(|| self.player_city_ids(pid).into_iter().min());
         if let Some(city) = capital {
             for (effect, unit) in [("free_builder", "builder"), ("free_settler", "settler")] {
