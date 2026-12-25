@@ -8690,6 +8690,10 @@ pub struct AdvancedAi {
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
     settlers_out_since: Option<(u32, usize)>,
+    /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
+    /// city it still owes spends a charge there first. See
+    /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
+    charge_spent_at_the_gate: bool,
     /// `spreaders-spread-before-they-chart`: a spreader held short of a
     /// city it can still reach waits for it instead of charting, and the
     /// corps' scouts leave the under-charted rivals to their seekers. See
@@ -9942,6 +9946,8 @@ mod science_ladder_takes_the_merchant_republic;
 /// eureka a short node would outrun, and buy the permission the other
 /// triggers need. Three opt-in genes; see `advanced/boost_research.rs`.
 mod boost_research;
+/// `charge-spent-at-the-gate`: see `advanced/charge_spent_at_the_gate.rs`.
+mod charge_spent_at_the_gate;
 mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;
