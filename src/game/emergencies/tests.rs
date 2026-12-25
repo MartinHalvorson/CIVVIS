@@ -345,7 +345,7 @@ fn two_ask_for_aid() -> Game {
     game.native_competitions = true;
     for pid in [0, 1] {
         let city = game.player_city_ids(pid)[0];
-        game.cities.get_mut(&city).unwrap().pop = 5;
+        game.cities.get_mut(&city).unwrap().pop = 9;
         let position = game.cities[&city].pos;
         game.disaster_population_loss(position, 1);
         // A second loss is the same request.

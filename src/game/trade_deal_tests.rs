@@ -68,14 +68,11 @@ fn aid_score_requires_fulfillment_not_a_proposal_or_failed_transfer() {
 
 #[test]
 fn unrelated_expired_and_target_gifts_do_not_score() {
-    for (kind, target, expired) in [
-        ("EMERGENCY_WORLD_GAMES", Some(1), false),
-        ("EMERGENCY_SEND_AID", None, false),
-        ("EMERGENCY_SEND_AID", Some(0), false),
-        ("EMERGENCY_SEND_AID", Some(1), true),
-    ] {
+    for (target, expired) in [(None, false), (Some(0), false), (Some(1), true)] {
         let mut game = trade_game();
-        aid_request(&mut game, kind);
+        aid_request(&mut game, "EMERGENCY_WORLD_GAMES");
+        game.competition = game.aid_requests.pop();
+        aid_request(&mut game, "EMERGENCY_SEND_AID");
         let running = &mut game.aid_requests[0];
         running.target = target;
         if expired {
@@ -92,6 +89,7 @@ fn unrelated_expired_and_target_gifts_do_not_score() {
         )
         .unwrap();
         assert!(game.aid_requests[0].scores.is_empty());
+        assert!(game.competition.unwrap().scores.is_empty());
     }
 }
 
