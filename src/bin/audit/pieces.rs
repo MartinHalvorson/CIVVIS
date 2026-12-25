@@ -58,14 +58,15 @@ fn audit_units(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
         }
         // A ship has a check of its own, and an aircraft lands where it may.
         // Barbarians hold the Builders they take at sea there, live games too. A
-        // levied unit stands where its city-state sent it, over an ocean the new
-        // owner cannot cross yet.
+        // levied unit stands where the last owner sent it, over an ocean the new
+        // one cannot cross yet, when the levy begins and when it ends.
         let spec = &g.rules.units[unit.kind];
         let prize = g.players[unit.owner].is_barbarian && spec.class == "civilian";
         if !matches!(spec.domain.as_deref(), Some("sea" | "air"))
             && unit.kind != "trader"
             && !prize
             && unit.levied_from.is_none()
+            && !(g.players[unit.owner].is_city_state() && g.is_embarked(unit))
             && g.city_at(unit.pos).is_none()
             && !g.unit_can_traverse(*id, unit.pos)
         {
@@ -156,11 +157,13 @@ fn audit_land(g: &Game, before: &Before, reported: &mut Reported, found: &mut Fi
         }) {
             "a District no city lists"
         } else if city.is_some_and(|city| {
-            // Without a city it is what razing one left behind.
-            tile.wonder
-                .is_some_and(|wonder| city.wonders.get(&wonder) != Some(pos))
+            // One no city lists is what razing a city left behind.
+            tile.wonder.is_some_and(|wonder| {
+                let mut others = g.cities.values().filter(|other| other.id != city.id);
+                others.any(|other| other.wonders.get(&wonder) == Some(pos))
+            })
         }) {
-            "a World Wonder no city lists"
+            "a World Wonder on another city's tile"
         } else {
             continue;
         };
@@ -304,10 +307,18 @@ fn audit_agreements(g: &Game, before: &Before, reported: &mut Reported, found: &
         let theirs = g.players[*other].alliances.get(&pid);
         let agreed = theirs.is_some_and(|back| back.kind == alliance.kind);
         let twice = kinds.insert(&alliance.kind, *other);
-        if !agreed || twice.is_some() || !g.players[*other].alive {
+        let gone = !g.players[*other].alive;
+        if !agreed || twice.is_some() || gone {
+            let fault = if gone {
+                "an alliance with a civilization that is gone"
+            } else if agreed {
+                "two alliances of one kind"
+            } else {
+                "an alliance one side does not have"
+            };
             reported.violation(
                 found,
-                "an alliance one side does not have",
+                fault,
                 format!("{pid} {other}"),
                 format!(
                     "t{turn} {civ}: {} with {}, theirs {:?}, also with {twice:?}",
@@ -410,10 +421,12 @@ mod tests {
                 }
             })
         };
-        let fault = ["an alliance one side does not have"];
         assert!(pairs(&[(0, 1), (1, 0)]).is_empty());
-        assert_eq!(pairs(&[(0, 1)]), fault);
-        assert_eq!(pairs(&[(0, 1), (1, 0), (0, 2), (2, 0)]), fault);
+        assert_eq!(pairs(&[(0, 1)]), ["an alliance one side does not have"]);
+        assert_eq!(
+            pairs(&[(0, 1), (1, 0), (0, 2), (2, 0)]),
+            ["two alliances of one kind"]
+        );
     }
 
     #[test]

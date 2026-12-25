@@ -738,7 +738,7 @@
       "bridge_passage": 1,
       "city_appeal": 4,
       "city_improvement_park_tourism_pct": 100,
-      "route_district_gold_multiplier": 2
+      "trade_route_portal": 1
     }
   },
   "amundsen_scott_research_station": {
@@ -787,7 +787,7 @@
     "effects": {
       "free_adjacent_canals": 2,
       "naval_passage": 1,
-      "route_district_gold_multiplier": 2
+      "trade_route_portal": 1
     }
   }
 }
