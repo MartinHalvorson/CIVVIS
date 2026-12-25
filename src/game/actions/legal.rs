@@ -241,6 +241,7 @@ impl PurchaseRuleTables {
             }
             if !spec.wonder
                 && !spec.purchase_only
+                && spec.worship_belief.is_none()
                 && spec.outer_defense == 0
                 && family != Some(names.government_plaza)
                 && spec

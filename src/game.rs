@@ -747,6 +747,9 @@ mod war_weariness;
 /// What Natural Wonders give the units that visit them. See
 /// `game/wonder_visits.rs`.
 mod wonder_visits;
+/// Which worship building a city may take, and that it holds one at most. See
+/// `game/worship_house.rs`.
+mod worship_house;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
