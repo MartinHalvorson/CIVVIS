@@ -5776,12 +5776,18 @@ fn decide(
                 civ6_alliance_type(kind)?,
             ))
         });
-    let held_alliances = drop_off_lane_alliances(
-        plan_facts,
-        ai.seat_allies_armed(),
-        shield_subject,
-        &mut orders,
-    );
+    // A computer player's seat allies with other engines alone, as in our own game: they
+    // answer by their own plans, not by Civ VI's opinion of us.
+    let held_alliances = if state.seat.computer {
+        0
+    } else {
+        drop_off_lane_alliances(
+            plan_facts,
+            ai.seat_allies_armed(),
+            shield_subject,
+            &mut orders,
+        )
+    };
     note_bits.push_count("alliance_hold:off_lane", held_alliances);
     paid_diplomacy::favor(
         ai,
@@ -6421,6 +6427,12 @@ fn decide(
         let held = hotseat_deals::hold_human_sessions(state, &mut orders);
         note_bits.push_count("own_price_human_sessions_held", held);
     }
+    orders.extend(hotseat_deals::pact_welcome(state, |player| {
+        (0..mirror_state.game.players.len()).any(|seat| {
+            host_player_target(mirror_state, state, seat) == Some(player as i64)
+                && ai.welcomes_a_pact(&mirror_state.game, 0, seat)
+        })
+    }));
     let mut deal_orders = Vec::new();
     // `own-price-answers-the-deal`: every deal waiting for this seat at a
     // hotseat table, answered by its own price. See `hotseat_deals`.
