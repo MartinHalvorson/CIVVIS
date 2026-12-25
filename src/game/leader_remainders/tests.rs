@@ -246,10 +246,13 @@ fn only_pericles_is_surrounded_by_glory() {
     }
 }
 
-/// Player 0's home builds `wonder` beside it and a Builder stands on the site.
+/// Player 0's home builds `wonder` beside it and a Builder stands on the site,
+/// a desert plot where the Pyramids can stand.
 fn wonder_site(civ: &str, leader: Option<&str>, wonder: &str) -> (Game, u32, u32, Item) {
     let (mut g, home, _) = seat(civ, leader);
     let pos = beside(&g, HOME);
+    g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("desert");
+    g.players[0].techs.insert(crate::name!("masonry"));
     let item = Item::Wonder {
         wonder: Name::new(wonder),
         pos,
