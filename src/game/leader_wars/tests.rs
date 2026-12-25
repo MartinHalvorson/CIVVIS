@@ -275,3 +275,28 @@ fn a_save_keeps_the_ten_turns() {
     let restored: Game = serde_json::from_str(&saved).unwrap();
     assert_eq!(restored.unit_max_moves(warrior), 4.0);
 }
+
+#[test]
+fn robert_can_liberate_with_defensive_tactics() {
+    for (civ, civic, open) in [
+        ("Scotland", "defensive_tactics", true),
+        ("Scotland", "diplomatic_service", false),
+        ("Rome", "defensive_tactics", false),
+        ("Rome", "diplomatic_service", true),
+    ] {
+        let (mut g, _) = board(civ, None);
+        // Egypt holds a city of Sumeria, a friend of seat 0.
+        let taken = g.place_city(2, (30, 12), None);
+        g.cities.get_mut(&taken).unwrap().owner = 1;
+        g.players[0].friends_until.insert(2, 200);
+        g.do_denounce(0, 1).unwrap();
+        g.turn += 6;
+        assert!(!g.casus_belli_available(0, 1, "liberation_war"));
+        g.players[0].civics.insert(Name::new(civic));
+        assert_eq!(
+            g.casus_belli_available(0, 1, "liberation_war"),
+            open,
+            "{civ} with {civic}"
+        );
+    }
+}
