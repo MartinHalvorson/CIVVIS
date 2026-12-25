@@ -1142,6 +1142,11 @@ def _supply_bonus_files(target: Path, key: str) -> str:
 
     files = rivals.bonuses()
     for name, body in files.items():
+        if name == "CivvisBonuses.sql":
+            # A player who used the companion with the original Workshop
+            # version can still have its optional helper enabled. Tell
+            # it Control is already applying the chosen level this game.
+            body += "\nINSERT INTO GlobalParameters (Name, Value) VALUES ('CIVVIS_CONTROL_BONUSES', '1');\n"
         if name.endswith(".lua"):
             _write_script(target / name, body)
         else:

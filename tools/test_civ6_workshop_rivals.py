@@ -743,6 +743,9 @@ class NativeLists(unittest.TestCase):
                         # No host objects. A stale helper must return before even
                         # reading its settings or registering an event.
                         LuaRuntime().execute("GlobalParameters = {}\n" + script)
+                        if name == "CivvisCompanionBonuses.lua":
+                            LuaRuntime().execute("GlobalParameters = {CIVVIS_COMPANION_SEATS=1, "
+                                                 "CIVVIS_CONTROL_BONUSES=1}\n" + script)
 
                 def order(mod, name):
                     action, = [a for a in mod.findall("InGameActions/UpdateDatabase") if a.findtext("File") == name]

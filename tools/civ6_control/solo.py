@@ -159,6 +159,10 @@ def _helper_name(name: str) -> str:
 def _helper_file(name: str, text: str) -> str:
     if name == f"{install.SOLO_TURNS}.sql":
         return _CLAIM + text
+    if name == "CivvisBonuses.lua":
+        # The original controller can also supply the old subscription's
+        # missing bonus files. Leave its reporting and hooks to one copy.
+        return _GUARD + "if tonumber(GlobalParameters.CIVVIS_CONTROL_BONUSES) == 1 then return; end\n" + text
     if name.endswith(".lua") and name != f"{BODY}.lua":
         # Keep the actual agent body byte-identical. Only its caller can
         # include it, and only the winner of the claim can reach that call.
