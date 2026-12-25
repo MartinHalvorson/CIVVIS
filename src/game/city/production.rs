@@ -1736,6 +1736,31 @@ impl Game {
         (paid + plain - cost).max(0.0)
     }
 
+    /// Take a Wonder that now stands elsewhere off the head of `cid`'s queue.
+    /// Half of the work in it is left over for the next build: 13 of 14 lost in
+    /// two live Online games (docs/FIDELITY.md, "What a finished build leaves
+    /// over").
+    pub(in crate::game) fn give_up_a_lost_wonder(&mut self, cid: u32) {
+        let lost = match self.cities[&cid].queue.first() {
+            Some(Item::Wonder { wonder, .. }) => self.wonder_built(wonder),
+            Some(Item::Building { building }) => {
+                self.rules.buildings[building].wonder && self.wonder_built(building)
+            }
+            _ => false,
+        };
+        if !lost {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        let leftover = Self::leftover_production(city);
+        city.queue.remove(0);
+        city.leftover_production = leftover + (city.production - leftover) / 2.0;
+        city.production = city.leftover_production;
+        if let Some(next) = city.queue.first().cloned() {
+            city.production += Self::take_saved_item_progress(city, &next);
+        }
+    }
+
     /// Pause a city's queue while keeping its paid work on the current item.
     /// A replacement may resume its own saved work, but cannot spend this
     /// item's progress as overflow. An already empty queue keeps its overflow.

@@ -7086,6 +7086,20 @@ A leftover belongs to the city and not to the build in hand: choosing another
 build takes it along. Once a turn has gone into a longer build it is work like
 any other.
 
+Two more things are left over for the next build, and are lost the same way when
+it does not need them:
+
+- **The turns of a city without a build.** We threw them away. Mbamba had nothing
+  in hand on turn 93 and put 136 into a Museum on turn 94, two turns of 68.
+  City-states bank for as long as they have nothing to build.
+- **Half of the work in a Wonder that another city finished.** We kept all of it,
+  and only when our own work would have been done. Uruk had 299.5 in Chichen
+  Itza: 273.4 went into the next build, half of that and two turns of 61.8.
+
+Of 41 pauses in our cities (without a city-state that shares its name with one of
+them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
+and not lost it, and most had an item's own bonus on the last turn.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values

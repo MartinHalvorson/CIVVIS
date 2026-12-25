@@ -952,6 +952,7 @@ impl Game {
         let players_epoch_mid = self.players.epoch_beyond_sight();
         let units_epoch_mid = self.units.sight_epoch();
         let mut mutated_yield_inputs = false;
+        self.give_up_a_lost_wonder(cid);
         let (
             repair_project,
             paid_before,
@@ -1016,6 +1017,11 @@ impl Game {
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.production += produced;
                 city.leftover_production = 0.0;
+            } else if !queue_non_empty {
+                // A city without a build keeps the turn for its next one.
+                let city = self.cities.get_mut(&cid).unwrap();
+                city.production += base_produced;
+                city.leftover_production = city.production;
             }
         }
         let completion_ready = {
