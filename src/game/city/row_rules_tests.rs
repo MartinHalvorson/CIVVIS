@@ -332,3 +332,21 @@ fn no_district_is_for_sale_on_a_contaminated_plot() {
     assert_eq!(game.purchase_quote(0, &buy), None);
     assert!(!game.legal_purchase_actions(0).contains(&buy));
 }
+
+/// The build list keeps a district that Civ's own menu leaves out; the shop does not.
+#[test]
+fn a_district_the_hosts_menu_leaves_out_is_not_for_sale() {
+    let (mut game, city) = governed_city("reyna", "contractor");
+    game.players[0].gold = 50_000.0;
+    let buy = buy_campus(city, campus_site(&game, city), "gold");
+    let menu_of = |item: &Item| {
+        let entry = (Game::production_block_key(item), HostMenuEntry::default());
+        BTreeMap::from([(city, BTreeMap::from([entry]))])
+    };
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    game.replace_host_menus(menu_of(&monument), BTreeMap::new(), BTreeMap::new());
+    assert!(game.apply(0, &buy).is_err());
+    assert!(!game.legal_purchase_actions(0).contains(&buy));
+}
