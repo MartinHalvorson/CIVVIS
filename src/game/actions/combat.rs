@@ -617,6 +617,7 @@ impl Game {
         state.pillaged = true;
         self.set_defending_district_state(cid, state);
         self.map.tiles.get_mut(&target).unwrap().pillaged = true;
+        self.pillage_every_building(cid, state.kind);
         self.enter_tile(uid, target);
     }
 
