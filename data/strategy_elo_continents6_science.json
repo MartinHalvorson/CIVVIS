@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 1718.0,
-      "games": 60,
-      "margin95": 106.0,
-      "sd": 54.2,
-      "wins": 16
+      "elo": 1850.6,
+      "games": 120,
+      "margin95": 73.0,
+      "sd": 37.3,
+      "wins": 34
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1282.4,
-      "games": 60,
-      "margin95": 189.0,
-      "sd": 96.3,
+      "elo": 1284.8,
+      "games": 120,
+      "margin95": 179.0,
+      "sd": 91.1,
       "wins": 1
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 1452.4,
-      "games": 60,
-      "margin95": 164.0,
-      "sd": 83.4,
-      "wins": 4
+      "elo": 1635.2,
+      "games": 120,
+      "margin95": 108.0,
+      "sd": 55.1,
+      "wins": 12
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1674.6,
-      "games": 178,
-      "margin95": 62.0,
-      "sd": 31.6,
-      "wins": 39
+      "elo": 1781.4,
+      "games": 357,
+      "margin95": 39.0,
+      "sd": 19.8,
+      "wins": 76
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1693.9,
-      "games": 181,
-      "margin95": 56.0,
-      "sd": 28.5,
-      "wins": 45
+      "elo": 1796.4,
+      "games": 356,
+      "margin95": 42.0,
+      "sd": 21.6,
+      "wins": 83
     },
     "holy": {
       "bound": "lower",
-      "elo": 1668.4,
-      "games": 177,
-      "margin95": 62.0,
-      "sd": 31.4,
-      "wins": 38
+      "elo": 1790.2,
+      "games": 359,
+      "margin95": 44.0,
+      "sd": 22.5,
+      "wins": 79
     },
     "jack": {
       "bound": "lower",
-      "elo": 1665.8,
-      "games": 180,
-      "margin95": 55.0,
-      "sd": 27.8,
-      "wins": 39
+      "elo": 1795.1,
+      "games": 370,
+      "margin95": 37.0,
+      "sd": 18.9,
+      "wins": 86
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1750.0,
-      "games": 182,
-      "margin95": 55.0,
-      "sd": 27.9,
-      "wins": 58
+      "elo": 1841.3,
+      "games": 366,
+      "margin95": 33.0,
+      "sd": 17.0,
+      "wins": 107
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 996.4,
-      "games": 181,
-      "margin95": 22.0,
-      "sd": 11.4,
+      "elo": 995.6,
+      "games": 366,
+      "margin95": 15.0,
+      "sd": 7.8,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1713.3,
-      "games": 180,
-      "margin95": 54.0,
-      "sd": 27.7,
-      "wins": 48
+      "elo": 1817.3,
+      "games": 358,
+      "margin95": 39.0,
+      "sd": 19.8,
+      "wins": 91
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1644.3,
-      "games": 184,
-      "margin95": 58.0,
-      "sd": 29.8,
-      "wins": 35
+      "elo": 1770.6,
+      "games": 362,
+      "margin95": 44.0,
+      "sd": 22.2,
+      "wins": 74
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1656.1,
-      "games": 181,
-      "margin95": 55.0,
-      "sd": 28.1,
-      "wins": 37
+      "elo": 1782.2,
+      "games": 358,
+      "margin95": 44.0,
+      "sd": 22.4,
+      "wins": 77
     },
     "wheels": {
       "bound": "upper",
-      "elo": 996.5,
-      "games": 180,
-      "margin95": 22.0,
-      "sd": 11.1,
+      "elo": 1001.1,
+      "games": 355,
+      "margin95": 17.0,
+      "sd": 8.6,
       "wins": 0
     }
   },
@@ -132,14 +132,18 @@
     {
       "run": "2026-12-25-c93012f",
       "tables": 360
+    },
+    {
+      "run": "2026-12-25-1a55947",
+      "tables": 360
     }
   ],
   "setup": "continents6-science",
   "speed": "online",
-  "tables": 360,
+  "tables": 720,
   "turns": 250,
   "victories": {
-    "science": 360
+    "science": 720
   },
   "victory_conditions": [
     "science"
