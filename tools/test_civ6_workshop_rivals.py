@@ -72,14 +72,25 @@ class RivalsBuild(unittest.TestCase):
         # Those are the only orders on it the script gives, each in one
         # place, and only for a technology or civic the game says this rival
         # can take now. Everything else that changes a game (yields, units,
-        # technologies, civics, boosts) stays out.
+        # technologies, civics, boosts) stays out, but for the work of its
+        # own Builders, below.
         self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID",
-                                        "SetFavoredYield"})
+                                        "SetFavoredYield", "SetImprovementType", "FinishMoves", "Kill"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
         self.assertEqual(changes.count("SetProgressingCivic"), 1)
         # And the yield buttons of its own cities' panel, on and off (Focus.lua).
         self.assertEqual(re.findall(r"citizens:SetFavoredYield\(YieldTypes\.(\w+), \w+\)", gameplay), ["GOLD", "PRODUCTION"])
         self.assertEqual(changes.count("SetFavoredYield"), 2)
+        # Civ VI ignores a player's own orders to a rival's Builder, so the script
+        # does what the Builder could have done (Work.lua) and takes the price a
+        # player pays: one of its charges and the rest of its turn, and the unit
+        # with its last charge.
+        self.assertRegex(gameplay, r"ImprovementBuilder\.SetImprovementType\(plot, job\.build, id\)\n"
+                                   r"            if plot:GetImprovementType\(\) == job\.build then\n"
+                                   r"                local used = \(unit:GetProperty\(workKey\) or 0\) \+ 1\n"
+                                   r"                unit:SetProperty\(workKey, used\)\n"
+                                   r"                if unit:GetBuildCharges\(\) > used then UnitManager\.FinishMoves\(unit\)\n")
+        self.assertEqual([changes.count(name) for name in ("SetImprovementType", "FinishMoves", "Kill")], [1, 1, 2])
         # Its own opinion of a leader about to win, and no other modifier: the
         # rows it names (test_ruleset_filter...) change nothing but that opinion.
         self.assertEqual(changes.count("AttachModifierByID"), 1)
