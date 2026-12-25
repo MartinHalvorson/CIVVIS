@@ -3495,3 +3495,15 @@ The engine before this change measures **16,235 decisions /
 `0x25e5_6114_87ba_0ad8`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v112 (2026-12-25) — a Trading Post abroad refills a Trader's range
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
+counting its tiles again at a Trading Post in any city but an enemy's, and not
+only in its owner's own cities, so the anchor has more routes to choose from.
+
+The engine before this change measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,577 decisions /
+`0xaa18_5a7e_a5de_9234`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
