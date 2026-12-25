@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+mod asked_to_join;
 mod captured_and_governed;
 
 use super::*;
@@ -309,14 +310,20 @@ impl Game {
         ) && self.map.sphere().is_none()
             && self.map.folded(cpos) == cpos;
         // "This city will be immune to Loyalty pressure from your cities and
-        // governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`).
-        let freed_by = own
-            .and_then(|cid| self.cities.get(&cid))
-            .and_then(|city| city.freed_by);
+        // governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`), as one they
+        // refused is.
+        let pressed = own.and_then(|cid| self.cities.get(&cid));
+        let freed_by = pressed.and_then(|city| city.freed_by);
+        let refused_by = pressed
+            .map(|city| &city.refused_by)
+            .filter(|refused| !refused.is_empty());
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if !owner.is_major() || freed_by == Some(source.owner) {
+                if !owner.is_major()
+                    || freed_by == Some(source.owner)
+                    || refused_by.is_some_and(|refused| refused.contains(&source.owner))
+                {
                     continue;
                 }
             }
@@ -751,6 +758,11 @@ impl Game {
         }
         if let Some(liberator) = city.freed_by.filter(|liberator| *liberator != pid) {
             delta -= self.governor_loyalty_abroad(liberator, cpos);
+        }
+        for &refuser in &city.refused_by {
+            if city.freed_by != Some(refuser) {
+                delta -= self.governor_loyalty_abroad(refuser, cpos);
+            }
         }
         delta += match ctx {
             Some(c) => self.toqui_loyalty(&c.toqui, cpos),
@@ -1570,6 +1582,8 @@ impl Game {
             won_in_war: false,
             held_before: None,
             freed_by: None,
+            asks_to_join: false,
+            refused_by: BTreeSet::new(),
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -1796,11 +1810,8 @@ impl Game {
                             .or_default() += 1;
                     }
                     self.transfer_city(cid, new_owner, false);
-                    self.add_historic_moment(
-                        new_owner,
-                        "MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY",
-                    );
                     let city = self.cities.get_mut(&cid).unwrap();
+                    city.asks_to_join = true;
                     city.loyalty = 100.0;
                     city.captured_from = None;
                     city.occupied_from = None;

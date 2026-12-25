@@ -1424,7 +1424,9 @@ impl Game {
         let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
-            self.legal_unit_upgrade_actions(pid)
+            let mut acts = self.asking_city_actions(pid);
+            acts.extend(self.legal_unit_upgrade_actions(pid));
+            acts
         } else {
             Vec::new()
         };

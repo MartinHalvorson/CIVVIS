@@ -55,6 +55,21 @@ impl Game {
         }
     }
 
+    /// A city handed over whole keeps the damage its Walls had. Its new owner may
+    /// have Steel where the old one did not, or the other way round, so what the
+    /// Walls can hold may not be what it was.
+    fn carry_wall_damage(&mut self, cid: u32, old_max: i32) {
+        let max = self.city_max_wall_hp(&self.cities[&cid]);
+        let carried = |wall_hp: i32| (wall_hp + max - old_max).clamp(0, max);
+        let districts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
+        let city = self.cities.get_mut(&cid).unwrap();
+        city.wall_hp = carried(city.wall_hp);
+        for mut state in districts.into_iter().filter(|state| !state.pillaged) {
+            state.wall_hp = carried(state.wall_hp);
+            self.set_defending_district_state(cid, state);
+        }
+    }
+
     pub(super) fn transfer_city(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let old = self.cities[&cid].owner;
         if old != new_owner {
@@ -103,43 +118,39 @@ impl Game {
             .cloned()
             .unwrap_or_default();
         let mut evacuation_positions = self.garrisoned_plots(cid);
+        // Only a conquest brings the Walls down (`CaptureRemovesCityDefenses`).
         let defensive_buildings: BTreeSet<Name> = self
             .rules
             .buildings
             .iter()
-            .filter(|(_, spec)| spec.outer_defense > 0)
+            .filter(|(_, spec)| conquest && spec.outer_defense > 0)
             .map(|(name, _)| *name)
             .collect();
-        let converted_districts: Vec<(Name, Pos, bool)> =
-            self.cities[&cid]
-                .districts
-                .iter()
-                .map(|(district, position)| {
-                    let family = self.district_family(*district).to_string();
-                    let replacement = self
-                        .rules
-                        .districts
-                        .iter()
-                        .find(|(_, spec)| {
-                            spec.unique_to
-                                .as_deref()
-                                .is_some_and(|owner| self.owns_civ_unique(new_owner, owner))
-                                && spec.replaces == Some(Name::new(family.as_str()))
-                        })
-                        .map(|(name, _)| *name)
-                        .unwrap_or_else(|| Name::new(family.as_str()));
-                    // Empire-unique administrative districts are never captured;
-                    // changing the parent city's owner removes the district and
-                    // all of its buildings. Other districts survive only when the
-                    // new owner has unlocked the required technology or civic.
-                    let retained =
-                        !matches!(family.as_str(), "government_plaza" | "diplomatic_quarter")
-                            && self.rules.districts.get(&replacement).is_some_and(|spec| {
-                                self.unlocked(new_owner, &spec.tech, &spec.civic)
-                            });
-                    (replacement, *position, retained)
-                })
-                .collect();
+        let converted_districts: Vec<(Name, Pos, bool)> = self.cities[&cid]
+            .districts
+            .iter()
+            .map(|(district, position)| {
+                let family = self.district_family(*district).to_string();
+                let replacement = self
+                    .rules
+                    .districts
+                    .iter()
+                    .find(|(_, spec)| {
+                        spec.unique_to
+                            .as_deref()
+                            .is_some_and(|owner| self.owns_civ_unique(new_owner, owner))
+                            && spec.replaces == Some(Name::new(family.as_str()))
+                    })
+                    .map(|(name, _)| *name)
+                    .unwrap_or_else(|| Name::new(family.as_str()));
+                // The two districts of `CaptureRemovesDistrict` go, with their
+                // buildings. Every other one stays, whether or not its new
+                // owner knows how to build it.
+                let retained =
+                    !matches!(family.as_str(), "government_plaza" | "diplomatic_quarter");
+                (replacement, *position, retained)
+            })
+            .collect();
         let retained_families: BTreeSet<String> = converted_districts
             .iter()
             .filter(|(_, _, retained)| *retained)
@@ -192,6 +203,7 @@ impl Game {
                 .contains(&crate::name!("steel"))
             && !self.players[old].techs.contains(&crate::name!("steel"));
         let people_left = self.population_after_conquest(new_owner, self.cities[&cid].pop);
+        let old_walls = self.city_max_wall_hp(&self.cities[&cid]);
         // A city handed back to whom it was taken from settles its charge in
         // the deal; lost any other way, it does at the peace.
         let lost_occupation = {
@@ -215,6 +227,9 @@ impl Game {
             city.held_before = conquest.then(|| city.occupied_from.unwrap_or(old));
             city.occupied_from = conquest.then_some(old);
             city.freed_by = None;
+            city.asks_to_join = false;
+            // Who takes a city they once refused has thought better of it.
+            city.refused_by.remove(&new_owner);
             // A new owner begins a new occupation ledger. This also clears
             // any prior capture amount when a city defects or is peacefully
             // returned, so a later peace cannot cede an already-resolved war.
@@ -227,15 +242,16 @@ impl Game {
                 // Storm: a captured city starts at 50 Loyalty whatever it had.
                 city.loyalty = 50.0;
             }
-            // Every change of owner strips the constructed Walls below, so the
-            // pool they filled goes with them however the city changed hands.
-            // Leaving it behind on a city that defected or was ceded gave it a
-            // hundred hit points of walls that were not there, and with them a
-            // ranged strike it had no Encampment or Walls to fire from.
-            city.wall_hp = if steel_retains_defenses { 100 } else { 0 };
-            city.encampment_wall_hp = if steel_retains_defenses { 100 } else { 0 };
+            // A conquest strips the constructed Walls below, and the pool they
+            // filled goes with them. Any other change of owner leaves both.
+            if conquest {
+                city.wall_hp = if steel_retains_defenses { 100 } else { 0 };
+                city.encampment_wall_hp = city.wall_hp;
+            }
             for state in &mut city.defending_districts {
-                state.wall_hp = city.encampment_wall_hp;
+                if conquest {
+                    state.wall_hp = city.encampment_wall_hp;
+                }
                 state.struck = false;
                 state.extra_strikes_used = 0;
             }
@@ -265,6 +281,9 @@ impl Game {
             }
         }
         self.restore_other_defending_districts(cid);
+        if !conquest {
+            self.carry_wall_damage(cid, old_walls);
+        }
         if old != new_owner {
             self.invalidate_routing_paths();
         }
@@ -288,25 +307,6 @@ impl Game {
             city.encampment_hp = 0;
             city.encampment_wall_hp = 0;
             city.encampment_pillaged = false;
-        }
-        for position in self.cities[&cid].owned_tiles.clone() {
-            let Some(improvement) = self.map.tiles[&position].improvement else {
-                continue;
-            };
-            let retained =
-                self.rules
-                    .improvements
-                    .get(&improvement)
-                    .is_some_and(|spec| {
-                        spec.unique_to.as_deref().is_none_or(|civilization| {
-                            self.owns_civ_unique(new_owner, civilization)
-                        }) && self.unlocked(new_owner, &spec.tech, &spec.civic)
-                    });
-            if !retained {
-                let tile = self.map.tiles.get_mut(&position).unwrap();
-                tile.improvement = None;
-                tile.pillaged = false;
-            }
         }
         for (kind, count) in captured_works {
             let key = format!("great_work:{kind}");
@@ -671,6 +671,11 @@ impl Game {
     }
 
     pub(super) fn do_keep_city(&mut self, pid: usize, cid: u32) -> Result<(), String> {
+        let asked = |city: &City| city.owner == pid && city.asks_to_join;
+        if self.cities.get(&cid).is_some_and(asked) {
+            self.welcome_city(pid, cid);
+            return Ok(());
+        }
         let defeated = self.pending_city_capture(pid, cid)?;
         if self.players[pid].is_minor && self.city_can_be_razed_by(pid, &self.cities[&cid]) {
             return Err("city-states must raze captured cities when possible".into());

@@ -7950,6 +7950,46 @@ log does not say who held a city before.
 
 
 
+## What a city keeps when it changes hands (2026-12-25)
+
+Read off the frame each city first appears in as ours, 158 of them in 330 logged
+games: 110 that joined and 48 taken in war.
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Walls of a city that joins | 36 of the 70 that Loyalty brought had theirs, three with a Castle and a Star Fort | gone at every change of owner |
+| what is left of them | all of it, in the 31 of those whose new owner had no Steel | nothing |
+| Walls of a conquered city | none, 48 of 48 (`CaptureRemovesCityDefenses`) | the same |
+| a district its new owner cannot build yet | stays, 8 of 8: Neighborhoods, a Harbor, a Holy Site, an Industrial Zone | removed, with its buildings |
+| an improvement its new owner cannot build yet | stays, 14 of 15 | removed |
+| another civilization's unique improvement | stays, 60 of 60 | removed |
+| City Center buildings of a conquered city | pillaged, 27 of 27 | the same |
+| Encampment buildings of a conquered city | whole, 11 of 11 | the same |
+
+Two districts have `CaptureRemovesDistrict`: the Government Plaza and the
+Diplomatic Quarter. No log shows either change hands, and the engine takes them out
+of a city that joins as well 🟡.
+
+An owner with Steel takes over the damage, not what is left: Walls 40 short of 100
+become Urban Defenses 40 short of 400 🟡.
+
+**The city asks.** The game puts "Keep or Free City" to its new owner
+(`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
+the answer. CIVVIS never asked. A refused city "will remain a Free City. This city
+will be immune to Loyalty pressure from your cities and governors, and will not ask
+to join your civilization again. It could still be won over by a different"
+civilization (`LOC_DISLOYAL_CITY_CHOOSER_REFUSE_EXPLANATION`).
+
+Our seat was asked on 66 logged turns and never answered. The city stayed, and
+`MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY` came with the next turn in 63 of them,
+so the moment is for keeping the city and not for its arrival. CIVVIS does the same:
+a turn that ends without an answer keeps it. The AIs never refuse one, and neither
+does the live seat.
+
+No log shows a refusal. The engine sends the city back as it does any that rebels,
+with two defenders 🟡, and the refusal holds until that civilization takes the city
+itself 🟡.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:

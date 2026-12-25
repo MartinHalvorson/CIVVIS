@@ -98,6 +98,7 @@ pub fn kind_name(action: &Action) -> &'static str {
         Action::RazeCity { .. } => "raze_city",
         Action::LiberateCity { .. } => "liberate_city",
         Action::RestoreCity { .. } => "restore_city",
+        Action::RefuseCity { .. } => "refuse_city",
         Action::EndTurn => "end_turn",
         Action::AirPillage { .. } => "air_pillage",
         Action::PriorityTarget { .. } => "priority_target",
