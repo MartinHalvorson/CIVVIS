@@ -6,7 +6,7 @@ use super::*;
 /// off, has yet to put to use.
 fn watched_land() -> (Game, u32, Pos, Pos) {
     let seed = crate::rng::fixture_seed("SCOUTREPORT", 88_170);
-    let mut game = Game::new_full(2, 44, 30, seed, 100, 0, true);
+    let mut game = Game::new_full(2, 44, 30, seed, 100, 0, true).with_opening_camps();
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         if !game.players[game.units[&unit].owner].is_barbarian {
             game.remove_unit(unit);
