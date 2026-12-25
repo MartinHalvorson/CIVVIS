@@ -107,7 +107,6 @@ fn v2_bars_pacts_with_imminent_religious_victor() {
         friendship: true,
         peace: false,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
