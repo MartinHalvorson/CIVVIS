@@ -2,8 +2,8 @@
 //!
 //! `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
 //! `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
-//! `Continents_Islands.lua` and `Primordial.lua` (Gathering Storm), with the
-//! three utilities they share: `MapUtilities.lua`,
+//! `Continents_Islands.lua`, `Primordial.lua` and `Tilted_Axis.lua` (Gathering
+//! Storm), with the three utilities they share: `MapUtilities.lua`,
 //! `MountainsCliffs.lua` and `TerrainGenerator.lua`. Each function here is the
 //! Lua function of the same name, read top to bottom, on the engine's own
 //! fractal ([`fractal::CvFractal`]).
