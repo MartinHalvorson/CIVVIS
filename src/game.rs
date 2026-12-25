@@ -18140,7 +18140,8 @@ impl Game {
     }
 
     /// Gathering Storm scoring, per the Civilopedia Score/Time rules:
-    /// 3/civic, 5/city, 2/district (4 if unique), 1/building, 1/Citizen,
+    /// 3/civic, 5/city, 2/district that takes a population slot (4 if unique,
+    /// `city_district_score`), 1/building with wonders among them, 1/Citizen,
     /// 5/Great Person, 10 for founding a religion + 2 per foreign city
     /// following it, 2/technology, 15/wonder, plus Era Score. Units and
     /// population multipliers are deliberately absent — they score nothing
