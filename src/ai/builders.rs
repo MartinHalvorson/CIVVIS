@@ -484,7 +484,9 @@ impl BasicAi {
                                 .and_then(|city| g.cities.get(&city))
                                 .is_some_and(|city| city.owner == pid)
                     });
-                    if repairable || g.has_valid_builder_improvement(pid, pos) {
+                    if repairable
+                        || (g.has_valid_builder_improvement(pid, pos) && g.has_ground_to_work(pos))
+                    {
                         best = Some(candidate);
                     }
                 }

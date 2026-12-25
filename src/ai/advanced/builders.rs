@@ -674,7 +674,7 @@ impl AdvancedAi {
             return ControlFlow::Continue(());
         }
         let valid = g.valid_builder_improvements(pid, pos);
-        if valid.is_empty() {
+        if valid.is_empty() || !g.has_ground_to_work(pos) {
             return ControlFlow::Continue(());
         }
         let owner_city = tile.owner_city.and_then(|cid| g.cities.get(&cid));

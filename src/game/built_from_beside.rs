@@ -5,6 +5,7 @@
 //! the host refused every order to walk onto one.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 impl Game {
     /// Whether `site` is ground no unit stands on, so that whoever improves
@@ -16,6 +17,17 @@ impl Game {
                 .get_interned(tile.terrain)
                 .is_some_and(|terrain| !terrain.passable && !terrain.unknown)
         })
+    }
+
+    /// Whether there is land to stand on for work at `site`. A peak inside a
+    /// range, with mountains or water all round, has none.
+    pub(crate) fn has_ground_to_work(&self, site: Pos) -> bool {
+        !self.worked_from_beside(site)
+            || self.nbrs(site).into_iter().any(|pos| {
+                self.map
+                    .get(pos)
+                    .is_some_and(|tile| self.rules.is_passable(tile) && !self.rules.is_water(tile))
+            })
     }
 
     /// The improvements `uid` could build now on the tiles beside it.
@@ -66,7 +78,7 @@ impl Game {
             .into_iter()
             .filter(|pos| *pos == at || self.can_stop(uid, *pos))
             .collect();
-        beside.sort_unstable_by_key(|pos| (self.wdist(at, *pos), *pos));
+        beside.sort_by_key_shared(|pos| (self.wdist(at, *pos), *pos));
         beside
             .into_iter()
             .find(|pos| *pos == at || self.route_step(uid, *pos, 0).is_some())

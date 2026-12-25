@@ -106,6 +106,21 @@ fn an_engineer_tunnels_a_neutral_mountain_from_beside_it() {
     assert_eq!(g.units[&engineer].pos, ground);
 }
 
+/// A peak with mountains all round it can be worked by nobody.
+#[test]
+fn a_peak_inside_a_range_has_no_ground_to_work_from() {
+    let (mut g, home, near, _) = board();
+    let builder = g.spawn_test_unit("builder", 0, home);
+    assert!(g.has_ground_to_work(near) && g.stands_to_work(builder, near));
+    assert_eq!(g.ground_to_work(builder, near), Some(home));
+    let walled = (9, 14);
+    for pos in g.nbrs(walled).into_iter().chain([walled]) {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+    }
+    assert!(!g.has_ground_to_work(walled));
+    assert_eq!(g.ground_to_work(builder, walled), None);
+}
+
 #[test]
 fn every_peak_improvement_and_no_other_is_built_from_beside() {
     let (g, ..) = board();
