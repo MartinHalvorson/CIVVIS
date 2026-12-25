@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Rng {
     s: [u64; 4],
+    /// Every combat blow lands at its mean. See [`Rng::with_mean_blows`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mean_blows: bool,
 }
 
 impl Rng {
@@ -18,7 +21,24 @@ impl Rng {
         };
         Rng {
             s: [next(), next(), next(), next()],
+            mean_blows: false,
         }
+    }
+
+    /// The same stream for a board that plans and never plays: a blow on it
+    /// lands at the mean of its roll. The draw is still taken, so the stream
+    /// moves as it would have.
+    pub fn with_mean_blows(self) -> Self {
+        Rng {
+            mean_blows: true,
+            ..self
+        }
+    }
+
+    /// Whether this stream belongs to a board that only plans.
+    #[inline]
+    pub fn mean_blows(&self) -> bool {
+        self.mean_blows
     }
 
     #[inline]
