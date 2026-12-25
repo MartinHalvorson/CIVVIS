@@ -226,10 +226,8 @@ def modinfo(*, supplement: bool = False) -> str:
     return '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
-def build(target: Path, *, supplement: bool = False) -> Path:
-    """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
-    target = Path(target)
-    old = _managed(target)
+def helper_payload(*, supplement: bool = False) -> dict[str, str]:
+    """The companion's private copies, including their own mod manifest."""
     wanted = payload()
     if supplement:
         from civ6_control import rivals
@@ -238,6 +236,14 @@ def build(target: Path, *, supplement: bool = False) -> Path:
         wanted.update(rivals.bonuses())
     wanted = {_helper_name(name): _helper_file(name, text) for name, text in wanted.items()}
     wanted[MANIFEST] = modinfo(supplement=supplement)
+    return wanted
+
+
+def build(target: Path, *, supplement: bool = False) -> Path:
+    """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
+    target = Path(target)
+    old = _managed(target)
+    wanted = helper_payload(supplement=supplement)
     target.mkdir(parents=True, exist_ok=True)
     for name, text in wanted.items():
         if (target / name) in old and (target / name).read_bytes() == text.encode("utf-8"):
