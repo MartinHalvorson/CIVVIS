@@ -215,10 +215,12 @@ green; something simply asserts a fact that nothing verifies.
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
 - **A change to the live decider that should not change play is replayed.**
   Build `civvis_orders` before and after it and run
-  `python3 tools/compare_deciders.py OLD NEW`: both decide the same recorded
-  live turns, and every reply must be the same byte for byte. It takes about a
-  minute on a fleet Mac. Name what the changed code writes in the note with
-  `--reach`, or a turn that never got there passes for proof.
+  `python3 tools/compare_deciders.py OLD NEW`, then again with
+  `--whole-games`: both decide the same recorded live turns, first each from
+  scratch, then a game at a time with the memory a live game has. Every reply
+  and reason must be the same byte for byte. It takes about a minute on a fleet
+  Mac. Name what the changed code writes in the note with `--reach`, or a turn
+  that never got there passes for proof.
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s

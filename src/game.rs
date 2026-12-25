@@ -5488,8 +5488,8 @@ pub struct Unit {
     /// Patron Saint grants a second choice after this unit's first promotion.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
-    /// Exempt from strategic-resource maintenance (the meteor goody's
-    /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
+    /// Exempt from strategic-resource maintenance: what a meteor and a
+    /// Hippodrome bring, for as long as the unit lives.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.
@@ -12498,8 +12498,8 @@ pub struct Game {
     /// move it away from both Medieval entry and a calendar multiple.
     next_regular_congress: Option<u32>,
     pub active_congress_effects: Vec<CongressEffect>,
-    /// The scored competition CIVVIS is running itself, if any. Off unless
-    /// `native_competitions` is set. See [`Competition`].
+    /// The scored competition CIVVIS is running itself, if any. See
+    /// [`Competition`].
     #[serde(default)]
     pub competition: Option<Competition>,
     /// The Aid Requests that passed their vote. They run beside the Congress's
@@ -12511,12 +12511,10 @@ pub struct Game {
     /// kind and target for Aid Requests and Religious Emergencies.
     #[serde(default)]
     pub competition_lockout_until: CowMap<String, u32>,
-    /// Whether this game runs its own scored competitions.
-    ///
-    /// ⚠ Off by default and deliberately so. Turning it on changes what every
-    /// participant faces, which moves the frozen rating anchor — so it ships
-    /// as an arm to be priced first, not as a silent rules change. See
-    /// `docs/ELO_REPINS.md` for what promoting it costs.
+    /// Whether this game runs its own scored competitions, as every game of
+    /// Civilization VI does. Only a mirror of a live game is without them: its
+    /// host runs them, and tells it of them in `host_competitions`. A save from
+    /// before 2026-12-24 keeps the rules it was played under.
     #[serde(default)]
     pub native_competitions: bool,
     /// Turn the last Special Session was seated. Shipped
@@ -14008,7 +14006,7 @@ impl Game {
             competition: None,
             aid_requests: Vec::new(),
             competition_lockout_until: CowMap::new(),
-            native_competitions: false,
+            native_competitions: true,
             last_special_session: 0,
             pending_emergencies: Vec::new(),
             active_emergencies: Vec::new(),
