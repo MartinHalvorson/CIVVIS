@@ -12946,6 +12946,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 			if not any then return nil; end
 			return out;
 		end, nil),
+		great_person_rival_points = try(function()
+			return CivvisLedger.rivalGreatPersonPoints(pid, aliveMajors);
+		end, nil),
 		-- ★★★★ THE CLASSES WITH NOBODY LEFT TO RECRUIT. Civilization VI pays
 		-- every Great Person point of such a class out again as Faith, one for
 		-- one (`GetFaithFromUnusedGreatPeoplePoints` in the game core; the
@@ -18676,6 +18679,36 @@ end;
 -- The native GreatPeoplePopup.lua:728 asks CanRecruitPerson for every
 -- current timeline entry, including entries with a Claimant. A reserved but
 -- still recruitable person must remain visible to the planner and actuator.
+-- What every other living major has banked in each Great Person class, and
+-- what it earns a turn: { class = { { points, rate }, ... } }. The shipped
+-- Great People screen prints both for every major, met or not
+-- (GreatPeoplePopup.lua:785-814), so this is a number a person reads there.
+-- A passed person stays on offer until one of them claims her, and until
+-- then the class gives us nobody. ⚠ nil, never `{}`: see
+-- `great_person_points`.
+CivvisLedger.rivalGreatPersonPoints = function(pid, majors)
+	local out = {};
+	local any = false;
+	for _, otherId in ipairs(majors) do
+		local points = otherId ~= pid and try(function()
+			return Players[otherId]:GetGreatPeoplePoints();
+		end) or nil;
+		if points ~= nil then
+			for row in GameInfo.GreatPersonClasses() do
+				local total = try(function() return points:GetPointsTotal(row.Index); end, 0) or 0;
+				local rate = try(function() return points:GetPointsPerTurn(row.Index); end, 0) or 0;
+				if total > 0 or rate > 0 then
+					local class = row.GreatPersonClassType;
+					out[class] = out[class] or {};
+					out[class][#out[class] + 1] = { total, rate };
+					any = true;
+				end
+			end
+		end
+	end
+	if not any then return nil; end
+	return out;
+end;
 CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	if entry.Individual == nil then return false; end
 	if entry.Claimant == nil then return true; end
