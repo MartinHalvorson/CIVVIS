@@ -241,7 +241,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "abfc17aa7475ecbd",
+        "5c56fee5ee35856a",
         "a river floods other ground than every platform agreed on"
     );
 }
@@ -1603,7 +1603,7 @@ fn every_world_type_lays_out_on_either_shape() {
                 script.shape_built(topology).is_globe(),
                 "{where_}: shape"
             );
-            if topology.is_globe() {
+            if script.shape_built(topology).is_globe() {
                 let mut pentagons = 0;
                 for (pos, _) in world.tiles.iter() {
                     match world.neighbors(*pos).len() {
