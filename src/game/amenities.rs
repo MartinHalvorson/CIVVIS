@@ -1195,7 +1195,8 @@ type LuxuryTurn = (u32, i64, i64);
 /// The queue starts in the order of the empire's cities and is put in order of
 /// surplus again for each luxury, so cities level with each other stay as the
 /// last luxury left them. Those that serve six cities go before those that
-/// serve four. (Both read off 330 recorded games, 2026-12-25; see FIDELITY.md.)
+/// serve four, and a bonus resource, which serves one, comes last. (Read off
+/// 330 recorded games, 2026-12-25; see FIDELITY.md.)
 fn deal_luxuries(ranked: &mut Vec<LuxuryTurn>, scratch: &mut Vec<LuxuryTurn>, reaches: &[usize]) {
     let n = ranked.len();
     if reaches.is_empty() || n == 0 {
@@ -1203,8 +1204,9 @@ fn deal_luxuries(ranked: &mut Vec<LuxuryTurn>, scratch: &mut Vec<LuxuryTurn>, re
     }
     ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
     let wide = reaches.iter().filter(|reach| **reach > 4);
-    let rest = reaches.iter().filter(|reach| **reach <= 4);
-    for &reach in wide.chain(rest) {
+    let rest = reaches.iter().filter(|reach| (2..=4).contains(*reach));
+    let single = reaches.iter().filter(|reach| **reach < 2);
+    for &reach in wide.chain(rest).chain(single) {
         let take = reach.min(n);
         for (_, surplus, given) in ranked.iter_mut().take(take) {
             *surplus += 1;
@@ -1878,7 +1880,9 @@ impl Game {
     }
 
     pub fn empire_luxuries(&self, pid: usize) -> usize {
-        self.empire_luxury_names(pid).len()
+        self.with_amenity_kinds(pid, |kinds| {
+            kinds.iter().filter(|kind| !self.is_bonus(**kind)).count()
+        })
     }
 
     /// Distinct luxury resources that actually supply the empire. A resource
@@ -1888,10 +1892,46 @@ impl Game {
     /// Asked once per luxury allocation, which is itself asked once per city,
     /// so a six-city empire re-derived its own luxuries dozens of times a turn.
     pub(super) fn empire_luxury_names(&self, pid: usize) -> BTreeSet<Name> {
-        self.with_empire_luxury_names(pid, |set| set.clone())
+        let mut names = self.amenity_kinds(pid);
+        names.retain(|kind| !self.is_bonus(*kind));
+        names
     }
 
-    fn with_empire_luxury_names<R>(&self, pid: usize, f: impl FnOnce(&BTreeSet<Name>) -> R) -> R {
+    /// [`Self::empire_luxury_names`], and for the Suzerain of Buenos Aires the
+    /// bonus resources, which give an Amenity without being Luxuries.
+    pub(super) fn amenity_kinds(&self, pid: usize) -> BTreeSet<Name> {
+        self.with_amenity_kinds(pid, |set| set.clone())
+    }
+
+    pub(super) fn is_bonus(&self, resource: Name) -> bool {
+        let spec = self.rules.resources.get_interned(resource);
+        spec.is_some_and(|spec| spec.class == "bonus")
+    }
+
+    /// How many cities one kind gives an Amenity. Cinnamon, Cloves and Perfume
+    /// serve six and other Luxuries four, or six for Montezuma. A bonus
+    /// resource of Buenos Aires' Suzerain serves one (`Amount` 1): on 197 turns
+    /// of four live games the cities had one Amenity more for each kind, dealt
+    /// after the Luxuries.
+    fn cities_served(&self, names: &AmenityNames, kind: Name, tlatoani: bool) -> usize {
+        if self.is_bonus(kind) {
+            1
+        } else if names.serves_six_cities(kind) || tlatoani {
+            6
+        } else {
+            4
+        }
+    }
+
+    /// What each of `cities` cities gets when every kind reaches them all.
+    fn amenities_for_every_city(&self, pid: usize, cities: usize) -> Option<i64> {
+        self.with_amenity_kinds(pid, |kinds| {
+            (cities <= 1 || cities <= 4 && !kinds.iter().any(|kind| self.is_bonus(*kind)))
+                .then_some(kinds.len() as i64)
+        })
+    }
+
+    fn with_amenity_kinds<R>(&self, pid: usize, f: impl FnOnce(&BTreeSet<Name>) -> R) -> R {
         {
             let borrow = self.query_memo.lux_names.borrow();
             if let Some(set) = borrow.as_ref().and_then(|memo| memo.get(&pid)) {
@@ -1929,6 +1969,19 @@ impl Game {
                 && copies + self.resource_trade_balance(pid, luxury.as_str()) > 0
             {
                 Arc::make_mut(&mut on_board).insert(luxury);
+            }
+        }
+        // What a live board is told of its own Luxuries (deals, mostly).
+        for &(_, luxury) in self
+            .observed_luxury_adjustments
+            .keys()
+            .filter(|(seat, _)| *seat == pid)
+        {
+            let held = self.resource_access_count(pid, luxury.as_str()) > 0;
+            if held && !on_board.contains(&luxury) {
+                Arc::make_mut(&mut on_board).insert(luxury);
+            } else if !held && on_board.contains(&luxury) {
+                Arc::make_mut(&mut on_board).remove(&luxury);
             }
         }
         match &self.client_luxuries {
@@ -2384,7 +2437,7 @@ impl Game {
             with_amenity_rule_tables(&self.rules, |tables| {
                 let extra_imps = tables.resource_extra_imps.as_ref();
                 let map_tiles = self.map.tiles.values().as_slice();
-                let mut collect_owner = |owner: usize| {
+                let mut collect_owner = |owner: usize, bonuses: bool| {
                     self.cities.with_ids_for_owner(owner, |cids| {
                         for &cid in cids {
                             let city = &self.cities[&cid];
@@ -2478,13 +2531,14 @@ impl Game {
                         }
                     });
                 };
-                collect_owner(pid);
+                // Buenos Aires counts the bonus resources its Suzerain owns.
+                collect_owner(pid, bonuses);
                 for &minor in clients {
-                    collect_owner(minor);
+                    collect_owner(minor, false);
                 }
                 if let Some(minor) = amani_minor {
                     if !clients.contains(&minor) {
-                        collect_owner(minor);
+                        collect_owner(minor, false);
                     }
                 }
             });
@@ -2542,7 +2596,8 @@ impl Game {
                 let Some(spec) = self.rules.resources.get_interned(name) else {
                     return;
                 };
-                if spec.class != "luxury" && !(bonuses && spec.class == "bonus") {
+                let bonus = spec.class == "bonus";
+                if spec.class != "luxury" && !(bonuses && bonus) {
                     return;
                 }
                 let visible =
@@ -2552,6 +2607,7 @@ impl Game {
                         + held
                             .clients
                             .iter()
+                            .filter(|_| !bonus)
                             .map(|c| c.get(&name).copied().unwrap_or(0))
                             .sum::<i32>()
                 } else {
@@ -2560,7 +2616,7 @@ impl Game {
                 let shared = held
                     .amani
                     .as_ref()
-                    .filter(|c| visible && c.get(&name).copied().unwrap_or(0) > 0)
+                    .filter(|c| !bonus && visible && c.get(&name).copied().unwrap_or(0) > 0)
                     .map(|_| 1)
                     .unwrap_or(0);
                 if ordinary.max(shared) > 0 {
@@ -3515,6 +3571,12 @@ impl Game {
                 player_sig = (player_sig ^ u64::from(name.id())).key_mix();
             }
         }
+        for (&(seat, luxury), &copies) in self.observed_luxury_adjustments.iter() {
+            if seat == pid {
+                let entry = (u64::from(luxury.id()) << 32) | u64::from(copies as u32);
+                player_sig = (player_sig ^ entry).key_mix();
+            }
+        }
         player_sig ^= player_sig >> 29;
         let mut wdp = (self.wars.len() as u64)
             .key_mix()
@@ -3781,9 +3843,10 @@ impl Game {
         // Every ordinary luxury reaches at least 4 cities; without a World
         // Congress luxury resolution, an empire of 4 or fewer cities always
         // gives every city every luxury.
-        if !has_luxury_congress && cities.len() <= 4 {
-            let count = self.with_empire_luxury_names(pid, |set| set.len() as i64);
-            return Arc::new(cities.iter().map(|city| (city.id, count)).collect());
+        if !has_luxury_congress {
+            if let Some(count) = self.amenities_for_every_city(pid, cities.len()) {
+                return Arc::new(cities.iter().map(|city| (city.id, count)).collect());
+            }
         }
         let can_board_cache = !self.query_memo.policy_reads_on.get()
             && self.players[pid].attached_modifiers.is_empty()
@@ -4033,7 +4096,7 @@ impl Game {
         let names = AmenityNames::get();
         let mut reaches = SmallList::<usize, 32>::new(0);
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
-        self.with_empire_luxury_names(pid, |luxuries| {
+        self.with_amenity_kinds(pid, |luxuries| {
             for &luxury in luxuries {
                 if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
                     continue;
@@ -4044,14 +4107,7 @@ impl Game {
                     } else {
                         1_usize
                     };
-                // Cinnamon, Cloves and Perfume each provide six Amenities. The Aztec
-                // ability independently raises every ordinary Luxury to the same
-                // six-city reach.
-                let reach = if names.serves_six_cities(luxury) || tlatoani {
-                    6
-                } else {
-                    4
-                };
+                let reach = self.cities_served(names, luxury, tlatoani);
                 for _ in 0..copies {
                     reaches.push(reach);
                 }
@@ -4223,14 +4279,13 @@ impl Game {
                         .active_congress_effects
                         .iter()
                         .any(|e| e.expires > self.turn && e.resolution == "luxury_policy");
-                if !has_luxury_congress
-                    && self
+                if !has_luxury_congress {
+                    let cities = self
                         .cities
-                        .with_ids_for_owner(city.owner, |cids| cids.len())
-                        <= 4
-                {
-                    let count = self.with_empire_luxury_names(city.owner, |set| set.len() as i64);
-                    return self.city_local_amenities(city) + count + adj;
+                        .with_ids_for_owner(city.owner, |cids| cids.len());
+                    if let Some(count) = self.amenities_for_every_city(city.owner, cities) {
+                        return self.city_local_amenities(city) + count + adj;
+                    }
                 }
             }
             let value = self.luxury_amenity_allocations_uncached_arc(city.owner);
@@ -4327,7 +4382,7 @@ impl Game {
                     if check_trade(&mut has_resource_trade) {
                         return None;
                     }
-                    let already_have = self.with_empire_luxury_names(pid, |s| s.contains(&res));
+                    let already_have = self.with_amenity_kinds(pid, |s| s.contains(&res));
                     if !already_have {
                         return None;
                     }
@@ -4446,20 +4501,15 @@ impl Game {
 
         let existing_count = self.cities.with_ids_for_owner(pid, |cids| cids.len());
         let new_count = existing_count + 1;
-        let luxury = if new_count <= 4 {
-            self.with_empire_luxury_names(pid, |set| set.len() as i64)
+        let luxury = if let Some(count) = self.amenities_for_every_city(pid, new_count) {
+            count
         } else {
             let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
             let mut reaches = Vec::new();
-            self.with_empire_luxury_names(pid, |luxuries| {
+            self.with_amenity_kinds(pid, |luxuries| {
                 reaches.reserve(luxuries.len());
                 for &luxury in luxuries {
-                    let reach = if names.serves_six_cities(luxury) || tlatoani {
-                        6
-                    } else {
-                        4
-                    };
-                    reaches.push(reach);
+                    reaches.push(self.cities_served(names, luxury, tlatoani));
                 }
             });
             if reaches.iter().all(|&reach| reach >= new_count) {
@@ -4652,6 +4702,39 @@ impl Game {
             .sum()
     }
 
+    /// Copies of a Luxury the host counts for `pid` beyond this board's own.
+    fn luxury_adjustment(&self, pid: usize, luxury: Name) -> i32 {
+        if self.observed_luxury_adjustments.is_empty() {
+            return 0;
+        }
+        self.observed_luxury_adjustments
+            .get(&(pid, luxury))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Take the host's count of `pid`'s Luxuries: every kind not in `copies`
+    /// is one it holds none of. Kept as the difference from this board's own
+    /// count, so call it once the tiles, city-states and Great People stand.
+    pub(crate) fn observe_luxuries(&mut self, pid: usize, copies: &BTreeMap<Name, i32>) {
+        Arc::make_mut(&mut self.observed_luxury_adjustments).retain(|(seat, _), _| *seat != pid);
+        let kinds: Vec<Name> = self
+            .rules
+            .resources
+            .iter()
+            .filter(|(_, spec)| spec.class == "luxury")
+            .map(|(name, _)| *name)
+            .collect();
+        for luxury in kinds {
+            let told = copies.get(&luxury).copied().unwrap_or(0);
+            let ours = self.resource_access_count(pid, luxury.as_str());
+            if told != ours {
+                Arc::make_mut(&mut self.observed_luxury_adjustments)
+                    .insert((pid, luxury), told - ours);
+            }
+        }
+    }
+
     /// Luxuries use connected and temporarily traded copies. Gathering Storm
     /// strategic resources instead expose the integer amount in their stockpile.
     /// [`Self::resource_access_count`] for a luxury, with the two answers
@@ -4679,7 +4762,7 @@ impl Game {
             .filter(|census| visible && count(census) > 0)
             .map(|_| 1)
             .unwrap_or(0);
-        ordinary.max(shared).max(0)
+        (ordinary.max(shared) + self.luxury_adjustment(pid, res)).max(0)
     }
 
     pub(in crate::game) fn luxury_holdings(&self, pid: usize) -> LuxuryHoldings {
@@ -4747,7 +4830,7 @@ impl Game {
                     })
                     .map(|_| 1)
                     .unwrap_or(0);
-                ordinary.max(amani).max(0)
+                (ordinary.max(amani) + self.luxury_adjustment(pid, Name::new(res))).max(0)
             }
         }
     }

@@ -18,8 +18,11 @@ fn check_luxuries(game: &Game, pid: usize) -> BTreeSet<Name> {
         expected.extend([crate::name!("cinnamon"), crate::name!("cloves")]);
     }
     let _scope = game.query_memo();
-    assert_eq!(game.empire_luxury_names(pid), expected);
-    assert_eq!(game.empire_luxuries(pid), expected.len());
+    assert_eq!(game.amenity_kinds(pid), expected);
+    let mut luxuries = expected.clone();
+    luxuries.retain(|name| !["wheat", "stone"].contains(&name.as_str()));
+    assert_eq!(game.empire_luxury_names(pid), luxuries);
+    assert_eq!(game.empire_luxuries(pid), luxuries.len());
     expected
 }
 
